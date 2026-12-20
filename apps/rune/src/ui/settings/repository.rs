@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use rune::{Color, Cursor, El, TextEdit, col, el, row, text};
+use rune::{Cursor, El, TextEdit, col, el, row, text};
 use rune_kit::TextInput;
 use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::{ConfigProjectView, LabelStateView, RepositoryConfigView};
@@ -11,7 +11,7 @@ use usine_rune_core::flow::parse_hex_rgb;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, rgb};
-use crate::ui::components::{github_label_chip, repository_mark_with_pixels};
+use crate::ui::components::{github_label_chip, mono_chip, repository_mark_with_pixels};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EditorLayout, EntityEditorConfig, PageKind, choice_pills, dispatch_entity_save,
@@ -143,20 +143,7 @@ fn repository_identity_header(state: &AppState, repository: &str, theme: &UsineT
             state.owner_avatar_pixels(repository),
             theme,
         ))
-        .child(
-            row()
-                .h(24.0)
-                .px(8.0)
-                .center_y()
-                .radius(4.0)
-                .fill(theme.colors.surface0)
-                .border(1.0, theme.colors.border_subtle)
-                .child(
-                    text(repository.to_owned())
-                        .font(theme.mono_sm())
-                        .color(theme.colors.text),
-                ),
-        )
+        .child(mono_chip(repository, theme))
 }
 
 fn repository_form_card(state: &AppState, repository: &str, theme: &UsineTheme) -> El {
@@ -206,7 +193,7 @@ fn repository_form_card(state: &AppState, repository: &str, theme: &UsineTheme) 
     if !current_tags.is_empty() {
         let mut preview = row().w_full().gap(6.0).flex_wrap().center_y();
         for tag in &current_tags {
-            preview = preview.child(status_pill(tag, theme.colors.sapphire, theme));
+            preview = preview.child(status_pill(tag, theme.colors.info, theme));
         }
         tags_control = tags_control.child(preview);
     }
@@ -261,13 +248,7 @@ fn repository_form_card(state: &AppState, repository: &str, theme: &UsineTheme) 
             theme,
         ));
 
-    settings_card(
-        "Repository configuration",
-        Some("Selector tags and pull request merge preference."),
-        None,
-        body,
-        theme,
-    )
+    settings_card("Repository configuration", None, None, body, theme)
 }
 
 fn repository_read_card(
@@ -284,11 +265,11 @@ fn repository_read_card(
     let tags_el = if tags.is_empty() {
         text("None")
             .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0)
+            .color(theme.colors.text_faint)
     } else {
         let mut r = row().gap(6.0).flex_wrap().center_y();
         for t in tags {
-            r = r.child(status_pill(&t, theme.colors.sapphire, theme));
+            r = r.child(status_pill(&t, theme.colors.info, theme));
         }
         r
     };
@@ -318,7 +299,7 @@ fn repository_read_card(
                 "Merge method",
                 text(merge_label)
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext1),
+                    .color(theme.colors.text_secondary),
                 theme,
             )),
         theme,
@@ -341,7 +322,7 @@ fn label_status_pill(label: &LabelStateView, theme: &UsineTheme) -> El {
                 theme.colors.warning,
             ),
             Some(false) => ("Missing on GitHub", theme.colors.warning),
-            None => ("Not polled yet", theme.colors.subtext0),
+            None => ("Not polled yet", theme.colors.text_muted),
         }
     };
     row()
@@ -366,12 +347,14 @@ fn label_status_pill(label: &LabelStateView, theme: &UsineTheme) -> El {
 
 fn hex_swatch_el(hex_opt: Option<&str>, theme: &UsineTheme) -> El {
     let Some(raw) = hex_opt.filter(|s| !s.trim().is_empty()) else {
-        return text("—").font(theme.mono_sm()).color(theme.colors.overlay0);
+        return text("—")
+            .font(theme.mono_sm())
+            .color(theme.colors.text_faint);
     };
     let clean = raw.trim().trim_start_matches('#');
     let dot_color = parse_hex_rgb(clean)
         .map(|(r, g, b)| rgb(r, g, b))
-        .unwrap_or(theme.colors.surface2);
+        .unwrap_or(theme.colors.surface_active);
 
     row()
         .gap(6.0)
@@ -381,13 +364,13 @@ fn hex_swatch_el(hex_opt: Option<&str>, theme: &UsineTheme) -> El {
             el().size(10.0, 10.0)
                 .radius(5.0)
                 .fill(dot_color)
-                .border(1.0, Color::WHITE.alpha(0.18))
+                .border(1.0, theme.colors.border_strong)
                 .a11y_hidden(),
         )
         .child(
             text(format!("#{clean}"))
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext1),
+                .color(theme.colors.text_secondary),
         )
 }
 
@@ -417,7 +400,7 @@ fn facts_and_labels_section(
                     .radius(4.0)
                     .cursor(Cursor::Pointer)
                     .focusable(true)
-                    .hover_fill(theme.colors.mauve.alpha(0.14))
+                    .hover_fill(theme.colors.accent.alpha(0.14))
                     .on_press(move |s: &mut AppState| {
                         s.request_navigate(Route::ProjectSettings {
                             project: proj_id_settings.clone(),
@@ -426,7 +409,7 @@ fn facts_and_labels_section(
                     .child(
                         text(proj.name.clone())
                             .font(theme.kit.ty.ui_medium)
-                            .color(theme.colors.mauve),
+                            .color(theme.colors.accent),
                     ),
             )
             .child(
@@ -438,7 +421,7 @@ fn facts_and_labels_section(
                     .radius(4.0)
                     .cursor(Cursor::Pointer)
                     .focusable(true)
-                    .hover_fill(Color::WHITE.alpha(0.06))
+                    .hover_fill(theme.colors.hover_subtle)
                     .on_press(move |s: &mut AppState| {
                         s.request_navigate(Route::Board {
                             project: proj_id_board.clone(),
@@ -447,11 +430,11 @@ fn facts_and_labels_section(
                     .child(
                         text("Open board")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext1),
+                            .color(theme.colors.text_secondary),
                     ),
             )
     } else {
-        status_pill("Unassigned", theme.colors.subtext0, theme)
+        status_pill("Unassigned", theme.colors.text_muted, theme)
     };
 
     // Matching loops fact
@@ -460,7 +443,7 @@ fn facts_and_labels_section(
     let loops_val = if loops.is_empty() {
         text("Not selected by any loop")
             .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0)
+            .color(theme.colors.text_faint)
     } else {
         let mut list = row().gap(6.0).flex_wrap().center_y();
         for (idx, lp) in loops.iter().enumerate() {
@@ -474,11 +457,11 @@ fn facts_and_labels_section(
                         .px(8.0)
                         .center_y()
                         .radius(999.0)
-                        .fill(theme.colors.mauve.alpha(0.12))
-                        .border(1.0, theme.colors.mauve.alpha(0.32))
+                        .fill(theme.colors.accent.alpha(0.12))
+                        .border(1.0, theme.colors.accent.alpha(0.32))
                         .cursor(Cursor::Pointer)
                         .focusable(true)
-                        .hover_fill(theme.colors.mauve.alpha(0.20))
+                        .hover_fill(theme.colors.accent.alpha(0.20))
                         .on_press(move |s: &mut AppState| {
                             s.selected_loop = Some(lp_name.clone());
                             s.request_navigate(Route::Loops {
@@ -488,11 +471,11 @@ fn facts_and_labels_section(
                         .child(
                             text(lp.clone())
                                 .font(theme.mono_sm())
-                                .color(theme.colors.mauve),
+                                .color(theme.colors.accent),
                         ),
                 );
             } else {
-                list = list.child(status_pill(lp, theme.colors.subtext1, theme));
+                list = list.child(status_pill(lp, theme.colors.text_secondary, theme));
             }
         }
         list
@@ -500,7 +483,7 @@ fn facts_and_labels_section(
 
     let facts_card = settings_card(
         "Repository facts",
-        Some("Project assignment and loops matching this repository."),
+        None,
         None,
         col()
             .w_full()
@@ -522,12 +505,12 @@ fn facts_and_labels_section(
         .map(Vec::len);
 
     let aside =
-        live_count.map(|n| status_pill(&format!("{n} on GitHub"), theme.colors.subtext0, theme));
+        live_count.map(|n| status_pill(&format!("{n} on GitHub"), theme.colors.text_muted, theme));
 
     let labels_body = if declared.is_empty() {
         text("No declared labels for this repository.")
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
     } else {
         let mut table_inner = col().w_full().min_w(540.0).child(
             row()
@@ -535,27 +518,27 @@ fn facts_and_labels_section(
                 .px(12.0)
                 .py(8.0)
                 .gap(12.0)
-                .fill(theme.colors.surface0.alpha(0.32))
+                .fill(theme.colors.surface.alpha(0.32))
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(
                     row().grow(1.2).min_w(140.0).child(
                         text("Label")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     row().w(104.0).shrink_by(0.0).child(
                         text("Color")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     row().grow(1.0).min_w(160.0).justify_end().child(
                         text("Status")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 ),
         );
@@ -586,7 +569,7 @@ fn facts_and_labels_section(
                                 .map(|desc| {
                                     text(desc.to_owned())
                                         .font(theme.kit.ty.small)
-                                        .color(theme.colors.subtext0)
+                                        .color(theme.colors.text_muted)
                                         .wrap()
                                 }),
                         ),
@@ -616,19 +599,13 @@ fn facts_and_labels_section(
             .key(format!("repo-declared-labels-table-{safe_repo}"))
             .w_full()
             .radius(theme.kit.radius.sm)
-            .fill(theme.colors.crust.alpha(0.42))
+            .fill(theme.colors.sunken.alpha(0.42))
             .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0)
             .child(col().w_full().scroll_x().child(table_inner))
     };
 
-    let labels_card = settings_card(
-        "Labels usine manages",
-        Some("Declared project labels synced to GitHub for this repository."),
-        aside,
-        labels_body,
-        theme,
-    );
+    let labels_card = settings_card("Labels usine manages", None, aside, labels_body, theme);
 
     col()
         .w_full()
@@ -671,7 +648,7 @@ fn repository_detail_page(
 
     let cfg = EntityEditorConfig {
         title: canonical_name.to_owned(),
-        subtitle: Some("Repository selector tags, merge method, and managed labels".to_owned()),
+        subtitle: None,
         file_path: None,
         kind: "repository".to_owned(),
         identifier: canonical_name.to_owned(),
@@ -716,13 +693,6 @@ fn repository_detail_page(
             theme,
         ));
 
-    let page_key = match project {
-        Some(proj) => format!(
-            "project-repo-page-{}-{safe_repo}",
-            sanitize_key_segment(proj)
-        ),
-        None => format!("instance-repo-page-{safe_repo}"),
-    };
     let scroll_key = match project {
         Some(proj) => format!(
             "project-repo-scroll-{}-{safe_repo}",
@@ -731,18 +701,7 @@ fn repository_detail_page(
         None => format!("instance-repo-scroll-{safe_repo}"),
     };
 
-    col()
-        .key(page_key)
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .child(settings_page(
-            &scroll_key,
-            PageKind::Form,
-            page_content,
-            theme,
-        ))
+    settings_page(&scroll_key, PageKind::Form, page_content, theme)
 }
 
 // ---------------------------------------------------------------------------

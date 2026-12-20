@@ -55,14 +55,15 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
             .label("Run details")
             .w(DRAWER_WIDTH)
             .min_h(0.0)
-            .fill(theme.colors.base)
+            .fill(theme.colors.canvas)
             .radius(12.0)
             .clip_rounded(12.0)
-            .border(1.0, Color::WHITE.alpha(0.12))
+            .border(1.0, theme.colors.border_overlay)
             // Children lay out inside the border, so a filled child can't paint over it.
             .border_layout()
             .hit()
             .on_press(|_: &mut AppState| {}),
+        theme,
     )
     .pin(None, Some(64.0), Some(16.0), Some(16.0))
     .transition(
@@ -101,21 +102,13 @@ fn loading_drawer_card(theme: &UsineTheme) -> El {
         )
         .child(drawer_window_controls(theme));
 
-    col()
-        .min_h(0.0)
-        .child(header)
-        .child(
-            col()
-                .w_full()
-                .grow(1.0)
-                .padding(18.0)
-                .child(loading_skeleton_panel(
-                    "Loading run…",
-                    "Fetching run details and transcript events.",
-                    4,
-                    theme,
-                )),
-        )
+    col().min_h(0.0).child(header).child(
+        col()
+            .w_full()
+            .grow(1.0)
+            .padding(18.0)
+            .child(loading_skeleton_panel("Loading run…", "", 4, theme)),
+    )
 }
 
 fn loaded_drawer_card(
@@ -188,7 +181,7 @@ fn loaded_drawer_card(
         .child(
             text(day_time_label(&run.opened_at))
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .help(format!("Opened {}", full_time_label(&run.opened_at))),
         );
 
@@ -225,14 +218,14 @@ fn loaded_drawer_card(
         header = header.child(
             text("Loop paused")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
     if let Some(reason) = &run.approval_reason {
         header = header.child(
             text(reason.clone())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .w_full(),
         );
@@ -332,7 +325,7 @@ fn clickable_task_heading(task: &ResolvedTaskHeading, state: &AppState, theme: &
         .gap(6.0)
         .center_y()
         .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface0.alpha(0.65))
+        .hover(theme.colors.surface.alpha(0.65))
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             s.close_run_drawer();
@@ -352,7 +345,7 @@ fn clickable_task_heading(task: &ResolvedTaskHeading, state: &AppState, theme: &
         .children((!task.title.is_empty()).then(|| {
             text(task.title.clone())
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext1)
+                .color(theme.colors.text_secondary)
                 .truncate()
                 .grow(1.0)
                 .shrink()
@@ -374,11 +367,12 @@ fn drawer_tabs_bar(active: RunDrawerTab, theme: &UsineTheme) -> El {
 
     let mut strip = row()
         .key("run-drawer-tabs")
+        .role("tablist")
         .w_full()
         .padding(3.0)
         .gap(3.0)
         .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .border(1.0, theme.colors.border_subtle);
 
     for (tab, label, key) in tabs {
@@ -394,14 +388,14 @@ fn drawer_tabs_bar(active: RunDrawerTab, theme: &UsineTheme) -> El {
                 .center()
                 .radius(theme.kit.radius.sm)
                 .fill(if is_active {
-                    theme.colors.surface0
+                    theme.colors.surface
                 } else {
                     Color::TRANSPARENT
                 })
                 .hover(if is_active {
-                    theme.colors.surface0
+                    theme.colors.surface
                 } else {
-                    theme.colors.surface0.alpha(0.50)
+                    theme.colors.hover_subtle
                 })
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
@@ -419,7 +413,7 @@ fn drawer_tabs_bar(active: RunDrawerTab, theme: &UsineTheme) -> El {
                         .color(if is_active {
                             theme.colors.text
                         } else {
-                            theme.colors.subtext0
+                            theme.colors.text_muted
                         }),
                 ),
         );
@@ -692,7 +686,7 @@ fn steer_footer(
         .w_full()
         .px(16.0)
         .py(10.0)
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .corners([0.0, 0.0, 11.0, 11.0])
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .child(with_files(
@@ -702,7 +696,6 @@ fn steer_footer(
             sending,
             theme,
         ))
-        .child(crate::ui::transcript::composer::shortcut_hint(theme))
 }
 
 fn submit_drawer_steer(

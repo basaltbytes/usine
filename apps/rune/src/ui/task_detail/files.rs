@@ -137,7 +137,7 @@ pub fn view(
             .child(empty_state(
                 &icons::PULL_REQUEST,
                 "No pull requests",
-                "Pull requests that close the issue, or that a run on the issue opened, appear here.",
+                "",
                 None,
                 theme,
             ));
@@ -150,7 +150,7 @@ pub fn view(
         .px(24.0)
         .py(12.0)
         .gap(10.0)
-        .fill(theme.colors.mantle.alpha(0.55))
+        .fill(theme.colors.panel.alpha(0.55))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
 
     if prs.len() > 1 {
@@ -228,10 +228,7 @@ pub fn view(
                 .key(format!("pr-files-retry-{pr_num}"));
             col().w_full().padding(24.0).child(
                 Callout::warning()
-                    .title("Head changed — refreshing task…")
-                    .description(
-                        "This pull request received new commits. Reloading the latest refs.",
-                    )
+                    .title("Head updated — refreshing…")
                     .action(retry_btn)
                     .build(&theme.kit)
                     .key(format!("pr-files-stale-{pr_num}")),
@@ -244,11 +241,11 @@ pub fn view(
                     .padding(24.0)
                     .gap(8.0)
                     .center_y()
-                    .child(icon(&icons::REFRESH, 14.0).color(theme.colors.subtext0))
+                    .child(icon(&icons::REFRESH, 14.0).color(theme.colors.text_muted))
                     .child(
                         text("Loading diff…")
                             .font(theme.kit.ty.ui)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 Some(c) if c.error.is_some() => {
                     let err_msg = c.error.clone().unwrap_or_default();
@@ -330,7 +327,7 @@ pub fn view(
         row().w_full().padding(24.0).child(
             text("Pull request base or head not recorded yet.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
     };
 
@@ -368,7 +365,7 @@ fn pr_switcher_strip(
         .child(
             text("Pull request")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
 
     for pr in prs {
@@ -437,7 +434,7 @@ fn pr_metadata_header(pr: &TaskItemView, theme: &UsineTheme) -> El {
                 row()
                     .gap(4.0)
                     .center_y()
-                    .child(icon(&icons::GIT_BRANCH, 12.0).color(theme.colors.subtext0))
+                    .child(icon(&icons::GIT_BRANCH, 12.0).color(theme.colors.text_muted))
                     .child(
                         text(format!(
                             "{} ← {}",
@@ -445,18 +442,18 @@ fn pr_metadata_header(pr: &TaskItemView, theme: &UsineTheme) -> El {
                             short_prefix(&pr_meta.head, 24)
                         ))
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                     ),
             )
             .child(
                 text(checks_state_label(pr_meta.checks.as_deref()))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             )
             .child(
                 text(review_state_label(pr_meta.review.as_deref()))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
     }
     if pr.conflicting {
@@ -503,7 +500,7 @@ fn compare_picker(
         .child(
             text("Compare")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
 
     let whole_active = matches!(active, PrCompareChoice::WholePullRequest);
@@ -599,22 +596,22 @@ fn compare_pill(
         .center_y()
         .radius(999.0)
         .fill(if active {
-            theme.colors.mauve.alpha(0.16)
+            theme.colors.accent.alpha(0.16)
         } else {
-            theme.colors.base
+            theme.colors.canvas
         })
         .border(
             1.0,
             if active {
-                theme.colors.mauve.alpha(0.45)
+                theme.colors.accent.alpha(0.45)
             } else {
                 theme.colors.border_subtle
             },
         )
         .hover(if active {
-            theme.colors.mauve.alpha(0.22)
+            theme.colors.accent.alpha(0.22)
         } else {
-            theme.colors.surface0
+            theme.colors.surface
         })
         .cursor(Cursor::Pointer)
         .on_press(on_press)
@@ -626,9 +623,9 @@ fn compare_pill(
                     theme.kit.ty.small
                 })
                 .color(if active {
-                    theme.colors.mauve
+                    theme.colors.accent
                 } else {
-                    theme.colors.subtext1
+                    theme.colors.text_secondary
                 }),
         )
 }

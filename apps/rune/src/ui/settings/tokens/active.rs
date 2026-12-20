@@ -6,7 +6,7 @@ use super::{
 };
 use crate::state::{AppState, TokenOperationsEditMode};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, loading_skeleton_panel};
+use crate::ui::components::{empty_state, error_retry_callout, loading_skeleton_panel};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     choice_pills, field_block, field_divider, settings_card, status_pill, two_step_danger_button,
@@ -70,8 +70,8 @@ fn token_inline_editor(state: &AppState, token: &InstanceTokenView, theme: &Usin
         .padding(14.0)
         .gap(12.0)
         .radius(theme.kit.radius.sm)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.mauve.alpha(0.35))
+        .fill(theme.colors.canvas)
+        .border(1.0, theme.colors.accent.alpha(0.35))
         .child(
             text(format!("Edit scopes for {}", token.name))
                 .font(theme.kit.ty.ui_medium)
@@ -88,9 +88,7 @@ fn token_inline_editor(state: &AppState, token: &InstanceTokenView, theme: &Usin
         .child(field_divider(theme))
         .child(field_block(
             "Operations ceiling",
-            Some(
-                "Choose whether to preserve, remove, or replace this token's operation allowlist.",
-            ),
+            None,
             None,
             mode_pills,
             theme,
@@ -99,7 +97,7 @@ fn token_inline_editor(state: &AppState, token: &InstanceTokenView, theme: &Usin
     if ui.edit_operations_mode == TokenOperationsEditMode::Replace {
         editor = editor.child(field_block(
             "Allowed operations",
-            Some("Comma- or space-separated operation IDs (empty removes the ceiling)."),
+            Some("Comma- or space-separated IDs"),
             None,
             TextInput::new(&ui.edit_operations)
                 .placeholder("operator.overview, operator.approve")
@@ -124,15 +122,13 @@ fn token_inline_editor(state: &AppState, token: &InstanceTokenView, theme: &Usin
         true,
         theme,
     ) {
-        editor = editor
-            .child(field_divider(theme))
-            .child(field_block(
-                "Plugin operations",
-                Some("Operations of loaded plugins that this token may call. Unchanged selections are preserved."),
-                None,
-                plugin_ops_el,
-                theme,
-            ));
+        editor = editor.child(field_divider(theme)).child(field_block(
+            "Plugin operations",
+            None,
+            None,
+            plugin_ops_el,
+            theme,
+        ));
     }
 
     if let Some(err) = &ui.update_error {
@@ -203,9 +199,9 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
     let revoking = ui.revoking.contains(&token.id);
 
     let (kind_label, kind_tone) = if is_device {
-        ("Device token", theme.colors.mauve)
+        ("Device token", theme.colors.accent)
     } else {
-        ("Browser session", theme.colors.sapphire)
+        ("Browser session", theme.colors.info)
     };
 
     let created_str = format_epoch_date(token.created_at, deterministic);
@@ -304,18 +300,18 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
     let scopes_row = if token.kind == "session" {
         text("Access follows your role bindings")
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext1)
+            .color(theme.colors.text_secondary)
     } else if token.scopes.is_empty() {
         text("No permissions")
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
     } else {
         let mut pills = row().w_full().gap(6.0).flex_wrap().center_y();
         for grant in &token.scopes {
             let tone = if grant.permission == "admin" {
-                theme.colors.mauve
+                theme.colors.accent
             } else {
-                theme.colors.subtext1
+                theme.colors.text_secondary
             };
             pills = pills.child(status_pill(&scope_label(grant), tone, theme));
         }
@@ -356,7 +352,7 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
                         .child(
                             text(meta)
                                 .font(theme.tabular_xs())
-                                .color(theme.colors.subtext0)
+                                .color(theme.colors.text_muted)
                                 .wrap(),
                         ),
                 )
@@ -379,12 +375,12 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
                 .child(
                     text("Operations:")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 )
                 .child(
                     text(ops_display)
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext1)
+                        .color(theme.colors.text_secondary)
                         .wrap(),
                 ),
         );
@@ -394,11 +390,11 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
         let mut op_pills = row().w_full().gap(6.0).center_y().flex_wrap().child(
             text("Plugin operations:")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
         for op_name in &token.plugin_operations {
             let label = plugin_operation_display_label(op_name, &state.plugin_operations);
-            op_pills = op_pills.child(status_pill(&label, theme.colors.sapphire, theme));
+            op_pills = op_pills.child(status_pill(&label, theme.colors.info, theme));
         }
         card = card.child(op_pills);
     }
@@ -447,64 +443,60 @@ pub(super) fn active_tokens_card(state: &AppState, theme: &UsineTheme) -> El {
         } else {
             format!("{} active", ui.tokens.len())
         },
-        theme.colors.subtext1,
+        theme.colors.text_secondary,
         theme,
     );
 
     let body = if ui.loading && ui.tokens.is_empty() {
-        loading_skeleton_panel(
-            "Loading tokens…",
-            "Fetching device tokens and active browser sessions.",
-            3,
-            theme,
-        )
+        loading_skeleton_panel("Loading tokens…", "", 3, theme)
     } else if let Some(err) = &ui.error {
-        let mut box_col = col().w_full().gap(10.0);
         if is_forbidden_error(err) {
-            box_col = box_col.child(
-                Callout::warning()
-                    .role("alert")
-                    .title("Token management unavailable for this credential")
-                    .description(format!(
-                        "Your current device token does not hold administrator access to manage instance tokens ({err}). Sign in via browser or use an admin token."
-                    ))
-                    .build(&theme.kit)
-                    .key("tokens-forbidden-error"),
-            );
+            col()
+                .w_full()
+                .gap(10.0)
+                .child(
+                    Callout::warning()
+                        .role("alert")
+                        .title("Token management unavailable for this credential")
+                        .description(format!(
+                            "Your current device token does not hold administrator access to manage instance tokens ({err}). Sign in via browser or use an admin token."
+                        ))
+                        .build(&theme.kit)
+                        .key("tokens-forbidden-error"),
+                )
+                .child(
+                    row().child(
+                        Button::new("Retry")
+                            .icon(&icons::REFRESH)
+                            .variant(ButtonVariant::Outline)
+                            .control_size(ControlSize::Regular)
+                            .on_press(|s: &mut AppState| {
+                                s.tokens_ui.loading = true;
+                                s.tokens_ui.error = None;
+                                s.send(AppCommand::LoadTokens);
+                                s.send(AppCommand::LoadPluginOperations);
+                            })
+                            .build(&theme.kit)
+                            .key("tokens-load-retry"),
+                    ),
+                )
         } else {
-            box_col = box_col.child(
-                Callout::danger()
-                    .role("alert")
-                    .title("Could not load tokens")
-                    .description(err.clone())
-                    .build(&theme.kit)
-                    .key("tokens-load-error"),
-            );
+            error_retry_callout(
+                "tokens-load-error",
+                "Could not load tokens",
+                err.clone(),
+                "tokens-load-retry",
+                |s: &mut AppState| {
+                    s.tokens_ui.loading = true;
+                    s.tokens_ui.error = None;
+                    s.send(AppCommand::LoadTokens);
+                    s.send(AppCommand::LoadPluginOperations);
+                },
+                theme,
+            )
         }
-        box_col.child(
-            row().child(
-                Button::new("Retry")
-                    .icon(&icons::REFRESH)
-                    .variant(ButtonVariant::Outline)
-                    .control_size(ControlSize::Regular)
-                    .on_press(|s: &mut AppState| {
-                        s.tokens_ui.loading = true;
-                        s.tokens_ui.error = None;
-                        s.send(AppCommand::LoadTokens);
-                        s.send(AppCommand::LoadPluginOperations);
-                    })
-                    .build(&theme.kit)
-                    .key("tokens-load-retry"),
-            ),
-        )
     } else if ui.tokens.is_empty() {
-        empty_state(
-            &icons::KEY,
-            "No active tokens",
-            "Create a device token above or sign in from a browser to see active credentials here.",
-            None,
-            theme,
-        )
+        empty_state(&icons::KEY, "No active tokens", "", None, theme)
     } else {
         let mut list = col()
             .key("tokens-list")
@@ -520,7 +512,7 @@ pub(super) fn active_tokens_card(state: &AppState, theme: &UsineTheme) -> El {
 
     settings_card(
         "Active tokens & sessions",
-        Some("Revoke any token or browser session to immediately end access from that device."),
+        None,
         Some(count_pill),
         body,
         theme,

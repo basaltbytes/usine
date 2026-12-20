@@ -1,27 +1,13 @@
-use super::{OriginLookup, clickable_task_cell, inline_pill, overview_table_header};
+use super::{OriginLookup, clickable_task_cell, overview_table_header};
 use crate::state::{AppState, clock_label, full_time_label};
 use crate::theme::UsineTheme;
-use crate::ui::components::{panel_card, section_heading, usine_mark_running_el};
+use crate::ui::components::{compact_pill, panel_card, section_heading, usine_mark_running_el};
 use crate::ui::live_clock::{LiveClockKind, duration_placeholder};
 use crate::ui::run::parts::{run_who_el, short_loop_name};
 use chrono::{DateTime, Utc};
-use rune::{Align, Cursor, El, TextStyle, col, row, text};
+use rune::{Align, Cursor, El, col, row, text};
 use std::time::Duration;
 use usine_rune_core::api::types::{RunningAttemptView, RunningWarning, WorkerDeskView};
-
-fn nothing_running_copy(workers: &[WorkerDeskView]) -> String {
-    let total: u64 = workers.iter().map(|w| w.slots.capacity).sum();
-    let free: u64 = workers
-        .iter()
-        .map(|w| w.slots.capacity.saturating_sub(w.slots.leased))
-        .sum();
-    if total == 0 {
-        "Nothing running".to_owned()
-    } else {
-        let noun = if total == 1 { "slot" } else { "slots" };
-        format!("Nothing running, {free} of {total} worker {noun} free")
-    }
-}
 
 const RUNNING_COL_LOOP: f32 = 136.0;
 const RUNNING_COL_ELAPSED: f32 = 72.0;
@@ -48,20 +34,20 @@ pub(super) fn running_section(
                 upgrade.target
             ))
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         );
     }
 
     if running.is_empty() {
         return section.child(
-            text(nothing_running_copy(workers))
+            text("Nothing running")
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
     let head_style = theme.kit.ty.small_medium;
-    let muted = theme.colors.subtext0;
+    let muted = theme.colors.text_muted;
     let table_head = overview_table_header("overview-running-header", theme)
         .child(
             text("Item")
@@ -116,7 +102,7 @@ fn render_running_row(
 ) -> El {
     let run = &entry.run;
     let rid = run.id.clone();
-    let tabular_row = TextStyle::new(12.0, 400.0).lh(20.0).features("'tnum' 1");
+    let tabular_row = theme.table_cell_tabular();
     let elapsed_cadence = DateTime::parse_from_rfc3339(&entry.attempt.started_at)
         .ok()
         .and_then(|started| {
@@ -149,47 +135,44 @@ fn render_running_row(
         text(LiveClockKind::OverviewAgo.placeholder())
             .align(Align::End)
             .font(tabular_row)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .help(activity_tip)
             .live_text(&handle)
     } else {
         text("active")
             .align(Align::End)
             .font(tabular_row)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .help(activity_tip)
     };
 
     let mut pills: Vec<El> = Vec::new();
     if run.ci_wait.is_some() {
-        pills.push(inline_pill(
+        pills.push(compact_pill(
             "Waiting for CI",
             theme.colors.run_waiting,
-            None,
             theme,
         ));
     }
     if let Some(pr) = &run.provider_retry {
-        pills.push(inline_pill(
-            "Provider retry",
-            theme.colors.warning,
-            Some(pr.message.clone()),
-            theme,
-        ));
+        pills.push(
+            compact_pill("Provider retry", theme.colors.warning, theme).help(pr.message.clone()),
+        );
     }
     if let Some(mw) = &run.machine_wait {
-        pills.push(inline_pill(
-            &format!("Waiting for {}", mw.worker),
-            theme.colors.warning,
-            Some(mw.message.clone()),
-            theme,
-        ));
+        pills.push(
+            compact_pill(
+                &format!("Waiting for {}", mw.worker),
+                theme.colors.warning,
+                theme,
+            )
+            .help(mw.message.clone()),
+        );
     }
     if let Some(uw) = &run.upgrade_wait {
-        pills.push(inline_pill(
+        pills.push(compact_pill(
             &format!("Upgrade wait ({})", uw.target),
             theme.colors.run_waiting,
-            None,
             theme,
         ));
     }
@@ -199,10 +182,9 @@ fn render_running_row(
                 worker,
                 last_answered_at,
             } => {
-                pills.push(inline_pill(
+                pills.push(compact_pill(
                     &format!("{worker} silent since {}", clock_label(last_answered_at)),
                     theme.colors.warning,
-                    None,
                     theme,
                 ));
             }
@@ -213,12 +195,14 @@ fn render_running_row(
                 since,
             } => {
                 let noun = if *retries == 1 { "retry" } else { "retries" };
-                pills.push(inline_pill(
-                    &format!("{agent}: {retries} {noun} since {}", clock_label(since)),
-                    theme.colors.warning,
-                    Some(message.clone()),
-                    theme,
-                ));
+                pills.push(
+                    compact_pill(
+                        &format!("{agent}: {retries} {noun} since {}", clock_label(since)),
+                        theme.colors.warning,
+                        theme,
+                    )
+                    .help(message.clone()),
+                );
             }
         }
     }
@@ -250,7 +234,7 @@ fn render_running_row(
                 .child(
                     text(entry.attempt.worker.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 ),
         );
 
@@ -272,7 +256,7 @@ fn render_running_row(
         .child(
             text(short_loop_name(&run.loop_name).to_owned())
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.mauve)
+                .color(theme.colors.accent)
                 .truncate()
                 .shrink()
                 .min_w(0.0)
@@ -312,7 +296,7 @@ fn render_running_row(
         .py(11.0)
         .gap(12.0)
         .items_start()
-        .hover(theme.colors.surface0.alpha(0.65))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
         .child(item_col)

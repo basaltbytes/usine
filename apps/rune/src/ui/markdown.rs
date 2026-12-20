@@ -51,23 +51,23 @@ pub fn sanitize_key_segment(raw: &str) -> String {
         .collect()
 }
 
-/// Shared Catppuccin Mocha `DiagramStyle` for native `rune-mermaid` rendering across all 17
+/// Shared themed `DiagramStyle` for native `rune-mermaid` rendering across all 17
 /// supported diagram families.
 pub fn catppuccin_diagram_style(theme: &UsineTheme) -> rune_kit::mermaid::DiagramStyle {
     let c = &theme.colors;
-    let mut style = rune_kit::mermaid::DiagramStyle::neutral(true).min_scale(0.65);
+    let mut style = rune_kit::mermaid::DiagramStyle::neutral(theme.kit.dark).min_scale(0.65);
     style.text = c.text;
-    style.muted = c.subtext0;
+    style.muted = c.text_muted;
     // Keep `surface` opaque so `rune-mermaid` flattens translucent strokes cleanly over it.
-    style.surface = c.mantle;
+    style.surface = c.panel;
     style.surface_border = c.border_subtle;
-    style.node_fill = c.surface0;
-    style.node_border = c.surface1;
-    style.line = c.subtext1;
-    style.cluster_fill = c.surface0.alpha(0.32);
-    // Opaque warm Catppuccin Mocha amber-tinted card over `mantle` so sequence lifelines
+    style.node_fill = c.surface;
+    style.node_border = c.surface_hover;
+    style.line = c.text_secondary;
+    style.cluster_fill = c.surface.alpha(0.32);
+    // Opaque warm note card over `panel` so sequence lifelines
     // and graph edges never bleed behind notes or git tag badges.
-    style.note_fill = crate::theme::rgb(0x3a, 0x35, 0x2b);
+    style.note_fill = c.note_fill;
     style.note_border = c.warning.alpha(0.42);
     style.font = TextStyle {
         size: 12.5,
@@ -78,7 +78,7 @@ pub fn catppuccin_diagram_style(theme: &UsineTheme) -> rune_kit::mermaid::Diagra
     style
 }
 
-/// Shared Catppuccin Mocha `MarkdownStyle` with themed native `rune-mermaid` diagram styling.
+/// Shared themed `MarkdownStyle` with native `rune-mermaid` diagram styling.
 pub fn catppuccin_markdown_style(theme: &UsineTheme, muted: bool) -> MarkdownStyle {
     let c = &theme.colors;
     let diagram = catppuccin_diagram_style(theme);
@@ -93,9 +93,9 @@ pub fn catppuccin_markdown_style(theme: &UsineTheme, muted: bool) -> MarkdownSty
         .diagram_font(diagram.font)
         .diagram_max_width(diagram.max_width)
         .diagram_min_scale(0.65)
-        .diagram_hover(c.mauve, false);
+        .diagram_hover(c.accent, false);
     if muted {
-        style = style.text(c.subtext0);
+        style = style.text(c.text_muted);
     }
     style
 }
@@ -111,9 +111,9 @@ pub fn plain_markdown_el(
 ) -> El {
     let kit = theme.kit.clone();
     let mono_sm = theme.mono_sm();
-    let mantle = theme.colors.mantle;
-    let crust = theme.colors.crust;
-    let overlay0 = theme.colors.overlay0;
+    let mantle = theme.colors.panel;
+    let crust = theme.colors.sunken;
+    let overlay0 = theme.colors.text_faint;
     let border_subtle = theme.colors.border_subtle;
     let radius_sm = theme.kit.radius.sm;
     let key_safe = sanitize_key_segment(key);
@@ -237,7 +237,7 @@ struct RenderCtx<'a> {
 impl RenderCtx<'_> {
     fn base_ink(&self) -> Color {
         if self.muted {
-            self.theme.colors.subtext0
+            self.theme.colors.text_muted
         } else {
             self.theme.colors.text
         }
@@ -251,20 +251,12 @@ impl RenderCtx<'_> {
     }
 
     fn heading_style(&self, level: u8) -> (TextStyle, Color) {
-        let size = match level {
-            1 => (17.0, 24.0),
-            2 => (15.0, 24.0),
-            _ => (13.0, 20.0),
-        };
         let color = if level >= 4 || self.muted {
-            self.theme.colors.subtext0
+            self.theme.colors.text_muted
         } else {
             self.theme.colors.text
         };
-        (
-            TextStyle::new(size.0, 600.0).lh(size.1).tracking(-0.1),
-            color,
-        )
+        (self.theme.prose_heading(level), color)
     }
 
     fn take_code_lang(&mut self) -> Option<&str> {

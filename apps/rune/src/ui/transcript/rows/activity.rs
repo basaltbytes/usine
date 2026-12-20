@@ -96,7 +96,7 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
         .py(10.0)
         .gap(6.0)
         .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .border(1.0, theme.colors.run_active.alpha(0.24));
 
     let mut primary_row = row().w_full().gap(8.0).center_y().justify_between().child(
@@ -115,7 +115,7 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
             .child(
                 text(activity_label)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .truncate()
                     .shrink(),
             ),
@@ -132,7 +132,7 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
             text(LiveClockKind::ToolElapsed.placeholder())
                 .align(Align::End)
                 .font(theme.mono_sm())
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .help(format!("Since {}", full_time_label(since)))
                 .live_text(&handle),
         );
@@ -144,7 +144,7 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
             text(subject)
                 .pl(20.0)
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .truncate()
                 .w_full(),
         );
@@ -161,7 +161,7 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
             text(LiveClockKind::LastActivityPrefix.placeholder())
                 .pl(20.0)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .help(full_time_label(at))
                 .live_text(&handle),
         );
@@ -286,7 +286,7 @@ pub(super) fn connectivity_signal_el(
                 text(LiveClockKind::ToolElapsed.placeholder())
                     .align(Align::End)
                     .font(theme.mono_sm())
-                    .color(theme.colors.overlay0)
+                    .color(theme.colors.text_faint)
                     .help(format!("Since {}", full_time_label(since)))
                     .live_text(&elapsed_handle),
             ),
@@ -296,7 +296,7 @@ pub(super) fn connectivity_signal_el(
         block = block.child(
             text(msg.to_owned())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .truncate()
                 .w_full(),
         );
@@ -311,7 +311,7 @@ pub fn pool_meter_bar_el(meter: &PoolMeter, state: &AppState, theme: &UsineTheme
     let mut stack = col().w_full().gap(4.0).child(
         text(label.to_owned())
             .font(theme.kit.ty.small_medium)
-            .color(theme.colors.subtext1),
+            .color(theme.colors.text_secondary),
     );
 
     for window in &meter.windows {
@@ -355,13 +355,13 @@ pub(super) fn rate_limit_window_el(window: &RateLimitWindowView, theme: &UsineTh
                 .w(120.0)
                 .h(5.0)
                 .radius(999.0)
-                .fill(theme.colors.surface0)
+                .fill(theme.colors.surface)
                 .child(el().w(fill_w).h(5.0).radius(999.0).fill(bar_color)),
         )
         .child(
             text(desc)
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .truncate()
                 .grow(1.0)
                 .shrink()

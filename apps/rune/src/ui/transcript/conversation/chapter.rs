@@ -196,7 +196,7 @@ pub(super) fn chapter_header_el(
                 .child(
                     text(chapter.state_label.clone())
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
         );
 
@@ -205,7 +205,7 @@ pub(super) fn chapter_header_el(
         times = times.child(
             text(day_time_label(started))
                 .font(theme.mono_sm())
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .help(format!("Started {}", full_time_label(started))),
         );
     }
@@ -229,13 +229,13 @@ pub(super) fn chapter_header_el(
         times = times.child(
             text(duration_label_web(ms))
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     } else if let Some(ended) = chapter.ended_at.as_deref() {
         times = times.child(
             text(day_time_label(ended))
                 .font(theme.mono_sm())
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .help(format!("Ended {}", full_time_label(ended))),
         );
     }
@@ -251,17 +251,17 @@ pub(super) fn chapter_header_el(
                 .gap(5.0)
                 .center_y()
                 .radius(theme.kit.radius.xs)
-                .fill(theme.colors.surface0)
+                .fill(theme.colors.surface)
                 .border(1.0, theme.colors.border_subtle)
                 .child(
                     text("Worker")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 )
                 .child(
                     text(attempt.worker.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.sapphire),
+                        .color(theme.colors.info),
                 ),
         );
 
@@ -274,14 +274,14 @@ pub(super) fn chapter_header_el(
         meta = meta.child(
             text(brain_summary)
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
 
         if let Some(start) = &attempt.start {
             meta = meta.child(
                 text(start.label())
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
         }
 
@@ -307,7 +307,7 @@ pub(super) fn chapter_header_el(
             meta = meta.child(
                 text("Operator intervened")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.mauve),
+                    .color(theme.colors.accent),
             );
         }
     }
@@ -324,7 +324,7 @@ pub(super) fn chapter_header_el(
         meta = meta.child(
             text(parent_text)
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
@@ -402,7 +402,7 @@ pub(super) fn collapsible_meta_text(
         .gap(5.0)
         .center_y()
         .radius(theme.kit.radius.xs)
-        .hover(theme.colors.surface0.alpha(0.60))
+        .hover(theme.colors.surface.alpha(0.60))
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             if let Some(rs) = s.active_run.as_mut() {
@@ -428,12 +428,12 @@ pub(super) fn collapsible_meta_text(
                 },
                 11.0,
             )
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         )
         .child(
             text(label.to_owned())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .truncate()
                 .shrink(),
         );
@@ -452,7 +452,7 @@ pub(super) fn collapsible_meta_text(
         } else {
             text(body.to_owned())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext1)
+                .color(theme.colors.text_secondary)
                 .wrap()
                 .w_full()
         };
@@ -461,7 +461,7 @@ pub(super) fn collapsible_meta_text(
                 .w_full()
                 .padding(10.0)
                 .radius(theme.kit.radius.sm)
-                .fill(theme.colors.mantle)
+                .fill(theme.colors.panel)
                 .border(1.0, theme.colors.border_subtle)
                 .child(content),
         );

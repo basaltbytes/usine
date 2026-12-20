@@ -3,7 +3,7 @@ use crate::state::{AppState, WalkthroughDiffMode, compute_cached_file_diff};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::task_detail::outputs;
 use crate::ui::task_detail::walkthrough::WalkthroughCtx;
-use rune::{Color, Cursor, El, TextStyle, col, icon, row, text};
+use rune::{Color, Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use std::collections::HashMap;
 use usine_rune_core::walkthrough::{
@@ -25,11 +25,11 @@ pub(super) fn render_expanded_diff(
             .gap(8.0)
             .center_y()
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-            .child(icon(&icons::INFO, 13.0).color(theme.colors.subtext0))
+            .child(icon(&icons::INFO, 13.0).color(theme.colors.text_muted))
             .child(
                 text(ctx.strings.binary_notice())
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
     };
 
@@ -43,11 +43,11 @@ pub(super) fn render_expanded_diff(
             .gap(8.0)
             .center_y()
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-            .child(icon(&icons::INFO, 13.0).color(theme.colors.subtext0))
+            .child(icon(&icons::INFO, 13.0).color(theme.colors.text_muted))
             .child(
                 text(ctx.strings.unchanged_notice())
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
     }
 
@@ -87,7 +87,7 @@ pub(super) fn render_expanded_diff(
     let mut body = col()
         .key(format!("{file_key}-body"))
         .w_full()
-        .fill(theme.colors.crust)
+        .fill(theme.colors.sunken)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
 
     // Optional omission/loading banner with inline Retry on transient blob fetch failure.
@@ -157,7 +157,7 @@ fn info_banner(message: &str, action: Option<El>, theme: &UsineTheme) -> El {
         .gap(10.0)
         .center_y()
         .justify_between()
-        .fill(theme.colors.surface0.alpha(0.45))
+        .fill(theme.colors.surface.alpha(0.45))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
             row()
@@ -166,11 +166,11 @@ fn info_banner(message: &str, action: Option<El>, theme: &UsineTheme) -> El {
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .child(icon(&icons::INFO, 13.0).color(theme.colors.subtext0))
+                .child(icon(&icons::INFO, 13.0).color(theme.colors.text_muted))
                 .child(
                     text(message.to_owned())
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .wrap()
                         .shrink(),
                 ),
@@ -200,7 +200,7 @@ fn render_mode_toolbar(
         .padding(2.0)
         .gap(2.0)
         .radius(theme.kit.radius.sm)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .border(1.0, theme.colors.border_subtle);
 
     for (mode, label, suffix) in modes {
@@ -214,14 +214,14 @@ fn render_mode_toolbar(
                 .center()
                 .radius(4.0)
                 .fill(if selected {
-                    theme.colors.mauve.alpha(0.16)
+                    theme.colors.accent.alpha(0.16)
                 } else {
                     Color::TRANSPARENT
                 })
                 .hover(if selected {
-                    theme.colors.mauve.alpha(0.20)
+                    theme.colors.accent.alpha(0.20)
                 } else {
-                    theme.colors.surface0.alpha(0.65)
+                    theme.colors.surface.alpha(0.65)
                 })
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
@@ -237,11 +237,15 @@ fn render_mode_toolbar(
                 })
                 .child(
                     text(label)
-                        .font(TextStyle::new(11.5, if selected { 600.0 } else { 400.0 }).lh(14.0))
-                        .color(if selected {
-                            theme.colors.mauve
+                        .font(if selected {
+                            theme.badge_xs_bold()
                         } else {
-                            theme.colors.subtext0
+                            theme.badge_xs()
+                        })
+                        .color(if selected {
+                            theme.colors.accent
+                        } else {
+                            theme.colors.text_muted
                         }),
                 ),
         );
@@ -252,7 +256,7 @@ fn render_mode_toolbar(
         .px(12.0)
         .py(6.0)
         .justify_end()
-        .fill(theme.colors.mantle.alpha(0.55))
+        .fill(theme.colors.panel.alpha(0.55))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(seg)
 }

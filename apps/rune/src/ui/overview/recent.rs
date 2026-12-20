@@ -5,7 +5,7 @@ use crate::ui::components::{item_mark_el, panel_card, section_heading};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::{run_verdict_el, short_loop_name};
 use chrono::{DateTime, Utc};
-use rune::{Align, Cursor, El, TextStyle, col, row, text};
+use rune::{Align, Cursor, El, col, row, text};
 use usine_rune_core::api::types::{
     AttemptOutcomeView, LastOutcomeView, RunSummaryView, run_verdict_view,
 };
@@ -60,12 +60,12 @@ pub(super) fn recent_runs_section(
         return section.child(
             text("No recent runs")
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
     let head_style = theme.kit.ty.small_medium;
-    let muted = theme.colors.subtext0;
+    let muted = theme.colors.text_muted;
     let table_head = overview_table_header("overview-recent-runs-header", theme)
         .child(
             text("Item")
@@ -104,8 +104,8 @@ pub(super) fn recent_runs_section(
                 .child(text("Closed").font(head_style).color(muted)),
         );
 
-    let loop_style = TextStyle::new(12.0, 500.0).lh(20.0);
-    let closed_style = TextStyle::new(12.0, 400.0).lh(20.0).features("'tnum' 1");
+    let loop_style = theme.table_cell_medium();
+    let closed_style = theme.table_cell_tabular();
 
     let mut table_inner = col().w_full().min_w(680.0).child(table_head);
     for (idx, entry) in outcomes.iter().enumerate() {
@@ -144,7 +144,7 @@ pub(super) fn recent_runs_section(
             .py(10.0)
             .gap(12.0)
             .center_y()
-            .hover(theme.colors.surface0.alpha(0.65))
+            .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
             .child(
@@ -169,7 +169,7 @@ pub(super) fn recent_runs_section(
                     .w(RECENT_COL_LOOP)
                     .shrink_by(0.0)
                     .font(loop_style)
-                    .color(theme.colors.mauve)
+                    .color(theme.colors.accent)
                     .truncate()
                     .help(run.loop_name.clone()),
             )
@@ -192,7 +192,7 @@ pub(super) fn recent_runs_section(
                         text(dur_label)
                             .align(Align::End)
                             .font(theme.mono_table())
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
             )
             .child(
@@ -206,7 +206,7 @@ pub(super) fn recent_runs_section(
                         text(LiveClockKind::OverviewAgo.placeholder())
                             .align(Align::End)
                             .font(closed_style)
-                            .color(theme.colors.subtext0)
+                            .color(theme.colors.text_muted)
                             .help(full_time_label(&entry.closed_at))
                             .live_text(&ago_handle),
                     ),

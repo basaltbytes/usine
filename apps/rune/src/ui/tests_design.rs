@@ -101,13 +101,7 @@ fn page_titles_actions_and_content_align_at_both_widths() {
             let header = keyed(&elements, "page-header");
             if !split {
                 let available: f32 = if size.0 == 1360.0 { 1067.0 } else { 667.0 };
-                let width = match scene {
-                    "agent-detail" | "worker-detail" | "instance-settings" | "project-settings" => {
-                        available.min(920.0)
-                    }
-                    _ => available,
-                };
-                assert_eq!(header.rect[2], width, "{context}");
+                assert_eq!(header.rect[2], available, "{context}");
             }
             check_page_content(scene, &elements, header, &context);
             for button in elements.iter().filter(|e| is_page_action(&elements, e)) {
@@ -184,8 +178,12 @@ fn task_actions_align_with_the_first_line_of_a_wrapped_title() {
 
 fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInfo, context: &str) {
     let title = keyed(elements, "page-title");
-    let subtitle = keyed(elements, "page-subtitle");
-    assert_eq!(subtitle.rect[1], bottom(title) + 4.0, "{context}");
+    if let Some(subtitle) = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("page-subtitle"))
+    {
+        assert_eq!(subtitle.rect[1], bottom(title) + 4.0, "{context}");
+    }
     match scene {
         "loops-list" => {
             assert_eq!(title.text.as_deref(), Some("Loops"));
@@ -257,5 +255,54 @@ fn conversations_pane_header_dividers_meet() {
                 "{size:?} unread={unread}"
             );
         }
+    }
+}
+
+#[test]
+fn settings_tabs_stay_in_place_when_switching_tabs() {
+    for size in SIZES {
+        let first_tab_origin = |scene: &str| {
+            let (rt, _rx) = mount_scene(scene, size, |_| {});
+            let elements = rt.elements();
+            let tab = elements
+                .iter()
+                .find(|e| e.role == "tab")
+                .unwrap_or_else(|| panic!("missing tab in {scene}"));
+            (tab.rect[0], tab.rect[1])
+        };
+
+        assert_eq!(
+            first_tab_origin("project-settings"),
+            first_tab_origin("project-access"),
+            "project settings tabs shifted at {size:?}"
+        );
+        assert_eq!(
+            first_tab_origin("instance-settings"),
+            first_tab_origin("access"),
+            "instance settings tabs shifted at {size:?}"
+        );
+        assert_eq!(
+            first_tab_origin("instance-settings"),
+            first_tab_origin("history"),
+            "instance history tabs shifted at {size:?}"
+        );
+    }
+}
+
+#[test]
+fn all_scenes_render_cleanly_in_light_theme() {
+    for &(scene, _) in scenes() {
+        let (rt, _rx) = mount_scene(scene, (1360.0, 860.0), |s| {
+            s.theme = UsineTheme::latte();
+        });
+        assert_eq!(
+            rt.paint_keep_mismatches(),
+            0,
+            "latte theme PaintKeep mismatch in {scene}"
+        );
+        assert!(
+            !rt.elements().is_empty(),
+            "latte theme rendered empty tree for {scene}"
+        );
     }
 }

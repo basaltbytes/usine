@@ -11,7 +11,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, loading_skeleton_panel};
+use crate::ui::components::{empty_state, error_retry_callout, loading_skeleton_panel};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     PageKind, field_block, settings_card, settings_page, settings_page_header, status_pill,
@@ -63,13 +63,16 @@ pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El
         .build(&theme.kit)
         .key("members-refresh");
 
+    let subtitle =
+        (!(ui.loading && ui.members.is_empty())).then(|| format!("{} enrolled", ui.members.len()));
+
     let body = col()
         .key("members-content")
         .w_full()
         .gap(20.0)
         .child(settings_page_header(
             "Members",
-            Some("Role bindings control access to the instance and projects."),
+            subtitle.as_deref(),
             Some(refresh_btn),
             theme,
         ))
@@ -89,7 +92,7 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
             .padding(16.0)
             .gap(8.0)
             .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
+            .fill(theme.colors.panel)
             .border(1.0, theme.colors.warning.alpha(0.38))
             .child(
                 row()
@@ -108,7 +111,7 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
                     "This instance acts on GitHub as @{login}, so only @{login} can sign in. Switch to a GitHub App to add additional members."
                 ))
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext1)
+                .color(theme.colors.text_secondary)
                 .wrap(),
             );
     }
@@ -165,13 +168,7 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
         );
     }
 
-    settings_card(
-        "Add member",
-        Some("Enroll a GitHub user so they can sign in."),
-        None,
-        form_body,
-        theme,
-    )
+    settings_card("Add member", None, None, form_body, theme)
 }
 
 fn binding_chip(binding: &RoleBindingView, theme: &UsineTheme) -> El {
@@ -192,9 +189,9 @@ fn binding_chip(binding: &RoleBindingView, theme: &UsineTheme) -> El {
     };
     let tone = match binding.role.as_str() {
         "admin" => theme.colors.run_succeeded,
-        "maintainer" => theme.colors.mauve,
+        "maintainer" => theme.colors.accent,
         "operator" => theme.colors.run_active,
-        _ => theme.colors.subtext1,
+        _ => theme.colors.text_secondary,
     };
     let safe_name = sanitize_key_segment(&binding.name);
     let label = format!("{} · {scope_text}", binding.role);
@@ -262,7 +259,7 @@ fn member_row(
                 member.id, member.added_by
             ))
             .font(theme.tabular_xs())
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .wrap(),
         );
 
@@ -270,7 +267,7 @@ fn member_row(
         col().grow(1.5).shrink().min_w(0.0).child(
             text("No bindings")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
     } else {
         let mut chips = row()
@@ -357,7 +354,7 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
         } else {
             format!("{} members", ui.members.len())
         },
-        theme.colors.subtext1,
+        theme.colors.text_secondary,
         theme,
     );
 
@@ -375,37 +372,20 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
     }
 
     if ui.loading && ui.members.is_empty() {
-        body = body.child(loading_skeleton_panel(
-            "Loading members…",
-            "Fetching enrolled instance members.",
-            3,
+        body = body.child(loading_skeleton_panel("Loading members…", "", 3, theme));
+    } else if let Some(err) = &ui.error {
+        body = body.child(error_retry_callout(
+            "members-load-error",
+            "Could not load members",
+            err.clone(),
+            "members-load-retry",
+            |s: &mut AppState| {
+                s.members_ui.loading = true;
+                s.members_ui.error = None;
+                s.send(AppCommand::LoadMembers);
+            },
             theme,
         ));
-    } else if let Some(err) = &ui.error {
-        body = body
-            .child(
-                Callout::danger()
-                    .role("alert")
-                    .title("Could not load members")
-                    .description(err.clone())
-                    .build(&theme.kit)
-                    .key("members-load-error"),
-            )
-            .child(
-                row().child(
-                    Button::new("Retry")
-                        .icon(&icons::REFRESH)
-                        .variant(ButtonVariant::Outline)
-                        .control_size(ControlSize::Regular)
-                        .on_press(|s: &mut AppState| {
-                            s.members_ui.loading = true;
-                            s.members_ui.error = None;
-                            s.send(AppCommand::LoadMembers);
-                        })
-                        .build(&theme.kit)
-                        .key("members-load-retry"),
-                ),
-            );
     } else if ui.members.is_empty() {
         body = body.child(empty_state(
             &icons::USERS,
@@ -427,27 +407,27 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
                 .px(12.0)
                 .py(8.0)
                 .gap(14.0)
-                .fill(theme.colors.surface0.alpha(0.32))
+                .fill(theme.colors.surface.alpha(0.32))
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(
                     col().grow(1.7).shrink().min_w(160.0).child(
                         text("Member")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     col().grow(1.5).shrink().min_w(140.0).child(
                         text("Bindings")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     row().w(248.0).shrink_by(0.0).justify_end().child(
                         text("Actions")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 ),
         );

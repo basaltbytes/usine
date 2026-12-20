@@ -8,7 +8,7 @@ mod models;
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::settings::editor::{choice_pills, status_pill};
+use crate::ui::components::{choice_pills, error_retry_callout, panel_card, tone_pill};
 use crate::ui::statistics::charts::tasks_done_chart;
 use crate::ui::statistics::details::run_details_disclosure;
 use crate::ui::statistics::models::overview_agent_models_card;
@@ -17,7 +17,7 @@ use metrics::{
     kpi_first_time_right_card, kpi_tasks_done_card, kpi_tokens_per_task_card, time_per_task_card,
 };
 use rune::{El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Skeleton};
+use rune_kit::Skeleton;
 use usine_rune_core::api::types::{StatisticsView, StatisticsWindow, UntimedTasksView};
 use usine_rune_core::commands::AppCommand;
 
@@ -29,8 +29,8 @@ pub use agents::agent_models_section;
 
 /// Compact hashable fingerprint of the active [`UsineTheme`] for `rune::memo` version keys.
 pub(crate) fn theme_fingerprint(theme: &UsineTheme) -> [u32; 8] {
-    let bg = theme.colors.mantle;
-    let accent = theme.colors.mauve;
+    let bg = theme.colors.panel;
+    let accent = theme.colors.accent;
     [
         bg.r.to_bits(),
         bg.g.to_bits(),
@@ -178,37 +178,15 @@ fn window_options() -> Vec<(String, String)> {
 }
 
 fn untimed_line(u: &UntimedTasksView) -> String {
-    let day = utc_day_label(&u.before);
-    if u.tasks == 1 {
-        format!("1 task before {day} lacks timing and is left out")
-    } else {
-        format!(
-            "{} tasks before {day} lack timing and are left out",
-            format_int(u.tasks)
-        )
-    }
+    format!("{} missing timing", format_int(u.tasks))
 }
 
 fn unmetered_line(tasks: u64) -> String {
-    if tasks == 1 {
-        "1 task lacks token reports and is left out of tokens".to_owned()
-    } else {
-        format!(
-            "{} tasks lack token reports and are left out of tokens",
-            format_int(tasks)
-        )
-    }
+    format!("{} missing tokens", format_int(tasks))
 }
 
 fn unpriced_line(tasks: u64) -> String {
-    if tasks == 1 {
-        "1 task lacks a price and is left out of the median price".to_owned()
-    } else {
-        format!(
-            "{} tasks lack a price and are left out of the median price",
-            format_int(tasks)
-        )
-    }
+    format!("{} unpriced", format_int(tasks))
 }
 
 fn memory_kills_summary(kills: u64, attempts: u64, repeated: u64) -> String {
@@ -225,7 +203,7 @@ fn memory_kills_summary(kills: u64, attempts: u64, repeated: u64) -> String {
 // ---------------------------------------------------------------------------
 
 fn loading_skeleton_grid(theme: &UsineTheme) -> El {
-    let shimmer = theme.colors.surface0.alpha(0.70);
+    let shimmer = theme.colors.surface.alpha(0.70);
     let make_card = |key: &str| {
         col()
             .key(key.to_owned())
@@ -234,7 +212,7 @@ fn loading_skeleton_grid(theme: &UsineTheme) -> El {
             .padding(16.0)
             .gap(10.0)
             .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
+            .fill(theme.colors.panel)
             .border(1.0, theme.colors.border_subtle)
             .child(
                 Skeleton::new()
@@ -273,13 +251,8 @@ fn loading_skeleton_grid(theme: &UsineTheme) -> El {
                 .child(make_card("stats-skel-3")),
         )
         .child(
-            col()
-                .w_full()
-                .padding(16.0)
+            panel_card(theme)
                 .gap(10.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.mantle)
-                .border(1.0, theme.colors.border_subtle)
                 .child(
                     Skeleton::new()
                         .width(120.0)
@@ -333,7 +306,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
         row()
             .gap(8.0)
             .center_y()
-            .child(icon(&icons::CHART, 16.0).color(theme.colors.mauve))
+            .child(icon(&icons::CHART, 16.0).color(theme.colors.accent))
             .child(
                 text("Statistics")
                     .font(theme.heading_lg())
@@ -345,7 +318,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
             text(sub)
                 .key("stats-window-subtitle")
                 .font(theme.tabular_xs())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
@@ -377,18 +350,11 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
 
         if data.tasks.is_empty() {
             body = body.child(
-                row()
-                    .key("stats-empty-note")
-                    .w_full()
-                    .padding(16.0)
-                    .radius(theme.kit.radius.md)
-                    .fill(theme.colors.mantle)
-                    .border(1.0, theme.colors.border_subtle)
-                    .child(
-                        text(format!("No tasks done {}.", window_phrase(data.window)))
-                            .font(theme.kit.ty.ui)
-                            .color(theme.colors.subtext0),
-                    ),
+                panel_card(theme).key("stats-empty-note").child(
+                    text(format!("No tasks done {}.", window_phrase(data.window)))
+                        .font(theme.kit.ty.ui)
+                        .color(theme.colors.text_muted),
+                ),
             );
         } else {
             // 1. Primary KPI cards row.
@@ -414,14 +380,9 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
             body = body.child(kpis);
 
             // 2. Tasks Done chart card.
-            let chart_card = col()
+            let chart_card = panel_card(theme)
                 .key("stats-tasks-chart-card")
-                .w_full()
-                .padding(16.0)
                 .gap(10.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.mantle)
-                .border(1.0, theme.colors.border_subtle)
                 .child(
                     row()
                         .w_full()
@@ -436,13 +397,13 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
                             .font(theme.kit.ty.ui_medium)
                             .color(theme.colors.text),
                         )
-                        .child(status_pill(
+                        .child(tone_pill(
                             if data.bucket == "day" {
                                 "Log scale"
                             } else {
                                 "Weekly"
                             },
-                            theme.colors.sapphire,
+                            theme.colors.info,
                             theme,
                         )),
                 )
@@ -468,7 +429,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
                 let mut models_block = col().key("stats-models-section").w_full().gap(10.0).child(
                     text("Models")
                         .font(theme.kit.ty.ui_medium)
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 );
                 for agent_entry in active_agents {
                     models_block = models_block.child(overview_agent_models_card(
@@ -498,10 +459,10 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
             }
             if !gaps.is_empty() {
                 body = body.child(
-                    text(gaps.join("; "))
+                    text(gaps.join(" · "))
                         .key("stats-gaps-footnote")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .wrap(),
                 );
             }
@@ -513,56 +474,34 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
         section = section.child(body);
     } else if let Some(err) = &stats.error {
         section = section.child(
-            col()
-                .key("stats-error-block")
-                .w_full()
-                .gap(8.0)
-                .child(
-                    Callout::danger()
-                        .role("alert")
-                        .title("Could not load statistics")
-                        .description(err.clone())
-                        .build(&theme.kit)
-                        .key("stats-load-error"),
-                )
-                .child(
-                    row().child(
-                        Button::new("Retry")
-                            .icon(&icons::REFRESH)
-                            .variant(ButtonVariant::Outline)
-                            .control_size(ControlSize::Regular)
-                            .on_press(|s: &mut AppState| {
-                                s.statistics.loading = true;
-                                s.statistics.error = None;
-                                s.send(AppCommand::LoadStatistics {
-                                    window: s.statistics.window,
-                                });
-                            })
-                            .build(&theme.kit)
-                            .key("stats-load-retry"),
-                    ),
-                ),
+            error_retry_callout(
+                "stats-load-error",
+                "Could not load statistics",
+                err.clone(),
+                "stats-load-retry",
+                |s: &mut AppState| {
+                    s.statistics.loading = true;
+                    s.statistics.error = None;
+                    s.send(AppCommand::LoadStatistics {
+                        window: s.statistics.window,
+                    });
+                },
+                theme,
+            )
+            .key("stats-error-block"),
         );
     } else if stats.loading {
         section = section.child(loading_skeleton_grid(theme));
     } else {
         section = section.child(
-            row()
-                .key("stats-idle-note")
-                .w_full()
-                .px(16.0)
-                .py(12.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.mantle)
-                .border(1.0, theme.colors.border_subtle)
-                .child(
-                    text(format!(
-                        "No statistics loaded yet ({}).",
-                        stats.window.as_query_str()
-                    ))
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0),
-                ),
+            panel_card(theme).key("stats-idle-note").py(12.0).child(
+                text(format!(
+                    "No statistics loaded yet ({}).",
+                    stats.window.as_query_str()
+                ))
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.text_muted),
+            ),
         );
     }
 
@@ -897,11 +836,7 @@ mod tests {
         assert!(texts.iter().any(|t| t == "Harness Alpha"));
         assert!(texts.iter().any(|t| t == "model-alpha"));
         assert!(texts.iter().any(|t| t.contains("3 memory kills")));
-        assert!(
-            texts
-                .iter()
-                .any(|t| t.contains("1 task before 12 Nov lacks timing"))
-        );
+        assert!(texts.iter().any(|t| t.contains("1 missing timing")));
 
         // Switch window to 7d -> updates window & dispatches LoadStatistics { window: Days7 }.
         rt.click("stats-window-7d");
@@ -1108,15 +1043,8 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 
-        // Old 6-chip strip is removed; legend hint is shown.
+        // Old 6-chip strip is removed.
         assert!(rt.find("stats-recent-tasks-strip").is_none());
-        let texts = collect_texts(&rt);
-        assert!(
-            texts
-                .iter()
-                .any(|t| t == "Hover dots to inspect · click to open task"),
-            "scatter legend must show hover/click hint"
-        );
 
         let (plot_rect, _) = rt
             .presented("stats-scatter-plot-wrap")
@@ -1333,9 +1261,9 @@ mod tests {
             rt.state.statistics.weekly_hover.tip_line2.get().as_ref(),
             "1 task · median 30 min"
         );
-        assert_eq!(
-            rt.state.statistics.weekly_hover.tip_line3.get().as_ref(),
-            "Completed in UTC week"
+        assert!(
+            rt.state.statistics.weekly_hover.tip_line3.get().is_empty(),
+            "weekly tooltip omits redundant UTC week third line"
         );
         rt.pointer_move(2.0, 2.0);
         rt.frame(1.0 / 60.0);

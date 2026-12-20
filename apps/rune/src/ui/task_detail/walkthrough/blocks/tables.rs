@@ -1,6 +1,6 @@
 use crate::theme::{UsineTheme, icons};
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, file_status_tone, inline};
-use rune::{El, TextStyle, col, icon, row, text};
+use rune::{El, col, icon, row, text};
 use usine_rune_core::walkthrough::{I18nRow, Inline, MatrixRow};
 
 pub(super) fn render_matrix(
@@ -14,14 +14,14 @@ pub(super) fn render_matrix(
         .px(12.0)
         .py(8.0)
         .gap(10.0)
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .child(col().w(200.0));
     for col_title in head {
         header = header.child(
             row().grow(1.0).shrink().min_w(54.0).center().child(
                 text(col_title.clone())
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         );
     }
@@ -31,7 +31,7 @@ pub(super) fn render_matrix(
         .w_full()
         .radius(theme.kit.radius.md)
         .clip_rounded(theme.kit.radius.md)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .border(1.0, theme.colors.border_subtle)
         .child(header);
 
@@ -57,7 +57,7 @@ pub(super) fn render_matrix(
             r = r.child(row().grow(1.0).shrink().min_w(54.0).center().child(if val {
                 icon(&icons::CHECK, 14.0).color(theme.colors.run_succeeded)
             } else {
-                icon(&icons::MINUS, 13.0).color(theme.colors.overlay0)
+                icon(&icons::MINUS, 13.0).color(theme.colors.text_faint)
             }));
         }
 
@@ -79,7 +79,7 @@ pub(super) fn render_table(
         .w_full()
         .radius(theme.kit.radius.md)
         .clip_rounded(theme.kit.radius.md)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .border(1.0, theme.colors.border_subtle);
 
     if !head.is_empty() {
@@ -88,13 +88,13 @@ pub(super) fn render_table(
             .px(12.0)
             .py(8.0)
             .gap(12.0)
-            .fill(theme.colors.mantle);
+            .fill(theme.colors.panel);
         for cell in head {
             hdr = hdr.child(col().grow(1.0).shrink().min_w(90.0).child(
                 inline::render_inlines_styled(
                     cell,
                     theme.kit.ty.small_medium,
-                    theme.colors.subtext0,
+                    theme.colors.text_muted,
                     theme,
                 ),
             ));
@@ -116,7 +116,7 @@ pub(super) fn render_table(
             let (font, color) = if first_col_mono && c_idx == 0 {
                 (theme.mono_sm(), theme.colors.text)
             } else {
-                (theme.kit.ty.ui, theme.colors.subtext1)
+                (theme.kit.ty.ui, theme.colors.text_secondary)
             };
             r = r.child(
                 col()
@@ -147,33 +147,33 @@ pub(super) fn render_i18n(
         .px(12.0)
         .py(8.0)
         .gap(12.0)
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .child(
             col().grow(2.0).shrink().min_w(160.0).child(
                 text(h_file)
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         )
         .child(
             col().w(84.0).shrink_by(0.0).clip_soft(0.0).child(
                 text(h_lang)
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         )
         .child(
             col().w(96.0).shrink_by(0.0).clip_soft(0.0).child(
                 text(h_lines)
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         )
         .child(
             col().grow(1.0).shrink().min_w(120.0).child(
                 text(h_entries)
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         );
 
@@ -181,7 +181,7 @@ pub(super) fn render_i18n(
         .w_full()
         .radius(theme.kit.radius.md)
         .clip_rounded(theme.kit.radius.md)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .border(1.0, theme.colors.border_subtle)
         .child(header);
 
@@ -198,11 +198,7 @@ pub(super) fn render_i18n(
                         .radius(4.0)
                         .fill(tone.alpha(0.14))
                         .border(1.0, tone.alpha(0.35))
-                        .child(
-                            text(item.status.as_str())
-                                .font(TextStyle::new(10.5, 600.0).mono().lh(13.0))
-                                .color(tone),
-                        ),
+                        .child(text(item.status.as_str()).font(theme.mono_xs()).color(tone)),
                 )
                 .child(
                     text(item.path.clone())
@@ -216,7 +212,7 @@ pub(super) fn render_i18n(
             file_cell = file_cell.child(
                 text(row_note.clone())
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .wrap(),
             );
         }
@@ -300,7 +296,7 @@ pub(super) fn render_i18n(
         wrap = wrap.child(inline::render_inlines_styled(
             caption,
             theme.kit.ty.small,
-            theme.colors.subtext0,
+            theme.colors.text_muted,
             theme,
         ));
     }

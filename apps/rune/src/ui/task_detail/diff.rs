@@ -5,7 +5,7 @@ mod header;
 use crate::state::{AppState, TaskState};
 use crate::theme::{UsineTheme, icons};
 use header::render_file_header;
-use rune::{Color, Cursor, El, KeyEvent, TextStyle, Tx, col, icon, row, text};
+use rune::{Color, Cursor, El, KeyEvent, Tx, col, icon, row, text};
 use rune_kit::diff::{
     DiffLabel, DiffLook, DiffMode, DiffState, DiffView, FileDiff, FoldRow, parse,
 };
@@ -67,7 +67,7 @@ pub fn status_badge_spec(status: &str, theme: &UsineTheme) -> (&'static str, Col
     match WireStatus::parse(status) {
         WireStatus::Added => ("A", theme.colors.run_succeeded),
         WireStatus::Deleted => ("D", theme.colors.run_failed),
-        WireStatus::Renamed | WireStatus::Copied => ("R", theme.colors.mauve),
+        WireStatus::Renamed | WireStatus::Copied => ("R", theme.colors.accent),
         WireStatus::Modified => ("M", theme.colors.run_active),
     }
 }
@@ -190,15 +190,15 @@ fn extract_hunks(raw: &str) -> Option<&str> {
     None
 }
 
-/// Builds the Catppuccin Mocha [`DiffLook`] palette for [`DiffView`].
+/// Builds the themed [`DiffLook`] palette for [`DiffView`].
 pub fn catppuccin_diff_look(theme: &UsineTheme) -> DiffLook {
     let c = &theme.colors;
     DiffLook::from_kit(&theme.kit)
-        .bg(c.base)
-        .header(c.mantle)
+        .bg(c.canvas)
+        .header(c.panel)
         .border(c.border_subtle)
-        .accent(c.mauve, c.crust)
-        .selection(c.mauve.alpha(0.24))
+        .accent(c.accent, c.ink_on_accent)
+        .selection(c.accent.alpha(0.24))
 }
 
 /// Renders the PR diff toolbar (`Unified` / `Split`, `Wrap`, `Expand all` / `Collapse all`)
@@ -257,13 +257,13 @@ pub fn file_changes_view(
         .center_y()
         .justify_between()
         .flex_wrap()
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
             row()
                 .gap(10.0)
                 .center_y()
-                .child(icon(&icons::FILE_DIFF, 14.0).color(theme.colors.subtext0))
+                .child(icon(&icons::FILE_DIFF, 14.0).color(theme.colors.text_muted))
                 .child(
                     text(format!("{total_files} {count_word} changed"))
                         .font(theme.kit.ty.small_medium)
@@ -375,7 +375,7 @@ pub fn file_changes_view(
             row().w_full().padding(24.0).child(
                 text("No files changed in this comparison.")
                     .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         );
     }
@@ -457,7 +457,7 @@ fn render_mode_segmented(pull_number: u64, active: DiffMode, theme: &UsineTheme)
         .padding(2.0)
         .gap(2.0)
         .radius(theme.kit.radius.sm)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .border(1.0, theme.colors.border_subtle);
 
     for (mode, label, suffix) in modes {
@@ -472,14 +472,14 @@ fn render_mode_segmented(pull_number: u64, active: DiffMode, theme: &UsineTheme)
                 .center()
                 .radius(4.0)
                 .fill(if selected {
-                    theme.colors.mauve.alpha(0.16)
+                    theme.colors.accent.alpha(0.16)
                 } else {
                     Color::TRANSPARENT
                 })
                 .hover(if selected {
-                    theme.colors.mauve.alpha(0.22)
+                    theme.colors.accent.alpha(0.22)
                 } else {
-                    theme.colors.surface0.alpha(0.65)
+                    theme.colors.surface.alpha(0.65)
                 })
                 .cursor(Cursor::Pointer)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -493,11 +493,15 @@ fn render_mode_segmented(pull_number: u64, active: DiffMode, theme: &UsineTheme)
                 })
                 .child(
                     text(label)
-                        .font(TextStyle::new(11.5, if selected { 600.0 } else { 400.0 }).lh(14.0))
-                        .color(if selected {
-                            theme.colors.mauve
+                        .font(if selected {
+                            theme.badge_xs_bold()
                         } else {
-                            theme.colors.subtext0
+                            theme.badge_xs()
+                        })
+                        .color(if selected {
+                            theme.colors.accent
+                        } else {
+                            theme.colors.text_muted
                         }),
                 ),
         );
@@ -516,22 +520,22 @@ fn render_wrap_toggle(pull_number: u64, wrap: bool, theme: &UsineTheme) -> El {
         .center()
         .radius(theme.kit.radius.sm)
         .fill(if wrap {
-            theme.colors.mauve.alpha(0.16)
+            theme.colors.accent.alpha(0.16)
         } else {
-            theme.colors.base
+            theme.colors.canvas
         })
         .border(
             1.0,
             if wrap {
-                theme.colors.mauve.alpha(0.45)
+                theme.colors.accent.alpha(0.45)
             } else {
                 theme.colors.border_subtle
             },
         )
         .hover(if wrap {
-            theme.colors.mauve.alpha(0.22)
+            theme.colors.accent.alpha(0.22)
         } else {
-            theme.colors.surface0.alpha(0.65)
+            theme.colors.surface.alpha(0.65)
         })
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
@@ -545,11 +549,15 @@ fn render_wrap_toggle(pull_number: u64, wrap: bool, theme: &UsineTheme) -> El {
         })
         .child(
             text("Wrap")
-                .font(TextStyle::new(11.5, if wrap { 600.0 } else { 400.0 }).lh(14.0))
-                .color(if wrap {
-                    theme.colors.mauve
+                .font(if wrap {
+                    theme.badge_xs_bold()
                 } else {
-                    theme.colors.subtext0
+                    theme.badge_xs()
+                })
+                .color(if wrap {
+                    theme.colors.accent
+                } else {
+                    theme.colors.text_muted
                 }),
         )
 }

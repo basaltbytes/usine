@@ -16,7 +16,7 @@ use crate::ui::settings::tabs::{instance_settings_tabs, project_settings_tabs};
 use editor::{binding_create_panel, binding_detail_page};
 use grants::{allowed_calls_card, standing_grants_card};
 use rune::{Color, Cursor, El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::{PermissionScope, RoleBindingView};
 
@@ -53,12 +53,7 @@ pub fn project_access_view(
         .key(format!("project-access-content-{safe_project}"))
         .w_full()
         .gap(20.0)
-        .child(settings_page_header(
-            "Access",
-            Some("Project role bindings and standing supervisor grants."),
-            new_btn,
-            theme,
-        ))
+        .child(settings_page_header("Access", None, new_btn, theme))
         .child(project_settings_tabs(state, project, theme));
 
     if creating_binding {
@@ -71,18 +66,12 @@ pub fn project_access_view(
 
     content = content.child(standing_grants_card(state, project, theme));
 
-    col()
-        .key(format!("project-access-page-{safe_project}"))
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .child(settings_page(
-            &format!("project-access-scroll-{safe_project}"),
-            PageKind::List,
-            content,
-            theme,
-        ))
+    settings_page(
+        &format!("project-access-scroll-{safe_project}"),
+        PageKind::List,
+        content,
+        theme,
+    )
 }
 
 /// Renders `Route::ProjectBinding`.
@@ -93,22 +82,13 @@ pub fn project_binding_view(
     theme: &UsineTheme,
     _overlays: &mut Vec<El>,
 ) -> El {
-    let safe_project = sanitize_key_segment(project);
     let safe_binding = sanitize_key_segment(binding);
-    col()
-        .key(format!(
-            "project-binding-page-{safe_project}-{safe_binding}"
-        ))
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .child(settings_page(
-            &format!("project-binding-scroll-{safe_binding}"),
-            PageKind::Form,
-            binding_detail_page(state, Some(project), binding, theme),
-            theme,
-        ))
+    settings_page(
+        &format!("project-binding-scroll-{safe_binding}"),
+        PageKind::Form,
+        binding_detail_page(state, Some(project), binding, theme),
+        theme,
+    )
 }
 
 /// Renders `Route::InstanceAccess`.
@@ -134,12 +114,7 @@ pub fn instance_access_view(state: &AppState, theme: &UsineTheme, _overlays: &mu
         .key("instance-access-content")
         .w_full()
         .gap(20.0)
-        .child(settings_page_header(
-            "Access",
-            Some("Instance role bindings and calls executed by supervisor turns."),
-            new_btn,
-            theme,
-        ))
+        .child(settings_page_header("Access", None, new_btn, theme))
         .child(instance_settings_tabs(state, theme));
 
     if creating_binding {
@@ -152,18 +127,7 @@ pub fn instance_access_view(state: &AppState, theme: &UsineTheme, _overlays: &mu
 
     content = content.child(allowed_calls_card(state, theme));
 
-    col()
-        .key("instance-access-page")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .child(settings_page(
-            "instance-access-scroll",
-            PageKind::List,
-            content,
-            theme,
-        ))
+    settings_page("instance-access-scroll", PageKind::List, content, theme)
 }
 
 /// Renders `Route::InstanceBinding`.
@@ -174,18 +138,12 @@ pub fn instance_binding_view(
     _overlays: &mut Vec<El>,
 ) -> El {
     let safe_binding = sanitize_key_segment(binding);
-    col()
-        .key(format!("instance-binding-page-{safe_binding}"))
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .child(settings_page(
-            &format!("instance-binding-scroll-{safe_binding}"),
-            PageKind::Form,
-            binding_detail_page(state, None, binding, theme),
-            theme,
-        ))
+    settings_page(
+        &format!("instance-binding-scroll-{safe_binding}"),
+        PageKind::Form,
+        binding_detail_page(state, None, binding, theme),
+        theme,
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -354,10 +312,10 @@ fn role_label(role: &str) -> &'static str {
 fn role_tone(role: &str, theme: &UsineTheme) -> Color {
     match role {
         "admin" => theme.colors.run_succeeded,
-        "maintainer" => theme.colors.mauve,
+        "maintainer" => theme.colors.accent,
         "operator" => theme.colors.run_active,
-        "viewer" => theme.colors.subtext1,
-        _ => theme.colors.subtext0,
+        "viewer" => theme.colors.text_secondary,
+        _ => theme.colors.text_muted,
     }
 }
 
@@ -404,60 +362,43 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
         } else {
             format!("{} bindings", bindings.len())
         },
-        theme.colors.subtext1,
+        theme.colors.text_secondary,
         theme,
     );
 
-    let description = match project {
-        Some(_) => "Grants members viewer, operator, or maintainer access on this project.",
-        None => "Grants members administrator access across the entire instance.",
-    };
-
     let body = if bindings.is_empty() {
-        empty_state(
-            &icons::SHIELD,
-            "No role bindings",
-            "Create a role binding to grant an enrolled member access in this scope.",
-            None,
-            theme,
-        )
+        empty_state(&icons::SHIELD, "No role bindings", "", None, theme)
     } else {
-        let mut table = col()
-            .key("access-bindings-table")
-            .w_full()
-            .radius(theme.kit.radius.sm)
-            .border(1.0, theme.colors.border_subtle)
-            .clip_soft(0.0)
-            .child(
-                row()
-                    .w_full()
-                    .px(12.0)
-                    .py(8.0)
-                    .gap(12.0)
-                    .fill(theme.colors.surface0.alpha(0.32))
-                    .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-                    .child(
-                        col().grow(2.0).shrink().min_w(0.0).child(
-                            text("Binding")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
-                    )
-                    .child(
-                        col().grow(1.5).shrink().min_w(0.0).child(
-                            text("Member")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
-                    )
-                    .child(
-                        row().w(120.0).shrink_by(0.0).justify_end().child(
-                            text("Role")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
+        let mut table_inner = col().w_full().min_w(640.0).child(
+            row()
+                .w_full()
+                .px(12.0)
+                .py(8.0)
+                .gap(12.0)
+                .fill(theme.colors.surface.alpha(0.32))
+                .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+                .child(
+                    col().grow(2.0).shrink().min_w(0.0).child(
+                        text("Binding")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.text_muted),
                     ),
-            );
+                )
+                .child(
+                    col().grow(1.5).shrink().min_w(0.0).child(
+                        text("Member")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.text_muted),
+                    ),
+                )
+                .child(
+                    row().w(120.0).shrink_by(0.0).justify_end().child(
+                        text("Role")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.text_muted),
+                    ),
+                ),
+        );
 
         for (idx, binding) in bindings.iter().enumerate() {
             let (member_text, enrolled) = resolve_member_login(state, binding.member);
@@ -481,7 +422,7 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
                 .center_y()
                 .cursor(Cursor::Pointer)
                 .focusable(true)
-                .hover_fill(theme.colors.surface0.alpha(0.45))
+                .hover_fill(theme.colors.surface.alpha(0.45))
                 .on_press(move |s: &mut AppState| s.request_navigate(target_route.clone()))
                 .child(
                     col().grow(2.0).shrink().min_w(0.0).child(
@@ -502,7 +443,7 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
                         .color(if enrolled {
                             theme.colors.text
                         } else {
-                            theme.colors.subtext0
+                            theme.colors.text_muted
                         })
                         .truncate(),
                     ),
@@ -519,23 +460,29 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
                             role_tone(&binding.role, theme),
                             theme,
                         ))
-                        .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(theme.colors.overlay0)),
+                        .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(theme.colors.text_faint)),
                 );
             if idx > 0 {
                 tr = tr.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
             }
-            table = table.child(tr);
+            table_inner = table_inner.child(tr);
         }
-        table
+        col()
+            .key("access-bindings-table")
+            .w_full()
+            .radius(theme.kit.radius.sm)
+            .border(1.0, theme.colors.border_subtle)
+            .clip_soft(0.0)
+            .child(
+                col()
+                    .w_full()
+                    .scroll_x()
+                    .child(table_inner)
+                    .scroll_bar(&theme.kit),
+            )
     };
 
-    settings_card(
-        "Role bindings",
-        Some(description),
-        Some(count_pill),
-        body,
-        theme,
-    )
+    settings_card("Role bindings", None, Some(count_pill), body, theme)
 }
 
 #[cfg(test)]

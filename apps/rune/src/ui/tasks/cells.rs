@@ -1,16 +1,15 @@
 use super::{
     Align, AppState, BoardItemLink, BoardTaskView, COL_COST, COL_ELAPSED, COL_PR, COL_RUNS,
     COL_STATUS, COL_TOKENS, Cursor, DefaultHasher, El, Hash, Hasher, LiveText, Route, Span,
-    TaskRow, TaskStatus, TextStyle, UNPRICED_NOTE, UNTIMED_NOTE, UsineTheme, col,
-    duration_label_web, duration_placeholder, el, format_commas, format_cost, format_tokens,
-    full_time_label, icon, is_pr_kind, item_mark_el, item_state_icon, relative_time,
-    repository_mark_with_pixels, row, short_loop_name, short_prefix, state_dot, status_display,
-    task_duration_ms, text, usine_mark_running_el,
+    TaskRow, TaskStatus, UNPRICED_NOTE, UNTIMED_NOTE, UsineTheme, col, duration_label_web,
+    duration_placeholder, el, format_commas, format_cost, format_tokens, full_time_label, icon,
+    is_pr_kind, item_mark_el, item_state_icon, relative_time, repository_mark_with_pixels, row,
+    short_loop_name, short_prefix, state_dot, status_display, task_duration_ms, text,
 };
 
 pub(super) fn table_header(theme: &UsineTheme) -> El {
     let head_style = theme.kit.ty.small_medium;
-    let muted = theme.colors.subtext0;
+    let muted = theme.colors.text_muted;
     row()
         .key("tasks-table-header")
         .w_full()
@@ -243,7 +242,7 @@ pub(super) fn render_task_row(
                     text(t.repository.clone())
                         .help(t.repository.clone())
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .truncate()
                         .shrink()
                         .min_w(0.0),
@@ -278,7 +277,7 @@ pub(super) fn render_task_row(
         .py(12.0)
         .gap(12.0)
         .items_start()
-        .hover(theme.colors.surface0.alpha(0.45))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             s.navigate(Route::TaskDetail {
@@ -303,9 +302,7 @@ pub(super) fn render_task_row(
 
 fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> El {
     let disp = status_display(task_row, state);
-    let (glyph, glyph_top_pad) = if disp.is_running {
-        (usine_mark_running_el(12.0, theme), 4.0)
-    } else if disp.is_done {
+    let (glyph, glyph_top_pad) = if disp.is_done {
         (
             icon(
                 item_state_icon(&task_row.task.kind, &task_row.task.state),
@@ -319,7 +316,7 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
         (state_dot(disp.state_key, theme), 4.0)
     };
 
-    let status_font = TextStyle::new(12.0, 500.0).lh(20.0).features("'tnum' 1");
+    let status_font = theme.table_cell_tabular_medium();
     let status_text = if let Some(at) = disp.at {
         let ago = relative_time(at);
         let sep = " · ";
@@ -338,11 +335,11 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
             .spans([
                 Span::new(dot_start, ago_start)
                     .weight(400.0)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
                 Span::new(ago_start, ago_start + ago.len())
                     .weight(400.0)
                     .mono()
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ])
             .no_wrap_range(glue_start..(ago_start + ago.len()))
             .wrap()
@@ -398,14 +395,14 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
             row().pl(18.0).child(
                 row()
                     .radius(3.0)
-                    .hover(theme.colors.surface0)
+                    .hover(theme.colors.hover_subtle)
                     .cursor(Cursor::Pointer)
                     .help(handoff.reason.clone())
                     .on_press(move |s: &mut AppState| s.open_run_drawer(fix_id.clone()))
                     .child(
                         text(label)
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.mauve)
+                            .color(theme.colors.accent)
                             .truncate(),
                     ),
             ),
@@ -413,17 +410,6 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
     }
 
     stack
-}
-
-fn compact_loop_dot(state: &str, theme: &UsineTheme) -> El {
-    if state.eq_ignore_ascii_case("running") {
-        return usine_mark_running_el(12.0, theme);
-    }
-    el().size(6.0, 6.0)
-        .radius(999.0)
-        .shrink_by(0.0)
-        .fill(theme.colors.state_tone(state))
-        .a11y_hidden()
 }
 
 /// Returns effective `(loop_name, state)` entries for a task's `Runs` column, falling back to
@@ -453,7 +439,7 @@ pub(crate) fn effective_loop_states(task: &BoardTaskView) -> Vec<(&str, &str)> {
 
 fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
     let run_count = task.run_count.max(task.board_task_runs().len() as u64);
-    let loop_font = TextStyle::new(12.0, 400.0).lh(20.0);
+    let loop_font = theme.table_cell();
     let entries = effective_loop_states(task);
 
     let loops_el = if !entries.is_empty() {
@@ -479,12 +465,12 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
                     .grow(1.0)
                     .shrink()
                     .min_w(0.0)
-                    .child(compact_loop_dot(state, theme))
+                    .child(state_dot(state, theme))
                     .child(
                         text(short_loop_name(loop_name).to_owned())
                             .help(loop_name.to_owned())
                             .font(loop_font)
-                            .color(theme.colors.subtext1)
+                            .color(theme.colors.text_secondary)
                             .truncate()
                             .shrink()
                             .min_w(0.0),
@@ -501,12 +487,12 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
                         .center_y()
                         .shrink_by(0.0)
                         .max_w(74.0)
-                        .child(compact_loop_dot(first_state, theme))
+                        .child(state_dot(first_state, theme))
                         .child(
                             text(short_loop_name(first_name).to_owned())
                                 .help(first_name.to_owned())
                                 .font(loop_font)
-                                .color(theme.colors.subtext1)
+                                .color(theme.colors.text_secondary)
                                 .truncate()
                                 .shrink()
                                 .min_w(0.0),
@@ -515,7 +501,7 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
                 .child(
                     text("·")
                         .font(loop_font)
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .shrink_by(0.0)
                         .a11y_hidden(),
                 )
@@ -525,12 +511,12 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
                         .center_y()
                         .shrink()
                         .min_w(0.0)
-                        .child(compact_loop_dot(second_state, theme))
+                        .child(state_dot(second_state, theme))
                         .child(
                             text(short_loop_name(second_name).to_owned())
                                 .help(second_name.to_owned())
                                 .font(loop_font)
-                                .color(theme.colors.subtext1)
+                                .color(theme.colors.text_secondary)
                                 .truncate()
                                 .shrink()
                                 .min_w(0.0),
@@ -540,7 +526,7 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
                 loops_row = loops_row.child(
                     text(format!("+{}", entries.len() - 2))
                         .font(theme.mono_table())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .shrink_by(0.0),
                 );
             }
@@ -562,7 +548,7 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
             text(run_count.to_string())
                 .align(Align::End)
                 .font(theme.mono_table())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .shrink_by(0.0),
         )
 }
@@ -664,7 +650,7 @@ fn breakdown_trigger_text(
     let mut underline = el()
         .pin(Some(0.0), None, Some(0.0), Some(1.0))
         .h(1.0)
-        .fill(theme.colors.mauve)
+        .fill(theme.colors.accent)
         .a11y_hidden();
     if !open {
         underline = underline.group_opacity(0.0, 1.0);
@@ -687,11 +673,11 @@ fn breakdown_trigger_text(
                 .align(Align::End)
                 .font(theme.mono_table())
                 .color(if open {
-                    theme.colors.mauve
+                    theme.colors.accent
                 } else {
                     theme.colors.text
                 })
-                .group_color(theme.colors.mauve),
+                .group_color(theme.colors.accent),
         )
         .child(underline)
 }

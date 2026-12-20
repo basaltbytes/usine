@@ -28,8 +28,8 @@ pub(super) fn attempt_machine_info_el(machine: &MachineView, theme: &UsineTheme)
         .gap(6.0)
         .center_y()
         .radius(theme.kit.radius.xs)
-        .fill(theme.colors.surface0.alpha(0.35))
-        .child(icon(&icons::TERMINAL, 11.0).color(theme.colors.sapphire))
+        .fill(theme.colors.surface.alpha(0.35))
+        .child(icon(&icons::TERMINAL, 11.0).color(theme.colors.info))
         .child(
             col()
                 .grow(1.0)
@@ -38,13 +38,13 @@ pub(super) fn attempt_machine_info_el(machine: &MachineView, theme: &UsineTheme)
                 .child(
                     text(label)
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext1)
+                        .color(theme.colors.text_secondary)
                         .truncate(),
                 )
                 .child(
                     text(detail)
                         .font(theme.mono_sm())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .truncate(),
                 ),
         )
@@ -69,11 +69,11 @@ pub(super) fn worker_step_info_el(attempt: &AttemptView, theme: &UsineTheme) -> 
         .py(3.0)
         .gap(6.0)
         .center_y()
-        .child(icon(&icons::GIT_COMMIT, 11.0).color(theme.colors.overlay0))
+        .child(icon(&icons::GIT_COMMIT, 11.0).color(theme.colors.text_faint))
         .child(
             text(detail)
                 .font(theme.mono_sm())
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .truncate()
                 .grow(1.0)
                 .shrink()
@@ -109,7 +109,7 @@ pub(super) fn queued_machine_step_el(
         .py(6.0)
         .gap(2.0)
         .radius(theme.kit.radius.sm)
-        .fill(theme.colors.surface0.alpha(0.45))
+        .fill(theme.colors.surface.alpha(0.45))
         .child(
             row()
                 .gap(6.0)
@@ -125,7 +125,7 @@ pub(super) fn queued_machine_step_el(
             text(subtitle)
                 .pl(18.0)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .truncate()
                 .w_full(),
         )
@@ -137,7 +137,7 @@ pub(super) fn queued_machine_step_el(
                 .child(
                     text(day_time_label(&machine.since))
                         .font(theme.mono_sm())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .help(full_time_label(&machine.since)),
                 )
                 .child(
@@ -215,11 +215,11 @@ pub(super) fn session_row_el(
         .justify_between()
         .radius(theme.kit.radius.xs)
         .fill(if is_selected {
-            theme.colors.mauve.alpha(0.14)
+            theme.colors.accent.alpha(0.14)
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.surface0.alpha(0.65))
+        .hover(theme.colors.surface.alpha(0.65))
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             if let Some(rs) = s.active_run.as_mut() {
@@ -250,7 +250,7 @@ pub(super) fn session_row_el(
                         .color(if is_selected {
                             theme.colors.text
                         } else {
-                            theme.colors.subtext1
+                            theme.colors.text_secondary
                         })
                         .truncate()
                         .shrink(),
@@ -258,7 +258,7 @@ pub(super) fn session_row_el(
                 .children(harness_badge.map(|lbl| {
                     text(lbl.to_owned())
                         .font(theme.mono_sm())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .truncate()
                         .shrink()
                 })),
@@ -342,7 +342,7 @@ fn resume_popover_body(
                 .child(
                     text("Session")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 )
                 .child(
                     text(saved.id.clone())
@@ -358,7 +358,7 @@ fn resume_popover_body(
                 "This session ran in a sandbox, which accepts no terminal and is destroyed at attempt cleanup.",
             )
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .wrap()
             .w_full(),
         );
@@ -379,12 +379,12 @@ fn resume_popover_body(
             .child(
                 text("Worktree")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             )
             .child(
                 text(worktree_line)
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext1)
+                    .color(theme.colors.text_secondary)
                     .wrap()
                     .grow(1.0)
                     .shrink()
@@ -417,7 +417,7 @@ fn resume_popover_body(
     let cmd_box = col()
         .w_full()
         .radius(theme.kit.radius.sm)
-        .fill(theme.colors.crust)
+        .fill(theme.colors.sunken)
         .border(1.0, theme.colors.border_subtle)
         .child(
             row()
@@ -426,12 +426,12 @@ fn resume_popover_body(
                 .py(5.0)
                 .center_y()
                 .justify_between()
-                .fill(theme.colors.mantle)
+                .fill(theme.colors.panel)
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(
                     text("Terminal command")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 )
                 .child(
                     Button::new("Copy")
@@ -480,7 +480,7 @@ fn resume_popover_body(
     body.child(cmd_box).child(
         text(footnote)
             .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0)
+            .color(theme.colors.text_faint)
             .wrap()
             .w_full(),
     )

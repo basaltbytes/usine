@@ -61,11 +61,11 @@ pub(super) fn timeline_el(
                     .justify_between()
                     .radius(theme.kit.radius.xs)
                     .fill(if !open && contains_active {
-                        theme.colors.surface0.alpha(0.65)
+                        theme.colors.surface.alpha(0.65)
                     } else {
                         Color::TRANSPARENT
                     })
-                    .hover(theme.colors.surface0.alpha(0.55))
+                    .hover(theme.colors.surface.alpha(0.55))
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
                         if let Some(rs) = s.active_run.as_mut()
@@ -90,12 +90,12 @@ pub(super) fn timeline_el(
                                     },
                                     10.0,
                                 )
-                                .color(theme.colors.overlay0),
+                                .color(theme.colors.text_faint),
                             )
                             .child(
                                 text(speaker.clone())
                                     .font(theme.kit.ty.small)
-                                    .color(theme.colors.subtext1)
+                                    .color(theme.colors.text_secondary)
                                     .truncate()
                                     .shrink(),
                             ),
@@ -103,7 +103,7 @@ pub(super) fn timeline_el(
                     .child(
                         text(count)
                             .font(theme.tabular_xs())
-                            .color(theme.colors.overlay0)
+                            .color(theme.colors.text_faint)
                             .motion_intent(MotionIntent::CUT),
                     );
 
@@ -146,7 +146,7 @@ fn checkpoint_button_el(
             if is_active {
                 theme.colors.text
             } else {
-                theme.colors.subtext0
+                theme.colors.text_muted
             }
         }
     };
@@ -164,11 +164,11 @@ fn checkpoint_button_el(
         .center_y()
         .radius(theme.kit.radius.xs)
         .fill(if is_active {
-            theme.colors.surface0.alpha(0.75)
+            theme.colors.surface.alpha(0.75)
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.surface0.alpha(0.55))
+        .hover(theme.colors.surface.alpha(0.55))
         .cursor(Cursor::Pointer)
         .help(cp.text.clone())
         .on_press(move |s: &mut AppState| {
@@ -187,7 +187,7 @@ fn checkpoint_button_el(
         .children((show_speaker && cp.speaker.is_some()).then(|| {
             text(cp.speaker.clone().unwrap_or_default())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext1)
+                .color(theme.colors.text_secondary)
         }))
         .child(
             text(cp.label.clone())
@@ -298,7 +298,7 @@ fn error_stepper_row(
             "outline-recovered-next",
             "Previous recovered tool failure",
             "Next recovered tool failure",
-            theme.colors.subtext0,
+            theme.colors.text_muted,
         )
     } else {
         (

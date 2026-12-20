@@ -5,7 +5,7 @@
 mod diff;
 mod rows;
 
-use rune::{Color, Cursor, El, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use std::collections::HashMap;
 use usine_rune_core::walkthrough::{
     ContentOmission, FileGroup, FileStatus, WalkthroughFile, WalkthroughFileDiff, is_file_reviewed,
@@ -59,8 +59,8 @@ pub fn render_files_block(
         .py(9.0)
         .gap(8.0)
         .center_y()
-        .fill(theme.colors.mantle)
-        .child(icon(&icons::FILE_DIFF, 14.0).color(theme.colors.subtext0))
+        .fill(theme.colors.panel)
+        .child(icon(&icons::FILE_DIFF, 14.0).color(theme.colors.text_muted))
         .child(
             text(ctx.strings.files_header(total_files, total_add, total_del))
                 .font(theme.tabular_sm())
@@ -72,7 +72,7 @@ pub fn render_files_block(
         .w_full()
         .radius(8.0)
         .clip_rounded(8.0)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .border(1.0, theme.colors.border_subtle)
         .child(summary_header);
 
@@ -103,9 +103,9 @@ pub fn render_files_block(
             .gap(8.0)
             .center_y()
             .justify_between()
-            .fill(theme.colors.mantle.alpha(0.75))
+            .fill(theme.colors.panel.alpha(0.75))
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-            .hover(theme.colors.surface0.alpha(0.55))
+            .hover(theme.colors.surface.alpha(0.55))
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut AppState| {
                 if let Some(active) = s.active_task.as_mut()
@@ -133,7 +133,7 @@ pub fn render_files_block(
                             },
                             13.0,
                         )
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                     )
                     .child(
                         text(group.label.clone())
@@ -147,11 +147,11 @@ pub fn render_files_block(
                             .px(6.0)
                             .center()
                             .radius(999.0)
-                            .fill(theme.colors.surface0)
+                            .fill(theme.colors.surface)
                             .child(
                                 text(group.paths.len().to_string())
                                     .font(theme.tabular_xs())
-                                    .color(theme.colors.subtext0),
+                                    .color(theme.colors.text_muted),
                             ),
                     ),
             )
@@ -219,11 +219,11 @@ fn render_entry_slot(
             .gap(8.0)
             .center_y()
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-            .child(icon(&icons::INFO, 13.0).color(theme.colors.overlay0))
+            .child(icon(&icons::INFO, 13.0).color(theme.colors.text_faint))
             .child(
                 text(ctx.strings.missing_file_notice(path))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .wrap()
                     .shrink(),
             );
@@ -249,7 +249,7 @@ fn change_bar(additions: u64, deletions: u64, theme: &UsineTheme) -> El {
     let mut bar = row().gap(2.0).center_y();
     for idx in 0..5usize {
         let color = if total == 0 {
-            theme.colors.surface1
+            theme.colors.surface_hover
         } else if idx < green {
             theme.colors.run_succeeded
         } else {
@@ -311,11 +311,7 @@ fn render_entry_row(
         .radius(4.0)
         .fill(tone.alpha(0.14))
         .border(1.0, tone.alpha(0.35))
-        .child(
-            text(file.status.as_str())
-                .font(TextStyle::new(11.0, 600.0).mono().lh(14.0))
-                .color(tone),
-        );
+        .child(text(file.status.as_str()).font(theme.mono_xs()).color(tone));
 
     let toggle_key = file_key.to_owned();
     let project_for_blob = ctx.project_id.to_owned();
@@ -364,7 +360,7 @@ fn render_entry_row(
                 },
                 13.0,
             )
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         )
         .child(status_pill);
 
@@ -373,12 +369,12 @@ fn render_entry_row(
         name_group = name_group.child(
             text(format!("{dir}/"))
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
     name_group = name_group.child(
         text(filename.to_owned())
-            .font(TextStyle::new(11.5, 600.0).mono().lh(16.0))
+            .font(theme.mono_sm())
             .color(theme.colors.text),
     );
     path_row = path_row.child(name_group);
@@ -387,7 +383,7 @@ fn render_entry_row(
         path_row = path_row.child(
             text(ctx.strings.renamed_from(old_path))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
     }
 
@@ -398,11 +394,11 @@ fn render_entry_row(
                 .px(6.0)
                 .center_y()
                 .radius(999.0)
-                .fill(theme.colors.surface0)
+                .fill(theme.colors.surface)
                 .child(
                     text(ctx.strings.generated_tag())
-                        .font(TextStyle::new(10.5, 500.0).lh(14.0))
-                        .color(theme.colors.subtext0),
+                        .font(theme.badge_xs())
+                        .color(theme.colors.text_muted),
                 ),
         );
     }
@@ -417,13 +413,13 @@ fn render_entry_row(
                 .size(22.0, 22.0)
                 .center()
                 .radius(4.0)
-                .hover(theme.colors.surface0)
+                .hover(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .help("Jump to section")
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     jump_to_section(s, target.clone(), tx);
                 })
-                .child(icon(&icons::LINK, 12.0).color(theme.colors.mauve)),
+                .child(icon(&icons::LINK, 12.0).color(theme.colors.accent)),
         );
     }
 
@@ -475,11 +471,11 @@ fn render_entry_row(
         .child(checkbox_box)
         .child(
             text(ctx.strings.viewed())
-                .font(TextStyle::new(11.5, 500.0).lh(14.0))
+                .font(theme.badge_xs())
                 .color(if viewed {
                     theme.colors.run_succeeded
                 } else {
-                    theme.colors.subtext0
+                    theme.colors.text_muted
                 }),
         );
 
@@ -489,7 +485,7 @@ fn render_entry_row(
         let sec_id = section_id.to_owned();
         let path_owned = file.path.clone();
         viewed_btn = viewed_btn
-            .hover(theme.colors.surface0)
+            .hover(theme.colors.surface)
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut AppState| {
                 toggle_file_reviewed(
@@ -511,7 +507,7 @@ fn render_entry_row(
         .px(12.0)
         .py(8.0)
         .gap(4.0)
-        .fill(theme.colors.mantle.alpha(0.45))
+        .fill(theme.colors.panel.alpha(0.45))
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .child(
             row()

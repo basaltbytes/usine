@@ -54,7 +54,9 @@ fn upgrade_phase_pill(view: &UpgradeView, theme: &UsineTheme) -> El {
             .child(usine_mark_running_el(12.0, theme))
             .child(status_pill("Installing", theme.colors.run_active, theme)),
         "failed" => status_pill("Failed", theme.colors.run_failed, theme),
-        _ if view.available.is_some() => status_pill("Update available", theme.colors.mauve, theme),
+        _ if view.available.is_some() => {
+            status_pill("Update available", theme.colors.accent, theme)
+        }
         _ => status_pill("Up to date", theme.colors.run_succeeded, theme),
     }
 }
@@ -76,12 +78,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
         .key("instance-upgrade-refresh");
 
     let body = if ui.loading && ui.data.is_none() {
-        loading_skeleton_panel(
-            "Checking server release…",
-            "Inspecting current version and upgrade channel.",
-            3,
-            theme,
-        )
+        loading_skeleton_panel("Checking server release…", "", 3, theme)
     } else if let Some(err) = &ui.error {
         Callout::danger()
             .role("alert")
@@ -134,7 +131,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
             content = content.child(
                 text("App upgrades require a global npm install managed by systemd. Use usine status and usine upgrade for this instance.")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .wrap(),
             );
         } else {
@@ -187,7 +184,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                 content = content.child(
                     text(format!("Requested version: {target}"))
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext1)
+                        .color(theme.colors.text_secondary)
                         .truncate()
                         .w_full()
                         .help(target.clone()),
@@ -224,7 +221,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                                 .padding(12.0)
                                 .gap(6.0)
                                 .radius(theme.kit.radius.sm)
-                                .fill(theme.colors.surface0.alpha(0.32))
+                                .fill(theme.colors.surface.alpha(0.32))
                                 .border(1.0, theme.colors.border_subtle)
                                 .child(
                                     Button::new("Upgrade when idle")
@@ -243,9 +240,9 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                                         .key("instance-upgrade-idle"),
                                 )
                                 .child(
-                                    text("Wait for running attempts to finish. No new attempt starts while waiting.")
+                                    text("Drains running attempts first.")
                                         .font(theme.kit.ty.small)
-                                        .color(theme.colors.subtext0)
+                                        .color(theme.colors.text_muted)
                                         .wrap(),
                                 ),
                         )
@@ -257,7 +254,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                                 .padding(12.0)
                                 .gap(6.0)
                                 .radius(theme.kit.radius.sm)
-                                .fill(theme.colors.surface0.alpha(0.32))
+                                .fill(theme.colors.surface.alpha(0.32))
                                 .border(1.0, theme.colors.border_subtle)
                                 .child(
                                     Button::new("Upgrade now")
@@ -276,9 +273,9 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                                         .key("instance-upgrade-now"),
                                 )
                                 .child(
-                                    text("Restart immediately. Running attempts reattach after the server restarts.")
+                                    text("Restarts immediately; attempts reattach.")
                                         .font(theme.kit.ty.small)
-                                        .color(theme.colors.subtext0)
+                                        .color(theme.colors.text_muted)
                                         .wrap(),
                                 ),
                         ),
@@ -325,7 +322,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                         .child(
                             text(format!("Last upgrade succeeded ({previous} -> {target})."))
                                 .font(theme.kit.ty.small)
-                                .color(theme.colors.subtext1),
+                                .color(theme.colors.text_secondary),
                         ),
                 );
             }
@@ -338,7 +335,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                         .child(
                             text(format!("Installing {target} (replacing {previous})…"))
                                 .font(theme.kit.ty.small)
-                                .color(theme.colors.subtext1),
+                                .color(theme.colors.text_secondary),
                         ),
                 );
             }
@@ -362,7 +359,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                     text(msg.clone())
                         .role("status")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .wrap(),
                 );
             }
@@ -383,16 +380,10 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
     } else {
         text("Upgrade status has not loaded yet.")
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
     };
 
-    settings_card(
-        "Server upgrades",
-        Some("Inspect the running release and schedule zero-interruption or immediate upgrades."),
-        Some(refresh_btn),
-        body,
-        theme,
-    )
+    settings_card("Server upgrades", None, Some(refresh_btn), body, theme)
 }
 
 #[cfg(test)]

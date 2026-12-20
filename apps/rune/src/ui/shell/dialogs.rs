@@ -6,6 +6,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, PendingEditorLeave};
 use crate::theme::UsineTheme;
+use crate::ui::components::dialog_footer;
 use crate::ui::connections;
 
 pub(super) fn mount_entity_leave_guard_dialog(
@@ -17,33 +18,29 @@ pub(super) fn mount_entity_leave_guard_dialog(
         return;
     };
 
-    let footer = row()
-        .gap(8.0)
-        .child(
-            Button::new("Stay")
-                .variant(ButtonVariant::GhostMuted)
-                .control_size(ControlSize::Regular)
-                .on_press(|s: &mut AppState| s.entity_editor.leave_guard = None)
-                .build(&theme.kit)
-                .key("entity-leave-guard-stay-btn"),
-        )
-        .child(
-            Button::new("Discard & leave")
-                .variant(ButtonVariant::Danger)
-                .control_size(ControlSize::Regular)
-                .on_press(move |s: &mut AppState| {
-                    s.entity_editor.dirty = false;
-                    s.entity_editor.leave_guard = None;
-                    match pending.clone() {
-                        PendingEditorLeave::Route(route) => s.navigate(route),
-                        PendingEditorLeave::ConnectionSwitch(switch) => {
-                            s.execute_connection_switch(switch);
-                        }
+    let footer = dialog_footer(vec![
+        Button::new("Stay")
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Regular)
+            .on_press(|s: &mut AppState| s.entity_editor.leave_guard = None)
+            .build(&theme.kit)
+            .key("entity-leave-guard-stay-btn"),
+        Button::new("Discard & leave")
+            .variant(ButtonVariant::Danger)
+            .control_size(ControlSize::Regular)
+            .on_press(move |s: &mut AppState| {
+                s.entity_editor.dirty = false;
+                s.entity_editor.leave_guard = None;
+                match pending.clone() {
+                    PendingEditorLeave::Route(route) => s.navigate(route),
+                    PendingEditorLeave::ConnectionSwitch(switch) => {
+                        s.execute_connection_switch(switch);
                     }
-                })
-                .build(&theme.kit)
-                .key("entity-leave-guard-discard-btn"),
-        );
+                }
+            })
+            .build(&theme.kit)
+            .key("entity-leave-guard-discard-btn"),
+    ]);
 
     Dialog::new("entity-leave-guard-dialog", "Unsaved changes")
         .open(true)
@@ -54,7 +51,7 @@ pub(super) fn mount_entity_leave_guard_dialog(
         .child(
             text("You have unsaved configuration changes. Leaving this page will discard them.")
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap(),
         )
         .footer(footer)
@@ -85,7 +82,7 @@ pub(super) fn mount_operation_confirm_dialog(
             .px(6.0)
             .py(2.0)
             .radius(theme.kit.radius.xs)
-            .fill(theme.colors.surface0)
+            .fill(theme.colors.surface)
             .border(1.0, theme.colors.border_subtle)
             .shrink()
             .min_w(0.0)
@@ -107,7 +104,7 @@ pub(super) fn mount_operation_confirm_dialog(
         .child(
             text("Run operation")
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
         .child(code_pill(pending.operation.clone()));
     if let Some(repo) = &pending.repository {
@@ -115,39 +112,38 @@ pub(super) fn mount_operation_confirm_dialog(
             .child(
                 text("on")
                     .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             )
             .child(code_pill(repo.clone()));
     }
-    prompt_line = prompt_line.child(text("?").font(theme.kit.ty.ui).color(theme.colors.subtext0));
+    prompt_line = prompt_line.child(
+        text("?")
+            .font(theme.kit.ty.ui)
+            .color(theme.colors.text_muted),
+    );
 
-    let footer = row()
-        .gap(8.0)
-        .flex_wrap()
-        .child(
-            Button::new("Cancel")
-                .variant(ButtonVariant::GhostMuted)
-                .control_size(ControlSize::Regular)
-                .on_press(|s: &mut AppState| s.pending_operation_confirm = None)
-                .build(&theme.kit)
-                .key("operation-confirm-cancel-btn"),
-        )
-        .child(
-            Button::new(confirm_label)
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::Regular)
-                .on_press(move |s: &mut AppState| {
-                    s.pending_operation_confirm = None;
-                    s.send(AppCommand::CallOperation {
-                        operation: pending.operation.clone(),
-                        parameters: pending.parameters.clone(),
-                        repository: pending.repository.clone(),
-                        label: pending.label.clone(),
-                    });
-                })
-                .build(&theme.kit)
-                .key("operation-confirm-submit-btn"),
-        );
+    let footer = dialog_footer(vec![
+        Button::new("Cancel")
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Regular)
+            .on_press(|s: &mut AppState| s.pending_operation_confirm = None)
+            .build(&theme.kit)
+            .key("operation-confirm-cancel-btn"),
+        Button::new(confirm_label)
+            .variant(ButtonVariant::Contrast)
+            .control_size(ControlSize::Regular)
+            .on_press(move |s: &mut AppState| {
+                s.pending_operation_confirm = None;
+                s.send(AppCommand::CallOperation {
+                    operation: pending.operation.clone(),
+                    parameters: pending.parameters.clone(),
+                    repository: pending.repository.clone(),
+                    label: pending.label.clone(),
+                });
+            })
+            .build(&theme.kit)
+            .key("operation-confirm-submit-btn"),
+    ]);
 
     Dialog::new("operation-confirm-dialog", title)
         .open(true)
@@ -176,11 +172,7 @@ pub(super) fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overla
         cancel_btn = cancel_btn.on_press(|s: &mut AppState| s.sign_out_confirm_open = false);
     }
 
-    let mut footer = row()
-        .gap(8.0)
-        .flex_wrap()
-        .justify_end()
-        .child(cancel_btn.build(&theme.kit).key("sign-out-cancel-btn"));
+    let mut footer_buttons = vec![cancel_btn.build(&theme.kit).key("sign-out-cancel-btn")];
 
     if is_remote {
         let mut disconnect_btn = Button::new("Disconnect")
@@ -195,7 +187,7 @@ pub(super) fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overla
                 });
             });
         }
-        footer = footer.child(disconnect_btn.build(&theme.kit).key("sign-out-local-btn"));
+        footer_buttons.push(disconnect_btn.build(&theme.kit).key("sign-out-local-btn"));
     }
 
     let confirm_label = if is_remote {
@@ -215,17 +207,18 @@ pub(super) fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overla
             });
         });
     }
-    footer = footer.child(confirm_btn.build(&theme.kit).key("sign-out-confirm-btn"));
+    footer_buttons.push(confirm_btn.build(&theme.kit).key("sign-out-confirm-btn"));
+    let footer = dialog_footer(footer_buttons);
 
     let (title, body) = if is_remote {
         (
             "Sign out of remote instance?",
-            "Signing out on the server revokes this device's access token right away. Disconnecting locally leaves the token active on the server and closes this session.",
+            "Signing out revokes this device's access token on the server; disconnecting keeps it active.",
         )
     } else {
         (
             "Sign out?",
-            "Sign out of the current session on this usine instance.",
+            "You'll need to sign in again to use this instance.",
         )
     };
 
@@ -242,7 +235,7 @@ pub(super) fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overla
         .child(
             text(body)
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap(),
         );
     if is_remote && let Some(tok) = &state.current_device_token {

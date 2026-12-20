@@ -20,8 +20,8 @@ fn machine_state_pill(state: &str, theme: &UsineTheme) -> El {
         "preparing" => ("Preparing image", theme.colors.run_active),
         "ready" => ("Ready", theme.colors.run_succeeded),
         "idle" => ("Idle", theme.colors.warning),
-        "deleting" => ("Deleting", theme.colors.subtext0),
-        other => (other, theme.colors.subtext1),
+        "deleting" => ("Deleting", theme.colors.text_muted),
+        other => (other, theme.colors.text_secondary),
     };
     status_pill(label, tone, theme)
 }
@@ -86,7 +86,7 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
                 day_time_label(&pause.retry_at)
             ))
             .font(theme.tabular_xs())
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         );
         body = body.child(alert);
     }
@@ -95,7 +95,7 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
         body = body.child(
             text("No active machines.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     } else {
         let mut table_inner = col().w_full().min_w(620.0).child(
@@ -104,41 +104,41 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
                 .px(12.0)
                 .py(8.0)
                 .gap(10.0)
-                .fill(theme.colors.surface0.alpha(0.32))
+                .fill(theme.colors.surface.alpha(0.32))
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(
                     row().grow(1.2).min_w(130.0).child(
                         text("Machine ID")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     row().w(120.0).shrink_by(0.0).child(
                         text("State")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     row().w(72.0).shrink_by(0.0).justify_end().child(
                         text("Attempts")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     row().w(64.0).shrink_by(0.0).justify_end().child(
                         text("Age")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     row().grow(1.0).min_w(120.0).justify_end().child(
                         text("Active run")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 ),
         );
@@ -156,7 +156,7 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
             .key(format!("worker-machines-table-{safe_name}"))
             .w_full()
             .radius(theme.kit.radius.sm)
-            .fill(theme.colors.crust.alpha(0.45))
+            .fill(theme.colors.sunken.alpha(0.45))
             .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0)
             .child(col().w_full().scroll_x().child(table_inner));
@@ -165,10 +165,10 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
 
     settings_card(
         "Live machines",
-        Some("Provisioned machines currently managed by this worker."),
+        None,
         Some(status_pill(
             &format!("{}", worker.machines.len()),
-            theme.colors.subtext0,
+            theme.colors.text_muted,
             theme,
         )),
         body,
@@ -191,7 +191,7 @@ fn machine_row(
             .truncate(),
         _ => text("Pending ID")
             .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0),
+            .color(theme.colors.text_faint),
     };
 
     let run_cell = if let Some(run_id) = machine.run_id.as_deref() {
@@ -205,28 +205,28 @@ fn machine_row(
             .px(8.0)
             .center_y()
             .radius(4.0)
-            .fill(theme.colors.mauve.alpha(0.14))
-            .border(1.0, theme.colors.mauve.alpha(0.32))
+            .fill(theme.colors.accent.alpha(0.14))
+            .border(1.0, theme.colors.accent.alpha(0.32))
             .cursor(Cursor::Pointer)
             .focusable(true)
-            .hover_fill(theme.colors.mauve.alpha(0.22))
+            .hover_fill(theme.colors.accent.alpha(0.22))
             .on_press(move |s: &mut AppState| {
                 s.open_run_drawer(target_run.clone());
             })
             .child(
                 text(format!("Run {short}"))
                     .font(theme.mono_sm())
-                    .color(theme.colors.mauve),
+                    .color(theme.colors.accent),
             )
     } else if let Some(att_id) = machine.attempt_id.as_deref() {
         let short: String = att_id.chars().take(8).collect();
         text(format!("Attempt {short}"))
             .font(theme.mono_sm())
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
     } else {
         text("—")
             .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0)
+            .color(theme.colors.text_faint)
     };
 
     let mut r = row()
@@ -255,7 +255,7 @@ fn machine_row(
                 text(elapsed_label(&machine.since))
                     .help(machine.since.clone())
                     .font(theme.tabular_xs())
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         )
         .child(row().grow(1.0).min_w(120.0).justify_end().child(run_cell));
@@ -272,9 +272,7 @@ fn preflight_check_pill(check: &PreflightCheckView, theme: &UsineTheme) -> El {
             status_pill("Passed", theme.colors.run_succeeded, theme)
         }
         PreflightCheckView::Degraded { .. } => status_pill("Degraded", theme.colors.warning, theme),
-        PreflightCheckView::Deferred { .. } => {
-            status_pill("Deferred", theme.colors.sapphire, theme)
-        }
+        PreflightCheckView::Deferred { .. } => status_pill("Deferred", theme.colors.info, theme),
         PreflightCheckView::Failed { capability, .. } => {
             let suffix = capability
                 .as_deref()
@@ -282,7 +280,7 @@ fn preflight_check_pill(check: &PreflightCheckView, theme: &UsineTheme) -> El {
                 .unwrap_or("check failed");
             status_pill(&format!("Failed: {suffix}"), theme.colors.run_failed, theme)
         }
-        PreflightCheckView::Unknown => status_pill("Unknown", theme.colors.subtext0, theme),
+        PreflightCheckView::Unknown => status_pill("Unknown", theme.colors.text_muted, theme),
     }
 }
 
@@ -309,7 +307,7 @@ fn preflight_and_findings_card(
         body = body.child(
             text("Harness checks run on the first machine, then on the next machine created after the configured interval since the last successful check.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap(),
         );
     }
@@ -319,7 +317,7 @@ fn preflight_and_findings_card(
         body = body.child(
             text("No preflight results recorded since the server started.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     } else {
         let mut table_inner = col().w_full().min_w(680.0).child(
@@ -328,34 +326,34 @@ fn preflight_and_findings_card(
                 .px(12.0)
                 .py(8.0)
                 .gap(12.0)
-                .fill(theme.colors.surface0.alpha(0.32))
+                .fill(theme.colors.surface.alpha(0.32))
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(
                     row().w(200.0).shrink_by(0.0).child(
                         text("Check")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     row().w(160.0).shrink_by(0.0).child(
                         text("Result")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     row().w(108.0).shrink_by(0.0).child(
                         text("Checked")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     row().grow(1.0).min_w(140.0).child(
                         text("Detail")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 ),
         );
@@ -397,7 +395,7 @@ fn preflight_and_findings_card(
                         .child(
                             text(detail)
                                 .font(theme.kit.ty.small)
-                                .color(theme.colors.overlay0)
+                                .color(theme.colors.text_faint)
                                 .wrap(),
                         ),
                 )
@@ -411,14 +409,14 @@ fn preflight_and_findings_card(
                     row().w(108.0).shrink_by(0.0).child(
                         text(checked)
                             .font(theme.mono_sm())
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     row().grow(1.0).shrink().min_w(140.0).child(
                         text(msg.to_owned())
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext1)
+                            .color(theme.colors.text_secondary)
                             .wrap(),
                     ),
                 );
@@ -437,7 +435,7 @@ fn preflight_and_findings_card(
                 .unwrap_or(hp.harness.as_str());
             let mut subj = row().gap(6.0).center_y().shrink().min_w(0.0);
             if let Some(mark) = harness_pres.and_then(|h| h.mark.as_ref()) {
-                subj = subj.child(brand_mark_el(mark).shrink_by(0.0));
+                subj = subj.child(brand_mark_el(mark, theme).shrink_by(0.0));
             }
             subj = subj.child(
                 text(h_label.to_owned())
@@ -468,7 +466,7 @@ fn preflight_and_findings_card(
                     col().w(200.0).shrink_by(0.0).gap(2.0).child(subj).child(
                         text("Harness installed and authenticated")
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.overlay0),
+                            .color(theme.colors.text_faint),
                     ),
                 )
                 .child(
@@ -481,14 +479,14 @@ fn preflight_and_findings_card(
                     row().w(108.0).shrink_by(0.0).child(
                         text(checked)
                             .font(theme.mono_sm())
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     row().grow(1.0).shrink().min_w(140.0).child(
                         text(msg.to_owned())
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext1)
+                            .color(theme.colors.text_secondary)
                             .wrap(),
                     ),
                 );
@@ -502,7 +500,7 @@ fn preflight_and_findings_card(
             .key(format!("worker-preflight-table-{safe_name}"))
             .w_full()
             .radius(theme.kit.radius.sm)
-            .fill(theme.colors.crust.alpha(0.45))
+            .fill(theme.colors.sunken.alpha(0.45))
             .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0)
             .child(col().w_full().scroll_x().child(table_inner));

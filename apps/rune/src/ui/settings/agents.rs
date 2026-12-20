@@ -98,7 +98,7 @@ fn harness_badge_el(state: &AppState, harness_id: &str, theme: &UsineTheme) -> E
         .and_then(|h| h.mark.as_ref());
     let mut r = row().gap(6.0).center_y().shrink().min_w(0.0);
     if let Some(m) = mark {
-        r = r.child(brand_mark_el(m).shrink_by(0.0));
+        r = r.child(brand_mark_el(m, theme).shrink_by(0.0));
     }
     r.child(
         text(label.to_owned())
@@ -113,12 +113,12 @@ fn harness_badge_el(state: &AppState, harness_id: &str, theme: &UsineTheme) -> E
 
 fn effort_tone(effort: &str, theme: &UsineTheme) -> Color {
     match effort {
-        "off" | "minimal" => theme.colors.subtext0,
-        "low" => theme.colors.sapphire,
+        "off" | "minimal" => theme.colors.text_muted,
+        "low" => theme.colors.info,
         "medium" => theme.colors.run_active,
-        "high" => theme.colors.mauve,
+        "high" => theme.colors.accent,
         "xhigh" | "max" => theme.colors.warning,
-        _ => theme.colors.subtext1,
+        _ => theme.colors.text_secondary,
     }
 }
 
@@ -342,7 +342,7 @@ fn agent_read_body(
     let persona_body = if persona.trim().is_empty() {
         text("No persona instructions.")
             .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0)
+            .color(theme.colors.text_faint)
     } else {
         plain_markdown_el(
             persona,
@@ -357,13 +357,7 @@ fn agent_read_body(
         .w_full()
         .gap(16.0)
         .child(facts_card)
-        .child(settings_card(
-            "Persona",
-            Some("Standing instructions sent to the agent with every task."),
-            None,
-            persona_body,
-            theme,
-        ))
+        .child(settings_card("Persona", None, None, persona_body, theme))
 }
 
 fn loop_links_row(
@@ -376,7 +370,7 @@ fn loop_links_row(
     if references.is_empty() {
         return text("No loop uses this agent.")
             .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0);
+            .color(theme.colors.text_faint);
     }
 
     let mut chips = row().gap(6.0).flex_wrap().center_y();
@@ -392,11 +386,11 @@ fn loop_links_row(
                     .gap(5.0)
                     .center_y()
                     .radius(999.0)
-                    .fill(theme.colors.mauve.alpha(0.12))
-                    .border(1.0, theme.colors.mauve.alpha(0.32))
+                    .fill(theme.colors.accent.alpha(0.12))
+                    .border(1.0, theme.colors.accent.alpha(0.32))
                     .cursor(Cursor::Pointer)
                     .focusable(true)
-                    .hover_fill(theme.colors.mauve.alpha(0.20))
+                    .hover_fill(theme.colors.accent.alpha(0.20))
                     .on_press(move |s: &mut AppState| {
                         s.selected_loop = Some(lp_name.clone());
                         s.request_navigate(Route::Loops {
@@ -405,17 +399,17 @@ fn loop_links_row(
                     })
                     .child(
                         icon(&icons::LOOPS, 11.0)
-                            .color(theme.colors.mauve)
+                            .color(theme.colors.accent)
                             .a11y_hidden(),
                     )
                     .child(
                         text(lp.clone())
                             .font(theme.mono_sm())
-                            .color(theme.colors.mauve),
+                            .color(theme.colors.accent),
                     ),
             );
         } else {
-            chips = chips.child(status_pill(lp, theme.colors.subtext1, theme));
+            chips = chips.child(status_pill(lp, theme.colors.text_secondary, theme));
         }
     }
     chips
@@ -442,7 +436,7 @@ pub fn detail_view(
 
     let cfg = EntityEditorConfig {
         title: agent.to_owned(),
-        subtitle: Some("Agent model configuration and standing persona".to_owned()),
+        subtitle: None,
         file_path: Some(format!("agents/{agent}.md")),
         kind: "agent".to_owned(),
         identifier: agent.to_owned(),
@@ -501,14 +495,14 @@ pub fn detail_view(
     if is_admin {
         body = body.child(settings_card(
             "Used by loops",
-            Some("Loops configured to open runs with this agent."),
+            None,
             Some(status_pill(
                 &if references.len() == 1 {
                     "1 loop".to_owned()
                 } else {
                     format!("{} loops", references.len())
                 },
-                theme.colors.subtext0,
+                theme.colors.text_muted,
                 theme,
             )),
             loop_links_row(state, agent, &references, theme),

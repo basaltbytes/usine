@@ -313,7 +313,7 @@ fn heading_bucket(row: &TaskRow<'_>) -> Option<HeadingBucket> {
     }
 }
 
-/// Formats the heading summary counts (`"2 in flight, 1 needs attention, 1 done"`).
+/// Formats the heading summary counts (`"2 in flight · 1 needs attention · 1 done"`).
 pub fn task_counts(rows: &[TaskRow<'_>]) -> Option<String> {
     let mut in_flight = 0usize;
     let mut needs = 0usize;
@@ -336,7 +336,7 @@ pub fn task_counts(rows: &[TaskRow<'_>]) -> Option<String> {
     if done > 0 {
         parts.push(format!("{done} done"));
     }
-    (!parts.is_empty()).then(|| parts.join(", "))
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// Returns total attempt duration in milliseconds at `now_ms`, adding live elapsed time for any

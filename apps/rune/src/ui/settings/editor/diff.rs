@@ -301,7 +301,7 @@ pub fn unified_diff_view(
         .gap(8.0)
         .justify_between()
         .center_y()
-        .fill(theme.colors.surface0.alpha(0.35))
+        .fill(theme.colors.surface.alpha(0.35))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(header_left)
         .child(copy_btn);
@@ -310,7 +310,7 @@ pub fn unified_diff_view(
         row().w_full().px(12.0).py(10.0).child(
             text("No text changes")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
     } else {
         let mut rows = col().w_full().py(4.0);
@@ -330,15 +330,15 @@ pub fn unified_diff_view(
                 ),
                 DiffLineKind::HunkHeader => (
                     "",
-                    theme.colors.mauve.alpha(0.08),
-                    theme.colors.mauve,
-                    theme.colors.mauve,
+                    theme.colors.accent.alpha(0.08),
+                    theme.colors.accent,
+                    theme.colors.accent,
                 ),
                 DiffLineKind::Context => (
                     " ",
                     Color::TRANSPARENT,
-                    theme.colors.overlay0,
-                    theme.colors.subtext0,
+                    theme.colors.text_faint,
+                    theme.colors.text_muted,
                 ),
             };
             let display = if prefix.is_empty() {
@@ -379,7 +379,7 @@ pub fn unified_diff_view(
         .key(safe_key)
         .w_full()
         .radius(theme.kit.radius.sm)
-        .fill(theme.colors.crust.alpha(0.75))
+        .fill(theme.colors.sunken.alpha(0.75))
         .border(1.0, theme.colors.border_subtle)
         .clip_soft(0.0)
         .child(header)

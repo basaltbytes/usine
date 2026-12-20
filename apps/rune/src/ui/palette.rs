@@ -28,7 +28,8 @@ enum PaletteAction {
 struct PaletteEntry {
     id: String,
     title: String,
-    subtitle: String,
+    subtitle: Option<String>,
+    shortcut: Option<&'static str>,
     action: PaletteAction,
 }
 
@@ -66,7 +67,7 @@ pub fn overlay(state: &AppState, theme: &UsineTheme) -> El {
 
     let search_input = TextInput::new(&state.palette_query)
         .label("Jump to destination")
-        .placeholder("Jump to a project, task, run, page, or action…")
+        .placeholder("Jump to…")
         .leading_icon(&icons::SEARCH)
         .width(None)
         .plain()
@@ -91,14 +92,32 @@ pub fn overlay(state: &AppState, theme: &UsineTheme) -> El {
             row().w_full().py(18.0).center().child(
                 text("No matching destinations")
                     .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         );
     } else {
         for (idx, item) in entries.iter().enumerate() {
             let is_sel = idx == selected_idx;
             let action = item.action.clone();
-            let row_el = row()
+            let mut label_col = col().gap(2.0).grow(1.0).shrink().min_w(0.0).child(
+                text(item.title.clone())
+                    .font(theme.kit.ty.ui_medium)
+                    .color(if is_sel {
+                        theme.colors.accent
+                    } else {
+                        theme.colors.text
+                    })
+                    .truncate(),
+            );
+            if let Some(sub) = &item.subtitle {
+                label_col = label_col.child(
+                    text(sub.clone())
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.text_muted)
+                        .truncate(),
+                );
+            }
+            let mut row_el = row()
                 .key(format!("palette-item-{}", item.id))
                 .w_full()
                 .px(10.0)
@@ -108,38 +127,19 @@ pub fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                 .justify_between()
                 .radius(theme.kit.radius.sm)
                 .fill(if is_sel {
-                    theme.colors.surface0
+                    theme.colors.surface
                 } else {
                     rune::Color::TRANSPARENT
                 })
-                .hover(theme.colors.surface0)
+                .hover(theme.colors.surface)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     execute_palette_action(s, action.clone(), tx);
                     s.palette_open = false;
                 })
-                .child(
-                    col()
-                        .gap(2.0)
-                        .grow(1.0)
-                        .shrink()
-                        .min_w(0.0)
-                        .child(
-                            text(item.title.clone())
-                                .font(theme.kit.ty.ui_medium)
-                                .color(if is_sel {
-                                    theme.colors.mauve
-                                } else {
-                                    theme.colors.text
-                                })
-                                .truncate(),
-                        )
-                        .child(
-                            text(item.subtitle.clone())
-                                .font(theme.kit.ty.small)
-                                .color(theme.colors.subtext0)
-                                .truncate(),
-                        ),
-                );
+                .child(label_col);
+            if let Some(sc) = item.shortcut {
+                row_el = row_el.child(keycap(sc, theme));
+            }
             list = list.child(row_el);
         }
     }
@@ -149,7 +149,7 @@ pub fn overlay(state: &AppState, theme: &UsineTheme) -> El {
         .w(540.0)
         .max_h(440.0)
         .radius(theme.kit.radius.lg)
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .border(1.0, theme.colors.border_strong)
         .clip_rounded(theme.kit.radius.lg)
         .child(
@@ -181,25 +181,25 @@ pub fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                 .py(8.0)
                 .gap(12.0)
                 .center_y()
-                .fill(theme.colors.crust)
+                .fill(theme.colors.sunken)
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
                 .child(keycap("↑↓", theme))
                 .child(
                     text("Navigate")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 )
                 .child(keycap("↵", theme))
                 .child(
                     text("Open")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 )
                 .child(keycap("Esc", theme))
                 .child(
                     text("Close")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
         );
 
@@ -225,7 +225,8 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
     let mut all = vec![PaletteEntry {
         id: "overview".to_owned(),
         title: "Overview".to_owned(),
-        subtitle: "Factory attention, active runs, and workers".to_owned(),
+        subtitle: Some("Attention, active runs, and workers".to_owned()),
+        shortcut: None,
         action: PaletteAction::Navigate(Route::Overview),
     }];
 
@@ -233,7 +234,8 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
         all.push(PaletteEntry {
             id: "conversations".to_owned(),
             title: "Conversations".to_owned(),
-            subtitle: "Ask the supervisor about runs, tasks, or source".to_owned(),
+            subtitle: Some("Supervisor threads".to_owned()),
+            shortcut: None,
             action: PaletteAction::Navigate(Route::Conversations),
         });
     }
@@ -242,7 +244,8 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
         all.push(PaletteEntry {
             id: "setup".to_owned(),
             title: "Setup".to_owned(),
-            subtitle: "Configure GitHub identity and provider credentials".to_owned(),
+            subtitle: Some("GitHub identity and providers".to_owned()),
+            shortcut: None,
             action: PaletteAction::Navigate(Route::Setup),
         });
     }
@@ -252,24 +255,27 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
         let name = project.display_name().to_owned();
         all.push(PaletteEntry {
             id: format!("board-{pid}"),
-            title: format!("{name} — Board"),
-            subtitle: "Kanban board lanes and tasks".to_owned(),
+            title: format!("{name} · Board"),
+            subtitle: Some("Lanes and tasks".to_owned()),
+            shortcut: None,
             action: PaletteAction::Navigate(Route::Board {
                 project: pid.clone(),
             }),
         });
         all.push(PaletteEntry {
             id: format!("tasks-{pid}"),
-            title: format!("{name} — Tasks"),
-            subtitle: "Filterable tasks table with runs and usage".to_owned(),
+            title: format!("{name} · Tasks"),
+            subtitle: Some("Tasks, runs, and usage".to_owned()),
+            shortcut: None,
             action: PaletteAction::Navigate(Route::Tasks {
                 project: pid.clone(),
             }),
         });
         all.push(PaletteEntry {
             id: format!("loops-{pid}"),
-            title: format!("{name} — Loops"),
-            subtitle: "Inspect loop triggers and pause/resume".to_owned(),
+            title: format!("{name} · Loops"),
+            subtitle: Some("Triggers and pause state".to_owned()),
+            shortcut: None,
             action: PaletteAction::Navigate(Route::Loops {
                 project: pid.clone(),
             }),
@@ -278,7 +284,8 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
             all.push(PaletteEntry {
                 id: format!("project-settings-{pid}"),
                 title: format!("{name} · Settings"),
-                subtitle: "Project settings, repositories, and labels".to_owned(),
+                subtitle: Some("Repositories and labels".to_owned()),
+                shortcut: None,
                 action: PaletteAction::Navigate(Route::ProjectSettings {
                     project: pid.clone(),
                 }),
@@ -286,7 +293,8 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
             all.push(PaletteEntry {
                 id: format!("project-access-{pid}"),
                 title: format!("{name} · Access"),
-                subtitle: "Project role bindings and supervisor standing grants".to_owned(),
+                subtitle: Some("Role bindings and grants".to_owned()),
+                shortcut: None,
                 action: PaletteAction::Navigate(Route::ProjectAccess {
                     project: pid.clone(),
                 }),
@@ -295,7 +303,8 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
                 all.push(PaletteEntry {
                     id: format!("project-history-{pid}"),
                     title: format!("{name} · History"),
-                    subtitle: "Project configuration revision history".to_owned(),
+                    subtitle: Some("Configuration revisions".to_owned()),
+                    shortcut: None,
                     action: PaletteAction::Navigate(Route::ProjectHistory { project: pid }),
                 });
             }
@@ -307,25 +316,29 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
             all.push(PaletteEntry {
                 id: "new-project".to_owned(),
                 title: "New project".to_owned(),
-                subtitle: "Create a new project in this instance".to_owned(),
+                subtitle: None,
+                shortcut: None,
                 action: PaletteAction::Navigate(Route::NewProject),
             });
             all.push(PaletteEntry {
                 id: "instance-agents".to_owned(),
                 title: "Instance · Agents".to_owned(),
-                subtitle: "Manage coding agents, models, and personas".to_owned(),
+                subtitle: Some("Models and personas".to_owned()),
+                shortcut: None,
                 action: PaletteAction::Navigate(Route::Agents),
             });
             all.push(PaletteEntry {
                 id: "instance-workers".to_owned(),
                 title: "Instance · Workers".to_owned(),
-                subtitle: "Inspect worker pools, preflight, and leftovers".to_owned(),
+                subtitle: Some("Pools and preflight".to_owned()),
+                shortcut: None,
                 action: PaletteAction::Navigate(Route::Workers),
             });
             all.push(PaletteEntry {
                 id: "instance-plugins".to_owned(),
                 title: "Instance · Plugins".to_owned(),
-                subtitle: "Inspect installed plugins, preflight checks, and settings".to_owned(),
+                subtitle: Some("Installed plugins".to_owned()),
+                shortcut: None,
                 action: PaletteAction::Navigate(Route::Plugins),
             });
         }
@@ -333,7 +346,8 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
             all.push(PaletteEntry {
                 id: "instance-members".to_owned(),
                 title: "Instance · Members".to_owned(),
-                subtitle: "Manage instance members and GitHub logins".to_owned(),
+                subtitle: Some("Members and GitHub logins".to_owned()),
+                shortcut: None,
                 action: PaletteAction::Navigate(Route::Members),
             });
         }
@@ -342,23 +356,24 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
                 all.push(PaletteEntry {
                     id: "instance-settings".to_owned(),
                     title: "Instance · Settings".to_owned(),
-                    subtitle: "Instance configuration, providers, repositories, and upgrades"
-                        .to_owned(),
+                    subtitle: Some("Providers, repositories, and upgrades".to_owned()),
+                    shortcut: None,
                     action: PaletteAction::Navigate(Route::InstanceSettings),
                 });
             }
             all.push(PaletteEntry {
                 id: "instance-access".to_owned(),
                 title: "Instance · Access".to_owned(),
-                subtitle: "Instance role bindings, standing grants, and supervisor actions"
-                    .to_owned(),
+                subtitle: Some("Role bindings and grants".to_owned()),
+                shortcut: None,
                 action: PaletteAction::Navigate(Route::InstanceAccess),
             });
             if state.is_admin() {
                 all.push(PaletteEntry {
                     id: "instance-history".to_owned(),
                     title: "Instance · History".to_owned(),
-                    subtitle: "Configuration audit log and revision revert".to_owned(),
+                    subtitle: Some("Configuration revisions".to_owned()),
+                    shortcut: None,
                     action: PaletteAction::Navigate(Route::InstanceHistory),
                 });
             }
@@ -367,7 +382,8 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
             all.push(PaletteEntry {
                 id: "tokens".to_owned(),
                 title: "Tokens".to_owned(),
-                subtitle: "Create, scope, and revoke API access tokens".to_owned(),
+                subtitle: Some("API access tokens".to_owned()),
+                shortcut: None,
                 action: PaletteAction::Navigate(Route::Tokens),
             });
         }
@@ -376,13 +392,15 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
     all.push(PaletteEntry {
         id: "refresh".to_owned(),
         title: "Refresh all".to_owned(),
-        subtitle: "Reload overview, projects, and active detail (⌘R)".to_owned(),
+        subtitle: None,
+        shortcut: Some("⌘R"),
         action: PaletteAction::RefreshAll,
     });
     all.push(PaletteEntry {
         id: "toggle-sidebar".to_owned(),
         title: "Toggle sidebar".to_owned(),
-        subtitle: "Show or hide the navigation sidebar (⇧⌘B)".to_owned(),
+        subtitle: None,
+        shortcut: Some("⇧⌘B"),
         action: PaletteAction::ToggleSidebar,
     });
 
@@ -395,7 +413,9 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
         .into_iter()
         .filter(|e| {
             e.title.to_ascii_lowercase().contains(&q)
-                || e.subtitle.to_ascii_lowercase().contains(&q)
+                || e.subtitle
+                    .as_deref()
+                    .is_some_and(|s| s.to_ascii_lowercase().contains(&q))
         })
         .collect();
 
@@ -431,7 +451,8 @@ fn append_matching_tasks(state: &AppState, q: &str, out: &mut Vec<PaletteEntry>)
         out.push(PaletteEntry {
             id: format!("task-{repository}-{number}"),
             title: format!("#{number} {title}"),
-            subtitle: format!("Task · {repository}"),
+            subtitle: Some(format!("Task · {repository}")),
+            shortcut: None,
             action: PaletteAction::Navigate(Route::TaskDetail {
                 project: project_id.to_owned(),
                 repository: repository.to_owned(),
@@ -508,7 +529,8 @@ fn append_matching_runs(state: &AppState, q: &str, out: &mut Vec<PaletteEntry>) 
                 short_prefix(run_id, 8),
                 short_loop_name(loop_name)
             ),
-            subtitle: format!("{repository} · {item_key}"),
+            subtitle: Some(format!("{repository} · {item_key}")),
+            shortcut: None,
             action: PaletteAction::OpenRun(run_id.to_owned()),
         });
     };

@@ -8,7 +8,7 @@ mod running;
 mod workers;
 
 use chrono::{DateTime, Utc};
-use rune::{Align, Cursor, El, TextStyle, col, icon, row, text};
+use rune::{Align, Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use std::collections::HashMap;
 use usine_rune_core::api::types::{
@@ -152,12 +152,12 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
             text(LiveClockKind::CheckedPrefix.placeholder())
                 .align(Align::End)
                 .font(theme.tabular_xs())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .live_text(&handle)
         } else {
             text("Not checked yet")
                 .font(theme.tabular_xs())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
         };
         Some(
             row()
@@ -165,7 +165,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
                 .gap(6.0)
                 .center_y()
                 .help(checked_tip)
-                .child(icon(&icons::REFRESH, 12.0).color(theme.colors.overlay0))
+                .child(icon(&icons::REFRESH, 12.0).color(theme.colors.text_faint))
                 .child(label_el),
         )
     };
@@ -173,7 +173,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
     let counts = text(counts)
         .key("overview-desk-counts")
         .font(theme.kit.ty.ui)
-        .color(theme.colors.subtext0);
+        .color(theme.colors.text_muted);
     let header = page_header(text("Overview"), None, Some(counts), checked_el, theme);
 
     let ordered_projects = state.ordered_projects();
@@ -197,7 +197,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
                 .child(empty_state(
                     &icons::BOARD,
                     "No projects yet",
-                    "Create a project to connect a repository and start running loops.",
+                    "",
                     Some(
                         Button::new("New project")
                             .icon(&icons::PLUS)
@@ -388,7 +388,7 @@ fn clickable_task_cell(
             text(origin.title.clone())
                 .font(theme.kit.ty.ui_medium)
                 .color(theme.colors.text)
-                .group_color(theme.colors.mauve)
+                .group_color(theme.colors.accent)
                 .truncate()
                 .grow(1.0)
                 .shrink()
@@ -434,12 +434,12 @@ fn stalled_section(
                 "Not checked yet"
             })
             .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         );
     }
 
     let head_style = theme.kit.ty.small_medium;
-    let muted = theme.colors.subtext0;
+    let muted = theme.colors.text_muted;
     let table_head = overview_table_header("overview-stalled-header", theme)
         .child(
             text("Item")
@@ -471,8 +471,8 @@ fn stalled_section(
                 .child(text("Action").font(head_style).color(muted)),
         );
 
-    let reason_style = TextStyle::new(12.0, 400.0).lh(20.0);
-    let loop_style = TextStyle::new(12.0, 500.0).lh(20.0);
+    let reason_style = theme.table_cell();
+    let loop_style = theme.table_cell_medium();
 
     let mut table_inner = col().w_full().min_w(740.0).child(table_head);
     for (idx, item) in stalled.iter().enumerate() {
@@ -504,7 +504,7 @@ fn stalled_section(
             .py(11.0)
             .gap(12.0)
             .items_start()
-            .hover(theme.colors.surface0.alpha(0.65))
+            .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .on_press({
                 let project = project.clone();
@@ -538,14 +538,14 @@ fn stalled_section(
                     .w(STALLED_COL_LOOP)
                     .shrink_by(0.0)
                     .font(loop_style)
-                    .color(theme.colors.mauve)
+                    .color(theme.colors.accent)
                     .truncate()
                     .help(item.loop_name.clone()),
             )
             .child(
                 text(sentence)
                     .font(reason_style)
-                    .color(theme.colors.subtext1)
+                    .color(theme.colors.text_secondary)
                     .wrap()
                     .grow(1.0)
                     .shrink()
@@ -572,25 +572,6 @@ fn stalled_section(
         .child(col().w_full().scroll_x().child(table_inner));
 
     section.child(table)
-}
-
-fn inline_pill(label: &str, tone: rune::Color, tooltip: Option<String>, theme: &UsineTheme) -> El {
-    let mut p = row()
-        .h(20.0)
-        .px(7.0)
-        .center_y()
-        .radius(999.0)
-        .fill(tone.alpha(0.14))
-        .border(1.0, tone.alpha(0.32))
-        .child(
-            text(label.to_owned())
-                .font(theme.kit.ty.small_medium)
-                .color(tone),
-        );
-    if let Some(tip) = tooltip {
-        p = p.help(tip);
-    }
-    p
 }
 
 #[cfg(test)]

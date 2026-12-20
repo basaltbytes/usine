@@ -3,12 +3,14 @@ use super::{
     theme_fingerprint,
 };
 use crate::state::{format_cost, format_tokens};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::UsineTheme;
+use crate::ui::components::panel_card;
 use crate::ui::statistics::charts::{
     ChartHoverState, ShareBarHoverState, SparkReadoutKind, SparklineSpec, compute_spark_buckets,
     loop_share_parts, share_bar, sparkline_canvas, waiting_share_part,
 };
-use rune::{Align, El, TextStyle, col, el, icon, memo, row, text};
+use rune::{Align, El, col, el, memo, row, text};
+use rune_kit::Callout;
 use usine_rune_core::api::types::{StatisticsView, TaskTimeView};
 
 pub(super) fn kpi_tasks_done_card(
@@ -36,7 +38,7 @@ pub(super) fn kpi_tasks_done_card(
                     .child(
                         text("Median time")
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.overlay0),
+                            .color(theme.colors.text_faint),
                     )
                     .child(
                         text(span_label(median_ms))
@@ -52,7 +54,7 @@ pub(super) fn kpi_tasks_done_card(
                     .child(
                         text("Median cost")
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.overlay0),
+                            .color(theme.colors.text_faint),
                     )
                     .child(
                         text(format_cost(c.median_usd, c.estimate))
@@ -69,12 +71,12 @@ pub(super) fn kpi_tasks_done_card(
             .padding(16.0)
             .gap(10.0)
             .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
+            .fill(theme.colors.panel)
             .border(1.0, theme.colors.border_subtle)
             .child(
                 text("Tasks done")
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             )
             .child(
                 row()
@@ -82,13 +84,13 @@ pub(super) fn kpi_tasks_done_card(
                     .items_end()
                     .child(
                         text(format_int(task_count))
-                            .font(TextStyle::new(24.0, 600.0).lh(28.0).features("'tnum' 1"))
+                            .font(theme.display_lg())
                             .color(theme.colors.text),
                     )
                     .child(
                         text(if task_count == 1 { "task" } else { "tasks" })
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext0)
+                            .color(theme.colors.text_muted)
                             .pb(3.0),
                     ),
             )
@@ -166,7 +168,7 @@ pub(super) fn kpi_first_time_right_card(
                 text("8 Dec · 0.2 actions/task (3 actions)")
                     .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                     .font(theme.tabular_xs())
-                    .color(theme.colors.sapphire)
+                    .color(theme.colors.info)
                     .truncate()
                     .inert()
                     .live_text(&actions_hover.tip_line1)
@@ -180,12 +182,12 @@ pub(super) fn kpi_first_time_right_card(
             .padding(16.0)
             .gap(8.0)
             .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
+            .fill(theme.colors.panel)
             .border(1.0, theme.colors.border_subtle)
             .child(
                 text("First time right")
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             )
             .child(
                 row()
@@ -199,14 +201,14 @@ pub(super) fn kpi_first_time_right_card(
                             .items_end()
                             .child(
                                 text(ftr_pct)
-                                    .font(TextStyle::new(22.0, 600.0).lh(26.0).features("'tnum' 1"))
+                                    .font(theme.display_lg())
                                     .color(theme.colors.text),
                             )
                             .child(
                                 text("of tasks")
                                     .font(theme.kit.ty.small)
-                                    .color(theme.colors.subtext0)
-                                    .pb(2.0),
+                                    .color(theme.colors.text_muted)
+                                    .pb(3.0),
                             ),
                     )
                     .child(sparkline_canvas(
@@ -234,13 +236,13 @@ pub(super) fn kpi_first_time_right_card(
                             .items_end()
                             .child(
                                 text(actions_rate)
-                                    .font(TextStyle::new(16.0, 600.0).lh(20.0).features("'tnum' 1"))
-                                    .color(theme.colors.subtext1),
+                                    .font(theme.display_sm())
+                                    .color(theme.colors.text_secondary),
                             )
                             .child(
                                 text("operator actions / task")
                                     .font(theme.kit.ty.small)
-                                    .color(theme.colors.subtext0),
+                                    .color(theme.colors.text_muted),
                             ),
                     )
                     .child(sparkline_canvas(
@@ -248,7 +250,7 @@ pub(super) fn kpi_first_time_right_card(
                             key: "stats-spark-actions",
                             buckets: actions_buckets,
                             ceiling: actions_ceiling,
-                            accent: theme.colors.sapphire,
+                            accent: theme.colors.info,
                             kind: SparkReadoutKind::OperatorActions,
                             hover: actions_hover,
                             sibling_hover: ftr_hover,
@@ -260,27 +262,15 @@ pub(super) fn kpi_first_time_right_card(
 
         if data.memory_kills > 0 {
             card = card.child(
-                row()
-                    .key("stats-memory-kills-warning")
-                    .w_full()
-                    .px(10.0)
-                    .py(7.0)
-                    .gap(8.0)
-                    .center_y()
-                    .radius(theme.kit.radius.sm)
-                    .fill(theme.colors.warning.alpha(0.11))
-                    .border(1.0, theme.colors.warning.alpha(0.36))
-                    .child(icon(&icons::ALERT, 14.0).color(theme.colors.warning))
-                    .child(
-                        text(memory_kills_summary(
-                            data.memory_kills,
-                            data.memory_kill_attempts,
-                            data.repeated_memory_kill_attempts,
-                        ))
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.warning)
-                        .wrap(),
-                    ),
+                Callout::warning()
+                    .role("note")
+                    .description(memory_kills_summary(
+                        data.memory_kills,
+                        data.memory_kill_attempts,
+                        data.repeated_memory_kill_attempts,
+                    ))
+                    .build(&theme.kit)
+                    .key("stats-memory-kills-warning"),
             );
         }
 
@@ -319,7 +309,7 @@ pub(super) fn kpi_tokens_per_task_card(
             .padding(16.0)
             .gap(10.0)
             .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
+            .fill(theme.colors.panel)
             .border(1.0, theme.colors.border_subtle)
             .child(
                 row()
@@ -330,7 +320,7 @@ pub(super) fn kpi_tokens_per_task_card(
                     .child(
                         text("Tokens per task")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0)
+                            .color(theme.colors.text_muted)
                             .single_line(),
                     )
                     .child(
@@ -338,7 +328,7 @@ pub(super) fn kpi_tokens_per_task_card(
                             .w(124.0)
                             .align(Align::End)
                             .font(theme.tabular_xs())
-                            .color(theme.colors.subtext1)
+                            .color(theme.colors.text_secondary)
                             .truncate()
                             .inert()
                             .live_text(&hover.readout)
@@ -359,14 +349,14 @@ pub(super) fn kpi_tokens_per_task_card(
                         .items_end()
                         .child(
                             text(median_str)
-                                .font(TextStyle::new(22.0, 600.0).lh(26.0).features("'tnum' 1"))
+                                .font(theme.display_lg())
                                 .color(theme.colors.text),
                         )
                         .child(
                             text("median")
                                 .font(theme.kit.ty.small)
-                                .color(theme.colors.subtext0)
-                                .pb(2.0),
+                                .color(theme.colors.text_muted)
+                                .pb(3.0),
                         ),
                 )
                 .child(share_bar("stats-tokens-share", &parts, hover, theme));
@@ -374,7 +364,7 @@ pub(super) fn kpi_tokens_per_task_card(
             card = card.child(
                 text("No token reports in this window.")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
         }
 
@@ -411,53 +401,46 @@ pub(super) fn time_per_task_card(
         theme_fingerprint(theme),
     );
     memo("stats-time-per-task", version, || {
-        let mut card = col()
-            .w_full()
-            .padding(16.0)
-            .gap(12.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
-            .child(
-                row()
-                    .w_full()
-                    .justify_between()
-                    .center_y()
-                    .gap(10.0)
-                    .child(
-                        text("Time per task")
-                            .font(theme.kit.ty.ui_medium)
-                            .color(theme.colors.text),
-                    )
-                    .child(
-                        row()
-                            .gap(12.0)
-                            .center_y()
-                            .child(
-                                text("core/implement: 60% · median 15 min")
-                                    .w(240.0)
-                                    .align(Align::End)
-                                    .font(theme.tabular_xs())
-                                    .color(theme.colors.subtext1)
-                                    .truncate()
-                                    .inert()
-                                    .live_text(&hover.readout)
-                                    .live_opacity(&hover.readout_opacity),
-                            )
-                            .children(time.map(|t| {
-                                text(count_label(t.tasks, "measured task", "measured tasks"))
-                                    .font(theme.tabular_xs())
-                                    .color(theme.colors.subtext0)
-                                    .single_line()
-                            })),
-                    ),
-            );
+        let mut card = panel_card(theme).child(
+            row()
+                .w_full()
+                .justify_between()
+                .center_y()
+                .gap(10.0)
+                .child(
+                    text("Time per task")
+                        .font(theme.kit.ty.ui_medium)
+                        .color(theme.colors.text),
+                )
+                .child(
+                    row()
+                        .gap(12.0)
+                        .center_y()
+                        .child(
+                            text("core/implement: 60% · median 15 min")
+                                .w(240.0)
+                                .align(Align::End)
+                                .font(theme.tabular_xs())
+                                .color(theme.colors.text_secondary)
+                                .truncate()
+                                .inert()
+                                .live_text(&hover.readout)
+                                .live_opacity(&hover.readout_opacity),
+                        )
+                        .children(time.map(|t| {
+                            text(count_label(t.tasks, "measured task", "measured tasks"))
+                                .font(theme.tabular_xs())
+                                .color(theme.colors.text_muted)
+                                .single_line()
+                        })),
+                ),
+        );
 
         let Some(t) = time else {
             return card.child(
                 text("No task with recorded attempt times.")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
         };
 
@@ -481,7 +464,7 @@ pub(super) fn time_per_task_card(
                 .key("stats-time-loops-table")
                 .w_full()
                 .radius(theme.kit.radius.sm)
-                .fill(theme.colors.crust.alpha(0.42))
+                .fill(theme.colors.sunken.alpha(0.42))
                 .border(1.0, theme.colors.border_subtle)
                 .clip_soft(0.0)
                 .child(
@@ -490,27 +473,27 @@ pub(super) fn time_per_task_card(
                         .px(12.0)
                         .py(7.0)
                         .gap(10.0)
-                        .fill(theme.colors.surface0.alpha(0.32))
+                        .fill(theme.colors.surface.alpha(0.32))
                         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                         .child(
                             row().grow(1.0).min_w(140.0).child(
                                 text("Loop")
                                     .font(theme.kit.ty.small_medium)
-                                    .color(theme.colors.subtext0),
+                                    .color(theme.colors.text_muted),
                             ),
                         )
                         .child(
                             row().w(96.0).justify_end().child(
                                 text("Closed runs")
                                     .font(theme.kit.ty.small_medium)
-                                    .color(theme.colors.subtext0),
+                                    .color(theme.colors.text_muted),
                             ),
                         )
                         .child(
                             row().w(112.0).justify_end().child(
                                 text("Median duration")
                                     .font(theme.kit.ty.small_medium)
-                                    .color(theme.colors.subtext0),
+                                    .color(theme.colors.text_muted),
                             ),
                         ),
                 );
@@ -534,7 +517,7 @@ pub(super) fn time_per_task_card(
                         row().w(96.0).justify_end().child(
                             text(format_int(run_time.runs))
                                 .font(theme.tabular_sm())
-                                .color(theme.colors.subtext1),
+                                .color(theme.colors.text_secondary),
                         ),
                     )
                     .child(

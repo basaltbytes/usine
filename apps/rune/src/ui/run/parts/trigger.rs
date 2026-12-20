@@ -124,7 +124,7 @@ fn event_document_inner(
         .gap(6.0)
         .center_y()
         .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface0.alpha(0.65))
+        .hover(theme.colors.surface.alpha(0.65))
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             target.toggle_raw_trigger_open(s);
@@ -138,12 +138,12 @@ fn event_document_inner(
                 },
                 13.0,
             )
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         )
         .child(
             text("Raw details")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
 
     let mut raw_section = col().w_full().gap(8.0).child(raw_toggle);
@@ -154,7 +154,7 @@ fn event_document_inner(
             .child(
                 text(detail.event_dedup_key.clone())
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .wrap()
                     .w_full(),
             )
@@ -163,7 +163,7 @@ fn event_document_inner(
                     .key("run-trigger-raw-payload")
                     .w_full()
                     .radius(theme.kit.radius.md)
-                    .fill(theme.colors.crust)
+                    .fill(theme.colors.sunken)
                     .border(1.0, theme.colors.border_subtle)
                     .child(
                         row()
@@ -174,14 +174,14 @@ fn event_document_inner(
                             .child(
                                 text("Event payload")
                                     .font(theme.kit.ty.small_medium)
-                                    .color(theme.colors.subtext0),
+                                    .color(theme.colors.text_muted),
                             ),
                     )
                     .child(
                         col().w_full().padding(10.0).child(
                             text(pretty)
                                 .font(theme.kit.ty.mono)
-                                .color(theme.colors.subtext1)
+                                .color(theme.colors.text_secondary)
                                 .wrap()
                                 .w_full(),
                         ),
@@ -201,7 +201,7 @@ fn fact_kv_row(label: &str, value: String, theme: &UsineTheme) -> El {
             text(label.to_owned())
                 .w(76.0)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
         .child(
             text(value)
@@ -234,28 +234,28 @@ pub fn run_again_line_el(run: &RunView, theme: &UsineTheme) -> Option<El> {
             .child(
                 text(actor)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             )
             .child(
                 text("·")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.overlay0),
+                    .color(theme.colors.text_faint),
             )
             .child(
                 text(day_time_label(&run.opened_at))
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .help(full_time_label(&run.opened_at)),
             )
             .child(
                 text("·")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.overlay0),
+                    .color(theme.colors.text_faint),
             )
             .child(
                 text("from run")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             )
             .child(
                 row()
@@ -263,13 +263,13 @@ pub fn run_again_line_el(run: &RunView, theme: &UsineTheme) -> Option<El> {
                     .px(4.0)
                     .py(1.0)
                     .radius(4.0)
-                    .hover(theme.colors.surface0.alpha(0.65))
+                    .hover(theme.colors.surface.alpha(0.65))
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| s.open_run_drawer(source_run_id.clone()))
                     .child(
                         text(short_id)
                             .font(theme.mono_sm())
-                            .color(theme.colors.mauve),
+                            .color(theme.colors.accent),
                     ),
             ),
     )
@@ -302,17 +302,17 @@ pub fn approval_line_el(approval: Option<&ApprovalView>, theme: &UsineTheme) -> 
         .child(
             text(actor)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
         .child(
             text("·")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         )
         .child(
             text(day_time_label(&ap.approved_at))
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .help(full_time_label(&ap.approved_at)),
         );
 
@@ -321,12 +321,12 @@ pub fn approval_line_el(approval: Option<&ApprovalView>, theme: &UsineTheme) -> 
             .child(
                 text("·")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.overlay0),
+                    .color(theme.colors.text_faint),
             )
             .child(
                 text(ch)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
     }
     Some(line)

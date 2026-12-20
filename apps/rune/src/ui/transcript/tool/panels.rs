@@ -23,7 +23,7 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
         .gap(8.0)
         .center_y()
         .justify_between()
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
             row()
@@ -32,11 +32,11 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .child(icon(&icons::FILE_DIFF, 12.0).color(theme.colors.mauve))
+                .child(icon(&icons::FILE_DIFF, 12.0).color(theme.colors.accent))
                 .child(
                     text(title.to_owned())
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext1)
+                        .color(theme.colors.text_secondary)
                         .truncate()
                         .grow(1.0)
                         .shrink()
@@ -62,11 +62,11 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
     for line in lines.into_iter().take(MAX_DIFF_LINES) {
         let (bg, gutter_txt, prefix, line_txt, ink) = match line {
             DiffLine::HunkHeader { text: t } => (
-                theme.colors.sapphire.alpha(0.10),
+                theme.colors.info.alpha(0.10),
                 String::new(),
                 "",
                 t,
-                theme.colors.sapphire,
+                theme.colors.info,
             ),
             DiffLine::Added { new_line, text: t } => (
                 theme.colors.run_succeeded.alpha(0.12),
@@ -91,14 +91,14 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
                 format!("{new_line:>4}"),
                 " ",
                 t,
-                theme.colors.subtext1,
+                theme.colors.text_secondary,
             ),
             DiffLine::Meta { text: t } => (
-                theme.colors.mantle.alpha(0.60),
+                theme.colors.panel.alpha(0.60),
                 String::new(),
                 "",
                 t,
-                theme.colors.overlay0,
+                theme.colors.text_faint,
             ),
         };
 
@@ -114,7 +114,7 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
                 text(gutter_txt)
                     .w(36.0)
                     .font(theme.mono_sm())
-                    .color(theme.colors.overlay0),
+                    .color(theme.colors.text_faint),
             );
         }
         line_row = line_row.child(
@@ -134,7 +134,7 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
             row().w_full().px(10.0).py(4.0).child(
                 text(format!("… {} more diff lines", total - MAX_DIFF_LINES))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.overlay0),
+                    .color(theme.colors.text_faint),
             ),
         );
     }
@@ -143,49 +143,49 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
         .key(format!("tool-diff-{key_suffix}"))
         .w_full()
         .radius(theme.kit.radius.sm)
-        .fill(theme.colors.crust)
+        .fill(theme.colors.sunken)
         .border(1.0, theme.colors.border_subtle)
         .child(header)
         .child(body)
 }
 
-/// Builds a Catppuccin Mocha [`SyntaxTheme`] without `Color::mix`.
+/// Builds a themed [`SyntaxTheme`] without `Color::mix`.
 pub fn mocha_syntax_theme(theme: &UsineTheme) -> SyntaxTheme {
     let c = &theme.colors;
     SyntaxTheme::from_kit(&theme.kit)
-        .with(Syntax::Keyword, c.mauve)
+        .with(Syntax::Keyword, c.accent)
         .with(Syntax::String, c.run_succeeded)
         .with(Syntax::Number, c.needs_you)
-        .with(Syntax::Comment, c.overlay0)
+        .with(Syntax::Comment, c.text_faint)
         .with(Syntax::Type, c.warning)
         .with(Syntax::Function, c.run_active)
-        .with(Syntax::Property, c.sapphire)
-        .with(Syntax::Punctuation, c.subtext0)
+        .with(Syntax::Property, c.info)
+        .with(Syntax::Punctuation, c.text_muted)
         .with(Syntax::Inserted, c.run_succeeded)
         .with(Syntax::Deleted, c.run_failed)
-        .with(Syntax::Parameter, c.subtext1)
-        .with(Syntax::Heading, c.mauve)
-        .with(Syntax::Link, c.sapphire)
-        .with(Syntax::Operator, c.sapphire)
+        .with(Syntax::Parameter, c.text_secondary)
+        .with(Syntax::Heading, c.accent)
+        .with(Syntax::Link, c.info)
+        .with(Syntax::Operator, c.info)
         .with(Syntax::Regex, c.run_failed)
         .with(Syntax::Attribute, c.warning)
         .with(Syntax::Variable, c.text)
 }
 
-/// Maps an [`AnsiColor`] onto the Catppuccin Mocha terminal palette.
+/// Maps an [`AnsiColor`] onto the active theme's terminal palette.
 fn mocha_ansi_color(fg: AnsiColor, default_ink: Color, theme: &UsineTheme) -> Color {
     let c = &theme.colors;
     match fg {
         AnsiColor::Default => default_ink,
-        AnsiColor::Black => c.surface1,
+        AnsiColor::Black => c.surface_hover,
         AnsiColor::Red | AnsiColor::BrightRed => c.run_failed,
         AnsiColor::Green | AnsiColor::BrightGreen => c.run_succeeded,
         AnsiColor::Yellow | AnsiColor::BrightYellow => c.warning,
         AnsiColor::Blue | AnsiColor::BrightBlue => c.run_active,
-        AnsiColor::Magenta | AnsiColor::BrightMagenta => c.mauve,
-        AnsiColor::Cyan | AnsiColor::BrightCyan => c.sapphire,
-        AnsiColor::White => c.subtext1,
-        AnsiColor::BrightBlack => c.overlay0,
+        AnsiColor::Magenta | AnsiColor::BrightMagenta => c.accent,
+        AnsiColor::Cyan | AnsiColor::BrightCyan => c.info,
+        AnsiColor::White => c.text_secondary,
+        AnsiColor::BrightBlack => c.text_faint,
         AnsiColor::BrightWhite => c.text,
         AnsiColor::Rgb(r, g, b) => rgb(r, g, b),
     }
@@ -254,7 +254,7 @@ pub fn render_ansi_terminal_el(
     let default_ink = if is_error {
         theme.colors.run_failed
     } else {
-        theme.colors.subtext1
+        theme.colors.text_secondary
     };
     let (plain, spans) = build_ansi_rich_content(body, default_ink, theme);
     let content_el = if spans.is_empty() {
@@ -317,7 +317,7 @@ pub fn code_panel_el(
         .gap(8.0)
         .center_y()
         .justify_between()
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
             row()
@@ -326,11 +326,11 @@ pub fn code_panel_el(
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .child(icon(glyph, 12.0).color(theme.colors.subtext0))
+                .child(icon(glyph, 12.0).color(theme.colors.text_muted))
                 .child(
                     text(title.to_owned())
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .truncate()
                         .grow(1.0)
                         .shrink()
@@ -383,7 +383,7 @@ pub fn code_panel_el(
         .w_full()
         .radius(theme.kit.radius.sm)
         .clip_rounded(theme.kit.radius.sm)
-        .fill(theme.colors.crust)
+        .fill(theme.colors.sunken)
         .border(
             1.0,
             if is_error {

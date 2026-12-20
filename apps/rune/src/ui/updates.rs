@@ -12,7 +12,7 @@ use usine_rune_core::version_gate::{ChannelMismatchHint, UpdateChannel};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{open_external_url, usine_mark_el};
+use crate::ui::components::{choice_pills, open_external_url, usine_mark_el};
 
 /// Opens the Desktop updates dialog and closes mutually-exclusive overlays.
 pub fn open_updates_modal(state: &mut AppState) {
@@ -229,7 +229,7 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .child(usine_mark_el(20.0))
+                .child(usine_mark_el(20.0, theme))
                 .child(version_label),
         )
         .child(channel_badge);
@@ -248,18 +248,17 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
     let mut card = col()
         .key("updates-summary-card")
         .w_full()
-        .px(14.0)
-        .py(12.0)
+        .padding(14.0)
         .gap(8.0)
         .radius(theme.kit.radius.md)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .border(1.0, theme.colors.border_subtle)
         .child(top_row)
         .child(
             text(source_label)
                 .key("updates-install-source")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .w_full(),
         );
@@ -271,7 +270,7 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
             text(format!("Last checked {formatted}"))
                 .key("updates-last-checked")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
     }
 
@@ -302,7 +301,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
             let mut callout = Callout::success()
                 .role("status")
                 .title(title)
-                .description("Restart to apply the verified update.")
+                .description("Restart required.")
                 .action(restart_btn);
             if let Some(url) = notes_url.as_deref() {
                 callout = callout.action(release_notes_button(url, theme));
@@ -321,11 +320,6 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
             } else {
                 format!("Update available: usine {version}")
             };
-            let description = if *required {
-                "This release is required to remain compatible with your usine instance."
-            } else {
-                "A newer desktop release is ready to download and verify."
-            };
             let download_btn = Button::new("Download update")
                 .icon(&icons::ARROW_DOWN)
                 .variant(ButtonVariant::Contrast)
@@ -336,12 +330,12 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
 
             let mut callout = if *required {
                 Callout::warning()
+                    .description("Required to stay compatible with your usine instance.")
             } else {
                 Callout::info()
             }
             .role("status")
             .title(title)
-            .description(description)
             .action(download_btn);
             if let Some(url) = notes_url.as_deref() {
                 callout = callout.action(release_notes_button(url, theme));
@@ -366,11 +360,10 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
             col()
                 .key("updates-status-downloading")
                 .w_full()
-                .px(14.0)
-                .py(12.0)
+                .padding(14.0)
                 .gap(8.0)
                 .radius(k.radius.md)
-                .fill(theme.colors.base)
+                .fill(theme.colors.canvas)
                 .border(1.0, theme.colors.border_subtle)
                 .child(bar)
         }
@@ -378,7 +371,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
         UpdaterStatus::Verifying { version } => Callout::info()
             .role("status")
             .title(format!("Verifying usine {version}…"))
-            .description("Checking SHA-256 checksum and platform code signature before staging.")
+            .description("Verifying update…")
             .build(k)
             .key("updates-status-verifying"),
 
@@ -386,7 +379,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
             .role("status")
             .title("Checking for updates…")
             .description(format!(
-                "Fetching the {} desktop release manifest.",
+                "Checking {} channel…",
                 state.updater.active_channel.label()
             ))
             .build(k)
@@ -439,9 +432,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
                 Some(version) => format!("usine {version} available via {manager}"),
                 None => "Updated by your package manager".to_owned(),
             };
-            let description = format!(
-                "This installation is managed by {manager}. In-app replacement is disabled so your package manager stays authoritative."
-            );
+            let description = format!("Managed by {manager}.");
             let mut callout = if available_version.is_some() {
                 Callout::info()
             } else {
@@ -461,7 +452,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
                         .px(10.0)
                         .py(8.0)
                         .radius(k.radius.sm)
-                        .fill(theme.colors.crust)
+                        .fill(theme.colors.sunken)
                         .border(1.0, theme.colors.border_subtle)
                         .child(
                             text(cmd_owned)
@@ -492,9 +483,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
         UpdaterStatus::SourceCheckout => Callout::neutral()
             .role("note")
             .title("Updated from your source checkout")
-            .description(
-                "This build is running from a local source checkout or Cargo target directory. Pull and rebuild from git to update.",
-            )
+            .description("Pull and rebuild from source to update.")
             .build(k)
             .key("updates-status-source-checkout"),
 
@@ -516,15 +505,14 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
             theme,
         ),
 
-        UpdaterStatus::Idle => status_action_card(
-            "updates-status-idle",
-            icon(&icons::INFO, 16.0)
-                .color(theme.colors.subtext0)
-                .a11y_hidden(),
-            "Ready to check for desktop updates.",
-            "Check for updates",
-            "updates-check-btn",
-            theme,
+        UpdaterStatus::Idle => row().key("updates-status-idle").w_full().child(
+            Button::new("Check for updates")
+                .icon(&icons::REFRESH)
+                .variant(ButtonVariant::Neutral)
+                .control_size(ControlSize::Regular)
+                .on_press(|s: &mut AppState| s.send(AppCommand::CheckForUpdates))
+                .build(k)
+                .key("updates-check-btn"),
         ),
 
         UpdaterStatus::Error { message } => {
@@ -566,13 +554,12 @@ fn status_action_card(
     row()
         .key(key)
         .w_full()
-        .px(14.0)
-        .py(11.0)
+        .padding(14.0)
         .gap(10.0)
         .center_y()
         .justify_between()
         .radius(theme.kit.radius.md)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .border(1.0, theme.colors.border_subtle)
         .child(
             row()
@@ -599,18 +586,38 @@ fn channel_section(state: &AppState, theme: &UsineTheme) -> El {
     let active = state.updater.active_channel;
     let switch_disabled = !state.updater.supports_channel_switch();
 
-    let stable_btn = channel_button(
-        "updates-channel-stable",
-        UpdateChannel::Stable,
-        active == UpdateChannel::Stable,
+    let options = [
+        (
+            "stable".to_owned(),
+            UpdateChannel::Stable.label().to_owned(),
+        ),
+        ("next".to_owned(), UpdateChannel::Next.label().to_owned()),
+    ];
+    let selected = match active {
+        UpdateChannel::Stable => "stable",
+        UpdateChannel::Next => "next",
+    };
+    let channel_toggle = choice_pills(
+        "updates-channel",
+        &options,
+        selected,
         switch_disabled,
-        theme,
-    );
-    let next_btn = channel_button(
-        "updates-channel-next",
-        UpdateChannel::Next,
-        active == UpdateChannel::Next,
-        switch_disabled,
+        |s: &mut AppState, val: String| {
+            let target = if val == "next" {
+                UpdateChannel::Next
+            } else {
+                UpdateChannel::Stable
+            };
+            if target == s.updater.active_channel {
+                if s.updater.pending_channel_switch.is_some() {
+                    s.updater.pending_channel_switch = None;
+                    s.send(AppCommand::CancelUpdateChannelSwitch);
+                }
+            } else {
+                s.updater.pending_channel_switch = Some(target);
+                s.send(AppCommand::RequestUpdateChannelSwitch(target));
+            }
+        },
         theme,
     );
 
@@ -620,7 +627,7 @@ fn channel_section(state: &AppState, theme: &UsineTheme) -> El {
         .padding(14.0)
         .gap(10.0)
         .radius(k.radius.md)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .border(1.0, theme.colors.border_subtle)
         .child(
             row()
@@ -642,19 +649,12 @@ fn channel_section(state: &AppState, theme: &UsineTheme) -> El {
                         .child(
                             text("Stable for releases, Next for pre-releases.")
                                 .font(k.ty.small)
-                                .color(theme.colors.subtext0)
+                                .color(theme.colors.text_muted)
                                 .wrap()
                                 .w_full(),
                         ),
                 )
-                .child(
-                    row()
-                        .gap(6.0)
-                        .center_y()
-                        .shrink_by(0.0)
-                        .child(stable_btn)
-                        .child(next_btn),
-                ),
+                .child(channel_toggle),
         );
 
     if let Some(target) = state
@@ -682,9 +682,7 @@ fn channel_section(state: &AppState, theme: &UsineTheme) -> El {
             .role("note")
             .title(format!("Switch to {} channel?", target.label()))
             .description(format!(
-                "Switching from {} to {} will download and install the {} channel's current desktop release.",
-                active.label(),
-                target.label(),
+                "Downloads and installs the current {} release.",
                 target.label(),
             ))
             .action(confirm_btn)
@@ -695,38 +693,6 @@ fn channel_section(state: &AppState, theme: &UsineTheme) -> El {
     }
 
     section
-}
-
-fn channel_button(
-    key: &'static str,
-    channel: UpdateChannel,
-    is_active: bool,
-    disabled: bool,
-    theme: &UsineTheme,
-) -> El {
-    let variant = if is_active {
-        ButtonVariant::Contrast
-    } else {
-        ButtonVariant::Neutral
-    };
-    let mut btn = Button::new(channel.label())
-        .variant(variant)
-        .control_size(ControlSize::Small)
-        .disabled(!is_active && disabled);
-    if is_active {
-        btn = btn.on_press(|s: &mut AppState| {
-            if s.updater.pending_channel_switch.is_some() {
-                s.updater.pending_channel_switch = None;
-                s.send(AppCommand::CancelUpdateChannelSwitch);
-            }
-        });
-    } else if !disabled {
-        btn = btn.on_press(move |s: &mut AppState| {
-            s.updater.pending_channel_switch = Some(channel);
-            s.send(AppCommand::RequestUpdateChannelSwitch(channel));
-        });
-    }
-    btn.build(&theme.kit).key(key)
 }
 
 fn release_notes_button(url: &str, theme: &UsineTheme) -> El {

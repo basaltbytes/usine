@@ -95,7 +95,7 @@ pub fn result_message_el(raw: &str, repository: &str, state: &AppState, theme: &
     if parts.text.is_empty() && ci_wait.is_none() {
         return text("No result message")
             .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0);
+            .color(theme.colors.text_muted);
     }
 
     let mut stack = col().w_full().gap(12.0);
@@ -126,14 +126,14 @@ pub fn result_message_el(raw: &str, repository: &str, state: &AppState, theme: &
                 ci_col = ci_col.child(
                     text(format!("Added {label} to #{}", mutation.item))
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 );
             }
             for label in &mutation.remove {
                 ci_col = ci_col.child(
                     text(format!("Removed {label} from #{}", mutation.item))
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 );
             }
         }
@@ -175,7 +175,7 @@ pub fn salvage_line_el(salvage: Option<&Value>, theme: &UsineTheme) -> El {
 
     text(line)
         .font(theme.kit.ty.small)
-        .color(theme.colors.subtext0)
+        .color(theme.colors.text_muted)
         .wrap()
         .w_full()
 }

@@ -16,7 +16,7 @@ pub fn github_change_row_el(
                 line = line.child(
                     text("Removed")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 );
                 for lbl in removed {
                     let color =
@@ -33,7 +33,7 @@ pub fn github_change_row_el(
                 line = line.child(
                     text(verb)
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 );
                 for lbl in added {
                     let color =
@@ -50,7 +50,7 @@ pub fn github_change_row_el(
             .child(
                 text("Commented on")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             )
             .child(github_url_chip(url, theme)),
         GitHubChangeKind::Reviewed {
@@ -70,13 +70,13 @@ pub fn github_change_row_el(
                 .child(
                     text(prefix)
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 )
                 .child(github_url_chip(url, theme))
                 .children(suffix.map(|s| {
                     text(s)
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                 }))
         }
     };
@@ -90,7 +90,7 @@ pub fn github_change_row_el(
         .center_y()
         .justify_between()
         .radius(theme.kit.radius.sm)
-        .fill(theme.colors.mantle.alpha(0.55))
+        .fill(theme.colors.panel.alpha(0.55))
         .child(
             row()
                 .gap(7.0)
@@ -98,13 +98,13 @@ pub fn github_change_row_el(
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .child(icon(&icons::GIT_BRANCH, 13.0).color(theme.colors.subtext0))
+                .child(icon(&icons::GIT_BRANCH, 13.0).color(theme.colors.text_muted))
                 .child(content),
         )
         .child(
             text(clock_label(at))
                 .font(theme.mono_sm())
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .help(format!("GitHub recorded this at {}", full_time_label(at))),
         )
 }
@@ -125,15 +125,15 @@ pub(super) fn github_url_chip(url: &str, theme: &UsineTheme) -> El {
         .px(4.0)
         .py(1.0)
         .radius(4.0)
-        .hover(theme.colors.surface0.alpha(0.65))
+        .hover(theme.colors.surface.alpha(0.65))
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &href, tx))
         .child(
             text("GitHub")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.mauve),
+                .color(theme.colors.accent),
         )
-        .child(icon(&icons::EXTERNAL, 11.0).color(theme.colors.mauve))
+        .child(icon(&icons::EXTERNAL, 11.0).color(theme.colors.accent))
 }
 
 pub(super) fn parse_github_item_url(url: &str) -> Option<(&'static str, u64)> {
@@ -162,7 +162,7 @@ pub fn board_move_row_el(
             .px(7.0)
             .center_y()
             .radius(999.0)
-            .fill(theme.colors.surface0)
+            .fill(theme.colors.surface)
             .border(1.0, theme.colors.border_subtle)
             .child(
                 text(name.to_owned())
@@ -180,7 +180,7 @@ pub fn board_move_row_el(
         .center_y()
         .justify_between()
         .radius(theme.kit.radius.sm)
-        .fill(theme.colors.mantle.alpha(0.55))
+        .fill(theme.colors.panel.alpha(0.55))
         .child(
             row()
                 .gap(6.0)
@@ -189,24 +189,24 @@ pub fn board_move_row_el(
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .child(icon(&icons::BOARD, 13.0).color(theme.colors.subtext0))
+                .child(icon(&icons::BOARD, 13.0).color(theme.colors.text_muted))
                 .child(
                     text("Board lane")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 )
                 .child(lane_pill(from_lane))
                 .child(
                     text("→")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 )
                 .child(lane_pill(to_lane)),
         )
         .child(
             text(clock_label(at))
                 .font(theme.mono_sm())
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .help(full_time_label(at)),
         )
 }
@@ -248,25 +248,10 @@ pub(super) fn effect_state_tone(state: &str, theme: &UsineTheme) -> Color {
         "applied" => theme.colors.run_succeeded,
         "failed" | "unbound" => theme.colors.run_failed,
         "pending" => theme.colors.warning,
-        "applying" => theme.colors.mauve,
-        "reverted" => theme.colors.overlay0,
-        _ => theme.colors.subtext0,
+        "applying" => theme.colors.accent,
+        "reverted" => theme.colors.text_faint,
+        _ => theme.colors.text_muted,
     }
-}
-
-pub(super) fn effect_status_dot(tone: Color) -> El {
-    row()
-        .size(12.0, 12.0)
-        .shrink_by(0.0)
-        .center()
-        .a11y_hidden()
-        .child(
-            el().size(7.0, 7.0)
-                .radius(3.5)
-                .shrink_by(0.0)
-                .fill(tone)
-                .a11y_hidden(),
-        )
 }
 
 pub(super) const TOOL_ACTION_ARGS_MAX_CHARS: usize = 96;
@@ -305,11 +290,11 @@ pub fn loop_labels_row_el(p: LoopLabelsRowParams<'_>) -> El {
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .child(icon(&icons::TAG, 12.0).color(theme.colors.subtext0))
+        .child(icon(&icons::TAG, 12.0).color(theme.colors.text_muted))
         .child(
             text("Loop labels")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
 
     for lbl in p.added {
@@ -324,7 +309,7 @@ pub fn loop_labels_row_el(p: LoopLabelsRowParams<'_>) -> El {
     chips = chips.child(
         text(moment_text.to_owned())
             .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0),
+            .color(theme.colors.text_faint),
     );
 
     row()
@@ -336,12 +321,12 @@ pub fn loop_labels_row_el(p: LoopLabelsRowParams<'_>) -> El {
         .center_y()
         .justify_between()
         .radius(theme.kit.radius.sm)
-        .fill(theme.colors.mantle.alpha(0.55))
+        .fill(theme.colors.panel.alpha(0.55))
         .child(chips)
         .child(
             text(clock_label(p.at))
                 .font(theme.mono_sm())
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .help(full_time_label(p.at)),
         )
 }
@@ -381,7 +366,7 @@ pub fn effect_applied_row_el(p: EffectAppliedRowParams<'_>) -> El {
     let effect_start = line.len();
     line.push_str(p.effect);
     let mut effect_span = Span::new(effect_start, line.len());
-    effect_span.color = Some(theme.colors.subtext1);
+    effect_span.color = Some(theme.colors.text_secondary);
     spans.push(effect_span);
 
     if let Some(target) = p.target.filter(|t| !t.trim().is_empty()) {
@@ -394,7 +379,7 @@ pub fn effect_applied_row_el(p: EffectAppliedRowParams<'_>) -> El {
         let moment_start = line.len();
         line.push_str(moment_label);
         let mut moment_span = Span::new(moment_start, line.len());
-        moment_span.color = Some(theme.colors.overlay0);
+        moment_span.color = Some(theme.colors.text_faint);
         spans.push(moment_span);
     }
 
@@ -419,7 +404,7 @@ pub fn effect_applied_row_el(p: EffectAppliedRowParams<'_>) -> El {
         .fill(if is_failure {
             theme.colors.run_failed.alpha(0.08)
         } else {
-            theme.colors.mantle.alpha(0.55)
+            theme.colors.panel.alpha(0.55)
         });
     if is_failure {
         container = container.border(1.0, theme.colors.run_failed.alpha(0.28));
@@ -433,11 +418,11 @@ pub fn effect_applied_row_el(p: EffectAppliedRowParams<'_>) -> El {
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .child(row().pt(2.0).child(effect_status_dot(tone)))
+                .child(row().pt(2.0).child(tone_dot(tone)))
                 .child(
                     rich(line, spans)
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .wrap()
                         .grow(1.0)
                         .shrink()
@@ -447,7 +432,7 @@ pub fn effect_applied_row_el(p: EffectAppliedRowParams<'_>) -> El {
         .child(
             text(clock_label(p.at))
                 .font(theme.mono_sm())
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .help(full_time_label(p.at)),
         )
 }
@@ -487,11 +472,11 @@ pub fn tool_action_row_el(p: ToolActionRowParams<'_>) -> El {
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .child(effect_status_dot(tone))
+        .child(tone_dot(tone))
         .child(
             rich(headline, vec![state_span])
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext1),
+                .color(theme.colors.text_secondary),
         )
         .child(
             row()
@@ -499,14 +484,14 @@ pub fn tool_action_row_el(p: ToolActionRowParams<'_>) -> El {
                 .px(5.0)
                 .py(1.0)
                 .radius(theme.kit.radius.xs)
-                .fill(theme.colors.surface0.alpha(0.75))
+                .fill(theme.colors.surface.alpha(0.75))
                 .shrink()
                 .min_w(0.0)
                 .help(full_json)
                 .child(
                     text(args_snippet)
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .truncate()
                         .shrink()
                         .min_w(0.0),
@@ -536,7 +521,7 @@ pub fn tool_action_row_el(p: ToolActionRowParams<'_>) -> El {
         .fill(if is_failure {
             theme.colors.run_failed.alpha(0.08)
         } else {
-            theme.colors.mantle.alpha(0.55)
+            theme.colors.panel.alpha(0.55)
         });
     if is_failure {
         container = container.border(1.0, theme.colors.run_failed.alpha(0.28));
@@ -545,7 +530,7 @@ pub fn tool_action_row_el(p: ToolActionRowParams<'_>) -> El {
     container.child(body).child(
         text(clock_label(p.at))
             .font(theme.mono_sm())
-            .color(theme.colors.overlay0)
+            .color(theme.colors.text_faint)
             .help(full_time_label(p.at)),
     )
 }
@@ -585,7 +570,7 @@ pub fn ending_row_el(
                         .children(received_at.map(|at| {
                             text(clock_label(at))
                                 .font(theme.mono_sm())
-                                .color(theme.colors.overlay0)
+                                .color(theme.colors.text_faint)
                                 .help(full_time_label(at))
                         })),
                 );
@@ -642,7 +627,7 @@ pub fn ending_row_el(
                         .children(received_at.map(|at| {
                             text(clock_label(at))
                                 .font(theme.mono_sm())
-                                .color(theme.colors.overlay0)
+                                .color(theme.colors.text_faint)
                                 .help(full_time_label(at))
                         })),
                 );
@@ -672,7 +657,7 @@ pub fn ending_row_el(
                         .child(
                             text("Final report")
                                 .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
+                                .color(theme.colors.text_muted),
                         )
                         .child(
                             Markdown::new(rep)
@@ -699,13 +684,13 @@ pub fn ending_row_el(
                         .center_y()
                         .justify_between()
                         .radius(theme.kit.radius.md)
-                        .fill(theme.colors.mantle)
+                        .fill(theme.colors.panel)
                         .border(1.0, theme.colors.border_subtle)
                         .child(run_verdict_el(&verdict, theme))
                         .children(received_at.map(|at| {
                             text(clock_label(at))
                                 .font(theme.mono_sm())
-                                .color(theme.colors.overlay0)
+                                .color(theme.colors.text_faint)
                                 .help(full_time_label(at))
                         })),
                 )
@@ -735,14 +720,14 @@ pub(super) fn outcome_line_el(name: &str, picked: bool, theme: &UsineTheme) -> E
                 "Outcome:"
             })
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         )
         .child(
             row()
                 .px(6.0)
                 .py(2.0)
                 .radius(4.0)
-                .fill(theme.colors.surface0)
+                .fill(theme.colors.surface)
                 .child(
                     text(name.to_owned())
                         .font(theme.mono_sm())

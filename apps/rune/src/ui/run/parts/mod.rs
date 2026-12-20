@@ -373,7 +373,7 @@ pub(crate) fn cost_cell_el(cost: Option<&CostView>, at_least: bool, theme: &Usin
             cell = cell.child(
                 text("at least")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
         }
         cell = cell.child(
@@ -386,7 +386,7 @@ pub(crate) fn cost_cell_el(cost: Option<&CostView>, at_least: bool, theme: &Usin
             cell = cell.child(
                 text("estimate")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
         }
     }

@@ -81,9 +81,7 @@ pub(super) fn worker_form_body(
     let w_pause = worker_name.to_owned();
     let core_card = settings_card(
         "Core worker settings",
-        Some(
-            "Changes to concurrent attempts and Paused apply live; other changes require a server restart.",
-        ),
+        Some("Concurrent attempts and Paused apply live; other changes require restart."),
         None,
         col()
             .w_full()
@@ -111,7 +109,7 @@ pub(super) fn worker_form_body(
                 "max_concurrent_attempts",
                 "Max concurrent attempts",
                 "1",
-                Some("Maximum attempts running on this worker simultaneously (applies live)."),
+                None,
                 true,
                 false,
                 theme,
@@ -119,7 +117,7 @@ pub(super) fn worker_form_body(
             .child(field_divider(theme))
             .child(field_row(
                 "Paused",
-                Some("Take no new attempts; running attempts finish cleanly (applies live)."),
+                Some("Take no new attempts; running attempts finish."),
                 toggle_switch(
                     &format!("worker-paused-{safe_w}"),
                     paused,
@@ -277,7 +275,7 @@ pub(super) fn worker_form_body(
 
         form = form.child(settings_card(
             "SSH machine & provisioner",
-            Some("Remote working directory, SSH access, and optional on-demand machine provider."),
+            None,
             None,
             ssh_body,
             theme,
@@ -286,18 +284,18 @@ pub(super) fn worker_form_body(
         // Container overrides card
         let applied = live_worker.and_then(|w| w.container_limits.as_ref());
         let cpu_hint = applied
-            .map(|l| format!("Last preflight: {} CPUs. Derived when blank.", l.cpus))
-            .unwrap_or_else(|| "Derived from host capacity at preflight when blank.".to_owned());
+            .map(|l| format!("Last preflight: {} CPUs", l.cpus))
+            .unwrap_or_else(|| "Auto when blank".to_owned());
         let mem_hint = applied
-            .map(|l| format!("Last preflight: {} MiB. Derived when blank.", l.memory_mib))
-            .unwrap_or_else(|| "Derived from host capacity at preflight when blank.".to_owned());
+            .map(|l| format!("Last preflight: {} MiB", l.memory_mib))
+            .unwrap_or_else(|| "Auto when blank".to_owned());
         let pids_hint = applied
-            .map(|l| format!("Last preflight: {} processes. Derived when blank.", l.pids))
-            .unwrap_or_else(|| "Derived from host capacity at preflight when blank.".to_owned());
+            .map(|l| format!("Last preflight: {} processes", l.pids))
+            .unwrap_or_else(|| "Auto when blank".to_owned());
 
         let container_card = settings_card(
             "Container overrides (optional)",
-            Some("Override the attempt container image or per-attempt resource limits."),
+            None,
             None,
             col()
                 .w_full()
@@ -451,11 +449,11 @@ pub(super) fn worker_form_body(
                             .px(8.0)
                             .center_y()
                             .radius(999.0)
-                            .fill(theme.colors.surface0.alpha(0.55))
+                            .fill(theme.colors.surface.alpha(0.55))
                             .border(1.0, theme.colors.border_subtle)
                             .cursor(Cursor::Pointer)
                             .focusable(true)
-                            .hover_fill(theme.colors.mauve.alpha(0.16))
+                            .hover_fill(theme.colors.accent.alpha(0.16))
                             .on_press(move |s: &mut AppState| {
                                 let mut cur: Vec<String> = get_path(
                                     &s.entity_editor.form_value,
@@ -489,7 +487,7 @@ pub(super) fn worker_form_body(
                             .child(
                                 text(format!("+ {id}"))
                                     .font(theme.mono_sm())
-                                    .color(theme.colors.subtext1),
+                                    .color(theme.colors.text_secondary),
                             ),
                     );
                 }
@@ -557,7 +555,7 @@ pub(super) fn worker_form_body(
         } else {
             text("Disabled — attempts use direct credentials on the worker.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
         };
 
         form = form.child(settings_card(

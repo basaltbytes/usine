@@ -1,6 +1,6 @@
 //! Right-hand `268px` walkthrough outline & review progress rail (`Walkthrough.Nav`).
 
-use rune::{Color, Cursor, El, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::walkthrough::{
     FileStatus, NavNode, is_section_reviewed, next_unreviewed_section, section_file_progress,
@@ -35,10 +35,10 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
     let progress_fill = if complete {
         theme.colors.run_succeeded
     } else {
-        theme.colors.mauve
+        theme.colors.accent
     };
     let progress_bar = if total == 0 || done == 0 {
-        el().w_full().h(3.0).radius(2.0).fill(theme.colors.surface0)
+        el().w_full().h(3.0).radius(2.0).fill(theme.colors.surface)
     } else if done >= total {
         el().w_full().h(3.0).radius(2.0).fill(progress_fill)
     } else {
@@ -47,7 +47,7 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
             .h(3.0)
             .radius(2.0)
             .clip_rounded(2.0)
-            .fill(theme.colors.surface0)
+            .fill(theme.colors.surface)
             .child(el().h(3.0).grow(done as f32).fill(progress_fill))
             .child(el().h(3.0).grow((total - done) as f32))
     };
@@ -73,7 +73,7 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
         .padding(12.0)
         .gap(8.0)
         .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .border(1.0, theme.colors.border_subtle)
         .child(progress_header)
         .child(progress_bar);
@@ -87,7 +87,7 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
                 .child(icon(&icons::ALERT, 11.5).color(theme.colors.warning))
                 .child(
                     text(ctx.strings.marks_not_saved())
-                        .font(TextStyle::new(11.0, 500.0).lh(14.0))
+                        .font(theme.badge_xs())
                         .color(theme.colors.warning),
                 ),
         );
@@ -176,8 +176,8 @@ fn render_nav_node(
                 .gap(2.0)
                 .child(
                     text(label.to_ascii_uppercase())
-                        .font(TextStyle::new(11.0, 600.0).lh(16.0).tracking(0.6))
-                        .color(theme.colors.overlay0)
+                        .font(theme.overline())
+                        .color(theme.colors.text_faint)
                         .px(8.0)
                         .pb(2.0),
                 );
@@ -255,7 +255,7 @@ fn render_nav_leaf(
             .color(if reviewed {
                 theme.colors.run_succeeded
             } else {
-                theme.colors.overlay0
+                theme.colors.text_faint
             })
             .a11y_hidden(),
         );
@@ -264,7 +264,7 @@ fn render_nav_leaf(
         let out_name = ctx.output_name.to_owned();
         let sec_id = ref_id.to_owned();
         toggle = toggle
-            .hover(theme.colors.surface1.alpha(0.65))
+            .hover(theme.colors.surface_hover.alpha(0.65))
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut AppState| {
                 toggle_section_reviewed(s, rid.clone(), out_name.clone(), sec_id.clone());
@@ -296,11 +296,7 @@ fn render_nav_leaf(
                 .center()
                 .radius(3.0)
                 .fill(tone.alpha(0.14))
-                .child(
-                    text(status.as_str())
-                        .font(TextStyle::new(10.0, 600.0).mono().lh(12.0))
-                        .color(tone),
-                ),
+                .child(text(status.as_str()).font(theme.mono_xs()).color(tone)),
         );
     }
 
@@ -314,7 +310,7 @@ fn render_nav_leaf(
             .color(if is_active {
                 theme.colors.text
             } else {
-                theme.colors.subtext1
+                theme.colors.text_secondary
             })
             .truncate()
             .grow(1.0)
@@ -329,7 +325,7 @@ fn render_nav_leaf(
                 .color(if f_done == f_total {
                     theme.colors.run_succeeded
                 } else {
-                    theme.colors.overlay0
+                    theme.colors.text_faint
                 }),
         );
     }
@@ -342,14 +338,14 @@ fn render_nav_leaf(
         .center_y()
         .radius(6.0)
         .fill(if is_active {
-            theme.colors.mauve.alpha(0.14)
+            theme.colors.accent.alpha(0.14)
         } else {
             Color::TRANSPARENT
         })
         .hover(if is_active {
-            theme.colors.mauve.alpha(0.18)
+            theme.colors.accent.alpha(0.18)
         } else {
-            theme.colors.surface0.alpha(0.65)
+            theme.colors.surface.alpha(0.65)
         })
         .child(toggle)
         .child(label_row);

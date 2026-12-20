@@ -310,10 +310,10 @@ pub(super) fn preflight_summary_pill(worker: &WorkerConfigurationView, theme: &U
     let badge = match state {
         PreflightSummaryState::Passed => status_pill("Passed", theme.colors.run_succeeded, theme),
         PreflightSummaryState::Degraded => status_pill("Degraded", theme.colors.warning, theme),
-        PreflightSummaryState::Deferred => status_pill("Deferred", theme.colors.sapphire, theme),
+        PreflightSummaryState::Deferred => status_pill("Deferred", theme.colors.info, theme),
         PreflightSummaryState::Failed => status_pill("Failed", theme.colors.run_failed, theme),
         PreflightSummaryState::Unchecked => {
-            status_pill("Not checked", theme.colors.subtext0, theme)
+            status_pill("Not checked", theme.colors.text_muted, theme)
         }
     };
 
@@ -322,7 +322,7 @@ pub(super) fn preflight_summary_pill(worker: &WorkerConfigurationView, theme: &U
         wrap = wrap.child(
             text(day_time_label(&ts))
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
     wrap
@@ -372,7 +372,7 @@ pub(super) fn run_preflight_button(
         wrap = wrap.child(
             text(reason)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
     }
     if let Some(err) = state.workers_ui.preflight_errors.get(&worker.name) {

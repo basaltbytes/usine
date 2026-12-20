@@ -273,7 +273,7 @@ pub fn dragged_card_overlay(
         theme,
     });
 
-    let elevated = with_raised_shadow(card_frame(item.needs_you, true, theme).child(face));
+    let elevated = with_raised_shadow(card_frame(item.needs_you, true, theme).child(face), theme);
 
     el().key("board-drag-overlay")
         .absolute(0.0, 0.0)
@@ -293,14 +293,14 @@ fn card_frame(needs_you: bool, elevated: bool, theme: &UsineTheme) -> El {
     let hover_border = if needs_you {
         theme.colors.needs_you.alpha(0.65)
     } else {
-        theme.colors.text.alpha(0.15)
+        theme.colors.border_strong
     };
 
     let mut frame = col()
         .w_full()
         .py(10.0)
         .radius(8.0)
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .border(1.0, border_color);
 
     if !elevated {
@@ -561,7 +561,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
                     text(item.repository.clone())
                         .help(item.repository.clone())
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .truncate()
                         .shrink(),
                 ),
@@ -602,7 +602,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
             text(progress)
                 .key(format!("card-progress-{}", item.item_key))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
@@ -630,7 +630,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
     // 10. Cycle-blocked notice.
     if !is_drag_overlay && state.board_ui.cycle_blocked_items.contains(&item.item_key) {
         body = body.child(
-            text("No run opened: cycle budget used up. Reset it in Needs attention")
+            text("Cycle budget used up · reset in Attention")
                 .key(format!("card-cycle-blocked-{}", item.item_key))
                 .font(theme.kit.ty.small)
                 .color(theme.colors.needs_you)
@@ -691,13 +691,13 @@ fn card_labels_row(
                 .px(6.0)
                 .center_y()
                 .radius(999.0)
-                .fill(theme.colors.surface0)
+                .fill(theme.colors.surface)
                 .border(1.0, theme.colors.border_subtle)
                 .help(hidden_list)
                 .child(
                     text(format!("+{}", hidden.len()))
                         .font(theme.tabular_sm())
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
         );
     }

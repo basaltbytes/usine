@@ -16,10 +16,10 @@ mod tests;
 
 use crate::state::{AppState, TaskState, full_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::panel_card;
+use crate::ui::components::{loading_skeleton_panel, panel_card};
 use crate::ui::task_detail::outputs;
 use controls::{reset_banner_view, stale_banner_view};
-use rune::{Color, El, Icon, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, El, Icon, ScrollSpec, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{TaskOutputView, TaskView};
 use usine_rune_core::commands::AppCommand;
@@ -78,9 +78,9 @@ pub fn walkthrough_icon(name: Option<&str>) -> &'static Icon {
 pub fn file_status_tone(status: FileStatus, theme: &UsineTheme) -> Color {
     match status {
         FileStatus::A => theme.colors.run_succeeded,
-        FileStatus::M => theme.colors.warning,
+        FileStatus::M => theme.colors.run_active,
         FileStatus::D => theme.colors.run_failed,
-        FileStatus::R => theme.colors.mauve,
+        FileStatus::R => theme.colors.accent,
     }
 }
 
@@ -229,7 +229,7 @@ pub fn view(
             col().child(
                 text("No walkthrough available.")
                     .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
             theme,
         );
@@ -460,7 +460,7 @@ pub fn view(
                 single_column_walkthrough(
                     inner.child(
                         Callout::danger()
-                            .title("Unreadable walkthrough payload")
+                            .title("Unreadable walkthrough")
                             .description("The walkthrough output could not be decoded.")
                             .build(&theme.kit)
                             .key("task-walkthrough-decode-error"),
@@ -485,9 +485,9 @@ pub fn view(
                             .justify_between()
                             .gap(12.0)
                             .child(
-                                text("Walkthrough ready to load from server.")
+                                text("Walkthrough ready.")
                                     .font(theme.kit.ty.ui)
-                                    .color(theme.colors.subtext0),
+                                    .color(theme.colors.text_muted),
                             )
                             .child(
                                 Button::new("Load walkthrough")
@@ -514,32 +514,5 @@ pub fn view(
 }
 
 fn loading_skeleton(theme: &UsineTheme) -> El {
-    col()
-        .key("task-walkthrough-loading")
-        .w_full()
-        .gap(10.0)
-        .py(4.0)
-        .child(
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(icon(&icons::REFRESH, 14.0).color(theme.colors.subtext0))
-                .child(
-                    text("Loading walkthrough…")
-                        .font(TextStyle::new(13.0, 400.0).lh(18.0))
-                        .color(theme.colors.subtext0),
-                ),
-        )
-        .child(
-            el().w_full()
-                .h(32.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.surface0.alpha(0.50)),
-        )
-        .child(
-            el().w_full()
-                .h(96.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.surface0.alpha(0.40)),
-        )
+    loading_skeleton_panel("Loading walkthrough…", "", 4, theme).key("task-walkthrough-loading")
 }

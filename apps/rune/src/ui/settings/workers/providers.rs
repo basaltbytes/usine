@@ -420,7 +420,7 @@ fn hetzner_labels_editor(state: &AppState, worker_name: &str, theme: &UsineTheme
                 .gap(8.0)
                 .center_y()
                 .radius(theme.kit.radius.sm)
-                .fill(theme.colors.surface0.alpha(0.32))
+                .fill(theme.colors.surface.alpha(0.32))
                 .border(1.0, theme.colors.border_subtle)
                 .child(
                     text(format!("{k}={v}"))

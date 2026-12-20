@@ -15,7 +15,7 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 
-use rune::{El, ScrollSpec, col, el, icon, row, text};
+use rune::{El, ScrollSpec, col, icon, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::api::types::{
     BoardLaneView, BoardTaskView, FactoryOverview, LabelView, LoopView, ProjectView,
@@ -27,25 +27,28 @@ use crate::state::{AppState, BoardMovePhase, TrackedBoardMove};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::board::card::task_stall;
 use crate::ui::board::column::{BoardColumnParams, board_column};
-use crate::ui::components::{empty_state, page_frame, page_header, repository_mark_with_pixels};
+use crate::ui::components::{
+    empty_state, page_frame, page_header, repository_mark_with_pixels, status_badge,
+};
 
 /// Renders the project's Kanban Board and mounts any active board overlays (card menu, cancel
 /// confirmation dialog, floating `DraggedCard`).
 pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &mut Vec<El>) -> El {
     let Some(project) = state.project_by_id(project_id) else {
-        return col()
-            .key("board-loading")
-            .w_full()
-            .grow(1.0)
-            .padding(24.0)
-            .fill(theme.colors.base)
-            .child(empty_state(
-                &icons::BOARD,
-                "Loading project board…",
-                "Waiting for lane data from the local server.",
-                None,
-                theme,
-            ));
+        return page_frame(
+            col()
+                .key("board-loading")
+                .grow(1.0)
+                .pb(20.0)
+                .fill(theme.colors.canvas)
+                .child(empty_state(
+                    &icons::BOARD,
+                    "Loading project board…",
+                    "",
+                    None,
+                    theme,
+                )),
+        );
     };
 
     let pid_cow = project.project_id();
@@ -109,21 +112,19 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         .shrink()
         .min_h(0.0)
         .gap(20.0)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .child(header);
 
     // Optional banners between heading and lanes strip.
     if project.board.lanes.iter().any(|l| l.origin() == "proposed") {
         page = page.child(
             col().w_full().px(24.0).child(
-                text(
-                    "Proposed lanes are read-only. Configure lanes with labels in the project configuration to enable moves.",
-                )
-                .key("board-proposed-hint")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
-                .wrap()
-                .max_w(768.0),
+                text("Proposed lanes are read-only. Configure lane labels in Project settings.")
+                    .key("board-proposed-hint")
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.text_muted)
+                    .wrap()
+                    .max_w(768.0),
             ),
         );
     }
@@ -330,32 +331,12 @@ fn board_header(
     let mut meta = row().gap(10.0).center_y().child(
         text(counts)
             .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
     );
 
     if project.status == "needs-you" {
-        meta = meta.child(
-            row()
-                .key("board-needs-attention-badge")
-                .h(22.0)
-                .px(8.0)
-                .gap(6.0)
-                .center_y()
-                .radius(999.0)
-                .fill(theme.colors.needs_you.alpha(0.13))
-                .border(1.0, theme.colors.needs_you.alpha(0.30))
-                .child(
-                    el().size(6.0, 6.0)
-                        .radius(3.0)
-                        .fill(theme.colors.needs_you)
-                        .a11y_hidden(),
-                )
-                .child(
-                    text("Needs attention")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.needs_you),
-                ),
-        );
+        meta =
+            meta.child(status_badge("needs-you", None, theme).key("board-needs-attention-badge"));
     }
 
     let actions = (!state.in_setup() && issue::allowed(project))

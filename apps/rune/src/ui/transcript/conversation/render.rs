@@ -24,7 +24,7 @@ pub(super) fn render_virtual_item(
                     text(format!("GitHub changes not loaded: {err_text}"))
                         .key(row_key.clone())
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .wrap()
                         .w_full(),
                 )
@@ -124,8 +124,8 @@ pub(super) fn render_virtual_item(
                             .center_y()
                             .justify_between()
                             .radius(theme.kit.radius.sm)
-                            .fill(theme.colors.mauve.alpha(0.10))
-                            .border(1.0, theme.colors.mauve.alpha(0.30))
+                            .fill(theme.colors.accent.alpha(0.10))
+                            .border(1.0, theme.colors.accent.alpha(0.30))
                             .child(
                                 text(format!("Filtered to session: {session_label}"))
                                     .font(theme.kit.ty.small_medium)
@@ -193,7 +193,7 @@ pub(super) fn render_virtual_item(
                     text("No activity recorded")
                         .key(row_key.clone())
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 )
             })
         }

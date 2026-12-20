@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 
-use rune::{Cursor, El, ScrollSpec, TextStyle, col, el, row, text};
+use rune::{Cursor, El, ScrollSpec, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::api::types::{BoardLaneSource, BoardLaneView, LabelView, ProjectView};
 use usine_rune_core::commands::AppCommand;
@@ -68,7 +68,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
     }) && lane.is_writable();
 
     let count = lane.total_count();
-    let heading_font = TextStyle::new(14.0, 600.0).lh(20.0);
+    let heading_font = theme.heading_md();
 
     // Top header row: lane name + tabular count + right-aligned FlowArrow / Fold button.
     let mut title_row = row()
@@ -91,7 +91,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
                 .child(
                     text(count.to_string())
                         .font(theme.tabular_sm())
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
         )
         .child(el().grow(1.0));
@@ -153,7 +153,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
                 .child(
                     text("No tasks")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
         );
     }
@@ -188,7 +188,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
                 text("Loading tasks…")
                     .key(format!("lane-loading-{}", lane.id()))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
         } else if history.error.is_some() {
             let proj = pid.to_owned();
@@ -277,8 +277,8 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
 
     if targeted {
         column = column
-            .fill(theme.colors.surface0.alpha(0.40))
-            .border(2.0, theme.colors.mauve.alpha(0.50));
+            .fill(theme.colors.surface.alpha(0.40))
+            .border(2.0, theme.colors.accent.alpha(0.50));
     }
 
     column
@@ -307,7 +307,7 @@ fn lane_sources(
                         .child(
                             text(state.clone())
                                 .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
+                                .color(theme.colors.text_muted),
                         ),
                 );
             }
@@ -322,7 +322,7 @@ fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
     let lid = lane.id().to_owned();
     let needs_paginated_load = lane.total_items().is_some();
     let open_tip = format!("Open {}", lane.name());
-    let name_font = TextStyle::new(13.0, 600.0).lh(18.0);
+    let name_font = theme.heading_sm();
     let label_span = (lane.name().chars().count() as f32 * 8.0 + 16.0).clamp(48.0, 220.0);
 
     // Position the unclipped horizontal text box centered inside a 20×label_span vertical slot
@@ -348,9 +348,9 @@ fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
         .gap(10.0)
         .items_center()
         .radius(8.0)
-        .fill(theme.colors.mantle.alpha(0.60))
+        .fill(theme.colors.panel.alpha(0.60))
         .border(1.0, theme.colors.border_subtle)
-        .hover(theme.colors.surface0.alpha(0.50))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .help(open_tip)
         .on_press_tx(move |s: &mut AppState, tx: &mut rune::Tx| {
@@ -383,7 +383,7 @@ fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
         .child(
             text(lane.total_count().to_string())
                 .font(theme.tabular_sm())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
         .child(vertical_name)
 }

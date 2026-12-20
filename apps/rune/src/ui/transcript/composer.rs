@@ -226,9 +226,9 @@ pub fn session_composer_view(params: SessionComposerParams<'_>) -> El {
 
     let hold_notice = if held || paused {
         if is_child {
-            "This child session is held. Release it to return the result to the parent."
+            "Child session held. Release to return to parent."
         } else {
-            "This session is paused/held. Release it to continue the task."
+            "Session paused. Release to continue."
         }
     } else {
         "Sending a message pauses the session until you release it."
@@ -265,7 +265,6 @@ pub fn session_composer_view(params: SessionComposerParams<'_>) -> El {
                 })),
         )
         .child(input)
-        .child(shortcut_hint(theme))
         .child(controls)
         .child(
             text(hold_notice)
@@ -273,7 +272,7 @@ pub fn session_composer_view(params: SessionComposerParams<'_>) -> El {
                 .color(if held || paused {
                     theme.colors.needs_you
                 } else {
-                    theme.colors.subtext0
+                    theme.colors.text_muted
                 })
                 .wrap()
                 .w_full(),
@@ -337,11 +336,4 @@ fn dispatch_control_action(
         target: Some(target),
         action,
     });
-}
-
-pub(crate) fn shortcut_hint(theme: &UsineTheme) -> El {
-    text("Enter to send, Shift+Enter for a new line")
-        .font(theme.kit.ty.small)
-        .color(theme.colors.overlay0)
-        .wrap()
 }

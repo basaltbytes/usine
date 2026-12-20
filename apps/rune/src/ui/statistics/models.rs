@@ -6,9 +6,10 @@ use usine_rune_core::api::types::{AgentModelsView, ModelOutcomeView, OperatorVie
 
 use crate::state::{AppState, Route, format_cost, format_tokens};
 use crate::theme::UsineTheme;
-use crate::ui::components::brand_mark_el;
+use crate::ui::components::{
+    brand_mark_el, panel_card, table_right_head_cell, table_right_value_cell, tone_pill,
+};
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::editor::status_pill;
 use crate::ui::statistics::{
     count_label, format_int, percent_label, span_label, theme_fingerprint,
 };
@@ -109,7 +110,7 @@ pub(crate) fn model_comparison_table(
         container = container.child(
             text(headline)
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext1)
+                .color(theme.colors.text_secondary)
                 .wrap(),
         );
     }
@@ -118,7 +119,7 @@ pub(crate) fn model_comparison_table(
         return container.child(
             text("No model outcomes recorded in this window.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
@@ -128,28 +129,28 @@ pub(crate) fn model_comparison_table(
         .py(8.0)
         .gap(10.0)
         .center_y()
-        .fill(theme.colors.surface0.alpha(0.32))
+        .fill(theme.colors.surface.alpha(0.32))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
             row().grow(1.0).min_w(210.0).child(
                 text("Harness / Model")
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         )
-        .child(right_header_cell("Tasks", 74.0, theme))
-        .child(right_header_cell("First-time right", 132.0, theme))
-        .child(right_header_cell("Median rounds", 92.0, theme))
-        .child(right_header_cell("Median time", 90.0, theme))
-        .child(right_header_cell("Median tokens", 94.0, theme))
-        .child(right_header_cell("Est. cost", 84.0, theme));
+        .child(table_right_head_cell("Tasks", 74.0, theme))
+        .child(table_right_head_cell("First-time right", 132.0, theme))
+        .child(table_right_head_cell("Median rounds", 92.0, theme))
+        .child(table_right_head_cell("Median time", 90.0, theme))
+        .child(table_right_head_cell("Median tokens", 94.0, theme))
+        .child(table_right_head_cell("Est. cost", 84.0, theme));
 
     let mut table = col()
         .key(format!("{safe_prefix}-table"))
         .w_full()
         .min_w(820.0)
         .radius(theme.kit.radius.sm)
-        .fill(theme.colors.crust.alpha(0.42))
+        .fill(theme.colors.sunken.alpha(0.42))
         .border(1.0, theme.colors.border_subtle)
         .clip_soft(0.0)
         .child(header);
@@ -162,7 +163,7 @@ pub(crate) fn model_comparison_table(
             .capabilities
             .harness(&outcome.harness)
             .and_then(|h| h.mark.as_ref())
-            .map(brand_mark_el);
+            .map(|m| brand_mark_el(m, theme));
 
         let mut model_cell = row().grow(1.0).shrink().min_w(210.0).gap(8.0).center_y();
         if let Some(mark_el) = brand_mark {
@@ -186,13 +187,13 @@ pub(crate) fn model_comparison_table(
                         )
                         .children(
                             is_configured
-                                .then(|| status_pill("Configured", theme.colors.mauve, theme)),
+                                .then(|| tone_pill("Configured", theme.colors.accent, theme)),
                         ),
                 )
                 .child(
                     text(harness_label.to_owned())
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .single_line(),
                 ),
         );
@@ -227,7 +228,7 @@ pub(crate) fn model_comparison_table(
                     .h(5.0)
                     .shrink_by(0.0)
                     .radius(2.5)
-                    .fill(theme.colors.surface0)
+                    .fill(theme.colors.surface)
                     .clip_soft(0.0)
                     .child(
                         el().w((48.0 * ftr_ratio).max(if ftr_ratio > 0.0 { 2.0 } else { 0.0 }))
@@ -261,36 +262,41 @@ pub(crate) fn model_comparison_table(
             .py(10.0)
             .gap(10.0)
             .center_y()
-            .hover(theme.colors.surface0.alpha(0.45))
+            .hover(theme.colors.hover_subtle)
             .help(row_tooltip)
             .child(model_cell)
-            .child(right_value_cell(tasks_text, 74.0, theme.colors.text, theme))
+            .child(table_right_value_cell(
+                tasks_text,
+                74.0,
+                theme.colors.text,
+                theme,
+            ))
             .child(ftr_cell)
-            .child(right_value_cell(
+            .child(table_right_value_cell(
                 format_rounds(outcome.median_rounds),
                 92.0,
-                theme.colors.subtext1,
+                theme.colors.text_secondary,
                 theme,
             ))
-            .child(right_value_cell(
+            .child(table_right_value_cell(
                 span_label(outcome.median_millis),
                 90.0,
-                theme.colors.subtext1,
+                theme.colors.text_secondary,
                 theme,
             ))
-            .child(right_value_cell(
+            .child(table_right_value_cell(
                 tokens_str,
                 94.0,
-                theme.colors.subtext1,
+                theme.colors.text_secondary,
                 theme,
             ))
-            .child(right_value_cell(
+            .child(table_right_value_cell(
                 cost_str,
                 84.0,
                 if outcome.cost.is_some() {
                     theme.colors.text
                 } else {
-                    theme.colors.overlay0
+                    theme.colors.text_faint
                 },
                 theme,
             ));
@@ -373,7 +379,7 @@ pub(crate) fn overview_agent_models_card(
                 .radius(4.0)
                 .cursor(Cursor::Pointer)
                 .focusable(true)
-                .hover_fill(theme.colors.mauve.alpha(0.12))
+                .hover_fill(theme.colors.accent.alpha(0.12))
                 .on_press(move |s: &mut AppState| {
                     s.request_navigate(Route::AgentDetail {
                         agent: target_agent.clone(),
@@ -382,7 +388,7 @@ pub(crate) fn overview_agent_models_card(
                 .child(
                     text(entry.agent.clone())
                         .font(theme.kit.ty.body_medium)
-                        .color(theme.colors.mauve),
+                        .color(theme.colors.accent),
                 )
         } else {
             text(entry.agent.clone())
@@ -400,13 +406,7 @@ pub(crate) fn overview_agent_models_card(
             count_label(entry.tasks, "completed task", "completed tasks")
         };
 
-        col()
-            .w_full()
-            .padding(16.0)
-            .gap(12.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
+        panel_card(theme)
             .child(
                 row()
                     .w_full()
@@ -423,7 +423,7 @@ pub(crate) fn overview_agent_models_card(
                             .child(
                                 text(summary_text)
                                     .font(theme.kit.ty.small)
-                                    .color(theme.colors.subtext0),
+                                    .color(theme.colors.text_muted),
                             ),
                     ),
             )
@@ -435,22 +435,4 @@ pub(crate) fn overview_agent_models_card(
                 theme,
             ))
     })
-}
-
-fn right_header_cell(label: &str, width: f32, theme: &UsineTheme) -> El {
-    row().w(width).shrink_by(0.0).justify_end().child(
-        text(label.to_owned())
-            .font(theme.kit.ty.small_medium)
-            .color(theme.colors.subtext0)
-            .single_line(),
-    )
-}
-
-fn right_value_cell(value: String, width: f32, color: rune::Color, theme: &UsineTheme) -> El {
-    row().w(width).shrink_by(0.0).justify_end().child(
-        text(value)
-            .font(theme.tabular_sm())
-            .color(color)
-            .single_line(),
-    )
 }

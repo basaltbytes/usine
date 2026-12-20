@@ -78,7 +78,7 @@ fn mount_change_editor(
             .child(
                 text(phrase)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
     );
 
@@ -94,7 +94,7 @@ fn mount_change_editor(
             body = body.child(
                 text(outcome.when.clone())
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .wrap(),
             );
             let outcome_clone = outcome.clone();
@@ -228,7 +228,7 @@ fn moment_label_section(
         chips = chips.child(
             text("None")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
     } else {
         for name in current {
@@ -239,9 +239,9 @@ fn moment_label_section(
                 .iter()
                 .find(|l| same_label(&l.name, name))
                 .map(|l| lifted_accent_color(&l.accent_hex))
-                .unwrap_or(theme.colors.subtext1);
+                .unwrap_or(theme.colors.text_secondary);
             let tone = if key == MomentLabelKey::Remove {
-                theme.colors.subtext0
+                theme.colors.text_muted
             } else {
                 accent
             };
@@ -267,7 +267,7 @@ fn moment_label_section(
                             .size(16.0, 16.0)
                             .center()
                             .radius(8.0)
-                            .hover(theme.colors.surface1)
+                            .hover(theme.colors.surface_hover)
                             .cursor(Cursor::Pointer)
                             .on_press(move |s: &mut AppState| {
                                 edit_loop_labels_and_check(
@@ -276,7 +276,7 @@ fn moment_label_section(
                                     label_edit(slot_c.clone(), name_c.clone(), false),
                                 );
                             })
-                            .child(icon(&icons::CLOSE, 10.0).color(theme.colors.subtext0)),
+                            .child(icon(&icons::CLOSE, 10.0).color(theme.colors.text_muted)),
                     ),
             );
         }
@@ -290,7 +290,7 @@ fn moment_label_section(
         .child(
             text(heading.to_owned())
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext1),
+                .color(theme.colors.text_secondary),
         )
         .child(chips);
 
@@ -304,7 +304,7 @@ fn moment_label_section(
                 .iter()
                 .find(|l| same_label(&l.name, &choice))
                 .map(|l| lifted_accent_color(&l.accent_hex))
-                .unwrap_or(theme.colors.subtext1);
+                .unwrap_or(theme.colors.text_secondary);
             picker = picker.child(
                 row()
                     .key(format!("change-{key_slug}-pick-{choice}"))
@@ -313,9 +313,9 @@ fn moment_label_section(
                     .gap(4.0)
                     .center_y()
                     .radius(6.0)
-                    .fill(theme.colors.surface0)
+                    .fill(theme.colors.surface)
                     .border(1.0, theme.colors.border_subtle)
-                    .hover(theme.colors.surface1)
+                    .hover(theme.colors.surface_hover)
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
                         edit_loop_labels_and_check(
@@ -370,18 +370,18 @@ pub fn outcome_form_el(
         .padding(10.0)
         .gap(8.0)
         .radius(6.0)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .border(1.0, theme.colors.border_strong)
         .child(
             text("Name")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext1),
+                .color(theme.colors.text_secondary),
         )
         .child(name_input)
         .child(
             text("When the agent picks it")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext1),
+                .color(theme.colors.text_secondary),
         )
         .child(when_input);
 

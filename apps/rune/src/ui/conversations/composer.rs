@@ -40,7 +40,7 @@ fn panel_footer_el(
     } else if let Some(refused) = read_only_reason.or(status.refusal.as_deref()) {
         text(refused.to_owned())
             .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .wrap()
             .w_full()
     } else {
@@ -53,7 +53,7 @@ fn panel_footer_el(
             .shrink_by(0.0)
             .px(18.0)
             .py(14.0)
-            .fill(theme.colors.mantle)
+            .fill(theme.colors.panel)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
             .child(col().w_full().max_w(760.0).self_center().child(inner)),
     )
@@ -70,13 +70,13 @@ fn access_notice_text(state: &AppState) -> String {
         .and_then(|s| s.tools.as_deref());
     match placement {
         Some("host") => {
-            let mut msg = "The supervisor runs on this host with the harness's login and tools, like local runs. A change through usine runs only after a member allows it.".to_owned();
             if matches!(tools, Some("read" | "read-only")) {
-                msg.push_str(" Read-only tool access is active.");
+                "Host login, read-only tools. Changes require member approval.".to_owned()
+            } else {
+                "Host login & tools. Changes require member approval.".to_owned()
             }
-            msg
         }
-        _ => "Answers come from read access to runs, tasks, and the source. A change runs only after a member allows it.".to_owned(),
+        _ => "Read-only access. Changes require member approval.".to_owned(),
     }
 }
 
@@ -136,7 +136,7 @@ pub fn new_conversation_view(
         .child(
             text("Scope")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
         .child(scope_pills);
 
@@ -147,19 +147,19 @@ pub fn new_conversation_view(
         .gap(8.0)
         .items_start()
         .radius(theme.kit.radius.sm)
-        .fill(theme.colors.surface0.alpha(0.32))
+        .fill(theme.colors.surface.alpha(0.32))
         .border(1.0, theme.colors.border_subtle)
         .child(
             row().pt(1.0).shrink_by(0.0).child(
                 icon(&icons::INFO, 14.0)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .a11y_hidden(),
             ),
         )
         .child(
             text(access_notice_text(state))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .grow(1.0)
                 .shrink()
@@ -242,9 +242,7 @@ pub fn new_conversation_view(
                 .key("conv-new-error"),
         );
     }
-    composer_col = composer_col
-        .child(with_files(textarea, Composer::New, files, creating, theme))
-        .child(crate::ui::transcript::composer::shortcut_hint(theme));
+    composer_col = composer_col.child(with_files(textarea, Composer::New, files, creating, theme));
 
     let mut root = col()
         .key(if in_panel {
@@ -280,12 +278,12 @@ fn scope_pill_el(
         None => "conv-scope-instance".to_owned(),
     };
     let fill = if active {
-        theme.colors.mauve.alpha(0.18)
+        theme.colors.accent.alpha(0.18)
     } else {
-        theme.colors.surface0.alpha(0.35)
+        theme.colors.surface.alpha(0.35)
     };
     let border = if active {
-        theme.colors.mauve.alpha(0.55)
+        theme.colors.accent.alpha(0.55)
     } else {
         theme.colors.border_input
     };
@@ -309,14 +307,14 @@ fn scope_pill_el(
                 .color(if active {
                     theme.colors.text
                 } else {
-                    theme.colors.subtext1
+                    theme.colors.text_secondary
                 }),
         );
 
     if !disabled {
         let choice = project;
         pill = pill
-            .hover(theme.colors.surface0.alpha(0.75))
+            .hover(theme.colors.surface.alpha(0.75))
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut AppState| {
                 s.conversation_ui.selected_scope = Some(choice.clone());
@@ -399,7 +397,7 @@ pub fn thread_composer_footer(
     };
 
     let placeholder = if running_turn_id.is_some() {
-        "Ask a follow-up, queued after the running turn"
+        "Ask a follow-up…"
     } else {
         "Ask about runs, tasks, or the source"
     };
@@ -453,15 +451,13 @@ pub fn thread_composer_footer(
         }
     }
 
-    composer_col = composer_col
-        .child(with_files(
-            textarea,
-            Composer::Reply(cid),
-            files,
-            posting_in_flight,
-            theme,
-        ))
-        .child(crate::ui::transcript::composer::shortcut_hint(theme));
+    composer_col = composer_col.child(with_files(
+        textarea,
+        Composer::Reply(cid),
+        files,
+        posting_in_flight,
+        theme,
+    ));
 
     if let Some(meter) = usage.and_then(|usage| super::usage::context_meter(usage, theme)) {
         composer_col = composer_col.child(meter);
@@ -568,22 +564,22 @@ fn circular_action_button(
     let (bg, hover_bg, fg): (Color, Color, Color) = if primary {
         if disabled {
             (
-                theme.colors.surface1.alpha(0.55),
-                theme.colors.surface1.alpha(0.55),
-                theme.colors.overlay0,
+                theme.colors.surface_hover.alpha(0.55),
+                theme.colors.surface_hover.alpha(0.55),
+                theme.colors.text_faint,
             )
         } else {
             (
-                theme.colors.mauve,
-                theme.colors.mauve.alpha(0.88),
-                theme.colors.crust,
+                theme.colors.accent,
+                theme.colors.accent.alpha(0.88),
+                theme.colors.sunken,
             )
         }
     } else if disabled {
         (
-            theme.colors.surface1.alpha(0.55),
-            theme.colors.surface1.alpha(0.55),
-            theme.colors.overlay0,
+            theme.colors.surface_hover.alpha(0.55),
+            theme.colors.surface_hover.alpha(0.55),
+            theme.colors.text_faint,
         )
     } else {
         (
@@ -625,7 +621,7 @@ fn optimistic_unsent_bubble(pending: &PendingMessage, theme: &UsineTheme) -> El 
         .justify_end()
         .child(
             col()
-                .max_w(520.0)
+                .max_w(560.0)
                 .gap(4.0)
                 .items_end()
                 .opacity(0.60)
@@ -634,7 +630,7 @@ fn optimistic_unsent_bubble(pending: &PendingMessage, theme: &UsineTheme) -> El 
                         .px(14.0)
                         .py(10.0)
                         .radius(12.0)
-                        .fill(theme.colors.surface0.alpha(0.70))
+                        .fill(theme.colors.surface.alpha(0.70))
                         .border(1.0, theme.colors.border_subtle)
                         .child(
                             text(pending.body.clone())
@@ -646,7 +642,7 @@ fn optimistic_unsent_bubble(pending: &PendingMessage, theme: &UsineTheme) -> El 
                 .child(
                     text("Not sent")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 ),
         )
 }

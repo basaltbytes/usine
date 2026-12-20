@@ -1,6 +1,6 @@
 use crate::theme::{UsineTheme, icons};
 use crate::ui::task_detail::walkthrough::{inline, walkthrough_icon};
-use rune::{El, TextStyle, col, el, icon, row, text};
+use rune::{El, col, el, icon, row, text};
 use usine_rune_core::walkthrough::{CardItem, PatternItem, TestCaseItem, TestKind};
 
 pub(super) fn render_tests(items: &[TestCaseItem], block_key: &str, theme: &UsineTheme) -> El {
@@ -24,8 +24,8 @@ pub(super) fn render_tests(items: &[TestCaseItem], block_key: &str, theme: &Usin
 
 fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
     let (kind_glyph, kind_tone) = match item.kind {
-        TestKind::Unit => (&icons::TERMINAL, theme.colors.mauve),
-        TestKind::Tour => (&icons::EYE, theme.colors.sapphire),
+        TestKind::Unit => (&icons::TERMINAL, theme.colors.accent),
+        TestKind::Tour => (&icons::EYE, theme.colors.info),
         TestKind::Http => (&icons::GREEN_CHECK, theme.colors.run_succeeded),
     };
 
@@ -37,7 +37,7 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
         .padding(14.0)
         .gap(8.0)
         .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .border(1.0, theme.colors.border_subtle)
         .child(
             row()
@@ -56,7 +56,7 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
                         .child(icon(kind_glyph, 13.5).color(kind_tone))
                         .child(
                             text(item.name.clone())
-                                .font(TextStyle::new(12.5, 600.0).mono().lh(17.0))
+                                .font(theme.mono_md())
                                 .color(theme.colors.text)
                                 .truncate()
                                 .grow(1.0)
@@ -74,7 +74,7 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
                         .fill(kind_tone.alpha(0.14))
                         .child(
                             text(item.kind.as_str())
-                                .font(TextStyle::new(10.5, 600.0).lh(13.0))
+                                .font(theme.badge_xs_bold())
                                 .color(kind_tone),
                         ),
                 ),
@@ -84,7 +84,7 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
         card = card.child(inline::render_inlines_styled(
             &item.scenario,
             theme.kit.ty.ui,
-            theme.colors.subtext1,
+            theme.colors.text_secondary,
             theme,
         ));
     }
@@ -106,7 +106,7 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
                         inline::render_inlines_styled(
                             assertion,
                             theme.kit.ty.small,
-                            theme.colors.subtext1,
+                            theme.colors.text_secondary,
                             theme,
                         ),
                     )),
@@ -119,7 +119,7 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
         card = card.child(
             text(reference.clone())
                 .font(theme.mono_sm())
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .truncate(),
         );
     }
@@ -147,7 +147,7 @@ pub(super) fn render_cards(
                 .padding(14.0)
                 .gap(8.0)
                 .radius(theme.kit.radius.md)
-                .fill(theme.colors.mantle)
+                .fill(theme.colors.panel)
                 .border(1.0, theme.colors.border_subtle);
 
             if item.icon.is_some() || item.title.is_some() {
@@ -155,7 +155,7 @@ pub(super) fn render_cards(
                 if item.icon.is_some() {
                     hdr = hdr.child(
                         icon(walkthrough_icon(item.icon.as_deref()), 14.5)
-                            .color(theme.colors.mauve),
+                            .color(theme.colors.accent),
                     );
                 }
                 if let Some(title) = &item.title {
@@ -174,7 +174,7 @@ pub(super) fn render_cards(
                 card = card.child(inline::render_inlines_styled(
                     para,
                     theme.kit.ty.ui,
-                    theme.colors.subtext1,
+                    theme.colors.text_secondary,
                     theme,
                 ));
             }
@@ -202,7 +202,7 @@ pub(super) fn render_patterns(items: &[PatternItem], block_key: &str, theme: &Us
                 .padding(14.0)
                 .gap(7.0)
                 .radius(theme.kit.radius.md)
-                .fill(theme.colors.mantle)
+                .fill(theme.colors.panel)
                 .border(1.0, theme.colors.border_subtle)
                 .child(
                     row()
@@ -210,7 +210,7 @@ pub(super) fn render_patterns(items: &[PatternItem], block_key: &str, theme: &Us
                         .center_y()
                         .child(
                             icon(walkthrough_icon(item.icon.as_deref()), 14.0)
-                                .color(theme.colors.sapphire),
+                                .color(theme.colors.info),
                         )
                         .child(
                             text(item.term.clone())
@@ -223,7 +223,7 @@ pub(super) fn render_patterns(items: &[PatternItem], block_key: &str, theme: &Us
                 .child(inline::render_inlines_styled(
                     &item.body,
                     theme.kit.ty.ui,
-                    theme.colors.subtext1,
+                    theme.colors.text_secondary,
                     theme,
                 ));
 
@@ -231,7 +231,7 @@ pub(super) fn render_patterns(items: &[PatternItem], block_key: &str, theme: &Us
                 card = card.child(
                     text(reference.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .truncate(),
                 );
             }

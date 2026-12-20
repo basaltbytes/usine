@@ -32,10 +32,7 @@ pub(super) fn build_task_chip(
     let glyph = item_state_icon(&task.kind, &task.state);
     let tone = theme.colors.item_state_tone(&task.state);
     let num_text = format!("#{}", task.number);
-    let num_font = TextStyle::new(11.5, 500.0)
-        .mono()
-        .lh(16.0)
-        .features("'tnum' 1");
+    let num_font = theme.mono_sm();
     let title_font = theme.kit.ty.small;
     let status_font = theme.kit.ty.small;
 
@@ -91,7 +88,7 @@ pub(super) fn build_task_chip(
         };
         let mut st_row = row().gap(4.0).center_y().shrink_by(0.0).child(
             icon(&icons::PR_MERGED, 12.0)
-                .color(theme.colors.mauve)
+                .color(theme.colors.accent)
                 .a11y_hidden(),
         );
         let w = if cell {
@@ -100,7 +97,7 @@ pub(super) fn build_task_chip(
             st_row = st_row.child(
                 text(words)
                     .font(status_font)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .max_w(MAX_STATUS_TEXT_WIDTH)
                     .truncate()
                     .shrink()
@@ -137,7 +134,7 @@ pub(super) fn build_task_chip(
             st_row = st_row.child(
                 text(words.to_owned())
                     .font(status_font)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .max_w(MAX_STATUS_TEXT_WIDTH)
                     .truncate()
                     .shrink()
@@ -168,8 +165,8 @@ pub(super) fn build_task_chip(
         .center_y()
         .justify_center()
         .radius(999.0)
-        .fill(theme.colors.surface0.alpha(0.35))
-        .hover(theme.colors.surface0.alpha(0.75))
+        .fill(theme.colors.surface.alpha(0.35))
+        .hover(theme.colors.surface.alpha(0.75))
         .border(1.0, theme.colors.border_input)
         .cursor(Cursor::Pointer)
         .help(tooltip.clone())
@@ -235,7 +232,7 @@ pub(super) fn build_run_chip(
         ),
         None => (
             icon(&icons::TERMINAL, 12.0)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .a11y_hidden(),
             12.0,
         ),
@@ -259,8 +256,8 @@ pub(super) fn build_run_chip(
         .center_y()
         .justify_center()
         .radius(999.0)
-        .fill(theme.colors.surface0.alpha(0.35))
-        .hover(theme.colors.surface0.alpha(0.75))
+        .fill(theme.colors.surface.alpha(0.35))
+        .hover(theme.colors.surface.alpha(0.75))
         .border(1.0, theme.colors.border_input)
         .cursor(Cursor::Pointer)
         .help(tooltip.clone())

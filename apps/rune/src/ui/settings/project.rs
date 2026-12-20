@@ -298,7 +298,7 @@ fn project_read_body(state: &AppState, project_id: &str, theme: &UsineTheme) -> 
                 "Project ID",
                 text(project_id.to_owned())
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext1),
+                    .color(theme.colors.text_secondary),
                 theme,
             )),
         theme,
@@ -332,7 +332,7 @@ fn project_read_body(state: &AppState, project_id: &str, theme: &UsineTheme) -> 
         lanes_list = lanes_list.child(
             text("No board lanes configured.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     } else {
         for (idx, lane) in lanes.iter().enumerate() {
@@ -439,7 +439,7 @@ pub fn settings_view(
 
     let cfg = EntityEditorConfig {
         title: display_title,
-        subtitle: Some("Project settings, repositories, and board lanes".to_owned()),
+        subtitle: None,
         file_path: None,
         kind: "project".to_owned(),
         identifier: project.to_owned(),
@@ -480,21 +480,12 @@ pub fn settings_view(
         .child(editor)
         .child(project_repositories_card(state, project, theme));
 
-    col()
-        .key(format!(
-            "project-settings-page-{}",
-            sanitize_key_segment(project)
-        ))
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .child(settings_page(
-            &format!("project-settings-scroll-{project}"),
-            PageKind::Form,
-            page_content,
-            theme,
-        ))
+    settings_page(
+        &format!("project-settings-scroll-{project}"),
+        PageKind::Form,
+        page_content,
+        theme,
+    )
 }
 
 #[cfg(test)]

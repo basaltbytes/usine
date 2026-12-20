@@ -1,6 +1,6 @@
 //! Workers list view (`Route::Workers`), active worker table rows, and removed workers card.
 
-use rune::{Color, Cursor, El, col, icon, row, text};
+use rune::{Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 use usine_rune_core::api::types::{RemovedWorkerView, WorkerConfigurationView};
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
@@ -51,12 +51,12 @@ fn worker_list_row(
             .child(
                 text(format!("{} / {}", slots.leased, slots.capacity))
                     .font(theme.tabular_sm())
-                    .color(theme.colors.subtext1),
+                    .color(theme.colors.text_secondary),
             )
     } else {
         text(format!("{} max", worker.max_concurrent_attempts))
             .font(theme.tabular_sm())
-            .color(theme.colors.overlay0)
+            .color(theme.colors.text_faint)
     };
 
     let clickable_left = row()
@@ -73,7 +73,7 @@ fn worker_list_row(
         .pr(8.0)
         .cursor(Cursor::Pointer)
         .focusable(true)
-        .hover_fill(Color::WHITE.alpha(0.04))
+        .hover_fill(theme.colors.hover_subtle)
         .on_press(move |s: &mut AppState| {
             s.request_navigate(Route::WorkerDetail {
                 worker: nav_name.clone(),
@@ -82,7 +82,7 @@ fn worker_list_row(
         .child(name_col)
         .child(row().w(96.0).shrink_by(0.0).child(status_pill(
             worker_kind_label(&worker.kind),
-            theme.colors.subtext1,
+            theme.colors.text_secondary,
             theme,
         )))
         .child(
@@ -90,7 +90,7 @@ fn worker_list_row(
                 text(worker_location_summary(worker))
                     .help(worker_location_summary(worker))
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .truncate(),
             ),
         )
@@ -186,7 +186,7 @@ fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: 
                         if rem.running > 0 {
                             theme.colors.run_active
                         } else {
-                            theme.colors.subtext0
+                            theme.colors.text_muted
                         },
                         theme,
                     )),
@@ -194,7 +194,7 @@ fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: 
             .child(
                 text(status_label)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .wrap(),
             );
 
@@ -310,17 +310,15 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .key("workers-new-button")
     });
 
-    let mut content =
-        col()
-            .key("workers-list-content")
-            .w_full()
-            .gap(16.0)
-            .child(settings_page_header(
-                "Workers",
-                Some(&subtitle),
-                new_btn,
-                theme,
-            ));
+    let mut content = col()
+        .key("workers-list-content")
+        .w_full()
+        .child(settings_page_header(
+            "Workers",
+            Some(&subtitle),
+            new_btn,
+            theme,
+        ));
 
     if let Some(err) = state.workers_ui.error.as_deref()
         && workers.is_empty()
@@ -372,41 +370,41 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .py(9.0)
             .gap(12.0)
             .center_y()
-            .fill(theme.colors.surface0.alpha(0.32))
+            .fill(theme.colors.surface.alpha(0.32))
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
             .child(
                 row().w(160.0).shrink_by(0.0).child(
                     text("Worker")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
             )
             .child(
                 row().w(96.0).shrink_by(0.0).child(
                     text("Kind")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
             )
             .child(
                 row().grow(1.2).min_w(140.0).child(
                     text("Location")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
             )
             .child(
                 row().w(140.0).shrink_by(0.0).child(
                     text("Slots")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
             )
             .child(
                 row().w(240.0).shrink_by(0.0).child(
                     text("Preflight")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
             );
 
@@ -419,7 +417,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .key("workers-list-table")
             .w_full()
             .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
+            .fill(theme.colors.panel)
             .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0)
             .child(col().w_full().scroll_x().child(table_inner));

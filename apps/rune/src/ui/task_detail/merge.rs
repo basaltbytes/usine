@@ -12,7 +12,8 @@ use crate::state::{AppState, TaskState};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::run::parts::short_prefix;
 
-const MERGE_BRANCH_DELETED_NOTE: &str = "usine deletes the head branch when it belongs to the repository, unless it is the default branch, a protected branch, or the base of an open pull request.";
+const MERGE_BRANCH_DELETED_NOTE: &str =
+    "Deletes the head branch when owned by this repo and unprotected.";
 
 fn merge_method_phrase(method: &str) -> &'static str {
     match method {
@@ -81,11 +82,11 @@ fn pr_merge_control(
                 .px(10.0)
                 .center_y()
                 .radius(theme.kit.radius.sm)
-                .fill(theme.colors.surface0)
+                .fill(theme.colors.surface)
                 .child(
                     text(format!("Merging #{pr_num}…"))
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 ),
         );
     }
@@ -123,7 +124,7 @@ fn pr_merge_control(
                 .child(
                     text("Head not recorded yet")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 )
                 .child(
                     Button::new(format!("Merge #{pr_num}"))
@@ -216,7 +217,7 @@ fn pr_merge_control(
                     .child(
                         text(reason.clone())
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext0)
+                            .color(theme.colors.text_muted)
                             .max_w(240.0)
                             .truncate()
                             .shrink()
@@ -280,7 +281,7 @@ fn mount_merge_confirm_dialog(
                 .child(
                     text("Pinned head:")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 )
                 .child(
                     row()
@@ -289,11 +290,11 @@ fn mount_merge_confirm_dialog(
                         .gap(5.0)
                         .center_y()
                         .radius(4.0)
-                        .fill(theme.colors.surface0)
+                        .fill(theme.colors.surface)
                         .child(
                             text(short_head)
                                 .font(theme.mono_sm())
-                                .color(theme.colors.mauve),
+                                .color(theme.colors.accent),
                         ),
                 )
                 .child(
@@ -302,18 +303,18 @@ fn mount_merge_confirm_dialog(
                         .px(8.0)
                         .center_y()
                         .radius(4.0)
-                        .fill(theme.colors.surface0)
+                        .fill(theme.colors.surface)
                         .child(
                             text(method.to_owned())
                                 .font(theme.mono_sm())
-                                .color(theme.colors.subtext1),
+                                .color(theme.colors.text_secondary),
                         ),
                 ),
         )
         .child(
             text(MERGE_BRANCH_DELETED_NOTE)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .w_full(),
         );

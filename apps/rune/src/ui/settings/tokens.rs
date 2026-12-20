@@ -173,13 +173,16 @@ pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El
         .build(&theme.kit)
         .key("tokens-refresh");
 
+    let subtitle =
+        (!(ui.loading && ui.tokens.is_empty())).then(|| format!("{} active", ui.tokens.len()));
+
     let mut body = col()
         .key("tokens-content")
         .w_full()
         .gap(20.0)
         .child(settings_page_header(
             "API tokens",
-            Some("Personal device tokens and active browser sessions."),
+            subtitle.as_deref(),
             Some(refresh_btn),
             theme,
         ));
@@ -275,7 +278,7 @@ fn created_secret_banner(secret: &str, theme: &UsineTheme) -> El {
                 .px(12.0)
                 .py(10.0)
                 .radius(theme.kit.radius.sm)
-                .fill(theme.colors.crust)
+                .fill(theme.colors.sunken)
                 .border(1.0, theme.colors.run_succeeded.alpha(0.28))
                 .child(
                     text(secret.to_owned())
@@ -362,7 +365,7 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
         .gap(14.0)
         .child(field_block(
             "Token name",
-            Some("Human-readable label identifying where this token is used (max 100 characters)."),
+            Some("Max 100 chars"),
             name_too_long.then_some("Token name must be at most 100 characters."),
             name_input,
             theme,
@@ -370,9 +373,16 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
         .child(field_divider(theme))
         .child(field_block(
             "Scopes",
-            Some("Choose the maximum permissions this device token can exercise."),
             None,
-            scope_matrix_el(state, "create", &ui.create_scopes, ui.creating, false, theme),
+            None,
+            scope_matrix_el(
+                state,
+                "create",
+                &ui.create_scopes,
+                ui.creating,
+                false,
+                theme,
+            ),
             theme,
         ))
         .child(field_divider(theme))
@@ -383,14 +393,14 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
                 .flex_wrap()
                 .child(col().grow(1.4).shrink().min_w(260.0).child(field_block(
                     "Operations ceiling (optional)",
-                    Some("Comma- or space-separated operation IDs. Leave blank for no extra restriction."),
+                    Some("Comma- or space-separated IDs"),
                     None,
                     ops_input,
                     theme,
                 )))
                 .child(col().grow(1.0).shrink().min_w(220.0).child(field_block(
                     "Expires (optional)",
-                    Some("ISO date or RFC-3339 timestamp. Leave blank so the token never expires."),
+                    Some("ISO-8601 / RFC-3339 (blank = never)"),
                     expiry_err,
                     expires_input,
                     theme,
@@ -405,15 +415,13 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
         false,
         theme,
     ) {
-        form_body = form_body
-            .child(field_divider(theme))
-            .child(field_block(
-                "Plugin operations",
-                Some("Operations of loaded plugins that this token may call. Each call also needs the operation's permission."),
-                None,
-                plugin_ops_el,
-                theme,
-            ));
+        form_body = form_body.child(field_divider(theme)).child(field_block(
+            "Plugin operations",
+            None,
+            None,
+            plugin_ops_el,
+            theme,
+        ));
     }
 
     if let Some(err) = &ui.create_error {
@@ -444,13 +452,7 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
         ),
     );
 
-    settings_card(
-        "Create token",
-        Some("Issue a device token with explicit permission scopes."),
-        None,
-        form_body,
-        theme,
-    )
+    settings_card("Create token", None, None, form_body, theme)
 }
 
 #[cfg(test)]

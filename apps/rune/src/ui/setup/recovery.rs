@@ -1,5 +1,5 @@
 use rune::{El, col, row};
-use rune_kit::{Button, ButtonVariant, TextArea};
+use rune_kit::{Button, ButtonVariant, ControlSize, TextArea};
 use usine_rune_core::api::types::SetupStateView;
 use usine_rune_core::commands::AppCommand;
 
@@ -25,6 +25,8 @@ pub(super) fn restore(state: &AppState, theme: &UsineTheme) -> El {
         .child(
             row().child(
                 Button::new("Restore credentials")
+                    .variant(ButtonVariant::Contrast)
+                    .control_size(ControlSize::Regular)
                     .disabled(state.setup_credentials.text.trim().is_empty())
                     .on_press(|s: &mut AppState| {
                         let credentials = std::mem::take(&mut s.setup_credentials).text.clone();
@@ -52,10 +54,13 @@ pub(super) fn replace(state: &AppState, setup: &SetupStateView, theme: &UsineThe
             theme,
         )).child(row().gap(8.0)
             .child(Button::new("Keep current App")
+                .variant(ButtonVariant::GhostMuted)
+                .control_size(ControlSize::Regular)
                 .on_press(|s: &mut AppState| s.confirm_replace_app = false)
                 .build(&theme.kit))
             .child(Button::new("Set aside credentials")
                 .variant(ButtonVariant::Danger)
+                .control_size(ControlSize::Regular)
                 .on_press(|s: &mut AppState| {
                     s.confirm_replace_app = false;
                     s.send(AppCommand::ReplaceSetupApp);
@@ -66,6 +71,8 @@ pub(super) fn replace(state: &AppState, setup: &SetupStateView, theme: &UsineThe
         body = body.child(
             row().child(
                 Button::new("Create another GitHub App")
+                    .variant(ButtonVariant::Contrast)
+                    .control_size(ControlSize::Regular)
                     .on_press(|s: &mut AppState| s.confirm_replace_app = true)
                     .build(&theme.kit)
                     .key("setup-replace"),

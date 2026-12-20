@@ -8,7 +8,7 @@ use crate::ui::settings::editor::{
     EditorLayout, PageKind, create_entity_panel, dispatch_entity_save, settings_page,
     settings_page_header, status_pill,
 };
-use rune::{Color, Cursor, El, col, icon, row, text};
+use rune::{Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{AgentConfigSummary, InvalidAgentView};
 
@@ -69,7 +69,7 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
             .center_y()
             .flex_wrap()
             .radius(theme.kit.radius.sm)
-            .fill(theme.colors.crust.alpha(0.55))
+            .fill(theme.colors.sunken.alpha(0.55))
             .border(1.0, theme.colors.run_failed.alpha(0.28))
             .cursor(Cursor::Pointer)
             .focusable(true)
@@ -89,7 +89,7 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
             .child(
                 text(inv.file.clone())
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             )
             .child(
                 text(inv.error.display_message().to_owned())
@@ -113,41 +113,41 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
         .py(9.0)
         .gap(12.0)
         .center_y()
-        .fill(theme.colors.surface0.alpha(0.32))
+        .fill(theme.colors.surface.alpha(0.32))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
             row().w(160.0).shrink_by(0.0).child(
                 text("Agent")
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         )
         .child(
             row().w(150.0).shrink_by(0.0).child(
                 text("Harness")
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         )
         .child(
             row().grow(1.2).min_w(160.0).child(
                 text("Model")
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         )
         .child(
             row().w(92.0).shrink_by(0.0).child(
                 text("Effort")
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         )
         .child(
             row().grow(1.0).min_w(120.0).child(
                 text("Loops")
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         );
 
@@ -162,9 +162,9 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
             agent.loops.join(", ")
         };
         let loops_color = if agent.loops.is_empty() {
-            theme.colors.overlay0
+            theme.colors.text_faint
         } else {
-            theme.colors.subtext0
+            theme.colors.text_muted
         };
 
         let mut row_el = row()
@@ -178,7 +178,7 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
             .center_y()
             .cursor(Cursor::Pointer)
             .focusable(true)
-            .hover_fill(Color::WHITE.alpha(0.04))
+            .hover_fill(theme.colors.hover_subtle)
             .on_press(move |s: &mut AppState| {
                 s.request_navigate(Route::AgentDetail {
                     agent: target.clone(),
@@ -205,7 +205,7 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                 row().grow(1.2).shrink().min_w(160.0).child(
                     text(agent.model.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext1)
+                        .color(theme.colors.text_secondary)
                         .truncate()
                         .shrink()
                         .min_w(0.0),
@@ -237,7 +237,7 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
         .key("agents-list-table")
         .w_full()
         .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .border(1.0, theme.colors.border_subtle)
         .clip_soft(0.0)
         .child(col().w_full().scroll_x().child(table_inner))
@@ -297,17 +297,15 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .key("agents-new-button")
     });
 
-    let mut content =
-        col()
-            .key("agents-list-content")
-            .w_full()
-            .gap(16.0)
-            .child(settings_page_header(
-                "Agents",
-                Some(&subtitle),
-                new_btn,
-                theme,
-            ));
+    let mut content = col()
+        .key("agents-list-content")
+        .w_full()
+        .child(settings_page_header(
+            "Agents",
+            Some(&subtitle),
+            new_btn,
+            theme,
+        ));
 
     if !invalid_agents.is_empty() {
         content = content.child(invalid_agents_alert_card(invalid_agents, theme));

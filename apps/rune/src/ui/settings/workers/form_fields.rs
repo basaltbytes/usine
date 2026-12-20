@@ -122,9 +122,9 @@ pub(super) fn provisioner_api_keys_editor(
                 .gap(10.0)
                 .center_y()
                 .radius(theme.kit.radius.sm)
-                .fill(theme.colors.surface0.alpha(0.32))
+                .fill(theme.colors.surface.alpha(0.32))
                 .border(1.0, theme.colors.border_subtle)
-                .child(status_pill(prov_id, theme.colors.mauve, theme))
+                .child(status_pill(prov_id, theme.colors.accent, theme))
                 .child(
                     text(env_var.clone())
                         .font(theme.mono_sm())
@@ -169,7 +169,7 @@ pub(super) fn provisioner_api_keys_editor(
         let mut chips = row().w_full().gap(6.0).flex_wrap().center_y().child(
             text("Detected providers:")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
         for (idx, (id, label)) in suggested.into_iter().enumerate() {
             let pid_k = pid_key.clone();
@@ -183,11 +183,11 @@ pub(super) fn provisioner_api_keys_editor(
                     .px(8.0)
                     .center_y()
                     .radius(999.0)
-                    .fill(theme.colors.surface0.alpha(0.55))
+                    .fill(theme.colors.surface.alpha(0.55))
                     .border(1.0, theme.colors.border_subtle)
                     .cursor(Cursor::Pointer)
                     .focusable(true)
-                    .hover_fill(theme.colors.mauve.alpha(0.16))
+                    .hover_fill(theme.colors.accent.alpha(0.16))
                     .on_press(move |s: &mut AppState| {
                         s.entity_editor
                             .form_inputs
@@ -196,7 +196,7 @@ pub(super) fn provisioner_api_keys_editor(
                     .child(
                         text(format!("{label} ({id})"))
                             .font(theme.mono_sm())
-                            .color(theme.colors.subtext1),
+                            .color(theme.colors.text_secondary),
                     ),
             );
         }
@@ -309,7 +309,7 @@ pub(super) fn provisioner_timings_section(
         .child(
             text("Provisioner timings (optional, seconds)")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext1),
+                .color(theme.colors.text_secondary),
         )
         .child(
             row()

@@ -293,17 +293,11 @@ impl WalkthroughStrings {
 
     pub fn content_left_out(self, reason: OmissionReason) -> &'static str {
         match (self.is_fr(), reason) {
-            (false, OmissionReason::Generated) => {
-                "Generated file: the walkthrough holds only its changed lines, so the lines around them cannot be expanded."
-            }
-            (false, OmissionReason::Large) => {
-                "Large file: the walkthrough holds only its changed lines, so the lines around them cannot be expanded."
-            }
-            (false, OmissionReason::Referenced) => {
-                "The walkthrough holds only this file's changed lines, so the lines around them cannot be expanded."
-            }
+            (false, OmissionReason::Generated) => "Generated file — only changed lines included.",
+            (false, OmissionReason::Large) => "Large file — only changed lines included.",
+            (false, OmissionReason::Referenced) => "Only changed lines included for this file.",
             (false, OmissionReason::Unavailable) => {
-                "The whole file could not be loaded, so the lines around the changes cannot be expanded."
+                "Full file unavailable — only changed lines shown."
             }
             (true, OmissionReason::Generated) => {
                 "Fichier généré : la balade ne contient que ses lignes modifiées, les lignes voisines ne peuvent pas être dépliées."
@@ -348,7 +342,7 @@ impl WalkthroughStrings {
                 } else {
                     (
                         "Unsupported walkthrough format",
-                        "This walkthrough payload format is not supported. Recompile the walkthrough or update the app.",
+                        "Unsupported walkthrough format. Recompile the walkthrough or update the app.",
                     )
                 }
             }
@@ -360,8 +354,8 @@ impl WalkthroughStrings {
                     )
                 } else {
                     (
-                        "Unreadable walkthrough payload",
-                        "The walkthrough data does not match the format this viewer reads.",
+                        "Unreadable walkthrough",
+                        "The walkthrough data does not match the expected format.",
                     )
                 }
             }

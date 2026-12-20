@@ -46,7 +46,7 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
             PermissionScope::Project { project } => project,
         };
         let (status, tone) = if rule.paused {
-            ("Paused", theme.colors.subtext0)
+            ("Paused", theme.colors.text_muted)
         } else if rule.active {
             ("Active", theme.colors.run_succeeded)
         } else {
@@ -72,7 +72,7 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
                     .child(
                         text(format!("{scope} · {}", rule.stream))
                             .font(theme.mono_sm())
-                            .color(theme.colors.subtext0)
+                            .color(theme.colors.text_muted)
                             .wrap(),
                     ),
             )
@@ -124,17 +124,12 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
 }
 
 pub(crate) fn rule_view(state: &AppState, theme: &UsineTheme) -> El {
-    col()
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .child(settings_page(
-            "rule-editor-scroll",
-            PageKind::Form,
-            editor(state, theme),
-            theme,
-        ))
+    settings_page(
+        "rule-editor-scroll",
+        PageKind::Form,
+        editor(state, theme),
+        theme,
+    )
 }
 
 fn editor(state: &AppState, theme: &UsineTheme) -> El {

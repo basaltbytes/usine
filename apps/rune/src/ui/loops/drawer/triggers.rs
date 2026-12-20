@@ -120,7 +120,7 @@ pub fn triggers_section(
                 .child(
                     text(cond_label)
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 )
                 .child(
                     Button::new("Fields")
@@ -169,7 +169,7 @@ pub fn triggers_section(
                 .child(
                     text("Runs on")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 )
                 .child(stream_seg),
         )
@@ -207,7 +207,7 @@ fn trigger_label_chips(
             .iter()
             .find(|l| same_label(&l.name, name))
             .map(|l| lifted_accent_color(&l.accent_hex))
-            .unwrap_or(theme.colors.subtext1);
+            .unwrap_or(theme.colors.text_secondary);
         let mut chip = row()
             .key(format!("drawer-trig-{slug}-{name}"))
             .h(22.0)
@@ -234,7 +234,7 @@ fn trigger_label_chips(
                     .size(16.0, 16.0)
                     .center()
                     .radius(8.0)
-                    .hover(theme.colors.surface1)
+                    .hover(theme.colors.surface_hover)
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
                         edit_loop_labels_and_check(
@@ -245,7 +245,7 @@ fn trigger_label_chips(
                     })
                     .child(
                         icon(&icons::CLOSE, 10.0)
-                            .color(theme.colors.subtext0)
+                            .color(theme.colors.text_muted)
                             .a11y_hidden(),
                     ),
             );
@@ -273,7 +273,7 @@ fn trigger_label_chips(
         chips = chips.child(
             text("None")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
     }
 
@@ -283,7 +283,7 @@ fn trigger_label_chips(
         .child(
             text(title.to_owned())
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext1),
+                .color(theme.colors.text_secondary),
         )
         .child(chips);
 
@@ -294,7 +294,7 @@ fn trigger_label_chips(
             .gap(5.0)
             .flex_wrap()
             .radius(6.0)
-            .fill(theme.colors.base)
+            .fill(theme.colors.canvas)
             .border(1.0, theme.colors.border_subtle);
         for choice in choices {
             let loop_id = flow.id.clone();
@@ -303,7 +303,7 @@ fn trigger_label_chips(
                 .iter()
                 .find(|l| same_label(&l.name, choice))
                 .map(|l| lifted_accent_color(&l.accent_hex))
-                .unwrap_or(theme.colors.subtext1);
+                .unwrap_or(theme.colors.text_secondary);
             pick_row = pick_row.child(
                 row()
                     .key(format!("drawer-trig-{slug}-pick-{choice}"))
@@ -312,8 +312,8 @@ fn trigger_label_chips(
                     .gap(4.0)
                     .center_y()
                     .radius(6.0)
-                    .fill(theme.colors.surface0)
-                    .hover(theme.colors.surface1)
+                    .fill(theme.colors.surface)
+                    .hover(theme.colors.surface_hover)
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
                         edit_loop_labels_and_check(
@@ -374,7 +374,7 @@ pub fn payload_field_picker(
         list = list.child(
             text("No matching field.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .px(6.0)
                 .py(8.0),
         );
@@ -392,7 +392,7 @@ pub fn payload_field_picker(
                     .center_y()
                     .justify_between()
                     .radius(4.0)
-                    .hover(theme.colors.surface0)
+                    .hover(theme.colors.surface)
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
                         apply_payload_field_insert(s, &loop_id, target, path_str);
@@ -400,13 +400,13 @@ pub fn payload_field_picker(
                     .child(
                         text(path_str)
                             .font(theme.mono_sm())
-                            .color(theme.colors.mauve)
+                            .color(theme.colors.accent)
                             .shrink(),
                     )
                     .child(
                         text(field.description)
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext0)
+                            .color(theme.colors.text_muted)
                             .truncate()
                             .shrink(),
                     ),
@@ -420,7 +420,7 @@ pub fn payload_field_picker(
         .padding(8.0)
         .gap(6.0)
         .radius(6.0)
-        .fill(theme.colors.crust)
+        .fill(theme.colors.sunken)
         .border(1.0, theme.colors.border_strong)
         .child(search)
         .child(

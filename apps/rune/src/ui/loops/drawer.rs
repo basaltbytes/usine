@@ -172,12 +172,6 @@ pub fn loop_drawer(
                                 .color(theme.colors.text),
                         )
                         .child(
-                            text("This removes the loop definition from instance configuration.")
-                                .font(theme.kit.ty.small)
-                                .color(theme.colors.subtext0)
-                                .wrap(),
-                        )
-                        .child(
                             row()
                                 .w_full()
                                 .justify_end()
@@ -301,9 +295,10 @@ pub fn loop_drawer(
             .w(DRAWER_WIDTH)
             .min_h(0.0)
             .radius(12.0)
-            .fill(theme.colors.base)
-            .border(1.0, rune::Color::WHITE.alpha(0.12))
+            .fill(theme.colors.canvas)
+            .border(1.0, theme.colors.border_overlay)
             .child(inner),
+        theme,
     ))
 }
 
@@ -373,12 +368,12 @@ fn drawer_header(
                 .gap(4.0)
                 .center_y()
                 .radius(4.0)
-                .fill(theme.colors.surface0)
-                .child(icon(stream_icon(&flow.stream), 11.0).color(theme.colors.subtext0))
+                .fill(theme.colors.surface)
+                .child(icon(stream_icon(&flow.stream), 11.0).color(theme.colors.text_muted))
                 .child(
                     text(stream_short_label(&flow.stream))
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
         )
         .child(status_badge(
@@ -447,7 +442,7 @@ fn drawer_header(
         );
 
     let (check_color, check_text) = if is_checking {
-        (theme.colors.subtext0, "Checking…".to_owned())
+        (theme.colors.text_muted, "Checking…".to_owned())
     } else if problems.is_empty() {
         (theme.colors.run_succeeded, "No problems".to_owned())
     } else {
@@ -502,7 +497,7 @@ fn drawer_section(idx: usize, title: &str, open: bool, content: El, theme: &Usin
         .px(16.0)
         .center_y()
         .justify_between()
-        .hover(theme.colors.surface0.alpha(0.55))
+        .hover(theme.colors.surface.alpha(0.55))
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             s.loops_ui.drawer_sections_open[idx] = !s.loops_ui.drawer_sections_open[idx];
@@ -512,7 +507,7 @@ fn drawer_section(idx: usize, title: &str, open: bool, content: El, theme: &Usin
                 .font(theme.kit.ty.body_medium)
                 .color(theme.colors.text),
         )
-        .child(icon(chevron, 13.0).color(theme.colors.subtext0));
+        .child(icon(chevron, 13.0).color(theme.colors.text_muted));
 
     let mut sec = col()
         .w_full()
@@ -544,13 +539,7 @@ fn yaml_mode_panel(
         .key("drawer-yaml-panel")
         .w_full()
         .padding(16.0)
-        .gap(12.0)
-        .child(
-            text("Raw loop Markdown with YAML frontmatter. Saving writes directly to the store.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
-                .wrap(),
-        );
+        .gap(12.0);
 
     if !problems.is_empty() {
         let mut prob_col = col()
@@ -667,7 +656,7 @@ pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme
                 .child(
                     text("Markdown")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 ),
         )
         .child(
@@ -745,7 +734,7 @@ pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme
         col()
             .key("flow-writing-sheet")
             .pin(Some(0.0), Some(0.0), Some(DRAWER_WIDTH + 24.0), Some(0.0))
-            .fill(theme.colors.base)
+            .fill(theme.colors.canvas)
             .child(header)
             .child(content),
     )

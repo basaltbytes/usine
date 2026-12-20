@@ -475,9 +475,9 @@ pub(super) fn task_scatter_chart(
         let multi_repo = scatter.multi_repo;
 
         let grid_color = theme.colors.border_subtle;
-        let median_color = theme.colors.mauve.alpha(0.85);
-        let dot_color = theme.colors.sapphire;
-        let halo_color = theme.colors.mantle;
+        let median_color = theme.colors.accent.alpha(0.85);
+        let dot_color = theme.colors.info;
+        let halo_color = theme.colors.panel;
         let crosshair_color = theme.colors.border_strong.alpha(0.55);
 
         let base_canvas = canvas_with(move |[w, h], _| {
@@ -540,7 +540,8 @@ pub(super) fn task_scatter_chart(
         .inert()
         .a11y_hidden();
 
-        let tooltip = floating_chart_tooltip("stats-scatter-tooltip", SCATTER_TIP_W, hover, theme);
+        let tooltip =
+            floating_chart_tooltip("stats-scatter-tooltip", SCATTER_TIP_W, true, hover, theme);
 
         let hover_move = hover.clone();
         let hover_leave = hover.clone();
@@ -629,7 +630,7 @@ pub(super) fn task_scatter_chart(
                 row().w_full().justify_end().child(
                     text(label)
                         .font(theme.tabular_xs())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .single_line(),
                 ),
             );
@@ -641,58 +642,48 @@ pub(super) fn task_scatter_chart(
             x_axis = x_axis.child(
                 text(lbl.clone())
                     .font(theme.tabular_xs())
-                    .color(theme.colors.overlay0)
+                    .color(theme.colors.text_faint)
                     .single_line(),
             );
         }
 
-        // Header legend row with subtle interaction hint.
+        // Header legend row.
         let legend = row()
             .w_full()
-            .justify_between()
+            .justify_end()
             .flex_wrap()
-            .gap(10.0)
+            .gap(14.0)
             .center_y()
             .child(
-                text("Hover dots to inspect · click to open task")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.overlay0),
+                row()
+                    .gap(5.0)
+                    .center_y()
+                    .child(
+                        el().size(7.0, 7.0)
+                            .radius(3.5)
+                            .fill(theme.colors.info)
+                            .a11y_hidden(),
+                    )
+                    .child(
+                        text("Completed task")
+                            .font(theme.kit.ty.small)
+                            .color(theme.colors.text_muted),
+                    ),
             )
             .child(
                 row()
-                    .gap(14.0)
+                    .gap(5.0)
                     .center_y()
                     .child(
-                        row()
-                            .gap(5.0)
-                            .center_y()
-                            .child(
-                                el().size(7.0, 7.0)
-                                    .radius(3.5)
-                                    .fill(theme.colors.sapphire)
-                                    .a11y_hidden(),
-                            )
-                            .child(
-                                text("Completed task")
-                                    .font(theme.kit.ty.small)
-                                    .color(theme.colors.subtext0),
-                            ),
+                        el().size(12.0, 2.0)
+                            .radius(1.0)
+                            .fill(theme.colors.accent)
+                            .a11y_hidden(),
                     )
                     .child(
-                        row()
-                            .gap(5.0)
-                            .center_y()
-                            .child(
-                                el().size(12.0, 2.0)
-                                    .radius(1.0)
-                                    .fill(theme.colors.mauve)
-                                    .a11y_hidden(),
-                            )
-                            .child(
-                                text("Median time")
-                                    .font(theme.kit.ty.small)
-                                    .color(theme.colors.subtext0),
-                            ),
+                        text("Median time")
+                            .font(theme.kit.ty.small)
+                            .color(theme.colors.text_muted),
                     ),
             );
 

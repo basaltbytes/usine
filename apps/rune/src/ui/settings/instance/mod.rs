@@ -41,9 +41,7 @@ pub fn settings_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<E
     let is_admin = state.is_admin();
     let cfg = EntityEditorConfig {
         title: "Instance settings".to_owned(),
-        subtitle: Some(
-            "Orchestrator limits, upgrade policy, supervisor brain, and tracing.".to_owned(),
-        ),
+        subtitle: None,
         file_path: Some("usine.yaml".to_owned()),
         kind: "settings".to_owned(),
         identifier: "instance".to_owned(),
@@ -91,16 +89,5 @@ pub fn settings_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<E
             .child(server_upgrades_card(state, theme));
     }
 
-    col()
-        .key("instance-settings-page")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .child(settings_page(
-            "instance-settings-scroll",
-            PageKind::Form,
-            page_body,
-            theme,
-        ))
+    settings_page("instance-settings-scroll", PageKind::Form, page_body, theme)
 }

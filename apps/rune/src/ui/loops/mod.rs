@@ -128,7 +128,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
     };
     let left = text(left_text)
         .font(theme.kit.ty.ui)
-        .color(theme.colors.subtext0)
+        .color(theme.colors.text_muted)
         .truncate();
 
     let dirty = state.loops_ui.has_unsaved_changes();
@@ -152,7 +152,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
                 })
                 .key("loops-dirty-badge")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
             )
             .child(
                 Button::new(if saving { "Saving…" } else { "Save" })
@@ -179,7 +179,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         right = right.child(
             text(summary.clone())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
@@ -400,7 +400,7 @@ fn flow_workspace(
             .child(empty_state(
                 &icons::LOOPS,
                 "No loops in this project",
-                "A loop starts an agent run for each item in the project that matches its trigger. New loops start paused.",
+                "New loops start paused.",
                 Some(
                     Button::new("New loop")
                         .icon(&icons::PLUS)
@@ -446,7 +446,7 @@ fn flow_workspace(
             .px(24.0)
             .py(10.0)
             .gap(10.0)
-            .fill(theme.colors.base)
+            .fill(theme.colors.canvas)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
         if !schedule_loops.is_empty() {
             strips = strips.child(schedule_strip(&schedule_loops, theme));
@@ -489,26 +489,26 @@ fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
                 .gap(6.0)
                 .center_y()
                 .radius(6.0)
-                .hover(theme.colors.surface0)
+                .hover(theme.colors.surface)
                 .cursor(rune::Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
                     state::open_loop_drawer(s, &name_click);
                 })
-                .child(icon(&icons::CLOCK, 12.0).color(theme.colors.subtext0))
+                .child(icon(&icons::CLOCK, 12.0).color(theme.colors.text_muted))
                 .child(
                     text(lp.short_name().to_owned())
                         .font(theme.mono_sm())
-                        .color(theme.colors.mauve),
+                        .color(theme.colors.accent),
                 )
                 .child(
                     text(cron.to_owned())
                         .font(theme.mono_sm())
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 )
                 .children(lp.paused.then(|| {
                     text("paused")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                 })),
         );
     }
@@ -520,19 +520,9 @@ fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
         .center_y()
         .flex_wrap()
         .child(
-            row()
-                .gap(6.0)
-                .center_y()
-                .child(
-                    text("Schedule loops")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.text),
-                )
-                .child(
-                    text("They start on a clock and change no labels.")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0),
-                ),
+            text("Schedule loops")
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.text),
         )
         .child(chips)
 }
@@ -547,7 +537,7 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
                 .padding(8.0)
                 .gap(3.0)
                 .radius(6.0)
-                .fill(theme.colors.base)
+                .fill(theme.colors.canvas)
                 .border(1.0, theme.colors.run_failed.alpha(0.45))
                 .child(
                     row()
@@ -584,19 +574,9 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
         .w_full()
         .gap(6.0)
         .child(
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(
-                    text("Not loaded")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_failed),
-                )
-                .child(
-                    text("No runs until the file loads.")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0),
-                ),
+            text("Not loaded")
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.run_failed),
         )
         .child(cards)
 }
@@ -647,9 +627,9 @@ pub fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: 
         .body_padded(true)
         .on_close(|s: &mut AppState| s.loops_ui.leave_guard = None)
         .child(
-            text("Leaving this view drops the changes that you haven't saved.")
+            text("Unsaved changes will be lost.")
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap(),
         )
         .footer(footer)

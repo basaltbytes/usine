@@ -15,7 +15,7 @@ use crate::state::{AppState, BoardCancelConfirm, BoardMenuSub, elapsed_label, fu
 use crate::theme::{UsineTheme, icons};
 use crate::ui::board::card::{current_run, origin_number, retry_description};
 use crate::ui::board::commit_board_move;
-use crate::ui::components::{item_state_icon, open_external_url, usine_mark_running_el};
+use crate::ui::components::{item_state_icon, open_external_url, state_dot};
 
 /// Formats an item kind + number for sentences, e.g. `issue #142` or `pull request #188`.
 pub(crate) fn item_subject(kind: &str, number: u64) -> String {
@@ -182,7 +182,7 @@ pub fn mount_card_menu(
             let item_key = item.item_key.clone();
             let loop_badge = text(ended_run.loop_name.clone())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .truncate();
             actions_col = actions_col.child(menu_row(
                 "card-menu-run-again",
@@ -293,7 +293,7 @@ fn github_link_row(
         .gap(6.0)
         .center_y()
         .radius(5.0)
-        .hover(theme.colors.surface1.alpha(0.70))
+        .hover(theme.colors.hover_strong)
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             close_menu(s);
@@ -315,7 +315,7 @@ fn github_link_row(
                         .color(theme.colors.text),
                 ),
         )
-        .child(icon(&icons::EXTERNAL, 13.0).color(theme.colors.subtext0))
+        .child(icon(&icons::EXTERNAL, 13.0).color(theme.colors.text_muted))
 }
 
 fn run_history_section(
@@ -337,7 +337,7 @@ fn run_history_section(
         .center_y()
         .justify_between()
         .radius(5.0)
-        .hover(theme.colors.surface1.alpha(0.70))
+        .hover(theme.colors.hover_strong)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             if s.board_ui.open_menu_sub == Some(BoardMenuSub::RunHistory) {
@@ -375,7 +375,7 @@ fn run_history_section(
                 },
                 13.0,
             )
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         );
 
     if !expanded {
@@ -393,7 +393,7 @@ fn run_history_section(
         .padding(4.0)
         .gap(1.0)
         .radius(6.0)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .border(1.0, theme.colors.border_subtle);
 
     if cache.is_none_or(|c| c.loading) {
@@ -401,7 +401,7 @@ fn run_history_section(
             row().w_full().h(26.0).px(8.0).center_y().child(
                 text("Loading runs…")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         );
     } else if let Some(c) = cache
@@ -416,7 +416,7 @@ fn run_history_section(
                 .px(8.0)
                 .center_y()
                 .radius(4.0)
-                .hover(theme.colors.surface0)
+                .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
                     let entry = s
@@ -448,20 +448,13 @@ fn run_history_section(
                 row().w_full().h(26.0).px(8.0).center_y().child(
                     text("No earlier runs")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
             );
         } else {
             for r in past_runs {
                 let rid = r.id.clone();
-                let indicator = if r.state == "Running" {
-                    usine_mark_running_el(12.0, theme)
-                } else {
-                    el().size(6.0, 6.0)
-                        .radius(3.0)
-                        .fill(theme.colors.state_tone(r.state.as_str()))
-                        .a11y_hidden()
-                };
+                let indicator = state_dot(r.state.as_str(), theme);
                 sub_list = sub_list.child(
                     row()
                         .key(format!("card-menu-history-run-{}", r.id))
@@ -472,7 +465,7 @@ fn run_history_section(
                         .center_y()
                         .justify_between()
                         .radius(4.0)
-                        .hover(theme.colors.surface0)
+                        .hover(theme.colors.hover_subtle)
                         .cursor(Cursor::Pointer)
                         .on_press(move |s: &mut AppState| {
                             s.open_run_drawer(rid.clone());
@@ -492,12 +485,12 @@ fn run_history_section(
                                 .child(
                                     text(r.state.label_text())
                                         .font(theme.kit.ty.small)
-                                        .color(theme.colors.subtext0),
+                                        .color(theme.colors.text_muted),
                                 )
                                 .child(
                                     text(elapsed_label(&r.opened_at))
                                         .font(theme.mono_sm())
-                                        .color(theme.colors.subtext0)
+                                        .color(theme.colors.text_muted)
                                         .help(format!("Opened {}", full_time_label(&r.opened_at))),
                                 ),
                         ),
@@ -528,7 +521,7 @@ fn move_to_section(
         .center_y()
         .justify_between()
         .radius(5.0)
-        .hover(theme.colors.surface1.alpha(0.70))
+        .hover(theme.colors.hover_strong)
         .cursor(Cursor::Pointer)
         .on_press(|s: &mut AppState| {
             if s.board_ui.open_menu_sub == Some(BoardMenuSub::MoveTo) {
@@ -551,7 +544,7 @@ fn move_to_section(
                 },
                 13.0,
             )
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         );
 
     if !expanded {
@@ -565,7 +558,7 @@ fn move_to_section(
         .padding(4.0)
         .gap(1.0)
         .radius(6.0)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .border(1.0, theme.colors.border_subtle);
 
     for target in writable_targets {
@@ -580,7 +573,7 @@ fn move_to_section(
                 .px(8.0)
                 .center_y()
                 .radius(4.0)
-                .hover(theme.colors.surface0)
+                .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
                     close_menu(s);
@@ -616,7 +609,7 @@ fn menu_row(
         .center_y()
         .justify_between()
         .radius(5.0)
-        .hover(theme.colors.surface1.alpha(0.70))
+        .hover(theme.colors.hover_strong)
         .cursor(Cursor::Pointer)
         .on_press_tx(on_press)
         .child(text(label.to_owned()).font(theme.kit.ty.ui).color(ink));
@@ -678,7 +671,7 @@ pub fn mount_cancel_dialog(
         .child(
             text(description)
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap(),
         )
         .footer(footer)

@@ -9,7 +9,7 @@ use usine_rune_core::api::types::{LoopShareView, TaskPeriodView};
 
 use super::{ChartHoverState, ShareBarHoverState, push_dot};
 use crate::state::AppState;
-use crate::theme::{UsineTheme, rgb};
+use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::statistics::{
     count_label, format_int, per_task_label, percent_label, share_label, utc_day_label,
@@ -34,18 +34,6 @@ pub(crate) struct SharePart {
     pub(crate) detail: Option<String>,
 }
 
-/// Distinct Catppuccin Mocha accents for loop share segments (no hardcoded provider/loop names).
-fn loop_palette(theme: &UsineTheme) -> [Color; 6] {
-    [
-        theme.colors.mauve,
-        theme.colors.run_active,
-        rgb(0x94, 0xe2, 0xd5), // Catppuccin Mocha teal
-        theme.colors.run_waiting,
-        theme.colors.run_succeeded,
-        rgb(0xf2, 0xcd, 0xcd), // Catppuccin Mocha flamingo
-    ]
-}
-
 /// Maps loop shares into colored [`SharePart`] entries ordered by `order`, folding excess loops
 /// past the palette length into `"other loops"`.
 pub(crate) fn loop_share_parts(
@@ -53,8 +41,7 @@ pub(crate) fn loop_share_parts(
     shares: &[LoopShareView],
     theme: &UsineTheme,
 ) -> Vec<SharePart> {
-    let palette = loop_palette(theme);
-    let max_slots = palette.len();
+    let max_slots = theme.colors.chart_series.len();
     let folds = order.len() > max_slots;
     let mut parts = Vec::new();
     let mut other = 0.0_f64;
@@ -73,7 +60,7 @@ pub(crate) fn loop_share_parts(
             parts.push(SharePart {
                 name: entry.loop_name.clone(),
                 share: entry.share,
-                color: palette[pos % max_slots],
+                color: theme.colors.series_tone(pos),
                 detail: None,
             });
         }
@@ -82,7 +69,7 @@ pub(crate) fn loop_share_parts(
         parts.push(SharePart {
             name: "other loops".to_owned(),
             share: other,
-            color: palette[max_slots - 1],
+            color: theme.colors.series_tone(max_slots - 1),
             detail: None,
         });
     }
@@ -94,7 +81,7 @@ pub(crate) fn waiting_share_part(share: f64, theme: &UsineTheme) -> Option<Share
     (share > 0.0 && share.is_finite()).then(|| SharePart {
         name: "waiting".to_owned(),
         share,
-        color: theme.colors.surface2,
+        color: theme.colors.surface_active,
         detail: Some("idle time between attempts".to_owned()),
     })
 }
@@ -122,7 +109,7 @@ pub(crate) fn share_bar(
         .h(10.0)
         .gap(2.0)
         .radius(4.0)
-        .fill(theme.colors.crust.alpha(0.50))
+        .fill(theme.colors.sunken.alpha(0.50))
         .clip_soft(0.0);
 
     for (idx, part) in parts.iter().enumerate() {
@@ -192,7 +179,7 @@ pub(crate) fn share_bar(
             .child(
                 text(share_label(part.share))
                     .font(theme.tabular_xs())
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
         if let Some(op) = hover.leg_opacities.get(idx) {
             leg = leg.live_opacity(op);
@@ -362,8 +349,8 @@ pub(crate) fn sparkline_canvas(spec: SparklineSpec<'_>, theme: &UsineTheme) -> E
         1.0
     };
     let bar_fill = accent.alpha(0.20);
-    let line_color = theme.colors.subtext1.alpha(0.85);
-    let halo_color = theme.colors.mantle;
+    let line_color = theme.colors.text_secondary.alpha(0.85);
+    let halo_color = theme.colors.panel;
     let guide_color = theme.colors.border_strong.alpha(0.65);
 
     let buckets_arc: Arc<[SparkBucket]> = Arc::from(buckets);

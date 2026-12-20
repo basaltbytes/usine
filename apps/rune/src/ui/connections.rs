@@ -6,7 +6,7 @@ mod manager;
 use std::path::PathBuf;
 
 use chrono::{Local, TimeZone, Utc};
-use rune::{Color, El, FileDialogOptions, Icon, Tx, col, el, icon, row, text};
+use rune::{Color, El, FileDialogOptions, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 
 use usine_rune_core::commands::{AppCommand, BrowserAuthState, TokenView};
@@ -16,7 +16,8 @@ use usine_rune_core::version_gate::{CLIENT_VERSION, VersionGateState};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    gate_card, gate_screen, open_external_url, usine_mark_badge, usine_mark_running_el,
+    divider, fact_row, gate_card, gate_header, gate_screen, gate_target_row, open_external_url,
+    usine_mark_running_el,
 };
 
 use manager::device_token_card;
@@ -69,50 +70,13 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         (theme.colors.text, theme.colors.text)
     };
 
-    let header = row()
-        .w_full()
-        .gap(14.0)
-        .center_y()
-        .child(
-            row()
-                .size(44.0, 44.0)
-                .radius(11.0)
-                .center()
-                .shrink_by(0.0)
-                .fill(theme.colors.run_failed.alpha(0.12))
-                .border(1.0, theme.colors.run_failed.alpha(0.30))
-                .child(
-                    icon(&icons::ALERT, 20.0)
-                        .color(theme.colors.run_failed)
-                        .a11y_hidden(),
-                ),
-        )
-        .child(
-            col()
-                .gap(4.0)
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .child(
-                    text(headline)
-                        .font(theme.heading_xl())
-                        .role("heading")
-                        .color(theme.colors.text),
-                )
-                .child(
-                    text(summary)
-                        .font(theme.kit.ty.ui)
-                        .color(theme.colors.subtext0)
-                        .wrap()
-                        .w_full(),
-                ),
-        );
+    let header = gate_header(headline, Some(summary), false, theme);
 
     let details = col()
         .key("version-gate-details")
         .w_full()
         .radius(theme.kit.radius.md)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .border(1.0, theme.colors.border_subtle)
         .child(detail_kv_row(
             "version-gate-client-pill",
@@ -121,7 +85,7 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
             client_color,
             theme,
         ))
-        .child(el().w_full().h(1.0).fill(theme.colors.border_subtle))
+        .child(divider(theme))
         .child(detail_kv_row(
             "version-gate-server-pill",
             "Instance",
@@ -129,12 +93,12 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
             server_color,
             theme,
         ))
-        .child(el().w_full().h(1.0).fill(theme.colors.border_subtle))
+        .child(divider(theme))
         .child(detail_kv_row(
             "version-gate-target-row",
             target_label,
             active_target_label(state),
-            theme.colors.subtext0,
+            theme.colors.text_muted,
             theme,
         ));
 
@@ -212,38 +176,18 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
         BrowserAuthState::Failed { .. } => (false, "Sign-in failed", None),
     };
 
-    let mut title_col = col().gap(4.0).grow(1.0).shrink().min_w(0.0).child(
-        text(title)
-            .font(theme.heading_xl())
-            .role("heading")
-            .color(theme.colors.text),
-    );
-    if let Some(sub) = subtitle {
-        title_col = title_col.child(
-            text(sub)
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
-                .wrap()
-                .w_full(),
-        );
-    }
-
-    let header = row()
-        .w_full()
-        .gap(14.0)
-        .center_y()
-        .child(usine_mark_badge(48.0, in_progress, theme))
-        .child(title_col);
+    let header = gate_header(title, subtitle, in_progress, theme);
+    let origin = remote_sign_in_origin(state);
 
     let mut panel = col()
         .key("remote-sign-in-panel")
         .w_full()
         .gap(16.0)
         .child(header)
-        .child(target_info_row(
-            true,
+        .child(gate_target_row(
+            &icons::SERVER,
             "Remote instance",
-            remote_sign_in_origin(state),
+            &origin,
             theme,
         ));
 
@@ -251,17 +195,17 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
         panel = panel.child(notice);
     } else {
         let explanation = if cfg!(target_os = "macos") {
-            "Usine saves a sign-in token in Keychain so you can reconnect. macOS may ask for permission to use it."
+            "usine saves a sign-in token in Keychain so you can reconnect. macOS may ask for permission to use it."
         } else if cfg!(target_os = "windows") {
-            "Usine saves a sign-in token in Windows Credential Manager so you can reconnect."
+            "usine saves a sign-in token in Windows Credential Manager so you can reconnect."
         } else {
-            "Usine saves a sign-in token in your system keychain so you can reconnect."
+            "usine saves a sign-in token in your system keychain so you can reconnect."
         };
         panel = panel.child(
             text(explanation)
                 .key("sign-in-token-storage")
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .w_full(),
         );
@@ -277,9 +221,9 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
         BrowserAuthState::Idle => remote_idle_actions(theme),
         BrowserAuthState::Starting { .. } | BrowserAuthState::Exchanging { .. } => {
             let status_copy = if matches!(state.browser_auth, BrowserAuthState::Starting { .. }) {
-                "Preparing browser authorization…"
+                "Starting sign-in…"
             } else {
-                "Exchanging authorization token with the instance…"
+                "Completing sign-in…"
             };
             status_box(theme.colors.border_subtle, theme)
                 .child(
@@ -316,12 +260,12 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
                 .build(&theme.kit)
                 .key("browser-auth-open-again-btn");
-            status_box(theme.colors.mauve.alpha(0.32), theme)
+            status_box(theme.colors.accent.alpha(0.32), theme)
                 .key("browser-auth-waiting")
                 .child(
                     text("Approve access in your browser to return to usine.")
                         .font(theme.kit.ty.ui)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .wrap()
                         .w_full(),
                 )
@@ -405,7 +349,7 @@ fn browser_auth_cancel_button(theme: &UsineTheme) -> El {
         .key("browser-auth-cancel-btn")
 }
 
-fn open_connections_button(
+pub(crate) fn open_connections_button(
     key: &'static str,
     label: &'static str,
     variant: ButtonVariant,
@@ -442,7 +386,7 @@ fn base_row(theme: &UsineTheme) -> El {
         .w_full()
         .center_y()
         .radius(theme.kit.radius.md)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .border(1.0, theme.colors.border_subtle)
 }
 
@@ -452,7 +396,7 @@ fn status_box(border: Color, theme: &UsineTheme) -> El {
         .padding(14.0)
         .gap(12.0)
         .radius(theme.kit.radius.md)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .border(1.0, border)
 }
 
@@ -464,75 +408,20 @@ fn detail_kv_row(
     theme: &UsineTheme,
 ) -> El {
     let tip = value.clone();
-    row()
-        .key(key)
-        .w_full()
-        .px(14.0)
-        .py(9.0)
-        .gap(12.0)
-        .center_y()
-        .child(
-            text(label)
-                .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0)
-                .w(68.0)
-                .shrink_by(0.0),
-        )
-        .child(
-            text(value)
-                .font(theme.mono_sm())
-                .color(value_color)
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .truncate()
-                .help(tip),
-        )
-}
-
-fn labeled_input(label: &str, input: El, theme: &UsineTheme) -> El {
-    col()
-        .w_full()
-        .gap(4.0)
-        .child(
-            text(label.to_owned())
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
-        )
-        .child(input)
-}
-
-fn target_info_row(is_remote: bool, heading: &str, value: String, theme: &UsineTheme) -> El {
-    let glyph: &'static Icon = if is_remote {
-        &icons::SERVER
-    } else {
-        &icons::FOLDER
-    };
-    let tip = value.clone();
-    base_row(theme)
-        .px(14.0)
-        .py(10.0)
-        .gap(10.0)
-        .child(icon(glyph, 15.0).color(theme.colors.mauve).a11y_hidden())
-        .child(
-            col()
-                .gap(2.0)
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .child(
-                    text(heading.to_owned())
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext0),
-                )
-                .child(
-                    text(value)
-                        .font(theme.kit.ty.mono)
-                        .color(theme.colors.text)
-                        .truncate()
-                        .help(tip),
-                ),
-        )
+    fact_row(
+        label,
+        text(value)
+            .font(theme.mono_sm())
+            .color(value_color)
+            .shrink()
+            .min_w(0.0)
+            .truncate()
+            .help(tip),
+        theme,
+    )
+    .key(key)
+    .px(14.0)
+    .py(9.0)
 }
 
 fn active_saved_connection(state: &AppState) -> Option<&SavedConnection> {

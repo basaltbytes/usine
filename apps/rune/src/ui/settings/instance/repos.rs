@@ -127,7 +127,7 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
             .padding(14.0)
             .gap(12.0)
             .radius(theme.kit.radius.md)
-            .fill(theme.colors.surface0.alpha(0.35))
+            .fill(theme.colors.surface.alpha(0.35))
             .border(1.0, theme.colors.border_subtle)
             .child(
                 text("Register a repository")
@@ -144,7 +144,7 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
                     .child(
                         text("Loading GitHub installation repositories…")
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
             );
         }
@@ -181,19 +181,19 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .fill(if selected {
-                        theme.colors.mauve.alpha(0.14)
+                        theme.colors.accent.alpha(0.14)
                     } else {
-                        theme.colors.mantle
+                        theme.colors.panel
                     })
                     .border(
                         1.0,
                         if selected {
-                            theme.colors.mauve.alpha(0.45)
+                            theme.colors.accent.alpha(0.45)
                         } else {
                             theme.colors.border_subtle
                         },
                     )
-                    .hover_fill(theme.colors.surface0)
+                    .hover_fill(theme.colors.surface)
                     .on_press(move |s: &mut AppState| {
                         s.config_catalog.selected_new_repo = Some(repo_pick.clone());
                         s.entity_editor.form_inputs.insert(
@@ -222,7 +222,7 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
                             ),
                     );
                 if selected {
-                    item = item.child(icon(&icons::CHECK, 14.0).color(theme.colors.mauve));
+                    item = item.child(icon(&icons::CHECK, 14.0).color(theme.colors.accent));
                 }
                 list = list.child(item);
             }
@@ -240,7 +240,7 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
             picker = picker.child(
                 text("All discovered installation repositories are already registered. You can still enter one manually below.")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .wrap(),
             );
         }
@@ -368,7 +368,7 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
         body = body.child(
             text("Every registered repository is assigned to a project.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     } else {
         let mut list = col().w_full().gap(6.0);
@@ -377,7 +377,7 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
             let safe_repo = sanitize_key_segment(&repo.name);
             let mut tags_row = row().gap(6.0).center_y().flex_wrap();
             for tag in &repo.tags {
-                tags_row = tags_row.child(status_pill(tag, theme.colors.subtext1, theme));
+                tags_row = tags_row.child(status_pill(tag, theme.colors.text_secondary, theme));
             }
             let mut item = row()
                 .key(format!("instance-unassigned-repo-{safe_repo}"))
@@ -389,9 +389,9 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
                 .center_y()
                 .justify_between()
                 .radius(theme.kit.radius.sm)
-                .fill(theme.colors.surface0.alpha(0.32))
+                .fill(theme.colors.surface.alpha(0.32))
                 .border(1.0, theme.colors.border_subtle)
-                .hover_fill(theme.colors.surface0)
+                .hover_fill(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .focusable(true)
                 .on_press(move |s: &mut AppState| {
@@ -422,7 +422,7 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
             if !repo.tags.is_empty() {
                 right = right.child(tags_row);
             }
-            right = right.child(icon(&icons::CHEVRON_RIGHT, 14.0).color(theme.colors.subtext0));
+            right = right.child(icon(&icons::CHEVRON_RIGHT, 14.0).color(theme.colors.text_muted));
             item = item.child(right);
             list = list.child(item);
         }
@@ -431,9 +431,7 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
 
     Some(settings_card(
         "Unassigned repositories",
-        Some(
-            "Registered repositories not attached to a project yet. Add them to a project in Project Settings.",
-        ),
+        Some("Unassigned repositories."),
         header_action,
         body,
         theme,

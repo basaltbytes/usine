@@ -1,7 +1,7 @@
-use super::inline_pill;
 use crate::state::{full_time_label, relative_time};
 use crate::theme::UsineTheme;
-use rune::{El, el, row, text};
+use crate::ui::components::{compact_pill, tone_dot};
+use rune::{El, row, text};
 use usine_rune_core::api::types::{PreflightCheckView, ProvisioningPauseView, WorkerDeskView};
 
 fn worker_status_color(worker: &WorkerDeskView, theme: &UsineTheme) -> rune::Color {
@@ -27,7 +27,7 @@ fn preflight_badge(preflight: Option<&PreflightCheckView>, theme: &UsineTheme) -
     match preflight {
         None => text("No preflight yet")
             .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0),
+            .color(theme.colors.text_faint),
         Some(PreflightCheckView::Passed { checked_at }) => {
             let label = if checked_at.is_empty() {
                 "Preflight passed".to_owned()
@@ -36,7 +36,7 @@ fn preflight_badge(preflight: Option<&PreflightCheckView>, theme: &UsineTheme) -
             };
             text(label)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .help(full_time_label(checked_at))
         }
         Some(PreflightCheckView::Degraded {
@@ -48,7 +48,7 @@ fn preflight_badge(preflight: Option<&PreflightCheckView>, theme: &UsineTheme) -
             } else {
                 message.clone()
             };
-            inline_pill("Preflight degraded", theme.colors.warning, Some(tip), theme)
+            compact_pill("Preflight degraded", theme.colors.warning, theme).help(tip)
         }
         Some(PreflightCheckView::Deferred {
             checked_at,
@@ -59,12 +59,7 @@ fn preflight_badge(preflight: Option<&PreflightCheckView>, theme: &UsineTheme) -
             } else {
                 message.clone()
             };
-            inline_pill(
-                "Preflight deferred",
-                theme.colors.run_waiting,
-                Some(tip),
-                theme,
-            )
+            compact_pill("Preflight deferred", theme.colors.run_waiting, theme).help(tip)
         }
         Some(PreflightCheckView::Failed {
             checked_at,
@@ -77,16 +72,11 @@ fn preflight_badge(preflight: Option<&PreflightCheckView>, theme: &UsineTheme) -
                 (None, false) => message.clone(),
                 (None, true) => full_time_label(checked_at),
             };
-            inline_pill(
-                "Preflight failed",
-                theme.colors.run_failed,
-                Some(tip),
-                theme,
-            )
+            compact_pill("Preflight failed", theme.colors.run_failed, theme).help(tip)
         }
         Some(PreflightCheckView::Unknown) => text("Preflight unknown")
             .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0),
+            .color(theme.colors.text_faint),
     }
 }
 
@@ -122,7 +112,11 @@ fn provisioning_notice(pause: &ProvisioningPauseView, theme: &UsineTheme) -> El 
     } else {
         theme.colors.warning
     };
-    inline_pill(&label, tone, tip, theme)
+    let mut pill = compact_pill(&label, tone, theme);
+    if let Some(tip) = tip {
+        pill = pill.help(tip);
+    }
+    pill
 }
 
 /// Sleek horizontal workers footer strip — read-only, strictly omitting links to `/workers` or `/settings`.
@@ -154,12 +148,7 @@ pub(super) fn workers_line(workers: &[WorkerDeskView], theme: &UsineTheme) -> El
             .gap(8.0)
             .center_y()
             .flex_wrap()
-            .child(
-                el().size(6.5, 6.5)
-                    .radius(3.25)
-                    .fill(dot_tone)
-                    .a11y_hidden(),
-            )
+            .child(tone_dot(dot_tone))
             .child(
                 text(worker.name.clone())
                     .font(theme.mono_sm())
@@ -168,17 +157,16 @@ pub(super) fn workers_line(workers: &[WorkerDeskView], theme: &UsineTheme) -> El
             .child(
                 text(slots)
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
 
         if worker.paused {
-            item = item.child(inline_pill("Paused", theme.colors.run_waiting, None, theme));
+            item = item.child(compact_pill("Paused", theme.colors.run_waiting, theme));
         }
         if let Some(uw) = &worker.upgrade_wait {
-            item = item.child(inline_pill(
+            item = item.child(compact_pill(
                 &format!("Upgrade → {}", uw.target),
                 theme.colors.run_waiting,
-                None,
                 theme,
             ));
         }

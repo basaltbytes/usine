@@ -14,7 +14,9 @@ use super::{
 };
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{loading_skeleton_panel, usine_mark_running_el};
+use crate::ui::components::{
+    error_retry_callout, loading_skeleton_panel, mono_chip, usine_mark_running_el,
+};
 use crate::ui::markdown::sanitize_key_segment;
 
 /// Configuration metadata describing an entity edited through [`entity_editor_shell`].
@@ -189,40 +191,21 @@ pub fn entity_editor_shell(
                 .w_full()
                 .gap(20.0)
                 .child(layout.header(&config.title, config.subtitle.as_deref(), None, None, theme))
-                .child(
-                    col()
-                        .w_full()
-                        .gap(10.0)
-                        .child(
-                            Callout::danger()
-                                .role("alert")
-                                .title(format!(
-                                    "Could not load {} {}",
-                                    config.kind, config.identifier
-                                ))
-                                .description(err.clone())
-                                .build(&theme.kit)
-                                .key(format!("entity-load-error-{safe_id}")),
-                        )
-                        .child(
-                            row().child(
-                                Button::new("Retry")
-                                    .icon(&icons::REFRESH)
-                                    .variant(ButtonVariant::Outline)
-                                    .control_size(ControlSize::Regular)
-                                    .on_press(move |s: &mut AppState| {
-                                        s.entity_editor.loading = true;
-                                        s.entity_editor.load_error = None;
-                                        s.send(AppCommand::LoadConfigurationEntity {
-                                            kind: retry_kind.clone(),
-                                            identifier: retry_id.clone(),
-                                        });
-                                    })
-                                    .build(&theme.kit)
-                                    .key(format!("entity-load-retry-{safe_id}")),
-                            ),
-                        ),
-                );
+                .child(error_retry_callout(
+                    &format!("entity-load-error-{safe_id}"),
+                    &format!("Could not load {} {}", config.kind, config.identifier),
+                    err.clone(),
+                    &format!("entity-load-retry-{safe_id}"),
+                    move |s: &mut AppState| {
+                        s.entity_editor.loading = true;
+                        s.entity_editor.load_error = None;
+                        s.send(AppCommand::LoadConfigurationEntity {
+                            kind: retry_kind.clone(),
+                            identifier: retry_id.clone(),
+                        });
+                    },
+                    theme,
+                ));
         }
     }
 
@@ -330,24 +313,11 @@ pub fn entity_editor_shell(
         .file_path
         .clone()
         .unwrap_or_else(|| format!("{}:{}", config.kind, config.identifier));
-    meta_badges = meta_badges.child(
-        row()
-            .h(22.0)
-            .px(8.0)
-            .center_y()
-            .radius(4.0)
-            .fill(theme.colors.surface0)
-            .border(1.0, theme.colors.border_subtle)
-            .child(
-                text(path_badge)
-                    .font(theme.mono_sm())
-                    .color(theme.colors.subtext1),
-            ),
-    );
+    meta_badges = meta_badges.child(mono_chip(path_badge, theme));
     if let Some(entity) = &ed.entity {
         meta_badges = meta_badges.child(status_pill(
             &format!("rev #{}", entity.number),
-            theme.colors.mauve,
+            theme.colors.accent,
             theme,
         ));
     }
@@ -514,7 +484,7 @@ pub fn entity_editor_shell(
             });
             settings_card(
                 "Configuration source",
-                Some("Edit YAML or Markdown. The server checks your draft as you type."),
+                None,
                 None,
                 TextArea::new(&ed.source_input)
                     .placeholder("Paste or edit configuration text…")
@@ -553,7 +523,7 @@ pub fn entity_editor_shell(
             .padding(14.0)
             .gap(10.0)
             .radius(theme.kit.radius.md)
-            .fill(theme.colors.surface0.alpha(0.35))
+            .fill(theme.colors.surface.alpha(0.35))
             .border(1.0, theme.colors.border_subtle);
 
         if ed.saving {
@@ -572,7 +542,7 @@ pub fn entity_editor_shell(
                     .child(
                         text(progress_text)
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext1),
+                            .color(theme.colors.text_secondary),
                     ),
             );
         }

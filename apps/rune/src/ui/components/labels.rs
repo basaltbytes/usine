@@ -72,7 +72,7 @@ pub fn github_label_chip_with_max_w(
         .center_y()
         .justify_center()
         .radius(999.0)
-        .fill(theme.colors.surface0)
+        .fill(theme.colors.surface)
         .border(1.0, theme.colors.border_subtle)
-        .child(build_label_text(theme.colors.subtext1))
+        .child(build_label_text(theme.colors.text_secondary))
 }

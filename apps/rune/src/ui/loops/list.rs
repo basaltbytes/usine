@@ -9,7 +9,9 @@ use usine_rune_core::flow::{FlowStream, project_loops, project_quarantined, shor
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{described_label_chip, empty_state, panel_card, status_badge};
+use crate::ui::components::{
+    compact_pill, described_label_chip, empty_state, panel_card, section_heading, status_badge,
+};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{
     LoopsViewMode, open_loop_drawer, open_new_loop_modal, open_preview_modal,
@@ -30,7 +32,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         content = content.child(empty_state(
             &icons::LOOPS,
             "No loops in this project",
-            "A loop starts an agent run for each item in the project that matches its trigger. New loops start paused.",
+            "New loops start paused.",
             Some(
                 Button::new("New loop")
                     .icon(&icons::PLUS)
@@ -49,21 +51,12 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
     }
 
     if !quarantined.is_empty() {
-        let mut q_section = col().w_full().gap(10.0).pt(8.0).child(
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(
-                    text("Not loaded")
-                        .font(theme.heading_lg())
-                        .color(theme.colors.text),
-                )
-                .child(
-                    text("No runs until the file loads.")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
-                ),
-        );
+        let mut q_section = col().w_full().gap(10.0).pt(8.0).child(section_heading(
+            "Not loaded",
+            Some(quarantined.len()),
+            None,
+            theme,
+        ));
         for q in quarantined {
             q_section = q_section.child(quarantined_card(q, theme));
         }
@@ -126,12 +119,12 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
                 .max_w(260.0)
                 .center_y()
                 .radius(999.0)
-                .fill(theme.colors.surface0)
+                .fill(theme.colors.surface)
                 .border(1.0, theme.colors.border_subtle)
                 .child(
                     text(format!("− {skip}"))
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .truncate()
                         .shrink()
                         .min_w(0.0),
@@ -148,13 +141,13 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
                 .max_w(260.0)
                 .center_y()
                 .radius(4.0)
-                .fill(theme.colors.base)
+                .fill(theme.colors.canvas)
                 .border(1.0, theme.colors.border_subtle)
                 .help(cond.clone())
                 .child(
                     text(cond.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext1)
+                        .color(theme.colors.text_secondary)
                         .truncate()
                         .shrink()
                         .min_w(0.0),
@@ -172,11 +165,11 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
                 .max_w(260.0)
                 .center_y()
                 .radius(999.0)
-                .fill(theme.colors.surface0)
+                .fill(theme.colors.surface)
                 .child(
                     text(format!("{cron} ({tz})"))
                         .font(theme.mono_sm())
-                        .color(theme.colors.sapphire)
+                        .color(theme.colors.info)
                         .truncate()
                         .shrink()
                         .min_w(0.0),
@@ -247,35 +240,35 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
             row()
                 .gap(4.0)
                 .center_y()
-                .child(icon(stream_icon(&stream), 12.0).color(theme.colors.mauve))
+                .child(icon(stream_icon(&stream), 12.0).color(theme.colors.accent))
                 .child(
                     text(stream_short_label(&stream))
                         .font(theme.mono_sm())
-                        .color(theme.colors.mauve),
+                        .color(theme.colors.accent),
                 ),
         )
         .child(
             text(format!("Agent: {}", lp.agent))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     if let Some(agent) = agent_summary {
         meta_row = meta_row.child(
             text(format!("{} · {}", agent.harness, agent.model))
                 .font(theme.mono_sm())
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
     }
     meta_row = meta_row
         .child(
             text(format!("Max cycles: {}", lp.max_cycles))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         )
         .child(
             text(format!("Permissions: {}", lp.permissions))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
 
     panel_card(theme)
@@ -313,13 +306,8 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
 
 fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
     let name = q.name.clone();
-    col()
+    panel_card(theme)
         .key(format!("list-quarantined-{}", q.name))
-        .w_full()
-        .padding(14.0)
-        .gap(6.0)
-        .radius(8.0)
-        .fill(theme.colors.mantle)
         .border(1.0, theme.colors.run_failed.alpha(0.45))
         .child(
             row()
@@ -336,20 +324,7 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
                         .min_w(0.0)
                         .help(q.name.clone()),
                 )
-                .child(
-                    row()
-                        .h(20.0)
-                        .px(7.0)
-                        .shrink_by(0.0)
-                        .center()
-                        .radius(999.0)
-                        .fill(theme.colors.run_failed.alpha(0.14))
-                        .child(
-                            text("Not loaded")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.run_failed),
-                        ),
-                ),
+                .child(compact_pill("Not loaded", theme.colors.run_failed, theme)),
         )
         .child(
             Button::new("Open loop")
@@ -386,7 +361,7 @@ pub(super) fn repair(state: &AppState, project: &str, theme: &UsineTheme) -> El 
     let writable = state.can_edit_entity("loop", Some(project));
     let config = EntityEditorConfig {
         title: format!("Repair {}", ed.identifier),
-        subtitle: Some("Edit the YAML frontmatter and Markdown prompt.".into()),
+        subtitle: None,
         file_path: None,
         kind: "loop".into(),
         identifier: ed.identifier.clone(),

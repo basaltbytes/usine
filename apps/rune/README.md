@@ -26,12 +26,13 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
   - Chunk-safe SSE change stream (`GET /api/changes`) with `Last-Event-ID` reconnection (`api/sse.rs`)
   - Background Tokio runtime actor and headless live smoke test (`runtime/`)
 - **`usine-rune` (`src/`)** — Native GPU-rendered Rune desktop app:
-  - Catppuccin Mocha palette and 7-tile `usine` mark (`theme.rs`)
+  - Semantic theme tokens with Mocha (dark), Latte (light), and seed-based presets (`theme.rs`, `theme/icons.rs`)
+  - Reusable UI primitives for pages, cards, badges, controls, forms, tables, gates, and toasts (`ui/components/`)
   - Essential-mode screens: Overview (without Statistics), Project Board, Tasks, Task detail with PR merge check and merge, Run detail with Markdown transcript and live Steer composer, Loops, conditional Supervisor Conversations (one-time approval or denial only), Setup, and `⌘K` command palette (`ui/`)
 
 ### Page layout
 
-Use `ui::components::page_header` for the page heading, optional mark, metadata, and actions. Use `page_scroll` for scrolling pages and `page_frame` for fixed headers. Settings lists use the available width and forms cap their content at 920 points. The headless tests in `src/ui/tests_design.rs` check the registered scenes at 1360 × 860 and 960 × 620.
+Use `ui::components::page_header` for the page heading, optional mark, metadata, and actions. Use `page_scroll` for scrolling pages and `page_frame` for fixed headers. Every non-split page uses the available content width and places navigation tabs directly below the heading. The headless tests in `src/ui/tests_design.rs` check the registered scenes at 1360 × 860 and 960 × 620, stationary settings tabs, and light-theme rendering.
 
 ## Prerequisites
 

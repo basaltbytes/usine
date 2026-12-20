@@ -36,7 +36,7 @@ fn manifest_capabilities_card(
             } else if s.required {
                 theme.colors.warning
             } else {
-                theme.colors.subtext0
+                theme.colors.text_muted
             };
             let mut hrow = row()
                 .w_full()
@@ -46,7 +46,7 @@ fn manifest_capabilities_card(
                 .child(mono_sm(&s.id, theme.colors.text, theme))
                 .child(mono_sm(
                     s.variable.as_deref().unwrap_or("No variable"),
-                    theme.colors.subtext0,
+                    theme.colors.text_muted,
                     theme,
                 ))
                 .child(status_pill(
@@ -55,7 +55,7 @@ fn manifest_capabilities_card(
                     theme,
                 ));
             if s.required {
-                hrow = hrow.child(status_pill("Required", theme.colors.subtext1, theme));
+                hrow = hrow.child(status_pill("Required", theme.colors.text_secondary, theme));
             }
             let mut item = col().w_full().gap(2.0).child(hrow);
             if !s.description.trim().is_empty() {
@@ -63,13 +63,7 @@ fn manifest_capabilities_card(
             }
             sc = sc.child(item);
         }
-        sections.push(field_block(
-            "Secrets",
-            Some("Environment variables mapped to this plugin. Values are never served."),
-            None,
-            sc,
-            theme,
-        ));
+        sections.push(field_block("Secrets", None, None, sc, theme));
     }
 
     if !manifest.streams.is_empty() {
@@ -86,7 +80,7 @@ fn manifest_capabilities_card(
                             .font(theme.kit.ty.ui_medium)
                             .color(theme.colors.text),
                     )
-                    .child(mono_sm(&s.name, theme.colors.subtext0, theme)),
+                    .child(mono_sm(&s.name, theme.colors.text_muted, theme)),
             );
         }
         sections.push(field_block("Streams", None, None, sc, theme));
@@ -98,7 +92,7 @@ fn manifest_capabilities_card(
     } else {
         let mut hosts = row().w_full().gap(6.0).center_y().flex_wrap();
         for host in &manifest.egress {
-            hosts = hosts.child(status_pill(host, theme.colors.subtext1, theme));
+            hosts = hosts.child(status_pill(host, theme.colors.text_secondary, theme));
         }
         reach = reach.child(hosts);
     }
@@ -141,7 +135,7 @@ fn manifest_capabilities_card(
             let mut right = row().gap(6.0).center_y().flex_wrap().child(
                 text(operation_right_label(&op.permission, &op.scope))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext1),
+                    .color(theme.colors.text_secondary),
             );
             if op.confirm {
                 right = right.child(status_pill("Asks first", theme.colors.warning, theme));
@@ -161,7 +155,7 @@ fn manifest_capabilities_card(
                                     .font(theme.kit.ty.ui_medium)
                                     .color(theme.colors.text),
                             )
-                            .child(mono_sm(&op.name, theme.colors.subtext0, theme)),
+                            .child(mono_sm(&op.name, theme.colors.text_muted, theme)),
                     )
                     .child(right),
             );
@@ -191,12 +185,9 @@ pub(super) fn plugin_summary_section(
     let Some(plugin) = plugin else {
         return settings_card(
             "Runtime status",
-            Some("No loaded plugin metadata returned for this name yet."),
             None,
-            muted_small(
-                format!("This instance currently reports no loaded plugin named {name}."),
-                theme,
-            ),
+            None,
+            muted_small("Plugin not loaded.", theme),
             theme,
         );
     };
@@ -228,7 +219,7 @@ pub(super) fn plugin_summary_section(
                 } else {
                     &plugin.package
                 },
-                theme.colors.subtext1,
+                theme.colors.text_secondary,
                 theme,
             ),
             theme,
@@ -237,7 +228,7 @@ pub(super) fn plugin_summary_section(
             "Version",
             mono_sm(
                 plugin.version.as_deref().unwrap_or("Unknown"),
-                theme.colors.subtext1,
+                theme.colors.text_secondary,
                 theme,
             ),
             theme,
@@ -245,7 +236,7 @@ pub(super) fn plugin_summary_section(
     if let Some(level) = &plugin.level {
         facts = facts.child(fact_row(
             "Contract",
-            mono_sm(level, theme.colors.subtext1, theme),
+            mono_sm(level, theme.colors.text_secondary, theme),
             theme,
         ));
     }
@@ -254,7 +245,7 @@ pub(super) fn plugin_summary_section(
             "Adapter",
             mono_sm(
                 plugin.adapter.as_deref().unwrap_or("None"),
-                theme.colors.subtext1,
+                theme.colors.text_secondary,
                 theme,
             ),
             theme,

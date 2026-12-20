@@ -85,18 +85,18 @@ fn render_block(block: &Block, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
                     .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                         open_external_url(s, &href, tx);
                     })
-                    .child(icon(&icons::EXTERNAL, 12.0).color(ctx.theme.colors.mauve))
+                    .child(icon(&icons::EXTERNAL, 12.0).color(ctx.theme.colors.accent))
                     .child(
                         text(label)
                             .font(ctx.theme.kit.ty.ui)
-                            .color(ctx.theme.colors.mauve)
+                            .color(ctx.theme.colors.accent)
                             .wrap(),
                     )
             } else {
                 text(label)
                     .key(block_key.to_owned())
                     .font(ctx.theme.kit.ty.ui)
-                    .color(ctx.theme.colors.subtext0)
+                    .color(ctx.theme.colors.text_muted)
                     .wrap()
             }
         }
@@ -106,7 +106,7 @@ fn render_block(block: &Block, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
             .min_w(0.0)
             .pl(12.0)
             .py(2.0)
-            .border_sides([0.0, 0.0, 0.0, 2.0], ctx.theme.colors.surface1)
+            .border_sides([0.0, 0.0, 0.0, 2.0], ctx.theme.colors.surface_hover)
             .child(render_blocks(inner, &format!("{block_key}-q"), ctx)),
         Block::List { start, items } => {
             let mut list = col().key(block_key.to_owned()).w_full().min_w(0.0).gap(6.0);
@@ -123,13 +123,13 @@ fn render_block(block: &Block, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
                         .child(
                             text(format!("{}.", n.saturating_add(idx as u64)))
                                 .font(ctx.theme.tabular_sm())
-                                .color(ctx.theme.colors.overlay0),
+                                .color(ctx.theme.colors.text_faint),
                         )
                 } else {
                     row().w(14.0).shrink_by(0.0).justify_end().pt(2.0).child(
                         text("•")
                             .font(ctx.theme.tabular_sm())
-                            .color(ctx.theme.colors.overlay0),
+                            .color(ctx.theme.colors.text_faint),
                     )
                 };
                 let item_body = render_blocks(item_blocks, &format!("{block_key}-i{idx}"), ctx);
@@ -157,12 +157,12 @@ fn render_task_checkbox(state: TaskCheckbox, key: &str, theme: &UsineTheme) -> E
             .size(14.0, 14.0)
             .center()
             .radius(3.5)
-            .fill(theme.colors.mauve)
-            .border(1.0, theme.colors.mauve)
+            .fill(theme.colors.accent)
+            .border(1.0, theme.colors.accent)
             .label("Checked")
             .child(
                 icon(&icons::CHECK, 10.0)
-                    .color(theme.colors.crust)
+                    .color(theme.colors.sunken)
                     .a11y_hidden(),
             ),
         TaskCheckbox::Open => row()
@@ -170,7 +170,7 @@ fn render_task_checkbox(state: TaskCheckbox, key: &str, theme: &UsineTheme) -> E
             .size(14.0, 14.0)
             .center()
             .radius(3.5)
-            .fill(theme.colors.surface0.alpha(0.35))
+            .fill(theme.colors.surface.alpha(0.35))
             .border(1.0, theme.colors.border_input)
             .label("Unchecked"),
         TaskCheckbox::Active => row()
@@ -178,13 +178,13 @@ fn render_task_checkbox(state: TaskCheckbox, key: &str, theme: &UsineTheme) -> E
             .size(14.0, 14.0)
             .center()
             .radius(3.5)
-            .fill(theme.colors.surface0.alpha(0.35))
-            .border(1.0, theme.colors.mauve.alpha(0.65))
+            .fill(theme.colors.surface.alpha(0.35))
+            .border(1.0, theme.colors.accent.alpha(0.65))
             .label("In progress")
             .child(
                 el().size(6.0, 6.0)
                     .radius(3.0)
-                    .fill(theme.colors.mauve)
+                    .fill(theme.colors.accent)
                     .a11y_hidden(),
             ),
     };
@@ -241,8 +241,8 @@ fn render_table(table: &Table, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
         return el().key(block_key.to_owned());
     }
 
-    let cell_font = TextStyle::new(13.0, 400.0).lh(20.0).features("'tnum' 1");
-    let head_font = TextStyle::new(12.5, 600.0).lh(18.0).features("'tnum' 1");
+    let cell_font = theme.table_cell_tabular();
+    let head_font = theme.table_cell_tabular_medium();
 
     // Compute shared column widths across header and all rows so every column aligns strictly.
     let mut col_widths = vec![TABLE_MIN_COL_WIDTH; col_count];
@@ -273,7 +273,7 @@ fn render_table(table: &Table, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
     if !table.head.is_empty() {
         let mut head_row = row()
             .w_full()
-            .fill(theme.colors.mantle)
+            .fill(theme.colors.panel)
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
         for (c_idx, &col_w) in col_widths.iter().enumerate() {
             let align = table.align.get(c_idx).copied().unwrap_or(Align::Start);

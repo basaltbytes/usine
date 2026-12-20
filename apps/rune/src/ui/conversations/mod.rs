@@ -96,7 +96,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
             .child(empty_state(
                 &icons::CONVERSATIONS,
                 "No conversation open",
-                "Select a conversation from the list, or start a new one with the supervisor.",
+                "",
                 Some(
                     Button::new("New conversation")
                         .icon(&icons::PLUS)
@@ -251,11 +251,11 @@ pub fn scope_mark_el(
         repository_mark_with_pixels(repo, size, state.owner_avatar_pixels(repo), theme)
     } else if project_scope.is_some() {
         icon(&icons::BOARD, size)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .a11y_hidden()
     } else {
         icon(&icons::OVERVIEW, size)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .a11y_hidden()
     }
 }

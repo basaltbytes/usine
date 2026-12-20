@@ -9,7 +9,7 @@ use crate::theme::UsineTheme;
 
 use super::{RunTarget, cost_cell_el, format_commas};
 
-const USAGE_FOOTNOTE: &str = "Tokens are output and uncached input. Dollars reflect prices reported by each harness or estimated API pricing.";
+const USAGE_FOOTNOTE: &str = "Uncached input + output tokens; harness or estimated USD.";
 
 /// Renders the clickable token total (`42.8k tokens`) and mounts a breakdown `Popover` into
 /// `overlays` when open (or toggles inline state when `overlays` is `None`).
@@ -37,11 +37,11 @@ pub fn usage_fact_el(
         .center_y()
         .radius(4.0)
         .fill(if open {
-            theme.colors.surface0.alpha(0.75)
+            theme.colors.surface.alpha(0.75)
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.surface0.alpha(0.65))
+        .hover(theme.colors.surface.alpha(0.65))
         .cursor(Cursor::Pointer)
         .help(tip.clone())
         .label(tip)
@@ -54,7 +54,7 @@ pub fn usage_fact_el(
         .child(
             text("tokens")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
 
     if let Some(layer) = overlays
@@ -94,7 +94,7 @@ pub fn usage_breakdown_el(
         pools_sec = pools_sec.child(
             text("No pool breakdown recorded.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
     } else {
         for pool in &usage.pools {
@@ -152,7 +152,7 @@ pub fn usage_breakdown_el(
         let mut group = col().w_full().gap(3.0).child(
             text(format!("Attempt {}", attempt.number))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
         for sess in matching {
             group = group.child(session_usage_row_el(sess, theme));
@@ -163,7 +163,7 @@ pub fn usage_breakdown_el(
         sessions_sec = sessions_sec.child(
             text("No session usage recorded yet.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
     }
     root = root.child(sessions_sec);
@@ -172,7 +172,7 @@ pub fn usage_breakdown_el(
     root.child(
         text(USAGE_FOOTNOTE)
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .wrap()
             .w_full(),
     )
@@ -219,7 +219,7 @@ fn session_usage_row_el(sess: &SessionUsageView, theme: &UsineTheme) -> El {
                 .children((!model.is_empty()).then(|| {
                     text(model.to_owned())
                         .font(theme.mono_sm())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .truncate()
                         .shrink()
                         .min_w(0.0)

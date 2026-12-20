@@ -60,7 +60,7 @@ pub fn moment_icon(kind: &MomentRef) -> &'static Icon {
 pub fn moment_icon_tone(kind: &MomentRef, theme: &UsineTheme) -> Color {
     match kind {
         MomentRef::Outcome(_) => theme.colors.text,
-        _ => theme.colors.subtext0,
+        _ => theme.colors.text_muted,
     }
 }
 
@@ -93,7 +93,7 @@ pub fn label_token_color(name: &str, labels: &[FlowLabel], theme: &UsineTheme) -
         .iter()
         .find(|entry| same_label(&entry.name, name))
         .map(|entry| lifted_accent_color(&entry.accent_hex))
-        .unwrap_or(theme.colors.subtext1)
+        .unwrap_or(theme.colors.text_secondary)
 }
 
 /// Inline colored label token (`+ name`, `− name`, or plain `name`).
@@ -105,7 +105,7 @@ pub fn label_token_el(
     theme: &UsineTheme,
 ) -> El {
     let color = if muted {
-        theme.colors.subtext0
+        theme.colors.text_muted
     } else {
         label_token_color(name, labels, theme)
     };
@@ -194,7 +194,7 @@ pub fn label_node(
         .child(
             text(subtitle)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .truncate(),
         )
 }
@@ -202,7 +202,7 @@ pub fn label_node(
 /// Renders the dashed `+ New label` slot node (`200 × 52`) placed below the Flow layout.
 pub fn new_label_node(slot: [f32; 4], open: bool, theme: &UsineTheme) -> El {
     let border_col = if open {
-        theme.colors.mauve
+        theme.colors.accent
     } else {
         theme.colors.border_strong
     };
@@ -214,19 +214,19 @@ pub fn new_label_node(slot: [f32; 4], open: bool, theme: &UsineTheme) -> El {
         .gap(8.0)
         .center_y()
         .radius(8.0)
-        .fill(theme.colors.mantle.alpha(0.6))
+        .fill(theme.colors.panel.alpha(0.6))
         .border(1.0, border_col)
         .border_dash(4.0, 4.0)
-        .hover(theme.colors.surface0)
+        .hover(theme.colors.surface)
         .cursor(Cursor::Pointer)
         .on_press(|s: &mut AppState| {
             open_label_popover(s, None, "flow-new-label".to_owned());
         })
-        .child(icon(&icons::PLUS, 14.0).color(theme.colors.subtext0))
+        .child(icon(&icons::PLUS, 14.0).color(theme.colors.text_muted))
         .child(
             text("New label")
                 .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
 }
 
@@ -253,7 +253,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
     let loop_id_click = flow.id.clone();
 
     let (border_w, border_col) = if props.selected {
-        (2.0, theme.colors.mauve.alpha(0.72))
+        (2.0, theme.colors.accent.alpha(0.72))
     } else if props.failed {
         (1.0, theme.colors.run_failed.alpha(0.65))
     } else {
@@ -279,7 +279,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
         header_row_1 = header_row_1.child(
             text("Changed")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
     let runs_on_tip = match flow.stream {
@@ -293,11 +293,11 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
             .gap(4.0)
             .center_y()
             .help(runs_on_tip)
-            .child(icon(stream_icon(&flow.stream), 12.0).color(theme.colors.subtext0))
+            .child(icon(stream_icon(&flow.stream), 12.0).color(theme.colors.text_muted))
             .child(
                 text(stream_short_label(&flow.stream))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
     );
 
@@ -310,7 +310,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
     let mut header_row_2 = row().w_full().center_y().gap(8.0).child(
         text(agent_label)
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .truncate()
             .shrink(),
     );
@@ -318,7 +318,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
         let harness_pres = props.capabilities.harness(&agent.harness);
         let mut brain_row = row().center_y().gap(6.0).shrink().min_w(0.0);
         if let Some(mark) = harness_pres.and_then(|h| h.mark.as_ref()) {
-            brain_row = brain_row.child(brand_mark_el(mark));
+            brain_row = brain_row.child(brand_mark_el(mark, theme));
         } else {
             let label = harness_pres
                 .map(|h| h.label.clone())
@@ -326,13 +326,13 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
             brain_row = brain_row.child(
                 text(label)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
         }
         brain_row = brain_row.child(
             text(agent.model.clone())
                 .font(theme.kit.ty.mono)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .truncate()
                 .shrink()
                 .min_w(0.0),
@@ -347,7 +347,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
         .px(12.0)
         .justify_center()
         .gap(2.0)
-        .hover(theme.colors.surface1.alpha(0.35))
+        .hover(theme.colors.surface_hover.alpha(0.35))
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             open_loop_drawer(s, &loop_id_click);
@@ -394,7 +394,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
                 .child(
                     text("No label changes")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 ),
         );
     } else {
@@ -423,7 +423,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
             .absolute(props.rect[0], props.rect[1])
             .size(props.rect[2], props.rect[3])
             .radius(8.0)
-            .fill(theme.colors.surface0)
+            .fill(theme.colors.surface)
             .border(border_w, border_col)
             .live_opacity(props.opacity)
             .on_hover_change(move |s: &mut AppState, inside, tx| {
@@ -433,6 +433,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
                 tx.live_only();
             })
             .child(inner.child(rows_col)),
+        theme,
     )
 }
 
@@ -449,7 +450,7 @@ fn chip_line(words: &str, names: &[String], labels: &[FlowLabel], theme: &UsineT
         .child(
             text(words.to_owned())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     for name in names {
         line = line.child(label_token_el(name, None, false, labels, theme));
@@ -480,7 +481,7 @@ fn moment_row(
     let title_color = if matches!(moment.kind, MomentRef::Outcome(_)) {
         theme.colors.text
     } else {
-        theme.colors.subtext0
+        theme.colors.text_muted
     };
 
     let mut lead = row()
@@ -502,11 +503,11 @@ fn moment_row(
             row()
                 .gap(3.0)
                 .center_y()
-                .child(icon(stream_icon(&item_stream), 12.0).color(theme.colors.subtext0))
+                .child(icon(stream_icon(&item_stream), 12.0).color(theme.colors.text_muted))
                 .child(
                     text(stream_short_label(&item_stream))
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
         );
     }
@@ -533,11 +534,11 @@ fn moment_row(
         .gap(8.0)
         .center_y()
         .fill(if is_open {
-            theme.colors.surface1.alpha(0.55)
+            theme.colors.surface_hover.alpha(0.55)
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.surface1.alpha(0.45))
+        .hover(theme.colors.surface_hover.alpha(0.45))
         .cursor(Cursor::Pointer)
         .help(format!("{} {phrase}", flow.short_name))
         .on_press(move |s: &mut AppState| {

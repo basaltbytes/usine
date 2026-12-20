@@ -41,15 +41,13 @@ pub fn detail_view(
     let live_worker = workers.iter().find(|w| w.name == worker);
     let is_admin = state.is_admin();
 
-    let subtitle = live_worker
-        .map(|w| {
-            format!(
-                "{} worker · {}",
-                worker_kind_label(&w.kind),
-                worker_location_summary(w)
-            )
-        })
-        .or_else(|| Some("Worker configuration and runtime diagnostics".to_owned()));
+    let subtitle = live_worker.map(|w| {
+        format!(
+            "{} worker · {}",
+            worker_kind_label(&w.kind),
+            worker_location_summary(w)
+        )
+    });
 
     let cfg = EntityEditorConfig {
         title: worker.to_owned(),

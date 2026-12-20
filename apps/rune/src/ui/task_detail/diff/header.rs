@@ -101,7 +101,7 @@ pub(super) fn render_file_header(
         return row()
             .w_full()
             .h(FILE_HEADER_HEIGHT)
-            .fill(theme.colors.mantle);
+            .fill(theme.colors.panel);
     };
 
     let (badge_letter, badge_tone) = status_badge_spec(&status, theme);
@@ -126,7 +126,7 @@ pub(super) fn render_file_header(
         .shrink()
         .min_w(0.0)
         .cursor(Cursor::Pointer)
-        .hover(theme.colors.surface0.alpha(0.45))
+        .hover(theme.colors.surface.alpha(0.45))
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             let next_collapsed = !collapsed;
             if let Some(active) = s.active_task.as_mut() {
@@ -155,7 +155,7 @@ pub(super) fn render_file_header(
                 },
                 13.0,
             )
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         )
         .child(status_pill)
         .child(
@@ -167,10 +167,10 @@ pub(super) fn render_file_header(
         );
 
     if is_test {
-        left = left.child(tag_pill("test", theme.colors.sapphire, theme));
+        left = left.child(tag_pill("test", theme.colors.info, theme));
     }
     if is_generated {
-        left = left.child(tag_pill("generated", theme.colors.subtext0, theme));
+        left = left.child(tag_pill("generated", theme.colors.text_muted, theme));
     }
     if is_truncated {
         left = left.child(tag_pill("truncated", theme.colors.warning, theme));
@@ -234,7 +234,7 @@ pub(super) fn render_file_header(
         .gap(10.0)
         .center_y()
         .justify_between()
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .border_sides(
             [if file_idx > 0 { 1.0 } else { 0.0 }, 0.0, 1.0, 0.0],
             theme.colors.border_subtle,

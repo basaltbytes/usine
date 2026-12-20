@@ -936,7 +936,7 @@ fn task_item_loaded_populates_body_async_and_survives_subsequent_task_refresh() 
     // Switch to Issue tab -> initially shows placeholder until TaskItemLoaded arrives.
     click_key(&mut rt, "task-tab-issue");
     let before_texts = collect_text(&rt);
-    assert!(before_texts.iter().any(|t| t == "No GitHub thread loaded"));
+    assert!(before_texts.iter().any(|t| t == "No GitHub thread"));
 
     // Async TaskItemLoaded arrives and populates the Issue thread.
     apply_event(

@@ -30,24 +30,24 @@ pub fn run_summary_el(detail: &RunDetailView, state: &AppState, theme: &UsineThe
             wait.target
         ))
         .font(theme.kit.ty.ui)
-        .color(theme.colors.subtext0)
+        .color(theme.colors.text_muted)
         .wrap();
     }
 
     if let Some(mw) = &run.machine_wait {
         return text(format!("Waiting for {}: {}", mw.worker, mw.message))
             .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .wrap();
     }
 
     match run.state.as_str() {
         "Pending" => text("Opened, not scheduled yet")
             .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         "Waiting" => text("Waiting for approval")
             .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         "Queued" => {
             if let Some(machine) = &detail.machine
                 && (machine.state == "creating" || machine.state == "preparing")
@@ -60,12 +60,12 @@ pub fn run_summary_el(detail: &RunDetailView, state: &AppState, theme: &UsineThe
                 };
                 text(msg)
                     .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .wrap()
             } else {
                 text("Approved, waiting for a free worker")
                     .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
             }
         }
         "AwaitingCi" => ci_wait_line_el(run, theme),
@@ -87,7 +87,7 @@ pub fn run_summary_el(detail: &RunDetailView, state: &AppState, theme: &UsineThe
         "Canceled" => canceled_summary_el(run, theme),
         other => text(other.to_owned())
             .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
     }
 }
 
@@ -95,7 +95,7 @@ fn ci_wait_line_el(run: &RunView, theme: &UsineTheme) -> El {
     let Some(ci) = &run.ci_wait else {
         return text("Waiting for CI")
             .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0);
+            .color(theme.colors.text_muted);
     };
     let checks_url = format!(
         "https://github.com/{}/pull/{}/checks",
@@ -108,22 +108,22 @@ fn ci_wait_line_el(run: &RunView, theme: &UsineTheme) -> El {
         .radius(4.0)
         .px(4.0)
         .py(2.0)
-        .hover(theme.colors.surface0.alpha(0.65))
+        .hover(theme.colors.surface.alpha(0.65))
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &checks_url, tx))
         .child(
             text("Waiting for CI")
                 .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.mauve),
+                .color(theme.colors.accent),
         )
-        .child(icon(&icons::EXTERNAL, 13.0).color(theme.colors.mauve))
+        .child(icon(&icons::EXTERNAL, 13.0).color(theme.colors.accent))
 }
 
 fn ci_handoff_line_el(run: &RunView, theme: &UsineTheme) -> El {
     let Some(handoff) = &run.handoff else {
         return text("Handed off")
             .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0);
+            .color(theme.colors.text_muted);
     };
     let head_short = short_prefix(&handoff.head, 8);
     let fix_short = short_prefix(&handoff.fix_run_id, 8);
@@ -139,7 +139,7 @@ fn ci_handoff_line_el(run: &RunView, theme: &UsineTheme) -> El {
         .child(
             text(format!("CI failed on {head_short};"))
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
         .child(
             row()
@@ -147,19 +147,19 @@ fn ci_handoff_line_el(run: &RunView, theme: &UsineTheme) -> El {
                 .px(4.0)
                 .py(1.0)
                 .radius(4.0)
-                .hover(theme.colors.surface0.alpha(0.65))
+                .hover(theme.colors.surface.alpha(0.65))
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(fix_run_id.clone()))
                 .child(
                     text(format!("{} run {fix_short}", handoff.fix_loop))
                         .font(theme.kit.ty.ui_medium)
-                        .color(theme.colors.mauve),
+                        .color(theme.colors.accent),
                 ),
         )
         .child(
             text("continues the work")
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
 }
 
@@ -232,14 +232,14 @@ fn live_summary_el(detail: &RunDetailView, state: &AppState, theme: &UsineTheme)
                         .child(
                             text(format!("Running {tool}"))
                                 .font(theme.kit.ty.small)
-                                .color(theme.colors.subtext0)
+                                .color(theme.colors.text_muted)
                                 .truncate(),
                         ),
                 )
                 .child(
                     text(relative_time(&since))
                         .font(theme.mono_sm())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .help(format!("Started {}", full_time_label(&since))),
                 ),
         );
@@ -252,7 +252,7 @@ fn live_summary_el(detail: &RunDetailView, state: &AppState, theme: &UsineTheme)
                 .child(
                     text("Attempt starting")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
         );
     } else {
@@ -269,7 +269,7 @@ fn live_summary_el(detail: &RunDetailView, state: &AppState, theme: &UsineTheme)
                 .child(
                     text("Working")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
         );
     }
@@ -278,7 +278,7 @@ fn live_summary_el(detail: &RunDetailView, state: &AppState, theme: &UsineTheme)
         activity = activity.child(
             text(format!("Last activity {}", relative_time(at)))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .help(full_time_label(at)),
         );
     }
@@ -365,7 +365,7 @@ pub(crate) fn latest_run_message_el(
             .gap(4.0)
             .padding(10.0)
             .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
+            .fill(theme.colors.panel)
             .border(1.0, theme.colors.border_subtle)
             .child(
                 row()
@@ -381,7 +381,7 @@ pub(crate) fn latest_run_message_el(
                     .child(
                         text(day_time_label(&received_at))
                             .font(theme.mono_sm())
-                            .color(theme.colors.overlay0)
+                            .color(theme.colors.text_faint)
                             .help(full_time_label(&received_at)),
                     ),
             )
@@ -400,7 +400,7 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
     let Some(attempt) = run.attempts.last() else {
         return text("No attempt started")
             .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0);
+            .color(theme.colors.text_muted);
     };
     let Some(AttemptOutcomeView::Failed {
         failure,
@@ -410,7 +410,7 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
     else {
         return text("Attempt failed")
             .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0);
+            .color(theme.colors.text_muted);
     };
 
     let harness_label = match failure {
@@ -463,7 +463,7 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
                         .px(6.0)
                         .py(2.0)
                         .radius(4.0)
-                        .fill(theme.colors.surface0)
+                        .fill(theme.colors.surface)
                         .child(
                             text(picked.to_owned())
                                 .font(theme.mono_sm())
@@ -481,7 +481,7 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
                 .child(
                     text("Final report")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 )
                 .child(
                     Markdown::new(rep)
@@ -509,7 +509,7 @@ fn canceled_summary_el(run: &RunView, theme: &UsineTheme) -> El {
     let Some(attempt) = run.attempts.last() else {
         return text("No attempt started")
             .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0);
+            .color(theme.colors.text_muted);
     };
 
     let mut stack = col()

@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use rune::{Color, Cursor, El, TextStyle, Tx, col, icon, row, text};
+use rune::{Color, Cursor, El, Tx, col, icon, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::walkthrough::{CodeBlock, CodeView, build_code_excerpt_unified, sha256_hex};
 
@@ -77,7 +77,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
                 },
                 13.0,
             )
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         )
         .child(
             text(block.file.clone())
@@ -89,7 +89,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
         .child(
             text(ctx.strings.line_range(block.from, block.to))
                 .font(theme.tabular_xs())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
 
     if let Some(url) = github_diff_url {
@@ -118,7 +118,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
         .padding(2.0)
         .gap(2.0)
         .radius(theme.kit.radius.sm)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .border(1.0, theme.colors.border_subtle);
 
     for (mode, label, suffix) in modes {
@@ -132,14 +132,14 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
                 .center()
                 .radius(4.0)
                 .fill(if is_selected {
-                    theme.colors.mauve.alpha(0.16)
+                    theme.colors.accent.alpha(0.16)
                 } else {
                     Color::TRANSPARENT
                 })
                 .hover(if is_selected {
-                    theme.colors.mauve.alpha(0.20)
+                    theme.colors.accent.alpha(0.20)
                 } else {
-                    theme.colors.surface0.alpha(0.70)
+                    theme.colors.surface.alpha(0.70)
                 })
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
@@ -153,13 +153,15 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
                 })
                 .child(
                     text(label)
-                        .font(
-                            TextStyle::new(11.5, if is_selected { 600.0 } else { 400.0 }).lh(14.0),
-                        )
-                        .color(if is_selected {
-                            theme.colors.mauve
+                        .font(if is_selected {
+                            theme.badge_xs_bold()
                         } else {
-                            theme.colors.subtext0
+                            theme.badge_xs()
+                        })
+                        .color(if is_selected {
+                            theme.colors.accent
+                        } else {
+                            theme.colors.text_muted
                         }),
                 ),
         );
@@ -173,7 +175,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
         .center_y()
         .justify_between()
         .flex_wrap()
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .child(left)
         .child(switcher);
 
@@ -182,7 +184,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
         .w_full()
         .radius(theme.kit.radius.md)
         .clip_rounded(theme.kit.radius.md)
-        .fill(theme.colors.crust)
+        .fill(theme.colors.sunken)
         .border(1.0, theme.colors.border_subtle)
         .child(header);
 
@@ -210,7 +212,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
                 .child(
                     text(ctx.strings.expect_mismatch_body(&expect.value))
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext1)
+                        .color(theme.colors.text_secondary)
                         .wrap()
                         .shrink(),
                 ),
@@ -247,7 +249,7 @@ fn render_code_lines(
         let is_marked = marked.contains(&abs_line);
 
         let bg = if is_marked {
-            theme.colors.mauve.alpha(0.10)
+            theme.colors.accent.alpha(0.10)
         } else if is_changed {
             theme.colors.run_succeeded.alpha(0.09)
         } else {
@@ -265,9 +267,9 @@ fn render_code_lines(
                     text(abs_line.to_string())
                         .font(theme.mono_sm())
                         .color(if is_marked {
-                            theme.colors.mauve
+                            theme.colors.accent
                         } else {
-                            theme.colors.overlay0
+                            theme.colors.text_faint
                         }),
                 ),
             )
@@ -285,7 +287,7 @@ fn render_code_lines(
             );
 
         if is_marked {
-            line_row = line_row.border_sides([0.0, 0.0, 0.0, 2.0], theme.colors.mauve);
+            line_row = line_row.border_sides([0.0, 0.0, 0.0, 2.0], theme.colors.accent);
         }
 
         rows = rows.child(line_row);
@@ -314,7 +316,7 @@ fn render_code_diff(block: &CodeBlock, block_key: &str, ctx: &WalkthroughCtx<'_>
             .child(
                 text(ctx.strings.unchanged_notice())
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
     }
 
@@ -367,8 +369,8 @@ fn render_code_diff(block: &CodeBlock, block_key: &str, ctx: &WalkthroughCtx<'_>
                     " ",
                     body,
                     Color::TRANSPARENT,
-                    theme.colors.overlay0,
-                    theme.colors.subtext1,
+                    theme.colors.text_faint,
+                    theme.colors.text_secondary,
                 )
             };
 
@@ -383,14 +385,14 @@ fn render_code_diff(block: &CodeBlock, block_key: &str, ctx: &WalkthroughCtx<'_>
                     row().w(44.0).justify_end().child(
                         text(old_str)
                             .font(theme.mono_sm())
-                            .color(theme.colors.overlay0),
+                            .color(theme.colors.text_faint),
                     ),
                 )
                 .child(
                     row().w(44.0).justify_end().child(
                         text(new_str)
                             .font(theme.mono_sm())
-                            .color(theme.colors.overlay0),
+                            .color(theme.colors.text_faint),
                     ),
                 )
                 .child(

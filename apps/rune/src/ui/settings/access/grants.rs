@@ -35,12 +35,7 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
         .key("access-grants-refresh");
 
     let body = if ui.grants_loading && grants.is_empty() {
-        loading_skeleton_panel(
-            "Loading standing grants…",
-            "Fetching project supervisor standing permissions.",
-            3,
-            theme,
-        )
+        loading_skeleton_panel("Loading standing grants…", "", 3, theme)
     } else if let Some(err) = &ui.grants_error {
         Callout::danger()
             .role("alert")
@@ -49,13 +44,7 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
             .build(&theme.kit)
             .key("access-grants-error")
     } else if grants.is_empty() {
-        empty_state(
-            &icons::SHIELD,
-            "No standing grants",
-            "Choose Allow always on a permission request in a conversation to let supervisor turns run that operation in this project without asking again.",
-            None,
-            theme,
-        )
+        empty_state(&icons::SHIELD, "No standing grants", "", None, theme)
     } else {
         let mut table_inner = col().w_full().min_w(760.0).child(
             row()
@@ -63,34 +52,34 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
                 .px(12.0)
                 .py(8.0)
                 .gap(12.0)
-                .fill(theme.colors.surface0.alpha(0.32))
+                .fill(theme.colors.surface.alpha(0.32))
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(
                     col().grow(2.2).shrink().min_w(180.0).child(
                         text("Operation")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     col().grow(1.0).shrink().min_w(96.0).child(
                         text("Allowed by")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     row().w(105.0).shrink_by(0.0).child(
                         text("Created")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     row().w(105.0).shrink_by(0.0).child(
                         text("Last used")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(row().w(220.0).shrink_by(0.0)),
@@ -127,7 +116,7 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
                 .child(
                     text(grant.operation.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .truncate()
                         .help(grant.operation.clone()),
                 );
@@ -175,11 +164,11 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
             let last_used_el = match &grant.last_used_at {
                 Some(iso) => text(day_time_label(iso))
                     .font(theme.tabular_xs())
-                    .color(theme.colors.subtext1)
+                    .color(theme.colors.text_secondary)
                     .help(full_time_label(iso)),
                 None => text("Never")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             };
 
             let mut tr = row()
@@ -202,7 +191,7 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
                     row().w(105.0).shrink_by(0.0).child(
                         text(day_time_label(&grant.created_at))
                             .font(theme.tabular_xs())
-                            .color(theme.colors.subtext1)
+                            .color(theme.colors.text_secondary)
                             .help(full_time_label(&grant.created_at)),
                     ),
                 )
@@ -229,13 +218,7 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
             .child(col().w_full().scroll_x().child(table_inner))
     };
 
-    settings_card(
-        "Standing grants",
-        Some("Operations supervisor turns can run in this project without asking."),
-        Some(refresh_btn),
-        body,
-        theme,
-    )
+    settings_card("Standing grants", None, Some(refresh_btn), body, theme)
 }
 
 // ---------------------------------------------------------------------------
@@ -261,7 +244,7 @@ fn call_outcome_pill(state: &RequestStateView, theme: &UsineTheme) -> El {
         RequestStateView::Ran { .. } => theme.colors.run_succeeded,
         RequestStateView::Failed { .. } => theme.colors.run_failed,
         RequestStateView::Interrupted { .. } => theme.colors.warning,
-        _ => theme.colors.subtext0,
+        _ => theme.colors.text_muted,
     };
     status_pill(label, tone, theme)
 }
@@ -298,12 +281,7 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
         .key("access-calls-refresh");
 
     let body = if ui.actions_loading && calls.is_empty() {
-        loading_skeleton_panel(
-            "Loading allowed calls…",
-            "Fetching supervisor operations executed after approval.",
-            3,
-            theme,
-        )
+        loading_skeleton_panel("Loading allowed calls…", "", 3, theme)
     } else if let Some(err) = &ui.actions_error {
         Callout::danger()
             .role("alert")
@@ -312,13 +290,7 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
             .build(&theme.kit)
             .key("access-calls-error")
     } else if calls.is_empty() {
-        empty_state(
-            &icons::CONVERSATIONS,
-            "No allowed calls",
-            "Supervisor calls that ran after a member allowed them or under a standing grant will appear here.",
-            None,
-            theme,
-        )
+        empty_state(&icons::CONVERSATIONS, "No allowed calls", "", None, theme)
     } else {
         let mut table_inner = col().w_full().min_w(660.0).child(
             row()
@@ -326,34 +298,34 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
                 .px(12.0)
                 .py(8.0)
                 .gap(12.0)
-                .fill(theme.colors.surface0.alpha(0.32))
+                .fill(theme.colors.surface.alpha(0.32))
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(
                     col().grow(2.2).shrink().min_w(180.0).child(
                         text("Call")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     col().grow(0.9).shrink().min_w(84.0).child(
                         text("Project")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     col().grow(1.5).shrink().min_w(130.0).child(
                         text("Allowed")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(
                     col().grow(1.2).shrink().min_w(108.0).child(
                         text("Outcome")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 )
                 .child(row().w(78.0).shrink_by(0.0)),
@@ -383,7 +355,7 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
                     c = c.child(
                         text(day_time_label(at))
                             .font(theme.tabular_xs())
-                            .color(theme.colors.subtext0)
+                            .color(theme.colors.text_muted)
                             .help(full_time_label(at)),
                     );
                 }
@@ -446,7 +418,7 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
                         .child(
                             text(call.target.clone())
                                 .font(theme.mono_sm())
-                                .color(theme.colors.subtext0)
+                                .color(theme.colors.text_muted)
                                 .truncate(),
                         ),
                 )
@@ -457,7 +429,7 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
                             .color(if call.project.is_some() {
                                 theme.colors.text
                             } else {
-                                theme.colors.subtext0
+                                theme.colors.text_muted
                             })
                             .truncate(),
                     ),
@@ -480,11 +452,5 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
             .child(col().w_full().scroll_x().child(table_inner))
     };
 
-    settings_card(
-        "Allowed calls",
-        Some("Supervisor calls executed after approval or under a standing grant, latest first."),
-        Some(refresh_btn),
-        body,
-        theme,
-    )
+    settings_card("Allowed calls", None, Some(refresh_btn), body, theme)
 }

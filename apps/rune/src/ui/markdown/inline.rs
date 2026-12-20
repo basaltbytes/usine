@@ -76,13 +76,13 @@ pub(super) fn render_inline_el(
             link_actions.insert(lid.clone(), LinkAction::MarkdownUrl(url.clone()));
             out_spans.push(
                 Span::new(oa, ob)
-                    .color(theme.colors.mauve)
-                    .underline(theme.colors.mauve.alpha(0.45)),
+                    .color(theme.colors.accent)
+                    .underline(theme.colors.accent.alpha(0.45)),
             );
             let mut link = Link::new(oa..ob, lid).hover(
                 LinkPaint::default()
-                    .color(theme.colors.mauve)
-                    .underline(theme.colors.mauve),
+                    .color(theme.colors.accent)
+                    .underline(theme.colors.accent),
             );
             if is_http_or_https_url(url) {
                 link = link.href(url.clone()).help(url.clone());
@@ -116,7 +116,7 @@ pub(super) fn render_inline_el(
                     let mut sp = Span::new(oa, ob).mono().size(font.size * 0.9);
                     if !inside_link {
                         sp = sp
-                            .color(theme.colors.subtext1)
+                            .color(theme.colors.text_secondary)
                             .bg(theme.colors.text.alpha(0.08), 3.0);
                     }
                     out_spans.push(sp);
@@ -188,8 +188,8 @@ pub(super) fn render_inline_el(
                     Span::new(start, end)
                         .mono()
                         .size(font.size * 0.9)
-                        .color(theme.colors.mauve)
-                        .underline(theme.colors.mauve.alpha(0.45)),
+                        .color(theme.colors.accent)
+                        .underline(theme.colors.accent.alpha(0.45)),
                 );
                 out_links.push(
                     Link::new(start..end, lid)
@@ -197,8 +197,8 @@ pub(super) fn render_inline_el(
                         .help(src_ref.url)
                         .hover(
                             LinkPaint::default()
-                                .color(theme.colors.mauve)
-                                .underline(theme.colors.mauve),
+                                .color(theme.colors.accent)
+                                .underline(theme.colors.accent),
                         ),
                 );
             }
@@ -211,8 +211,8 @@ pub(super) fn render_inline_el(
                 link_actions.insert(lid.clone(), LinkAction::ExternalUrl(ext_ref.url.clone()));
                 out_spans.push(
                     Span::new(start, end)
-                        .color(theme.colors.mauve)
-                        .underline(theme.colors.mauve.alpha(0.45)),
+                        .color(theme.colors.accent)
+                        .underline(theme.colors.accent.alpha(0.45)),
                 );
                 out_links.push(
                     Link::new(start..end, lid)
@@ -220,8 +220,8 @@ pub(super) fn render_inline_el(
                         .help(ext_ref.url)
                         .hover(
                             LinkPaint::default()
-                                .color(theme.colors.mauve)
-                                .underline(theme.colors.mauve),
+                                .color(theme.colors.accent)
+                                .underline(theme.colors.accent),
                         ),
                 );
             }
@@ -243,14 +243,14 @@ pub(super) fn render_inline_el(
                     Span::new(start, end)
                         .mono()
                         .size(font.size * 0.9)
-                        .color(theme.colors.mauve)
-                        .underline(theme.colors.mauve.alpha(0.45)),
+                        .color(theme.colors.accent)
+                        .underline(theme.colors.accent.alpha(0.45)),
                 );
                 out_links.push(
                     Link::new(start..end, lid).help(help).hover(
                         LinkPaint::default()
-                            .color(theme.colors.mauve)
-                            .underline(theme.colors.mauve),
+                            .color(theme.colors.accent)
+                            .underline(theme.colors.accent),
                     ),
                 );
             }
@@ -266,14 +266,14 @@ pub(super) fn render_inline_el(
                     Span::new(start, end)
                         .mono()
                         .size(font.size * 0.9)
-                        .color(theme.colors.mauve)
-                        .underline(theme.colors.mauve.alpha(0.45)),
+                        .color(theme.colors.accent)
+                        .underline(theme.colors.accent.alpha(0.45)),
                 );
                 out_links.push(
                     Link::new(start..end, lid).help(help).hover(
                         LinkPaint::default()
-                            .color(theme.colors.mauve)
-                            .underline(theme.colors.mauve),
+                            .color(theme.colors.accent)
+                            .underline(theme.colors.accent),
                     ),
                 );
             }
@@ -289,14 +289,14 @@ pub(super) fn render_inline_el(
                     Span::new(start, end)
                         .mono()
                         .size(font.size * 0.9)
-                        .color(theme.colors.mauve)
-                        .underline(theme.colors.mauve.alpha(0.45)),
+                        .color(theme.colors.accent)
+                        .underline(theme.colors.accent.alpha(0.45)),
                 );
                 out_links.push(
                     Link::new(start..end, lid).help(help).hover(
                         LinkPaint::default()
-                            .color(theme.colors.mauve)
-                            .underline(theme.colors.mauve),
+                            .color(theme.colors.accent)
+                            .underline(theme.colors.accent),
                     ),
                 );
             }

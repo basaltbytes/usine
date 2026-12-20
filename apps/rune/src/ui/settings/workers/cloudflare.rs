@@ -39,7 +39,7 @@ fn cloudflare_llm_providers_editor(state: &AppState, worker_name: &str, theme: &
         rows = rows.child(
             text("No LLM provider environment variables configured yet.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
     } else {
         for (idx, (prov_id, env_var)) in existing.iter().enumerate() {
@@ -53,9 +53,9 @@ fn cloudflare_llm_providers_editor(state: &AppState, worker_name: &str, theme: &
                     .gap(10.0)
                     .center_y()
                     .radius(theme.kit.radius.sm)
-                    .fill(theme.colors.surface0.alpha(0.32))
+                    .fill(theme.colors.surface.alpha(0.32))
                     .border(1.0, theme.colors.border_subtle)
-                    .child(status_pill(prov_id, theme.colors.mauve, theme))
+                    .child(status_pill(prov_id, theme.colors.accent, theme))
                     .child(
                         text(env_var.clone())
                             .font(theme.mono_sm())
@@ -98,7 +98,7 @@ fn cloudflare_llm_providers_editor(state: &AppState, worker_name: &str, theme: &
         let mut chips = row().w_full().gap(6.0).flex_wrap().center_y().child(
             text("Detected providers:")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
         for (idx, (id, label)) in suggested.into_iter().enumerate() {
             let pid_k = pid_key.clone();
@@ -112,11 +112,11 @@ fn cloudflare_llm_providers_editor(state: &AppState, worker_name: &str, theme: &
                     .px(8.0)
                     .center_y()
                     .radius(999.0)
-                    .fill(theme.colors.surface0.alpha(0.55))
+                    .fill(theme.colors.surface.alpha(0.55))
                     .border(1.0, theme.colors.border_subtle)
                     .cursor(Cursor::Pointer)
                     .focusable(true)
-                    .hover_fill(theme.colors.mauve.alpha(0.16))
+                    .hover_fill(theme.colors.accent.alpha(0.16))
                     .on_press(move |s: &mut AppState| {
                         s.entity_editor
                             .form_inputs
@@ -125,7 +125,7 @@ fn cloudflare_llm_providers_editor(state: &AppState, worker_name: &str, theme: &
                     .child(
                         text(format!("{label} ({id})"))
                             .font(theme.mono_sm())
-                            .color(theme.colors.subtext1),
+                            .color(theme.colors.text_secondary),
                     ),
             );
         }
@@ -218,9 +218,7 @@ fn cloudflare_llm_providers_editor(state: &AppState, worker_name: &str, theme: &
 
     settings_card(
         "LLM provider env vars",
-        Some(
-            "Map provider IDs to orchestrator environment variables injected by the Cloudflare Worker.",
-        ),
+        None,
         None,
         field_block(
             "Configured providers",
@@ -267,7 +265,7 @@ pub(super) fn cloudflare_cards(
 
     let cf_card = settings_card(
         "Cloudflare sandbox",
-        Some("Configure the deployed Cloudflare Worker endpoint, Cloudflare Access credentials, and container image."),
+        None,
         None,
         col()
             .w_full()

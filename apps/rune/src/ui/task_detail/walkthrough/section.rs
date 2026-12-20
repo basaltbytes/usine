@@ -1,6 +1,6 @@
 //! Left `.sections-rail` vertical timeline and section content cards.
 
-use rune::{Color, Cursor, El, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::walkthrough::{
     BadgeTone, WalkthroughSection, is_section_reviewed, section_file_progress, section_progress,
@@ -101,11 +101,11 @@ fn render_section(
     let dot_color = if reviewed {
         theme.colors.run_succeeded
     } else if is_active {
-        theme.colors.mauve
+        theme.colors.accent
     } else {
         theme.colors.border_strong
     };
-    let stem_color = theme.colors.surface2;
+    let stem_color = theme.colors.surface_active;
 
     let top_stem = el().w(1.5).h(9.5).fill(if is_first {
         Color::TRANSPARENT
@@ -145,10 +145,10 @@ fn render_section(
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .child(icon(heading_glyph, 16.0).color(theme.colors.subtext0))
+        .child(icon(heading_glyph, 16.0).color(theme.colors.text_muted))
         .child(
             text(section.title.clone())
-                .font(TextStyle::new(22.0, 600.0).lh(28.0).tracking(-0.3))
+                .font(theme.heading_xl())
                 .color(theme.colors.text)
                 .wrap()
                 .shrink(),
@@ -170,7 +170,7 @@ fn render_section(
                 .border(1.0, tone.alpha(0.32))
                 .child(
                     text(badge.label.clone())
-                        .font(TextStyle::new(11.0, 600.0).lh(14.0))
+                        .font(theme.badge_xs_bold())
                         .color(tone),
                 ),
         );
@@ -184,7 +184,7 @@ fn render_section(
                 .color(if files_done == files_total {
                     theme.colors.run_succeeded
                 } else {
-                    theme.colors.subtext0
+                    theme.colors.text_muted
                 }),
         );
     }
@@ -212,7 +212,7 @@ fn render_section(
         header_block = header_block.child(
             text(file_path.clone())
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .truncate(),
         );
     }
@@ -296,18 +296,18 @@ fn render_section(
                     .gap(5.0)
                     .center_y()
                     .radius(999.0)
-                    .fill(theme.colors.mantle)
+                    .fill(theme.colors.panel)
                     .border(1.0, theme.colors.border_subtle)
-                    .hover(theme.colors.surface0)
+                    .hover(theme.colors.surface)
                     .cursor(Cursor::Pointer)
                     .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                         jump_to_section(s, target.clone(), tx);
                     })
-                    .child(icon(&icons::ARROW_UP_RIGHT, 11.5).color(theme.colors.mauve))
+                    .child(icon(&icons::ARROW_UP_RIGHT, 11.5).color(theme.colors.accent))
                     .child(
                         text(label)
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext1),
+                            .color(theme.colors.text_secondary),
                     ),
             );
         }

@@ -334,50 +334,52 @@ fn clamp_tooltip_pos(
 fn floating_chart_tooltip(
     key: &str,
     width: f32,
+    third_line: bool,
     hover: &ChartHoverState,
     theme: &UsineTheme,
 ) -> El {
     let inner_w = (width - 20.0).max(40.0);
-    with_raised_shadow(
-        col()
-            .w(width)
-            .px(10.0)
-            .py(8.0)
-            .gap(3.0)
-            .radius(8.0)
-            .fill(theme.colors.crust)
-            .border(1.0, theme.colors.border_strong)
-            .child(
-                text("#0000 · 00 min")
-                    .w(inner_w)
-                    .font(theme.kit.ty.ui_medium)
-                    .color(theme.colors.text)
-                    .truncate()
-                    .live_text(&hover.tip_line1),
-            )
-            .child(
-                text("Task summary placeholder")
-                    .w(inner_w)
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext1)
-                    .truncate()
-                    .live_text(&hover.tip_line2),
-            )
-            .child(
-                text("Merged 10 Dec · Click to open")
-                    .w(inner_w)
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
-                    .truncate()
-                    .live_text(&hover.tip_line3),
-            ),
-    )
-    .key(key.to_owned())
-    .absolute(0.0, 0.0)
-    .inert()
-    .a11y_hidden()
-    .live_offset(&hover.tip_pos)
-    .live_opacity(&hover.tip_opacity)
+    let mut card = col()
+        .w(width)
+        .px(10.0)
+        .py(8.0)
+        .gap(3.0)
+        .radius(8.0)
+        .fill(theme.colors.sunken)
+        .border(1.0, theme.colors.border_strong)
+        .child(
+            text("#0000 · 00 min")
+                .w(inner_w)
+                .font(theme.kit.ty.ui_medium)
+                .color(theme.colors.text)
+                .truncate()
+                .live_text(&hover.tip_line1),
+        )
+        .child(
+            text("Task summary placeholder")
+                .w(inner_w)
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_secondary)
+                .truncate()
+                .live_text(&hover.tip_line2),
+        );
+    if third_line {
+        card = card.child(
+            text("Merged 10 Dec · Click to open")
+                .w(inner_w)
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_muted)
+                .truncate()
+                .live_text(&hover.tip_line3),
+        );
+    }
+    with_raised_shadow(card, theme)
+        .key(key.to_owned())
+        .absolute(0.0, 0.0)
+        .inert()
+        .a11y_hidden()
+        .live_offset(&hover.tip_pos)
+        .live_opacity(&hover.tip_opacity)
 }
 
 /// Maps local pointer `x` inside a padded bar chart `[0..w]` into column slot `0..n`.

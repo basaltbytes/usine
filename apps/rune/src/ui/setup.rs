@@ -14,7 +14,7 @@ use usine_rune_core::commands::{AppCommand, BrowserAuthState, SetupManifestState
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    empty_state, open_external_url, page_header, page_scroll, panel_card, status_badge,
+    empty_state, field_block, open_external_url, page_header, page_scroll, panel_card, status_badge,
 };
 use crate::ui::stall::render_notice_action_button;
 
@@ -29,7 +29,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         "Connect a GitHub identity and model credentials so loops can run on your repositories.",
     )
     .font(theme.kit.ty.ui)
-    .color(theme.colors.subtext0)
+    .color(theme.colors.text_muted)
     .wrap()
     .w_full();
     let activate_btn = Button::new("Activate factory")
@@ -86,7 +86,7 @@ fn title_text(label: impl Into<String>, theme: &UsineTheme) -> El {
 fn muted_small(msg: impl Into<String>, theme: &UsineTheme) -> El {
     text(msg.into())
         .font(theme.kit.ty.small)
-        .color(theme.colors.subtext0)
+        .color(theme.colors.text_muted)
         .wrap()
         .w_full()
 }
@@ -148,7 +148,7 @@ fn nested_card(theme: &UsineTheme) -> El {
         .padding(14.0)
         .gap(10.0)
         .radius(theme.kit.radius.md)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .border(1.0, theme.colors.border_subtle)
 }
 
@@ -187,7 +187,7 @@ fn github_identity_section(
         .center_y()
         .child(
             icon(&icons::SHIELD, 16.0)
-                .color(theme.colors.mauve)
+                .color(theme.colors.accent)
                 .a11y_hidden(),
         )
         .child(
@@ -207,7 +207,7 @@ fn github_identity_section(
         return card.child(
             text("Checking local GitHub credentials…")
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     };
 
@@ -245,30 +245,15 @@ fn github_identity_section(
             .child(recovery::restore(state, theme))
             .child(create_app_card(state, setup_view, theme))
         }
-        "Ready" => {
-            card = card.child(
-                muted_small(
-                    "Click Activate factory above to start running loops.",
-                    theme,
-                )
-                .key("setup-identity-ready"),
-            );
-            append_problem_warning(
-                card,
-                setup_view,
-                "GitHub App access",
-                "setup-ready-problems",
-                ControlSize::Small,
-                theme,
-            )
-        }
-        _ if setup_view.can_activate() => card.child(
-            muted_small(
-                "Click Activate factory above to start running loops.",
-                theme,
-            )
-            .key("setup-identity-ready"),
+        "Ready" => append_problem_warning(
+            card,
+            setup_view,
+            "GitHub App access",
+            "setup-ready-problems",
+            ControlSize::Small,
+            theme,
         ),
+        _ if setup_view.can_activate() => card,
         _ => append_problem_warning(
             card,
             setup_view,
@@ -296,39 +281,6 @@ fn submit_setup_manifest(state: &mut AppState) {
     state.send(AppCommand::StartSetupManifest { name, organization });
 }
 
-fn labeled_input(
-    label: &str,
-    hint: Option<&str>,
-    is_error: bool,
-    input: El,
-    theme: &UsineTheme,
-) -> El {
-    let mut block = col()
-        .w_full()
-        .gap(4.0)
-        .child(
-            text(label.to_owned())
-                .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext1),
-        )
-        .child(input);
-    if let Some(msg) = hint {
-        let color = if is_error {
-            theme.colors.run_failed
-        } else {
-            theme.colors.subtext0
-        };
-        block = block.child(
-            text(msg.to_owned())
-                .font(theme.kit.ty.small)
-                .color(color)
-                .wrap()
-                .w_full(),
-        );
-    }
-    block
-}
-
 fn create_app_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineTheme) -> El {
     let mut card = nested_card(theme)
         .key("setup-create-app-card")
@@ -349,7 +301,8 @@ fn create_app_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineT
                     theme,
                 ));
             }
-            let too_long = state.setup_app_name.text.trim().chars().count() > MAX_GITHUB_APP_NAME_CHARS;
+            let too_long =
+                state.setup_app_name.text.trim().chars().count() > MAX_GITHUB_APP_NAME_CHARS;
             let name_input = TextInput::new(&state.setup_app_name)
                 .label("GitHub App name")
                 .placeholder("usine")
@@ -365,7 +318,9 @@ fn create_app_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineT
                 .into_iter()
                 .find(|o| o.account_type.eq_ignore_ascii_case("organization"))
                 .map(|o| format!("Registry repositories belong to organization {}.", o.login))
-                .unwrap_or_else(|| "Leave blank to create the App on your personal account.".to_owned());
+                .unwrap_or_else(|| {
+                    "Leave blank to create the App on your personal account.".to_owned()
+                });
             let org_input = TextInput::new(&state.setup_app_org)
                 .label("GitHub organization")
                 .placeholder("Optional GitHub organization")
@@ -374,20 +329,46 @@ fn create_app_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineT
                 .on_submit(|s: &mut AppState, _| submit_setup_manifest(s))
                 .build(&theme.kit)
                 .key("setup-app-org-input");
-            let create_btn = primary_btn("Create GitHub App", &icons::EXTERNAL, "setup-create-app-btn", too_long, submit_setup_manifest, theme);
-            card.child(labeled_input(
-                "GitHub App name",
-                too_long.then_some("App name must be 34 characters or fewer."),
+            let create_btn = primary_btn(
+                "Create GitHub App",
+                &icons::EXTERNAL,
+                "setup-create-app-btn",
                 too_long,
+                submit_setup_manifest,
+                theme,
+            );
+            card.child(field_block(
+                "GitHub App name",
+                None,
+                too_long.then_some("App name must be 34 characters or fewer."),
                 name_input,
                 theme,
             ))
-            .child(labeled_input("GitHub organization", Some(&org_hint), false, org_input, theme))
+            .child(field_block(
+                "GitHub organization",
+                Some(org_hint.as_str()),
+                None,
+                org_input,
+                theme,
+            ))
             .child(row().child(create_btn))
         }
         SetupManifestState::Submitting => card
-            .child(text("Preparing GitHub App manifest…").font(theme.kit.ty.ui).color(theme.colors.subtext0).wrap().w_full())
-            .child(row().child(primary_btn("Create GitHub App", &icons::EXTERNAL, "setup-create-app-btn", true, |_| {}, theme))),
+            .child(
+                text("Preparing GitHub App manifest…")
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.text_muted)
+                    .wrap()
+                    .w_full(),
+            )
+            .child(row().child(primary_btn(
+                "Create GitHub App",
+                &icons::EXTERNAL,
+                "setup-create-app-btn",
+                true,
+                |_| {},
+                theme,
+            ))),
         SetupManifestState::Waiting { start_url, .. } => card.child(
             col()
                 .key("setup-manifest-waiting")
@@ -395,21 +376,36 @@ fn create_app_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineT
                 .padding(12.0)
                 .gap(8.0)
                 .radius(theme.kit.radius.md)
-                .fill(theme.colors.surface0.alpha(0.35))
-                .border(1.0, theme.colors.mauve.alpha(0.35))
+                .fill(theme.colors.surface.alpha(0.35))
+                .border(1.0, theme.colors.accent.alpha(0.35))
                 .child(title_text("Waiting for GitHub", theme))
                 .child(muted_small(
-                    "Finish creating the GitHub App in your browser. This screen checks automatically every 2 seconds.",
+                    "Finish creating the GitHub App in your browser. Waiting for callback…",
                     theme,
                 ))
                 .child(
                     action_row()
-                        .child(open_url_btn("Open again", start_url.clone(), "setup-manifest-open-again-btn", theme))
-                        .child(cancel_btn(AppCommand::CancelSetupManifest, "setup-manifest-cancel-btn", theme)),
+                        .child(open_url_btn(
+                            "Open again",
+                            start_url.clone(),
+                            "setup-manifest-open-again-btn",
+                            theme,
+                        ))
+                        .child(cancel_btn(
+                            AppCommand::CancelSetupManifest,
+                            "setup-manifest-cancel-btn",
+                            theme,
+                        )),
                 ),
         ),
         SetupManifestState::Expired { message } => card
-            .child(callout_box(Callout::warning(), "GitHub App creation expired", message.clone(), "setup-manifest-expired", theme))
+            .child(callout_box(
+                Callout::warning(),
+                "GitHub App creation expired",
+                message.clone(),
+                "setup-manifest-expired",
+                theme,
+            ))
             .child(row().child(primary_btn(
                 "Start again",
                 &icons::REFRESH,
@@ -441,7 +437,7 @@ fn append_personal_identity(
             .child(
                 text(format!("Detected from {source}"))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
         let use_btn = primary_btn(
             "Use personal GitHub account",
@@ -536,19 +532,7 @@ fn append_needs_installation(mut card: El, setup_view: &SetupStateView, theme: &
             ControlSize::Regular,
             theme,
         ));
-    card.child(
-        title_text(
-            "After you install the App on GitHub, return to this window.",
-            theme,
-        )
-        .wrap()
-        .w_full()
-        .key("setup-install-return-hint"),
-    )
-    .child(
-        muted_small("Checking installation status automatically…", theme)
-            .key("setup-install-polling-status"),
-    )
+    card.child(muted_small("Waiting for installation…", theme).key("setup-install-polling-status"))
 }
 
 fn append_repositories_state(
@@ -564,11 +548,15 @@ fn append_repositories_state(
             .child(callout_box(
                 Callout::success(),
                 "Identity configured",
-                "GitHub identity is configured. No repositories are listed yet — activate the factory now, then add repositories anytime.",
+                "No repositories yet. Activate now and add repositories anytime.",
                 "setup-repositories-ready",
                 theme,
             ))
-            .children(render_problem_actions(setup_view, ControlSize::Small, theme));
+            .children(render_problem_actions(
+                setup_view,
+                ControlSize::Small,
+                theme,
+            ));
     }
     append_problem_warning(
         card,
@@ -633,7 +621,7 @@ fn first_member_card(state: &AppState, setup_view: &SetupStateView, theme: &Usin
             .child(
                 text("Signing in with GitHub…")
                     .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             )
             .child(row().child(cancel_btn(
                 AppCommand::CancelBrowserSignIn,
@@ -728,7 +716,7 @@ mod tests {
         col()
             .w_full()
             .h_full()
-            .fill(state.theme.colors.base)
+            .fill(state.theme.colors.canvas)
             .child(view(state, &state.theme))
     }
 
@@ -1032,7 +1020,7 @@ mod tests {
         assert!(rt.find("setup-manifest-waiting").is_some());
         assert!(texts.iter().any(|t| t == "Waiting for GitHub"));
         assert!(texts.iter().any(|t| {
-            t == "Finish creating the GitHub App in your browser. This screen checks automatically every 2 seconds."
+            t == "Finish creating the GitHub App in your browser. Waiting for callback…"
         }));
         assert_setup_invariants(&rt, "Manifest Waiting");
 
@@ -1153,18 +1141,9 @@ mod tests {
         });
 
         assert!(rt.find("setup-needs-installation").is_some());
-        assert!(rt.find("setup-install-return-hint").is_some());
+        assert!(rt.find("setup-install-polling-status").is_some());
         let texts = visible_texts(&rt);
-        assert!(
-            texts
-                .iter()
-                .any(|t| t == "After you install the App on GitHub, return to this window.")
-        );
-        assert!(
-            texts
-                .iter()
-                .any(|t| t == "Checking installation status automatically…")
-        );
+        assert!(texts.iter().any(|t| t == "Waiting for installation…"));
         assert!(texts.iter().any(|t| t.contains("Install the App on acme.")));
         assert_setup_invariants(&rt, "NeedsInstallation");
 

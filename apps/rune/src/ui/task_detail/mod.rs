@@ -128,12 +128,10 @@ pub fn view(
         }
         return page_scroll(
             "task-detail-scroll",
-            col().w_full().gap(16.0).child(loading_skeleton_panel(
-                "Loading task…",
-                "Fetching task metadata, runs, and GitHub thread.",
-                4,
-                theme,
-            )),
+            col()
+                .w_full()
+                .gap(16.0)
+                .child(loading_skeleton_panel("Loading task…", "", 4, theme)),
             theme,
         );
     };
@@ -241,10 +239,11 @@ fn tab_strip(
         .map(|w| (w.run_id.clone(), w.name.clone()));
 
     let mut strip = row()
+        .role("tablist")
         .padding(3.0)
         .gap(3.0)
         .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .border(1.0, theme.colors.border_subtle);
 
     for &tab in tabs {
@@ -284,14 +283,14 @@ fn tab_strip(
                 .center()
                 .radius(theme.kit.radius.sm)
                 .fill(if is_active {
-                    theme.colors.surface0
+                    theme.colors.surface
                 } else {
                     Color::TRANSPARENT
                 })
                 .hover(if is_active {
-                    theme.colors.surface0
+                    theme.colors.surface
                 } else {
-                    theme.colors.surface0.alpha(0.50)
+                    theme.colors.hover_subtle
                 })
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
@@ -379,7 +378,7 @@ fn tab_strip(
                         .color(if is_active {
                             theme.colors.text
                         } else {
-                            theme.colors.subtext0
+                            theme.colors.text_muted
                         }),
                 ),
         );
@@ -506,7 +505,7 @@ fn task_result_card(
             row()
                 .gap(4.0)
                 .center_y()
-                .child(icon(&icons::GIT_BRANCH, 12.0).color(theme.colors.subtext0))
+                .child(icon(&icons::GIT_BRANCH, 12.0).color(theme.colors.text_muted))
                 .child(
                     text(format!(
                         "{} ← {}",
@@ -514,7 +513,7 @@ fn task_result_card(
                         short_prefix(&pr_meta.head, 24)
                     ))
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext1),
+                    .color(theme.colors.text_secondary),
                 ),
         );
 
@@ -524,14 +523,14 @@ fn task_result_card(
             Some("SUCCESS" | "Succeeded") => theme.colors.run_succeeded,
             Some("FAILURE" | "ERROR" | "Failed") => theme.colors.run_failed,
             Some("PENDING" | "EXPECTED" | "Pending") => theme.colors.run_waiting,
-            _ => theme.colors.subtext0,
+            _ => theme.colors.text_muted,
         };
         meta = meta.child(
             row()
                 .px(4.0)
                 .py(1.0)
                 .radius(4.0)
-                .hover(theme.colors.surface0)
+                .hover(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     open_external_url(s, &checks_url, tx);
@@ -546,7 +545,7 @@ fn task_result_card(
         meta = meta.child(
             text(files::review_state_label(pr_meta.review.as_deref()))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
@@ -604,7 +603,7 @@ fn folded_markdown_body(item: &ItemView, expanded: bool, key: &str, theme: &Usin
     let Some(body) = find_body_entry(item).filter(|e| !e.text.trim().is_empty()) else {
         return text("No description")
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0);
+            .color(theme.colors.text_muted);
     };
 
     let char_count = body.text.chars().count();
@@ -641,13 +640,7 @@ fn folded_markdown_body(item: &ItemView, expanded: bool, key: &str, theme: &Usin
 
 fn issue_tab_view(item: Option<&ItemView>, theme: &UsineTheme) -> El {
     let Some(item) = item else {
-        return empty_state(
-            &icons::ISSUE,
-            "No GitHub thread loaded",
-            "The issue description and comments are not cached yet.",
-            None,
-            theme,
-        );
+        return empty_state(&icons::ISSUE, "No GitHub thread", "", None, theme);
     };
 
     let mut section = col()
@@ -665,7 +658,7 @@ fn issue_tab_view(item: Option<&ItemView>, theme: &UsineTheme) -> El {
         return section.child(
             text("No description or comments recorded.")
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
@@ -683,7 +676,7 @@ fn issue_tab_view(item: Option<&ItemView>, theme: &UsineTheme) -> El {
             text(format!("{} earlier {noun} omitted.", item.omitted))
                 .key("task-issue-omitted")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
@@ -715,14 +708,14 @@ fn entry_card(entry: &ItemEntryView, theme: &UsineTheme) -> El {
                 .child(
                     text(entry.kind.clone())
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 )
                 .children(entry.state.as_ref().map(|st| status_badge(st, None, theme))),
         )
         .child(
             text(when)
                 .font(theme.tabular_sm())
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .shrink_by(0.0),
         );
 
@@ -730,7 +723,7 @@ fn entry_card(entry: &ItemEntryView, theme: &UsineTheme) -> El {
         header = col().w_full().gap(4.0).child(header).child(
             text(path.clone())
                 .font(theme.mono_sm())
-                .color(theme.colors.mauve)
+                .color(theme.colors.accent)
                 .truncate()
                 .w_full()
                 .help(path.clone()),

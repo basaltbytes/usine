@@ -7,7 +7,7 @@ mod sidebar;
 
 use std::time::Duration;
 
-use rune::{Cursor, Cx, El, Key, KeyEvent, Spring, Tx, col, icon, row, text};
+use rune::{Cursor, Cx, El, Key, KeyEvent, Spring, Tx, col, icon, row};
 use rune_kit::shell::{self, PaneMotion, SidebarPeek, SidebarToggle, SplitView, Toolbar};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, root};
 use usine_rune_core::api::types::OperatorView;
@@ -17,7 +17,7 @@ use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::{
     board, boot,
-    components::{empty_state, keycap, open_external_url, toast_stack_overlay},
+    components::{count_pill, empty_state, keycap, open_external_url, toast_stack_overlay},
     connections, conversations, first_launch, loops, notification_tray, overview, palette, run,
     settings, setup, task_detail, tasks, updates,
 };
@@ -140,28 +140,10 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 
     if ev.is_command('k') {
-        state.palette_open = !state.palette_open;
         if state.palette_open {
-            state.connections_modal_open = false;
-            state.updates_modal_open = false;
-            state.sign_out_confirm_open = false;
-            state.notification_tray_open = false;
-            state.tray_confirm_cancel = None;
-            state.close_conversation_panel();
-            state.tasks_pool_popover = None;
-            state.board_ui.open_menu_item = None;
-            state.board_ui.open_menu_sub = None;
-            if let Some(rs) = state.active_run.as_mut() {
-                rs.resume_popover_session = None;
-            }
-            if let Some(ts) = state.active_task.as_mut() {
-                ts.move_menu_open = false;
-                ts.step_menu_run = None;
-                ts.walkthrough.picker_open = false;
-            }
-            state.palette_query = rune::TextEdit::default();
-            state.palette_query.focused = true;
-            state.palette_index = 0;
+            state.palette_open = false;
+        } else {
+            open_palette(state);
         }
         return true;
     }
@@ -458,6 +440,30 @@ fn main_content(
     container.child(page)
 }
 
+fn open_palette(state: &mut AppState) {
+    state.connections_modal_open = false;
+    state.updates_modal_open = false;
+    state.sign_out_confirm_open = false;
+    state.notification_tray_open = false;
+    state.tray_confirm_cancel = None;
+    state.close_conversation_panel();
+    state.tasks_pool_popover = None;
+    state.board_ui.open_menu_item = None;
+    state.board_ui.open_menu_sub = None;
+    if let Some(rs) = state.active_run.as_mut() {
+        rs.resume_popover_session = None;
+    }
+    if let Some(ts) = state.active_task.as_mut() {
+        ts.move_menu_open = false;
+        ts.step_menu_run = None;
+        ts.walkthrough.picker_open = false;
+    }
+    state.palette_open = true;
+    state.palette_query = rune::TextEdit::default();
+    state.palette_query.focused = true;
+    state.palette_index = 0;
+}
+
 fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
     let lead = breadcrumbs::build_breadcrumbs(state, theme);
 
@@ -466,26 +472,7 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Regular)
         .trailing(keycap("⌘K", theme))
-        .on_press(|s: &mut AppState| {
-            s.notification_tray_open = false;
-            s.tray_confirm_cancel = None;
-            s.close_conversation_panel();
-            s.tasks_pool_popover = None;
-            s.board_ui.open_menu_item = None;
-            s.board_ui.open_menu_sub = None;
-            if let Some(rs) = s.active_run.as_mut() {
-                rs.resume_popover_session = None;
-            }
-            if let Some(ts) = s.active_task.as_mut() {
-                ts.move_menu_open = false;
-                ts.step_menu_run = None;
-                ts.walkthrough.picker_open = false;
-            }
-            s.palette_open = true;
-            s.palette_query = rune::TextEdit::default();
-            s.palette_query.focused = true;
-            s.palette_index = 0;
-        })
+        .on_press(open_palette)
         .build(&theme.kit)
         .key("toolbar-palette");
 
@@ -502,40 +489,32 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
         let mut conv_btn = row()
             .key("toolbar-conversations")
             .role("button")
-            .h(30.0)
+            .h(28.0)
             .px(8.0)
-            .gap(5.0)
+            .gap(6.0)
             .center_y()
             .radius(theme.kit.radius.sm)
             .fill(if active {
-                theme.colors.surface0
+                theme.colors.surface
             } else {
                 rune::Color::TRANSPARENT
             })
-            .hover(theme.colors.surface0)
+            .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .label(label.clone())
             .help(label)
             .on_press(|s: &mut AppState| s.toggle_conversation_panel())
-            .child(icon(&icons::CONVERSATIONS, 15.0).color(if active {
-                theme.colors.text
-            } else {
-                theme.colors.subtext1
-            }));
-        if unread_count > 0 {
-            conv_btn = conv_btn.child(
-                row()
-                    .h(16.0)
-                    .px(5.0)
-                    .center()
-                    .radius(999.0)
-                    .fill(theme.colors.mauve)
-                    .child(
-                        text(unread_count.to_string())
-                            .font(theme.tabular_sm())
-                            .color(theme.colors.crust),
-                    ),
+            .child(
+                icon(&icons::CONVERSATIONS, 15.0)
+                    .color(if active {
+                        theme.colors.text
+                    } else {
+                        theme.colors.text_secondary
+                    })
+                    .a11y_hidden(),
             );
+        if unread_count > 0 {
+            conv_btn = conv_btn.child(count_pill(unread_count, theme.colors.accent, true, theme));
         }
         tb = tb.trailing(conv_btn);
     }
@@ -570,9 +549,9 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
 
 fn page_not_shown_view(state: &AppState, view: OperatorView, theme: &UsineTheme) -> El {
     let description = if view == OperatorView::Conversations && !state.is_supervisor_ready() {
-        "Conversations are not shown in essential mode until the supervisor is ready."
+        "Conversations appear once the supervisor is ready."
     } else {
-        "This instance is running in essential mode, so this page is hidden. Edit instance settings and set web_pages to all to show every view."
+        "Hidden in essential mode. Show all pages in instance settings to open this view."
     };
 
     col()
@@ -616,7 +595,7 @@ fn access_restricted_view(theme: &UsineTheme) -> El {
             col().w_full().max_w(520.0).child(empty_state(
                 &icons::SHIELD,
                 "Access restricted",
-                "Your current account does not have permission to open this page.",
+                "Your account does not have permission to open this page.",
                 Some(
                     Button::new("Back to Overview")
                         .variant(ButtonVariant::Contrast)

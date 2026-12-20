@@ -117,10 +117,14 @@ pub(super) fn append(
     for secret in &manifest.secrets {
         let path = format!("secrets.{}", secret.id);
         let id = format!("plugin-secret-{}", sanitize_key_segment(&secret.id));
-        let hint = format!(
-            "{} Enter the environment variable name. Keep the secret value on the server.",
-            secret.description
-        );
+        let hint = if secret.description.trim().is_empty() {
+            "Env var name (value stays on server).".to_owned()
+        } else {
+            format!(
+                "{} Env var name (value stays on server).",
+                secret.description.trim()
+            )
+        };
         let label = format!(
             "{} environment variable{}",
             secret.id,

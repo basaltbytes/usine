@@ -28,9 +28,9 @@ pub fn mount_preview_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut
 
     if modal.for_resume {
         body = body.child(
-            text("Resuming allows this loop to open runs for matching items and starts the runs it held.")
+            text("Opens runs for matching items and starts held runs.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap(),
         );
     }
@@ -40,7 +40,7 @@ pub fn mount_preview_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut
             row().w_full().py(28.0).center().child(
                 text("Loading preview…")
                     .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         );
     } else if let Some(err) = &modal.error {
@@ -111,9 +111,9 @@ fn preview_loaded_body(
 
     if FlowStream::from_wire(&data.stream) == Some(FlowStream::Schedule) {
         return out.child(
-            text("Schedule loops run on ticks. There are no polled items to preview.")
+            text("Schedule loops run on a clock (no polled items).")
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap(),
         );
     }
@@ -141,7 +141,7 @@ fn preview_loaded_body(
                 data.repositories_without_items.join(", ")
             ))
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .wrap(),
         );
     }
@@ -152,12 +152,12 @@ fn preview_loaded_body(
                 .w_full()
                 .padding(14.0)
                 .radius(6.0)
-                .fill(theme.colors.base)
+                .fill(theme.colors.canvas)
                 .border(1.0, theme.colors.border_subtle)
                 .child(
                     text("No stored items match this loop.")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 ),
         );
     } else {
@@ -165,7 +165,7 @@ fn preview_loaded_body(
             .w_full()
             .radius(6.0)
             .clip_rounded(6.0)
-            .fill(theme.colors.base)
+            .fill(theme.colors.canvas)
             .border(1.0, theme.colors.border_subtle);
         for (idx, item) in data.items.iter().enumerate() {
             let is_sel = selected_item_key == Some(item.item_key.as_str());
@@ -182,7 +182,7 @@ fn preview_loaded_body(
                 .padding(12.0)
                 .gap(8.0)
                 .radius(6.0)
-                .fill(theme.colors.crust)
+                .fill(theme.colors.sunken)
                 .border(1.0, theme.colors.border_subtle)
                 .child(
                     row()
@@ -192,12 +192,12 @@ fn preview_loaded_body(
                         .child(
                             text("Rendered prompt")
                                 .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext1),
+                                .color(theme.colors.text_secondary),
                         )
                         .child(
                             text(prompt.item_key.clone())
                                 .font(theme.mono_sm())
-                                .color(theme.colors.mauve),
+                                .color(theme.colors.accent),
                         ),
                 )
                 .child(
@@ -275,7 +275,7 @@ fn preview_item_row(
         .gap(8.0)
         .center_y()
         .fill(if selected {
-            theme.colors.surface0
+            theme.colors.surface
         } else {
             rune::Color::TRANSPARENT
         });
@@ -290,18 +290,18 @@ fn preview_item_row(
             .gap(4.0)
             .center_y()
             .radius(4.0)
-            .fill(theme.colors.surface0)
-            .child(icon(stream_icon(&stream), 11.0).color(theme.colors.mauve))
+            .fill(theme.colors.surface)
+            .child(icon(stream_icon(&stream), 11.0).color(theme.colors.accent))
             .child(
                 text(stream_short_label(&stream))
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext1),
+                    .color(theme.colors.text_secondary),
             ),
     )
     .child(
         text(format!("#{}", item.number))
             .font(theme.mono_sm())
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
     )
     .child(
         text(item.title.clone())
@@ -315,7 +315,7 @@ fn preview_item_row(
     .child(
         text(format!("P{}", item.priority))
             .font(theme.mono_sm())
-            .color(theme.colors.overlay0),
+            .color(theme.colors.text_faint),
     )
     .child(
         Button::new("Render prompt")
