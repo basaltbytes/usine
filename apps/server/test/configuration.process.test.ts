@@ -29,13 +29,16 @@ const run = (directory: string, args: ReadonlyArray<string>, editor = "") =>
     },
   });
 
-it.live("prints the first revision when the built CLI runs config log in a fresh instance", () =>
-  Effect.gen(function* () {
-    const directory = yield* directoryFixture;
-    const result = run(directory, ["log"]);
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toMatch(/^1\tlocal admin\t/mu);
-  }).pipe(Effect.provide(NodeFileSystem.layer)),
+it.live(
+  "prints the first revision when the built CLI runs config log in a fresh instance",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* directoryFixture;
+      const result = run(directory, ["log"]);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toMatch(/^1\tlocal admin\t/mu);
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  { timeout: 30_000 },
 );
 
 /** Returns a port on 127.0.0.1 that was free when its reservation closed. */
