@@ -34,7 +34,7 @@ fi
 : "${USINE_GATE_WORKFLOW:=CI}"
 : "${USINE_GATE_JOB:=ci}"
 
-# usine_api METHOD PATH [BODY]
+# usine_api METHOD PATH [BODY]. HTTP errors return curl's status 22.
 usine_api() {
   local method="$1" path="$2" body="${3:-}"
   local args=(-sS --max-time 30 -X "$method" -H 'content-type: application/json' -H 'accept: application/json')
@@ -44,7 +44,23 @@ usine_api() {
   if [ -n "$body" ]; then
     args+=(--data "$body")
   fi
-  curl "${args[@]}" "$USINE_URL$path"
+  local response status code
+  response=$(curl "${args[@]}" -w '\n%{http_code}' "$USINE_URL$path") || return $?
+  status=${response##*$'\n'}
+  response=${response%$'\n'*}
+  if [ "$status" -ge 400 ]; then
+    code=$(py -c '
+import json, sys
+try:
+    error = json.load(sys.stdin)
+except ValueError:
+    error = {}
+print(error.get("code", "unknown") if isinstance(error, dict) else "unknown")
+' <<< "$response")
+    printf '%s %s\n' "$status" "$code" >&2
+    return 22
+  fi
+  printf '%s' "$response"
 }
 
 # usine_host CMD... runs on the orchestrator host, locally when USINE_SSH is empty.

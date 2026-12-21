@@ -3,15 +3,26 @@
 # workers, upgrade state, open agent PRs, failed default-branch workflows, recent server errors.
 . "$(dirname "$0")/lib.sh"
 
-echo "## $(date -u +%Y-%m-%dT%H:%MZ) $USINE_URL"
 version=$(usine_api GET /api/version 2>/dev/null || echo '"unreachable"')
-echo "version: $version"
-
-ov=$(usine_api GET /api/overview 2>/dev/null || true)
+ov=$(usine_api GET /api/overview 2>&1) || {
+  if [ "$?" -eq 22 ]; then
+    hint=""
+    if [[ "$ov" == "401 "* ]]; then
+      hint=" - re-read the admin token into env.sh (discover.md, Token)"
+    fi
+    printf 'instance API refused the request: %s%s\n' "$ov" "$hint"
+    exit 1
+  fi
+  ov=""
+}
 if [ -z "$ov" ]; then
   echo "overview unreachable"
-else
-  echo "$ov" | py -c '
+  exit 1
+fi
+
+echo "## $(date -u +%Y-%m-%dT%H:%MZ) $USINE_URL"
+echo "version: $version"
+echo "$ov" | py -c '
 import json, sys
 o = json.load(sys.stdin)
 needs = o.get("needsYou", [])
@@ -29,7 +40,6 @@ paused = [l["name"] for l in o.get("loops", []) if l.get("paused")]
 if paused:
     print("\npaused loops:", ", ".join(paused))
 '
-fi
 
 desk=$(usine_api GET /api/desk 2>/dev/null || true)
 if [ -n "$desk" ]; then

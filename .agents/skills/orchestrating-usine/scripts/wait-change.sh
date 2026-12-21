@@ -49,7 +49,10 @@ for line in sys.stdin:
 }
 
 while true; do
-  raw=$("$(dirname "$0")/overview.sh" 2>/dev/null || true)
+  if ! raw=$("$(dirname "$0")/overview.sh" 2>/dev/null) && [[ "$raw" == "instance API refused the request: "* ]]; then
+    printf '%s\n' "$raw"
+    exit 0
+  fi
   if [ -z "$raw" ] || printf '%s' "$raw" | grep -q "overview unreachable"; then
     failures=$((failures + 1))
     if [ "$failures" -ge 4 ]; then
