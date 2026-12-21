@@ -676,6 +676,23 @@ fn resolves_file_contents_across_embedded_omitted_loadable_and_failed_states() {
     );
 }
 
+fn assert_split_cells_match_unified_rows(unified: &[UnifiedDiffRow], split: &[SplitDiffRow]) {
+    for row in split {
+        let SplitDiffRow::Pair { left, right } = row else {
+            continue;
+        };
+        for cell in left.iter().chain(right) {
+            let (kind, text) = match &unified[cell.unified_index] {
+                UnifiedDiffRow::Context { text, .. } => (SplitCellKind::Context, text),
+                UnifiedDiffRow::Removed { text, .. } => (SplitCellKind::Removed, text),
+                UnifiedDiffRow::Added { text, .. } => (SplitCellKind::Added, text),
+                other => panic!("split cell {cell:?} points to {other:?}"),
+            };
+            assert_eq!((cell.kind, &cell.text), (kind, text));
+        }
+    }
+}
+
 #[test]
 fn builds_unified_and_split_rows_with_utf8_word_diff_and_gap_expansion() {
     let mut old_lines = Vec::new();
@@ -709,6 +726,7 @@ fn builds_unified_and_split_rows_with_utf8_word_diff_and_gap_expansion() {
 
     // Unexpanded: leading gap (lines 1..=6, gap 0) and trailing gap (lines 11..=20, gap 1).
     let (u_rows, s_rows) = build_file_diff_rows(unified, &resolution, &HashMap::new());
+    assert_split_cells_match_unified_rows(&u_rows, &s_rows);
     assert!(matches!(
         &u_rows[0],
         UnifiedDiffRow::HunkGap(HunkGap {
@@ -795,6 +813,7 @@ fn builds_unified_and_split_rows_with_utf8_word_diff_and_gap_expansion() {
         },
     );
     let (expanded_u, expanded_s) = build_file_diff_rows(unified, &resolution, &expansions);
+    assert_split_cells_match_unified_rows(&expanded_u, &expanded_s);
     assert!(matches!(
         &expanded_u[0],
         UnifiedDiffRow::Context {
