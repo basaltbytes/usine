@@ -286,6 +286,8 @@ export class UnsupportedEffortError extends Schema.TaggedError<
   model: ModelId,
   /** The requested reasoning effort that the model does not support. */
   effort: Effort,
+  /** The efforts the harness reports for this model, when available. */
+  supported: Schema.String.pipe(Schema.Array, Schema.optionalKey),
   /** The explanation of the model's reasoning-effort restriction. */
   message: Schema.NonEmptyString,
 }) {}

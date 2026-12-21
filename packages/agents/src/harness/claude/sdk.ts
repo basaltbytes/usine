@@ -88,12 +88,16 @@ export interface ClaudeToolServer {
   ) => Promise<HostToolResult>;
 }
 
-/** A model name advertised by Claude Code, with its resolved ID when the SDK provides one. */
+/** A model and the capabilities that Claude Code reports for it. */
 export interface ClaudeModelInfo {
   /** The name accepted by the SDK's model option, which may be an alias. */
   readonly value: string;
   /** The concrete model ID behind an alias, when Claude Code reports it. */
   readonly resolvedModel?: string;
+  readonly supportsEffort?: boolean;
+  readonly supportedEffortLevels?: ReadonlyArray<string>;
+  /** Whether the model accepts disabled thinking. */
+  readonly supportsThinkingOff?: boolean;
 }
 
 /** A running Claude Code session: its message stream, model list, and stop controls. */

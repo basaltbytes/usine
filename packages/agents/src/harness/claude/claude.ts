@@ -17,7 +17,7 @@ import type { HostToolSet } from "../tools.ts";
 // SDK hooks, transactions, and async iterators require Promise callbacks.
 // @effect-diagnostics asyncFunction:off
 import { type HookCallback } from "@anthropic-ai/claude-agent-sdk";
-import { Harness, ModelId } from "@usine/core/agent/brain";
+import { Harness } from "@usine/core/agent/brain";
 import type { BillingPool } from "@usine/core/agent/pool";
 import {
   HarnessSession,
@@ -55,7 +55,6 @@ import {
   type InterruptedTool,
   type RunningSession,
   SessionOperationError,
-  UnknownModelError,
 } from "../../runtime.ts";
 import { isRemoteHost } from "../../child-host/child-host.ts";
 import { stopChildProcess } from "../../child-host/process.ts";
@@ -66,6 +65,7 @@ import { sessionConversation } from "../conversation/conversation.ts";
 import { claudeSessionMeter, claudeTokenMeter, type RestoredUsage } from "../usage.ts";
 import { structuredCompletion } from "../completion.ts";
 import { claudeCompletion } from "./completion.ts";
+import { checkClaudeModel } from "./model.ts";
 import { brainOptions } from "./options.ts";
 import { claudeProviderFailures } from "./provider.ts";
 import {
@@ -86,7 +86,6 @@ import {
   AsyncInput,
   ClaudeSdk,
   claudeOutputCheckpoint,
-  type ClaudeModelInfo,
   type ClaudeQuery,
   type ClaudeQueryOptions,
   type ClaudeToolServer,
@@ -149,9 +148,6 @@ const optionsFor = (spec: SessionSpec, start: Start, sessionId: string): ClaudeQ
       return { ...options, tools: [], strictMcpConfig: true };
   }
 };
-
-const modelExists = (models: ReadonlyArray<ClaudeModelInfo>, model: ModelId): boolean =>
-  models.some((candidate) => candidate.value === model || candidate.resolvedModel === model);
 
 /**
  * The delays before each relaunch after a Claude process loses the login refresh lock; Claude's
@@ -362,14 +358,7 @@ const makeClaudeSessions = Effect.gen(function* () {
         try: () => query.supportedModels(),
         catch: (cause) => operationError("launch", spec, "Claude model discovery failed", cause),
       }).pipe(Effect.catch((error) => owner.diagnose(error).pipe(Effect.flatMap(Effect.fail))));
-      if (!modelExists(models, spec.session.brain.model)) {
-        yield* Effect.logError("Claude child rejected an unknown model");
-        return yield* UnknownModelError.make({
-          harness: Harness.make("claude"),
-          model: spec.session.brain.model,
-          message: `Claude has no model "${spec.session.brain.model}"`,
-        });
-      }
+      yield* checkClaudeModel(models, spec.session.brain, options.effort);
       const retained = yield* owner.retained;
       if (!retained) for (const message of messages) input.offer(message);
       else

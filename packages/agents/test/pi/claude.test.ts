@@ -9,11 +9,18 @@ import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { attachmentStarts, sendAttachments } from "../contract/attachments.ts";
-import { claudeChild, claudeChildWith, loginLock, workerCommands } from "./claude/fixture.ts";
-import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
+import {
+  claudeChild,
+  claudeChildWith,
+  loginLock,
+  rateLimitEvent,
+  request,
+  scripted,
+  workerCommands,
+} from "./claude/fixture.ts";
+import { Harness } from "@usine/core/agent/brain";
 import {
   type AgentSessionEvent,
-  AgentSessionId,
   BackgroundWork,
   ChildSession,
   HarnessSession,
@@ -24,7 +31,6 @@ import {
   UsdAmount,
   sessionPool,
 } from "@usine/core/agent/session";
-import { AgentName } from "@usine/core/agent";
 import {
   Array as Arr,
   Cause,
@@ -56,8 +62,7 @@ import {
   Release,
   Steer,
 } from "@usine/core/attempt/channel";
-import { WorkerName } from "@usine/core/worker";
-import { type ChildHost, LocalProcess, RemoteShell } from "../../src/child-host/child-host.ts";
+import { type ChildHost, RemoteShell } from "../../src/child-host/child-host.ts";
 import { ChildProcessLost } from "../../src/child-host/process.ts";
 import {
   AgentResultError,
@@ -69,13 +74,10 @@ import {
   HostLoginLock,
   type OnDelivery,
   SessionOperationError,
-  UnknownModelError,
-  WorkingDirectory,
 } from "../../src/runtime.ts";
 import {
   claudeRuntime,
   ClaudeSdk,
-  type ClaudeQuery,
   type ClaudeQueryOptions,
 } from "../../src/harness/claude/claude.ts";
 import { BACKGROUND_TURN_GRACE } from "../../src/harness/conversation/background.ts";
@@ -84,52 +86,7 @@ import { BACKGROUND_TURN_GRACE } from "../../src/harness/conversation/background
 // @effect-diagnostics-next-line schemaSync:off
 const decodeStdoutLine = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
 
-/** The event that shows Claude's first API request succeeded with a working login. */
-const rateLimitEvent = { type: "rate_limit_event", rate_limit_info: { status: "allowed" } };
-
 const noDelivery: OnDelivery = () => Effect.void;
-
-const request = (
-  model = "claude-sonnet-4-6",
-  options?: { readonly harness?: Harness; readonly effort?: Effort },
-  host: ChildHost = LocalProcess.make(),
-) =>
-  ChildRequest.make({
-    worker: WorkerName.make("worker-1"),
-    machine: Option.none(),
-    environment: { HOME: "/home/worker", PATH: "/usr/bin:/bin" },
-    host,
-    session: ChildSession.make({
-      id: AgentSessionId.make("parent:attempt-1:child:1"),
-      parentId: AgentSessionId.make("parent:attempt-1"),
-      agent: AgentName.make("developer"),
-      brain: BrainSpec.make({
-        harness: Harness.make("claude"),
-        model: ModelId.make(model),
-        effort: "high",
-        ...options,
-      }),
-    }),
-    cwd: WorkingDirectory.make("/workspace/repo"),
-    prompt: "Implement the focused task.",
-  });
-
-const scripted = (
-  messages: ReadonlyArray<Schema.Json>,
-  models: ReadonlyArray<{ readonly value: string; readonly resolvedModel?: string }> = [
-    { value: "sonnet", resolvedModel: "claude-sonnet-4-6" },
-  ],
-  sessionId = "claude-session-1",
-): ClaudeQuery => ({
-  close: () => undefined,
-  interrupt: () => Promise.resolve(),
-  usesApiKey: () => Promise.resolve(false),
-  supportedModels: () => Promise.resolve(models),
-  async *[Symbol.asyncIterator]() {
-    yield { type: "system", subtype: "init", session_id: sessionId };
-    for (const message of messages) yield message;
-  },
-});
 
 const LOGIN_ERROR =
   "Failed to refresh OAuth token: another Claude Code process is refreshing it or exited mid-refresh. This is usually transient; retry in a minute, and if it persists close other Claude Code processes or sign in again";
@@ -3414,31 +3371,6 @@ describe("Claude child backend", () => {
         );
       }).pipe(Effect.provide(claudeChild.pipe(Layer.provide(sdk), Layer.provideMerge(logs.layer)))),
     );
-  });
-
-  it.effect("rejects an unknown model through the typed channel before sending the prompt", () => {
-    let closed = false;
-    const sdk = Layer.succeed(ClaudeSdk)({
-      open: () => ({
-        ...scripted([], [{ value: "haiku", resolvedModel: "claude-haiku-4-5" }]),
-        close: () => {
-          closed = true;
-        },
-      }),
-    });
-
-    return Effect.gen(function* () {
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const backend = yield* ChildBackend;
-          const error = yield* Effect.flip(backend.launch(request("claude-never-existed")));
-          const matchesError = Schema.is(UnknownModelError)(error);
-          assert(matchesError);
-          assert.strictEqual(error.model, "claude-never-existed");
-        }).pipe(Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk)))),
-      );
-      assert.strictEqual(closed, true);
-    });
   });
 
   it.effect.each([
