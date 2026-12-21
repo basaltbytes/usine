@@ -398,3 +398,31 @@ mod tests {
         assert!(encoded_full.contains(r#""reply":{"format":"markdown"}"#));
     }
 }
+
+impl ConversationAnchorPayload {
+    pub fn task_review(repository: &str, number: u64) -> Self {
+        Self {
+            kind: "task-review".into(),
+            reference: format!("{repository}#{number}"),
+        }
+    }
+
+    /// Matches the compact JSON pair hashed by Conversation.anchorOf.
+    pub fn key(&self) -> String {
+        let pair = serde_json::json!([self.kind, self.reference]);
+        crate::updater::sha256_hex(pair.to_string().as_bytes())
+    }
+}
+
+#[cfg(test)]
+mod anchor_tests {
+    use super::ConversationAnchorPayload;
+
+    #[test]
+    fn task_review_anchor_matches_server_key() {
+        assert_eq!(
+            ConversationAnchorPayload::task_review("acme/core", 142).key(),
+            "3871cd5e0ab431489da89529fb9a93497b347988d9daec3a42b744ca227172f4"
+        );
+    }
+}
