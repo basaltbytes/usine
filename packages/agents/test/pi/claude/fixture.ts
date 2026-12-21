@@ -1,8 +1,23 @@
+// @stub-spawner
 import { NodeCrypto } from "@effect/platform-node";
-import { Effect, Layer, Redacted, Semaphore, Sink, Stream } from "effect";
+import { AgentName } from "@usine/core/agent";
+import { BrainSpec, type Effort, Harness, ModelId } from "@usine/core/agent/brain";
+import { AgentSessionId, ChildSession } from "@usine/core/agent/session";
+import { WorkerName } from "@usine/core/worker";
+import { Effect, Layer, Option, Redacted, type Schema, Semaphore, Sink, Stream } from "effect";
 import { ChildProcessSpawner, type CommandLine } from "effect/process";
-import { claudeChildLayer } from "../../../src/harness/claude/claude.ts";
-import { ChildSessionJournal, HostLoginLock } from "../../../src/runtime.ts";
+import { type ChildHost, LocalProcess } from "../../../src/child-host/child-host.ts";
+import {
+  claudeChildLayer,
+  type ClaudeModelInfo,
+  type ClaudeQuery,
+} from "../../../src/harness/claude/claude.ts";
+import {
+  ChildRequest,
+  ChildSessionJournal,
+  HostLoginLock,
+  WorkingDirectory,
+} from "../../../src/runtime.ts";
 
 /** Returns the command's arguments with any `Redacted` value revealed. */
 const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
@@ -64,3 +79,47 @@ export const claudeChildWith = (
   );
 
 export const claudeChild = claudeChildWith(workerCommands(0).layer);
+
+/** The event that shows Claude's first API request succeeded with a working login. */
+export const rateLimitEvent = { type: "rate_limit_event", rate_limit_info: { status: "allowed" } };
+
+export const request = (
+  model = "claude-sonnet-4-6",
+  options?: { readonly harness?: Harness; readonly effort?: Effort },
+  host: ChildHost = LocalProcess.make(),
+) =>
+  ChildRequest.make({
+    worker: WorkerName.make("worker-1"),
+    machine: Option.none(),
+    environment: { HOME: "/home/worker", PATH: "/usr/bin:/bin" },
+    host,
+    session: ChildSession.make({
+      id: AgentSessionId.make("parent:attempt-1:child:1"),
+      parentId: AgentSessionId.make("parent:attempt-1"),
+      agent: AgentName.make("developer"),
+      brain: BrainSpec.make({
+        harness: Harness.make("claude"),
+        model: ModelId.make(model),
+        effort: "high",
+        ...options,
+      }),
+    }),
+    cwd: WorkingDirectory.make("/workspace/repo"),
+    prompt: "Implement the focused task.",
+  });
+
+export const scripted = (
+  messages: ReadonlyArray<Schema.Json>,
+  models: ReadonlyArray<ClaudeModelInfo> = [
+    { value: "sonnet", resolvedModel: "claude-sonnet-4-6" },
+  ],
+  sessionId = "claude-session-1",
+): ClaudeQuery => ({
+  close: () => undefined,
+  interrupt: () => Promise.resolve(),
+  usesApiKey: () => Promise.resolve(false),
+  supportedModels: () => Promise.resolve(models),
+  ...Stream.toAsyncIterable(
+    Stream.fromIterable([{ type: "system", subtype: "init", session_id: sessionId }, ...messages]),
+  ),
+});
