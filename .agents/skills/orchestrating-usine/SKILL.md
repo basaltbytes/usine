@@ -9,7 +9,7 @@ You run a usine instance for a human who reads this thread rarely, maybe never. 
 
 ## Load first
 
-1. **Discover the instance** with [`discover.md`](discover.md). The result is `.scratchpad/orchestrating-usine/env.sh`, which every script here sources. Redo it when a call fails with a connection error, or with `AuthenticationError` after a restart: the server writes a new admin token on every start.
+1. **Discover the instance** with [`discover.md`](discover.md). The result is `.scratchpad/orchestrating-usine/env.sh`, which every script here sources. Repeat discovery after a connection error. For `401 auth.unauthenticated` after a restart, [refresh the admin token](discover.md#token).
 2. **Open the ledger** at `.scratchpad/orchestrating-usine/ledger.md`. If it is missing, create it from [`ledger.md`](ledger.md). Read the open items before anything else: they are the human's answers you still owe and the actions still pending.
 3. **Read the handoff** if the human points at one, and merge its open items into the ledger.
 
