@@ -1,3 +1,4 @@
+// @stub-spawner
 import { NodeCrypto } from "@effect/platform-node";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec, type Effort, Harness, ModelId } from "@usine/core/agent/brain";
