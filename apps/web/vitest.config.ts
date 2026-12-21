@@ -12,6 +12,7 @@ import {
   flowEntityWrites,
   loopFlowResponses,
   loopFlowWrites,
+  releaseLabelDrafts,
 } from "./src/features/configuration/components/loops/flow/browser-fixture.ts";
 import {
   delayConfigurationLookup,
@@ -243,6 +244,7 @@ export default mergeConfig(
                 configurationDraftRequests,
                 loopFlowResponses,
                 loopFlowWrites,
+                releaseLabelDrafts,
                 flowEntityWrites,
                 configurationEditorScreenshot: (context, name: string) =>
                   configurationEditorScreenshot(context, name).pipe(

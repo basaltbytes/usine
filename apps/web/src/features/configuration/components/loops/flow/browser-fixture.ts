@@ -27,8 +27,7 @@ export type LoopFlowStore = {
     >
   >;
   /**
-   * What the draft endpoint answers for a label draft with the fields of `when`, after `delayMs`:
-   * `problems`, or a failure with `status`. The first match answers; any other draft passes.
+   * The first matching `when` returns `problems` or a failure with `status`. Other drafts pass.
    */
   readonly labelDrafts?: ReadonlyArray<{
     readonly when: Readonly<Record<string, string>>;
@@ -38,6 +37,8 @@ export type LoopFlowStore = {
     }>;
     readonly status?: number;
     readonly delayMs?: number;
+    /** Waits for `releaseLabelDrafts` before answering. */
+    readonly hold?: boolean;
   }>;
   /**
    * Validation problems that the store returns for a save of a loop, by loop name. A problem names
@@ -64,6 +65,14 @@ export type EntityWrite = {
 };
 
 const writes = new WeakMap<Page, Array<EntityWrite>>();
+const labelDraftReleases = new WeakMap<Page, () => void>();
+
+export const releaseLabelDrafts = ({ page }: { readonly page: Page }) => {
+  const release = labelDraftReleases.get(page);
+  if (release === undefined) throw new Error("No label draft responses configured");
+  release();
+  labelDraftReleases.delete(page);
+};
 
 const Replacement = Schema.Struct({ value: Schema.Unknown, expected: Schema.Finite });
 const Deletion = Schema.Struct({ expected: Schema.Finite });
@@ -265,6 +274,9 @@ export const loopFlowResponses = async (
   );
   await entityRoutes("label", labels);
   await entityRoutes("project", projects);
+  const draftsReleased = new Promise<void>((resolve) => {
+    labelDraftReleases.set(page, resolve);
+  });
   // A label draft is a dry run: it answers with the test's answer for the draft, and saves nothing.
   await page.route("**/api/configuration/entities/label/*/draft", async (route) => {
     const request = route.request();
@@ -273,6 +285,7 @@ export const loopFlowResponses = async (
     const answer = store.labelDrafts?.find(({ when }) =>
       Object.entries(when).every(([field, expected]) => value[field] === expected),
     );
+    if (answer?.hold === true) await draftsReleased;
     if (answer?.delayMs !== undefined)
       await new Promise((resolve) => setTimeout(resolve, answer.delayMs));
     await route
