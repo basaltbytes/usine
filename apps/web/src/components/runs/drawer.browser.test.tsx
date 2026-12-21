@@ -666,6 +666,8 @@ it("shares a direct-link drawer's transcript with the run page and merges earlie
     DeskView.make({ running: [], notMoving: [], lastOutcomes: [], workers: [], polls: [] }),
   );
   const options = runDetailQuery(queryClient, id);
+  const transcriptSequences = () =>
+    queryClient.getQueryData(options.queryKey)?.transcript.map(({ sequence }) => sequence);
   queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   const router = createRouter({
     routeTree,
@@ -678,9 +680,7 @@ it("shares a direct-link drawer's transcript with the run page and merges earlie
   try {
     await router.load();
     expect(queryClient.getQueryState(options.queryKey)?.error).toBeNull();
-    expect(
-      queryClient.getQueryData(options.queryKey)?.transcript.map(({ sequence }) => sequence),
-    ).toEqual([3, 4]);
+    await expect.poll(transcriptSequences).toEqual([3, 4]);
     flushSync(() =>
       root.render(
         <AccessContext.Provider value={adminAccess}>
@@ -735,11 +735,7 @@ it("shares a direct-link drawer's transcript with the run page and merges earlie
       .element(page.getByRole("button", { name: "Load earlier", exact: true }))
       .not.toBeInTheDocument();
     expect(queryClient.getQueryState(options.queryKey)?.error).toBeNull();
-    await expect
-      .poll(() =>
-        queryClient.getQueryData(options.queryKey)?.transcript.map(({ sequence }) => sequence),
-      )
-      .toEqual([1, 2, 3, 4, 5]);
+    await expect.poll(transcriptSequences).toEqual([1, 2, 3, 4, 5]);
     expect(await commands.loaderTranscriptRequests()).toContainEqual({
       after: null,
       before: "2",

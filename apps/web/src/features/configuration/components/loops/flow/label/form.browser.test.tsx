@@ -22,6 +22,7 @@ import "~/index.css";
 declare module "vitest/browser" {
   interface BrowserCommands {
     loopFlowResponses: (store: LoopFlowStore) => Promise<void>;
+    releaseLabelDrafts: () => Promise<void>;
   }
 }
 
@@ -41,12 +42,10 @@ const slowDescription = "Waits for a slow check";
 
 /** How long the fixture holds a delayed draft check answer. */
 const CHECK_DELAY_MS = 1_000;
-/** Lets a wait for a delayed answer outlast the delay on a busy runner. */
-const delayedAnswer = { timeout: CHECK_DELAY_MS + 5_000 };
 
 /**
  * Refuses the color b60205 and a description over 100 characters, fails the check of one
- * description, and passes another after `CHECK_DELAY_MS`.
+ * description, and holds another until the test releases it.
  */
 const labelDrafts: LoopFlowStore["labelDrafts"] = [
   {
@@ -61,7 +60,7 @@ const labelDrafts: LoopFlowStore["labelDrafts"] = [
     delayMs: CHECK_DELAY_MS,
   },
   { when: { description: failingDescription }, status: 500 },
-  { when: { description: slowDescription }, delayMs: CHECK_DELAY_MS },
+  { when: { description: slowDescription }, hold: true },
 ];
 
 let host: HTMLDivElement;
@@ -123,7 +122,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await expect.poll(() => client.isFetching(), delayedAnswer).toBe(0);
+  await expect.poll(() => client.isFetching()).toBe(0);
   flushSync(() => root.unmount());
   client.clear();
   host.remove();
@@ -135,7 +134,7 @@ const description = page.getByRole("textbox", { name: copy.description });
 it("keeps a color that the server refuses when Done comes before the check answers", async () => {
   await page.getByRole("button", { name: "#b60205" }).click();
   await done.click();
-  await expect.element(page.getByText(copy.problems.color), delayedAnswer).toBeVisible();
+  await expect.element(page.getByText(copy.problems.color)).toBeVisible();
   await expect
     .element(page.getByLabelText(copy.customColor))
     .toHaveAttribute("aria-invalid", "true");
@@ -153,9 +152,7 @@ it("keeps a color that the server refuses when Done comes before the check answe
 it("keeps a description that the server refuses when Done comes before the check answers", async () => {
   await description.fill(longDescription);
   await done.click();
-  await expect
-    .element(description, delayedAnswer)
-    .toHaveAccessibleDescription(copy.problems.description);
+  await expect.element(description).toHaveAccessibleDescription(copy.problems.description);
   await expect.element(description).toHaveAttribute("aria-invalid", "true");
   expect(apply).not.toHaveBeenCalled();
   await description.fill("Waits for design");
@@ -183,10 +180,14 @@ it("shows a failed check and applies nothing until a check answers", async () =>
 
 it("applies nothing when Cancel comes before the check answers", async () => {
   await description.fill(slowDescription);
-  await done.click();
-  await page.getByRole("button", { name: copy.cancel }).click();
-  expect(close).toHaveBeenCalledOnce();
-  await expect.poll(() => client.isFetching(), delayedAnswer).toBe(0);
+  try {
+    await done.click();
+    await page.getByRole("button", { name: copy.cancel }).click();
+    expect(close).toHaveBeenCalledOnce();
+  } finally {
+    await commands.releaseLabelDrafts();
+  }
+  await expect.poll(() => client.isFetching()).toBe(0);
   expect(apply).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledOnce();
 });

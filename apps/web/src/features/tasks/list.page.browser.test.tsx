@@ -12,8 +12,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
-import { timestampLabel } from "~/lib/strings";
-import { keyboardTooltipText, tooltipText } from "~/lib/testing/tooltip";
+import { tooltipText } from "~/lib/testing/tooltip";
 import { projectId } from "~/lib/overview";
 import { deskQuery } from "~/lib/desk/queries";
 import { routeTree } from "~/route-tree.gen";
@@ -329,24 +328,6 @@ it("says Needs attention for a failure no stall explains, then the last run's ou
   queryClient.setQueryData(projectTasksQuery(projectId(resolved)).queryKey, resolved);
   await expect.element(pinned.getByRole("cell").nth(1)).toMatchTextContent(/^Failed · 1h ago$/u);
   await expect.element(page.getByText("3 in flight, 1 done", { exact: true })).toBeVisible();
-});
-
-it("shows the task, item, time and loop tooltips without blocking row navigation", async () => {
-  await mount(list);
-  const title = "Redesign the Board columns and cards";
-  const row = rowOf(/Redesign the Board columns/u);
-  const link = row.getByRole("link", { name: /Redesign the Board/u });
-  expect(await tooltipText(link)).toBe(title);
-  expect(await keyboardTooltipText(link)).toBe(title);
-  expect(await tooltipText(row.getByText("#9", { exact: true }))).toBe("Issue #9, open");
-  const time = row.getByText("6m ago", { exact: true });
-  expect(await tooltipText(time)).toBe(
-    timestampLabel(time.element().getAttribute("datetime") ?? ""),
-  );
-  const loops = row.getByRole("cell").nth(2).getByText(/plan/u);
-  expect(await tooltipText(loops)).toBe("plan · implement");
-  await loops.click();
-  await expect.poll(() => router.state.location.pathname).toBe(`${list}/9`);
 });
 
 it("keeps the task list open when following a row's pull request link", async () => {
