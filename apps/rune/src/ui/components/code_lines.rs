@@ -1,10 +1,10 @@
 //! Syntax spans for inline code and diffs.
 
 use crate::theme::UsineTheme;
-use rune::{El, Span, rich};
+use rune::{Color, El, Span, rich};
 use rune_kit::syntax::{Syntax, SyntaxTheme, highlight, known};
 
-pub fn syntax_theme(theme: &UsineTheme) -> SyntaxTheme {
+pub(crate) fn syntax_theme(theme: &UsineTheme) -> SyntaxTheme {
     let c = &theme.colors;
     SyntaxTheme::from_kit(&theme.kit)
         .with(Syntax::Keyword, c.accent)
@@ -79,22 +79,26 @@ pub(crate) fn diff_spans<'a>(
 ) -> Vec<Vec<Span>> {
     let lines: Vec<_> = lines.collect();
     let mut result = vec![Vec::new(); lines.len()];
+    if !language.is_some_and(known) {
+        return result;
+    }
     let syntax = syntax_theme(theme);
     let mut offset = 0;
     for hunk in lines.chunk_by(|_, next| !matches!(next, HunkLine::Boundary)) {
         for old in [true, false] {
-            let mut indices = Vec::new();
-            let mut source = Vec::new();
-            for (i, line) in hunk.iter().enumerate() {
-                let text = match line {
-                    HunkLine::Removed(text) if old => text,
-                    HunkLine::Added(text) if !old => text,
-                    HunkLine::Context(text) => text,
-                    _ => continue,
-                };
-                indices.push(offset + i);
-                source.push(*text);
-            }
+            let (indices, source): (Vec<_>, Vec<_>) = hunk
+                .iter()
+                .enumerate()
+                .filter_map(|(i, line)| {
+                    let text = match line {
+                        HunkLine::Removed(text) if old => text,
+                        HunkLine::Added(text) if !old => text,
+                        HunkLine::Context(text) => text,
+                        _ => return None,
+                    };
+                    Some((offset + i, *text))
+                })
+                .unzip();
             for (index, spans) in indices
                 .into_iter()
                 .zip(line_spans(language, &source, &syntax))
@@ -105,6 +109,24 @@ pub(crate) fn diff_spans<'a>(
         offset += hunk.len();
     }
     result
+}
+
+/// Merge overlapping styles once when the file opens, before drawing either layout.
+pub(crate) fn with_word_changes(
+    code: &str,
+    mut spans: Vec<Span>,
+    changes: &[(usize, usize)],
+    background: Color,
+) -> Vec<Span> {
+    if changes.is_empty() {
+        return spans;
+    }
+    for &(start, end) in changes {
+        if start < end && code.get(start..end).is_some() {
+            spans.push(Span::new(start, end).bg(background, 0.0));
+        }
+    }
+    rune::text::flatten_spans(&spans)
 }
 
 /// Leave the diff marker in the row's base color.
@@ -167,6 +189,21 @@ mod tests {
                 assert!(line.get(span.start as usize..span.end as usize).is_some());
             }
         }
+    }
+
+    #[test]
+    fn word_background_preserves_the_keyword_color() {
+        let theme = UsineTheme::mocha();
+        let syntax = syntax_theme(&theme);
+        let code = "let x = 1;";
+        let spans = line_spans(Some("rust"), &[code], &syntax);
+        let bg = theme.colors.run_succeeded.alpha(0.26);
+        let merged = with_word_changes(code, spans[0].clone(), &[(0, 5)], bg);
+        assert!(merged.iter().any(|span| span.start == 0
+            && span.end >= 3
+            && span.color == Some(syntax.color(Syntax::Keyword))
+            && span.bg == Some(bg)));
+        assert!(merged.iter().all(|span| span.end <= 5 || span.bg.is_none()));
     }
 
     #[test]

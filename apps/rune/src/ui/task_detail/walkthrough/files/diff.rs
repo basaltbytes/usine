@@ -79,8 +79,12 @@ pub(super) fn render_expanded_diff(
                 .file_gap_expansions
                 .get(file_key)
                 .unwrap_or(&empty_expansions);
-            fallback_cached =
-                compute_cached_file_diff(file, &ctx.task_state.walkthrough.file_blobs, expansions);
+            fallback_cached = compute_cached_file_diff(
+                file,
+                &ctx.task_state.walkthrough.file_blobs,
+                expansions,
+                theme,
+            );
             &fallback_cached
         }
     };
@@ -116,7 +120,7 @@ pub(super) fn render_expanded_diff(
                             true,
                         );
                         if let Some(active) = s.active_task.as_mut() {
-                            active.recompute_open_file_diffs();
+                            active.recompute_open_file_diffs(&s.theme);
                         }
                     })
                     .build(&theme.kit)
@@ -140,12 +144,14 @@ pub(super) fn render_expanded_diff(
     let diff_content = match mode {
         WalkthroughDiffMode::Unified => {
             let mut list = col().key(format!("{file_key}-unified")).w_full();
-            for (idx, row_item) in cached.unified_rows.iter().enumerate() {
-                list = list.child(render_unified_row(file_key, idx, row_item, theme));
+            for (idx, (row_item, spans)) in
+                cached.unified_rows.iter().zip(&cached.spans).enumerate()
+            {
+                list = list.child(render_unified_row(file_key, idx, row_item, spans, theme));
             }
             col().w_full().scroll_x().child(list)
         }
-        WalkthroughDiffMode::Split => render_split_diff(file_key, &cached.split_rows, theme),
+        WalkthroughDiffMode::Split => render_split_diff(file_key, cached, theme),
     };
 
     body.child(diff_content)
@@ -204,7 +210,7 @@ fn render_mode_toolbar(
                 .file_diff_modes
                 .insert(fkey.clone(), modes[index]);
             if !active.walkthrough.file_diff_cache.contains_key(&fkey) {
-                active.recompute_open_file_diffs();
+                active.recompute_open_file_diffs(&s.theme);
             }
         }
     })

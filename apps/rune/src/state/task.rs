@@ -2,7 +2,11 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use crate::theme::UsineTheme;
+use crate::ui::components::code_lines::{HunkLine, diff_spans, with_word_changes};
+use rune::Span;
 use rune_kit::diff::{DiffMode, DiffState};
+use rune_kit::syntax::lang_for_path;
 use usine_rune_core::api::types::{
     FileChangesScope, FileChangesView, ItemView, PullRequestMergeCheckView, TaskItemView, TaskView,
 };
@@ -83,6 +87,8 @@ pub struct CachedFileDiff {
     pub resolved: FileContentResolution,
     pub unified_rows: Vec<UnifiedDiffRow>,
     pub split_rows: Vec<SplitDiffRow>,
+    /// Indexed by unified row. Each split column follows its side of the same rows.
+    pub spans: Vec<Vec<Span>>,
 }
 
 /// Resolves file contents and builds unified + split diff rows for one expanded walkthrough file.
@@ -90,6 +96,7 @@ pub fn compute_cached_file_diff(
     file: &WalkthroughFile,
     file_blobs: &HashMap<String, BlobLoadCache>,
     expansions: &HashMap<usize, GapExpansion>,
+    theme: &UsineTheme,
 ) -> CachedFileDiff {
     let blob_sha = match &file.diff {
         Some(WalkthroughFileDiff::Omitted { new_blob, .. }) => new_blob.as_deref(),
@@ -105,7 +112,34 @@ pub fn compute_cached_file_diff(
         }
         _ => (Vec::new(), Vec::new()),
     };
+    let lines = unified_rows.iter().map(|row| match row {
+        UnifiedDiffRow::Added { text, .. } => HunkLine::Added(text),
+        UnifiedDiffRow::Removed { text, .. } => HunkLine::Removed(text),
+        UnifiedDiffRow::Context { text, .. } => HunkLine::Context(text),
+        UnifiedDiffRow::HunkHeader(_) | UnifiedDiffRow::HunkGap(_) => HunkLine::Boundary,
+        UnifiedDiffRow::Meta(_) => HunkLine::Meta,
+    });
+    let spans = diff_spans(lang_for_path(&file.path), lines, theme);
+    let spans = unified_rows
+        .iter()
+        .zip(spans)
+        .map(|(row, spans)| match row {
+            UnifiedDiffRow::Added {
+                text, highlights, ..
+            } => with_word_changes(
+                text,
+                spans,
+                highlights,
+                theme.colors.run_succeeded.alpha(0.26),
+            ),
+            UnifiedDiffRow::Removed {
+                text, highlights, ..
+            } => with_word_changes(text, spans, highlights, theme.colors.run_failed.alpha(0.26)),
+            _ => spans,
+        })
+        .collect();
     CachedFileDiff {
+        spans,
         resolved,
         unified_rows,
         split_rows,
@@ -327,7 +361,7 @@ impl TaskState {
 
     /// Recomputes cached diff resolution and rows for every currently expanded walkthrough file so
     /// `view()` hits `file_diff_cache` in O(1) without re-patching or re-running word-diff.
-    pub fn recompute_open_file_diffs(&mut self) {
+    pub fn recompute_open_file_diffs(&mut self, theme: &UsineTheme) {
         self.walkthrough.file_diff_cache.clear();
         if self.walkthrough.expanded_files.is_empty() {
             return;
@@ -372,6 +406,7 @@ impl TaskState {
                                 file,
                                 &self.walkthrough.file_blobs,
                                 expansions,
+                                theme,
                             );
                             self.walkthrough.file_diff_cache.insert(file_key, cached);
                         }
@@ -391,6 +426,7 @@ impl TaskState {
                             file,
                             &self.walkthrough.file_blobs,
                             expansions,
+                            theme,
                         );
                         self.walkthrough.file_diff_cache.insert(file_key, cached);
                     }

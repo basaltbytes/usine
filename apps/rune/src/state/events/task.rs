@@ -274,6 +274,7 @@ impl AppState {
         pruned: bool,
     ) {
         let mut save_cmd: Option<AppCommand> = None;
+        let theme = self.theme.clone();
         if let Some(active) = self.task_for_output(&run_id, &name)
             && let Some(output) = active.task.as_ref().and_then(|t| {
                 t.outputs
@@ -335,7 +336,7 @@ impl AppState {
                     review.state = Some(rec.state);
                 }
             }
-            active.recompute_open_file_diffs();
+            active.recompute_open_file_diffs(&theme);
         }
         if let Some(cmd) = save_cmd {
             self.send(cmd);
@@ -375,7 +376,7 @@ impl AppState {
                         blob.failed = true;
                     }
                 }
-                active.recompute_open_file_diffs();
+                active.recompute_open_file_diffs(&self.theme);
             }
         }
     }
