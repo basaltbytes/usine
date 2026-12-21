@@ -30,6 +30,8 @@ The board loads more cards when a lane has 400 pixels or less left to scroll. Us
 
 On [the task page](../docs/src/content/docs/guides/use-the-desktop-app.md#review-a-task), select **Download JSON** to save a step output. Use the debug scenes `task-multi-repo`, `task-truncated`, `task-files-no-attempts`, and `task-files-no-commits` to inspect the repository filter, GitHub link, and comparison messages.
 
+Use the `task-walkthrough`, `run-tools`, and `history` scenes to inspect syntax highlighting in code excerpts and diffs. The walkthrough caches syntax colors and word backgrounds for both **Unified** and **Split** views.
+
 ## Run details
 
 [Inspect a run](../docs/src/content/docs/guides/use-the-desktop-app.md#inspect-a-run) on the run page or in the drawer. Both show the current attempt or wait reason, warn about personal token access, and offer retries with the current agent when its definition has changed and the server allows it.
