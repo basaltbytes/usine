@@ -1,9 +1,10 @@
 use super::DisclosureScope;
 use crate::state::{AppState, DisclosureState};
 use crate::theme::{UsineTheme, icons, rgb, tone_border};
+use crate::ui::components::code_lines::{HunkLine, diff_spans, prefixed_code, syntax_theme};
 use crate::ui::components::{inset_header_corners, surface_card};
 use rune::{Color, El, Span, Tx, col, icon, rich, row, text};
-use rune_kit::syntax::{Syntax, SyntaxTheme, lang_for_path};
+use rune_kit::syntax::lang_for_path;
 use rune_kit::{
     Button, ButtonVariant, CodeView, ControlSize, IconButton, IconButtonVariant, ScrollBar,
 };
@@ -64,7 +65,19 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
 
     let mut body = col().w_full().py(4.0);
     let total = lines.len();
-    for line in lines.into_iter().take(MAX_DIFF_LINES) {
+    let lines = &lines[..total.min(MAX_DIFF_LINES)];
+    let spans = diff_spans(
+        lang_for_path(title),
+        lines.iter().map(|line| match line {
+            DiffLine::Added { text, .. } => HunkLine::Added(text),
+            DiffLine::Removed { text, .. } => HunkLine::Removed(text),
+            DiffLine::Context { text, .. } => HunkLine::Context(text),
+            DiffLine::HunkHeader { .. } => HunkLine::Boundary,
+            DiffLine::Meta { .. } => HunkLine::Meta,
+        }),
+        theme,
+    );
+    for (line, spans) in lines.iter().zip(spans) {
         let (bg, gutter_txt, prefix, line_txt, ink) = match line {
             DiffLine::HunkHeader { text: t } => (
                 theme.colors.info.alpha(0.10),
@@ -123,7 +136,7 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
             );
         }
         line_row = line_row.child(
-            text(format!("{prefix}{line_txt}"))
+            prefixed_code(prefix, line_txt, spans)
                 .font(theme.kit.ty.mono)
                 .color(ink)
                 .wrap()
@@ -150,29 +163,6 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
         .border_layout()
         .child(header)
         .child(body)
-}
-
-/// Builds a themed [`SyntaxTheme`] without `Color::mix`.
-pub fn syntax_theme(theme: &UsineTheme) -> SyntaxTheme {
-    let c = &theme.colors;
-    SyntaxTheme::from_kit(&theme.kit)
-        .with(Syntax::Keyword, c.accent)
-        .with(Syntax::String, c.run_succeeded)
-        .with(Syntax::Number, c.needs_you)
-        .with(Syntax::Comment, c.text_faint)
-        .with(Syntax::Type, c.warning)
-        .with(Syntax::Function, c.run_active)
-        .with(Syntax::Property, c.info)
-        .with(Syntax::Punctuation, c.text_muted)
-        .with(Syntax::Inserted, c.run_succeeded)
-        .with(Syntax::Deleted, c.run_failed)
-        .with(Syntax::Parameter, c.text_secondary)
-        .with(Syntax::Heading, c.accent)
-        .with(Syntax::Link, c.info)
-        .with(Syntax::Operator, c.info)
-        .with(Syntax::Regex, c.run_failed)
-        .with(Syntax::Attribute, c.warning)
-        .with(Syntax::Variable, c.text)
 }
 
 /// Maps an [`AnsiColor`] onto the themed terminal palette.
