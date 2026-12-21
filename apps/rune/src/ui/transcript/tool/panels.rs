@@ -17,7 +17,13 @@ const MAX_CODE_CHARS: usize = 16_000;
 const MAX_CODE_PANEL_HEIGHT: f32 = 384.0;
 
 /// Renders a unified diff patch using `parse_unified_diff` with sRGB green/red line tints.
-pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &UsineTheme) -> El {
+pub(super) fn diff_panel_el(
+    title: &str,
+    path: Option<&str>,
+    patch: &str,
+    key_suffix: &str,
+    theme: &UsineTheme,
+) -> El {
     let lines = parse_unified_diff(patch);
     let copy_text = patch.to_owned();
 
@@ -67,7 +73,7 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
     let total = lines.len();
     let lines = &lines[..total.min(MAX_DIFF_LINES)];
     let spans = diff_spans(
-        lang_for_path(title),
+        path.and_then(lang_for_path),
         lines.iter().map(|line| match line {
             DiffLine::Added { text, .. } => HunkLine::Added(text),
             DiffLine::Removed { text, .. } => HunkLine::Removed(text),

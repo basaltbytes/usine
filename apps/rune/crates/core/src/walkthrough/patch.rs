@@ -100,7 +100,8 @@ pub struct SplitCell {
     pub line: u64,
     pub kind: SplitCellKind,
     pub text: String,
-    pub highlights: Vec<(usize, usize)>,
+    /// Index into the unified rows returned by the same call to `build_file_diff_rows`.
+    pub unified_index: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

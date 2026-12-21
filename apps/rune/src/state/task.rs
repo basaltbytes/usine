@@ -87,7 +87,7 @@ pub struct CachedFileDiff {
     pub resolved: FileContentResolution,
     pub unified_rows: Vec<UnifiedDiffRow>,
     pub split_rows: Vec<SplitDiffRow>,
-    /// Indexed by unified row. Each split column follows its side of the same rows.
+    /// Both layouts share these spans through the unified row index.
     pub spans: Vec<Vec<Span>>,
 }
 

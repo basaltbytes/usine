@@ -121,17 +121,29 @@ pub(super) fn present_file(
         && let Some(req_changes) = parse_file_changes(request.get("changes"))
     {
         for file in req_changes {
-            input_sections.push(code_section(&file.path, &file.diff, "diff"));
+            input_sections.push(ToolSection::Diff {
+                title: file.path.clone(),
+                path: Some(file.path),
+                patch: file.diff,
+            });
         }
     }
 
     let output_sections = if let Some(res_changes) = parse_file_changes(result.get("changes")) {
         res_changes
             .into_iter()
-            .map(|f| code_section(&format!("{} · {}", f.path, f.kind_type), &f.diff, "diff"))
+            .map(|file| ToolSection::Diff {
+                title: format!("{} · {}", file.path, file.kind_type),
+                path: Some(file.path),
+                patch: file.diff,
+            })
             .collect()
     } else if let Some(patch_text) = patch {
-        let mut sections = vec![code_section(path.unwrap_or("Changes"), patch_text, "diff")];
+        let mut sections = vec![ToolSection::Diff {
+            title: path.unwrap_or("Changes").to_owned(),
+            path: path.map(ToOwned::to_owned),
+            patch: patch_text.to_owned(),
+        }];
         let mut without_details = result.clone();
         without_details.shift_remove("details");
         if !without_details.is_empty() {

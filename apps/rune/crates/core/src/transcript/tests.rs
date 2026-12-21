@@ -640,7 +640,7 @@ fn present_tool_covers_command_read_edit_agent_mcp_wrapped_and_text_blocks() {
     assert!(edit_patched.patch_first);
     assert!(matches!(
         &edit_patched.output_sections[0],
-        ToolSection::Code { language, .. } if language == "diff"
+        ToolSection::Diff { path: Some(path), .. } if path == "src/count.ts"
     ));
 
     // 4. Edit with old_string/new_string and no patch -> Before/After in input, patch_first == false

@@ -226,15 +226,6 @@ const SPLIT_ROW_H: f32 = 22.0;
 /// keeping the center divider dead-straight regardless of line length.
 pub(super) fn render_split_diff(file_key: &str, cached: &CachedFileDiff, theme: &UsineTheme) -> El {
     let split_rows = &cached.split_rows;
-    let rows = cached.unified_rows.iter().zip(&cached.spans);
-    let mut left_spans = rows.clone().filter_map(|(row, spans)| match row {
-        UnifiedDiffRow::Removed { .. } | UnifiedDiffRow::Context { .. } => Some(spans.as_slice()),
-        _ => None,
-    });
-    let mut right_spans = rows.filter_map(|(row, spans)| match row {
-        UnifiedDiffRow::Added { .. } | UnifiedDiffRow::Context { .. } => Some(spans.as_slice()),
-        _ => None,
-    });
     let mut container = col().key(format!("{file_key}-split")).w_full();
     let mut i = 0;
 
@@ -279,12 +270,9 @@ pub(super) fn render_split_diff(file_key: &str, cached: &CachedFileDiff, theme: 
                 let mut right_lines = col().w_full();
                 while let Some(SplitDiffRow::Pair { left, right }) = split_rows.get(i) {
                     left_lines =
-                        left_lines.child(render_split_line(left.as_ref(), &mut left_spans, theme));
-                    right_lines = right_lines.child(render_split_line(
-                        right.as_ref(),
-                        &mut right_spans,
-                        theme,
-                    ));
+                        left_lines.child(render_split_line(left.as_ref(), &cached.spans, theme));
+                    right_lines =
+                        right_lines.child(render_split_line(right.as_ref(), &cached.spans, theme));
                     i += 1;
                 }
                 let left_pane = col()
@@ -317,11 +305,7 @@ pub(super) fn render_split_diff(file_key: &str, cached: &CachedFileDiff, theme: 
     container
 }
 
-fn render_split_line<'a>(
-    cell: Option<&SplitCell>,
-    spans: &mut impl Iterator<Item = &'a [Span]>,
-    theme: &UsineTheme,
-) -> El {
+fn render_split_line(cell: Option<&SplitCell>, spans: &[Vec<Span>], theme: &UsineTheme) -> El {
     let base_row = row().w_full().h(SPLIT_ROW_H).px(6.0).gap(6.0).center_y();
 
     let Some(cell) = cell else {
@@ -366,7 +350,7 @@ fn render_split_line<'a>(
                 .child(text(sign).font(theme.kit.ty.mono).color(sign_color)),
         )
         .child(
-            rich(&cell.text, spans.next().unwrap_or_default().to_vec())
+            rich(&cell.text, spans[cell.unified_index].clone())
                 .nowrap()
                 .font(theme.kit.ty.mono)
                 .color(code_color),
