@@ -131,6 +131,13 @@ fn render_revision_detail_body(
         for (idx, change) in detail.changes.iter().enumerate() {
             let before = format_revision_value(change.before.as_ref());
             let after = format_revision_value(change.after.as_ref());
+            let language = change
+                .after
+                .as_ref()
+                .filter(|value| !value.is_null())
+                .or(change.before.as_ref())
+                .filter(|value| value.is_object() || value.is_array())
+                .map(|_| "json");
             let safe_entity = sanitize_key_segment(&change.key.as_key_string());
             let title = format!("{} / {}", change.key.kind, change.key.identifier);
             body = body.child(unified_diff_view(
@@ -138,6 +145,7 @@ fn render_revision_detail_body(
                 &title,
                 &before,
                 &after,
+                language,
                 theme,
             ));
         }
