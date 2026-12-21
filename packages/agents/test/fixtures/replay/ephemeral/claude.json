@@ -1,6 +1,6 @@
 {
   "protocol": "claude-sdk",
-  "harnessVersion": "2.1.311",
+  "harnessVersion": "2.1.354",
   "model": "claude-sonnet-5-5",
   "scenario": "ephemeral",
   "environment": {
@@ -185,7 +185,7 @@
         ],
         "terminal_slash_commands": ["doctor", "color", "focus", "reload-plugins"],
         "apiKeySource": "none",
-        "claude_code_version": "2.1.311",
+        "claude_code_version": "2.1.354",
         "output_style": "default",
         "agents": ["claude", "Explore", "general-purpose", "Plan", "statusline-setup"],
         "skills": [
