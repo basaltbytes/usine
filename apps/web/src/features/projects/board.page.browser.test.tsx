@@ -324,13 +324,10 @@ it("loads every Done card as the virtual lane scrolls", async () => {
     for (const offset of [50, 100]) {
       scroller.scrollTop = scroller.scrollHeight;
       await expect
-        .poll(
-          () => {
-            scroller.scrollTop = scroller.scrollHeight;
-            return offsets.includes(offset);
-          },
-          { timeout: 10_000 },
-        )
+        .poll(() => {
+          scroller.scrollTop = scroller.scrollHeight;
+          return offsets.includes(offset);
+        })
         .toBe(true);
     }
     await expect
