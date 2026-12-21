@@ -58,6 +58,9 @@ except ValueError:
 print(error.get("code", "unknown") if isinstance(error, dict) else "unknown")
 ' <<< "$response")
     printf '%s %s\n' "$status" "$code" >&2
+    if [ -n "$response" ]; then
+      printf '%s\n' "$response" >&2
+    fi
     return 22
   fi
   printf '%s' "$response"

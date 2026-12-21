@@ -4,6 +4,7 @@ cd "$(dirname "$0")"
 
 python3 -I - <<'PY'
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 import os
 import subprocess
 import tempfile
@@ -39,9 +40,11 @@ with tempfile.TemporaryDirectory() as state, HTTPServer(("127.0.0.1", 0), Instan
     result = run("./wait-change.sh")
     assert result.returncode == 0 and result.stdout == refusal, result
 
+    invalid = b'{"code":"request.invalid","data":{"field":"limit"},"message":"Expected a number."}'
+    server.overview = 400, invalid
     result = run("./usine-api.sh", "GET", "/api/overview")
     assert result.returncode != 0 and not result.stdout, result
-    assert result.stderr == "401 auth.unauthenticated\n", result
+    assert result.stderr == f"400 request.invalid\n{invalid.decode()}\n", result
 
     server.overview = 503, b'{"code":"usine.unavailable"}'
     result = run("./overview.sh")
@@ -57,4 +60,24 @@ with tempfile.TemporaryDirectory() as state, HTTPServer(("127.0.0.1", 0), Instan
     result = run("./overview.sh")
     assert result.returncode == 0 and "### Running (0)" in result.stdout, result
     server.shutdown()
+    server.server_close()
+
+    gh = Path(state) / "gh"
+    gh.write_text("""#!/bin/sh
+case "$1" in
+    pr) echo '[]' ;;
+    repo) echo main ;;
+    run) exit "${GH_RUN_STATUS:-0}" ;;
+esac
+""")
+    gh.chmod(0o700)
+    env.update(PATH=f"{state}:{env['PATH']}", USINE_REPOS="example/repo", GH_RUN_STATUS="0")
+    result = run("./overview.sh")
+    assert result.returncode == 0 and "overview unreachable\n" in result.stdout, result
+    assert "### Open agent PRs" in result.stdout and "### Failed default-branch workflows" in result.stdout, result
+
+    # A failed workflow lookup also makes the report exit nonzero during the outage.
+    env["GH_RUN_STATUS"] = "1"
+    result = run("./wait-change.sh", "1")
+    assert result.returncode == 0 and result.stdout.endswith("has not answered for 4 polls\n"), result
 PY
