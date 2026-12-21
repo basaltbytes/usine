@@ -4,7 +4,7 @@ Produce `.scratchpad/orchestrating-usine/env.sh` with these variables. Every scr
 
 ```sh
 USINE_URL=        # operator API base, no trailing slash
-USINE_TOKEN=      # bearer token, empty while the API has no auth
+USINE_TOKEN=      # bearer token for the operator API
 USINE_SSH=        # ssh destination of the orchestrator host, empty when local
 USINE_DIR=        # instance folder on that host
 USINE_BIN=        # absolute path of the usine executable on that host
@@ -48,7 +48,9 @@ The API is on loopback on the host. Reach it one of three ways, in order of pref
 
 ## Token
 
-While `GET /api/version` answers without a header, leave `USINE_TOKEN` empty. Once it returns 401, the admin token is a mode 0600 file in the instance folder on the host; read it with `ssh <dest> cat <path>` into the variable, never onto a command line.
+Read `.usine/admin-token` in the instance folder on the host into `USINE_TOKEN`. For a remote instance, use `ssh <dest> cat <path>` and capture the output directly. Keep the token out of command lines and logs.
+
+The instance writes a new token on every start. If `scripts/overview.sh` or `scripts/wait-change.sh` reports `401 auth.unauthenticated`, refresh `USINE_TOKEN` in `env.sh` and rerun `scripts/overview.sh`. The public `GET /api/version` endpoint accepts requests without a token.
 
 ## Repositories, workers, labels
 
@@ -82,4 +84,4 @@ EOF
 chmod 600 .scratchpad/orchestrating-usine/env.sh
 ```
 
-Verify with `scripts/usine-api.sh GET /api/version`.
+Verify access with `scripts/usine-api.sh GET /api/overview`.

@@ -3,11 +3,23 @@
 # workers, upgrade state, open agent PRs, failed default-branch workflows, recent server errors.
 . "$(dirname "$0")/lib.sh"
 
-echo "## $(date -u +%Y-%m-%dT%H:%MZ) $USINE_URL"
 version=$(usine_api GET /api/version 2>/dev/null || echo '"unreachable"')
+ov=$(usine_api GET /api/overview 2>&1) || {
+  if [ "$?" -eq 22 ]; then
+    summary=${ov%%$'\n'*}
+    hint=""
+    if [[ "$summary" == "401 "* ]]; then
+      hint=" - re-read the admin token into env.sh (discover.md, Token)"
+    fi
+    printf 'instance API refused the request: %s%s\n' "$summary" "$hint"
+    exit 1
+  fi
+  ov=""
+}
+
+echo "## $(date -u +%Y-%m-%dT%H:%MZ) $USINE_URL"
 echo "version: $version"
 
-ov=$(usine_api GET /api/overview 2>/dev/null || true)
 if [ -z "$ov" ]; then
   echo "overview unreachable"
 else

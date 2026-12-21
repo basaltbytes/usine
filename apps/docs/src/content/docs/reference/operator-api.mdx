@@ -17,6 +17,8 @@ Authenticate with `Authorization: Bearer <token>` or a browser `usine_session` c
 
 A device token's `pluginOperations` lists the operations of loaded plugins, such as `sentry.recheck`, that it may call through [the operations route](#calling-an-operation), and that an agent with it may call through the MCP tool `callOperation`. The list binds every device token, with or without an operation ceiling; a browser session may call every operation that its permissions allow. The list is empty by default, and `GET /api/operations` lists the operations that you can pick from, each with its `label`, `permission`, `scope`, `confirm`, and the JSON Schema of its `parameters`. You can list an operation only when a loaded plugin declares it, otherwise HTTP 400 `auth.unknown_plugin_operations`, and when you hold its permission in some scope, otherwise HTTP 403 `auth.plugin_operations_exceeded`. The core's `usine.*` operations are never listed: a token calls them with their typed endpoint's ID in its ceiling. A name that the token lists already stays when no loaded plugin declares it, and admits nothing. The **Tokens** page shows each token's plugin operations and lets you pick them.
 
+To check a local admin token, call `GET /api/overview`. The public `GET /api/version` endpoint succeeds even if the token has expired. If a script receives HTTP 401 `auth.unauthenticated` after a restart, read the new token from `.usine/admin-token` in the instance folder.
+
 Use HTTPS behind a reverse proxy for remote access, and URL-encode path segments containing slashes (such as `owner/name` repository IDs and `project/loop` identifiers).
 
 ## MCP tools
