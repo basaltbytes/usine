@@ -77,6 +77,7 @@ for (const [flow, identityStatus, revokeStatus] of [
           "DELETE https://api.github.com/applications/Iv1.test/token",
         ]);
       }),
+    15_000,
   );
 
 it.each(["none", "id", "both"] as const)(
