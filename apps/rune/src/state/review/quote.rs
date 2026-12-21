@@ -9,7 +9,7 @@ pub struct Quote {
     pub to: u32,
     pub pull: u64,
     pub commit: String,
-    text: String,
+    text: Result<String, &'static str>,
 }
 
 impl Quote {
@@ -34,26 +34,29 @@ impl Quote {
                 numbers.next()?
             }
         };
-        let mut quote = Self {
+        let (from, to) = (start.min(end), start.max(end));
+        let text = if to - from >= 200 {
+            Err("Select 200 lines or fewer.")
+        } else {
+            (from..=to)
+                .map(|line| diff.line_text(range.file, LineRef::new(side, line)))
+                .collect::<Option<Vec<_>>>()
+                .map(|lines| lines.join("\n"))
+                .ok_or("Select a range without gaps in the diff.")
+        };
+        Some(Self {
             path: file.path().to_owned(),
             side,
-            from: start.min(end),
-            to: start.max(end),
+            from,
+            to,
             pull,
             commit: head.chars().take(12).collect(),
-            text: String::new(),
-        };
-        if !quote.too_long() {
-            quote.text = (quote.from..=quote.to)
-                .map(|line| diff.line_text(range.file, LineRef::new(side, line)))
-                .collect::<Option<Vec<_>>>()?
-                .join("\n");
-        }
-        Some(quote)
+            text,
+        })
     }
 
-    pub fn too_long(&self) -> bool {
-        self.to - self.from >= 200
+    pub fn problem(&self) -> Option<&'static str> {
+        self.text.as_ref().err().copied()
     }
 
     pub fn side_name(&self) -> &'static str {
@@ -68,23 +71,23 @@ impl Quote {
     }
 
     pub fn matches(&self, diff: &DiffState, file: usize) -> bool {
-        self.text
-            .split('\n')
+        let Ok(text) = &self.text else { return false };
+        text.split('\n')
             .map(Some)
             .eq((self.from..=self.to)
                 .map(|line| diff.line_text(file, LineRef::new(self.side, line))))
     }
 
-    pub fn message(&self, question: &str) -> String {
-        let longest = self
-            .text
+    pub fn message(&self, question: &str) -> Option<String> {
+        let text = self.text.as_ref().ok()?;
+        let longest = text
             .split(|ch| ch != '`')
             .map(str::len)
             .max()
             .unwrap_or_default();
         let fence = "`".repeat((longest + 1).max(3));
         let language = lang_for_path(&self.path).unwrap_or_default();
-        format!(
+        Some(format!(
             "Diff quote: `{}` {} lines {}-{} of #{} at `{}`\n\n{fence}{language}\n{}\n{fence}\n\n{question}",
             self.path,
             self.side_name(),
@@ -92,8 +95,8 @@ impl Quote {
             self.to,
             self.pull,
             self.commit,
-            self.text
-        )
+            text
+        ))
     }
 
     pub fn parse(body: &str) -> Option<(Self, &str)> {
@@ -126,7 +129,7 @@ impl Quote {
                 to,
                 pull: pull.parse().ok()?,
                 commit: commit.into(),
-                text: text.into(),
+                text: Ok(text.into()),
             },
             question,
         ))
@@ -147,10 +150,10 @@ mod tests {
             to: 4,
             pull: 188,
             commit: "abcdef123456".into(),
-            text: "first\n```\nlast".into(),
+            text: Ok("first\n```\nlast".into()),
         };
         let question = "What changed?\nWhy?";
-        let body = quote.message(question);
+        let body = quote.message(question).unwrap();
         assert_eq!(
             body,
             "Diff quote: `src/lib.rs` old lines 2-4 of #188 at `abcdef123456`\n\n````rust\nfirst\n```\nlast\n````\n\nWhat changed?\nWhy?"

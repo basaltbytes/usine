@@ -20,7 +20,7 @@ impl RuntimeActor {
     }
 
     pub(super) fn load_task_review(
-        &mut self,
+        &self,
         request: u64,
         project: String,
         anchor: crate::api::types::ConversationAnchorPayload,

@@ -121,7 +121,7 @@ impl TaskReview {
         if let Some(q) = &self.draft
             && q.pull == pull
             && let Some(file) = diff.file_index(&q.path)
-            && (q.too_long() || q.matches(diff, file))
+            && (q.problem().is_some() || q.matches(diff, file))
         {
             annotations.push(Annotation::new(file, q.last_line(), QUESTION));
         }
@@ -129,18 +129,20 @@ impl TaskReview {
     }
 
     pub fn problem(&self) -> Option<&str> {
-        if self.draft.as_ref().is_some_and(Quote::too_long) {
-            Some("Select 200 lines or fewer.")
+        if let Some(problem) = self.draft.as_ref().and_then(Quote::problem) {
+            Some(problem)
+        } else if let Some(error) = self.error.as_deref() {
+            Some(error)
         } else if let Lookup::Failed(error) = &self.lookup {
             Some(error)
         } else {
-            self.error.as_deref()
+            None
         }
     }
 
     pub fn can_send(&self) -> bool {
         self.sending.is_none()
-            && self.draft.as_ref().is_some_and(|q| !q.too_long())
+            && self.draft.as_ref().is_some_and(|q| q.problem().is_none())
             && !self.input.text.trim().is_empty()
             && (self.conversation.is_some() || !matches!(self.lookup, Lookup::Loading { .. }))
     }
@@ -151,7 +153,7 @@ impl TaskState {
         ConversationAnchorPayload::task_review(&self.key.repository, self.key.number)
     }
 
-    pub fn annotate_reviews(&mut self) {
+    fn annotate_reviews(&mut self) {
         for (pull, diff) in &mut self.pr_diff_states {
             self.review.annotate(*pull, diff);
         }
@@ -172,6 +174,23 @@ impl TaskState {
         self.review.error = None;
         self.review.open = None;
         self.annotate_reviews();
+    }
+
+    pub fn dismiss_review(&mut self) -> bool {
+        if self.active_tab != Some(TaskTab::Files) {
+            return false;
+        }
+        if self.review.open.take().is_some() {
+            return true;
+        }
+        if self.review.draft.is_some()
+            && self.review.input.text.is_empty()
+            && self.review.sending.is_none()
+        {
+            self.cancel_question();
+            return true;
+        }
+        false
     }
 
     pub fn cancel_question(&mut self) {
@@ -288,7 +307,9 @@ impl AppState {
             return;
         };
         let Some(view) = &task.task else { return };
-        let body = quote.message(task.review.input.text.trim());
+        let Some(body) = quote.message(task.review.input.text.trim()) else {
+            return;
+        };
         let request = request_id();
         let cmd = if let Some(id) = &task.review.conversation {
             AppCommand::SendConversationMessage {
@@ -325,6 +346,10 @@ impl AppState {
         request: u64,
         result: Result<Option<ConversationView>, String>,
     ) {
+        let active = self
+            .active_task
+            .as_ref()
+            .is_some_and(|t| t.review.sending == Some(request));
         let Some(task) = self.task_for_question(request) else {
             return;
         };
@@ -334,7 +359,11 @@ impl AppState {
                 if let Some(view) = created {
                     task.set_review(Some(&view));
                 }
-                self.load_task_review();
+                if active {
+                    self.load_task_review();
+                } else {
+                    task.review.leave();
+                }
             }
             Err(error) => {
                 task.review.sending = None;

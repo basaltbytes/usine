@@ -39,6 +39,7 @@ impl AppState {
                 } else if was_ready && !ready {
                     // The actor drops results from the previous server generation.
                     self.clear_pending_actions();
+                    self.interrupt_reviews();
                     self.setup_read = SetupRead::Idle;
                     for lane in self.folded_lanes.values_mut() {
                         if matches!(lane.page, LanePage::Loading(_) | LanePage::Retry(_)) {
@@ -51,6 +52,7 @@ impl AppState {
                 }
                 self.server = snapshot;
                 if ready && !was_ready {
+                    self.load_task_review();
                     tx.instant();
                 }
             }
