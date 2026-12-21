@@ -166,14 +166,16 @@ export const toolServer = (server: ClaudeToolServer): McpServer => {
 /** Provides `ClaudeSdk` through the installed Agent SDK, exposing output messages as JSON for decoding by the child backend. */
 export const claudeSdkLive = Layer.succeed(ClaudeSdk)({
   open: (input, options, tools) => {
+    // Only attribution goes on the command line. Workers before 2.1.327 can't read settings on stdin.
+    const launch: Options = { ...options, settingsDelivery: "argv" };
     const query = openClaudeQuery({
       // SAFETY: ClaudeUserMessage is the streaming-input subset of SDKUserMessage.
       prompt: input as AsyncIterable<SDKUserMessage>,
       options:
         tools.length === 0
-          ? options
+          ? launch
           : {
-              ...options,
+              ...launch,
               mcpServers: Object.fromEntries(
                 tools.map((server) => [
                   server.name,

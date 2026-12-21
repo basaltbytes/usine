@@ -1,6 +1,6 @@
 {
   "protocol": "claude-sdk",
-  "harnessVersion": "2.1.311",
+  "harnessVersion": "2.1.354",
   "model": "claude-sonnet-5-5",
   "scenario": "early-exit",
   "environment": {

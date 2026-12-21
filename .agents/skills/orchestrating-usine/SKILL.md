@@ -29,7 +29,7 @@ Repeat until the human says stop. Every pass ends with the ledger updated and, w
    | PR `ready-to-merge` | Follow **Merge**. |
    | PR `ci=incomplete`: a workflow run failed or was canceled with no failed job, or the gate workflow run has no gate job | GitHub Actions didn't create every job. Rerun the named runs with `gh run rerun <id>`; neither usine nor the agents can. When a CI wait ended in Needs attention for it, apply the completion labels after the checks pass and mark the run resolved. |
    | PR conflicting, no loop on it | Load `resolving-merge-conflicts`, or relabel so the configured recovery loop takes it. |
-   | PR blocked: the loops can't move it (a second budget exhaustion, a fix round that fails the same way twice, a dependency the factory can't produce) | Dispatch a local Opus 5.5 agent at high effort (`Agent` with `model: opus`, `effort: high`) in its own worktree to finish the PR, with the findings and the CI output in its brief. Review and merge it like any agent PR. |
+   | PR blocked: the loops can't move it (a second budget exhaustion, a fix round that fails the same way twice, a dependency the factory can't produce) | Dispatch a local Opus 5.6 agent at high effort (`Agent` with `model: opus`, `effort: high`) in its own worktree to finish the PR, with the findings and the CI output in its brief. Review and merge it like any agent PR. |
    | Worker silent, provider unreachable, preflight failed | Check the worker over SSH if `env.sh` has a destination. File an issue; put host-level fixes under Actions. |
    | Upgrade available | Follow **Instance changes**. |
    | Idle slots and an empty Ready lane | Queue the next issues from the order the human gave. Never invent priorities; ask under Decisions. |

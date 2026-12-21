@@ -39,8 +39,10 @@ Deploy a gateway so real GitHub and model credentials stay off private SSH worke
 4. Install the pinned harnesses on the orchestrator so usine can run their login commands:
 
    ```sh
-   npm install --global @anthropic-ai/claude-code@2.1.335 @openai/codex@0.177.1
+   npm install --global @anthropic-ai/claude-code@2.1.354 @openai/codex@0.177.1
    ```
+
+   To use `claude-opus-5-6` or `claude-sonnet-5-6`, make sure the worker also runs Claude Code 2.1.354 or later and the provider account has access to the model.
 
    Linux also requires `script` (from `util-linux`) and `curl` on the gateway.
 
