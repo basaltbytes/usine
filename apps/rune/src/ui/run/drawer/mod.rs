@@ -81,7 +81,6 @@ fn loading_drawer_card(preview: Option<&str>, theme: &UsineTheme) -> El {
         )
         .child(loading_skeleton_panel(
             preview.unwrap_or("Loading run…"),
-            "Fetching run details and transcript events.",
             4,
             theme,
         ))
@@ -151,7 +150,7 @@ fn loaded_drawer_card(
         .child(
             text(day_time_label(&run.opened_at))
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .help(format!("Opened {}", full_time_label(&run.opened_at))),
         );
 
@@ -193,14 +192,14 @@ fn loaded_drawer_card(
         header = header.child(
             text("Loop paused")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
     if let Some(reason) = &run.approval_reason {
         header = header.child(
             text(reason.clone())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .w_full(),
         );
@@ -252,7 +251,7 @@ fn loaded_drawer_card(
             card = card.child(
                 text(reason)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .wrap()
                     .w_full()
                     .px(16.0)
@@ -312,7 +311,7 @@ fn clickable_task_heading(task: &ResolvedTaskHeading, state: &AppState, theme: &
         .gap(6.0)
         .center_y()
         .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface0.alpha(0.65))
+        .hover(theme.colors.surface.alpha(0.65))
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             s.close_run_drawer();
@@ -332,7 +331,7 @@ fn clickable_task_heading(task: &ResolvedTaskHeading, state: &AppState, theme: &
         .children((!task.title.is_empty()).then(|| {
             text(task.title.clone())
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext1)
+                .color(theme.colors.text_secondary)
                 .truncate()
                 .grow(1.0)
                 .shrink()
@@ -631,7 +630,7 @@ fn steer_footer(
         .w_full()
         .px(16.0)
         .py(8.0)
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .corners([0.0, 0.0, theme.kit.radius.lg, theme.kit.radius.lg])
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .child(with_files(

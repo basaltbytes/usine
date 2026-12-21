@@ -5,13 +5,15 @@
 
 use std::path::{Path, PathBuf};
 
-use rune::{El, Tx, col, icon, row, text};
+use rune::{El, Tx, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
 use usine_rune_core::commands::{AppCommand, ServerPhase};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{gate_card, gate_screen, nested_standard_card, usine_mark_badge};
+use crate::ui::components::{
+    field_block, gate_card, gate_header, gate_screen, nested_standard_card,
+};
 use crate::ui::connections::{pick_instance_folder, submit_add_remote};
 
 /// Returns `true` when the app has loaded an empty connection list with no explicit CLI target
@@ -31,31 +33,7 @@ pub fn is_first_launch(state: &AppState) -> bool {
 
 /// Renders the calm first-launch onboarding screen with remote and local connection choices.
 pub fn view(state: &AppState, theme: &UsineTheme) -> El {
-    let header = row()
-        .w_full()
-        .gap(12.0)
-        .center_y()
-        .child(usine_mark_badge(48.0, false, theme))
-        .child(
-            col()
-                .gap(4.0)
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .child(
-                    text("Welcome to usine")
-                        .font(theme.heading_xl())
-                        .role("heading")
-                        .color(theme.colors.text),
-                )
-                .child(
-                    text("Connect to a remote instance or open a local instance folder.")
-                        .font(theme.kit.ty.ui)
-                        .color(theme.colors.subtext0)
-                        .wrap()
-                        .w_full(),
-                ),
-        );
+    let header = gate_header("Welcome to usine", None, false, theme);
 
     let card = gate_card("first-launch-card", theme)
         .child(header)
@@ -103,7 +81,7 @@ fn remote_section(state: &AppState, theme: &UsineTheme) -> El {
                 .center_y()
                 .child(
                     icon(&icons::SERVER, 15.0)
-                        .color(theme.colors.mauve)
+                        .color(theme.colors.accent)
                         .a11y_hidden(),
                 )
                 .child(
@@ -112,28 +90,14 @@ fn remote_section(state: &AppState, theme: &UsineTheme) -> El {
                         .color(theme.colors.text),
                 ),
         )
-        .child(
-            col()
-                .w_full()
-                .gap(4.0)
-                .child(
-                    text("Origin URL")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
-                )
-                .child(origin_input),
-        )
-        .child(
-            col()
-                .w_full()
-                .gap(4.0)
-                .child(
-                    text("Display name (optional)")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
-                )
-                .child(name_input),
-        );
+        .child(field_block("Origin URL", None, None, origin_input, theme))
+        .child(field_block(
+            "Display name (optional)",
+            None,
+            None,
+            name_input,
+            theme,
+        ));
 
     if let Some(err) = &state.add_remote_error {
         box_col = box_col.child(
@@ -179,7 +143,7 @@ fn local_section(state: &AppState, theme: &UsineTheme) -> El {
                 .center_y()
                 .child(
                     icon(&icons::FOLDER, 15.0)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .a11y_hidden(),
                 )
                 .child(
@@ -187,13 +151,6 @@ fn local_section(state: &AppState, theme: &UsineTheme) -> El {
                         .font(theme.kit.ty.ui_medium)
                         .color(theme.colors.text),
                 ),
-        )
-        .child(
-            text("Start a local server for an instance folder on this machine.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
-                .wrap()
-                .w_full(),
         )
         .child(
             row()

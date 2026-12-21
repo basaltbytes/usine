@@ -105,21 +105,21 @@ fn scope_toggle_pill(
         .center_y()
         .radius(999.0)
         .fill(if checked {
-            theme.colors.mauve.alpha(0.16)
+            theme.colors.accent.alpha(0.16)
         } else {
-            theme.colors.crust.alpha(0.65)
+            theme.colors.sunken.alpha(0.65)
         })
         .border(
             1.0,
             if checked {
-                tone_border(theme.colors.mauve)
+                tone_border(theme.colors.accent)
             } else {
                 theme.colors.border_subtle
             },
         );
 
     if checked {
-        pill = pill.child(icon(&icons::CHECK, 12.0).color(theme.colors.mauve));
+        pill = pill.child(icon(&icons::CHECK, 12.0).color(theme.colors.accent));
     }
     pill = pill.child(
         text(label.to_owned())
@@ -129,9 +129,9 @@ fn scope_toggle_pill(
                 theme.kit.ty.small
             })
             .color(if checked {
-                theme.colors.mauve
+                theme.colors.accent
             } else {
-                theme.colors.subtext0
+                theme.colors.text_muted
             })
             .single_line(),
     );
@@ -142,7 +142,7 @@ fn scope_toggle_pill(
         pill = pill
             .cursor(Cursor::Pointer)
             .focusable(true)
-            .hover_fill(theme.colors.surface0)
+            .hover_fill(theme.colors.surface)
             .on_press(on_toggle);
     }
     pill
@@ -205,7 +205,7 @@ pub(super) fn scope_matrix_el(
                             .child(
                                 text("Full administrative access across the instance and all projects.")
                                     .font(theme.kit.ty.small)
-                                    .color(theme.colors.subtext0)
+                                    .color(theme.colors.text_muted)
                                     .wrap(),
                             ),
                     )
@@ -276,7 +276,7 @@ pub(super) fn scope_matrix_el(
                             .child(
                                 text(proj_id.clone())
                                     .font(theme.mono_sm())
-                                    .color(theme.colors.subtext0),
+                                    .color(theme.colors.text_muted),
                             ),
                     )
                     .child(perms_row);
@@ -303,7 +303,7 @@ pub(super) fn scope_matrix_el(
     if own_grants.is_empty() {
         return text("Your current session has no transferable permission grants.")
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0);
+            .color(theme.colors.text_muted);
     }
 
     let mut pills = row()
@@ -362,14 +362,14 @@ fn plugin_operation_checkbox(
         .center_y()
         .radius(theme.kit.radius.sm)
         .fill(if checked {
-            theme.colors.mauve.alpha(0.14)
+            theme.colors.accent.alpha(0.14)
         } else {
-            theme.colors.crust.alpha(0.55)
+            theme.colors.sunken.alpha(0.55)
         })
         .border(
             1.0,
             if checked {
-                tone_border(theme.colors.mauve)
+                tone_border(theme.colors.accent)
             } else {
                 theme.colors.border_subtle
             },
@@ -381,20 +381,20 @@ fn plugin_operation_checkbox(
         .center()
         .radius(theme.kit.radius.xs)
         .fill(if checked {
-            theme.colors.mauve
+            theme.colors.accent
         } else {
-            theme.colors.surface0
+            theme.colors.surface
         })
         .border(
             1.0,
             if checked {
-                tone_border(theme.colors.mauve)
+                tone_border(theme.colors.accent)
             } else {
                 theme.colors.border_input
             },
         )
         .a11y_hidden()
-        .children(checked.then(|| icon(&icons::CHECK, 11.0).color(theme.colors.crust)));
+        .children(checked.then(|| icon(&icons::CHECK, 11.0).color(theme.colors.ink_on_accent)));
 
     let mut label_row = row().gap(8.0).center_y().flex_wrap().child(
         text(spec.title)
@@ -405,7 +405,7 @@ fn plugin_operation_checkbox(
         label_row = label_row.child(
             text(spec.code_name)
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
@@ -419,7 +419,7 @@ fn plugin_operation_checkbox(
         info = info.child(
             text(spec.meta)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap(),
         );
     }
@@ -431,7 +431,7 @@ fn plugin_operation_checkbox(
         box_row = box_row
             .cursor(Cursor::Pointer)
             .focusable(true)
-            .hover_fill(theme.colors.surface0)
+            .hover_fill(theme.colors.surface)
             .on_press(on_toggle);
     }
     box_row

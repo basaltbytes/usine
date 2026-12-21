@@ -78,14 +78,14 @@ pub fn stall_note_el(
         prefix_span.color = Some(theme.colors.text);
         rich(full, vec![prefix_span])
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .max_lines(3)
             .w_full()
             .help(tip)
     } else {
         text(sentence)
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .max_lines(3)
             .w_full()
             .help(tip)

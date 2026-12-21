@@ -23,7 +23,7 @@ pub(crate) fn with_files(
     .key("attach-files")
     .role("button")
     .font(theme.kit.ty.small_medium)
-    .color(theme.colors.mauve)
+    .color(theme.colors.accent)
     .help(ATTACHMENT_LIMIT)
     .py(4.0);
     if !busy {
@@ -57,11 +57,11 @@ pub(crate) fn with_files(
             .px(8.0)
             .py(4.0)
             .radius(theme.kit.radius.md)
-            .fill(theme.colors.surface0);
+            .fill(theme.colors.surface);
         if !busy {
             chip = chip
                 .cursor(Cursor::Pointer)
-                .hover(theme.colors.surface1)
+                .hover(theme.colors.surface_hover)
                 .on_press(move |s: &mut AppState| {
                     if let Some(draft) = remove.draft_mut(s)
                         && index < draft.files.len()
@@ -105,19 +105,19 @@ pub(super) fn attachment_el(
             Some(Err(error)) => text("Preview unavailable")
                 .help(error.clone())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
             None => {
                 let cid = conversation_id.to_owned();
                 let image = file.clone();
-                el().size(248.0, 156.0)
-                    .fill(theme.colors.surface0)
-                    .on_mount(move |s: &mut AppState, _| {
+                el().size(248.0, 156.0).fill(theme.colors.surface).on_mount(
+                    move |s: &mut AppState, _| {
                         s.send(AppCommand::DownloadAttachment {
                             conversation_id: cid.clone(),
                             file: image.clone(),
                             destination: None,
                         });
-                    })
+                    },
+                )
             }
         };
         block = block.child(preview.key(format!("preview-{}", sanitize_key_segment(&file.id))));
@@ -129,7 +129,7 @@ pub(super) fn attachment_el(
         text(format!("↓ {}", file.name))
             .key(format!("download-{}", sanitize_key_segment(&file.id)))
             .font(theme.kit.ty.small_medium)
-            .color(theme.colors.sapphire)
+            .color(theme.colors.info)
             .wrap()
             .role("button")
             .label(label.clone())

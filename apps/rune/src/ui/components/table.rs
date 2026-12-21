@@ -126,7 +126,7 @@ impl<const N: usize> DataTable<'_, N> {
             };
             text(label)
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .align(align)
         });
         let header = self
@@ -135,7 +135,7 @@ impl<const N: usize> DataTable<'_, N> {
             .h(32.0)
             .shrink_by(0.0)
             .corners(inset_header_corners(radius))
-            .fill(theme.colors.surface0.alpha(0.32))
+            .fill(theme.colors.surface.alpha(0.32))
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
 
         let minimum = 2.0 * INSET

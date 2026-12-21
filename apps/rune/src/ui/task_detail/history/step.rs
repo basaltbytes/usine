@@ -76,7 +76,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                 .px(4.0)
                 .py(2.0)
                 .radius(theme.kit.radius.xs)
-                .hover(theme.colors.surface0)
+                .hover(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .help(format!("Open {} run", run.loop_name))
                 .prefetch_run(&rid_loop)
@@ -113,7 +113,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         .child(
             text(day_time_label(&run.opened_at))
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .help(format!("Opened {}", full_time_label(&run.opened_at))),
         )
         .children(dur_el)
@@ -180,7 +180,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                 day_time_label(&approval.approved_at)
             ))
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         );
     }
     if let Some(again) = &run.run_again {
@@ -195,7 +195,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                 short_prefix(&again.from, 8)
             ))
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         );
     }
 
@@ -205,7 +205,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         if !parts.headline.is_empty() {
             card = card.child(
                 Markdown::new(&parts.headline)
-                    .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
+                    .style(crate::ui::markdown::markdown_style(theme, false))
                     .scroll_wide(true)
                     .selectable(true)
                     .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))
@@ -220,7 +220,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                     ci.pull_request
                 ))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext1),
+                .color(theme.colors.text_secondary),
             );
         }
         if details_expanded && !parts.rest.is_empty() {
@@ -232,7 +232,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                     .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
                     .child(
                         Markdown::new(&parts.rest)
-                            .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
+                            .style(crate::ui::markdown::markdown_style(theme, false))
                             .scroll_wide(true)
                             .selectable(true)
                             .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| {
@@ -248,7 +248,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
             card = card.child(
                 text("Loading result details…")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
         } else if let Some(err) = text_cache.and_then(|c| c.error.as_deref()) {
             let rid_retry = run.id.clone();
@@ -363,7 +363,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                 .child(
                     text("Stop this run and any active attempt?")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 )
                 .child(
                     Button::new("Confirm cancel")
@@ -459,8 +459,8 @@ fn run_effects_row(
                 .gap(4.0)
                 .center_y()
                 .radius(theme.kit.radius.xs)
-                .fill(theme.colors.surface0)
-                .hover(theme.colors.surface1)
+                .fill(theme.colors.surface)
+                .hover(theme.colors.surface_hover)
                 .cursor(Cursor::Pointer)
                 .help("Open this attempt's diff in the Files tab")
                 .on_press(move |s: &mut AppState| {
@@ -488,7 +488,7 @@ fn run_effects_row(
                         false,
                     );
                 })
-                .child(icon(&icons::GIT_COMMIT, 12.0).color(theme.colors.mauve))
+                .child(icon(&icons::GIT_COMMIT, 12.0).color(theme.colors.accent))
                 .child(
                     text(format!("Attempt #{} · {short_head}", push.number))
                         .font(theme.mono_sm())
@@ -512,8 +512,8 @@ fn run_effects_row(
                 .gap(4.0)
                 .center_y()
                 .radius(theme.kit.radius.xs)
-                .fill(theme.colors.surface0.alpha(0.70))
-                .hover(theme.colors.surface0)
+                .fill(theme.colors.surface.alpha(0.70))
+                .hover(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .help("Open on GitHub")
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -522,9 +522,9 @@ fn run_effects_row(
                 .child(
                     text(label)
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 )
-                .child(icon(&icons::EXTERNAL, 11.0).color(theme.colors.overlay0)),
+                .child(icon(&icons::EXTERNAL, 11.0).color(theme.colors.text_faint)),
         );
     }
 
@@ -577,7 +577,7 @@ fn live_or_static_step_duration_el(
             text(duration_placeholder("", ""))
                 .align(Align::End)
                 .font(theme.mono_sm())
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .help("Total attempt time")
                 .live_text(&handle),
         );
@@ -586,7 +586,7 @@ fn live_or_static_step_duration_el(
     Some(
         text(duration_label_web(ended_ms))
             .font(theme.mono_sm())
-            .color(theme.colors.overlay0)
+            .color(theme.colors.text_faint)
             .help("Total attempt time"),
     )
 }

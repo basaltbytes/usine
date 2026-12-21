@@ -38,7 +38,7 @@ pub fn edit_and_retry_el(
     let (title, note, submit_label, busy_label) = match form.intent {
         RunEditIntent::Retry => (
             "Edit and retry",
-            "Uses the selected agent's current definition, even if you keep the same name. Later attempts use this task and agent until you edit them again.",
+            "Uses current agent definition for later attempts.",
             "Save and retry",
             "Retrying…",
         ),
@@ -123,7 +123,7 @@ pub fn edit_and_retry_el(
     let mut agent_block = col().w_full().gap(4.0).child(
         text("Agent")
             .font(theme.kit.ty.small_medium)
-            .color(theme.colors.subtext1),
+            .color(theme.colors.text_secondary),
     );
 
     if let Some(layer) = overlays {
@@ -147,20 +147,20 @@ pub fn edit_and_retry_el(
                     .py(6.0)
                     .radius(theme.kit.radius.xs)
                     .fill(if is_sel {
-                        theme.colors.mauve.alpha(0.14)
+                        theme.colors.accent.alpha(0.14)
                     } else {
                         Color::TRANSPARENT
                     })
                     .child(text(opt.label().to_owned()).font(theme.kit.ty.small).color(
                         if opt_disabled {
-                            theme.colors.overlay0
+                            theme.colors.text_faint
                         } else {
                             theme.colors.text
                         },
                     ));
                 if !opt_disabled {
                     opt_row = opt_row
-                        .hover(theme.colors.surface0)
+                        .hover(theme.colors.surface)
                         .cursor(Cursor::Pointer)
                         .on_press(move |s: &mut AppState| {
                             if let Some(f) = target.edit_form_mut(s) {
@@ -178,7 +178,7 @@ pub fn edit_and_retry_el(
 
     if roster.is_empty() {
         agent_block = agent_block.child(
-            text("Agent roster is not loaded yet. Refresh or wait for agents before submitting.")
+            text("Agent roster not loaded.")
                 .font(theme.kit.ty.small)
                 .color(theme.colors.warning)
                 .wrap()
@@ -187,7 +187,7 @@ pub fn edit_and_retry_el(
     } else if !selected_in_roster && !form.agent.is_empty() {
         agent_block = agent_block.child(
             text(format!(
-                "{} is not in the loaded agent roster. Select an available agent to continue.",
+                "{} is not in the agent roster. Select an available agent to continue.",
                 form.agent
             ))
             .font(theme.kit.ty.small)
@@ -268,7 +268,7 @@ pub fn edit_and_retry_el(
                 .child(
                     text(note)
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .wrap()
                         .w_full(),
                 ),
@@ -280,7 +280,7 @@ pub fn edit_and_retry_el(
                 .child(
                     text("Task")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 )
                 .child(task_area),
         )

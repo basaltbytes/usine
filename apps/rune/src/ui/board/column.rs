@@ -94,7 +94,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
                 .child(
                     text(count.to_string())
                         .font(theme.tabular_sm())
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
         )
         .child(el().grow(1.0));
@@ -197,7 +197,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
                     .child(
                         text("Loading tasks…")
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
             ),
             LanePage::Retry(_) => {
@@ -265,8 +265,8 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
 
     if targeted {
         column = column
-            .fill(theme.colors.surface0.alpha(0.40))
-            .border(2.0, tone_border(theme.colors.mauve));
+            .fill(theme.colors.surface.alpha(0.40))
+            .border(2.0, tone_border(theme.colors.accent));
     }
 
     column
@@ -295,7 +295,7 @@ fn lane_sources(
                         .child(
                             text(state.clone())
                                 .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
+                                .color(theme.colors.text_muted),
                         ),
                 );
             }
@@ -335,9 +335,9 @@ fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
         .gap(12.0)
         .items_center()
         .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle.alpha(0.60))
+        .fill(theme.colors.panel.alpha(0.60))
         .border(1.0, theme.colors.border_subtle)
-        .hover(theme.colors.surface0.alpha(0.50))
+        .hover(theme.colors.surface.alpha(0.50))
         .cursor(Cursor::Pointer)
         .help(open_tip.clone())
         .on_press_tx(page::action_tx(
@@ -356,7 +356,7 @@ fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
         .child(
             text(lane.total_count().to_string())
                 .font(theme.tabular_sm())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
         .child(vertical_name)
 }

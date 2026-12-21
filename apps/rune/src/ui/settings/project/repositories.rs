@@ -6,7 +6,7 @@ use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     fact_row, field_block, field_divider, field_problem, settings_card, status_pill,
 };
-use rune::{Color, Cursor, El, TextEdit, col, icon, row, text};
+use rune::{Cursor, El, TextEdit, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, TextInput};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -146,7 +146,7 @@ pub(super) fn identity_and_repos_card(
                 .center_y()
                 .child(
                     icon(&icons::INFO, 14.0)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .a11y_hidden(),
                 )
                 .child(
@@ -154,7 +154,7 @@ pub(super) fn identity_and_repos_card(
                         "Only instance administrators can rename projects or change repositories.",
                     )
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .wrap(),
                 ),
         );
@@ -168,7 +168,7 @@ pub(super) fn identity_and_repos_card(
                 .px(8.0)
                 .center_y()
                 .radius(theme.kit.radius.xs)
-                .fill(theme.colors.surface0)
+                .fill(theme.colors.surface)
                 .border(1.0, theme.colors.border_subtle)
                 .child(
                     text(project_id.to_owned())
@@ -216,7 +216,7 @@ pub(super) fn identity_and_repos_card(
                 .child(
                     text(format!("{}", idx + 1))
                         .font(theme.tabular_xs())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .w(16.0),
                 )
                 .child(repository_mark_with_pixels(
@@ -314,7 +314,7 @@ pub(super) fn identity_and_repos_card(
         let mut picker = col().w_full().gap(6.0).pt(4.0).child(
             text("Add repository")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext1),
+                .color(theme.colors.text_secondary),
         );
 
         if unassigned.is_empty() {
@@ -356,11 +356,11 @@ pub(super) fn identity_and_repos_card(
                         .gap(6.0)
                         .center_y()
                         .radius(theme.kit.radius.sm)
-                        .fill(theme.colors.surface0.alpha(0.55))
+                        .fill(theme.colors.surface.alpha(0.55))
                         .border(1.0, theme.colors.border_input)
                         .cursor(Cursor::Pointer)
                         .focusable(true)
-                        .hover_fill(theme.colors.mauve.alpha(0.14))
+                        .hover_fill(theme.colors.accent.alpha(0.14))
                         .on_press(move |s: &mut AppState| {
                             if s.entity_editor.saving {
                                 return;
@@ -379,7 +379,7 @@ pub(super) fn identity_and_repos_card(
                         })
                         .child(
                             icon(&icons::PLUS, 12.0)
-                                .color(theme.colors.mauve)
+                                .color(theme.colors.accent)
                                 .a11y_hidden(),
                         )
                         .child(repository_mark_with_pixels(
@@ -408,13 +408,7 @@ pub(super) fn identity_and_repos_card(
         theme,
     ));
 
-    settings_card(
-        "Identity & repositories",
-        Some("Project slug, display name, and ordered repository membership."),
-        None,
-        body,
-        theme,
-    )
+    settings_card("Identity & repositories", None, None, body, theme)
 }
 
 fn label_standing(repo: &RepositoryConfigView) -> (String, bool) {
@@ -481,7 +475,7 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
         } else {
             format!("{} repositories", repos.len())
         },
-        theme.colors.subtext0,
+        theme.colors.text_muted,
         theme,
     );
 
@@ -496,7 +490,7 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
         let heading = |name| {
             text(name)
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
         };
         body = body
             .child(repository_row(
@@ -517,11 +511,11 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
                 tags_row = tags_row.child(
                     text("No tags")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 );
             } else {
                 for tag in &repo.tags {
-                    tags_row = tags_row.child(status_pill(tag, theme.colors.sapphire, theme));
+                    tags_row = tags_row.child(status_pill(tag, theme.colors.info, theme));
                 }
             }
 
@@ -552,7 +546,7 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
             let lanes = if repo.lanes.is_empty() {
                 text("Proposed")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
             } else {
                 text(repo.lanes.len().to_string())
                     .font(theme.tabular_sm())
@@ -564,7 +558,7 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
                 .color(if problem {
                     theme.colors.run_failed
                 } else {
-                    theme.colors.subtext0
+                    theme.colors.text_muted
                 })
                 .wrap();
             let loops = text(if repo.loops.is_empty() {
@@ -573,7 +567,7 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
                 repo.loops.join(", ")
             })
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .wrap();
             let action = Button::new(if state.is_admin() {
                 "Configure"
@@ -595,7 +589,7 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
                 .key(format!("project-repo-summary-{safe_project}-{safe_repo}"))
                 .py(8.0)
                 .radius(theme.kit.radius.sm)
-                .hover_fill(Color::WHITE.alpha(0.04));
+                .hover_fill(theme.colors.hover_subtle);
             body = body.child(row_el);
             if idx + 1 < repos.len() {
                 body = body.child(field_divider(theme));

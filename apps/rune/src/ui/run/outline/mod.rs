@@ -114,7 +114,7 @@ pub fn view(
                 .px(8.0)
                 .pb(2.0)
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         )
         .child(task_btn)
         .child(event_btn);
@@ -130,7 +130,7 @@ pub fn view(
                 .child(
                     text("Attempts")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 ),
         );
     }
@@ -184,7 +184,7 @@ pub fn view(
         .key("run-outline")
         .w(OUTLINE_WIDTH)
         .min_h(0.0)
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .border_sides([0.0, 1.0, 0.0, 0.0], theme.colors.border_subtle)
         .child(scroll);
 
@@ -211,14 +211,14 @@ fn doc_entry_button(
         .gap(2.0)
         .radius(theme.kit.radius.sm)
         .fill(if selected {
-            theme.colors.surface0
+            theme.colors.surface
         } else {
             Color::TRANSPARENT
         })
         .hover(if selected {
-            theme.colors.surface0
+            theme.colors.surface
         } else {
-            theme.colors.surface0.alpha(0.55)
+            theme.colors.surface.alpha(0.55)
         })
         .cursor(Cursor::Pointer)
         .on_press(on_press)
@@ -228,7 +228,7 @@ fn doc_entry_button(
                 .color(if selected {
                     theme.colors.text
                 } else {
-                    theme.colors.subtext1
+                    theme.colors.text_secondary
                 }),
         );
 
@@ -236,7 +236,7 @@ fn doc_entry_button(
         btn = btn.child(
             text(subtitle.to_owned())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .truncate()
                 .w_full(),
         );
@@ -272,14 +272,14 @@ fn chapter_entry_el(
         .gap(2.0)
         .radius(theme.kit.radius.sm)
         .fill(if expanded {
-            theme.colors.surface0
+            theme.colors.surface
         } else {
             Color::TRANSPARENT
         })
         .hover(if expanded {
-            theme.colors.surface0
+            theme.colors.surface
         } else {
-            theme.colors.surface0.alpha(0.55)
+            theme.colors.surface.alpha(0.55)
         })
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
@@ -310,7 +310,7 @@ fn chapter_entry_el(
                                 .color(if expanded {
                                     theme.colors.text
                                 } else {
-                                    theme.colors.subtext1
+                                    theme.colors.text_secondary
                                 }),
                         ),
                 )
@@ -323,7 +323,7 @@ fn chapter_entry_el(
                         },
                         11.0,
                     )
-                    .color(theme.colors.overlay0),
+                    .color(theme.colors.text_faint),
                 ),
         );
 
@@ -333,7 +333,7 @@ fn chapter_entry_el(
                 text(start.label())
                     .pl(16.0)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .truncate()
                     .w_full(),
             );
@@ -367,7 +367,7 @@ fn chapter_entry_el(
             chapter.span_ms.map(|ms| {
                 text(duration_label_web(ms))
                     .font(theme.mono_sm())
-                    .color(theme.colors.overlay0)
+                    .color(theme.colors.text_faint)
             })
         };
         header = header.child(
@@ -380,7 +380,7 @@ fn chapter_entry_el(
                 .child(
                     text(day_time_label(&attempt.started_at))
                         .font(theme.mono_sm())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .help(full_time_label(&attempt.started_at)),
                 )
                 .children(span_el),

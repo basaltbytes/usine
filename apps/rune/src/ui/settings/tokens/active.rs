@@ -68,7 +68,7 @@ fn token_inline_editor(state: &AppState, token: &InstanceTokenView, theme: &Usin
 
     let mut editor = nested_standard_card(theme)
         .key(format!("token-inline-editor-{safe_id}"))
-        .border(1.0, tone_border(theme.colors.mauve))
+        .border(1.0, tone_border(theme.colors.accent))
         .child(
             text(format!("Edit scopes for {}", token.name))
                 .font(theme.kit.ty.ui_medium)
@@ -85,9 +85,7 @@ fn token_inline_editor(state: &AppState, token: &InstanceTokenView, theme: &Usin
         .child(field_divider(theme))
         .child(field_block(
             "Operations ceiling",
-            Some(
-                "Choose whether to preserve, remove, or replace this token's operation allowlist.",
-            ),
+            None,
             None,
             mode_pills,
             theme,
@@ -96,7 +94,7 @@ fn token_inline_editor(state: &AppState, token: &InstanceTokenView, theme: &Usin
     if ui.edit_operations_mode == TokenOperationsEditMode::Replace {
         editor = editor.child(field_block(
             "Allowed operations",
-            Some("Comma- or space-separated operation IDs (empty removes the ceiling)."),
+            Some("Comma- or space-separated IDs"),
             None,
             TextInput::new(&ui.edit_operations)
                 .placeholder("operator.overview, operator.approve")
@@ -200,9 +198,9 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
     let revoking = ui.revoking.contains(&token.id);
 
     let (kind_label, kind_tone) = if is_device {
-        ("Device token", theme.colors.mauve)
+        ("Device token", theme.colors.accent)
     } else {
-        ("Browser session", theme.colors.sapphire)
+        ("Browser session", theme.colors.info)
     };
 
     let created_str = format_epoch_date(token.created_at, deterministic);
@@ -301,16 +299,16 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
     let scopes_row = if token.kind == "session" {
         text("Access follows your role bindings")
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext1)
+            .color(theme.colors.text_secondary)
     } else if token.scopes.is_empty() {
         compact_empty_state("No permissions", theme)
     } else {
         let mut pills = row().w_full().gap(6.0).flex_wrap().center_y();
         for grant in &token.scopes {
             let tone = if grant.permission == "admin" {
-                theme.colors.mauve
+                theme.colors.accent
             } else {
-                theme.colors.subtext1
+                theme.colors.text_secondary
             };
             pills = pills.child(status_pill(&scope_label(grant), tone, theme));
         }
@@ -351,7 +349,7 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
                         .child(
                             text(meta)
                                 .font(theme.tabular_xs())
-                                .color(theme.colors.subtext0)
+                                .color(theme.colors.text_muted)
                                 .wrap(),
                         ),
                 )
@@ -374,12 +372,12 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
                 .child(
                     text("Operations:")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 )
                 .child(
                     text(ops_display)
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext1)
+                        .color(theme.colors.text_secondary)
                         .wrap(),
                 ),
         );
@@ -389,11 +387,11 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
         let mut op_pills = row().w_full().gap(6.0).center_y().flex_wrap().child(
             text("Plugin operations:")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
         for op_name in &token.plugin_operations {
             let label = plugin_operation_display_label(op_name, &state.plugin_operations);
-            op_pills = op_pills.child(status_pill(&label, theme.colors.sapphire, theme));
+            op_pills = op_pills.child(status_pill(&label, theme.colors.info, theme));
         }
         card = card.child(op_pills);
     }
@@ -442,17 +440,12 @@ pub(super) fn active_tokens_card(state: &AppState, theme: &UsineTheme) -> El {
         } else {
             format!("{} active", ui.tokens.len())
         },
-        theme.colors.subtext1,
+        theme.colors.text_secondary,
         theme,
     );
 
     let body = if ui.loading && ui.tokens.is_empty() {
-        loading_skeleton_panel(
-            "Loading tokens…",
-            "Fetching device tokens and active browser sessions.",
-            3,
-            theme,
-        )
+        loading_skeleton_panel("Loading tokens…", 3, theme)
     } else if let Some(err) = &ui.error {
         let mut box_col = col().w_full().gap(12.0);
         if is_forbidden_error(err) {
@@ -493,13 +486,7 @@ pub(super) fn active_tokens_card(state: &AppState, theme: &UsineTheme) -> El {
             ),
         )
     } else if ui.tokens.is_empty() {
-        empty_state(
-            &icons::KEY,
-            "No active tokens",
-            "Create a device token above or sign in from a browser to see active credentials here.",
-            None,
-            theme,
-        )
+        empty_state(&icons::KEY, "No active tokens", "", None, theme)
     } else {
         let mut list = col()
             .key("tokens-list")
@@ -515,7 +502,7 @@ pub(super) fn active_tokens_card(state: &AppState, theme: &UsineTheme) -> El {
 
     settings_card(
         "Active tokens & sessions",
-        Some("Revoke any token or browser session to immediately end access from that device."),
+        None,
         Some(count_pill),
         body,
         theme,

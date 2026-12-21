@@ -23,8 +23,8 @@ fn machine_state_pill(state: &str, theme: &UsineTheme) -> El {
         "preparing" => ("Preparing image", theme.colors.run_active),
         "ready" => ("Ready", theme.colors.run_succeeded),
         "idle" => ("Idle", theme.colors.warning),
-        "deleting" => ("Deleting", theme.colors.subtext0),
-        other => (other, theme.colors.subtext1),
+        "deleting" => ("Deleting", theme.colors.text_muted),
+        other => (other, theme.colors.text_secondary),
     };
     status_pill(label, tone, theme)
 }
@@ -60,7 +60,7 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
                 day_time_label(&pause.retry_at)
             ))
             .font(theme.tabular_xs())
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         );
         body = body.child(
             alert
@@ -83,10 +83,10 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
 
     settings_card(
         "Live machines",
-        Some("Provisioned machines currently managed by this worker."),
+        None,
         Some(status_pill(
             &format!("{}", worker.machines.len()),
-            theme.colors.subtext0,
+            theme.colors.text_muted,
             theme,
         )),
         body,
@@ -115,7 +115,7 @@ fn machine_row(safe_worker: &str, idx: usize, machine: &MachineView, theme: &Usi
             .truncate(),
         _ => text("Pending ID")
             .font(theme.body_sm())
-            .color(theme.colors.overlay0),
+            .color(theme.colors.text_faint),
     };
 
     let run_cell = if let Some(run_id) = machine.run_id.as_deref() {
@@ -129,11 +129,11 @@ fn machine_row(safe_worker: &str, idx: usize, machine: &MachineView, theme: &Usi
             .px(8.0)
             .center_y()
             .radius(theme.kit.radius.xs)
-            .fill(theme.colors.mauve.alpha(0.14))
-            .border(1.0, tone_border(theme.colors.mauve))
+            .fill(theme.colors.accent.alpha(0.14))
+            .border(1.0, tone_border(theme.colors.accent))
             .cursor(Cursor::Pointer)
             .focusable(true)
-            .hover_fill(theme.colors.mauve.alpha(0.22))
+            .hover_fill(theme.colors.accent.alpha(0.22))
             .prefetch_run(run_id)
             .on_press(move |s: &mut AppState| {
                 s.open_run_drawer(target_run.clone());
@@ -141,15 +141,17 @@ fn machine_row(safe_worker: &str, idx: usize, machine: &MachineView, theme: &Usi
             .child(
                 text(format!("Run {short}"))
                     .font(theme.mono_sm())
-                    .color(theme.colors.mauve),
+                    .color(theme.colors.accent),
             )
     } else if let Some(att_id) = machine.attempt_id.as_deref() {
         let short: String = att_id.chars().take(8).collect();
         text(format!("Attempt {short}"))
             .font(theme.mono_sm())
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
     } else {
-        text("—").font(theme.body_sm()).color(theme.colors.overlay0)
+        text("—")
+            .font(theme.body_sm())
+            .color(theme.colors.text_faint)
     };
 
     MACHINES.row(
@@ -169,7 +171,7 @@ fn machine_row(safe_worker: &str, idx: usize, machine: &MachineView, theme: &Usi
                 text(elapsed_label(&machine.since))
                     .help(machine.since.clone())
                     .font(theme.body_sm())
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
             row().justify_end().child(run_cell),
         ],
@@ -182,9 +184,7 @@ fn preflight_check_pill(check: &PreflightCheckView, theme: &UsineTheme) -> El {
             status_pill("Passed", theme.colors.run_succeeded, theme)
         }
         PreflightCheckView::Degraded { .. } => status_pill("Degraded", theme.colors.warning, theme),
-        PreflightCheckView::Deferred { .. } => {
-            status_pill("Deferred", theme.colors.sapphire, theme)
-        }
+        PreflightCheckView::Deferred { .. } => status_pill("Deferred", theme.colors.info, theme),
         PreflightCheckView::Failed { capability, .. } => {
             let suffix = capability
                 .as_deref()
@@ -192,7 +192,7 @@ fn preflight_check_pill(check: &PreflightCheckView, theme: &UsineTheme) -> El {
                 .unwrap_or("check failed");
             status_pill(&format!("Failed: {suffix}"), theme.colors.run_failed, theme)
         }
-        PreflightCheckView::Unknown => status_pill("Unknown", theme.colors.subtext0, theme),
+        PreflightCheckView::Unknown => status_pill("Unknown", theme.colors.text_muted, theme),
     }
 }
 
@@ -219,7 +219,7 @@ fn preflight_and_findings_card(
         body = body.child(
             text("Harness checks run on the first machine, then on the next machine created after the configured interval since the last successful check.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap(),
         );
     }
@@ -271,19 +271,19 @@ fn preflight_and_findings_card(
                         .child(
                             text(detail)
                                 .font(theme.body_sm())
-                                .color(theme.colors.overlay0)
+                                .color(theme.colors.text_faint)
                                 .wrap(),
                         ),
                     row().child(preflight_check_pill(prereq, theme)),
                     row().child(
                         text(checked)
                             .font(theme.mono_sm())
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                     row().child(
                         text(msg.to_owned())
                             .font(theme.body_sm())
-                            .color(theme.colors.subtext1)
+                            .color(theme.colors.text_secondary)
                             .wrap(),
                     ),
                 ],
@@ -328,18 +328,18 @@ fn preflight_and_findings_card(
                     col().gap(2.0).child(subj).child(
                         text("Harness installed and authenticated")
                             .font(theme.body_sm())
-                            .color(theme.colors.overlay0),
+                            .color(theme.colors.text_faint),
                     ),
                     row().child(preflight_check_pill(&hp.check, theme)),
                     row().child(
                         text(checked)
                             .font(theme.mono_sm())
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                     row().child(
                         text(msg.to_owned())
                             .font(theme.body_sm())
-                            .color(theme.colors.subtext1)
+                            .color(theme.colors.text_secondary)
                             .wrap(),
                     ),
                 ],

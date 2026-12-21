@@ -43,13 +43,13 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
                 .gap(6.0)
                 .center_y()
                 .shrink_by(0.0)
-                .child(usine_mark_el(18.0))
+                .child(usine_mark_el(18.0, theme))
                 .child(text("usine").font(brand_style).color(theme.colors.text)),
         )
         .children(state.server.member_login.as_ref().map(|login| {
             text(format!("@{login}"))
                 .font(k.ty.small)
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .truncate()
                 .shrink()
                 .min_w(0.0)
@@ -271,7 +271,7 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
     let sse_dot_color = if state.sse_live {
         theme.colors.run_succeeded
     } else {
-        theme.colors.overlay0
+        theme.colors.text_faint
     };
     let mut sse_dot = el()
         .key("sidebar-sse-dot")
@@ -306,13 +306,13 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
         .child(
             text(if state.sse_live { "Live" } else { "Idle" })
                 .font(k.ty.small_medium)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .shrink_by(0.0),
         )
         .child(
             text(target_label)
                 .font(k.ty.mono)
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .truncate()
                 .shrink()
                 .min_w(0.0),
@@ -494,7 +494,7 @@ fn overview_summary_badges(state: &AppState, theme: &UsineTheme) -> El {
                     .color(if running > 0 {
                         theme.colors.run_active
                     } else {
-                        theme.colors.overlay0
+                        theme.colors.text_faint
                     }),
             );
     if needs > 0 {

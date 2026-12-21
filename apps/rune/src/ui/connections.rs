@@ -6,7 +6,7 @@ mod manager;
 use std::path::PathBuf;
 
 use chrono::{Local, TimeZone, Utc};
-use rune::{Color, El, FileDialogOptions, Icon, Tx, col, el, icon, row, text};
+use rune::{Color, El, FileDialogOptions, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 
 use usine_rune_core::commands::{AppCommand, BrowserAuthState, TokenView};
@@ -16,8 +16,8 @@ use usine_rune_core::version_gate::{CLIENT_VERSION, VersionGateState};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    gate_card, gate_screen, nested_standard_card, open_external_url, panel_card, surface_card,
-    usine_mark_badge, usine_mark_running_el,
+    gate_card, gate_header, gate_screen, gate_target_row, nested_standard_card, open_external_url,
+    panel_card, surface_card, usine_mark_running_el,
 };
 
 use manager::device_token_card;
@@ -110,7 +110,7 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme) -> El {
             "version-gate-target-row",
             target_label,
             active_target_label(state),
-            theme.colors.subtext0,
+            theme.colors.text_muted,
             theme,
         ));
 
@@ -186,38 +186,18 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
         BrowserAuthState::Failed { .. } => (false, "Sign-in failed", None),
     };
 
-    let mut title_col = col().gap(4.0).grow(1.0).shrink().min_w(0.0).child(
-        text(title)
-            .font(theme.heading_xl())
-            .role("heading")
-            .color(theme.colors.text),
-    );
-    if let Some(sub) = subtitle {
-        title_col = title_col.child(
-            text(sub)
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
-                .wrap()
-                .w_full(),
-        );
-    }
-
-    let header = row()
-        .w_full()
-        .gap(12.0)
-        .center_y()
-        .child(usine_mark_badge(48.0, in_progress, theme))
-        .child(title_col);
+    let header = gate_header(title, subtitle, in_progress, theme);
+    let origin = remote_sign_in_origin(state);
 
     let mut panel = col()
         .key("remote-sign-in-panel")
         .w_full()
         .gap(16.0)
         .child(header)
-        .child(target_info_row(
-            true,
+        .child(gate_target_row(
+            &icons::SERVER,
             "Remote instance",
-            remote_sign_in_origin(state),
+            &origin,
             theme,
         ));
 
@@ -225,17 +205,17 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
         panel = panel.child(notice);
     } else {
         let explanation = if cfg!(target_os = "macos") {
-            "Usine saves a sign-in token in Keychain so you can reconnect. macOS may ask for permission to use it."
+            "usine saves a sign-in token in Keychain so you can reconnect. macOS may ask for permission to use it."
         } else if cfg!(target_os = "windows") {
-            "Usine saves a sign-in token in Windows Credential Manager so you can reconnect."
+            "usine saves a sign-in token in Windows Credential Manager so you can reconnect."
         } else {
-            "Usine saves a sign-in token in your system keychain so you can reconnect."
+            "usine saves a sign-in token in your system keychain so you can reconnect."
         };
         panel = panel.child(
             text(explanation)
                 .key("sign-in-token-storage")
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .w_full(),
         );
@@ -251,9 +231,9 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
         BrowserAuthState::Idle => remote_idle_actions(theme),
         BrowserAuthState::Starting { .. } | BrowserAuthState::Exchanging { .. } => {
             let status_copy = if matches!(state.browser_auth, BrowserAuthState::Starting { .. }) {
-                "Preparing browser authorization…"
+                "Starting sign-in…"
             } else {
-                "Exchanging authorization token with the instance…"
+                "Completing sign-in…"
             };
             status_box(theme.colors.border_subtle, theme)
                 .child(
@@ -290,12 +270,12 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
                 .build(&theme.kit)
                 .key("browser-auth-open-again-btn");
-            status_box(tone_border(theme.colors.mauve), theme)
+            status_box(tone_border(theme.colors.accent), theme)
                 .key("browser-auth-waiting")
                 .child(
                     text("Approve access in your browser to return to usine.")
                         .font(theme.kit.ty.ui)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .wrap()
                         .w_full(),
                 )
@@ -379,7 +359,7 @@ fn browser_auth_cancel_button(theme: &UsineTheme) -> El {
         .key("browser-auth-cancel-btn")
 }
 
-fn open_connections_button(
+pub(crate) fn open_connections_button(
     key: &'static str,
     label: &'static str,
     variant: ButtonVariant,
@@ -437,7 +417,7 @@ fn detail_kv_row(
         .child(
             text(label)
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .w(68.0)
                 .shrink_by(0.0),
         )
@@ -460,42 +440,9 @@ fn labeled_input(label: &str, input: El, theme: &UsineTheme) -> El {
         .child(
             text(label.to_owned())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
         .child(input)
-}
-
-fn target_info_row(is_remote: bool, heading: &str, value: String, theme: &UsineTheme) -> El {
-    let glyph: &'static Icon = if is_remote {
-        &icons::SERVER
-    } else {
-        &icons::FOLDER
-    };
-    let tip = value.clone();
-    base_row(theme)
-        .px(12.0)
-        .py(8.0)
-        .gap(12.0)
-        .child(icon(glyph, 15.0).color(theme.colors.mauve).a11y_hidden())
-        .child(
-            col()
-                .gap(2.0)
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .child(
-                    text(heading.to_owned())
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext0),
-                )
-                .child(
-                    text(value)
-                        .font(theme.kit.ty.mono)
-                        .color(theme.colors.text)
-                        .truncate()
-                        .help(tip),
-                ),
-        )
 }
 
 fn active_saved_connection(state: &AppState) -> Option<&SavedConnection> {

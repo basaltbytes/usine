@@ -122,7 +122,7 @@ pub fn triggers_section(
                 .child(
                     text(cond_label)
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 )
                 .child(
                     field_button(state, PayloadPickerTarget::Condition, "Fields", theme)
@@ -152,7 +152,7 @@ pub fn triggers_section(
                 .child(
                     text("Runs on")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 )
                 .child(stream_seg),
         )
@@ -190,7 +190,7 @@ fn trigger_label_chips(
             .iter()
             .find(|l| same_label(&l.name, name))
             .map(|l| lifted_accent_color(&l.accent_hex))
-            .unwrap_or(theme.colors.subtext1);
+            .unwrap_or(theme.colors.text_secondary);
         let mut chip = row()
             .key(format!("drawer-trig-{slug}-{name}"))
             .h(22.0)
@@ -217,7 +217,7 @@ fn trigger_label_chips(
                     .size(16.0, 16.0)
                     .center()
                     .radius(theme.kit.radius.md)
-                    .hover(theme.colors.surface1)
+                    .hover(theme.colors.surface_hover)
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
                         edit_loop_labels_and_check(
@@ -228,7 +228,7 @@ fn trigger_label_chips(
                     })
                     .child(
                         icon(&icons::CLOSE, 10.0)
-                            .color(theme.colors.subtext0)
+                            .color(theme.colors.text_muted)
                             .a11y_hidden(),
                     ),
             );
@@ -256,7 +256,7 @@ fn trigger_label_chips(
         chips = chips.child(
             text("None")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
     }
 
@@ -266,7 +266,7 @@ fn trigger_label_chips(
         .child(
             text(title.to_owned())
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext1),
+                .color(theme.colors.text_secondary),
         )
         .child(chips);
 
@@ -283,7 +283,7 @@ fn trigger_label_chips(
                 .iter()
                 .find(|l| same_label(&l.name, choice))
                 .map(|l| lifted_accent_color(&l.accent_hex))
-                .unwrap_or(theme.colors.subtext1);
+                .unwrap_or(theme.colors.text_secondary);
             pick_row = pick_row.child(
                 row()
                     .key(format!("drawer-trig-{slug}-pick-{choice}"))
@@ -292,8 +292,8 @@ fn trigger_label_chips(
                     .gap(4.0)
                     .center_y()
                     .radius(theme.kit.radius.sm)
-                    .fill(theme.colors.surface0)
-                    .hover(theme.colors.surface1)
+                    .fill(theme.colors.surface)
+                    .hover(theme.colors.surface_hover)
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
                         edit_loop_labels_and_check(

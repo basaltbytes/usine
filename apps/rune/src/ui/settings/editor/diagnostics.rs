@@ -50,7 +50,7 @@ pub(super) fn render_quarantine_banner(error: &ConfigFileError, theme: &UsineThe
         inner = inner.child(
             text(error.file.clone())
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext1)
+                .color(theme.colors.text_secondary)
                 .wrap(),
         );
     }
@@ -72,7 +72,7 @@ pub(super) fn render_quarantine_banner(error: &ConfigFileError, theme: &UsineThe
         inner = inner.child(
             text(expression.clone())
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap_anywhere(),
         );
     }
@@ -152,7 +152,7 @@ pub fn render_write_error_banner(
                     .child(
                         text("Another configuration change landed before this create completed. Refresh the head revision to confirm the name is still available, then click Create again.")
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext1)
+                            .color(theme.colors.text_secondary)
                             .wrap(),
                     );
             }
@@ -232,7 +232,7 @@ pub fn render_write_error_banner(
                     text("Loading the newer server revision for comparison…")
                         .key(format!("entity-conflict-loading-{safe_id}"))
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 );
             }
 
@@ -263,7 +263,7 @@ pub fn render_write_error_banner(
                                 .child(
                                     text("Your unsaved draft (read-only)")
                                         .font(theme.kit.ty.small_medium)
-                                        .color(theme.colors.subtext1),
+                                        .color(theme.colors.text_secondary),
                                 )
                                 .child(
                                     Button::new("Copy draft")
@@ -290,7 +290,7 @@ pub fn render_write_error_banner(
                                 .child(
                                     text(unsaved)
                                         .font(theme.mono_table())
-                                        .color(theme.colors.subtext1),
+                                        .color(theme.colors.text_secondary),
                                 )
                                 .scroll_bar_styled(theme.scroll_bar()),
                         ),
@@ -329,7 +329,7 @@ pub fn render_write_error_banner(
                                 .px(6.0)
                                 .py(2.0)
                                 .radius(theme.kit.radius.xs)
-                                .fill(theme.colors.crust.alpha(0.70))
+                                .fill(theme.colors.sunken.alpha(0.70))
                                 .child(
                                     text(full_path)
                                         .font(theme.mono_sm())
@@ -410,7 +410,7 @@ pub fn render_write_error_banner(
                 for agent in agents {
                     pills = pills.child(status_pill(
                         &format!("agent: {agent}"),
-                        theme.colors.mauve,
+                        theme.colors.accent,
                         theme,
                     ));
                 }
@@ -444,7 +444,7 @@ pub fn render_write_error_banner(
                 card = card.child(
                     text(detail)
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext1)
+                        .color(theme.colors.text_secondary)
                         .wrap(),
                 );
             }
@@ -461,7 +461,7 @@ pub fn render_write_error_banner(
             .child(
                 text(file.clone())
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext1)
+                    .color(theme.colors.text_secondary)
                     .wrap(),
             )
             .child(

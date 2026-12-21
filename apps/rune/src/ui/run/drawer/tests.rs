@@ -446,7 +446,7 @@ fn drawer_opens_and_submits_edit_and_retry_and_usage_popover() {
     assert!(
         usage_texts
             .iter()
-            .any(|t| t.contains("prices reported by each harness"))
+            .any(|t| t.contains("harness or estimated API prices"))
     );
 
     // Close UsageFact before interacting with actions
@@ -631,9 +631,7 @@ fn drawer_unavailable_agent_guard_blocks_submit_and_task_heading_navigates() {
     assert!(rt.find("run-drawer-edit-form").is_some());
     let texts = collect_text(&rt);
     assert!(
-        texts
-            .iter()
-            .any(|t| t.contains("not in the loaded agent roster")),
+        texts.iter().any(|t| t.contains("not in the agent roster")),
         "Unavailable-agent guard must warn when run.agent is missing from state.agents"
     );
 

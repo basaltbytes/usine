@@ -78,13 +78,7 @@ pub fn attention_section(
         ));
 
     if needs.is_empty() {
-        section = section.child(empty_state(
-            &icons::CHECK,
-            "All clear",
-            "No runs, approvals, or workers need your attention right now.",
-            None,
-            theme,
-        ));
+        section = section.child(empty_state(&icons::CHECK, "All clear", "", None, theme));
     } else {
         section = section.child(need_groups(state, needs, false, theme));
     }
@@ -194,7 +188,7 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
                 } else {
                     theme.kit.ty.ui
                 })
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .w_full(),
         );
@@ -210,7 +204,7 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
             .px(12.0)
             .py(8.0)
             .gap(8.0)
-            .hover(theme.colors.surface0.alpha(0.45))
+            .hover(theme.colors.surface.alpha(0.45))
             .child(body)
             .child(actions)
     } else {
@@ -354,7 +348,7 @@ pub(super) fn render_dismissed_card(
         body = body.child(
             text(detail_line)
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .w_full(),
         );
@@ -373,7 +367,7 @@ pub(super) fn render_dismissed_card(
             el().w(3.0)
                 .h(36.0)
                 .radius(crate::theme::RADIUS_XXS)
-                .fill(theme.colors.overlay0)
+                .fill(theme.colors.text_faint)
                 .a11y_hidden(),
         )
         .child(
@@ -392,7 +386,7 @@ fn need_accent_color(need: &NeedView, theme: &UsineTheme) -> rune::Color {
         match severity.as_str() {
             "error" => return theme.colors.run_failed,
             "warning" => return theme.colors.warning,
-            "information" | "info" => return theme.colors.sapphire,
+            "information" | "info" => return theme.colors.info,
             _ => {}
         }
     }
@@ -405,7 +399,7 @@ fn need_accent_color(need: &NeedView, theme: &UsineTheme) -> rune::Color {
         | "ConfigFileNeed"
         | "SourceFailureNeed" => theme.colors.run_failed,
         "ApprovalNeed" | "CycleBudgetNeed" | "PermissionRequestNeed" => theme.colors.needs_you,
-        "BackgroundWaitNeed" => theme.colors.sapphire,
+        "BackgroundWaitNeed" => theme.colors.info,
         _ => theme.colors.warning,
     }
 }
@@ -533,24 +527,24 @@ fn need_meta_row(need: &NeedView, state: &AppState, theme: &UsineTheme) -> Optio
         meta = meta.child(
             text(src.to_owned())
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.sapphire),
+                .color(theme.colors.info),
         );
     }
     if let Some(lp) = loop_label {
         meta = meta.child(
             text(lp.to_owned())
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.mauve),
+                .color(theme.colors.accent),
         );
     }
     if let Some(r) = repo {
-        meta = meta.child(text(r).font(theme.mono_sm()).color(theme.colors.subtext0));
+        meta = meta.child(text(r).font(theme.mono_sm()).color(theme.colors.text_muted));
     }
     if let Some(target) = target {
         meta = meta.child(
             text(target.to_owned())
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
     if let Some((label, timestamp)) = since {
@@ -564,13 +558,13 @@ fn need_meta_row(need: &NeedView, state: &AppState, theme: &UsineTheme) -> Optio
             meta = meta.child(
                 text(label)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
         }
         meta = meta.child(
             text(LiveClockKind::OverviewAgo.placeholder())
                 .font(theme.tabular_sm())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .help(timestamp.to_owned())
                 .live_text(&clock),
         );

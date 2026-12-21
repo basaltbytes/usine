@@ -25,8 +25,8 @@ pub(super) fn render_tests(items: &[TestCaseItem], block_key: &str, theme: &Usin
 
 fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
     let (kind_glyph, kind_tone) = match item.kind {
-        TestKind::Unit => (&icons::TERMINAL, theme.colors.mauve),
-        TestKind::Tour => (&icons::EYE, theme.colors.sapphire),
+        TestKind::Unit => (&icons::TERMINAL, theme.colors.accent),
+        TestKind::Tour => (&icons::EYE, theme.colors.info),
         TestKind::Http => (&icons::GREEN_CHECK, theme.colors.run_succeeded),
     };
 
@@ -82,7 +82,7 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
         card = card.child(inline::render_inlines_styled(
             &item.scenario,
             theme.kit.ty.ui,
-            theme.colors.subtext1,
+            theme.colors.text_secondary,
             theme,
         ));
     }
@@ -104,7 +104,7 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
                         inline::render_inlines_styled(
                             assertion,
                             theme.kit.ty.small,
-                            theme.colors.subtext1,
+                            theme.colors.text_secondary,
                             theme,
                         ),
                     )),
@@ -117,7 +117,7 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
         card = card.child(
             text(reference.clone())
                 .font(theme.mono_sm())
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .truncate(),
         );
     }
@@ -150,7 +150,7 @@ pub(super) fn render_cards(
                 if item.icon.is_some() {
                     hdr = hdr.child(
                         icon(walkthrough_icon(item.icon.as_deref()), 14.5)
-                            .color(theme.colors.mauve),
+                            .color(theme.colors.accent),
                     );
                 }
                 if let Some(title) = &item.title {
@@ -169,7 +169,7 @@ pub(super) fn render_cards(
                 card = card.child(inline::render_inlines_styled(
                     para,
                     theme.kit.ty.ui,
-                    theme.colors.subtext1,
+                    theme.colors.text_secondary,
                     theme,
                 ));
             }
@@ -202,7 +202,7 @@ pub(super) fn render_patterns(items: &[PatternItem], block_key: &str, theme: &Us
                         .center_y()
                         .child(
                             icon(walkthrough_icon(item.icon.as_deref()), 14.0)
-                                .color(theme.colors.sapphire),
+                                .color(theme.colors.info),
                         )
                         .child(
                             text(item.term.clone())
@@ -215,7 +215,7 @@ pub(super) fn render_patterns(items: &[PatternItem], block_key: &str, theme: &Us
                 .child(inline::render_inlines_styled(
                     &item.body,
                     theme.kit.ty.ui,
-                    theme.colors.subtext1,
+                    theme.colors.text_secondary,
                     theme,
                 ));
 
@@ -223,7 +223,7 @@ pub(super) fn render_patterns(items: &[PatternItem], block_key: &str, theme: &Us
                 card = card.child(
                     text(reference.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .truncate(),
                 );
             }

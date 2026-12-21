@@ -86,9 +86,9 @@ pub fn mount_new_loop_dialog(
         .w_full()
         .gap(12.0)
         .child(
-            text("New loops start paused. Review triggers, label changes, and preview matching items before resuming.")
+            text("Starts paused.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap(),
         )
         .child(
@@ -96,15 +96,15 @@ pub fn mount_new_loop_dialog(
                 .w_full()
                 .gap(4.0)
                 .child(
-                    text("Step 1 · Loop name")
+                    text("Loop name")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 )
                 .child(name_input)
                 .child(
-                    text(format!("Stored as {project_id}/<name>. Use lowercase letters, numbers, and hyphens."))
+                    text(format!("{project_id}/<name> (lowercase, digits, hyphens)"))
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .wrap(),
                 ),
         )
@@ -113,9 +113,9 @@ pub fn mount_new_loop_dialog(
                 .w_full()
                 .gap(4.0)
                 .child(
-                    text("Step 2 · Agent")
+                    text("Agent")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 )
                 .child(agent_field),
         )

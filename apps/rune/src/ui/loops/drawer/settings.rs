@@ -32,7 +32,11 @@ pub(in crate::ui::loops) fn item_access(
     col()
         .w_full()
         .gap(4.0)
-        .child(text("Item access").font(theme.kit.ty.small_medium).color(theme.colors.subtext1))
+        .child(
+            text("Item access")
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.text_secondary),
+        )
         .child(
             SegmentedControl::new(&["Exclusive", "Shared"], Some(selected))
                 .label("Item access")
@@ -44,9 +48,9 @@ pub(in crate::ui::loops) fn item_access(
                 .key("loop-item-access"),
         )
         .child(
-            text("Exclusive runs alone. Shared runs alongside other shared loops and leaves the branch unchanged.")
+            text("Exclusive loops run alone. Shared loops can run together and leave the branch unchanged.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap(),
         )
 }
@@ -132,7 +136,7 @@ pub fn settings_section(
         .child(
             text("Approval")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext1),
+                .color(theme.colors.text_secondary),
         )
         .child(approval_seg);
 
@@ -287,7 +291,7 @@ pub fn settings_section(
                         .child(
                             text("Fix loop")
                                 .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
+                                .color(theme.colors.text_muted),
                         )
                         .child(fix_select),
                 )
@@ -298,7 +302,7 @@ pub fn settings_section(
                         .child(
                             text("Timeout (min)")
                                 .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
+                                .color(theme.colors.text_muted),
                         )
                         .child(timeout_num),
                 ),
@@ -357,7 +361,7 @@ pub fn settings_section(
                     .child(
                         text("Cycle limit")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext1),
+                            .color(theme.colors.text_secondary),
                     )
                     .child(cycles_field),
             )
@@ -370,7 +374,7 @@ pub fn settings_section(
                     .child(
                         text("Permissions")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext1),
+                            .color(theme.colors.text_secondary),
                     )
                     .child(perm_seg),
             ),
@@ -407,7 +411,7 @@ pub fn settings_section(
                 .child(
                     text("Check run")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 )
                 .child(check_input),
         );
@@ -457,7 +461,7 @@ pub fn settings_section(
                     .child(
                         text("Priority")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext1),
+                            .color(theme.colors.text_secondary),
                     )
                     .child(
                         row()
@@ -478,7 +482,7 @@ pub fn settings_section(
                     .child(
                         text("Step")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext1),
+                            .color(theme.colors.text_secondary),
                     )
                     .child(step_input),
             ),
@@ -535,7 +539,7 @@ pub fn settings_section(
                     .child(
                         text("Repositories")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext1),
+                            .color(theme.colors.text_secondary),
                     )
                     .child(
                         field_button(state, PayloadPickerTarget::Selector, "Copy field", theme)
@@ -543,9 +547,9 @@ pub fn settings_section(
                     ),
             )
             .child(
-                text("Leave unchecked to include every repository in this project.")
+                text("Unchecked = all project repositories.")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.overlay0)
+                    .color(theme.colors.text_faint)
                     .wrap(),
             );
         if state.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Selector) {
@@ -607,7 +611,7 @@ pub fn settings_section(
             sel_col = sel_col.child(
                 text(format!("Tags: {}", tags.join(", ")))
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
         }
         sec = sec.child(sel_col);

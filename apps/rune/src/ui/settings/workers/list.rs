@@ -1,6 +1,6 @@
 //! Workers list view (`Route::Workers`), active worker table rows, and removed workers card.
 
-use rune::{Color, Cursor, El, col, row, text};
+use rune::{Cursor, El, col, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 use usine_rune_core::api::types::{RemovedWorkerView, WorkerConfigurationView};
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
@@ -16,8 +16,8 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Column, DataTable, data_table, empty_state};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    EditorLayout, PageKind, create_entity_panel, dispatch_entity_save, field_divider,
-    settings_card, settings_page, settings_page_header, status_pill,
+    EditorLayout, create_entity_panel, dispatch_entity_save, field_divider, settings_card,
+    settings_page, settings_page_header, status_pill,
 };
 
 const WORKERS: DataTable<5> = data_table(
@@ -57,25 +57,25 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
             .child(
                 text(format!("{} / {}", slots.leased, slots.capacity))
                     .font(theme.body_sm())
-                    .color(theme.colors.subtext1),
+                    .color(theme.colors.text_secondary),
             )
     } else {
         text(format!("{} max", worker.max_concurrent_attempts))
             .font(theme.body_sm())
-            .color(theme.colors.overlay0)
+            .color(theme.colors.text_faint)
     };
 
     let cells = [
         name_col,
         row().child(status_pill(
             worker_kind_label(&worker.kind),
-            theme.colors.subtext1,
+            theme.colors.text_secondary,
             theme,
         )),
         text(worker_location_summary(worker))
             .help(worker_location_summary(worker))
             .font(theme.mono_sm())
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .truncate(),
         row().center_y().child(slots_el),
         col()
@@ -93,7 +93,7 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
         .py(12.0)
         .cursor(Cursor::Pointer)
         .focusable(true)
-        .hover_fill(Color::WHITE.alpha(0.04))
+        .hover_fill(theme.colors.hover_subtle)
         .on_press(move |s: &mut AppState| {
             s.request_navigate(Route::WorkerDetail {
                 worker: nav_name.clone(),
@@ -161,7 +161,7 @@ fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: 
                         if rem.running > 0 {
                             theme.colors.run_active
                         } else {
-                            theme.colors.subtext0
+                            theme.colors.text_muted
                         },
                         theme,
                     )),
@@ -169,7 +169,7 @@ fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: 
             .child(
                 text(status_label)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .wrap(),
             );
 
@@ -264,7 +264,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             },
             theme,
         );
-        return settings_page("workers-create-scroll", PageKind::Form, panel, theme);
+        return settings_page("workers-create-scroll", panel, theme);
     }
 
     let (workers, removed_workers) = workers_snapshot(state);
@@ -354,5 +354,5 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         content = content.child(removed_workers_card(state, removed_workers, theme));
     }
 
-    settings_page("workers-list-scroll", PageKind::List, content, theme)
+    settings_page("workers-list-scroll", content, theme)
 }

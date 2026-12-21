@@ -25,11 +25,11 @@ pub fn bell_button(state: &AppState, theme: &UsineTheme) -> El {
         .center_y()
         .radius(theme.kit.radius.sm)
         .fill(if open {
-            theme.colors.surface0
+            theme.colors.surface
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.surface0.alpha(0.75))
+        .hover(theme.colors.surface.alpha(0.75))
         .cursor(Cursor::Pointer)
         .on_press(|s: &mut AppState| {
             s.notification_tray_open = !s.notification_tray_open;
@@ -44,28 +44,17 @@ pub fn bell_button(state: &AppState, theme: &UsineTheme) -> El {
                 .color(if count > 0 || open {
                     theme.colors.text
                 } else {
-                    theme.colors.subtext0
+                    theme.colors.text_muted
                 })
                 .a11y_hidden(),
         );
 
     if count > 0 {
         btn = btn.child(
-            row()
-                .key("toolbar-notifications-badge")
-                .h(20.0)
-                .px(6.0)
-                .center()
-                .radius(999.0)
-                .fill(theme.colors.needs_you.alpha(0.15))
-                .child(
-                    text(count.to_string())
-                        .font(theme.tabular_sm())
-                        .color(theme.colors.needs_you),
-                ),
+            crate::ui::components::count_pill(count, theme.colors.needs_you, false, theme)
+                .key("toolbar-notifications-badge"),
         );
     }
-
     btn
 }
 
@@ -140,7 +129,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
     let footer = row()
         .key("notification-tray-footer")
         .corners([0.0, 0.0, theme.kit.radius.lg, theme.kit.radius.lg])
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .w_full()
         .px(16.0)
         .py(8.0)
@@ -152,7 +141,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                 .px(4.0)
                 .py(2.0)
                 .radius(theme.kit.radius.xs)
-                .hover(theme.colors.surface0.alpha(0.65))
+                .hover(theme.colors.surface.alpha(0.65))
                 .cursor(Cursor::Pointer)
                 .on_press(|s: &mut AppState| {
                     s.notification_tray_open = false;
@@ -162,7 +151,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                 .child(
                     text("View all on Overview")
                         .font(theme.kit.ty.ui_medium)
-                        .color(theme.colors.mauve),
+                        .color(theme.colors.accent),
                 ),
         );
 

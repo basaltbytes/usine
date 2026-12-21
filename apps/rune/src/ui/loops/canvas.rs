@@ -1,4 +1,4 @@
-//! GPU-accelerated interactive Flow canvas: velvety Catppuccin Base surface, two-layer vector
+//! GPU-accelerated interactive Flow canvas: themed surface, two-layer vector
 //! `Shape` edges, live pan/zoom transforms, Space-pan shield, and top-left outline HUD controls.
 
 use rune::{Cursor, Cx, Drag, El, LineCap, Phase, Shape, Tx, canvas_with_live, el, icon, row};
@@ -76,7 +76,7 @@ pub fn view(
         .min_w(0.0)
         .min_h(0.0)
         .clip_soft(0.0)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .focusable(true)
         .cursor(if ui.space_held {
             Cursor::Grabbing
@@ -411,13 +411,13 @@ fn hud_outline_btn(
         .size(28.0, 28.0)
         .center()
         .radius(theme.kit.radius.sm)
-        .fill(theme.colors.base.alpha(0.88))
+        .fill(theme.colors.canvas.alpha(0.88))
         .border(1.0, theme.colors.border_input)
-        .hover(theme.colors.surface0)
+        .hover(theme.colors.surface)
         .cursor(Cursor::Pointer)
         .help(tip)
         .on_press_tx(action)
-        .child(icon(glyph, 14.0).color(theme.colors.subtext1))
+        .child(icon(glyph, 14.0).color(theme.colors.text_secondary))
 }
 
 fn hud_controls(layout: &usine_rune_core::flow::FlowLayout, theme: &UsineTheme) -> El {

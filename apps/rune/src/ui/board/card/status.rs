@@ -88,7 +88,7 @@ pub(super) fn run_line(
         main = main.child(
             text(run.state.label_text())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .shrink_by(0.0),
         );
     }
@@ -97,7 +97,7 @@ pub(super) fn run_line(
         let elapsed_el = if is_drag_overlay {
             text(elapsed_label(since))
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .shrink_by(0.0)
                 .help(run_line_time_title(run.state.as_str(), since))
         } else {
@@ -109,7 +109,7 @@ pub(super) fn run_line(
             );
             text(LiveClockKind::BoardElapsed.placeholder())
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .shrink_by(0.0)
                 .help(run_line_time_title(run.state.as_str(), since))
                 .live_text(&handle)
@@ -121,7 +121,7 @@ pub(super) fn run_line(
         text(run.agent.clone())
             .help(run.agent.clone())
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .truncate()
             .shrink()
             .min_w(0.0),
@@ -137,12 +137,12 @@ pub(super) fn run_line(
         let mut wait_el = row().key(format!("card-ci-wait-{}", run.id)).child(
             text("Waiting for CI")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.mauve),
+                .color(theme.colors.accent),
         );
         if !is_drag_overlay {
             wait_el = wait_el
                 .radius(theme.kit.radius.xs)
-                .hover(theme.colors.surface0.alpha(0.60))
+                .hover(theme.colors.surface.alpha(0.60))
                 .cursor(Cursor::Pointer)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     open_external_url(s, &checks_url, tx);
@@ -155,7 +155,7 @@ pub(super) fn run_line(
         stack = stack.child(
             text(format!("Waiting for {}: {}", mw.worker, mw.message))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .w_full(),
         );
@@ -179,12 +179,12 @@ pub(super) fn ci_handoff_line(
         .child(
             text(format!("{} run {fix_short}", handoff.fix_loop))
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.mauve),
+                .color(theme.colors.accent),
         );
     if !is_drag_overlay {
         link = link
             .radius(theme.kit.radius.xs)
-            .hover(theme.colors.surface0.alpha(0.60))
+            .hover(theme.colors.surface.alpha(0.60))
             .cursor(Cursor::Pointer)
             .prefetch_run(&fix_run_id)
             .on_press(move |s: &mut AppState| {
@@ -201,13 +201,13 @@ pub(super) fn ci_handoff_line(
             .child(
                 text(format!("CI failed on {head_short}; "))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             )
             .child(link)
             .child(
                 text(" continues the work")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
     )
 }

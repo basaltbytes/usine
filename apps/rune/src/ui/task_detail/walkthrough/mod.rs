@@ -74,13 +74,13 @@ pub fn walkthrough_icon(name: Option<&str>) -> &'static Icon {
     }
 }
 
-/// Maps a [`FileStatus`] to its Catppuccin Mocha semantic color.
+/// Maps a [`FileStatus`] to its themed semantic color.
 pub fn file_status_tone(status: FileStatus, theme: &UsineTheme) -> Color {
     match status {
         FileStatus::A => theme.colors.run_succeeded,
         FileStatus::M => theme.colors.warning,
         FileStatus::D => theme.colors.run_failed,
-        FileStatus::R => theme.colors.mauve,
+        FileStatus::R => theme.colors.accent,
     }
 }
 
@@ -278,12 +278,7 @@ pub fn view(
                 inner = inner.child(banner);
             }
             single_column_walkthrough(
-                inner.child(loading_skeleton_panel(
-                    "Loading walkthrough…",
-                    "Fetching the selected walkthrough.",
-                    4,
-                    theme,
-                )),
+                inner.child(loading_skeleton_panel("Loading walkthrough…", 4, theme)),
                 theme,
             )
         }
@@ -395,7 +390,7 @@ pub fn view(
 
                 let right_scroll = col()
                     .key("walkthrough-nav-scroll")
-                    .fill(theme.colors.mantle)
+                    .fill(theme.colors.panel)
                     .w(268.0)
                     .h_full()
                     .min_h(0.0)
@@ -465,7 +460,7 @@ pub fn view(
                 single_column_walkthrough(
                     inner.child(
                         Callout::danger()
-                            .title("Unreadable walkthrough payload")
+                            .title("Unreadable walkthrough")
                             .description("The walkthrough output could not be decoded.")
                             .build(&theme.kit)
                             .key("task-walkthrough-decode-error"),
@@ -492,9 +487,9 @@ pub fn view(
                                 .justify_between()
                                 .gap(12.0)
                                 .child(
-                                    text("Walkthrough ready to load from server.")
+                                    text("Walkthrough ready.")
                                         .font(theme.kit.ty.ui)
-                                        .color(theme.colors.subtext0),
+                                        .color(theme.colors.text_muted),
                                 )
                                 .child(
                                     Button::new("Load walkthrough")

@@ -11,7 +11,7 @@ use crate::ui::components::{
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{field_divider, field_problem, settings_card};
-use rune::{Color, Cursor, El, TextEdit, col, icon, row, text};
+use rune::{Cursor, El, TextEdit, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, TextInput};
 use std::collections::HashMap;
 use usine_rune_core::api::types::RepositoryLabelView;
@@ -139,7 +139,7 @@ pub(super) fn state_source_chip(
                 .radius(999.0)
                 .cursor(Cursor::Pointer)
                 .focusable(true)
-                .hover_fill(Color::WHITE.alpha(0.12))
+                .hover_fill(theme.colors.hover_strong)
                 .on_press(cb)
                 .child(icon(&icons::CLOSE, 10.0).color(tone).a11y_hidden()),
         );
@@ -162,7 +162,7 @@ fn removable_label_chip(
         .shrink_by(0.0)
         .pr(4.0)
         .radius(999.0)
-        .fill(theme.colors.surface0.alpha(0.45))
+        .fill(theme.colors.surface.alpha(0.45))
         .border(1.0, theme.colors.border_subtle)
         .border_layout()
         .child(github_label_chip(label_name, hex_color, theme));
@@ -182,7 +182,7 @@ fn removable_label_chip(
                 .on_press(on_remove)
                 .child(
                     icon(&icons::CLOSE, 10.0)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .a11y_hidden(),
                 ),
         );
@@ -331,11 +331,11 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                         .px(6.0)
                         .center()
                         .radius(999.0)
-                        .fill(theme.colors.surface1.alpha(0.65))
+                        .fill(theme.colors.surface_hover.alpha(0.65))
                         .child(
                             text(format!("#{}", idx + 1))
                                 .font(theme.tabular_sm())
-                                .color(theme.colors.subtext1),
+                                .color(theme.colors.text_secondary),
                         ),
                 )
                 .child(col().grow(1.0).shrink().min_w(140.0).child(lane_name_input))
@@ -443,7 +443,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
             let mut state_pills = row().w_full().gap(4.0).flex_wrap().center_y().child(
                 text("States:")
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
             for &st in LANE_ITEM_STATES {
                 let active = lane
@@ -464,20 +464,20 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                     .border(
                         1.0,
                         if active {
-                            tone_border(theme.colors.mauve)
+                            tone_border(theme.colors.accent)
                         } else {
                             theme.colors.border_subtle
                         },
                     )
                     .fill(if active {
-                        theme.colors.mauve.alpha(0.16)
+                        theme.colors.accent.alpha(0.16)
                     } else {
-                        theme.colors.crust.alpha(0.45)
+                        theme.colors.sunken.alpha(0.45)
                     })
                     .child(text(st.to_owned()).font(theme.mono_sm()).color(if active {
-                        theme.colors.mauve
+                        theme.colors.accent
                     } else {
-                        theme.colors.subtext0
+                        theme.colors.text_muted
                     }));
                 if busy {
                     pill = pill.opacity(0.5);
@@ -485,7 +485,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                     pill = pill
                         .cursor(Cursor::Pointer)
                         .focusable(true)
-                        .hover_fill(theme.colors.mauve.alpha(0.12))
+                        .hover_fill(theme.colors.accent.alpha(0.12))
                         .on_press(move |s: &mut AppState| {
                             let mut next = form_project_lanes(&s.entity_editor.form_value);
                             if let Some(l) = next.get_mut(idx) {
@@ -619,7 +619,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                 let mut sug_row = row().w_full().gap(4.0).flex_wrap().center_y().child(
                     text("Suggestions:")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 );
                 for (sug_idx, lbl) in available_suggestions.into_iter().take(16).enumerate() {
                     let lbl_name = lbl.name.clone();
@@ -637,7 +637,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                         sug_btn = sug_btn
                             .cursor(Cursor::Pointer)
                             .focusable(true)
-                            .hover_fill(Color::WHITE.alpha(0.08))
+                            .hover_fill(theme.colors.hover_strong)
                             .on_press(move |s: &mut AppState| {
                                 let mut next = form_project_lanes(&s.entity_editor.form_value);
                                 if let Some(l) = next.get_mut(idx) {
@@ -673,9 +673,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
 
     settings_card(
         "Board lanes",
-        Some(
-            "Lane labels apply to every repository in the project. Order determines column order on the Board.",
-        ),
+        Some("Order sets Board column order."),
         Some(header_actions),
         body,
         theme,

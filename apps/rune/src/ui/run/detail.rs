@@ -26,8 +26,6 @@ use crate::ui::transcript::{
     update_navigation_el,
 };
 
-const READER_MAX_WIDTH: f32 = 860.0;
-
 /// Renders the full-page `RunWorkspace` for `run_id`.
 pub fn view(
     state: &AppState,
@@ -80,7 +78,7 @@ pub fn view(
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .child(header)
         .child(body)
 }
@@ -116,13 +114,7 @@ fn loading_view(state: &AppState, theme: &UsineTheme) -> El {
             .as_ref()
             .and_then(|r| r.preview.as_deref())
             .unwrap_or("Run"),
-        loading_skeleton_panel(
-            "Loading transcript…",
-            "Fetching run details and transcript events.",
-            5,
-            theme,
-        )
-        .max_w(READER_MAX_WIDTH),
+        loading_skeleton_panel("Loading transcript…", 5, theme).max_w(theme.layout.reader_max_w),
         theme,
     )
 }
@@ -169,7 +161,7 @@ fn workspace_header(
                 .px(4.0)
                 .py(2.0)
                 .radius(theme.kit.radius.sm)
-                .hover(theme.colors.surface0.alpha(0.65))
+                .hover(theme.colors.surface.alpha(0.65))
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
                     s.request_navigate(Route::TaskDetail {
@@ -188,7 +180,7 @@ fn workspace_header(
                 .children((!task.title.is_empty()).then(|| {
                     text(task.title)
                         .font(theme.kit.ty.ui)
-                        .color(theme.colors.subtext1)
+                        .color(theme.colors.text_secondary)
                         .truncate()
                         .shrink()
                 })),
@@ -205,7 +197,7 @@ fn workspace_header(
     meta = meta.child(
         text(run.id.clone())
             .font(theme.kit.ty.ui)
-            .color(theme.colors.overlay0)
+            .color(theme.colors.text_faint)
             .truncate()
             .shrink()
             .min_w(0.0)
@@ -221,13 +213,13 @@ fn workspace_header(
         .child(
             text(run.repository.clone())
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
         .child(run_who_el(&run.agent, latest_brain, state, theme))
         .child(
             text(day_time_label(&run.opened_at))
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .help(format!("Opened {}", full_time_label(&run.opened_at))),
         );
 
@@ -253,7 +245,7 @@ fn workspace_header(
         facts = facts.child(metric_pill(
             "Worker",
             worker.clone(),
-            Some(theme.colors.sapphire),
+            Some(theme.colors.info),
             theme,
         ));
     }
@@ -282,8 +274,8 @@ fn workspace_header(
         contextual_actions_el(detail, RunTarget::Page, state, theme, Some(overlays))
             .map(|actions| (Some(actions.bar), actions.details))
             .unwrap_or_default();
-    let mut header = page_frame(col().key("run-workspace-header"))
-        .fill(theme.colors.base)
+    let mut header = page_frame(col().key("run-workspace-header"), theme)
+        .fill(theme.colors.canvas)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(page_header(
             state,
@@ -309,14 +301,14 @@ fn workspace_header(
         header = header.child(
             text("Loop paused")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
     if let Some(reason) = &run.approval_reason {
         header = header.child(
             text(reason.clone())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .w_full(),
         );
@@ -411,7 +403,7 @@ fn task_document_pane(
     let mut inner = col()
         .key("run-workspace-task-doc")
         .w_full()
-        .max_w(READER_MAX_WIDTH)
+        .max_w(theme.layout.reader_max_w)
         .px(24.0)
         .py(20.0)
         .gap(20.0);
@@ -485,7 +477,7 @@ fn event_document_pane(
     let mut inner = col()
         .key("run-workspace-event-doc")
         .w_full()
-        .max_w(READER_MAX_WIDTH)
+        .max_w(theme.layout.reader_max_w)
         .px(24.0)
         .py(20.0)
         .gap(20.0);
@@ -554,7 +546,7 @@ fn transcript_reader_pane(
         theme,
     })
     .key("run-workspace-conversation-col")
-    .max_w(READER_MAX_WIDTH)
+    .max_w(theme.layout.reader_max_w)
     .px(24.0)
     .py(20.0);
 
@@ -608,12 +600,12 @@ fn transcript_reader_pane(
                 .key("run-workspace-composer-footer")
                 .w_full()
                 .justify_center()
-                .fill(theme.colors.mantle)
+                .fill(theme.colors.panel)
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
                 .child(
                     col()
                         .w_full()
-                        .max_w(READER_MAX_WIDTH)
+                        .max_w(theme.layout.reader_max_w)
                         .px(24.0)
                         .py(12.0)
                         .child(composer),
@@ -641,8 +633,8 @@ mod tests {
     use usine_rune_core::commands::{AppCommand, BackendEvent, InterveneKind};
     use usine_rune_core::transcript::session_key;
 
-    use super::READER_MAX_WIDTH;
     use crate::state::{AppState, DisclosureState, OutlineSelection, Route, RunState, scenes};
+    use crate::theme::ThemeLayout;
     use crate::ui::tests_design::keyed;
     use crate::ui::view;
 
@@ -2047,9 +2039,10 @@ mod tests {
             .presented("run-workspace-conversation-col")
             .expect("conversation col rect")
             .0;
+        let reader_max_w = ThemeLayout::default().reader_max_w;
         assert!(
-            col_rect[2] <= READER_MAX_WIDTH + 0.5,
-            "reader column width ({}) must not exceed READER_MAX_WIDTH ({READER_MAX_WIDTH})",
+            col_rect[2] <= reader_max_w + 0.5,
+            "reader column width ({}) must not exceed reader_max_w ({reader_max_w})",
             col_rect[2]
         );
         let left_margin = col_rect[0] - scroll_rect[0];

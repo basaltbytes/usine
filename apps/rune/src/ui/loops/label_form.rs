@@ -74,10 +74,10 @@ fn label_delete_confirm_body(orig: &str, scene: &FlowSceneData, theme: &UsineThe
         .map(|id| short_name(&id).to_owned())
         .collect();
     let detail = if users.is_empty() {
-        "No loop uses it. GitHub keeps the label on the items that have it.".to_owned()
+        "Unused by loops. GitHub keeps existing labels.".to_owned()
     } else {
         format!(
-            "Still referenced by: {}. Loops keep the label name, and it will appear as undeclared. GitHub keeps the label.",
+            "Loops using this label ({}) keep the undeclared name. GitHub keeps existing labels.",
             users.join(", ")
         )
     };
@@ -88,7 +88,7 @@ fn label_delete_confirm_body(orig: &str, scene: &FlowSceneData, theme: &UsineThe
         .w_full()
         .gap(12.0)
         .child(
-            text(format!("Delete the declaration of {orig}?"))
+            text(format!("Delete {orig}?"))
                 .font(theme.kit.ty.body_medium)
                 .color(theme.colors.text)
                 .wrap(),
@@ -96,7 +96,7 @@ fn label_delete_confirm_body(orig: &str, scene: &FlowSceneData, theme: &UsineThe
         .child(
             text(detail)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap(),
         )
         .child(
@@ -178,9 +178,9 @@ fn label_edit_form_body(state: &AppState, scene: &FlowSceneData, theme: &UsineTh
 
     if !form.is_new && !is_declared {
         content = content.child(
-            text("Loops use this label, but it isn't declared, so usine doesn't create it in the project's repositories.")
+            text("Undeclared label — usine won't create it in repositories.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap(),
         );
     }
@@ -200,14 +200,14 @@ fn label_edit_form_body(state: &AppState, scene: &FlowSceneData, theme: &UsineTh
         .child(
             text("Name")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext1),
+                .color(theme.colors.text_secondary),
         )
         .child(name_input);
     if users_count > 0 {
         name_col = name_col.child(
-            text("Loops that use this label are updated with the new name.")
+            text("Renaming updates referencing loops.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .wrap(),
         );
     }
@@ -240,7 +240,7 @@ fn label_edit_form_body(state: &AppState, scene: &FlowSceneData, theme: &UsineTh
         .child(
             text("Description")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext1),
+                .color(theme.colors.text_secondary),
         )
         .child(desc_input);
     if desc_err {
@@ -331,7 +331,7 @@ fn label_fields(state: &AppState, form: &LabelFormState, theme: &UsineTheme) -> 
     let mut section = col().w_full().gap(4.0).child(
         text("Copy a loop field")
             .font(theme.kit.ty.small_medium)
-            .color(theme.colors.subtext1),
+            .color(theme.colors.text_secondary),
     );
     let mut streams = row().w_full().gap(4.0).flex_wrap();
     for stream in &state.capabilities.streams {
@@ -385,7 +385,7 @@ fn label_color_section(
         .child(
             text("Color")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext1),
+                .color(theme.colors.text_secondary),
         )
         .child(
             row()
@@ -395,14 +395,14 @@ fn label_color_section(
                 .center()
                 .radius(theme.kit.radius.xs)
                 .fill(if is_no_color {
-                    theme.colors.surface1
+                    theme.colors.surface_hover
                 } else {
-                    theme.colors.surface0
+                    theme.colors.surface
                 })
                 .border(
                     1.0,
                     if is_no_color {
-                        tone_border(theme.colors.mauve)
+                        tone_border(theme.colors.accent)
                     } else {
                         theme.colors.border_subtle
                     },
@@ -420,7 +420,7 @@ fn label_color_section(
                         .color(if is_no_color {
                             theme.colors.text
                         } else {
-                            theme.colors.subtext0
+                            theme.colors.text_muted
                         }),
                 ),
         );
@@ -430,7 +430,7 @@ fn label_color_section(
         for &hex in slice {
             let swatch_color = parse_hex_rgb(hex)
                 .map(|(r, g, b)| rgb(r, g, b))
-                .unwrap_or(theme.colors.surface1);
+                .unwrap_or(theme.colors.surface_hover);
             let active = form
                 .color_hex
                 .as_deref()
@@ -465,7 +465,7 @@ fn label_color_section(
 
     let preview_swatch = parse_hex_rgb(raw_hex)
         .map(|(r, g, b)| rgb(r, g, b))
-        .unwrap_or(theme.colors.surface1);
+        .unwrap_or(theme.colors.surface_hover);
 
     let hex_input = TextInput::new(&form.color_edit)
         .placeholder("1d76db")
@@ -563,7 +563,7 @@ fn label_lane_section(form: &LabelFormState, scene: &FlowSceneData, theme: &Usin
         .child(
             text("Board lane")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext1),
+                .color(theme.colors.text_secondary),
         )
         .child(pills)
         .child(
@@ -603,19 +603,19 @@ fn lane_pill(label: &str, active: bool, value: Option<String>, theme: &UsineThem
         .center()
         .radius(999.0)
         .fill(if active {
-            theme.colors.mauve.alpha(0.18)
+            theme.colors.accent.alpha(0.18)
         } else {
-            theme.colors.surface0
+            theme.colors.surface
         })
         .border(
             1.0,
             if active {
-                tone_border(theme.colors.mauve)
+                tone_border(theme.colors.accent)
             } else {
                 theme.colors.border_subtle
             },
         )
-        .hover(theme.colors.surface1)
+        .hover(theme.colors.surface_hover)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             if let Some(f) = s.loops_ui.open_label.as_mut() {
@@ -626,9 +626,9 @@ fn lane_pill(label: &str, active: bool, value: Option<String>, theme: &UsineThem
             text(label.to_owned())
                 .font(theme.kit.ty.small_medium)
                 .color(if active {
-                    theme.colors.mauve
+                    theme.colors.accent
                 } else {
-                    theme.colors.subtext1
+                    theme.colors.text_secondary
                 }),
         )
 }

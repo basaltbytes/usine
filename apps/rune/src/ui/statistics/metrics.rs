@@ -37,7 +37,7 @@ pub(super) fn kpi_tasks_done_card(
                     .child(
                         text("Median time")
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.overlay0),
+                            .color(theme.colors.text_faint),
                     )
                     .child(
                         text(span_label(median_ms))
@@ -53,7 +53,7 @@ pub(super) fn kpi_tasks_done_card(
                     .child(
                         text("Median cost")
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.overlay0),
+                            .color(theme.colors.text_faint),
                     )
                     .child(
                         text(format_cost(c.median_usd, c.estimate))
@@ -72,7 +72,7 @@ pub(super) fn kpi_tasks_done_card(
             .child(
                 text("Tasks done")
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             )
             .child(
                 row()
@@ -86,7 +86,7 @@ pub(super) fn kpi_tasks_done_card(
                     .child(
                         text(if task_count == 1 { "task" } else { "tasks" })
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext0)
+                            .color(theme.colors.text_muted)
                             .pb(2.0),
                     ),
             )
@@ -164,7 +164,7 @@ pub(super) fn kpi_first_time_right_card(
                 text("8 Dec · 0.2 actions/task (3 actions)")
                     .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                     .font(theme.tabular_xs())
-                    .color(theme.colors.sapphire)
+                    .color(theme.colors.info)
                     .truncate()
                     .inert()
                     .live_text(&actions_hover.tip_line1)
@@ -180,7 +180,7 @@ pub(super) fn kpi_first_time_right_card(
             .child(
                 text("First time right")
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             )
             .child(
                 row()
@@ -200,7 +200,7 @@ pub(super) fn kpi_first_time_right_card(
                             .child(
                                 text("of tasks")
                                     .font(theme.kit.ty.small)
-                                    .color(theme.colors.subtext0)
+                                    .color(theme.colors.text_muted)
                                     .pb(2.0),
                             ),
                     )
@@ -230,12 +230,12 @@ pub(super) fn kpi_first_time_right_card(
                             .child(
                                 text(actions_rate)
                                     .font(theme.heading_lg())
-                                    .color(theme.colors.subtext1),
+                                    .color(theme.colors.text_secondary),
                             )
                             .child(
                                 text("operator actions / task")
                                     .font(theme.kit.ty.small)
-                                    .color(theme.colors.subtext0),
+                                    .color(theme.colors.text_muted),
                             ),
                     )
                     .child(sparkline_canvas(
@@ -243,7 +243,7 @@ pub(super) fn kpi_first_time_right_card(
                             key: "stats-spark-actions",
                             buckets: actions_buckets,
                             ceiling: actions_ceiling,
-                            accent: theme.colors.sapphire,
+                            accent: theme.colors.info,
                             kind: SparkReadoutKind::OperatorActions,
                             hover: actions_hover,
                             sibling_hover: ftr_hover,
@@ -322,7 +322,7 @@ pub(super) fn kpi_tokens_per_task_card(
                     .child(
                         text("Tokens per task")
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0)
+                            .color(theme.colors.text_muted)
                             .single_line(),
                     )
                     .child(
@@ -330,7 +330,7 @@ pub(super) fn kpi_tokens_per_task_card(
                             .w(124.0)
                             .align(Align::End)
                             .font(theme.tabular_xs())
-                            .color(theme.colors.subtext1)
+                            .color(theme.colors.text_secondary)
                             .truncate()
                             .inert()
                             .live_text(&hover.readout)
@@ -357,7 +357,7 @@ pub(super) fn kpi_tokens_per_task_card(
                         .child(
                             text("median")
                                 .font(theme.kit.ty.small)
-                                .color(theme.colors.subtext0)
+                                .color(theme.colors.text_muted)
                                 .pb(2.0),
                         ),
                 )
@@ -422,7 +422,7 @@ pub(super) fn time_per_task_card(
                                 .w(240.0)
                                 .align(Align::End)
                                 .font(theme.tabular_xs())
-                                .color(theme.colors.subtext1)
+                                .color(theme.colors.text_secondary)
                                 .truncate()
                                 .inert()
                                 .live_text(&hover.readout)
@@ -431,7 +431,7 @@ pub(super) fn time_per_task_card(
                         .children(time.map(|t| {
                             text(count_label(t.tasks, "measured task", "measured tasks"))
                                 .font(theme.tabular_xs())
-                                .color(theme.colors.subtext0)
+                                .color(theme.colors.text_muted)
                                 .single_line()
                         })),
                 ),
@@ -483,7 +483,7 @@ pub(super) fn time_per_task_card(
                         row().justify_end().child(
                             text(format_int(run_time.runs))
                                 .font(theme.body_sm())
-                                .color(theme.colors.subtext1),
+                                .color(theme.colors.text_secondary),
                         ),
                         row().justify_end().child(
                             text(span_label(run_time.median_millis))

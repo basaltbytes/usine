@@ -68,12 +68,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
             state,
             "tasks-loading-scroll",
             "Tasks",
-            loading_skeleton_panel(
-                "Loading tasks…",
-                "Fetching full project task history.",
-                4,
-                theme,
-            ),
+            loading_skeleton_panel("Loading tasks…", 4, theme),
             theme,
         );
     };
@@ -138,11 +133,11 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         heading_counts.map(|counts| {
             text(counts)
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
         }),
         Some(
             TextInput::new(&state.tasks_filter)
-                .placeholder("Filter by title, #number, repo, or status…")
+                .placeholder("Filter tasks…")
                 .leading_icon(&icons::SEARCH)
                 .clear_button()
                 .clear_button_label("Clear filter")
@@ -172,21 +167,9 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
             .child(header)
             .children(repository_filter);
         let empty = if query.is_empty() {
-            empty_state(
-                &icons::TASKS,
-                "No runs yet",
-                "Tasks appear here once a loop opens a run on an issue or pull request.",
-                None,
-                theme,
-            )
+            empty_state(&icons::TASKS, "No runs yet", "", None, theme)
         } else {
-            empty_state(
-                &icons::TASKS,
-                "No matching tasks",
-                "Try clearing or broadening your search filter.",
-                None,
-                theme,
-            )
+            empty_state(&icons::TASKS, "No matching tasks", "", None, theme)
         };
         return page_scroll("tasks-scroll", content.child(empty), theme);
     }
@@ -266,7 +249,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
     let list_version = list_hasher.finish();
     let row_refs = Rc::new(row_refs);
 
-    let top_section = page_frame(col().key("tasks-page-content"))
+    let top_section = page_frame(col().key("tasks-page-content"), theme)
         .shrink_by(0.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(header)
@@ -427,22 +410,22 @@ fn repo_filter_pill(
         .center_y()
         .radius(999.0)
         .fill(if active {
-            theme.colors.mauve.alpha(0.16)
+            theme.colors.accent.alpha(0.16)
         } else {
-            theme.colors.mantle
+            theme.colors.panel
         })
         .border(
             1.0,
             if active {
-                tone_border(theme.colors.mauve)
+                tone_border(theme.colors.accent)
             } else {
                 theme.colors.border_subtle
             },
         )
         .hover(if active {
-            theme.colors.mauve.alpha(0.22)
+            theme.colors.accent.alpha(0.22)
         } else {
-            theme.colors.surface0
+            theme.colors.surface
         })
         .cursor(Cursor::Pointer)
         .on_press(on_press);
@@ -464,9 +447,9 @@ fn repo_filter_pill(
                 theme.kit.ty.small
             })
             .color(if active {
-                theme.colors.mauve
+                theme.colors.accent
             } else {
-                theme.colors.subtext1
+                theme.colors.text_secondary
             }),
     )
 }
@@ -490,13 +473,13 @@ fn totals_line(totals: &TaskTotals, theme: &UsineTheme) -> El {
         .child(
             text(format!("{} {task_word}", totals.tasks))
                 .font(theme.tabular_xs())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
         .child(sep_dot(theme))
         .child(
             text(format!("{} {run_word}", totals.runs))
                 .font(theme.tabular_xs())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
         .child(sep_dot(theme));
 
@@ -504,17 +487,17 @@ fn totals_line(totals: &TaskTotals, theme: &UsineTheme) -> El {
         text(format!("{elapsed_fig}* elapsed"))
             .key("tasks-totals-elapsed-lower")
             .font(theme.tabular_xs())
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .help(UNTIMED_NOTE)
     } else {
         text(format!("{elapsed_fig} elapsed"))
             .font(theme.tabular_xs())
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
     };
     line = line.child(elapsed_el).child(sep_dot(theme)).child(
         text(format!("{tokens_fig} tokens"))
             .font(theme.tabular_xs())
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
     );
 
     if let Some(usd) = totals.usd {
@@ -523,12 +506,12 @@ fn totals_line(totals: &TaskTotals, theme: &UsineTheme) -> El {
             text(format!("{cost_fig}* estimated"))
                 .key("tasks-totals-cost-lower")
                 .font(theme.tabular_xs())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .help(UNPRICED_NOTE)
         } else {
             text(format!("{cost_fig} estimated"))
                 .font(theme.tabular_xs())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
         };
         line = line.child(sep_dot(theme)).child(cost_el);
     }
@@ -539,7 +522,7 @@ fn totals_line(totals: &TaskTotals, theme: &UsineTheme) -> El {
 fn sep_dot(theme: &UsineTheme) -> El {
     text("·")
         .font(theme.kit.ty.small)
-        .color(theme.colors.overlay0)
+        .color(theme.colors.text_faint)
         .a11y_hidden()
 }
 
@@ -609,7 +592,7 @@ fn mount_pool_popover(
                         text(cost_text)
                             .align(Align::End)
                             .font(theme.mono_sm())
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
                 ),
         );
@@ -623,7 +606,7 @@ fn mount_pool_popover(
     body = body.child(
         text(POOL_FOOTNOTE)
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .wrap()
             .w_full(),
     );
@@ -1031,7 +1014,7 @@ mod tests {
         assert!(matches!(rows[8].status, TaskStatus::Ended(_)));
         assert_eq!(
             task_counts(&rows).as_deref(),
-            Some("5 in flight, 1 needs attention, 1 done")
+            Some("5 in flight · 1 needs attention · 1 done")
         );
     }
 

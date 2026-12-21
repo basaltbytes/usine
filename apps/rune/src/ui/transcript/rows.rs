@@ -20,8 +20,8 @@ use crate::state::{
 };
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    github_label_chip, item_mark_el, open_external_url, state_dot, usine_mark_running_el,
-    with_raised_shadow,
+    compact_pill, github_label_chip, item_mark_el, open_external_url, state_dot,
+    usine_mark_running_el, with_raised_shadow,
 };
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::{
@@ -55,7 +55,7 @@ pub struct MessageRowParams<'a> {
 
 /// Renders an agent or operator message as an editorial 2-column `ReaderLine`:
 /// 72px left gutter (`HH:MM:SS` mono timestamp + speaker on change) and unboxed `max_w(720)` prose
-/// column (or mauve left-accented callout for operator messages).
+/// column (or left-accented callout for operator messages).
 pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     let theme = p.theme;
     let is_selected = p.selected_error == Some(p.key);
@@ -75,16 +75,16 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     let speaker_color = if is_error_tone {
         theme.colors.run_failed
     } else if is_operator {
-        theme.colors.mauve
+        theme.colors.accent
     } else {
-        theme.colors.subtext0
+        theme.colors.text_muted
     };
 
     let gutter_w = if p.compact { 64.0 } else { 72.0 };
     let mut gutter = col().w(gutter_w).shrink_by(0.0).pt(2.0).gap(2.0).child(
         text(clock_seconds_label(p.received_at))
             .font(theme.mono_sm())
-            .color(theme.colors.overlay0)
+            .color(theme.colors.text_faint)
             .help(full_time_label(p.received_at)),
     );
     if p.show_speaker || is_operator || p.blocked || p.question {
@@ -101,20 +101,24 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     let badges_row = has_badges.then(|| {
         let mut r = row().gap(6.0).center_y().flex_wrap();
         if p.blocked {
-            r = r.child(inline_pill("Blocked", theme.colors.run_failed, theme));
+            r = r.child(compact_pill("Blocked", theme.colors.run_failed, theme));
         }
         if p.question {
-            r = r.child(inline_pill("Question", theme.colors.needs_you, theme));
+            r = r.child(compact_pill("Question", theme.colors.needs_you, theme));
         }
         if let Some(delivery) = p.delivery {
             let tone = if p.undelivered {
                 theme.colors.run_failed
             } else {
-                theme.colors.subtext0
+                theme.colors.text_muted
             };
-            r = r.child(inline_pill(delivery_label(delivery), tone, theme));
+            r = r.child(compact_pill(delivery_label(delivery), tone, theme));
         } else if p.undelivered {
-            r = r.child(inline_pill("Not delivered", theme.colors.run_failed, theme));
+            r = r.child(compact_pill(
+                "Not delivered",
+                theme.colors.run_failed,
+                theme,
+            ));
         }
         r
     });
@@ -152,8 +156,8 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
             .pr(8.0)
             .py(8.0)
             .radius(theme.kit.radius.xs)
-            .fill(theme.colors.mauve.alpha(0.06))
-            .border_sides([0.0, 0.0, 0.0, 2.0], theme.colors.mauve);
+            .fill(theme.colors.accent.alpha(0.06))
+            .border_sides([0.0, 0.0, 0.0, 2.0], theme.colors.accent);
     } else if p.blocked {
         content_col = content_col
             .pl(12.0)
@@ -185,7 +189,7 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
         content_col = content_col.child(
             text(msg)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
@@ -232,14 +236,14 @@ pub fn note_row_el(
             tone_border(theme.colors.warning),
         ),
         NoticeTone::Plain => (
-            theme.colors.subtext0,
+            theme.colors.text_muted,
             if is_selected {
-                theme.colors.surface0.alpha(0.80)
+                theme.colors.surface.alpha(0.80)
             } else {
-                theme.colors.mantle.alpha(0.65)
+                theme.colors.panel.alpha(0.65)
             },
             if is_selected {
-                tone_border(theme.colors.mauve)
+                tone_border(theme.colors.accent)
             } else {
                 theme.colors.border_subtle
             },
@@ -274,7 +278,7 @@ pub fn note_row_el(
                 .children(speaker.map(|spk| {
                     text(format!("{spk}:"))
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext1)
+                        .color(theme.colors.text_secondary)
                 }))
                 .child(
                     text(body.to_owned())
@@ -289,7 +293,7 @@ pub fn note_row_el(
         .child(
             text(clock_label(received_at))
                 .font(theme.mono_sm())
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .help(full_time_label(received_at)),
         )
 }
@@ -332,7 +336,7 @@ pub fn delegation_row_el(
         .children(speaker.map(|name| {
             text(name.to_owned())
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
         }))
         .child(tool_row_el(tool, DisclosureScope::Run, state, theme));
     if !compact && let Some(child_sess) = matching_child {
@@ -413,17 +417,17 @@ pub fn update_navigation_el(
 
     let (fill, border, hover, ink) = if has_unread {
         (
-            theme.colors.mauve.alpha(0.16),
-            tone_border(theme.colors.mauve),
-            theme.colors.mauve.alpha(0.24),
-            theme.colors.mauve,
+            theme.colors.accent.alpha(0.16),
+            tone_border(theme.colors.accent),
+            theme.colors.accent.alpha(0.24),
+            theme.colors.accent,
         )
     } else {
         (
-            theme.colors.surface0.alpha(0.85),
+            theme.colors.surface.alpha(0.85),
             theme.colors.border_strong,
-            theme.colors.surface1,
-            theme.colors.subtext1,
+            theme.colors.surface_hover,
+            theme.colors.text_secondary,
         )
     };
 
@@ -483,24 +487,10 @@ pub fn update_navigation_el(
             .pin(Some(0.0), None, Some(0.0), Some(12.0))
             .justify_center()
             .child(with_raised_shadow(
-                row().radius(999.0).fill(theme.colors.mantle).child(pill),
+                theme,
+                row().radius(999.0).fill(theme.colors.panel).child(pill),
             )),
     )
-}
-
-fn inline_pill(label: &str, tone: Color, theme: &UsineTheme) -> El {
-    row()
-        .h(18.0)
-        .px(6.0)
-        .center_y()
-        .radius(999.0)
-        .fill(tone.alpha(0.14))
-        .border(1.0, tone_border(tone))
-        .child(
-            text(label.to_owned())
-                .font(theme.kit.ty.small_medium)
-                .color(tone),
-        )
 }
 
 fn delivery_label(delivery: MessageDelivery) -> &'static str {

@@ -22,8 +22,7 @@ use self::live::worker_read_body;
 use crate::state::{AppState, Route};
 use crate::theme::UsineTheme;
 use crate::ui::settings::editor::{
-    EditorLayout, EntityEditorConfig, PageKind, dispatch_entity_save, entity_editor_shell,
-    settings_page,
+    EditorLayout, EntityEditorConfig, dispatch_entity_save, entity_editor_shell, settings_page,
 };
 
 pub(crate) use self::helpers::worker_location_summary;
@@ -41,15 +40,13 @@ pub fn detail_view(
     let live_worker = workers.iter().find(|w| w.name == worker);
     let is_admin = state.is_admin();
 
-    let subtitle = live_worker
-        .map(|w| {
-            format!(
-                "{} worker · {}",
-                worker_kind_label(&w.kind),
-                worker_location_summary(w)
-            )
-        })
-        .or_else(|| Some("Worker configuration and runtime diagnostics".to_owned()));
+    let subtitle = live_worker.map(|w| {
+        format!(
+            "{} worker · {}",
+            worker_kind_label(&w.kind),
+            worker_location_summary(w)
+        )
+    });
 
     let cfg = EntityEditorConfig {
         title: worker.to_owned(),
@@ -95,10 +92,5 @@ pub fn detail_view(
         theme,
     );
 
-    settings_page(
-        &format!("worker-detail-scroll-{worker}"),
-        PageKind::Form,
-        shell,
-        theme,
-    )
+    settings_page(&format!("worker-detail-scroll-{worker}"), shell, theme)
 }

@@ -41,13 +41,13 @@ pub(super) fn render_utilization_meters(
                         .w_full()
                         .h(6.0)
                         .radius(999.0)
-                        .fill(theme.colors.surface0)
+                        .fill(theme.colors.surface)
                         .clip_soft(0.0)
                         .child(
                             el().grow(share.max(if share > 0.0 { 0.02 } else { 0.0 }))
                                 .h_full()
                                 .radius(999.0)
-                                .fill(theme.colors.mauve),
+                                .fill(theme.colors.accent),
                         )
                         .child(el().grow((1.0 - share).max(0.0)).h_full()),
                 )
@@ -58,7 +58,7 @@ pub(super) fn render_utilization_meters(
                         span_label(w.occupied_millis)
                     ))
                     .font(theme.tabular_xs())
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
                 ),
         );
     }
@@ -89,7 +89,7 @@ pub(super) fn render_machine_starts_card(runs: &RunStatisticsView, theme: &Usine
             [
                 text(entry.day.clone())
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext1),
+                    .color(theme.colors.text_secondary),
                 row().child(
                     text(entry.worker.clone())
                         .font(theme.mono_sm())
@@ -99,7 +99,7 @@ pub(super) fn render_machine_starts_card(runs: &RunStatisticsView, theme: &Usine
                 row().child(
                     text(entry.provider.clone())
                         .font(theme.body_sm())
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .truncate(),
                 ),
                 right_cell(format_int(entry.count), theme.colors.text, theme),
@@ -118,7 +118,7 @@ pub(super) fn render_machine_starts_card(runs: &RunStatisticsView, theme: &Usine
             text(note)
                 .key("stats-machine-starts-omitted")
                 .font(theme.body_sm())
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         )
     } else {
         table

@@ -132,7 +132,7 @@ pub(super) fn picker(
                 .child(
                     text("Loading fields…")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 )
                 .child(loading_skeleton_row(1, theme))
         } else {
@@ -197,7 +197,7 @@ pub(super) fn picker(
                 match &rows[i] {
                     FieldRow::Heading(name) => text(name.clone())
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext1)
+                        .color(theme.colors.text_secondary)
                         .px(6.0)
                         .py(4.0),
                     FieldRow::Path(path) => {
@@ -210,13 +210,13 @@ pub(super) fn picker(
                             .role("button")
                             .label(path.clone())
                             .radius(theme.kit.radius.xs)
-                            .hover(theme.colors.surface0)
+                            .hover(theme.colors.surface)
                             .cursor(Cursor::Pointer)
                             .on_press_tx(move |s, tx| choose(s, tx, &field))
                             .child(
                                 text(path.clone())
                                     .font(theme.mono_sm())
-                                    .color(theme.colors.mauve)
+                                    .color(theme.colors.accent)
                                     .wrap()
                                     .shrink(),
                             )

@@ -186,8 +186,7 @@ pub fn entity_editor_shell(
                     theme,
                 ))
                 .child(loading_skeleton_panel(
-                    "Loading configuration…",
-                    &format!("{}: {}", config.kind, config.identifier),
+                    &format!("Loading {}: {}…", config.kind, config.identifier),
                     4,
                     theme,
                 ));
@@ -274,7 +273,7 @@ pub fn entity_editor_shell(
                     .child(
                         text(format!("Changed by {actor} ·"))
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext0)
+                            .color(theme.colors.text_muted)
                             .truncate()
                             .shrink()
                             .min_w(0.0),
@@ -282,7 +281,7 @@ pub fn entity_editor_shell(
                     .child(
                         text(LiveClockKind::AgoSeconds.placeholder())
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext0)
+                            .color(theme.colors.text_muted)
                             .live_text(&clock),
                     ),
             );
@@ -373,24 +372,12 @@ pub fn entity_editor_shell(
         .file_path
         .clone()
         .unwrap_or_else(|| format!("{}:{}", config.kind, config.identifier));
-    meta_badges = meta_badges.child(
-        row()
-            .h(22.0)
-            .px(8.0)
-            .center_y()
-            .radius(theme.kit.radius.xs)
-            .fill(theme.colors.surface0)
-            .border(1.0, theme.colors.border_subtle)
-            .child(
-                text(path_badge)
-                    .font(theme.mono_sm())
-                    .color(theme.colors.subtext1),
-            ),
-    );
+    meta_badges =
+        meta_badges.child(crate::ui::components::mono_chip(&path_badge, theme).help(path_badge));
     if let Some(entity) = &ed.entity {
         meta_badges = meta_badges.child(status_pill(
             &format!("rev #{}", entity.number),
-            theme.colors.mauve,
+            theme.colors.accent,
             theme,
         ));
     }
@@ -538,7 +525,7 @@ pub fn entity_editor_shell(
             };
             settings_card(
                 "Configuration source",
-                Some("Edit YAML or Markdown. The server checks your draft as you type."),
+                None,
                 None,
                 CodeEditor::new(&ed.source_input)
                     .language(language)
@@ -620,7 +607,7 @@ pub fn entity_editor_shell(
                     .child(
                         text(progress_text)
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext1),
+                            .color(theme.colors.text_secondary),
                     ),
             );
         }

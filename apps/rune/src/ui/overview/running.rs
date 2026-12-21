@@ -47,7 +47,7 @@ pub(super) fn running_section(
                 upgrade.target
             ))
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         );
     }
 
@@ -55,7 +55,7 @@ pub(super) fn running_section(
         return section.child(
             text(nothing_running_copy(workers))
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
@@ -116,14 +116,14 @@ fn render_running_row(
         text(LiveClockKind::OverviewAgo.placeholder())
             .align(Align::End)
             .font(theme.body_sm())
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .help(activity_tip)
             .live_text(&handle)
     } else {
         text("active")
             .align(Align::End)
             .font(theme.body_sm())
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .help(activity_tip)
     };
 
@@ -215,7 +215,7 @@ fn render_running_row(
                 .child(
                     text(entry.attempt.worker.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 ),
         );
 
@@ -236,7 +236,7 @@ fn render_running_row(
         .child(
             text(short_loop_name(&run.loop_name).to_owned())
                 .font(theme.body_sm())
-                .color(theme.colors.mauve)
+                .color(theme.colors.accent)
                 .truncate()
                 .shrink()
                 .min_w(0.0)
@@ -267,7 +267,7 @@ fn render_running_row(
             .key(format!("running-{}", run.id))
             .py(12.0)
             .items_start()
-            .hover(theme.colors.surface0.alpha(0.65))
+            .hover(theme.colors.surface.alpha(0.65))
             .cursor(Cursor::Pointer)
             .prefetch_run(&rid)
             .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone())),

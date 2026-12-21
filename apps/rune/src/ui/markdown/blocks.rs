@@ -85,18 +85,18 @@ fn render_block(block: &Block, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
                     .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                         open_external_url(s, &href, tx);
                     })
-                    .child(icon(&icons::EXTERNAL, 12.0).color(ctx.theme.colors.mauve))
+                    .child(icon(&icons::EXTERNAL, 12.0).color(ctx.theme.colors.accent))
                     .child(
                         text(label)
                             .font(ctx.theme.kit.ty.ui)
-                            .color(ctx.theme.colors.mauve)
+                            .color(ctx.theme.colors.accent)
                             .wrap(),
                     )
             } else {
                 text(label)
                     .key(block_key.to_owned())
                     .font(ctx.theme.kit.ty.ui)
-                    .color(ctx.theme.colors.subtext0)
+                    .color(ctx.theme.colors.text_muted)
                     .wrap()
             }
         }
@@ -123,13 +123,13 @@ fn render_block(block: &Block, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
                         .child(
                             text(format!("{}.", n.saturating_add(idx as u64)))
                                 .font(ctx.theme.tabular_sm())
-                                .color(ctx.theme.colors.overlay0),
+                                .color(ctx.theme.colors.text_faint),
                         )
                 } else {
                     row().w(14.0).shrink_by(0.0).justify_end().pt(2.0).child(
                         text("•")
                             .font(ctx.theme.tabular_sm())
-                            .color(ctx.theme.colors.overlay0),
+                            .color(ctx.theme.colors.text_faint),
                     )
                 };
                 let item_body = render_blocks(item_blocks, &format!("{block_key}-i{idx}"), ctx);
@@ -157,12 +157,12 @@ fn render_task_checkbox(state: TaskCheckbox, key: &str, theme: &UsineTheme) -> E
             .size(14.0, 14.0)
             .center()
             .radius(theme.kit.radius.xs)
-            .fill(theme.colors.mauve)
-            .border(1.0, tone_border(theme.colors.mauve))
+            .fill(theme.colors.accent)
+            .border(1.0, tone_border(theme.colors.accent))
             .label("Checked")
             .child(
                 icon(&icons::CHECK, 10.0)
-                    .color(theme.colors.crust)
+                    .color(theme.colors.ink_on_accent)
                     .a11y_hidden(),
             ),
         TaskCheckbox::Open => row()
@@ -170,7 +170,7 @@ fn render_task_checkbox(state: TaskCheckbox, key: &str, theme: &UsineTheme) -> E
             .size(14.0, 14.0)
             .center()
             .radius(theme.kit.radius.xs)
-            .fill(theme.colors.surface0.alpha(0.35))
+            .fill(theme.colors.surface.alpha(0.35))
             .border(1.0, theme.colors.border_input)
             .label("Unchecked"),
         TaskCheckbox::Active => row()
@@ -178,13 +178,13 @@ fn render_task_checkbox(state: TaskCheckbox, key: &str, theme: &UsineTheme) -> E
             .size(14.0, 14.0)
             .center()
             .radius(theme.kit.radius.xs)
-            .fill(theme.colors.surface0.alpha(0.35))
-            .border(1.0, tone_border(theme.colors.mauve))
+            .fill(theme.colors.surface.alpha(0.35))
+            .border(1.0, tone_border(theme.colors.accent))
             .label("In progress")
             .child(
                 el().size(6.0, 6.0)
                     .radius(999.0)
-                    .fill(theme.colors.mauve)
+                    .fill(theme.colors.accent)
                     .a11y_hidden(),
             ),
     };
@@ -271,7 +271,7 @@ fn render_table(table: &Table, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
         let mut head_row = row()
             .w_full()
             .corners(inset_header_corners(theme.kit.radius.sm))
-            .fill(theme.colors.mantle)
+            .fill(theme.colors.panel)
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
         for (c_idx, &col_w) in col_widths.iter().enumerate() {
             let align = table.align.get(c_idx).copied().unwrap_or(Align::Start);

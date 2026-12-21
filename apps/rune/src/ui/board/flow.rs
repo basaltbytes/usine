@@ -119,7 +119,7 @@ pub fn flow_arrow(lane_id: &str, flow: &LaneFlow, theme: &UsineTheme) -> El {
     let (text_tone, arrow_tone) = match flow.tone {
         FlowTone::Active => (theme.colors.run_active, theme.colors.run_active),
         FlowTone::Waiting => (theme.colors.run_waiting, theme.colors.run_waiting),
-        FlowTone::Idle => (theme.colors.subtext0, theme.colors.overlay0),
+        FlowTone::Idle => (theme.colors.text_muted, theme.colors.text_faint),
     };
 
     let arrow_shape = Shape::new().view_box(22.0, 8.0).stroke_svg(
@@ -155,7 +155,7 @@ pub fn flow_arrow(lane_id: &str, flow: &LaneFlow, theme: &UsineTheme) -> El {
                 names = names.child(
                     text(" paused")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 );
             }
         }

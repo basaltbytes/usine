@@ -10,7 +10,7 @@ use crate::ui::components::compact_empty_state;
 
 use super::{RunTarget, cost_cell_el, format_commas};
 
-const USAGE_FOOTNOTE: &str = "Tokens are output and uncached input. Dollars reflect prices reported by each harness or estimated API pricing.";
+const USAGE_FOOTNOTE: &str = "Tokens include uncached input and output. Costs in USD come from the harness or estimated API prices.";
 
 /// Renders the clickable token total (`42.8k tokens`) and mounts a breakdown `Popover` into
 /// `overlays` when open (or toggles inline state when `overlays` is `None`).
@@ -38,11 +38,11 @@ pub fn usage_fact_el(
         .center_y()
         .radius(theme.kit.radius.xs)
         .fill(if open {
-            theme.colors.surface0.alpha(0.75)
+            theme.colors.surface.alpha(0.75)
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.surface0.alpha(0.65))
+        .hover(theme.colors.surface.alpha(0.65))
         .cursor(Cursor::Pointer)
         .help(tip.clone())
         .label(tip)
@@ -55,7 +55,7 @@ pub fn usage_fact_el(
         .child(
             text("tokens")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
 
     if let Some(layer) = overlays
@@ -149,7 +149,7 @@ pub fn usage_breakdown_el(
         let mut group = col().w_full().gap(2.0).child(
             text(format!("Attempt {}", attempt.number))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
         for sess in matching {
             group = group.child(session_usage_row_el(sess, theme));
@@ -166,7 +166,7 @@ pub fn usage_breakdown_el(
     root.child(
         text(USAGE_FOOTNOTE)
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .wrap()
             .w_full(),
     )
@@ -213,7 +213,7 @@ fn session_usage_row_el(sess: &SessionUsageView, theme: &UsineTheme) -> El {
                 .children((!model.is_empty()).then(|| {
                     text(model.to_owned())
                         .font(theme.mono_sm())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .truncate()
                         .shrink()
                         .min_w(0.0)

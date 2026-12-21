@@ -9,9 +9,7 @@ use crate::ui::components::{open_external_url, panel_card, usine_mark_running_el
 use crate::ui::live_clock::LiveClockKind;
 use chrono::DateTime;
 use panels::diff_panel_el;
-pub use panels::{
-    build_ansi_rich_content, code_panel_el, mocha_syntax_theme, render_ansi_terminal_el,
-};
+pub use panels::{build_ansi_rich_content, code_panel_el, render_ansi_terminal_el, syntax_theme};
 use rune::{Align, Color, Cursor, El, Icon, Tx, col, icon, row, text};
 use rune_kit::{Callout, Markdown};
 use serde_json::Value;
@@ -95,13 +93,13 @@ impl DisclosureScope {
 /// Returns the stroke icon and semantic color for a [`ToolCategory`].
 pub fn tool_category_icon(category: ToolCategory, theme: &UsineTheme) -> (&'static Icon, Color) {
     match category {
-        ToolCategory::Command => (&icons::TERMINAL, theme.colors.sapphire),
-        ToolCategory::Read => (&icons::EYE, theme.colors.subtext0),
-        ToolCategory::Edit => (&icons::FILE_DIFF, theme.colors.mauve),
+        ToolCategory::Command => (&icons::TERMINAL, theme.colors.info),
+        ToolCategory::Read => (&icons::EYE, theme.colors.text_muted),
+        ToolCategory::Edit => (&icons::FILE_DIFF, theme.colors.accent),
         ToolCategory::Write => (&icons::EDIT, theme.colors.run_succeeded),
-        ToolCategory::Search => (&icons::SEARCH, theme.colors.sapphire),
-        ToolCategory::Agent => (&icons::LAYERS, theme.colors.mauve),
-        ToolCategory::Tool => (&icons::CODE, theme.colors.subtext0),
+        ToolCategory::Search => (&icons::SEARCH, theme.colors.info),
+        ToolCategory::Agent => (&icons::LAYERS, theme.colors.accent),
+        ToolCategory::Tool => (&icons::CODE, theme.colors.text_muted),
     }
 }
 
@@ -164,7 +162,7 @@ pub fn tool_row_el(
         ToolState::Stopped => Some(
             text("Stopped")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         ),
         // Hide the redundant green dot when completed (matching `apps/web`).
         ToolState::Finished { .. } => None,
@@ -180,7 +178,7 @@ pub fn tool_row_el(
         .justify_between()
         .radius(theme.kit.radius.sm)
         .fill(Color::TRANSPARENT)
-        .hover(theme.colors.surface0.alpha(0.45))
+        .hover(theme.colors.surface.alpha(0.45))
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             scope.toggle_open(s, &toggle_key);
@@ -201,7 +199,7 @@ pub fn tool_row_el(
                         },
                         12.0,
                     )
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
                 )
                 .child(icon(cat_icon, 13.0).color(cat_color))
                 .child(
@@ -212,7 +210,7 @@ pub fn tool_row_el(
                 .child(
                     text(view.subject.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .truncate()
                         .grow(1.0)
                         .shrink()
@@ -225,7 +223,7 @@ pub fn tool_row_el(
                 .gap(8.0)
                 .center_y()
                 .children(
-                    duration.map(|d| text(d).font(theme.mono_sm()).color(theme.colors.overlay0)),
+                    duration.map(|d| text(d).font(theme.mono_sm()).color(theme.colors.text_faint)),
                 )
                 .children(status_el),
         );
@@ -300,7 +298,7 @@ pub fn tool_details_el(
             block = block.child(
                 text(missing_msg)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .wrap()
                     .w_full(),
             );
@@ -339,13 +337,13 @@ pub fn tool_details_el(
                         if entry.state.is_error() {
                             theme.colors.run_failed
                         } else {
-                            theme.colors.subtext0
+                            theme.colors.text_muted
                         },
                     ))
                     .child(
                         text(msg)
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.overlay0),
+                            .color(theme.colors.text_faint),
                     ),
             );
         }
@@ -368,7 +366,7 @@ pub fn tool_details_el(
         .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
-        .hover(theme.colors.surface0.alpha(0.65))
+        .hover(theme.colors.surface.alpha(0.65))
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             scope.toggle_raw(s, &raw_key);
@@ -382,12 +380,12 @@ pub fn tool_details_el(
                 },
                 11.0,
             )
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         )
         .child(
             text("Raw")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
 
     stack = stack.child(raw_toggle);
@@ -468,7 +466,7 @@ pub fn render_tool_sections(
             }
             ToolSection::Text { title, text: body } => {
                 let md = Markdown::new(body)
-                    .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
+                    .style(crate::ui::markdown::markdown_style(theme, false))
                     .scroll_wide(true)
                     .selectable(true)
                     .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| {
@@ -483,7 +481,7 @@ pub fn render_tool_sections(
                         .child(
                             text(title.clone())
                                 .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
+                                .color(theme.colors.text_muted),
                         )
                         .child(col().w_full().child(md)),
                 );
@@ -492,7 +490,7 @@ pub fn render_tool_sections(
                 let mut fields_col = col().w_full().gap(4.0).child(
                     text(title.clone())
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 );
                 for (k, v) in entries {
                     fields_col = fields_col.child(field_row(k, v, theme));
@@ -525,7 +523,7 @@ fn field_row(label: &str, value: &Value, theme: &UsineTheme) -> El {
             text(label.to_owned())
                 .w(108.0)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap(),
         )
         .child(
@@ -536,7 +534,7 @@ fn field_row(label: &str, value: &Value, theme: &UsineTheme) -> El {
                     theme.kit.ty.small
                 })
                 .color(if is_muted {
-                    theme.colors.overlay0
+                    theme.colors.text_faint
                 } else {
                     theme.colors.text
                 })
@@ -605,7 +603,7 @@ mod tests {
     fn ansi_terminal_and_syntax_highlighted_code_panels_render_cleanly() {
         let theme = UsineTheme::mocha();
         let raw = "\x1b[32mPASS\x1b[0m \x1b[1;31mFAIL\x1b[0m \x1b[38;2;137;180;250mINFO\x1b[0m\nplain line";
-        let (plain, spans) = build_ansi_rich_content(raw, theme.colors.subtext1, &theme);
+        let (plain, spans) = build_ansi_rich_content(raw, theme.colors.text_secondary, &theme);
         assert_eq!(plain, "PASS FAIL INFO\nplain line");
         assert!(
             !plain.contains('\x1b'),

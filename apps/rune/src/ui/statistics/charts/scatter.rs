@@ -475,9 +475,9 @@ pub(super) fn task_scatter_chart(
         let multi_repo = scatter.multi_repo;
 
         let grid_color = theme.colors.border_subtle;
-        let median_color = theme.colors.mauve.alpha(0.85);
-        let dot_color = theme.colors.sapphire;
-        let halo_color = theme.colors.mantle;
+        let median_color = theme.colors.accent.alpha(0.85);
+        let dot_color = theme.colors.info;
+        let halo_color = theme.colors.panel;
         let crosshair_color = theme.colors.border_strong.alpha(0.55);
 
         let base_canvas = canvas_with(move |[w, h], _| {
@@ -629,7 +629,7 @@ pub(super) fn task_scatter_chart(
                 row().w_full().justify_end().child(
                     text(label)
                         .font(theme.tabular_xs())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .single_line(),
                 ),
             );
@@ -641,7 +641,7 @@ pub(super) fn task_scatter_chart(
             x_axis = x_axis.child(
                 text(lbl.clone())
                     .font(theme.tabular_xs())
-                    .color(theme.colors.overlay0)
+                    .color(theme.colors.text_faint)
                     .single_line(),
             );
         }
@@ -656,7 +656,7 @@ pub(super) fn task_scatter_chart(
             .child(
                 text("Hover dots to inspect · click to open task")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.overlay0),
+                    .color(theme.colors.text_faint),
             )
             .child(
                 row()
@@ -669,13 +669,13 @@ pub(super) fn task_scatter_chart(
                             .child(
                                 el().size(7.0, 7.0)
                                     .radius(999.0)
-                                    .fill(theme.colors.sapphire)
+                                    .fill(theme.colors.info)
                                     .a11y_hidden(),
                             )
                             .child(
                                 text("Completed task")
                                     .font(theme.kit.ty.small)
-                                    .color(theme.colors.subtext0),
+                                    .color(theme.colors.text_muted),
                             ),
                     )
                     .child(
@@ -685,13 +685,13 @@ pub(super) fn task_scatter_chart(
                             .child(
                                 el().size(12.0, 2.0)
                                     .radius(crate::theme::RADIUS_XXS)
-                                    .fill(theme.colors.mauve)
+                                    .fill(theme.colors.accent)
                                     .a11y_hidden(),
                             )
                             .child(
                                 text("Median time")
                                     .font(theme.kit.ty.small)
-                                    .color(theme.colors.subtext0),
+                                    .color(theme.colors.text_muted),
                             ),
                     ),
             );

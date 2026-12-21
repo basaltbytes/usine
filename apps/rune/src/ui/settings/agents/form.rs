@@ -9,7 +9,7 @@ use crate::ui::markdown::{plain_markdown_el, sanitize_key_segment};
 use crate::ui::settings::editor::{
     choice_pills, field_block, field_divider, field_problem, settings_card,
 };
-use rune::{Color, Cursor, El, TextEdit, col, row, text};
+use rune::{Cursor, El, TextEdit, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextArea, TextInput};
 use serde_json::Value;
 
@@ -77,17 +77,17 @@ fn harness_selector(
                 .color(if active {
                     theme.colors.text
                 } else {
-                    theme.colors.subtext0
+                    theme.colors.text_muted
                 })
                 .single_line(),
         );
 
         if active {
             pill = pill
-                .fill(theme.colors.surface0)
-                .border(1.0, tone_border(theme.colors.mauve));
+                .fill(theme.colors.surface)
+                .border(1.0, tone_border(theme.colors.accent));
         } else if !disabled {
-            pill = pill.hover_fill(Color::WHITE.alpha(0.05));
+            pill = pill.hover_fill(theme.colors.hover_subtle);
         }
 
         if disabled {
@@ -161,7 +161,7 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
         let mut sug_row = row().w_full().gap(6.0).flex_wrap().center_y().child(
             text("Configured for this harness:")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
         for (idx, model_id) in suggestions.into_iter().enumerate() {
             let active = model_id == current_model;
@@ -177,22 +177,22 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
                 .center_y()
                 .radius(999.0)
                 .fill(if active {
-                    theme.colors.mauve.alpha(0.18)
+                    theme.colors.accent.alpha(0.18)
                 } else {
-                    theme.colors.surface0.alpha(0.55)
+                    theme.colors.surface.alpha(0.55)
                 })
                 .border(
                     1.0,
                     if active {
-                        tone_border(theme.colors.mauve)
+                        tone_border(theme.colors.accent)
                     } else {
                         theme.colors.border_subtle
                     },
                 )
                 .child(text(model_id).font(theme.mono_sm()).color(if active {
-                    theme.colors.mauve
+                    theme.colors.accent
                 } else {
-                    theme.colors.subtext1
+                    theme.colors.text_secondary
                 }));
             if busy {
                 chip = chip.opacity(0.5);
@@ -200,7 +200,7 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
                 chip = chip
                     .cursor(Cursor::Pointer)
                     .focusable(true)
-                    .hover_fill(theme.colors.mauve.alpha(0.15))
+                    .hover_fill(theme.colors.accent.alpha(0.15))
                     .on_press(move |s: &mut AppState| {
                         let obj = ensure_agent_object(s, &name_for_click);
                         obj.insert("model".to_owned(), Value::String(chosen.clone()));
@@ -236,14 +236,14 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
 
     let execution_card = settings_card(
         "Model & execution",
-        Some("Choose the harness CLI, model identifier, and reasoning effort for child sessions."),
+        None,
         None,
         col()
             .w_full()
             .gap(12.0)
             .child(field_block(
                 "Harness",
-                Some("Coding-agent CLI used to run attempts."),
+                None,
                 field_problem(state, "harness"),
                 harness_selector(state, agent_name, &current_harness, busy, theme),
                 theme,
@@ -251,7 +251,7 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
             .child(field_divider(theme))
             .child(field_block(
                 "Model",
-                Some("Suggestions come from agents already configured for this harness. Any model ID is accepted."),
+                None,
                 field_problem(state, "model"),
                 model_control,
                 theme,
@@ -301,7 +301,7 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
         let rendered = if persona_edit.text.trim().is_empty() {
             text("Persona prompt is empty.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
         } else {
             plain_markdown_el(
                 &persona_edit.text,
@@ -356,7 +356,7 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
 
     let persona_card = settings_card(
         "Persona prompt",
-        Some("Standing Markdown instructions sent to the agent with every task."),
+        None,
         Some(preview_toggle),
         persona_content,
         theme,

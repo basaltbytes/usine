@@ -54,7 +54,7 @@ pub fn permission_request_card(
 
     let lead_icon = if is_unknown {
         icon(&icons::INFO, 15.0)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .a11y_hidden()
     } else {
         match tone {
@@ -69,7 +69,7 @@ pub fn permission_request_card(
                 .color(theme.colors.run_failed)
                 .a11y_hidden(),
             RequestTone::Denied => icon(&icons::BLOCKED, 15.0)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .a11y_hidden(),
             RequestTone::Interrupted => icon(&icons::ALERT, 15.0)
                 .color(theme.colors.needs_you)
@@ -103,7 +103,7 @@ pub fn permission_request_card(
                         .children((!req.target.trim().is_empty()).then(|| {
                             text(req.target.clone())
                                 .font(theme.mono_sm())
-                                .color(theme.colors.subtext0)
+                                .color(theme.colors.text_muted)
                         })),
                 )
                 .child(
@@ -114,7 +114,7 @@ pub fn permission_request_card(
                         .child(
                             text(scope_name.clone())
                                 .font(theme.kit.ty.small)
-                                .color(theme.colors.subtext0),
+                                .color(theme.colors.text_muted),
                         ),
                 ),
         );
@@ -176,7 +176,7 @@ fn arguments_section(
         .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
-        .hover(theme.colors.surface0.alpha(0.65))
+        .hover(theme.colors.surface.alpha(0.65))
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             DisclosureScope::Conversation.toggle_open(s, &toggle_key);
@@ -190,12 +190,12 @@ fn arguments_section(
                 },
                 11.0,
             )
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         )
         .child(
             text(format!("Arguments · {}", rows.len()))
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
 
     let mut block = col().w_full().gap(6.0).child(trigger);
@@ -230,7 +230,7 @@ fn argument_grid(rows: &[ArgumentRow], theme: &UsineTheme) -> El {
                         .w(116.0)
                         .shrink_by(0.0)
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .wrap(),
                 )
                 .child(
@@ -274,7 +274,7 @@ fn request_footer(
                         req.permission
                     ))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .wrap(),
                 );
             }
@@ -387,14 +387,14 @@ fn request_footer(
             col_el = col_el.child(
                 text(label)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
         }
         RequestStateView::Denied { by, .. } => {
             col_el = col_el.child(
                 text(denied_label(by))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
         }
         RequestStateView::Allowed { allowance }
@@ -410,20 +410,20 @@ fn request_footer(
                     theme.colors.run_failed
                 }
                 RequestStateView::Allowed { .. } => theme.colors.run_active,
-                _ => theme.colors.subtext0,
+                _ => theme.colors.text_muted,
             };
 
             let mut summary_row = row().w_full().gap(4.0).center_y().flex_wrap().child(
                 text(allow_txt)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
             if !outcome_txt.is_empty() {
                 summary_row = summary_row
                     .child(
                         text("·")
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.overlay0),
+                            .color(theme.colors.text_faint),
                     )
                     .child(
                         text(outcome_txt)
@@ -494,7 +494,7 @@ fn result_disclosure(result: &str, safe_id: &str, state: &AppState, theme: &Usin
         .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
-        .hover(theme.colors.surface0.alpha(0.65))
+        .hover(theme.colors.surface.alpha(0.65))
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             DisclosureScope::Conversation.toggle_open(s, &toggle_key);
@@ -508,12 +508,12 @@ fn result_disclosure(result: &str, safe_id: &str, state: &AppState, theme: &Usin
                 },
                 11.0,
             )
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         )
         .child(
             text("Result")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
 
     let mut block = col().w_full().gap(6.0).child(trigger);

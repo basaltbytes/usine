@@ -36,13 +36,13 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
     let progress_fill = if complete {
         theme.colors.run_succeeded
     } else {
-        theme.colors.mauve
+        theme.colors.accent
     };
     let progress_bar = if total == 0 || done == 0 {
         el().w_full()
             .h(3.0)
             .radius(crate::theme::RADIUS_XXS)
-            .fill(theme.colors.surface0)
+            .fill(theme.colors.surface)
     } else if done >= total {
         el().w_full()
             .h(3.0)
@@ -54,7 +54,7 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
             .h(3.0)
             .radius(crate::theme::RADIUS_XXS)
             .clip_rounded(crate::theme::RADIUS_XXS)
-            .fill(theme.colors.surface0)
+            .fill(theme.colors.surface)
             .child(el().h(3.0).grow(done as f32).fill(progress_fill))
             .child(el().h(3.0).grow((total - done) as f32))
     };
@@ -181,7 +181,7 @@ fn render_nav_node(
                 .child(
                     text(label.to_ascii_uppercase())
                         .font(theme.mono_sm())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .px(8.0)
                         .pb(2.0),
                 );
@@ -259,7 +259,7 @@ fn render_nav_leaf(
             .color(if reviewed {
                 theme.colors.run_succeeded
             } else {
-                theme.colors.overlay0
+                theme.colors.text_faint
             })
             .a11y_hidden(),
         );
@@ -268,7 +268,7 @@ fn render_nav_leaf(
         let out_name = ctx.output_name.to_owned();
         let sec_id = ref_id.to_owned();
         toggle = toggle
-            .hover(theme.colors.surface1.alpha(0.65))
+            .hover(theme.colors.surface_hover.alpha(0.65))
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut AppState| {
                 toggle_section_reviewed(s, rid.clone(), out_name.clone(), sec_id.clone());
@@ -314,7 +314,7 @@ fn render_nav_leaf(
             .color(if is_active {
                 theme.colors.text
             } else {
-                theme.colors.subtext1
+                theme.colors.text_secondary
             })
             .truncate()
             .grow(1.0)
@@ -329,7 +329,7 @@ fn render_nav_leaf(
                 .color(if f_done == f_total {
                     theme.colors.run_succeeded
                 } else {
-                    theme.colors.overlay0
+                    theme.colors.text_faint
                 }),
         );
     }
@@ -342,14 +342,14 @@ fn render_nav_leaf(
         .center_y()
         .radius(theme.kit.radius.sm)
         .fill(if is_active {
-            theme.colors.mauve.alpha(0.14)
+            theme.colors.accent.alpha(0.14)
         } else {
             Color::TRANSPARENT
         })
         .hover(if is_active {
-            theme.colors.mauve.alpha(0.18)
+            theme.colors.accent.alpha(0.18)
         } else {
-            theme.colors.surface0.alpha(0.65)
+            theme.colors.surface.alpha(0.65)
         })
         .child(toggle)
         .child(label_row);

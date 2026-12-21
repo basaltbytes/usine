@@ -10,7 +10,7 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Column, data_table, empty_state};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    PageKind, set_optional, settings_card, settings_page, settings_page_header, status_pill,
+    set_optional, settings_card, settings_page, settings_page_header, status_pill,
 };
 use crate::ui::settings::tabs::{instance_settings_tabs, project_settings_tabs};
 use editor::{binding_create_panel, binding_detail_page};
@@ -53,13 +53,7 @@ pub fn project_access_view(
         .key(format!("project-access-content-{safe_project}"))
         .w_full()
         .gap(20.0)
-        .child(settings_page_header(
-            state,
-            "Access",
-            Some("Project role bindings and standing supervisor grants."),
-            new_btn,
-            theme,
-        ))
+        .child(settings_page_header(state, "Access", None, new_btn, theme))
         .child(project_settings_tabs(state, project, theme));
 
     if creating_binding {
@@ -80,7 +74,6 @@ pub fn project_access_view(
         .min_h(0.0)
         .child(settings_page(
             &format!("project-access-scroll-{safe_project}"),
-            PageKind::List,
             content,
             theme,
         ))
@@ -106,7 +99,6 @@ pub fn project_binding_view(
         .min_h(0.0)
         .child(settings_page(
             &format!("project-binding-scroll-{safe_binding}"),
-            PageKind::Form,
             binding_detail_page(state, Some(project), binding, theme),
             theme,
         ))
@@ -135,13 +127,7 @@ pub fn instance_access_view(state: &AppState, theme: &UsineTheme, _overlays: &mu
         .key("instance-access-content")
         .w_full()
         .gap(20.0)
-        .child(settings_page_header(
-            state,
-            "Access",
-            Some("Instance role bindings and calls executed by supervisor turns."),
-            new_btn,
-            theme,
-        ))
+        .child(settings_page_header(state, "Access", None, new_btn, theme))
         .child(instance_settings_tabs(state, theme));
 
     if creating_binding {
@@ -160,12 +146,7 @@ pub fn instance_access_view(state: &AppState, theme: &UsineTheme, _overlays: &mu
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(settings_page(
-            "instance-access-scroll",
-            PageKind::List,
-            content,
-            theme,
-        ))
+        .child(settings_page("instance-access-scroll", content, theme))
 }
 
 /// Renders `Route::InstanceBinding`.
@@ -184,7 +165,6 @@ pub fn instance_binding_view(
         .min_h(0.0)
         .child(settings_page(
             &format!("instance-binding-scroll-{safe_binding}"),
-            PageKind::Form,
             binding_detail_page(state, None, binding, theme),
             theme,
         ))
@@ -369,10 +349,10 @@ fn role_label(role: &str) -> &'static str {
 fn role_tone(role: &str, theme: &UsineTheme) -> Color {
     match role {
         "admin" => theme.colors.run_succeeded,
-        "maintainer" => theme.colors.mauve,
+        "maintainer" => theme.colors.accent,
         "operator" => theme.colors.run_active,
-        "viewer" => theme.colors.subtext1,
-        _ => theme.colors.subtext0,
+        "viewer" => theme.colors.text_secondary,
+        _ => theme.colors.text_muted,
     }
 }
 
@@ -419,23 +399,12 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
         } else {
             format!("{} bindings", bindings.len())
         },
-        theme.colors.subtext1,
+        theme.colors.text_secondary,
         theme,
     );
 
-    let description = match project {
-        Some(_) => "Grants members viewer, operator, or maintainer access on this project.",
-        None => "Grants members administrator access across the entire instance.",
-    };
-
     let body = if bindings.is_empty() {
-        empty_state(
-            &icons::SHIELD,
-            "No role bindings",
-            "Create a role binding to grant an enrolled member access in this scope.",
-            None,
-            theme,
-        )
+        empty_state(&icons::SHIELD, "No role bindings", "", None, theme)
     } else {
         let table = data_table(
             "access-bindings",
@@ -467,7 +436,7 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
                     .center_y()
                     .cursor(Cursor::Pointer)
                     .focusable(true)
-                    .hover_fill(theme.colors.surface0.alpha(0.45))
+                    .hover_fill(theme.colors.surface.alpha(0.45))
                     .on_press(move |s: &mut AppState| s.request_navigate(target_route.clone())),
                 [
                     col().child(
@@ -486,7 +455,7 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
                         .color(if enrolled {
                             theme.colors.text
                         } else {
-                            theme.colors.subtext0
+                            theme.colors.text_muted
                         })
                         .truncate(),
                     ),
@@ -499,7 +468,7 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
                             role_tone(&binding.role, theme),
                             theme,
                         ))
-                        .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(theme.colors.overlay0)),
+                        .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(theme.colors.text_faint)),
                 ],
             );
             rows.push(tr);
@@ -507,13 +476,7 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
         table.build(rows, theme)
     };
 
-    settings_card(
-        "Role bindings",
-        Some(description),
-        Some(count_pill),
-        body,
-        theme,
-    )
+    settings_card("Role bindings", None, Some(count_pill), body, theme)
 }
 
 #[cfg(test)]

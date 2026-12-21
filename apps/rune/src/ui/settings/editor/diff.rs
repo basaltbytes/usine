@@ -213,7 +213,7 @@ fn collapse_to_hunks(raw: &[(DiffLineKind, &str)], context: usize) -> Vec<DiffLi
     out
 }
 
-/// Renders a bounded, scrollable Catppuccin Mocha unified diff card with `+` / `-` counts and a
+/// Renders a bounded, scrollable themed unified diff card with `+` / `-` counts and a
 /// native Copy button.
 pub fn unified_diff_view(
     key: &str,
@@ -303,7 +303,7 @@ pub fn unified_diff_view(
         .justify_between()
         .center_y()
         .corners(inset_header_corners(theme.kit.radius.sm))
-        .fill(theme.colors.surface0.alpha(0.35))
+        .fill(theme.colors.surface.alpha(0.35))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(header_left)
         .child(copy_btn);
@@ -328,15 +328,15 @@ pub fn unified_diff_view(
                 ),
                 DiffLineKind::HunkHeader => (
                     "",
-                    theme.colors.mauve.alpha(0.08),
-                    theme.colors.mauve,
-                    theme.colors.mauve,
+                    theme.colors.accent.alpha(0.08),
+                    theme.colors.accent,
+                    theme.colors.accent,
                 ),
                 DiffLineKind::Context => (
                     " ",
                     Color::TRANSPARENT,
-                    theme.colors.overlay0,
-                    theme.colors.subtext0,
+                    theme.colors.text_faint,
+                    theme.colors.text_muted,
                 ),
             };
             let display = if prefix.is_empty() {

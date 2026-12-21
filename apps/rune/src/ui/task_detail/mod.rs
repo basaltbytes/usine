@@ -130,12 +130,9 @@ pub fn view(
             );
             return page_scroll(
                 "task-detail-scroll",
-                col().child(header).child(loading_skeleton_panel(
-                    "Loading details…",
-                    "Fetching runs and GitHub thread.",
-                    4,
-                    theme,
-                )),
+                col()
+                    .child(header)
+                    .child(loading_skeleton_panel("Loading details…", 4, theme)),
                 theme,
             );
         }
@@ -143,12 +140,7 @@ pub fn view(
             state,
             "task-detail-scroll",
             "Task",
-            loading_skeleton_panel(
-                "Loading task…",
-                "Fetching task metadata, runs, and GitHub thread.",
-                4,
-                theme,
-            ),
+            loading_skeleton_panel("Loading task…", 4, theme),
             theme,
         );
     };
@@ -184,8 +176,8 @@ pub fn view(
         ));
     }
     if matches!(active_tab, TaskTab::Walkthrough | TaskTab::Files) {
-        let header_col =
-            page_frame(content).border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
+        let header_col = page_frame(content, theme)
+            .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
         let (layout_key, body) = match active_tab {
             TaskTab::Walkthrough => (
                 "task-detail-walkthrough-layout",
@@ -488,7 +480,7 @@ fn task_result_card(
             row()
                 .gap(4.0)
                 .center_y()
-                .child(icon(&icons::GIT_BRANCH, 12.0).color(theme.colors.subtext0))
+                .child(icon(&icons::GIT_BRANCH, 12.0).color(theme.colors.text_muted))
                 .child(
                     text(format!(
                         "{} ← {}",
@@ -496,7 +488,7 @@ fn task_result_card(
                         short_prefix(&pr_meta.head, 24)
                     ))
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext1),
+                    .color(theme.colors.text_secondary),
                 ),
         );
 
@@ -506,14 +498,14 @@ fn task_result_card(
             Some("SUCCESS" | "Succeeded") => theme.colors.run_succeeded,
             Some("FAILURE" | "ERROR" | "Failed") => theme.colors.run_failed,
             Some("PENDING" | "EXPECTED" | "Pending") => theme.colors.run_waiting,
-            _ => theme.colors.subtext0,
+            _ => theme.colors.text_muted,
         };
         meta = meta.child(
             row()
                 .px(4.0)
                 .py(2.0)
                 .radius(theme.kit.radius.xs)
-                .hover(theme.colors.surface0)
+                .hover(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     open_external_url(s, &checks_url, tx);
@@ -528,7 +520,7 @@ fn task_result_card(
         meta = meta.child(
             text(files::review_state_label(pr_meta.review.as_deref()))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
@@ -692,7 +684,7 @@ fn issue_tab_view(item: Option<&ItemView>, theme: &UsineTheme) -> El {
             text(format!("{} earlier {noun} omitted.", item.omitted))
                 .key("task-issue-omitted")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
@@ -724,14 +716,14 @@ fn entry_card(entry: &ItemEntryView, theme: &UsineTheme) -> El {
                 .child(
                     text(entry.kind.clone())
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 )
                 .children(entry.state.as_ref().map(|st| status_badge(st, None, theme))),
         )
         .child(
             text(when)
                 .font(theme.tabular_sm())
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .shrink_by(0.0),
         );
 
@@ -739,7 +731,7 @@ fn entry_card(entry: &ItemEntryView, theme: &UsineTheme) -> El {
         header = col().w_full().gap(4.0).child(header).child(
             text(path.clone())
                 .font(theme.mono_sm())
-                .color(theme.colors.mauve)
+                .color(theme.colors.accent)
                 .truncate()
                 .w_full()
                 .help(path.clone()),

@@ -94,7 +94,7 @@ fn burst_el(
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.surface0.alpha(0.65))
+        .hover(theme.colors.surface.alpha(0.65))
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             scope.toggle_open(s, &toggle_key);
@@ -109,12 +109,12 @@ fn burst_el(
                 },
                 12.0,
             )
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         )
         .child(
             text(summary)
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext1)
+                .color(theme.colors.text_secondary)
                 .wrap()
                 .shrink(),
         )
@@ -124,11 +124,11 @@ fn burst_el(
                 .px(6.0)
                 .center_y()
                 .radius(999.0)
-                .fill(theme.colors.surface0)
+                .fill(theme.colors.surface)
                 .child(
                     text(count_label)
                         .font(theme.tabular_sm())
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
         );
 
@@ -137,12 +137,12 @@ fn burst_el(
             .child(
                 text("·")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.overlay0),
+                    .color(theme.colors.text_faint),
             )
             .child(
                 text(duration_label_web(ms))
                     .font(theme.mono_sm())
-                    .color(theme.colors.overlay0),
+                    .color(theme.colors.text_faint),
             );
     }
 
@@ -173,7 +173,7 @@ fn burst_el(
                 active_line = active_line.child(
                     text(pres.subject)
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .truncate()
                         .max_w(260.0),
                 );
@@ -189,7 +189,7 @@ fn burst_el(
                     text(LiveClockKind::ToolElapsed.placeholder())
                         .align(Align::End)
                         .font(theme.mono_sm())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .live_text(&handle),
                 );
             }
@@ -197,7 +197,7 @@ fn burst_el(
                 active_line = active_line.child(
                     text(format!("+{} more", running - 1))
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 );
             }
             summary_row = summary_row.child(active_line);
@@ -238,7 +238,7 @@ fn burst_el(
         block = block.child(
             text(spk.to_owned())
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
@@ -260,7 +260,7 @@ fn burst_el(
                     text(note.text.clone())
                         .key(note.key.clone())
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .selectable(true)
                         .wrap(),
                 );

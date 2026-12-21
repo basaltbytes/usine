@@ -1,4 +1,4 @@
-//! Top-level application shell: Catppuccin Mocha `SplitView`, `Sidebar`, `Toolbar`,
+//! Top-level application shell: themed `SplitView`, `Sidebar`, `Toolbar`,
 //! and global keyboard shortcuts.
 
 mod breadcrumbs;
@@ -599,11 +599,11 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
             .center_y()
             .radius(theme.kit.radius.sm)
             .fill(if active {
-                theme.colors.surface0
+                theme.colors.surface
             } else {
                 rune::Color::TRANSPARENT
             })
-            .hover(theme.colors.surface0)
+            .hover(theme.colors.surface)
             .cursor(Cursor::Pointer)
             .label(label.clone())
             .help(label)
@@ -611,22 +611,15 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
             .child(icon(&icons::CONVERSATIONS, 15.0).color(if active {
                 theme.colors.text
             } else {
-                theme.colors.subtext1
+                theme.colors.text_secondary
             }));
         if unread_count > 0 {
-            conv_btn = conv_btn.child(
-                row()
-                    .h(16.0)
-                    .px(4.0)
-                    .center()
-                    .radius(999.0)
-                    .fill(theme.colors.mauve)
-                    .child(
-                        text(unread_count.to_string())
-                            .font(theme.tabular_sm())
-                            .color(theme.colors.crust),
-                    ),
-            );
+            conv_btn = conv_btn.child(crate::ui::components::count_pill(
+                unread_count,
+                theme.colors.accent,
+                true,
+                theme,
+            ));
         }
         tb = tb.trailing(conv_btn);
     }
@@ -661,9 +654,9 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
 
 fn page_not_shown_view(state: &AppState, view: OperatorView, theme: &UsineTheme) -> El {
     let description = if view == OperatorView::Conversations && !state.is_supervisor_ready() {
-        "Conversations are not shown in essential mode until the supervisor is ready."
+        "Conversations appear once the supervisor is ready."
     } else {
-        "This instance is running in essential mode, so this page is hidden. Edit instance settings and set web_pages to all to show every view."
+        "Hidden in essential mode. Show all pages in instance settings to open this view."
     };
 
     col()
@@ -699,7 +692,7 @@ fn no_project_access(state: &AppState, theme: &UsineTheme) -> El {
         "Ask an instance admin to grant you a role. You can still manage your tokens or sign out.",
     )
     .font(theme.kit.ty.ui)
-    .color(theme.colors.subtext0)
+    .color(theme.colors.text_muted)
     .wrap()
     .w_full();
     let content = col()
@@ -737,7 +730,7 @@ fn access_restricted_view(theme: &UsineTheme) -> El {
             col().w_full().max_w(520.0).child(empty_state(
                 &icons::SHIELD,
                 "Access restricted",
-                "Your current account does not have permission to open this page.",
+                "Your account does not have permission to open this page.",
                 Some(
                     Button::new("Back to Overview")
                         .variant(ButtonVariant::Contrast)

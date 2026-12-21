@@ -26,7 +26,7 @@ pub(super) fn render_virtual_item(
                     text(format!("GitHub changes not loaded: {err_text}"))
                         .key(row_key.clone())
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .wrap()
                         .w_full(),
                 )
@@ -126,8 +126,8 @@ pub(super) fn render_virtual_item(
                             .center_y()
                             .justify_between()
                             .radius(theme.kit.radius.sm)
-                            .fill(theme.colors.mauve.alpha(0.10))
-                            .border(1.0, tone_border(theme.colors.mauve))
+                            .fill(theme.colors.accent.alpha(0.10))
+                            .border(1.0, tone_border(theme.colors.accent))
                             .child(
                                 text(format!("Filtered to session: {session_label}"))
                                     .font(theme.kit.ty.small_medium)

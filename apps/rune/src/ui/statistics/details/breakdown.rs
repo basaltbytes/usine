@@ -179,18 +179,18 @@ pub(super) fn render_breakdown_card(
                         if entry.outcomes.failed > 0 {
                             theme.colors.run_failed
                         } else {
-                            theme.colors.overlay0
+                            theme.colors.text_faint
                         },
                         theme,
                     ),
-                    right_cell(median_label(entry.time), theme.colors.subtext1, theme),
-                    right_cell(tokens_str, theme.colors.subtext1, theme),
+                    right_cell(median_label(entry.time), theme.colors.text_secondary, theme),
+                    right_cell(tokens_str, theme.colors.text_secondary, theme),
                     right_cell(
                         cost_str,
                         if entry.usage.cost.is_some() {
                             theme.colors.text
                         } else {
-                            theme.colors.overlay0
+                            theme.colors.text_faint
                         },
                         theme,
                     ),

@@ -210,7 +210,7 @@ pub fn other_outputs_section(
             .grow(1.0)
             .shrink()
             .min_w(0.0)
-            .child(icon(&icons::LAYERS, 13.5).color(theme.colors.subtext0))
+            .child(icon(&icons::LAYERS, 13.5).color(theme.colors.text_muted))
             .child(
                 text(output.name.clone())
                     .font(theme.mono_sm())
@@ -222,11 +222,11 @@ pub fn other_outputs_section(
                     .px(6.0)
                     .center_y()
                     .radius(999.0)
-                    .fill(theme.colors.surface0)
+                    .fill(theme.colors.surface)
                     .child(
                         text(output.output_type.clone())
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext1),
+                            .color(theme.colors.text_secondary),
                     ),
             );
 
@@ -235,11 +235,11 @@ pub fn other_outputs_section(
                 row()
                     .gap(4.0)
                     .center_y()
-                    .child(icon(&icons::GIT_COMMIT, 12.0).color(theme.colors.overlay0))
+                    .child(icon(&icons::GIT_COMMIT, 12.0).color(theme.colors.text_faint))
                     .child(
                         text(short_prefix(commit, 7))
                             .font(theme.mono_sm())
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
             );
         }
@@ -247,7 +247,7 @@ pub fn other_outputs_section(
         meta = meta.child(
             text(format_bytes(output.size))
                 .font(theme.tabular_xs())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
 
         if output.stale {
@@ -287,7 +287,7 @@ pub fn other_outputs_section(
             right = right.child(
                 text("Pruned")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.overlay0)
+                    .color(theme.colors.text_faint)
                     .help(pruned_tip),
             );
         } else {
@@ -390,17 +390,17 @@ fn output_preview_body(
     let Some(c) = cache else {
         return text("Loading output…")
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0);
+            .color(theme.colors.text_muted);
     };
     if c.loading {
         return text("Loading output…")
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0);
+            .color(theme.colors.text_muted);
     }
     if c.pruned {
         return text("Pruned — output content was removed by retention.")
             .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0);
+            .color(theme.colors.text_faint);
     }
     if let Some(err) = &c.error {
         let rid = output.run_id.clone();
@@ -430,13 +430,13 @@ fn output_preview_body(
     let Some(val) = &c.value else {
         return text("Empty output.")
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0);
+            .color(theme.colors.text_muted);
     };
 
     if let Some(md_str) = val.as_str() {
         return surface_card(col(), theme).w_full().padding(12.0).child(
             Markdown::new(md_str)
-                .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
+                .style(crate::ui::markdown::markdown_style(theme, false))
                 .scroll_wide(true)
                 .selectable(true)
                 .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))
@@ -453,6 +453,6 @@ fn output_preview_body(
         .child(
             text(pretty)
                 .font(theme.kit.ty.mono)
-                .color(theme.colors.subtext1),
+                .color(theme.colors.text_secondary),
         )
 }

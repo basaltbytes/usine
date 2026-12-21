@@ -327,7 +327,7 @@ fn clamp_tooltip_pos(
     [tip_x.round(), tip_y.round()]
 }
 
-/// Builds a native Catppuccin floating tooltip card sibling for interactive charts.
+/// Builds a floating tooltip card sibling for interactive charts.
 ///
 /// Every `LiveText` line carries an explicit fixed width (`width - 20.0`) + `.truncate()` +
 /// single-line placeholder so Taffy reserves full line box dimensions without unexpected clipping.
@@ -356,7 +356,7 @@ fn floating_chart_tooltip(
                 text("Task summary placeholder")
                     .w(inner_w)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext1)
+                    .color(theme.colors.text_secondary)
                     .truncate()
                     .live_text(&hover.tip_line2),
             )
@@ -364,7 +364,7 @@ fn floating_chart_tooltip(
                 text("Merged 10 Dec · Click to open")
                     .w(inner_w)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .truncate()
                     .live_text(&hover.tip_line3),
             ),

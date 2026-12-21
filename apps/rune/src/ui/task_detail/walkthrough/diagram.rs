@@ -317,8 +317,8 @@ fn edge_color(kind: DiagramEdgeKind, theme: &UsineTheme) -> Color {
     match kind {
         DiagramEdgeKind::New => theme.colors.run_succeeded,
         DiagramEdgeKind::Mod => theme.colors.warning,
-        DiagramEdgeKind::Ctx => theme.colors.overlay0,
-        DiagramEdgeKind::Derived => theme.colors.mauve,
+        DiagramEdgeKind::Ctx => theme.colors.text_faint,
+        DiagramEdgeKind::Derived => theme.colors.accent,
     }
 }
 
@@ -326,7 +326,7 @@ fn change_tone(change: DiagramChange, theme: &UsineTheme) -> Color {
     match change {
         DiagramChange::New => theme.colors.run_succeeded,
         DiagramChange::Mod => theme.colors.warning,
-        DiagramChange::Ctx => theme.colors.subtext0,
+        DiagramChange::Ctx => theme.colors.text_muted,
     }
 }
 
@@ -568,7 +568,7 @@ pub fn render_diagram_block(
             .px(6.0)
             .center()
             .radius(999.0)
-            .fill(theme.colors.base)
+            .fill(theme.colors.canvas)
             .border(1.0, tone_border(color))
             .live_opacity(&opacity)
             .child(text(label).font(theme.mono_sm()).color(color));
@@ -589,7 +589,7 @@ pub fn render_diagram_block(
         outer = outer.child(col().w_full().child(inline::render_inlines_styled(
             hint_inlines,
             theme.kit.ty.small,
-            theme.colors.subtext0,
+            theme.colors.text_muted,
             theme,
         )));
     }
@@ -636,7 +636,7 @@ fn render_node_card(
     }
 
     if node.r#ref.is_some() {
-        header = header.child(icon(&icons::ARROW_UP_RIGHT, 11.5).color(theme.colors.mauve));
+        header = header.child(icon(&icons::ARROW_UP_RIGHT, 11.5).color(theme.colors.accent));
     }
 
     let mut top = col()
@@ -648,7 +648,7 @@ fn render_node_card(
         .fill(match node.change {
             DiagramChange::New => theme.colors.run_succeeded.alpha(0.08),
             DiagramChange::Mod => theme.colors.warning.alpha(0.08),
-            DiagramChange::Ctx => theme.colors.surface0.alpha(0.55),
+            DiagramChange::Ctx => theme.colors.surface.alpha(0.55),
         })
         .child(header);
 
@@ -656,7 +656,7 @@ fn render_node_card(
         top = top.child(
             text(nlabel.clone())
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .truncate(),
         );
     }
@@ -670,7 +670,7 @@ fn render_node_card(
         .border_layout()
         .clip_rounded(theme.kit.radius.sm)
         .border(1.0, border_color)
-        .hover_border(tone_border(theme.colors.mauve))
+        .hover_border(tone_border(theme.colors.accent))
         .live_opacity(opacity)
         .on_hover_change(move |_s: &mut AppState, entering: bool, tx: &mut Tx| {
             hover.set_hovered_for(&nid, entering);
@@ -688,13 +688,13 @@ fn render_node_card(
             .child(
                 text(comp.label.to_ascii_uppercase())
                     .font(theme.mono_sm())
-                    .color(theme.colors.overlay0),
+                    .color(theme.colors.text_faint),
             );
         for row_inlines in &comp.rows {
             comp_col = comp_col.child(inline::render_inlines_styled(
                 row_inlines,
                 theme.mono_sm(),
-                theme.colors.subtext1,
+                theme.colors.text_secondary,
                 theme,
             ));
         }

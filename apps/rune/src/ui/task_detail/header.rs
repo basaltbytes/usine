@@ -141,7 +141,7 @@ pub fn view(
         let font = theme.mono_sm();
         let (width, _) = rune::text::measure(&label, &[], font, None);
         (
-            text(label).font(font).color(theme.colors.subtext0),
+            text(label).font(font).color(theme.colors.text_muted),
             width.ceil(),
         )
     };
@@ -232,9 +232,9 @@ pub fn view(
             .gap(4.0)
             .center_y()
             .radius(999.0)
-            .fill(theme.colors.surface0)
+            .fill(theme.colors.surface)
             .border(1.0, theme.colors.border_subtle)
-            .child(icon(&icons::BOARD, 12.0).color(theme.colors.subtext0))
+            .child(icon(&icons::BOARD, 12.0).color(theme.colors.text_muted))
             .child(
                 text(current_lane_name.to_owned())
                     .font(theme.kit.ty.small_medium)
@@ -249,7 +249,7 @@ pub fn view(
         facts = facts.child(
             text(msg)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
     for label in visible_labels {
@@ -333,7 +333,7 @@ fn move_to_dropdown(
                     .px(8.0)
                     .center_y()
                     .radius(theme.kit.radius.sm)
-                    .hover(theme.colors.surface1.alpha(0.75))
+                    .hover(theme.colors.surface_hover.alpha(0.75))
                     .cursor(Cursor::Pointer)
                     .on_press(page::action(
                         format!("Move to {lane_name}"),
@@ -432,7 +432,7 @@ fn move_to_dropdown(
     Button::new("Move to")
         .variant(ButtonVariant::Outline)
         .control_size(ControlSize::Regular)
-        .trailing(icon(&icons::CHEVRON_DOWN, 12.0).color(theme.colors.subtext0))
+        .trailing(icon(&icons::CHEVRON_DOWN, 12.0).color(theme.colors.text_muted))
         .on_press(|s: &mut AppState| {
             if let Some(active) = s.active_task.as_mut() {
                 active.move_menu_open = !active.move_menu_open;
@@ -452,7 +452,7 @@ fn opened_by_line(opened_by: &TaskOpenedByView, theme: &UsineTheme) -> El {
         .child(
             text("Opened by")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
 
     let item_label = opened_by.item.label.trim();
@@ -474,8 +474,8 @@ fn opened_by_line(opened_by: &TaskOpenedByView, theme: &UsineTheme) -> El {
                     .gap(4.0)
                     .center_y()
                     .radius(theme.kit.radius.xs)
-                    .fill(theme.colors.surface0.alpha(0.70))
-                    .hover(theme.colors.surface0)
+                    .fill(theme.colors.surface.alpha(0.70))
+                    .hover(theme.colors.surface)
                     .cursor(Cursor::Pointer)
                     .help(format!("Open {item_label}"))
                     .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -484,11 +484,11 @@ fn opened_by_line(opened_by: &TaskOpenedByView, theme: &UsineTheme) -> El {
                     .child(
                         text(item_label.to_owned())
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext1),
+                            .color(theme.colors.text_secondary),
                     )
                     .child(
                         icon(&icons::EXTERNAL, 10.0)
-                            .color(theme.colors.overlay0)
+                            .color(theme.colors.text_faint)
                             .a11y_hidden(),
                     ),
             );
@@ -496,7 +496,7 @@ fn opened_by_line(opened_by: &TaskOpenedByView, theme: &UsineTheme) -> El {
             line = line.child(
                 text(item_label.to_owned())
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext1),
+                    .color(theme.colors.text_secondary),
             );
         }
     }
@@ -512,8 +512,8 @@ fn opened_by_line(opened_by: &TaskOpenedByView, theme: &UsineTheme) -> El {
             .px(6.0)
             .center_y()
             .radius(theme.kit.radius.xs)
-            .fill(theme.colors.surface0.alpha(0.70))
-            .hover(theme.colors.surface0)
+            .fill(theme.colors.surface.alpha(0.70))
+            .hover(theme.colors.surface)
             .cursor(Cursor::Pointer)
             .help(format!("Open originating run {}", opened_by.run_id))
             .prefetch_run(&rid)
@@ -521,7 +521,7 @@ fn opened_by_line(opened_by: &TaskOpenedByView, theme: &UsineTheme) -> El {
             .child(
                 text(format!("Run {short_run}"))
                     .font(theme.mono_sm())
-                    .color(theme.colors.mauve),
+                    .color(theme.colors.accent),
             ),
     )
 }
@@ -550,7 +550,7 @@ pub fn opened_issues_section(task: &TaskView, theme: &UsineTheme) -> Option<El> 
             .child(
                 text(format!("#{}", issue.number))
                     .font(theme.mono_sm())
-                    .color(theme.colors.mauve),
+                    .color(theme.colors.accent),
             )
             .child(
                 text(issue.title.clone())
@@ -567,7 +567,7 @@ pub fn opened_issues_section(task: &TaskView, theme: &UsineTheme) -> Option<El> 
                 .px(4.0)
                 .py(2.0)
                 .radius(theme.kit.radius.xs)
-                .hover(theme.colors.surface0)
+                .hover(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .help(format!("Open {issue_label}"))
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -575,7 +575,7 @@ pub fn opened_issues_section(task: &TaskView, theme: &UsineTheme) -> Option<El> 
                 })
                 .child(
                     icon(&icons::EXTERNAL, 11.0)
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .a11y_hidden(),
                 );
         }
@@ -589,8 +589,8 @@ pub fn opened_issues_section(task: &TaskView, theme: &UsineTheme) -> Option<El> 
             .center_y()
             .shrink_by(0.0)
             .radius(theme.kit.radius.xs)
-            .fill(theme.colors.surface0)
-            .hover(theme.colors.surface1)
+            .fill(theme.colors.surface)
+            .hover(theme.colors.surface_hover)
             .cursor(Cursor::Pointer)
             .help(format!("Open run {}", link.run_id))
             .prefetch_run(&rid)
@@ -598,7 +598,7 @@ pub fn opened_issues_section(task: &TaskView, theme: &UsineTheme) -> Option<El> 
             .child(
                 text(format!("Run {short_run}"))
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext1),
+                    .color(theme.colors.text_secondary),
             );
 
         let mut entry = row()

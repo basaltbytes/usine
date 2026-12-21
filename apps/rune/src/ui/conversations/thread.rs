@@ -63,12 +63,7 @@ pub fn loading_thread_view(
         .padding(16.0)
         .gap(12.0)
         .children(controls)
-        .child(loading_skeleton_panel(
-            "Loading conversation…",
-            "Fetching messages, supervisor turns, and permission requests.",
-            4,
-            theme,
-        ))
+        .child(loading_skeleton_panel("Loading conversation…", 4, theme))
 }
 
 /// Renders one loaded conversation thread (shared by `Route::Conversations` and `ConversationPanel`).
@@ -298,7 +293,7 @@ fn thread_header(
                 .child(
                     text(scope_name)
                         .font(theme.kit.ty.ui)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
         )
         .child(
@@ -307,19 +302,19 @@ fn thread_header(
                 .center_y()
                 .child(
                     icon(&icons::USER, 12.0)
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .a11y_hidden(),
                 )
                 .child(
                     text(conv.conversation.created_by.clone())
                         .font(theme.kit.ty.ui)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
         )
         .child(
             text(day_time_label(&conv.conversation.created_at))
                 .font(theme.mono_sm())
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .help(full_time_label(&conv.conversation.created_at)),
         );
 
@@ -339,23 +334,23 @@ fn thread_header(
             .gap(4.0)
             .center_y()
             .radius(999.0)
-            .fill(theme.colors.surface0.alpha(0.55))
+            .fill(theme.colors.surface.alpha(0.55))
             .border(1.0, theme.colors.border_input)
             .help(format!("{kind} {reference}"))
             .child(
                 icon(&icons::LINK, 11.0)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .a11y_hidden(),
             )
             .child(
                 text(format!("{kind} {short_ref}"))
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext1),
+                    .color(theme.colors.text_secondary),
             );
         if kind == "run" {
             let run_id = reference.to_owned();
             badge = badge
-                .hover(theme.colors.surface0)
+                .hover(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .prefetch_run(reference)
                 .on_press(move |s: &mut AppState| {
@@ -480,16 +475,16 @@ fn jump_to_latest_pill(
 
     let (fill, border, hover, ink): (Color, Color, Color, Color) = if has_new {
         (
-            theme.colors.mauve.alpha(0.22),
-            tone_border(theme.colors.mauve),
-            theme.colors.mauve.alpha(0.32),
-            theme.colors.mauve,
+            theme.colors.accent.alpha(0.22),
+            tone_border(theme.colors.accent),
+            theme.colors.accent.alpha(0.32),
+            theme.colors.accent,
         )
     } else {
         (
-            theme.colors.surface0.alpha(0.92),
+            theme.colors.surface.alpha(0.92),
             theme.colors.border_strong,
-            theme.colors.surface1,
+            theme.colors.surface_hover,
             theme.colors.text,
         )
     };
@@ -528,7 +523,8 @@ fn jump_to_latest_pill(
         .pin(Some(0.0), None, Some(0.0), Some(12.0))
         .justify_center()
         .child(with_raised_shadow(
-            row().radius(999.0).fill(theme.colors.mantle).child(pill),
+            theme,
+            row().radius(999.0).fill(theme.colors.panel).child(pill),
         ))
 }
 

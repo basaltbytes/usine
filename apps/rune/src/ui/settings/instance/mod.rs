@@ -23,8 +23,7 @@ use self::upgrades::server_upgrades_card;
 use crate::state::{AppState, Route};
 use crate::theme::UsineTheme;
 use crate::ui::settings::editor::{
-    EditorLayout, EntityEditorConfig, PageKind, dispatch_entity_save, entity_editor_shell,
-    settings_page,
+    EditorLayout, EntityEditorConfig, dispatch_entity_save, entity_editor_shell, settings_page,
 };
 use crate::ui::settings::tabs::instance_settings_tabs;
 
@@ -42,9 +41,7 @@ pub fn settings_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<E
     let is_admin = state.is_admin();
     let cfg = EntityEditorConfig {
         title: "Instance settings".to_owned(),
-        subtitle: Some(
-            "Orchestrator limits, upgrade policy, supervisor brain, and tracing.".to_owned(),
-        ),
+        subtitle: None,
         file_path: Some("usine.yaml".to_owned()),
         kind: "settings".to_owned(),
         identifier: "instance".to_owned(),
@@ -98,10 +95,5 @@ pub fn settings_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<E
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(settings_page(
-            "instance-settings-scroll",
-            PageKind::Form,
-            page_body,
-            theme,
-        ))
+        .child(settings_page("instance-settings-scroll", page_body, theme))
 }

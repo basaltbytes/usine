@@ -80,17 +80,17 @@ fn render_callout(
             .padding(16.0)
             .gap(12.0)
             .radius(theme.kit.radius.md)
-            .fill(theme.colors.mauve.alpha(0.10))
-            .border(1.0, tone_border(theme.colors.mauve))
+            .fill(theme.colors.accent.alpha(0.10))
+            .border(1.0, tone_border(theme.colors.accent))
             .child(
                 row()
                     .gap(6.0)
                     .center_y()
-                    .child(icon(&icons::SPARKLES, 14.0).color(theme.colors.mauve))
+                    .child(icon(&icons::SPARKLES, 14.0).color(theme.colors.accent))
                     .child(
                         text(ctx.strings.callout_key())
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.mauve),
+                            .color(theme.colors.accent),
                     ),
             )
             .child(inline::render_inlines(body, theme)),
@@ -133,26 +133,26 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
         .py(8.0)
         .gap(12.0)
         .corners(inset_header_corners(theme.kit.radius.md))
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .child(
             col().w(176.0).shrink_by(0.0).clip_soft(0.0).child(
                 text(h_field)
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         )
         .child(
             col().w(196.0).shrink_by(0.0).clip_soft(0.0).child(
                 text(h_kind)
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         )
         .child(
             col().grow(1.0).shrink().min_w(220.0).child(
                 text(h_note)
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         );
 
@@ -181,7 +181,7 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
         let kind_col = col().w(196.0).shrink_by(0.0).clip_soft(0.0).child(
             text(field.kind.clone())
                 .font(theme.mono_sm())
-                .color(theme.colors.sapphire)
+                .color(theme.colors.info)
                 .truncate(),
         );
 
@@ -194,7 +194,7 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
                 .child(inline::render_inlines_styled(
                     &field.note,
                     theme.kit.ty.ui,
-                    theme.colors.subtext1,
+                    theme.colors.text_secondary,
                     theme,
                 ));
         if !field.tags.is_empty() {
@@ -237,7 +237,7 @@ fn render_method(
         card = card.child(
             text(dec.to_owned())
                 .font(theme.mono_sm())
-                .color(theme.colors.mauve),
+                .color(theme.colors.accent),
         );
     }
 
@@ -270,12 +270,12 @@ fn render_attrs(items: &[String], block_key: &str, theme: &UsineTheme) -> El {
                 .px(8.0)
                 .center_y()
                 .radius(theme.kit.radius.sm)
-                .fill(theme.colors.surface0)
+                .fill(theme.colors.surface)
                 .border(1.0, theme.colors.border_subtle)
                 .child(
                     text(attr.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 ),
         );
     }
@@ -295,7 +295,7 @@ fn render_fence(lang: &str, source: &str, block_key: &str, theme: &UsineTheme) -
                     row().w(44.0).justify_end().child(
                         text((idx + 1).to_string())
                             .font(theme.mono_sm())
-                            .color(theme.colors.overlay0),
+                            .color(theme.colors.text_faint),
                     ),
                 )
                 .child(
@@ -319,12 +319,12 @@ fn render_fence(lang: &str, source: &str, block_key: &str, theme: &UsineTheme) -
                 .px(12.0)
                 .py(4.0)
                 .corners(inset_header_corners(theme.kit.radius.md))
-                .fill(theme.colors.mantle)
+                .fill(theme.colors.panel)
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(
                     text(lang.to_owned())
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
         );
     }
@@ -343,27 +343,27 @@ fn render_preset_placeholder(ctx: &WalkthroughCtx<'_>, kind: &str, block_key: &s
         .center_y()
         .flex_wrap()
         .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle.alpha(0.60))
+        .fill(theme.colors.panel.alpha(0.60))
         .border(1.0, theme.colors.border_strong)
         .border_dash(5.0, 4.0)
-        .child(icon(&icons::LAYERS, 15.0).color(theme.colors.overlay0))
+        .child(icon(&icons::LAYERS, 15.0).color(theme.colors.text_faint))
         .child(
             row()
                 .h(20.0)
                 .px(6.0)
                 .center_y()
                 .radius(theme.kit.radius.xs)
-                .fill(theme.colors.surface0)
+                .fill(theme.colors.surface)
                 .child(
                     text(kind.to_owned())
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 ),
         )
         .child(
             text(ctx.strings.unknown_block(kind))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .shrink(),
         )

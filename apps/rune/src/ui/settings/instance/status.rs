@@ -23,7 +23,7 @@ pub(super) fn readonly_settings_body(state: &AppState, theme: &UsineTheme) -> El
             None,
             text("Instance settings are not loaded yet.")
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
             theme,
         );
     };
@@ -139,10 +139,10 @@ fn supervisor_tools_fact(settings: Option<&InstanceSettingsView>, theme: &UsineT
     let Some(s) = settings else {
         return text("Unknown")
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0);
+            .color(theme.colors.text_muted);
     };
     let Some(sup) = &s.supervisor else {
-        return status_pill("Disabled", theme.colors.subtext0, theme);
+        return status_pill("Disabled", theme.colors.text_muted, theme);
     };
     let placement = s.supervisor_placement.as_deref();
     if placement == Some("host") {
@@ -163,10 +163,10 @@ pub(super) fn runtime_status_card(state: &AppState, theme: &UsineTheme) -> El {
     let placement_el = match settings.and_then(|s| s.supervisor_placement.as_deref()) {
         Some("host") => status_pill("Orchestrator host", theme.colors.warning, theme),
         Some("container") => status_pill("Read-only container", theme.colors.run_succeeded, theme),
-        Some(other) => status_pill(other, theme.colors.subtext1, theme),
+        Some(other) => status_pill(other, theme.colors.text_secondary, theme),
         None => text("Not reported")
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
     };
 
     let last_hint_el = match settings.and_then(|s| s.last_hint_at.as_deref()) {
@@ -183,11 +183,11 @@ pub(super) fn runtime_status_card(state: &AppState, theme: &UsineTheme) -> El {
             .child(
                 text(relative_time(iso))
                     .font(theme.tabular_xs())
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         None => text("None since startup")
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
     };
 
     let github_el = match &state.members_ui.github_identity {
@@ -242,7 +242,7 @@ pub(super) fn runtime_status_card(state: &AppState, theme: &UsineTheme) -> El {
                     r = r.child(
                         text("Not loaded")
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     );
                 }
             }
@@ -294,11 +294,5 @@ pub(super) fn runtime_status_card(state: &AppState, theme: &UsineTheme) -> El {
         ));
     }
 
-    settings_card(
-        "Runtime status",
-        Some("Live orchestrator placement, tool boundary, webhook hints, and GitHub identity."),
-        None,
-        body,
-        theme,
-    )
+    settings_card("Runtime status", None, None, body, theme)
 }

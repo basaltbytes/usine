@@ -184,7 +184,7 @@ pub fn view(
                     .child(
                         text(heading)
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     )
                     .child(rail),
             );
@@ -277,14 +277,14 @@ fn merges_rail(task: &TaskView, theme: &UsineTheme) -> El {
                 .justify_between()
                 .flex_wrap()
                 .radius(theme.kit.radius.md)
-                .fill(theme.colors.mauve.alpha(0.10))
-                .border(1.0, tone_border(theme.colors.mauve))
+                .fill(theme.colors.accent.alpha(0.10))
+                .border(1.0, tone_border(theme.colors.accent))
                 .child(
                     row()
                         .gap(8.0)
                         .center_y()
                         .flex_wrap()
-                        .child(icon(&icons::PR_MERGED, 14.0).color(theme.colors.mauve))
+                        .child(icon(&icons::PR_MERGED, 14.0).color(theme.colors.accent))
                         .child(
                             text("Merged")
                                 .font(theme.kit.ty.small_medium)
@@ -300,7 +300,7 @@ fn merges_rail(task: &TaskView, theme: &UsineTheme) -> El {
                         .child(
                             text(format!("via {} by @{}", m.method, m.merged_by))
                                 .font(theme.kit.ty.small)
-                                .color(theme.colors.subtext1),
+                                .color(theme.colors.text_secondary),
                         )
                         .child(
                             row()
@@ -309,14 +309,16 @@ fn merges_rail(task: &TaskView, theme: &UsineTheme) -> El {
                                 .px(4.0)
                                 .py(2.0)
                                 .radius(theme.kit.radius.xs)
-                                .fill(theme.colors.surface0)
-                                .hover(theme.colors.surface1)
+                                .fill(theme.colors.surface)
+                                .hover(theme.colors.surface_hover)
                                 .cursor(Cursor::Pointer)
                                 .help("View merge commit on GitHub")
                                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                                     open_external_url(s, &commit_url, tx);
                                 })
-                                .child(icon(&icons::GIT_COMMIT, 12.0).color(theme.colors.subtext0))
+                                .child(
+                                    icon(&icons::GIT_COMMIT, 12.0).color(theme.colors.text_muted),
+                                )
                                 .child(
                                     text(short_commit)
                                         .font(theme.mono_sm())
@@ -327,7 +329,7 @@ fn merges_rail(task: &TaskView, theme: &UsineTheme) -> El {
                 .child(
                     text(day_time_label(&m.merged_at))
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .help(format!("Merged {}", full_time_label(&m.merged_at))),
                 ),
         );

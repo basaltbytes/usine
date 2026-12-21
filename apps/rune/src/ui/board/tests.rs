@@ -22,6 +22,7 @@ use usine_rune_core::commands::{AppCommand, BackendEvent, RunActionKind};
 use crate::state::{AppState, BoardMovePhase, Route, TrackedBoardMove, scenes};
 use crate::ui::board::flow::{FlowTone, lane_flows};
 use crate::ui::board::{apply_move, card};
+use crate::ui::tests_design::keyed;
 use crate::ui::{on_key, view};
 
 fn build_board_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
@@ -670,8 +671,11 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
         },
     );
     assert!(
-        rt.find("card-cycle-blocked-acme/core#139").is_some(),
-        "CycleBlocked must show cycle-blocked notice on card"
+        keyed(&rt.elements(), "card-cycle-blocked-acme/core#139")
+            .text
+            .as_deref()
+            .is_some_and(|text| text.contains("Needs attention")),
+        "the blocked card must direct users to Needs attention"
     );
 
     // 5. Move to submenu commits optimistic move.

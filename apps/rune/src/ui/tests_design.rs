@@ -1,5 +1,6 @@
 //! Page geometry, borders, and semantics across the registered desktop scenes.
 
+mod settings_tabs;
 mod surfaces;
 
 use std::collections::BTreeMap;
@@ -142,21 +143,7 @@ fn page_titles_actions_and_content_align_at_both_widths() {
             let header = keyed(&elements, "page-header");
             if !split && scene != "conversations-empty" {
                 let available: f32 = if size.0 == 1360.0 { 1067.0 } else { 667.0 };
-                let form = scene.starts_with("editor-")
-                    || matches!(
-                        scene,
-                        "agent-detail"
-                            | "worker-detail"
-                            | "instance-settings"
-                            | "project-settings"
-                            | "loops-source"
-                    );
-                let width = if form {
-                    available.min(920.0)
-                } else {
-                    available
-                };
-                assert_eq!(header.rect[2], width, "{context}");
+                assert_eq!(header.rect[2], available, "{context}");
             }
             check_page_content(scene, &elements, header, &context);
             for button in elements.iter().filter(|e| is_page_action(&elements, e)) {
@@ -238,12 +225,14 @@ fn task_actions_align_with_the_first_line_of_a_wrapped_title() {
 
 fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInfo, context: &str) {
     let title = keyed(elements, "page-title");
-    let last_line = if matches!(scene, "task-loading" | "tasks-empty") {
-        title
-    } else {
-        let subtitle = keyed(elements, "page-subtitle");
+    let last_line = if let Some(subtitle) = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("page-subtitle"))
+    {
         assert_eq!(subtitle.rect[1], bottom(title) + 4.0, "{context}");
         subtitle
+    } else {
+        title
     };
     let statuses: Vec<_> = elements
         .iter()
@@ -561,7 +550,7 @@ fn check_colors(rt: &mut Runtime<AppState>, elements: &[ElementInfo], context: &
         c.border_overlay,
     ];
     let tones = [
-        c.mauve,
+        c.accent,
         c.run_active,
         c.run_waiting,
         c.needs_you,
@@ -569,10 +558,10 @@ fn check_colors(rt: &mut Runtime<AppState>, elements: &[ElementInfo], context: &
         c.run_succeeded,
         c.run_canceled,
         c.warning,
-        c.sapphire,
+        c.info,
         c.text,
-        c.subtext0,
-        c.subtext1,
+        c.text_muted,
+        c.text_secondary,
     ];
     let mut sampler = None;
     for el in elements {
@@ -671,7 +660,7 @@ fn table_headers_and_dividers_fill_their_cards() {
                     .unwrap_or_else(|| panic!("{context} missing card"));
                 assert_eq!(header.rect[3], 32.0, "{context}");
                 assert_eq!([header.inset[0], header.inset[2]], [12.0; 2], "{context}");
-                assert_eq!(header.fill, colors.surface0.alpha(0.32), "{context}");
+                assert_eq!(header.fill, colors.surface.alpha(0.32), "{context}");
                 assert_eq!(header.border_color, Some(colors.border_subtle), "{context}");
                 let inner = card.rect[2] - card.inset[0] - card.inset[2];
                 assert!(
@@ -918,7 +907,7 @@ fn page_tabs_and_view_switches_keep_their_height_and_label_style() {
                         .expect("tab label");
                     let style = label.text_style.as_ref().expect("label style");
                     assert!(!label.text_cut, "{name} {size:?} {}", label.path);
-                    let expected = if tab.border_color == Some(theme.colors.mauve) {
+                    let expected = if tab.border_color == Some(theme.colors.accent) {
                         selected += 1;
                         theme.kit.ty.ui_medium
                     } else {

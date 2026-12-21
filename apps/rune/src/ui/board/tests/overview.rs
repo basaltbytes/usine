@@ -84,9 +84,9 @@ fn uncarded_runs_banners_multi_repo_and_label_overflow_render_and_open_drawer() 
     assert!(texts.iter().any(|t| t == "Conflicts with base"));
     assert!(texts.iter().any(|t| t == "Runs without a card"));
     assert!(
-        texts
+        rt.elements()
             .iter()
-            .any(|t| t == "1 run with no card on this board")
+            .any(|e| e.path.contains("board-uncarded-runs") && e.text.as_deref() == Some("1"))
     );
 
     rt.update(|_, tx| tx.scroll_to_bottom_instant("board-scroll-y"));

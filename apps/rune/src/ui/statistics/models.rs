@@ -112,7 +112,7 @@ pub(crate) fn model_comparison_table(
         container = container.child(
             text(headline)
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext1)
+                .color(theme.colors.text_secondary)
                 .wrap(),
         );
     }
@@ -170,13 +170,13 @@ pub(crate) fn model_comparison_table(
                         )
                         .children(
                             is_configured
-                                .then(|| status_pill("Configured", theme.colors.mauve, theme)),
+                                .then(|| status_pill("Configured", theme.colors.accent, theme)),
                         ),
                 )
                 .child(
                     text(harness_label.to_owned())
                         .font(theme.body_sm())
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .single_line(),
                 ),
         );
@@ -209,7 +209,7 @@ pub(crate) fn model_comparison_table(
                     .h(5.0)
                     .shrink_by(0.0)
                     .radius(999.0)
-                    .fill(theme.colors.surface0)
+                    .fill(theme.colors.surface)
                     .clip_soft(0.0)
                     .child(
                         el().w((48.0 * ftr_ratio).max(if ftr_ratio > 0.0 { 2.0 } else { 0.0 }))
@@ -241,7 +241,7 @@ pub(crate) fn model_comparison_table(
                 .key(format!("{safe_prefix}-row-{idx}-{safe_model}"))
                 .py(8.0)
                 .center_y()
-                .hover(theme.colors.surface0.alpha(0.45))
+                .hover(theme.colors.surface.alpha(0.45))
                 .help(row_tooltip),
             [
                 model_cell,
@@ -249,21 +249,21 @@ pub(crate) fn model_comparison_table(
                 ftr_cell,
                 right_cell(
                     format_rounds(outcome.median_rounds),
-                    theme.colors.subtext1,
+                    theme.colors.text_secondary,
                     theme,
                 ),
                 right_cell(
                     span_label(outcome.median_millis),
-                    theme.colors.subtext1,
+                    theme.colors.text_secondary,
                     theme,
                 ),
-                right_cell(tokens_str, theme.colors.subtext1, theme),
+                right_cell(tokens_str, theme.colors.text_secondary, theme),
                 right_cell(
                     cost_str,
                     if outcome.cost.is_some() {
                         theme.colors.text
                     } else {
-                        theme.colors.overlay0
+                        theme.colors.text_faint
                     },
                     theme,
                 ),
@@ -343,7 +343,7 @@ pub(crate) fn overview_agent_models_card(
                 .radius(theme.kit.radius.xs)
                 .cursor(Cursor::Pointer)
                 .focusable(true)
-                .hover_fill(theme.colors.mauve.alpha(0.12))
+                .hover_fill(theme.colors.accent.alpha(0.12))
                 .on_press(move |s: &mut AppState| {
                     s.request_navigate(Route::AgentDetail {
                         agent: target_agent.clone(),
@@ -352,7 +352,7 @@ pub(crate) fn overview_agent_models_card(
                 .child(
                     text(entry.agent.clone())
                         .font(theme.kit.ty.body_medium)
-                        .color(theme.colors.mauve),
+                        .color(theme.colors.accent),
                 )
         } else {
             text(entry.agent.clone())
@@ -387,7 +387,7 @@ pub(crate) fn overview_agent_models_card(
                             .child(
                                 text(summary_text)
                                     .font(theme.kit.ty.small)
-                                    .color(theme.colors.subtext0),
+                                    .color(theme.colors.text_muted),
                             ),
                     ),
             )

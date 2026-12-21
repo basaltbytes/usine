@@ -1,7 +1,7 @@
 use rune::{ElementInfo, Runtime};
 
 use super::{SIZES, ancestors, keyed, mount_scene};
-use crate::state::{AppState, ConversationPanelView, Route};
+use crate::state::{AppState, ConversationPanelView, Route, scenes};
 use crate::theme::{UsineTheme, raised_shadow};
 
 pub(super) fn check_surfaces(
@@ -27,14 +27,14 @@ pub(super) fn check_surfaces(
     if let Some(key) = overlay {
         assert_eq!(keyed(elements, key).role, "dialog", "{context} {key}");
     }
-    let mut shadows = raised_shadow();
+    let mut shadows = raised_shadow(theme.colors.shadow, theme.kit.dark);
     shadows.reverse();
     let card = |key: &str| key.ends_with("-card") && !key.contains("panel-card");
     for el in elements {
         let key = el.key.as_deref().unwrap_or_default();
         // Drawer controls and scroll areas also include "drawer" in their keys.
         if el.role == "dialog" || key.ends_with("-drawer") || key.contains("panel-card") {
-            assert_eq!(el.fill, theme.colors.base, "{context} {}", el.path);
+            assert_eq!(el.fill, theme.colors.canvas, "{context} {}", el.path);
             assert_eq!(el.radius, 12.0, "{context} {}", el.path);
             let pose = rt
                 .presented_pose(key)
@@ -47,9 +47,9 @@ pub(super) fn check_surfaces(
             let nested =
                 ancestors(elements, el).any(|i| elements[i].key.as_deref().is_some_and(card));
             let (fill, radius) = if nested {
-                (theme.colors.base, theme.kit.radius.sm)
+                (theme.colors.canvas, theme.kit.radius.sm)
             } else {
-                (theme.colors.mantle, theme.kit.radius.md)
+                (theme.colors.panel, theme.kit.radius.md)
             };
             assert_eq!(el.fill, fill, "{context} {}", el.path);
             assert_eq!(el.radius, radius, "{context} {}", el.path);
@@ -119,5 +119,25 @@ fn conversation_panel_uses_the_floating_surface() {
             size,
             &UsineTheme::mocha(),
         );
+    }
+}
+
+#[test]
+fn all_scenes_render_cleanly_in_light_theme() {
+    for &(scene, _) in scenes() {
+        let (rt, _rx) = mount_scene(scene, SIZES[0], |s| {
+            s.theme = UsineTheme::latte();
+        });
+        assert_eq!(
+            rt.paint_keep_mismatches(),
+            0,
+            "latte theme PaintKeep mismatch in {scene}"
+        );
+        let elements = rt.elements();
+        assert!(
+            !elements.is_empty(),
+            "latte theme rendered empty tree for {scene}"
+        );
+        check_surfaces(&rt, &elements, scene, SIZES[0], &rt.state.theme);
     }
 }

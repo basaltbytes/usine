@@ -22,7 +22,7 @@ fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El 
         .center_y()
         .justify_between()
         .flex_wrap()
-        .fill(theme.colors.sapphire.alpha(0.08))
+        .fill(theme.colors.info.alpha(0.08))
         .border_sides([1.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
             text(format!(
@@ -30,7 +30,7 @@ fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El 
                 gap.hidden_lines, gap.new_start, gap.new_end
             ))
             .font(theme.mono_sm())
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         );
 
     if gap.can_expand {
@@ -49,9 +49,9 @@ fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El 
                     .px(8.0)
                     .center()
                     .radius(theme.kit.radius.xs)
-                    .fill(theme.colors.surface0.alpha(0.75))
+                    .fill(theme.colors.surface.alpha(0.75))
                     .border(1.0, theme.colors.border_subtle)
-                    .hover(theme.colors.surface1)
+                    .hover(theme.colors.surface_hover)
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
                         if let Some(active) = s.active_task.as_mut() {
@@ -66,11 +66,7 @@ fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El 
                             active.recompute_open_file_diffs();
                         }
                     })
-                    .child(
-                        text(label)
-                            .font(theme.mono_sm())
-                            .color(theme.colors.sapphire),
-                    )
+                    .child(text(label).font(theme.mono_sm()).color(theme.colors.info))
             };
 
         let mut btns = row().gap(6.0).center_y();
@@ -144,11 +140,11 @@ pub(super) fn render_unified_row(
             .w_full()
             .px(12.0)
             .py(4.0)
-            .fill(theme.colors.sapphire.alpha(0.10))
+            .fill(theme.colors.info.alpha(0.10))
             .child(
                 text(hdr.clone())
                     .font(theme.kit.ty.mono)
-                    .color(theme.colors.sapphire),
+                    .color(theme.colors.info),
             ),
         UnifiedDiffRow::Context {
             old_line,
@@ -162,8 +158,8 @@ pub(super) fn render_unified_row(
             &[],
             Color::TRANSPARENT,
             Color::TRANSPARENT,
-            theme.colors.overlay0,
-            theme.colors.subtext1,
+            theme.colors.text_faint,
+            theme.colors.text_secondary,
             theme,
         ),
         UnifiedDiffRow::Added {
@@ -201,7 +197,7 @@ pub(super) fn render_unified_row(
         UnifiedDiffRow::Meta(meta) => row().w_full().px(12.0).py(2.0).child(
             text(meta.clone())
                 .font(theme.kit.ty.mono)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         ),
     }
 }
@@ -231,14 +227,14 @@ fn unified_code_line(
             row().w(42.0).justify_end().child(
                 text(old_str)
                     .font(theme.mono_sm())
-                    .color(theme.colors.overlay0),
+                    .color(theme.colors.text_faint),
             ),
         )
         .child(
             row().w(42.0).justify_end().child(
                 text(new_str)
                     .font(theme.mono_sm())
-                    .color(theme.colors.overlay0),
+                    .color(theme.colors.text_faint),
             ),
         )
         .child(
@@ -276,13 +272,13 @@ pub(super) fn render_split_diff(
                     col()
                         .key(format!("{file_key}-s-hdr-{i}"))
                         .w_full()
-                        .fill(theme.colors.sapphire.alpha(0.10))
+                        .fill(theme.colors.info.alpha(0.10))
                         .scroll_x()
                         .child(
                             row().w_full().px(12.0).py(4.0).child(
                                 text(hdr.clone())
                                     .font(theme.kit.ty.mono)
-                                    .color(theme.colors.sapphire),
+                                    .color(theme.colors.info),
                             ),
                         ),
                 );
@@ -294,7 +290,7 @@ pub(super) fn render_split_diff(
                         row().w_full().px(12.0).py(2.0).child(
                             text(meta.clone())
                                 .font(theme.kit.ty.mono)
-                                .color(theme.colors.overlay0),
+                                .color(theme.colors.text_faint),
                         ),
                     ),
                 );
@@ -343,7 +339,7 @@ fn render_split_line(cell: Option<&SplitCell>, theme: &UsineTheme) -> El {
     let base_row = row().w_full().h(SPLIT_ROW_H).px(6.0).gap(6.0).center_y();
 
     let Some(cell) = cell else {
-        return base_row.fill(theme.colors.mantle.alpha(0.35));
+        return base_row.fill(theme.colors.panel.alpha(0.35));
     };
 
     let (sign, bg, hl_bg, sign_color, code_color) = match cell.kind {
@@ -351,8 +347,8 @@ fn render_split_line(cell: Option<&SplitCell>, theme: &UsineTheme) -> El {
             " ",
             Color::TRANSPARENT,
             Color::TRANSPARENT,
-            theme.colors.overlay0,
-            theme.colors.subtext1,
+            theme.colors.text_faint,
+            theme.colors.text_secondary,
         ),
         SplitCellKind::Added => (
             "+",
@@ -376,7 +372,7 @@ fn render_split_line(cell: Option<&SplitCell>, theme: &UsineTheme) -> El {
             row().w(38.0).shrink_by(0.0).justify_end().child(
                 text(cell.line.to_string())
                     .font(theme.mono_sm())
-                    .color(theme.colors.overlay0),
+                    .color(theme.colors.text_faint),
             ),
         )
         .child(

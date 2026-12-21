@@ -80,10 +80,10 @@ pub(super) fn weekly_tasks_chart(
         let grid_color = theme.colors.border_subtle;
         let bar_fill = theme.colors.run_active.alpha(0.45);
         let bar_cap = theme.colors.run_active;
-        let line_color = theme.colors.mauve;
-        let halo_color = theme.colors.mantle;
-        let band_color = theme.colors.surface0.alpha(0.45);
-        let active_dot = theme.colors.sapphire;
+        let line_color = theme.colors.accent;
+        let halo_color = theme.colors.panel;
+        let band_color = theme.colors.surface.alpha(0.45);
+        let active_dot = theme.colors.info;
 
         let base_canvas = canvas_with(move |[w, h], _| {
             let mut shape =
@@ -252,21 +252,21 @@ pub(super) fn weekly_tasks_chart(
                 row().w_full().justify_end().child(
                     text(max_tasks.to_string())
                         .font(theme.tabular_xs())
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 ),
             )
             .child(
                 row().w_full().justify_end().child(
                     text((max_tasks / 2).to_string())
                         .font(theme.tabular_xs())
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 ),
             )
             .child(
                 row().w_full().justify_end().child(
                     text("0")
                         .font(theme.tabular_xs())
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 ),
             );
 
@@ -281,12 +281,12 @@ pub(super) fn weekly_tasks_chart(
             .child(
                 text(top_dur)
                     .font(theme.tabular_xs())
-                    .color(theme.colors.mauve.alpha(0.85)),
+                    .color(theme.colors.accent.alpha(0.85)),
             )
             .child(
                 text(bot_dur)
                     .font(theme.tabular_xs())
-                    .color(theme.colors.mauve.alpha(0.85)),
+                    .color(theme.colors.accent.alpha(0.85)),
             );
 
         let x_indices = sampled_x_indices(periods.len(), 6);
@@ -301,7 +301,7 @@ pub(super) fn weekly_tasks_chart(
                 x_axis = x_axis.child(
                     text(utc_day_label(&period.start))
                         .font(theme.tabular_xs())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .single_line(),
                 );
             }
@@ -325,7 +325,7 @@ pub(super) fn weekly_tasks_chart(
                     .child(
                         text("Tasks / week")
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
             )
             .child(
@@ -335,13 +335,13 @@ pub(super) fn weekly_tasks_chart(
                     .child(
                         el().size(8.0, 8.0)
                             .radius(theme.kit.radius.xs)
-                            .fill(theme.colors.mauve)
+                            .fill(theme.colors.accent)
                             .a11y_hidden(),
                     )
                     .child(
                         text("Median time")
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
             );
 

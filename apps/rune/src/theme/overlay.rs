@@ -3,14 +3,14 @@ use rune::{Color, El, Shadow};
 use rune_kit::{Dialog, IconButtonMetrics, Kit, Popover};
 
 /// Front to back, as expected by Kit::elevate.
-pub fn raised_shadow() -> [Shadow; 2] {
+pub fn raised_shadow(color: Color, dark: bool) -> [Shadow; 2] {
     [
         Shadow {
             x: 0.0,
             y: 2.0,
             blur: 6.0,
             spread: -2.0,
-            color: Color::BLACK.alpha(0.35),
+            color: color.alpha(if dark { 0.35 } else { 0.12 }),
             inset: false,
         },
         Shadow {
@@ -18,13 +18,11 @@ pub fn raised_shadow() -> [Shadow; 2] {
             y: 8.0,
             blur: 24.0,
             spread: -6.0,
-            color: Color::BLACK.alpha(0.50),
+            color: color.alpha(if dark { 0.50 } else { 0.18 }),
             inset: false,
         },
     ]
 }
-
-pub const DIALOG_WIDTH: f32 = 520.0;
 
 pub trait ThemedOverlay {
     fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>);
@@ -32,8 +30,8 @@ pub trait ThemedOverlay {
 
 impl ThemedOverlay for Dialog {
     fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>) {
-        self.width(DIALOG_WIDTH)
-            .footer_fill(theme.colors.mantle)
+        self.width(theme.layout.modal_md_w)
+            .footer_fill(theme.colors.panel)
             .build(&theme.overlay_kit(), overlays);
     }
 }
@@ -55,8 +53,8 @@ impl ThemedOverlay for Popover {
 impl UsineTheme {
     fn overlay_kit(&self) -> Kit {
         let mut kit = self.kit.clone();
-        kit.c.layer_01 = self.colors.base;
-        kit.c.surface_raised = self.colors.base;
+        kit.c.layer_01 = self.colors.canvas;
+        kit.c.surface_raised = self.colors.canvas;
         kit.elevation.md = kit.elevation.overlay.clone();
         // Both Dialog and Popover request a regular icon button for the close action.
         let mut buttons = IconButtonMetrics::kit(&kit);

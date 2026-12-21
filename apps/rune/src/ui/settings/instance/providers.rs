@@ -67,13 +67,7 @@ pub(super) fn provider_connections_card(state: &AppState, theme: &UsineTheme) ->
         }
     }
 
-    settings_card(
-        "Provider connections",
-        Some("Connect the subscription plans or API keys that your configured harnesses use."),
-        Some(refresh_btn),
-        body,
-        theme,
-    )
+    settings_card("Provider connections", None, Some(refresh_btn), body, theme)
 }
 
 fn provider_targets_body(
@@ -125,12 +119,12 @@ fn provider_target_group(
                 .child(
                     text(format!("Credentials stored on {}", target.label))
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 )
                 .child(
                     text(target.target.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 ),
         );
 
@@ -180,7 +174,7 @@ fn provider_entry_row(
         Some("subscription") => ("Subscription", theme.colors.run_succeeded),
         Some("api-key") => ("API key", theme.colors.run_succeeded),
         Some(other) => (other, theme.colors.run_succeeded),
-        None => ("Not connected", theme.colors.subtext0),
+        None => ("Not connected", theme.colors.text_muted),
     };
 
     let mut title_row = row()
@@ -291,12 +285,12 @@ fn provider_entry_row(
                 .child(
                     text(format!("Expires: {expires_str}"))
                         .font(theme.tabular_xs())
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 )
                 .child(
                     text(format!("Last refresh: {refresh_str}"))
                         .font(theme.tabular_xs())
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
         );
         if entry.refreshable == Some(false) {
@@ -400,7 +394,7 @@ fn provider_login_panel(state: &AppState, login: &ProviderLoginView, theme: &Usi
         .w_full()
         .padding(12.0)
         .gap(12.0)
-        .border(1.0, tone_border(theme.colors.mauve));
+        .border(1.0, tone_border(theme.colors.accent));
 
     match status {
         "starting" => {
@@ -469,12 +463,12 @@ fn provider_login_panel(state: &AppState, login: &ProviderLoginView, theme: &Usi
                                     .child(
                                         text("Device code")
                                             .font(theme.kit.ty.small)
-                                            .color(theme.colors.subtext0),
+                                            .color(theme.colors.text_muted),
                                     )
                                     .child(
                                         text(device_code)
                                             .font(theme.mono_md())
-                                            .color(theme.colors.mauve),
+                                            .color(theme.colors.accent),
                                     ),
                             )
                             .child(
@@ -493,7 +487,7 @@ fn provider_login_panel(state: &AppState, login: &ProviderLoginView, theme: &Usi
                     .child(
                         text("Enter this code in the browser page to complete sign-in.")
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     );
             } else {
                 // Dynamic code-paste flow: server expects operator to paste authorization code.
@@ -565,14 +559,14 @@ fn provider_login_panel(state: &AppState, login: &ProviderLoginView, theme: &Usi
             panel = panel.child(
                 text("Sign-in cancelled. You can connect again anytime.")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
         }
         "connected" => {
             panel = panel.child(status_pill("Connected", theme.colors.run_succeeded, theme));
         }
         other => {
-            panel = panel.child(status_pill(other, theme.colors.subtext0, theme));
+            panel = panel.child(status_pill(other, theme.colors.text_muted, theme));
         }
     }
 

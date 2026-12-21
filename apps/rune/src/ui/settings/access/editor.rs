@@ -41,9 +41,9 @@ pub(super) fn binding_create_panel(
                 .gap(8.0)
                 .center_y()
                 .radius(theme.kit.radius.sm)
-                .fill(theme.colors.mauve.alpha(0.10))
-                .border(1.0, tone_border(theme.colors.mauve))
-                .child(icon(&icons::USER, 14.0).color(theme.colors.mauve))
+                .fill(theme.colors.accent.alpha(0.10))
+                .border(1.0, tone_border(theme.colors.accent))
+                .child(icon(&icons::USER, 14.0).color(theme.colors.accent))
                 .child(
                     text(format!("Creating a role binding for @{prefill}."))
                         .font(theme.kit.ty.small_medium)
@@ -59,7 +59,7 @@ pub(super) fn binding_create_panel(
         "New role binding",
         "Binding name",
         "e.g. ada-maintainer",
-        "Unique name identifying this role binding in configuration.",
+        "",
         form,
         move |s: &mut AppState| {
             let id = if save_id.is_empty() {
@@ -95,7 +95,7 @@ pub(super) fn binding_detail_page(
 
     let cfg = EntityEditorConfig {
         title: binding.to_owned(),
-        subtitle: Some("Role binding granting an enrolled member access to a scope.".to_owned()),
+        subtitle: None,
         file_path: Some(format!("binding:{binding}")),
         kind: "binding".to_owned(),
         identifier: binding.to_owned(),
@@ -149,7 +149,7 @@ fn binding_readonly_card(
 
     settings_card(
         "Role binding",
-        Some("Read-only summary (instance administrator access is required to modify bindings)."),
+        None,
         None,
         col()
             .w_full()
@@ -204,7 +204,7 @@ fn binding_form_body(
     let name_display = surface_card(row(), theme).w_full().px(8.0).py(8.0).child(
         text(draft.name.clone())
             .font(theme.mono_md())
-            .color(theme.colors.subtext1),
+            .color(theme.colors.text_secondary),
     );
 
     // 2. Member selector: enrolled member pills + numeric ID fallback
@@ -227,14 +227,14 @@ fn binding_form_body(
                 .center_y()
                 .radius(theme.kit.radius.sm)
                 .fill(if selected {
-                    theme.colors.mauve.alpha(0.16)
+                    theme.colors.accent.alpha(0.16)
                 } else {
-                    theme.colors.surface0.alpha(0.45)
+                    theme.colors.surface.alpha(0.45)
                 })
                 .border(
                     1.0,
                     if selected {
-                        tone_border(theme.colors.mauve)
+                        tone_border(theme.colors.accent)
                     } else {
                         theme.colors.border_subtle
                     },
@@ -247,7 +247,7 @@ fn binding_form_body(
                             theme.kit.ty.small
                         })
                         .color(if selected {
-                            theme.colors.mauve
+                            theme.colors.accent
                         } else {
                             theme.colors.text
                         }),
@@ -255,7 +255,7 @@ fn binding_form_body(
                 .child(
                     text(format!("#{}", member.id))
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 );
             if disabled {
                 pill = pill.opacity(0.5);
@@ -263,7 +263,7 @@ fn binding_form_body(
                 pill = pill
                     .cursor(Cursor::Pointer)
                     .focusable(true)
-                    .hover_fill(theme.colors.surface0)
+                    .hover_fill(theme.colors.surface)
                     .on_press(move |s: &mut AppState| {
                         s.entity_editor.form_inputs.remove(MEMBER_ID_INPUT_KEY);
                         write_binding_draft(
@@ -282,7 +282,7 @@ fn binding_form_body(
         member_section = member_section.child(
             text("Loading enrolled members…")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     } else {
         member_section = member_section.child(
@@ -402,7 +402,7 @@ fn binding_form_body(
         .gap(12.0)
         .child(field_block(
             "Name",
-            Some("Binding name is set when creating the entity."),
+            None,
             field_problem(state, "name"),
             name_display,
             theme,
@@ -410,7 +410,7 @@ fn binding_form_body(
         .child(field_divider(theme))
         .child(field_block(
             "Member",
-            Some("Select an enrolled member or enter their GitHub numeric user ID."),
+            Some("Member or GitHub ID"),
             field_problem(state, "member"),
             member_section,
             theme,
@@ -418,7 +418,7 @@ fn binding_form_body(
         .child(field_divider(theme))
         .child(field_block(
             "Scope",
-            Some("Instance scope grants admin access; project scope grants access to one project."),
+            None,
             field_problem(state, "scope"),
             scope_pills,
             theme,
@@ -426,17 +426,11 @@ fn binding_form_body(
         .child(field_divider(theme))
         .child(field_block(
             "Role",
-            Some("Switching scope automatically adjusts the allowed role set."),
+            None,
             field_problem(state, "role"),
             role_pills,
             theme,
         ));
 
-    settings_card(
-        "Role binding",
-        Some("Link one enrolled GitHub member to an instance or project role."),
-        None,
-        body,
-        theme,
-    )
+    settings_card("Role binding", None, None, body, theme)
 }

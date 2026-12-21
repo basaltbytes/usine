@@ -27,7 +27,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         content = content.child(empty_state(
             &icons::LOOPS,
             "No loops in this project",
-            "A loop starts an agent run for each item in the project that matches its trigger. New loops start paused.",
+            "New loops start paused.",
             Some(
                 Button::new("New loop")
                     .icon(&icons::PLUS)
@@ -58,7 +58,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
                 .child(
                     text("No runs until the file loads.")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
         );
         for q in quarantined {
@@ -122,12 +122,12 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
                 .max_w(260.0)
                 .center_y()
                 .radius(999.0)
-                .fill(theme.colors.surface0)
+                .fill(theme.colors.surface)
                 .border(1.0, theme.colors.border_subtle)
                 .child(
                     text(format!("− {skip}"))
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .truncate()
                         .shrink()
                         .min_w(0.0),
@@ -144,13 +144,13 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
                 .max_w(260.0)
                 .center_y()
                 .radius(theme.kit.radius.xs)
-                .fill(theme.colors.base)
+                .fill(theme.colors.canvas)
                 .border(1.0, theme.colors.border_subtle)
                 .help(cond.clone())
                 .child(
                     text(cond.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext1)
+                        .color(theme.colors.text_secondary)
                         .truncate()
                         .shrink()
                         .min_w(0.0),
@@ -168,11 +168,11 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
                 .max_w(260.0)
                 .center_y()
                 .radius(999.0)
-                .fill(theme.colors.surface0)
+                .fill(theme.colors.surface)
                 .child(
                     text(format!("{cron} ({tz})"))
                         .font(theme.mono_sm())
-                        .color(theme.colors.sapphire)
+                        .color(theme.colors.info)
                         .truncate()
                         .shrink()
                         .min_w(0.0),
@@ -225,35 +225,35 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
             row()
                 .gap(4.0)
                 .center_y()
-                .child(icon(stream_icon(&stream), 12.0).color(theme.colors.mauve))
+                .child(icon(stream_icon(&stream), 12.0).color(theme.colors.accent))
                 .child(
                     text(stream_short_label(&stream))
                         .font(theme.mono_sm())
-                        .color(theme.colors.mauve),
+                        .color(theme.colors.accent),
                 ),
         )
         .child(
             text(format!("Agent: {}", lp.agent))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     if let Some(agent) = agent_summary {
         meta_row = meta_row.child(
             text(format!("{} · {}", agent.harness, agent.model))
                 .font(theme.mono_sm())
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
     }
     meta_row = meta_row
         .child(
             text(format!("Max cycles: {}", lp.max_cycles))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         )
         .child(
             text(format!("Permissions: {}", lp.permissions))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
 
     standard_card(theme)

@@ -49,8 +49,8 @@ fn push_inline_into_rich(
             let mut sp = Span::new(start, end)
                 .mono()
                 .size(12.0)
-                .color(theme.colors.mauve)
-                .bg(theme.colors.surface0.alpha(0.85), 3.0);
+                .color(theme.colors.accent)
+                .bg(theme.colors.surface.alpha(0.85), 3.0);
             if active.bold {
                 sp = sp.bold();
             }
@@ -69,8 +69,8 @@ fn push_inline_into_rich(
             let mut sp = Span::new(start, end)
                 .mono()
                 .size(12.0)
-                .color(theme.colors.sapphire)
-                .bg(theme.colors.sapphire.alpha(0.11), 3.0);
+                .color(theme.colors.info)
+                .bg(theme.colors.info.alpha(0.11), 3.0);
             if active.bold {
                 sp = sp.bold();
             }
@@ -91,8 +91,8 @@ fn push_inline_into_rich(
             let mut sp = Span::new(start, end)
                 .size(11.5)
                 .weight(500.0)
-                .color(theme.colors.subtext1)
-                .bg(theme.colors.surface0, 4.0);
+                .color(theme.colors.text_secondary)
+                .bg(theme.colors.surface, 4.0);
             if active.bold {
                 sp = sp.bold();
             }
@@ -134,12 +134,12 @@ pub fn tag_pill(label: &str, theme: &UsineTheme) -> El {
         .px(6.0)
         .center_y()
         .radius(999.0)
-        .fill(theme.colors.mauve.alpha(0.14))
-        .border(1.0, tone_border(theme.colors.mauve))
+        .fill(theme.colors.accent.alpha(0.14))
+        .border(1.0, tone_border(theme.colors.accent))
         .child(
             text(label.to_owned())
                 .font(theme.mono_sm())
-                .color(theme.colors.mauve),
+                .color(theme.colors.accent),
         )
 }
 
@@ -179,7 +179,7 @@ pub fn render_inlines_styled(
 /// Renders a slice of [`Inline`] nodes in standard walkthrough body prose styling.
 pub fn render_inlines(inlines: &[Inline], theme: &UsineTheme) -> El {
     let prose = theme.body();
-    render_inlines_styled(inlines, prose, theme.colors.subtext1, theme)
+    render_inlines_styled(inlines, prose, theme.colors.text_secondary, theme)
 }
 
 /// Renders a single [`Inline`] node in small secondary styling (e.g. file rationale line).
@@ -188,7 +188,7 @@ pub fn render_inline_small(inline: &Inline, theme: &UsineTheme) -> El {
     render_inlines_styled(
         std::slice::from_ref(inline),
         small,
-        theme.colors.subtext0,
+        theme.colors.text_muted,
         theme,
     )
 }
@@ -207,7 +207,7 @@ pub fn render_md_nodes(nodes: &[MdNode], key_prefix: &str, theme: &UsineTheme) -
                 .child(render_inlines_styled(
                     inlines,
                     prose,
-                    theme.colors.subtext1,
+                    theme.colors.text_secondary,
                     theme,
                 )),
             MdNode::Heading(heading) => text(heading.clone())
@@ -243,11 +243,16 @@ pub fn render_md_nodes(nodes: &[MdNode], key_prefix: &str, theme: &UsineTheme) -
                                     .child(
                                         text(marker)
                                             .font(theme.tabular_sm())
-                                            .color(theme.colors.overlay0),
+                                            .color(theme.colors.text_faint),
                                     ),
                             )
                             .child(col().grow(1.0).shrink().min_w(0.0).child(
-                                render_inlines_styled(entry, prose, theme.colors.subtext1, theme),
+                                render_inlines_styled(
+                                    entry,
+                                    prose,
+                                    theme.colors.text_secondary,
+                                    theme,
+                                ),
                             )),
                     );
                 }

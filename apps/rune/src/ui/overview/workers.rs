@@ -27,7 +27,7 @@ fn preflight_badge(preflight: Option<&PreflightCheckView>, theme: &UsineTheme) -
     match preflight {
         None => text("No preflight yet")
             .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0),
+            .color(theme.colors.text_faint),
         Some(PreflightCheckView::Passed { checked_at }) => {
             let label = if checked_at.is_empty() {
                 "Preflight passed".to_owned()
@@ -36,7 +36,7 @@ fn preflight_badge(preflight: Option<&PreflightCheckView>, theme: &UsineTheme) -
             };
             text(label)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .help(full_time_label(checked_at))
         }
         Some(PreflightCheckView::Degraded {
@@ -86,7 +86,7 @@ fn preflight_badge(preflight: Option<&PreflightCheckView>, theme: &UsineTheme) -
         }
         Some(PreflightCheckView::Unknown) => text("Preflight unknown")
             .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0),
+            .color(theme.colors.text_faint),
     }
 }
 
@@ -168,7 +168,7 @@ pub(super) fn workers_line(workers: &[WorkerDeskView], theme: &UsineTheme) -> El
             .child(
                 text(slots)
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
 
         if worker.paused {

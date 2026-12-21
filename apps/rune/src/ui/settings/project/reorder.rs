@@ -51,7 +51,7 @@ pub(super) fn handle(key: String, idx: usize, count: usize, busy: bool, theme: &
         .radius(theme.kit.radius.xs)
         .child(
             icon(&icons::GRIP, 16.0)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .a11y_hidden(),
         );
     if busy || count < 2 {
@@ -60,7 +60,7 @@ pub(super) fn handle(key: String, idx: usize, count: usize, busy: bool, theme: &
     handle
         .help(label)
         .cursor(Cursor::Grab)
-        .hover_fill(theme.colors.surface0)
+        .hover_fill(theme.colors.surface)
         .on_drag(move |s: &mut AppState, drag: &mut Drag, tx: &mut Tx| {
             let slot = insertion_slot(s, drag.window_point(), count)
                 .filter(|&slot| slot != idx && slot != idx + 1);
@@ -96,7 +96,7 @@ pub(super) fn drop_target(
         s.entity_editor.lane_rects.insert(idx, rect);
         tx.live_only();
     });
-    let marker = el().h(2.0).fill(theme.colors.mauve).inert();
+    let marker = el().h(2.0).fill(theme.colors.accent).inert();
     if slot == Some(idx) {
         card.child(marker.pin(Some(0.0), Some(-7.0), Some(0.0), None))
     } else if idx + 1 == count && slot == Some(count) {

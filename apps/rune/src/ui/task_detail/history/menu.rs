@@ -334,7 +334,7 @@ fn step_menu_item(
         .px(8.0)
         .center_y()
         .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface1.alpha(0.75))
+        .hover(theme.colors.surface_hover.alpha(0.75))
         .cursor(Cursor::Pointer)
         .child(
             text(label.to_owned())

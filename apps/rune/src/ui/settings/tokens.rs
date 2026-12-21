@@ -9,7 +9,7 @@ use crate::state::{AppState, TokenOperationsEditMode};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::surface_card;
 use crate::ui::settings::editor::{
-    PageKind, field_block, field_divider, settings_card, settings_page, settings_page_header,
+    field_block, field_divider, settings_card, settings_page, settings_page_header,
 };
 use active::active_tokens_card;
 use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
@@ -194,7 +194,7 @@ pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El
         .child(create_token_card(state, theme))
         .child(active_tokens_card(state, theme));
 
-    settings_page("tokens-scroll", PageKind::List, body, theme)
+    settings_page("tokens-scroll", body, theme)
 }
 
 // ---------------------------------------------------------------------------
@@ -362,7 +362,7 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
         .gap(12.0)
         .child(field_block(
             "Token name",
-            Some("Human-readable label identifying where this token is used (max 100 characters)."),
+            Some("Max 100 chars"),
             name_too_long.then_some("Token name must be at most 100 characters."),
             name_input,
             theme,
@@ -372,7 +372,14 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
             "Scopes",
             Some("Choose the maximum permissions this device token can exercise."),
             None,
-            scope_matrix_el(state, "create", &ui.create_scopes, ui.creating, false, theme),
+            scope_matrix_el(
+                state,
+                "create",
+                &ui.create_scopes,
+                ui.creating,
+                false,
+                theme,
+            ),
             theme,
         ))
         .child(field_divider(theme))
@@ -383,14 +390,14 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
                 .flex_wrap()
                 .child(col().grow(1.4).shrink().min_w(260.0).child(field_block(
                     "Operations ceiling (optional)",
-                    Some("Comma- or space-separated operation IDs. Leave blank for no extra restriction."),
+                    Some("Comma- or space-separated IDs"),
                     None,
                     ops_input,
                     theme,
                 )))
                 .child(col().grow(1.0).shrink().min_w(220.0).child(field_block(
                     "Expires (optional)",
-                    Some("ISO date or RFC-3339 timestamp. Leave blank so the token never expires."),
+                    Some("ISO-8601 / RFC-3339 (blank = never)"),
                     expiry_err,
                     expires_input,
                     theme,
@@ -444,13 +451,7 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
         ),
     );
 
-    settings_card(
-        "Create token",
-        Some("Issue a device token with explicit permission scopes."),
-        None,
-        form_body,
-        theme,
-    )
+    settings_card("Create token", None, None, form_body, theme)
 }
 
 #[cfg(test)]

@@ -155,7 +155,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                         &["settings", "ci_poll_interval"],
                         "CI poll interval (seconds)",
                         "60",
-                        Some("Seconds between CI status checks for pull requests waiting on checks."),
+                        None,
                         disabled,
                         theme,
                     ),
@@ -167,7 +167,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                         &["settings", "max_children"],
                         "Max children",
                         "4",
-                        Some("Maximum child sessions allowed per attempt."),
+                        None,
                         disabled,
                         theme,
                     ),
@@ -185,7 +185,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                         &["settings", "max_attempt_minutes"],
                         "Max attempt minutes",
                         "No limit",
-                        Some("Wall-clock limit per attempt. Leave blank for no ceiling."),
+                        None,
                         disabled,
                         theme,
                     ),
@@ -197,7 +197,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                         &["settings", "max_attempt_tokens"],
                         "Max attempt tokens",
                         "No limit",
-                        Some("Combined token ceiling across an attempt's sessions."),
+                        None,
                         disabled,
                         theme,
                     ),
@@ -215,7 +215,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                         &["settings", "max_background_wait_minutes"],
                         "Max background wait (minutes)",
                         "No limit",
-                        Some("Minutes a finished child waits for background tasks."),
+                        Some("Minutes"),
                         disabled,
                         theme,
                     ),
@@ -227,7 +227,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                         &["settings", "output_retention_days"],
                         "Output retention (days)",
                         "Keep all",
-                        Some("Days after an item closes before step output bodies are pruned."),
+                        Some("Days"),
                         disabled,
                         theme,
                     ),
@@ -267,13 +267,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
             theme,
         ));
 
-    let limits_card = settings_card(
-        "Orchestrator & limits",
-        Some("Polling cadence, runaway ceilings, retention, and operator attribution."),
-        None,
-        limits_body,
-        theme,
-    );
+    let limits_card = settings_card("Orchestrator & limits", None, None, limits_body, theme);
 
     // 2. Interface & Upgrades
     let web_pages = value_at(val, &["settings", "web_pages"])
@@ -291,7 +285,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
         .gap(4.0)
         .child(field_row(
             "Web pages",
-            Some("Show every page, or only Overview, boards, tasks, runs, and loops."),
+            None,
             choice_pills(
                 "instance-web-pages",
                 &[
@@ -313,7 +307,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
         .child(field_divider(theme))
         .child(field_row(
             "Upgrade channel",
-            Some("Distribution channel checked when looking for newer server releases."),
+            None,
             choice_pills(
                 "instance-upgrade-channel",
                 &[
@@ -335,7 +329,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
         .child(field_divider(theme))
         .child(field_row(
             "Upgrade mode",
-            Some("Disable checks, propose available upgrades, or install automatically when idle."),
+            None,
             choice_pills(
                 "instance-upgrade-mode",
                 &[
@@ -356,13 +350,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
             theme,
         ));
 
-    let interface_card = settings_card(
-        "Interface & upgrades",
-        Some("Control visible operator views and automated server upgrade policy."),
-        None,
-        interface_body,
-        theme,
-    );
+    let interface_card = settings_card("Interface & upgrades", None, None, interface_body, theme);
 
     // 3. Supervisor Brain
     let mut supervisor_body = supervisor_fields(state, disabled, theme);
@@ -375,7 +363,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
         .child(field_divider(theme))
         .child(field_block(
             persona_label,
-            Some("Optional Markdown instructions for every supervisor turn."),
+            None,
             problem,
             TextArea::new(&persona)
                 .label(persona_label)
@@ -402,18 +390,12 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
             &["settings", "supervisor_event_turns_per_day"],
             "Supervisor event turns per day",
             "Unlimited",
-            Some("Maximum event turns queued per UTC day. Leave blank for no limit."),
+            None,
             disabled,
             theme,
         ));
 
-    let supervisor_card = settings_card(
-        "Supervisor brain",
-        Some("Configure the harness, model, and effort used for supervisor conversations."),
-        None,
-        supervisor_body,
-        theme,
-    );
+    let supervisor_card = settings_card("Supervisor brain", None, None, supervisor_body, theme);
 
     // 4. Tracing & plugins notice
     let tracing_enabled = val.get("tracing").is_some_and(Value::is_object);
@@ -431,11 +413,11 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                 .center_y()
                 .shrink()
                 .min_w(0.0)
-                .child(icon(&icons::INFO, 13.0).color(theme.colors.subtext0))
+                .child(icon(&icons::INFO, 13.0).color(theme.colors.text_muted))
                 .child(
                     text("Source polling and webhook delivery settings are configured under Plugins.")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .wrap(),
                 ),
         );
@@ -460,7 +442,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
         .child(field_divider(theme))
         .child(field_row(
             "Enable OpenTelemetry tracing",
-            Some("Export orchestrator spans to an OTLP/HTTP protobuf collector."),
+            Some("OTLP/HTTP protobuf export"),
             toggle_switch(
                 "instance-tracing-enabled",
                 tracing_enabled,
@@ -501,7 +483,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                             &["tracing", "otlp_url"],
                             "OTLP URL",
                             "http://127.0.0.1:4318/v1/traces",
-                            Some("Collector endpoint without credentials or query string."),
+                            None,
                             disabled,
                             theme,
                         )),
@@ -517,7 +499,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                             &["tracing", "service_name"],
                             "Service name",
                             "usine",
-                            Some("Value of the service.name resource attribute."),
+                            Some("service.name"),
                             disabled,
                             theme,
                         )),
@@ -529,22 +511,16 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
         row()
             .gap(6.0)
             .center_y()
-            .child(icon(&icons::INFO, 13.0).color(theme.colors.subtext0))
+            .child(icon(&icons::INFO, 13.0).color(theme.colors.text_muted))
             .child(
                 text("Changes to OpenTelemetry tracing require a server restart.")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .wrap(),
             ),
     );
 
-    let telemetry_card = settings_card(
-        "Tracing & plugins",
-        Some("OpenTelemetry span export and plugin configuration."),
-        None,
-        telemetry_body,
-        theme,
-    );
+    let telemetry_card = settings_card("Tracing & plugins", None, None, telemetry_body, theme);
 
     col()
         .key("instance-settings-form")
@@ -631,13 +607,13 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
             .and_then(|s| s.supervisor_placement.as_deref());
 
         let harness_hint = match placement {
-            Some("host") => {
-                "Runs on this host with the harness's own login and tools. Only instance admins can ask it."
-            }
-            Some("container") => {
-                "Runs in a read-only container on the orchestrator using the instance's credentials."
-            }
-            _ => "Harnesses capable of serving the supervisor role.",
+            Some("host") => Some(
+                "Runs on this host with the harness's own login and tools. Only instance admins can ask it.",
+            ),
+            Some("container") => Some(
+                "Runs in a read-only container on the orchestrator using the instance's credentials.",
+            ),
+            _ => None,
         };
 
         let harness_control = if harness_opts.is_empty() {
@@ -666,7 +642,7 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
             .child(field_divider(theme))
             .child(field_block(
                 "Harness",
-                Some(harness_hint),
+                harness_hint,
                 field_problem(state, "settings.supervisor.harness"),
                 harness_control,
                 theme,
@@ -687,14 +663,14 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
                                 &["settings", "supervisor", "model"],
                                 "Model",
                                 "Model identifier",
-                                Some("Any model ID accepted by the selected harness."),
+                                None,
                                 disabled,
                                 theme,
                             )),
                     )
                     .child(col().grow(1.0).shrink().min_w(240.0).child(field_block(
                         "Effort",
-                        Some("Reasoning effort passed to supervisor turns."),
+                        None,
                         field_problem(state, "settings.supervisor.effort"),
                         choice_pills(
                             "instance-supervisor-effort",

@@ -112,7 +112,7 @@ pub fn task_section(
                 .child(
                     text("Agent")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 )
                 .children(edit_agent_el),
         )
@@ -169,12 +169,12 @@ pub fn task_section(
                 .child(
                     text("Prompt")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 )
                 .child(
                     text(counts_text)
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 ),
         )
         .child(
@@ -237,12 +237,12 @@ pub fn task_section(
             )
     } else {
         let preview_inner = if prompt_text.trim().is_empty() {
-            text("The prompt is empty. Click to write it.")
+            text("Empty prompt — click to edit.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
         } else {
             Markdown::new(prompt_text)
-                .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
+                .style(crate::ui::markdown::markdown_style(theme, false))
                 .scroll_wide(false)
                 .build(&theme.kit)
                 .key("drawer-prompt-markdown")
@@ -253,7 +253,7 @@ pub fn task_section(
             .w_full()
             .max_h(220.0)
             .padding(8.0)
-            .hover(theme.colors.surface0.alpha(0.6))
+            .hover(theme.colors.surface.alpha(0.6))
             .cursor(Cursor::Pointer)
             .scroll(ScrollSpec {
                 stick_bottom: false,
@@ -301,7 +301,7 @@ pub fn labels_section(
         let mut empty = col().w_full().gap(8.0).child(
             text("No label changes")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
         if flow.has_top_level_outcomes {
             empty = empty.child(
@@ -310,7 +310,7 @@ pub fn labels_section(
                 )
                 .key("drawer-top-level-outcomes-note")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .wrap()
                 .w_full(),
             );
@@ -374,23 +374,23 @@ pub fn labels_section(
             ));
         }
         sec = sec.child(
-            text("Outcomes are declared at top level in YAML. Switch to YAML mode to edit them.")
+            text("Edit outcomes in YAML mode.")
                 .key("drawer-top-level-outcomes-note")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .wrap()
                 .w_full(),
         );
     } else if outcome_ms.is_empty() {
         let msg = if can_declare_outcomes(flow) {
-            "No outcome yet. An outcome is an end of the run that the agent names in its report."
+            "No outcomes declared."
         } else {
-            "An issue loop that waits for CI ends when CI passes, so it has no outcomes."
+            "CI-wait loops end when CI passes."
         };
         sec = sec.child(
             text(msg)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .wrap()
                 .w_full(),
         );
@@ -440,9 +440,9 @@ pub fn labels_section(
     sec = sec.child(group_divider("CI", theme));
     if ci_ms.is_empty() {
         sec = sec.child(
-            text("This loop doesn't wait for CI. Turn it on in More settings to change labels when CI passes.")
+            text("Enable Wait for CI in More settings.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .wrap(),
         );
     } else {
@@ -483,7 +483,7 @@ fn group_divider(label: &str, theme: &UsineTheme) -> El {
         .child(
             text(label.to_owned())
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         )
         .child(el().h(1.0).grow(1.0).fill(theme.colors.border_subtle))
 }
@@ -532,12 +532,12 @@ fn drawer_moment_row(
                 .gap(2.0)
                 .center_y()
                 .radius(theme.kit.radius.xs)
-                .fill(theme.colors.surface0)
-                .child(icon(stream_icon(&item_stream), 10.0).color(theme.colors.subtext0))
+                .fill(theme.colors.surface)
+                .child(icon(stream_icon(&item_stream), 10.0).color(theme.colors.text_muted))
                 .child(
                     text(stream_short_label(&item_stream))
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
         );
     }
@@ -553,7 +553,7 @@ fn drawer_moment_row(
         changes = changes.child(
             text("No label changes")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
     } else {
         for add in &moment.change.add {
@@ -578,11 +578,11 @@ fn drawer_moment_row(
         .center_y()
         .radius(theme.kit.radius.sm)
         .fill(if is_open {
-            theme.colors.surface0
+            theme.colors.surface
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.surface0.alpha(0.7))
+        .hover(theme.colors.surface.alpha(0.7))
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             open_moment_popover(
@@ -693,8 +693,7 @@ mod tests {
         );
         let texts = collect_text(&rt);
         assert!(
-            texts.iter().any(|t| t
-                == "Outcomes are declared at top level in YAML. Switch to YAML mode to edit them."),
+            texts.iter().any(|t| t == "Edit outcomes in YAML mode."),
             "expected YAML mode note; got: {texts:?}"
         );
     }

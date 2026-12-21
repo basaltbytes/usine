@@ -4,13 +4,13 @@ use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use rune::{El, FileDialogOptions, GrowthSpec, ScrollSpec, Tx, col, el, icon, memo, row, text};
+use rune::{El, GrowthSpec, ScrollSpec, Tx, col, el, icon, memo, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
 use usine_rune_core::commands::{AppCommand, LogStream, ServerPhase};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{gate_card, gate_screen, surface_card, usine_mark_badge};
+use crate::ui::components::{gate_card, gate_header, gate_screen, gate_target_row, surface_card};
 use crate::ui::connections;
 
 /// Dedicated screen shown after the operator signs out so no stale private data or connecting
@@ -34,94 +34,32 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
             .build(&theme.kit)
             .key("signed-out-sign-in-btn");
 
-        let connections_btn = Button::new("Connections…")
-            .icon(&icons::SERVER)
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Regular)
-            .on_press(|s: &mut AppState| {
-                s.updates_modal_open = false;
-                s.add_remote_error = None;
-                s.renaming_connection_id = None;
-                s.connections_modal_open = true;
-            })
-            .build(&theme.kit)
-            .key("signed-out-connections-btn");
+        let connections_btn = connections::open_connections_button(
+            "signed-out-connections-btn",
+            "Connections…",
+            ButtonVariant::Neutral,
+            theme,
+        );
 
         let switch_folder_btn = Button::new("Switch folder…")
             .icon(&icons::FOLDER)
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Regular)
             .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
-                let opts = FileDialogOptions {
-                    title: "Choose usine instance folder".to_owned(),
-                    directory: Some(state.server.instance_dir.clone()),
-                    ..Default::default()
-                };
-                tx.open_folder(opts, |s: &mut AppState, res, _| {
-                    if let Ok(Some(path)) = res {
-                        s.switch_instance(path);
-                    }
-                });
+                connections::pick_instance_folder(state, tx, |s, path| s.switch_instance(path));
             })
             .build(&theme.kit)
             .key("signed-out-switch-folder");
 
-        let header = row()
-            .w_full()
-            .gap(12.0)
-            .center_y()
-            .child(usine_mark_badge(48.0, false, theme))
-            .child(
-                col()
-                    .gap(4.0)
-                    .grow(1.0)
-                    .shrink()
-                    .min_w(0.0)
-                    .child(
-                        text("Signed out")
-                            .font(theme.heading_xl())
-                            .role("heading")
-                            .color(theme.colors.text),
-                    )
-                    .child(
-                        text("Sign in to resume this local instance, or switch connections.")
-                            .font(theme.kit.ty.ui)
-                            .color(theme.colors.subtext0)
-                            .wrap()
-                            .w_full(),
-                    ),
-            );
+        let header = gate_header(
+            "Signed out",
+            Some("Sign in to resume this local instance, or switch connections."),
+            false,
+            theme,
+        );
 
-        let target_row = surface_card(row(), theme)
-            .w_full()
-            .px(12.0)
-            .py(8.0)
-            .gap(12.0)
-            .center_y()
-            .child(
-                icon(&icons::FOLDER, 15.0)
-                    .color(theme.colors.mauve)
-                    .a11y_hidden(),
-            )
-            .child(
-                col()
-                    .gap(2.0)
-                    .grow(1.0)
-                    .shrink()
-                    .min_w(0.0)
-                    .child(
-                        text("Instance folder")
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
-                    )
-                    .child(
-                        text(state.server.instance_dir.display().to_string())
-                            .font(theme.kit.ty.mono)
-                            .color(theme.colors.text)
-                            .truncate()
-                            .help(state.server.instance_dir.display().to_string()),
-                    ),
-            );
+        let instance_dir = state.server.instance_dir.display().to_string();
+        let target_row = gate_target_row(&icons::FOLDER, "Instance folder", &instance_dir, theme);
 
         let actions = row()
             .w_full()
@@ -170,41 +108,17 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
     let subtitle = if state.server.error.is_some() {
         None
     } else {
-        Some(match (is_remote, phase) {
-            (true, ServerPhase::Error) => "Check the instance URL or switch connections.",
+        match (is_remote, phase) {
+            (true, ServerPhase::Error) => Some("Check the instance URL or switch connections."),
             (true, ServerPhase::CheckingSavedSignIn) if cfg!(target_os = "macos") => {
-                "macOS may ask if Usine can read your sign-in token from Keychain."
+                Some("macOS may ask if usine can read your sign-in token from Keychain.")
             }
-            (true, ServerPhase::CheckingSavedSignIn) => "Checking your saved sign-in…",
-            (true, _) => "Checking the connection…",
-            (false, ServerPhase::Error) => "Retry the local server or switch connections.",
-            (false, ServerPhase::Bootstrapping) => "Preparing the local instance workspace…",
-            (false, _) => "Waiting for the local orchestrator health check…",
-        })
+            (false, ServerPhase::Error) => Some("Retry the local server or switch connections."),
+            _ => None,
+        }
     };
 
-    let mut title_col = col().gap(4.0).grow(1.0).shrink().min_w(0.0).child(
-        text(heading.to_owned())
-            .font(theme.heading_xl())
-            .role("heading")
-            .color(theme.colors.text),
-    );
-    if let Some(sub) = subtitle {
-        title_col = title_col.child(
-            text(sub.to_owned())
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
-                .wrap()
-                .w_full(),
-        );
-    }
-
-    let header = row()
-        .w_full()
-        .gap(12.0)
-        .center_y()
-        .child(usine_mark_badge(48.0, is_running, theme))
-        .child(title_col);
+    let header = gate_header(heading, subtitle, is_running, theme);
 
     let target_heading = if is_remote {
         "Remote instance"
@@ -221,43 +135,16 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
     } else {
         state.server.instance_dir.display().to_string()
     };
-    let instance_row = surface_card(row(), theme)
-        .w_full()
-        .px(12.0)
-        .py(8.0)
-        .gap(12.0)
-        .center_y()
-        .child(
-            icon(
-                if is_remote {
-                    &icons::SERVER
-                } else {
-                    &icons::FOLDER
-                },
-                15.0,
-            )
-            .color(theme.colors.mauve)
-            .a11y_hidden(),
-        )
-        .child(
-            col()
-                .gap(2.0)
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .child(
-                    text(target_heading)
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext0),
-                )
-                .child(
-                    text(target_value.clone())
-                        .font(theme.kit.ty.mono)
-                        .color(theme.colors.text)
-                        .truncate()
-                        .help(target_value),
-                ),
-        );
+    let instance_row = gate_target_row(
+        if is_remote {
+            &icons::SERVER
+        } else {
+            &icons::FOLDER
+        },
+        target_heading,
+        &target_value,
+        theme,
+    );
 
     let missing_local_server = !is_remote
         && state.server.error.as_deref().is_some_and(|err| {
@@ -267,22 +154,16 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
 
     let has_logs = !state.logs.is_empty();
     let mut actions = row().w_full().gap(8.0).center_y().flex_wrap();
-    let connections_btn = Button::new("Connections…")
-        .icon(&icons::SERVER)
-        .variant(if missing_local_server {
+    let connections_btn = connections::open_connections_button(
+        "boot-connections-btn",
+        "Connections…",
+        if missing_local_server {
             ButtonVariant::Contrast
         } else {
             ButtonVariant::Neutral
-        })
-        .control_size(ControlSize::Regular)
-        .on_press(|s: &mut AppState| {
-            s.updates_modal_open = false;
-            s.add_remote_error = None;
-            s.renaming_connection_id = None;
-            s.connections_modal_open = true;
-        })
-        .build(&theme.kit)
-        .key("boot-connections-btn");
+        },
+        theme,
+    );
 
     let retry_btn = (is_error || phase == ServerPhase::Idle).then(|| {
         let label = match (is_remote, is_error) {
@@ -316,16 +197,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Regular)
                 .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
-                    let opts = FileDialogOptions {
-                        title: "Choose usine instance folder".to_owned(),
-                        directory: Some(state.server.instance_dir.clone()),
-                        ..Default::default()
-                    };
-                    tx.open_folder(opts, |s: &mut AppState, res, _| {
-                        if let Ok(Some(path)) = res {
-                            s.switch_instance(path);
-                        }
-                    });
+                    connections::pick_instance_folder(state, tx, |s, path| s.switch_instance(path));
                 })
                 .build(&theme.kit)
                 .key("boot-switch-folder"),
@@ -383,7 +255,7 @@ fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
         col().key("boot-log-empty").w_full().padding(12.0).child(
             text("Waiting for server output…")
                 .font(theme.kit.ty.mono)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         )
     } else {
         let version = boot_log_version(state);
@@ -415,8 +287,8 @@ fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
                 memo(format!("boot-log-{seq}"), line_rev, || {
                     let color = match line.stream {
                         LogStream::Stderr => theme.colors.run_failed,
-                        LogStream::System => theme.colors.sapphire,
-                        LogStream::Stdout => theme.colors.subtext1,
+                        LogStream::System => theme.colors.info,
+                        LogStream::Stdout => theme.colors.text_secondary,
                     };
                     text(line.text.clone())
                         .key(format!("boot-log-{seq}"))
@@ -441,7 +313,7 @@ fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
     let mut log_header_actions = row().gap(6.0).center_y().child(
         text(format!("{} lines", state.logs.len()))
             .font(theme.tabular_sm())
-            .color(theme.colors.overlay0),
+            .color(theme.colors.text_faint),
     );
     if let Some(log_file) = state.server.log_file.clone() {
         log_header_actions = log_header_actions.child(
@@ -481,13 +353,13 @@ fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
                         .center_y()
                         .child(
                             icon(&icons::TERMINAL, 14.0)
-                                .color(theme.colors.subtext0)
+                                .color(theme.colors.text_muted)
                                 .a11y_hidden(),
                         )
                         .child(
                             text("Server logs")
                                 .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
+                                .color(theme.colors.text_muted),
                         ),
                 )
                 .child(log_header_actions),

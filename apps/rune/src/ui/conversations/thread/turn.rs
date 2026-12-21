@@ -103,19 +103,19 @@ pub(super) fn render_prompt(
                 .child(
                     text(author.clone())
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 )
                 .children((!created_at.is_empty() && !optimistic).then(|| {
                     text(day_time_label(created_at))
                         .font(theme.mono_sm())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .help(full_time_label(created_at))
                 }));
 
             let bubble_fill = if *own {
-                theme.colors.surface0.alpha(0.68)
+                theme.colors.surface.alpha(0.68)
             } else {
-                theme.colors.mantle
+                theme.colors.panel
             };
 
             let mut bubble_col = col().max_w(560.0).gap(4.0).child(speaker_row).child(
@@ -144,7 +144,7 @@ pub(super) fn render_prompt(
                 bubble_col = bubble_col.opacity(0.60).child(
                     text("Not sent")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 );
             }
 
@@ -173,7 +173,7 @@ pub(super) fn render_prompt(
             } else {
                 text(body.clone())
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .selectable(true)
                     .wrap()
             };
@@ -191,12 +191,12 @@ pub(super) fn render_prompt(
                         .child(
                             text("usine")
                                 .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
+                                .color(theme.colors.text_muted),
                         )
                         .children((!created_at.is_empty()).then(|| {
                             text(day_time_label(created_at))
                                 .font(theme.mono_sm())
-                                .color(theme.colors.overlay0)
+                                .color(theme.colors.text_faint)
                                 .help(full_time_label(created_at))
                         })),
                 )
@@ -229,12 +229,12 @@ pub(super) fn render_supervisor_section(
         .child(
             text("Supervisor")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.mauve),
+                .color(theme.colors.accent),
         )
         .children((!timestamp.is_empty()).then(|| {
             text(day_time_label(timestamp))
                 .font(theme.mono_sm())
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .help(full_time_label(timestamp))
         }));
 
@@ -323,11 +323,7 @@ pub(super) fn render_turn_state_footer(
 ) -> Option<El> {
     match &turn.state {
         TurnStateView::Queued => {
-            let label = if turn.queued_after_earlier {
-                "Queued after the turn before it"
-            } else {
-                "Queued"
-            };
+            let label = "Queued";
             let confirming =
                 state.conversation_ui.confirm_cancel_turn.as_deref() == Some(turn.turn_id.as_str());
             let canceling = state
@@ -345,7 +341,7 @@ pub(super) fn render_turn_state_footer(
                 .child(
                     text(label)
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 );
 
             if confirming {
@@ -422,7 +418,7 @@ pub(super) fn render_turn_state_footer(
                         .truncate()
                         .shrink()
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .help(line.clone())
                 })),
         ),
@@ -446,7 +442,7 @@ pub(super) fn render_turn_state_footer(
         TurnStateView::Canceled { by, .. } => Some(
             text(format!("Canceled by {by}"))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         ),
         TurnStateView::Succeeded { .. } | TurnStateView::Unknown(_) => None,
     }

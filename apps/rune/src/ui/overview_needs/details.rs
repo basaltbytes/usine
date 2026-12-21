@@ -41,7 +41,7 @@ pub(super) fn need_heading(
         .key(format!("{prefix}-item-{key}"))
         .role("link")
         .label(title)
-        .color(theme.colors.sapphire)
+        .color(theme.colors.info)
         .cursor(Cursor::Pointer)
         .help(url.clone())
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))

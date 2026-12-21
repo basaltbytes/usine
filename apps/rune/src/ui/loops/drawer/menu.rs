@@ -93,7 +93,7 @@ fn item(
     theme: &UsineTheme,
 ) -> MenuItem {
     let ink = if !enabled {
-        theme.colors.overlay0
+        theme.colors.text_faint
     } else if key == "delete" {
         theme.colors.run_failed
     } else {
@@ -109,7 +109,7 @@ fn item(
         .child(icon(glyph, 14.0).color(ink))
         .child(text(label.to_owned()).font(theme.kit.ty.ui).color(ink));
     if enabled {
-        content = content.hover(theme.colors.surface0).cursor(Cursor::Pointer);
+        content = content.hover(theme.colors.surface).cursor(Cursor::Pointer);
     }
     MenuItem::new(key, label).disabled(!enabled).visual(content)
 }
@@ -137,7 +137,7 @@ fn confirm_delete(
         .child(
             text("This removes the loop definition from instance configuration.")
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap(),
         )
         .footer(

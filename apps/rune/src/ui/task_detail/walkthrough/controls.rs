@@ -41,7 +41,7 @@ pub fn diff_size_el(
             .child(
                 text(format!("{} {files_word} changed", stats.files))
                     .font(theme.tabular_xs())
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             )
             .child(
                 text(format!("+{}", stats.additions))
@@ -97,11 +97,11 @@ pub fn picker_el(
                     .justify_between()
                     .radius(theme.kit.radius.sm)
                     .fill(if is_active {
-                        theme.colors.mauve.alpha(0.14)
+                        theme.colors.accent.alpha(0.14)
                     } else {
                         Color::TRANSPARENT
                     })
-                    .hover(theme.colors.surface1.alpha(0.75))
+                    .hover(theme.colors.surface_hover.alpha(0.75))
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
                         if let Some(a) = s.active_task.as_mut() {
@@ -119,14 +119,14 @@ pub fn picker_el(
                         text(label)
                             .font(theme.mono_sm())
                             .color(if is_active {
-                                theme.colors.mauve
+                                theme.colors.accent
                             } else {
                                 theme.colors.text
                             })
                             .truncate(),
                     )
                     .children(
-                        is_active.then(|| icon(&icons::CHECK, 12.0).color(theme.colors.mauve)),
+                        is_active.then(|| icon(&icons::CHECK, 12.0).color(theme.colors.accent)),
                     ),
             );
         }
@@ -150,7 +150,7 @@ pub fn picker_el(
     Button::new(option_label(selected))
         .variant(ButtonVariant::Outline)
         .control_size(ControlSize::Small)
-        .trailing(icon(&icons::CHEVRON_DOWN, 12.0).color(theme.colors.subtext0))
+        .trailing(icon(&icons::CHEVRON_DOWN, 12.0).color(theme.colors.text_muted))
         .on_press(|s: &mut AppState| {
             if let Some(a) = s.active_task.as_mut() {
                 a.walkthrough.picker_open = !a.walkthrough.picker_open;
@@ -176,7 +176,7 @@ pub fn error_card_view(
         header = header.child(
             text(format!(":{line}"))
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
@@ -192,7 +192,7 @@ pub fn error_card_view(
         card = card.child(
             text(strings.error_at(reference))
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .w_full(),
         );

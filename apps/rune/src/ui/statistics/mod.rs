@@ -40,8 +40,8 @@ fn right_cell(value: String, color: rune::Color, theme: &UsineTheme) -> El {
 
 /// Compact hashable fingerprint of the active [`UsineTheme`] for `rune::memo` version keys.
 pub(crate) fn theme_fingerprint(theme: &UsineTheme) -> [u32; 8] {
-    let bg = theme.colors.mantle;
-    let accent = theme.colors.mauve;
+    let bg = theme.colors.panel;
+    let accent = theme.colors.accent;
     [
         bg.r.to_bits(),
         bg.g.to_bits(),
@@ -193,37 +193,15 @@ fn window_switch(
 }
 
 fn untimed_line(u: &UntimedTasksView) -> String {
-    let day = utc_day_label(&u.before);
-    if u.tasks == 1 {
-        format!("1 task before {day} lacks timing and is left out")
-    } else {
-        format!(
-            "{} tasks before {day} lack timing and are left out",
-            format_int(u.tasks)
-        )
-    }
+    format!("{} missing timing", format_int(u.tasks))
 }
 
 fn unmetered_line(tasks: u64) -> String {
-    if tasks == 1 {
-        "1 task lacks token reports and is left out of tokens".to_owned()
-    } else {
-        format!(
-            "{} tasks lack token reports and are left out of tokens",
-            format_int(tasks)
-        )
-    }
+    format!("{} missing tokens", format_int(tasks))
 }
 
 fn unpriced_line(tasks: u64) -> String {
-    if tasks == 1 {
-        "1 task lacks a price and is left out of the median price".to_owned()
-    } else {
-        format!(
-            "{} tasks lack a price and are left out of the median price",
-            format_int(tasks)
-        )
-    }
+    format!("{} unpriced", format_int(tasks))
 }
 
 fn memory_kills_summary(kills: u64, attempts: u64, repeated: u64) -> String {
@@ -273,7 +251,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
         row()
             .gap(8.0)
             .center_y()
-            .child(icon(&icons::CHART, 16.0).color(theme.colors.mauve))
+            .child(icon(&icons::CHART, 16.0).color(theme.colors.accent))
             .child(
                 text("Statistics")
                     .font(theme.heading_lg())
@@ -285,7 +263,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
             text(sub)
                 .key("stats-window-subtitle")
                 .font(theme.tabular_xs())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
@@ -372,7 +350,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
                             } else {
                                 "Weekly"
                             },
-                            theme.colors.sapphire,
+                            theme.colors.info,
                             theme,
                         )),
                 )
@@ -398,7 +376,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
                 let mut models_block = col().key("stats-models-section").w_full().gap(12.0).child(
                     text("Models")
                         .font(theme.kit.ty.ui_medium)
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 );
                 for agent_entry in active_agents {
                     models_block = models_block.child(overview_agent_models_card(
@@ -428,10 +406,10 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
             }
             if !gaps.is_empty() {
                 body = body.child(
-                    text(gaps.join("; "))
+                    text(gaps.join(" · "))
                         .key("stats-gaps-footnote")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .wrap(),
                 );
             }
@@ -474,12 +452,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
                 ),
         );
     } else if stats.loading {
-        section = section.child(loading_skeleton_panel(
-            "Loading statistics…",
-            "Fetching task and run statistics.",
-            4,
-            theme,
-        ));
+        section = section.child(loading_skeleton_panel("Loading statistics…", 4, theme));
     } else {
         section = section.child(
             panel_card(row(), theme)
@@ -828,11 +801,7 @@ mod tests {
         assert!(texts.iter().any(|t| t == "Harness Alpha"));
         assert!(texts.iter().any(|t| t == "model-alpha"));
         assert!(texts.iter().any(|t| t.contains("3 memory kills")));
-        assert!(
-            texts
-                .iter()
-                .any(|t| t.contains("1 task before 12 Nov lacks timing"))
-        );
+        assert!(texts.iter().any(|t| t.contains("1 missing timing")));
 
         // Switch window to 7d -> updates window & dispatches LoadStatistics { window: Days7 }.
         rt.click("stats-window/segment0");

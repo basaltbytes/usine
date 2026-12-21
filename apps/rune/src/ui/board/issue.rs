@@ -136,13 +136,13 @@ pub(super) fn mount_dialog(
             .child(
                 text(name)
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext1),
+                    .color(theme.colors.text_secondary),
             )
             .child(input)
     };
     let mut content = col().w_full().gap(12.0)
         .child(text("Publish with the instance’s GitHub identity. Choosing a lane applies its labels and can start matching loops.")
-            .font(theme.kit.ty.small).color(theme.colors.subtext0).wrap())
+            .font(theme.kit.ty.small).color(theme.colors.text_muted).wrap())
         .child(field("Repository", select(IssueMenu::Repository, repositories)))
         .child(field("Title", title))
         .child(field("Body", body))

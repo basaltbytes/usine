@@ -64,6 +64,6 @@ pub(super) fn page_status(state: &AppState, theme: &UsineTheme) -> El {
         .key("refresh-status")
         .role("status")
         .font(theme.kit.ty.small)
-        .color(theme.colors.subtext0)
+        .color(theme.colors.text_muted)
         .wrap()
 }

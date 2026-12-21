@@ -279,7 +279,7 @@ pub fn contextual_actions_el(
     if let Some(reason) = refusal {
         bar = text(reason)
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .wrap()
             .shrink()
             .min_w(0.0)
@@ -400,7 +400,7 @@ pub fn contextual_actions_el(
         bar = bar.child(
             text(pending.to_owned())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
 
@@ -413,7 +413,7 @@ pub fn contextual_actions_el(
             .flex_wrap()
             .padding(8.0)
             .radius(theme.kit.radius.sm)
-            .fill(theme.colors.surface0)
+            .fill(theme.colors.surface)
             .border(1.0, theme.colors.border_subtle);
         for action in &plan.more {
             let variant = if matches!(action, PlannedAction::Cancel) {
@@ -435,7 +435,7 @@ pub fn contextual_actions_el(
         let mut pick_row = row().w_full().gap(6.0).center_y().flex_wrap().child(
             text("Pick the outcome:")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
         for (idx, outcome) in outcomes.iter().enumerate() {
             let rid = run.id.clone();
@@ -478,7 +478,7 @@ pub fn contextual_actions_el(
         let mut notes = col().w_full().gap(2.0).child(
             text(retry_desc)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .w_full(),
         );
@@ -489,7 +489,7 @@ pub fn contextual_actions_el(
                     run.agent
                 ))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .w_full(),
             );
@@ -554,7 +554,7 @@ fn build_overflow_menu_item(
     let hover_bg = if is_danger {
         theme.colors.run_failed.alpha(0.14)
     } else {
-        theme.colors.surface0
+        theme.colors.surface
     };
 
     let mut item = row()

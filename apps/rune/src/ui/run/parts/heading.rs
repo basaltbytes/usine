@@ -286,7 +286,7 @@ pub fn run_state_line_el(detail: &RunDetailView, theme: &UsineTheme) -> El {
         .children((verdict.state == "outcome").then(|| {
             text(verdict.label)
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .shrink()
         }))
@@ -323,7 +323,7 @@ pub fn run_who_el(agent: &str, brain: &AgentBrain, state: &AppState, theme: &Usi
         Some(
             text(label.to_owned())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
     } else {
         None
@@ -356,7 +356,7 @@ pub fn run_who_el(agent: &str, brain: &AgentBrain, state: &AppState, theme: &Usi
         .children(spec.map(|s| {
             text(s)
                 .font(theme.mono_sm())
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .truncate()
                 .shrink()
                 .min_w(0.0)
@@ -401,7 +401,7 @@ pub fn duration_fact_el(
         );
         return text(duration_placeholder(prefix, ""))
             .font(theme.mono_sm())
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .help(tooltip)
             .live_text(&handle);
     }
@@ -419,7 +419,7 @@ pub fn duration_fact_el(
 
     text(label)
         .font(theme.mono_sm())
-        .color(theme.colors.subtext0)
+        .color(theme.colors.text_muted)
         .help(tooltip)
 }
 
@@ -437,16 +437,20 @@ pub fn run_item_ref_el(item: &ItemRef, key: &str, theme: &UsineTheme) -> Option<
         .px(6.0)
         .py(2.0)
         .radius(theme.kit.radius.sm)
-        .fill(theme.colors.surface0.alpha(0.65))
+        .fill(theme.colors.surface.alpha(0.65))
         .border(1.0, theme.colors.border_subtle);
 
     if let Some(src) = source_prefix {
-        chip = chip.child(text(src).font(theme.mono_sm()).color(theme.colors.overlay0));
+        chip = chip.child(
+            text(src)
+                .font(theme.mono_sm())
+                .color(theme.colors.text_faint),
+        );
     }
     chip = chip.child(
         text(label.to_owned())
             .font(theme.kit.ty.small_medium)
-            .color(theme.colors.subtext1)
+            .color(theme.colors.text_secondary)
             .truncate()
             .shrink(),
     );
@@ -456,13 +460,13 @@ pub fn run_item_ref_el(item: &ItemRef, key: &str, theme: &UsineTheme) -> Option<
         chip = chip
             .role("button")
             .label(label.to_owned())
-            .hover(theme.colors.surface0)
+            .hover(theme.colors.surface)
             .cursor(Cursor::Pointer)
             .help(format!("Open {label}"))
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &href, tx))
             .child(
                 icon(&icons::EXTERNAL, 11.0)
-                    .color(theme.colors.overlay0)
+                    .color(theme.colors.text_faint)
                     .a11y_hidden(),
             );
     }
@@ -487,7 +491,7 @@ pub fn run_issues_strip_el(
         .child(
             text("Opened issues")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
 
     for (idx, issue) in issues.iter().enumerate() {
@@ -500,12 +504,12 @@ pub fn run_issues_strip_el(
             .gap(4.0)
             .center_y()
             .radius(theme.kit.radius.sm)
-            .fill(theme.colors.surface0.alpha(0.75))
+            .fill(theme.colors.surface.alpha(0.75))
             .border(1.0, theme.colors.border_subtle)
             .child(
                 text(format!("#{}", issue.number))
                     .font(theme.mono_sm())
-                    .color(theme.colors.mauve),
+                    .color(theme.colors.accent),
             )
             .child(
                 text(issue.title.clone())
@@ -519,12 +523,12 @@ pub fn run_issues_strip_el(
                 .role("button")
                 .label(chip_label.clone())
                 .help(format!("Open {chip_label}"))
-                .hover(theme.colors.surface0)
+                .hover(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &href, tx))
                 .child(
                     icon(&icons::EXTERNAL, 10.0)
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .a11y_hidden(),
                 );
         }
@@ -556,18 +560,18 @@ pub fn personal_token_badge_el(pt: &PersonalTokenNotice, key: &str, theme: &Usin
         .gap(4.0)
         .center_y()
         .radius(999.0)
-        .fill(theme.colors.surface0.alpha(0.75))
+        .fill(theme.colors.surface.alpha(0.75))
         .border(1.0, theme.colors.border_subtle)
         .help(tip)
         .child(
             icon(&icons::KEY, 11.0)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .a11y_hidden(),
         )
         .child(
             text(label)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
 }
 

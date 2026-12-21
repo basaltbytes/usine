@@ -11,9 +11,9 @@ use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::access::scope_value;
 use crate::ui::settings::editor::{
-    EditorLayout, EntityEditorConfig, PageKind, choice_pills, create_entity_panel,
-    dispatch_entity_save, entity_editor_shell, field_block, field_divider, field_problem,
-    field_row, settings_card, settings_page, status_pill, toggle_switch,
+    EditorLayout, EntityEditorConfig, choice_pills, create_entity_panel, dispatch_entity_save,
+    entity_editor_shell, field_block, field_divider, field_problem, field_row, settings_card,
+    settings_page, status_pill, toggle_switch,
 };
 use crate::ui::settings::tabs::instance_settings_tabs;
 
@@ -47,7 +47,7 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
             PermissionScope::Project { project } => project,
         };
         let (status, tone) = if rule.paused {
-            ("Paused", theme.colors.subtext0)
+            ("Paused", theme.colors.text_muted)
         } else if rule.active {
             ("Active", theme.colors.run_succeeded)
         } else {
@@ -73,7 +73,7 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
                     .child(
                         text(format!("{scope} · {}", rule.stream))
                             .font(theme.mono_sm())
-                            .color(theme.colors.subtext0)
+                            .color(theme.colors.text_muted)
                             .wrap(),
                     ),
             )
@@ -132,7 +132,6 @@ pub(crate) fn rule_view(state: &AppState, theme: &UsineTheme) -> El {
         .min_h(0.0)
         .child(settings_page(
             "rule-editor-scroll",
-            PageKind::Form,
             editor(state, theme),
             theme,
         ))

@@ -1,5 +1,5 @@
 use crate::theme::UsineTheme;
-use rune::{Color, Cursor, El, row, text};
+use rune::{Cursor, El, row, text};
 
 pub(crate) fn page_tabs(key: impl Into<String>, theme: &UsineTheme) -> El {
     row()
@@ -35,14 +35,14 @@ pub(crate) fn page_tab(
                 .color(if active {
                     theme.colors.text
                 } else {
-                    theme.colors.subtext0
+                    theme.colors.text_muted
                 }),
         );
 
     if active {
-        tab = tab.border_sides([0.0, 0.0, 2.0, 0.0], theme.colors.mauve);
+        tab = tab.border_sides([0.0, 0.0, 2.0, 0.0], theme.colors.accent);
     } else {
-        tab = tab.hover_fill(Color::WHITE.alpha(0.04));
+        tab = tab.hover_fill(theme.colors.hover_subtle);
     }
     tab
 }

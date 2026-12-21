@@ -16,14 +16,14 @@ pub(super) fn render_matrix(
         .py(8.0)
         .gap(12.0)
         .corners(inset_header_corners(theme.kit.radius.md))
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .child(col().w(200.0));
     for col_title in head {
         header = header.child(
             row().grow(1.0).shrink().min_w(54.0).center().child(
                 text(col_title.clone())
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         );
     }
@@ -57,7 +57,7 @@ pub(super) fn render_matrix(
             r = r.child(row().grow(1.0).shrink().min_w(54.0).center().child(if val {
                 icon(&icons::CHECK, 14.0).color(theme.colors.run_succeeded)
             } else {
-                icon(&icons::MINUS, 13.0).color(theme.colors.overlay0)
+                icon(&icons::MINUS, 13.0).color(theme.colors.text_faint)
             }));
         }
 
@@ -87,13 +87,13 @@ pub(super) fn render_table(
             .py(8.0)
             .gap(12.0)
             .corners(inset_header_corners(theme.kit.radius.md))
-            .fill(theme.colors.mantle);
+            .fill(theme.colors.panel);
         for cell in head {
             hdr = hdr.child(col().grow(1.0).shrink().min_w(90.0).child(
                 inline::render_inlines_styled(
                     cell,
                     theme.kit.ty.small_medium,
-                    theme.colors.subtext0,
+                    theme.colors.text_muted,
                     theme,
                 ),
             ));
@@ -115,7 +115,7 @@ pub(super) fn render_table(
             let (font, color) = if first_col_mono && c_idx == 0 {
                 (theme.mono_sm(), theme.colors.text)
             } else {
-                (theme.kit.ty.ui, theme.colors.subtext1)
+                (theme.kit.ty.ui, theme.colors.text_secondary)
             };
             r = r.child(
                 col()
@@ -147,33 +147,33 @@ pub(super) fn render_i18n(
         .py(8.0)
         .gap(12.0)
         .corners(inset_header_corners(theme.kit.radius.md))
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .child(
             col().grow(2.0).shrink().min_w(160.0).child(
                 text(h_file)
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         )
         .child(
             col().w(84.0).shrink_by(0.0).clip_soft(0.0).child(
                 text(h_lang)
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         )
         .child(
             col().w(96.0).shrink_by(0.0).clip_soft(0.0).child(
                 text(h_lines)
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         )
         .child(
             col().grow(1.0).shrink().min_w(120.0).child(
                 text(h_entries)
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         );
 
@@ -210,7 +210,7 @@ pub(super) fn render_i18n(
             file_cell = file_cell.child(
                 text(row_note.clone())
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .wrap(),
             );
         }
@@ -294,7 +294,7 @@ pub(super) fn render_i18n(
         wrap = wrap.child(inline::render_inlines_styled(
             caption,
             theme.kit.ty.small,
-            theme.colors.subtext0,
+            theme.colors.text_muted,
             theme,
         ));
     }

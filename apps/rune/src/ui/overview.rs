@@ -18,7 +18,7 @@ use usine_rune_core::api::types::{
 };
 
 use crate::state::{AppState, Route, full_time_label};
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     Column, data_table, empty_state, item_mark_el, page_header, page_scroll, section_heading,
 };
@@ -153,12 +153,12 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
             text(LiveClockKind::CheckedPrefix.placeholder())
                 .align(Align::End)
                 .font(theme.tabular_xs())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .live_text(&handle)
         } else {
             text("Not checked yet")
                 .font(theme.tabular_xs())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
         };
         Some(
             row()
@@ -166,7 +166,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
                 .gap(6.0)
                 .center_y()
                 .help(checked_tip)
-                .child(icon(&icons::REFRESH, 12.0).color(theme.colors.overlay0))
+                .child(icon(&icons::REFRESH, 12.0).color(theme.colors.text_faint))
                 .child(label_el),
         )
     };
@@ -174,7 +174,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
     let counts = text(counts)
         .key("overview-desk-counts")
         .font(theme.kit.ty.ui)
-        .color(theme.colors.subtext0);
+        .color(theme.colors.text_muted);
     let header = page_header(
         state,
         text("Overview"),
@@ -205,7 +205,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
                 .child(empty_state(
                     &icons::BOARD,
                     "No projects yet",
-                    "Create a project to connect a repository and start running loops.",
+                    "",
                     Some(
                         Button::new("New project")
                             .icon(&icons::PLUS)
@@ -354,7 +354,7 @@ fn approval_reason(reason: Option<&str>, theme: &UsineTheme) -> Option<El> {
             .w_full()
             .min_w(0.0)
             .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+            .color(theme.colors.text_muted)
             .truncate()
             .help(reason.to_owned()),
     )
@@ -414,7 +414,7 @@ fn clickable_task_cell(
             text(origin.title.clone())
                 .font(theme.body_sm())
                 .color(theme.colors.text)
-                .group_color(theme.colors.mauve)
+                .group_color(theme.colors.accent)
                 .truncate()
                 .grow(1.0)
                 .shrink()
@@ -445,7 +445,7 @@ fn stalled_section(
                 "Not checked yet"
             })
             .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         );
     }
 
@@ -497,7 +497,7 @@ fn stalled_section(
                 .key(format!("stalled-{idx}-{}", item.item.item_key))
                 .py(12.0)
                 .items_start()
-                .hover(theme.colors.surface0.alpha(0.65))
+                .hover(theme.colors.surface.alpha(0.65))
                 .cursor(Cursor::Pointer)
                 .on_press({
                     let project = project.clone();
@@ -525,12 +525,12 @@ fn stalled_section(
                 )),
                 text(short_loop_name(&item.loop_name).to_owned())
                     .font(theme.body_sm())
-                    .color(theme.colors.mauve)
+                    .color(theme.colors.accent)
                     .truncate()
                     .help(item.loop_name.clone()),
                 text(sentence)
                     .font(theme.body_sm())
-                    .color(theme.colors.subtext1)
+                    .color(theme.colors.text_secondary)
                     .wrap(),
                 row().justify_end().children(action),
             ],
@@ -541,18 +541,7 @@ fn stalled_section(
 }
 
 fn inline_pill(label: &str, tone: rune::Color, tooltip: Option<String>, theme: &UsineTheme) -> El {
-    let mut p = row()
-        .h(20.0)
-        .px(6.0)
-        .center_y()
-        .radius(999.0)
-        .fill(tone.alpha(0.14))
-        .border(1.0, tone_border(tone))
-        .child(
-            text(label.to_owned())
-                .font(theme.kit.ty.small_medium)
-                .color(tone),
-        );
+    let mut p = crate::ui::components::compact_pill(label, tone, theme);
     if let Some(tip) = tooltip {
         p = p.help(tip);
     }

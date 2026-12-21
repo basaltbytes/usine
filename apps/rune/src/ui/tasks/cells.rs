@@ -170,7 +170,7 @@ pub(super) fn render_task_row(
                     text(t.repository.clone())
                         .help(t.repository.clone())
                         .font(theme.body_sm())
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .truncate()
                         .shrink()
                         .min_w(0.0),
@@ -204,7 +204,7 @@ pub(super) fn render_task_row(
             .prefetch_task(&repo, origin_number)
             .py(12.0)
             .items_start()
-            .hover(theme.colors.surface0.alpha(0.45))
+            .hover(theme.colors.surface.alpha(0.45))
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut AppState| {
                 s.navigate(Route::TaskDetail {
@@ -262,11 +262,11 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
             .spans([
                 Span::new(dot_start, ago_start)
                     .weight(400.0)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
                 Span::new(ago_start, ago_start + ago.len())
                     .weight(400.0)
                     .mono()
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ])
             .no_wrap_range(glue_start..(ago_start + ago.len()))
             .wrap()
@@ -322,7 +322,7 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
             row().pl(18.0).child(
                 row()
                     .radius(theme.kit.radius.xs)
-                    .hover(theme.colors.surface0)
+                    .hover(theme.colors.surface)
                     .cursor(Cursor::Pointer)
                     .help(handoff.reason.clone())
                     .prefetch_run(&fix_id)
@@ -330,7 +330,7 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
                     .child(
                         text(label)
                             .font(theme.body_sm())
-                            .color(theme.colors.mauve)
+                            .color(theme.colors.accent)
                             .truncate(),
                     ),
             ),
@@ -409,7 +409,7 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
                         text(short_loop_name(loop_name).to_owned())
                             .help(loop_name.to_owned())
                             .font(loop_font)
-                            .color(theme.colors.subtext1)
+                            .color(theme.colors.text_secondary)
                             .truncate()
                             .shrink()
                             .min_w(0.0),
@@ -431,7 +431,7 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
                             text(short_loop_name(first_name).to_owned())
                                 .help(first_name.to_owned())
                                 .font(loop_font)
-                                .color(theme.colors.subtext1)
+                                .color(theme.colors.text_secondary)
                                 .truncate()
                                 .shrink()
                                 .min_w(0.0),
@@ -440,7 +440,7 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
                 .child(
                     text("·")
                         .font(loop_font)
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .shrink_by(0.0)
                         .a11y_hidden(),
                 )
@@ -455,7 +455,7 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
                             text(short_loop_name(second_name).to_owned())
                                 .help(second_name.to_owned())
                                 .font(loop_font)
-                                .color(theme.colors.subtext1)
+                                .color(theme.colors.text_secondary)
                                 .truncate()
                                 .shrink()
                                 .min_w(0.0),
@@ -465,7 +465,7 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
                 loops_row = loops_row.child(
                     text(format!("+{}", entries.len() - 2))
                         .font(theme.body_sm())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .shrink_by(0.0),
                 );
             }
@@ -486,7 +486,7 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
             text(run_count.to_string())
                 .align(Align::End)
                 .font(theme.body_sm())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .shrink_by(0.0),
         )
 }
@@ -587,7 +587,7 @@ fn breakdown_trigger_text(
     let mut underline = el()
         .pin(Some(0.0), None, Some(0.0), Some(1.0))
         .h(1.0)
-        .fill(theme.colors.mauve)
+        .fill(theme.colors.accent)
         .a11y_hidden();
     if !open {
         underline = underline.group_opacity(0.0, 1.0);
@@ -610,11 +610,11 @@ fn breakdown_trigger_text(
                 .align(Align::End)
                 .font(theme.body_sm())
                 .color(if open {
-                    theme.colors.mauve
+                    theme.colors.accent
                 } else {
                     theme.colors.text
                 })
-                .group_color(theme.colors.mauve),
+                .group_color(theme.colors.accent),
         )
         .child(underline)
 }

@@ -63,7 +63,7 @@ pub(crate) fn run_details_disclosure(state: &AppState, theme: &UsineTheme) -> El
         .center_y()
         .radius(theme.kit.radius.sm)
         .fill(if open {
-            theme.colors.surface0.alpha(0.65)
+            theme.colors.surface.alpha(0.65)
         } else {
             Color::TRANSPARENT
         })
@@ -75,7 +75,7 @@ pub(crate) fn run_details_disclosure(state: &AppState, theme: &UsineTheme) -> El
                 theme.colors.border_subtle
             },
         )
-        .hover_fill(Color::WHITE.alpha(0.06))
+        .hover_fill(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .on_press(|s: &mut AppState| {
@@ -94,7 +94,7 @@ pub(crate) fn run_details_disclosure(state: &AppState, theme: &UsineTheme) -> El
                 });
             }
         })
-        .child(icon(chevron, 13.0).color(theme.colors.subtext0))
+        .child(icon(chevron, 13.0).color(theme.colors.text_muted))
         .child(
             text("Details")
                 .font(theme.kit.ty.ui_medium)
@@ -103,7 +103,7 @@ pub(crate) fn run_details_disclosure(state: &AppState, theme: &UsineTheme) -> El
         .child(
             text("Run metrics, breakdown & workers")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
 
     let mut wrapper = col()
@@ -162,12 +162,7 @@ pub(crate) fn run_details_disclosure(state: &AppState, theme: &UsineTheme) -> El
                 ),
         );
     } else {
-        wrapper = wrapper.child(loading_skeleton_panel(
-            "Loading run statistics…",
-            "Fetching closed runs, breakdowns, queue wait, and worker utilization.",
-            4,
-            theme,
-        ));
+        wrapper = wrapper.child(loading_skeleton_panel("Loading run statistics…", 4, theme));
     }
 
     wrapper
@@ -330,7 +325,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
                         .child(
                             text(span_label(item.wait.median_millis))
                                 .font(theme.tabular_sm())
-                                .color(theme.colors.subtext1)
+                                .color(theme.colors.text_secondary)
                                 .single_line(),
                         ),
                 );
@@ -372,7 +367,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
         .child(
             text("First time right means no loop succeeded twice on the same item in a task.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap(),
         )
         .child(kpi_row)
@@ -396,7 +391,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
                 count_label(runs.unmeasured_attempts, "attempt", "attempts")
             ))
             .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0),
+            .color(theme.colors.text_faint),
         );
     }
 
@@ -424,13 +419,13 @@ fn render_attempts_distribution(counts: &[AttemptCountView], theme: &UsineTheme)
                 .gap(8.0)
                 .center_y()
                 .radius(theme.kit.radius.xs)
-                .hover(theme.colors.surface0.alpha(0.45))
+                .hover(theme.colors.surface.alpha(0.45))
                 .help(tip)
                 .child(
                     text(count_label(item.attempts, "attempt", "attempts"))
                         .w(78.0)
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .single_line(),
                 )
                 .child(
@@ -439,7 +434,7 @@ fn render_attempts_distribution(counts: &[AttemptCountView], theme: &UsineTheme)
                         .min_w(40.0)
                         .h(8.0)
                         .radius(999.0)
-                        .fill(theme.colors.surface0)
+                        .fill(theme.colors.surface)
                         .clip_soft(0.0)
                         .child(
                             el().grow(ratio.max(0.02))
@@ -471,7 +466,7 @@ fn kpi_card(label: &str, value: String, detail: Option<&str>, theme: &UsineTheme
         .child(
             text(label.to_owned())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
         .child(
             text(value)
@@ -482,7 +477,7 @@ fn kpi_card(label: &str, value: String, detail: Option<&str>, theme: &UsineTheme
         card = card.child(
             text(sub.to_owned())
                 .font(theme.tabular_xs())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     }
     card
@@ -497,7 +492,7 @@ fn wait_stat_cell(label: &str, value: String, theme: &UsineTheme) -> El {
         .child(
             text(label.to_owned())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
         .child(
             text(value)

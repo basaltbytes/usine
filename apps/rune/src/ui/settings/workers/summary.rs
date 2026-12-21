@@ -68,7 +68,7 @@ fn format_container_limits_summary(
 pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
     let mut header_badges = row().gap(6.0).center_y().child(status_pill(
         worker_kind_label(&worker.kind),
-        theme.colors.mauve,
+        theme.colors.accent,
         theme,
     ));
     if worker.paused {
@@ -146,7 +146,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
                     .child(
                         text(format!("{}% occupied", (ratio * 100.0).round() as u64))
                             .font(theme.tabular_xs())
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
             )
             .child(
@@ -154,7 +154,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
                     .w_full()
                     .h(6.0)
                     .radius(999.0)
-                    .fill(theme.colors.surface0)
+                    .fill(theme.colors.surface)
                     .clip_soft(0.0)
                     .child(el().h(6.0).grow(ratio.max(0.0001)).fill(if ratio > 0.0 {
                         theme.colors.run_active
@@ -167,7 +167,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
         surface_card(row(), theme).w_full().px(12.0).py(8.0).child(
             text("No attempts run until GitHub setup is complete.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
     };
     body = body.child(slots_block);
@@ -228,7 +228,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
                 if worker.port.is_some() {
                     theme.colors.text
                 } else {
-                    theme.colors.overlay0
+                    theme.colors.text_faint
                 },
             ),
             theme,
@@ -252,7 +252,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
                 if worker.identity_file.is_some() {
                     theme.colors.text
                 } else {
-                    theme.colors.overlay0
+                    theme.colors.text_faint
                 },
             ),
             theme,
@@ -264,7 +264,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
         let tag = provisioner_tag(prov);
         facts = facts.child(field_divider(theme)).child(fact_row(
             "Provisioner",
-            status_pill(machine_provider_label(tag), theme.colors.sapphire, theme),
+            status_pill(machine_provider_label(tag), theme.colors.info, theme),
             theme,
         ));
         match tag {
@@ -360,7 +360,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
                         "Snapshot default"
                     })
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext1),
+                    .color(theme.colors.text_secondary),
                     theme,
                 ));
             }
@@ -392,7 +392,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
                 "API token variable",
                 text(format!("Read from {token_env}"))
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext1),
+                    .color(theme.colors.text_secondary),
                 theme,
             ));
         }
@@ -411,7 +411,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
                 "Provider API key variables",
                 text(summary.join(", "))
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext1)
+                    .color(theme.colors.text_secondary)
                     .wrap(),
                 theme,
             ));
@@ -432,7 +432,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
                 if container.image.is_some() {
                     theme.colors.text
                 } else {
-                    theme.colors.overlay0
+                    theme.colors.text_faint
                 },
             ),
             theme,
@@ -446,7 +446,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
             limits_col = limits_col.child(
                 text(d)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.overlay0),
+                    .color(theme.colors.text_faint),
             );
         }
         facts = facts.child(field_divider(theme)).child(fact_row(
@@ -470,7 +470,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
                 "Gateway destination",
                 mono_fact(
                     format!("{} (admin port {})", gw.destination, gw.admin_port),
-                    theme.colors.subtext1,
+                    theme.colors.text_secondary,
                 ),
                 theme,
             ))
@@ -479,14 +479,14 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
                 "Gateway admin token",
                 mono_fact(
                     format!("Read from {}", gw.admin_token_env),
-                    theme.colors.subtext1,
+                    theme.colors.text_secondary,
                 ),
                 theme,
             ));
         if !gw.llm_providers.is_empty() {
             facts = facts.child(field_divider(theme)).child(fact_row(
                 "Gateway LLM providers",
-                mono_fact(gw.llm_providers.join(", "), theme.colors.subtext1),
+                mono_fact(gw.llm_providers.join(", "), theme.colors.text_secondary),
                 theme,
             ));
         }
@@ -496,7 +496,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
 
     settings_card(
         "Worker status & configuration",
-        Some("Live slot occupancy and effective runtime configuration."),
+        None,
         Some(header_badges),
         body,
         theme,

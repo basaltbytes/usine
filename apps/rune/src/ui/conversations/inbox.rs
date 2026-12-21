@@ -64,12 +64,12 @@ pub fn inbox_list_pane(
             .px(6.0)
             .center_y()
             .radius(999.0)
-            .fill(theme.colors.mauve.alpha(0.14))
-            .border(1.0, tone_border(theme.colors.mauve))
+            .fill(theme.colors.accent.alpha(0.14))
+            .border(1.0, tone_border(theme.colors.accent))
             .child(
                 text(format!("{unread} unread"))
                     .font(theme.tabular_sm())
-                    .color(theme.colors.mauve),
+                    .color(theme.colors.accent),
             )
     });
 
@@ -214,7 +214,7 @@ pub fn inbox_list_pane(
         pane = pane
             .w(316.0)
             .shrink_by(0.0)
-            .fill(theme.colors.mantle)
+            .fill(theme.colors.panel)
             .border_sides([0.0, 1.0, 0.0, 0.0], theme.colors.border_subtle);
     }
 
@@ -248,7 +248,7 @@ fn inbox_row(
         .children(unread.then(|| {
             el().size(7.0, 7.0)
                 .radius(999.0)
-                .fill(theme.colors.mauve)
+                .fill(theme.colors.accent)
                 .a11y_hidden()
         }));
 
@@ -263,7 +263,7 @@ fn inbox_row(
                 .color(if unread {
                     theme.colors.text
                 } else {
-                    theme.colors.subtext1
+                    theme.colors.text_secondary
                 })
                 .truncate()
                 .grow(1.0)
@@ -276,7 +276,7 @@ fn inbox_row(
                 .color(if unread {
                     theme.colors.text
                 } else {
-                    theme.colors.overlay0
+                    theme.colors.text_faint
                 })
                 .help(full_time_label(&entry.last_activity)),
         );
@@ -288,7 +288,7 @@ fn inbox_row(
     };
     let preview_line = text(preview_text)
         .font(theme.kit.ty.small)
-        .color(theme.colors.subtext0)
+        .color(theme.colors.text_muted)
         .truncate()
         .w_full();
 
@@ -305,7 +305,7 @@ fn inbox_row(
             .child(
                 text(format!("{scope_name} · {}", entry.conversation.created_by))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.overlay0)
+                    .color(theme.colors.text_faint)
                     .truncate()
                     .shrink(),
             ),
@@ -316,9 +316,9 @@ fn inbox_row(
     }
 
     let bg = if selected {
-        theme.colors.surface0
+        theme.colors.surface
     } else if kb_focused {
-        theme.colors.surface0.alpha(0.55)
+        theme.colors.surface.alpha(0.55)
     } else {
         Color::TRANSPARENT
     };
@@ -332,7 +332,7 @@ fn inbox_row(
         .items_start()
         .radius(theme.kit.radius.sm)
         .fill(bg)
-        .hover(theme.colors.surface0.alpha(0.75))
+        .hover(theme.colors.surface.alpha(0.75))
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             s.conversation_ui.inbox_focused_index = Some(idx);
@@ -351,7 +351,7 @@ fn inbox_row(
         );
 
     if kb_focused && !selected {
-        row_el = row_el.border(1.0, tone_border(theme.colors.mauve));
+        row_el = row_el.border(1.0, tone_border(theme.colors.accent));
     }
 
     row_el
@@ -369,7 +369,7 @@ fn last_turn_badge(entry: &ConversationListEntry, theme: &UsineTheme) -> Option<
                 .child(
                     text("Queued")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.text_muted),
                 ),
         ),
         TurnStateView::Running { .. } => Some(

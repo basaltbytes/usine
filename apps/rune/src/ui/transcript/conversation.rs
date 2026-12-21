@@ -127,7 +127,7 @@ pub fn conversation_view(params: ConversationParams<'_>) -> El {
         return empty_state(
             &icons::TERMINAL,
             "No transcript events yet",
-            "Assistant output, tool calls, and worker updates will stream here live.",
+            "",
             None,
             theme,
         );

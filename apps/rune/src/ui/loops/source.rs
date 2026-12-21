@@ -24,7 +24,7 @@ pub(super) fn open(state: &mut AppState, identifier: &str) {
 
 pub(super) fn view(state: &AppState, project: &str, theme: &UsineTheme) -> El {
     use crate::ui::settings::editor::{
-        EditorLayout, EntityEditorConfig, PageKind, entity_editor_shell, settings_page,
+        EditorLayout, EntityEditorConfig, entity_editor_shell, settings_page,
     };
 
     let ed = &state.entity_editor;
@@ -81,5 +81,5 @@ pub(super) fn view(state: &AppState, project: &str, theme: &UsineTheme) -> El {
         |_| {},
         theme,
     );
-    settings_page("loop-source", PageKind::Form, editor, theme)
+    settings_page("loop-source", editor, theme)
 }

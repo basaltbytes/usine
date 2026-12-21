@@ -96,7 +96,7 @@ pub(super) fn device_token_card(
         .min_w(0.0)
         .child(
             icon(&icons::KEY, 14.0)
-                .color(theme.colors.mauve)
+                .color(theme.colors.accent)
                 .a11y_hidden(),
         )
         .child(
@@ -114,7 +114,7 @@ pub(super) fn device_token_card(
                 .child(
                     text(expiry_text)
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .truncate(),
                 ),
         );
@@ -178,7 +178,7 @@ fn saved_connections_section(state: &AppState, theme: &UsineTheme) -> El {
                 .child(
                     text("Saved connections")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 )
                 .child(add_local_btn),
         )
@@ -198,11 +198,11 @@ fn saved_connection_row(
         &icons::FOLDER
     };
     let icon_color = if is_active {
-        theme.colors.mauve
+        theme.colors.accent
     } else if conn.is_remote() {
-        theme.colors.sapphire
+        theme.colors.info
     } else {
-        theme.colors.subtext0
+        theme.colors.text_muted
     };
     let subtitle = conn
         .origin()
@@ -211,11 +211,11 @@ fn saved_connection_row(
         .unwrap_or_default();
     let (fill, border) = if is_active {
         (
-            theme.colors.mauve.alpha(0.09),
-            tone_border(theme.colors.mauve),
+            theme.colors.accent.alpha(0.09),
+            tone_border(theme.colors.accent),
         )
     } else {
-        (theme.colors.base, theme.colors.border_subtle)
+        (theme.colors.canvas, theme.colors.border_subtle)
     };
 
     if state.renaming_connection_id.as_deref() == Some(conn.id.as_str()) {
@@ -282,7 +282,7 @@ fn saved_connection_row(
                     .child(
                         text(subtitle)
                             .font(theme.kit.ty.mono)
-                            .color(theme.colors.subtext0)
+                            .color(theme.colors.text_muted)
                             .truncate(),
                     ),
             );
@@ -325,7 +325,7 @@ fn saved_connection_row(
                 .child(
                     text(subtitle)
                         .font(theme.kit.ty.mono)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .truncate(),
                 ),
         );
@@ -335,7 +335,7 @@ fn saved_connection_row(
             .role("button")
             .label(format!("Switch to connection {}", conn.name))
             .cursor(Cursor::Pointer)
-            .hover(theme.colors.surface0)
+            .hover(theme.colors.surface)
             .on_press(move |s: &mut AppState| {
                 s.connections_modal_open = false;
                 s.add_remote_error = None;
@@ -473,10 +473,7 @@ fn add_remote_section(state: &AppState, theme: &UsineTheme) -> El {
 pub(crate) fn submit_add_remote(state: &mut AppState) {
     let raw_origin = state.add_remote_origin.text.trim().to_owned();
     if raw_origin.is_empty() {
-        state.add_remote_error = Some(
-            "Enter a remote instance origin URL (for example, https://usine.example.com)."
-                .to_owned(),
-        );
+        state.add_remote_error = Some("Enter a remote instance origin URL.".to_owned());
         return;
     }
     let origin = match validate_remote_base_url(&raw_origin) {

@@ -5,10 +5,10 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Column, data_table, empty_state, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    EditorLayout, PageKind, create_entity_panel, dispatch_entity_save, settings_page,
-    settings_page_header, status_pill,
+    EditorLayout, create_entity_panel, dispatch_entity_save, settings_page, settings_page_header,
+    status_pill,
 };
-use rune::{Color, Cursor, El, col, row, text};
+use rune::{Cursor, El, col, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 use usine_rune_core::api::types::{AgentConfigSummary, InvalidAgentView};
 
@@ -67,7 +67,7 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
             .child(
                 text(inv.file.clone())
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             )
             .child(
                 text(inv.error.display_message().to_owned())
@@ -105,9 +105,9 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
             agent.loops.join(", ")
         };
         let loops_color = if agent.loops.is_empty() {
-            theme.colors.overlay0
+            theme.colors.text_faint
         } else {
-            theme.colors.subtext0
+            theme.colors.text_muted
         };
 
         let row_el = table.row(
@@ -119,7 +119,7 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                 .center_y()
                 .cursor(Cursor::Pointer)
                 .focusable(true)
-                .hover_fill(Color::WHITE.alpha(0.04))
+                .hover_fill(theme.colors.hover_subtle)
                 .on_press(move |s: &mut AppState| {
                     s.request_navigate(Route::AgentDetail {
                         agent: target.clone(),
@@ -140,7 +140,7 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                 row().child(
                     text(agent.model.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext1)
+                        .color(theme.colors.text_secondary)
                         .truncate()
                         .shrink()
                         .min_w(0.0),
@@ -194,7 +194,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             },
             theme,
         );
-        return settings_page("agents-create-scroll", PageKind::Form, panel, theme);
+        return settings_page("agents-create-scroll", panel, theme);
     }
 
     let valid_agents: &[AgentConfigSummary] = state
@@ -259,5 +259,5 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         content = content.child(agents_table_card(state, valid_agents, theme));
     }
 
-    settings_page("agents-list-scroll", PageKind::List, content, theme)
+    settings_page("agents-list-scroll", content, theme)
 }

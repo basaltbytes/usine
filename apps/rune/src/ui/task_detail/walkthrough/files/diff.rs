@@ -26,11 +26,11 @@ pub(super) fn render_expanded_diff(
             .gap(8.0)
             .center_y()
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-            .child(icon(&icons::INFO, 13.0).color(theme.colors.subtext0))
+            .child(icon(&icons::INFO, 13.0).color(theme.colors.text_muted))
             .child(
                 text(ctx.strings.binary_notice())
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
     };
 
@@ -44,11 +44,11 @@ pub(super) fn render_expanded_diff(
             .gap(8.0)
             .center_y()
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-            .child(icon(&icons::INFO, 13.0).color(theme.colors.subtext0))
+            .child(icon(&icons::INFO, 13.0).color(theme.colors.text_muted))
             .child(
                 text(ctx.strings.unchanged_notice())
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
     }
 
@@ -89,7 +89,7 @@ pub(super) fn render_expanded_diff(
         .key(format!("{file_key}-body"))
         .border_layout()
         .w_full()
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
 
     // Optional omission/loading banner with inline Retry on transient blob fetch failure.
@@ -159,7 +159,7 @@ fn info_banner(message: &str, action: Option<El>, theme: &UsineTheme) -> El {
         .gap(12.0)
         .center_y()
         .justify_between()
-        .fill(theme.colors.surface0.alpha(0.45))
+        .fill(theme.colors.surface.alpha(0.45))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
             row()
@@ -168,11 +168,11 @@ fn info_banner(message: &str, action: Option<El>, theme: &UsineTheme) -> El {
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .child(icon(&icons::INFO, 13.0).color(theme.colors.subtext0))
+                .child(icon(&icons::INFO, 13.0).color(theme.colors.text_muted))
                 .child(
                     text(message.to_owned())
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
+                        .color(theme.colors.text_muted)
                         .wrap()
                         .shrink(),
                 ),
@@ -216,7 +216,7 @@ fn render_mode_toolbar(
         .px(12.0)
         .py(6.0)
         .justify_end()
-        .fill(theme.colors.mantle.alpha(0.55))
+        .fill(theme.colors.panel.alpha(0.55))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(seg)
 }

@@ -82,7 +82,7 @@ pub(crate) fn throughput_chart(
         let ok_color = theme.colors.run_succeeded;
         let fail_color = theme.colors.run_failed;
         let cancel_color = theme.colors.run_canceled;
-        let band_color = theme.colors.surface0.alpha(0.45);
+        let band_color = theme.colors.surface.alpha(0.45);
         let cap_highlight = theme.colors.border_strong.alpha(0.85);
 
         let base_canvas = canvas_with(move |[w, h], _| {
@@ -253,21 +253,21 @@ pub(crate) fn throughput_chart(
                 row().w_full().justify_end().child(
                     text(max_total.to_string())
                         .font(theme.tabular_xs())
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 ),
             )
             .child(
                 row().w_full().justify_end().child(
                     text((max_total / 2).to_string())
                         .font(theme.tabular_xs())
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 ),
             )
             .child(
                 row().w_full().justify_end().child(
                     text("0")
                         .font(theme.tabular_xs())
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 ),
             );
 
@@ -278,7 +278,7 @@ pub(crate) fn throughput_chart(
                 x_axis = x_axis.child(
                     text(utc_day_label(&p.start))
                         .font(theme.tabular_xs())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .single_line(),
                 );
             }
@@ -358,7 +358,7 @@ pub(crate) fn needs_attention_chart(
 
         let grid_color = theme.colors.border_subtle;
         let bar_color = theme.colors.needs_you;
-        let band_color = theme.colors.surface0.alpha(0.45);
+        let band_color = theme.colors.surface.alpha(0.45);
         let bar_outline = theme.colors.border_strong.alpha(0.85);
 
         let base_canvas = canvas_with(move |[w, h], _| {
@@ -507,14 +507,14 @@ pub(crate) fn needs_attention_chart(
                 row().w_full().justify_end().child(
                     text(max_val.to_string())
                         .font(theme.tabular_xs())
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 ),
             )
             .child(
                 row().w_full().justify_end().child(
                     text("0")
                         .font(theme.tabular_xs())
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.text_faint),
                 ),
             );
 
@@ -525,7 +525,7 @@ pub(crate) fn needs_attention_chart(
                 x_axis = x_axis.child(
                     text(utc_day_label(&p.start))
                         .font(theme.tabular_xs())
-                        .color(theme.colors.overlay0)
+                        .color(theme.colors.text_faint)
                         .single_line(),
                 );
             }
@@ -553,6 +553,6 @@ fn legend_swatch(label: &str, color: Color, theme: &UsineTheme) -> El {
         .child(
             text(label.to_owned())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         )
 }

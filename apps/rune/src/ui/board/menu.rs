@@ -188,7 +188,7 @@ pub fn mount_card_menu(
             let item_key = item.item_key.clone();
             let loop_badge = text(ended_run.loop_name.clone())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .truncate();
             actions_col = actions_col.child(menu_row(
                 "card-menu-run-again",
@@ -295,7 +295,7 @@ fn github_link_row(
         .gap(6.0)
         .center_y()
         .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface1.alpha(0.70))
+        .hover(theme.colors.surface_hover.alpha(0.70))
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             close_menu(s);
@@ -317,7 +317,7 @@ fn github_link_row(
                         .color(theme.colors.text),
                 ),
         )
-        .child(icon(&icons::EXTERNAL, 13.0).color(theme.colors.subtext0))
+        .child(icon(&icons::EXTERNAL, 13.0).color(theme.colors.text_muted))
 }
 
 fn run_history_section(
@@ -339,7 +339,7 @@ fn run_history_section(
         .center_y()
         .justify_between()
         .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface1.alpha(0.70))
+        .hover(theme.colors.surface_hover.alpha(0.70))
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             if s.board_ui.open_menu_sub == Some(BoardMenuSub::RunHistory) {
@@ -377,7 +377,7 @@ fn run_history_section(
                 },
                 13.0,
             )
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         );
 
     if !expanded {
@@ -400,7 +400,7 @@ fn run_history_section(
             row().w_full().h(26.0).px(8.0).center_y().child(
                 text("Loading runs…")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             ),
         );
     } else if let Some(c) = cache
@@ -415,7 +415,7 @@ fn run_history_section(
                 .px(8.0)
                 .center_y()
                 .radius(theme.kit.radius.xs)
-                .hover(theme.colors.surface0)
+                .hover(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
                     let entry = s
@@ -465,7 +465,7 @@ fn run_history_section(
                         .center_y()
                         .justify_between()
                         .radius(theme.kit.radius.xs)
-                        .hover(theme.colors.surface0)
+                        .hover(theme.colors.surface)
                         .cursor(Cursor::Pointer)
                         .prefetch_run(&rid)
                         .on_press(move |s: &mut AppState| {
@@ -486,12 +486,12 @@ fn run_history_section(
                                 .child(
                                     text(r.state.label_text())
                                         .font(theme.kit.ty.small)
-                                        .color(theme.colors.subtext0),
+                                        .color(theme.colors.text_muted),
                                 )
                                 .child(
                                     text(elapsed_label(&r.opened_at))
                                         .font(theme.mono_sm())
-                                        .color(theme.colors.subtext0)
+                                        .color(theme.colors.text_muted)
                                         .help(format!("Opened {}", full_time_label(&r.opened_at))),
                                 ),
                         ),
@@ -522,7 +522,7 @@ fn move_to_section(
         .center_y()
         .justify_between()
         .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface1.alpha(0.70))
+        .hover(theme.colors.surface_hover.alpha(0.70))
         .cursor(Cursor::Pointer)
         .on_press(|s: &mut AppState| {
             if s.board_ui.open_menu_sub == Some(BoardMenuSub::MoveTo) {
@@ -545,7 +545,7 @@ fn move_to_section(
                 },
                 13.0,
             )
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         );
 
     if !expanded {
@@ -571,7 +571,7 @@ fn move_to_section(
                 .px(8.0)
                 .center_y()
                 .radius(theme.kit.radius.xs)
-                .hover(theme.colors.surface0)
+                .hover(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
                     close_menu(s);
@@ -607,7 +607,7 @@ fn menu_row(
         .center_y()
         .justify_between()
         .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface1.alpha(0.70))
+        .hover(theme.colors.surface_hover.alpha(0.70))
         .cursor(Cursor::Pointer)
         .on_press_tx(on_press)
         .child(text(label.to_owned()).font(theme.kit.ty.ui).color(ink));
@@ -668,7 +668,7 @@ pub fn mount_cancel_dialog(
         .child(
             text(description)
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap(),
         )
         .footer(footer)

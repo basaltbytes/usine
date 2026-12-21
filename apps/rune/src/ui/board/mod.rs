@@ -1,5 +1,5 @@
 //! Full 1:1 Kanban Board matching `apps/web/src/features/projects/board.page.tsx`:
-//! Catppuccin Mocha Base canvas, transparent 272px columns, Mantle cards, optimistic drag-and-drop
+//! themed canvas, transparent 272px columns, panel cards, optimistic drag-and-drop
 //! with `Live<[f32; 2]>` overlay, inline foldable `LaneRail`, vector `FlowArrow`, `CardMenu`
 //! popover + Cancel confirmation dialog, and `UncardedRuns` table.
 
@@ -42,12 +42,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
             state,
             "board-loading",
             "Board",
-            loading_skeleton_panel(
-                "Loading project board…",
-                "Waiting for lane data from the local server.",
-                4,
-                theme,
-            ),
+            loading_skeleton_panel("Loading project board…", 4, theme),
             theme,
         );
     };
@@ -113,7 +108,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         .shrink()
         .min_h(0.0)
         .gap(20.0)
-        .fill(theme.colors.base)
+        .fill(theme.colors.canvas)
         .child(header);
 
     // Optional banners between heading and lanes strip.
@@ -125,7 +120,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                 )
                 .key("board-proposed-hint")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .max_w(768.0),
             ),
@@ -334,7 +329,7 @@ fn board_header(
     let mut meta = row().gap(12.0).center_y().child(
         text(counts)
             .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
     );
 
     if project.status == "needs-you" {
@@ -364,7 +359,7 @@ fn board_header(
 
     let actions = (!state.in_setup() && issue::allowed(project))
         .then(|| issue::new_issue_button(project, theme));
-    page_frame(col())
+    page_frame(col(), theme)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(page_header(
             state,

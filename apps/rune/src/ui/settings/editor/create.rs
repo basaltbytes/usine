@@ -121,7 +121,7 @@ pub fn create_entity_panel(
         CreateEntityStep::Form => {
             let cfg = EntityEditorConfig {
                 title: format!("{title}: {}", ed.identifier),
-                subtitle: Some(format!("Creating new {kind}")),
+                subtitle: None,
                 file_path: None,
                 kind: kind.to_owned(),
                 identifier: ed.identifier.clone(),
@@ -193,7 +193,7 @@ pub fn entity_editor_placeholder(
             None,
             text(status)
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
             theme,
         ))
 }

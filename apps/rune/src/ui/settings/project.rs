@@ -15,7 +15,7 @@ use crate::theme::UsineTheme;
 use crate::ui::components::{compact_empty_state, github_label_chip};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    EditorLayout, EntityEditorConfig, PageKind, create_entity_panel, dispatch_entity_save,
+    EditorLayout, EntityEditorConfig, create_entity_panel, dispatch_entity_save,
     entity_editor_shell, fact_row, field_divider, settings_card, settings_page,
 };
 use crate::ui::settings::tabs::project_settings_tabs;
@@ -217,7 +217,7 @@ fn project_read_body(state: &AppState, project_id: &str, theme: &UsineTheme) -> 
                 "Project ID",
                 text(project_id.to_owned())
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext1),
+                    .color(theme.colors.text_secondary),
                 theme,
             )),
         theme,
@@ -308,7 +308,7 @@ pub fn new_project_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Ve
         theme,
     );
 
-    settings_page("new-project-scroll", PageKind::Form, content, theme)
+    settings_page("new-project-scroll", content, theme)
         .scroll_drag_auto_scroll(DragAutoScroll::default().on_pointer_drag(true))
 }
 
@@ -337,7 +337,7 @@ pub fn settings_view(
 
     let cfg = EntityEditorConfig {
         title: display_title,
-        subtitle: Some("Project settings, repositories, and board lanes".to_owned()),
+        subtitle: None,
         file_path: None,
         kind: "project".to_owned(),
         identifier: project.to_owned(),
@@ -390,7 +390,6 @@ pub fn settings_view(
         .child(
             settings_page(
                 &format!("project-settings-scroll-{project}"),
-                PageKind::Form,
                 page_content,
                 theme,
             )

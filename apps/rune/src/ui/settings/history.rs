@@ -17,8 +17,8 @@ use crate::ui::components::{
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    PageKind, field_block, format_revision_value, generate_save_token, settings_page,
-    settings_page_header, status_pill, unified_diff_view,
+    field_block, format_revision_value, generate_save_token, settings_page, settings_page_header,
+    status_pill, unified_diff_view,
 };
 use crate::ui::settings::tabs::{instance_settings_tabs, project_settings_tabs};
 
@@ -102,25 +102,9 @@ fn can_revert_revision(
 
 fn entity_pill(key: &ConfigurationEntityKey, theme: &UsineTheme) -> El {
     let label = format!("{}: {}", key.kind, key.identifier);
-    row()
-        .h(20.0)
-        .px(6.0)
-        .shrink()
-        .min_w(0.0)
+    crate::ui::components::mono_chip(&label, theme)
         .max_w(340.0)
-        .center_y()
-        .radius(999.0)
-        .fill(theme.colors.surface0)
-        .border(1.0, theme.colors.border_subtle)
-        .help(label.clone())
-        .child(
-            text(label)
-                .font(theme.mono_sm())
-                .color(theme.colors.subtext1)
-                .truncate()
-                .shrink()
-                .min_w(0.0),
-        )
+        .help(label)
 }
 
 fn render_revision_detail_body(
@@ -207,7 +191,7 @@ fn render_revision_detail_body(
                         ),
                 )
                 .child(
-                    text("Reverting restores every entity touched by this revision. Later changes to the same entities can block a revert.")
+                    text("Restores all entities from this revision unless modified by a later revision.")
                         .font(theme.kit.ty.small)
                         .color(theme.colors.text)
                         .wrap(),
@@ -242,7 +226,7 @@ fn render_revision_detail_body(
                         .child(
                             text("Conflicting entities changed by later revisions:")
                                 .font(theme.kit.ty.small)
-                                .color(theme.colors.subtext1),
+                                .color(theme.colors.text_secondary),
                         )
                         .child(blocked_pills);
                 }
@@ -359,17 +343,17 @@ fn render_revision_card(
         .child(
             text(actor.to_owned())
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext1),
+                .color(theme.colors.text_secondary),
         )
         .child(
             text("·")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         )
         .child(
             text(time_display)
                 .font(theme.tabular_xs())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .help(full_time_label(&rev.time)),
         );
 
@@ -405,7 +389,7 @@ fn render_revision_card(
             row()
                 .pt(2.0)
                 .shrink_by(0.0)
-                .child(icon(chevron, 14.0).color(theme.colors.subtext0)),
+                .child(icon(chevron, 14.0).color(theme.colors.text_muted)),
         )
         .child(
             row()
@@ -414,12 +398,12 @@ fn render_revision_card(
                 .center_y()
                 .shrink_by(0.0)
                 .radius(theme.kit.radius.xs)
-                .fill(theme.colors.mauve.alpha(0.14))
-                .border(1.0, tone_border(theme.colors.mauve))
+                .fill(theme.colors.accent.alpha(0.14))
+                .border(1.0, tone_border(theme.colors.accent))
                 .child(
                     text(format!("#{number}"))
                         .font(theme.mono_sm())
-                        .color(theme.colors.mauve),
+                        .color(theme.colors.accent),
                 ),
         )
         .child(
@@ -438,7 +422,7 @@ fn render_revision_card(
                         .color(if message.is_some() {
                             theme.colors.text
                         } else {
-                            theme.colors.subtext0
+                            theme.colors.text_muted
                         })
                         .wrap(),
                 )
@@ -466,7 +450,7 @@ fn render_revision_card(
                     .child(
                         text(format!("Loading changes for revision #{number}…"))
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext0),
+                            .color(theme.colors.text_muted),
                     ),
             );
         } else {
@@ -500,11 +484,6 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
         .map(|p| format!("project-{}", sanitize_key_segment(p)))
         .unwrap_or_else(|| "instance".to_owned());
     let project_owned = project.map(ToOwned::to_owned);
-
-    let subtitle = match project {
-        Some(p) => format!("Stored configuration revisions touching project {p} and its loops."),
-        None => "All stored instance configuration revisions, newest first.".to_owned(),
-    };
 
     let refresh_proj = project_owned.clone();
     let refresh_btn = Button::new("Refresh")
@@ -617,7 +596,7 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
         .child(settings_page_header(
             state,
             "History",
-            Some(&subtitle),
+            None,
             Some(refresh_btn),
             theme,
         ))
@@ -630,7 +609,6 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
     if ui.loading && ui.revisions.is_empty() {
         body = body.child(loading_skeleton_panel(
             "Loading configuration history…",
-            "Fetching stored configuration revisions.",
             4,
             theme,
         ));
@@ -664,9 +642,9 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
         );
     } else if ui.revisions.is_empty() {
         let empty_desc = if has_active_filter {
-            "No revisions match the active kind or identifier filter."
+            "No matching revisions."
         } else {
-            "Configuration edits will appear here as immutable revisions."
+            ""
         };
         body = body.child(empty_state(
             &icons::HISTORY,
@@ -694,7 +672,7 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
                         .child(
                             text(day_label)
                                 .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
+                                .color(theme.colors.text_muted),
                         ),
                 );
 
@@ -726,12 +704,7 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
         }
     }
 
-    settings_page(
-        &format!("history-scroll-{scope_slug}"),
-        PageKind::List,
-        body,
-        theme,
-    )
+    settings_page(&format!("history-scroll-{scope_slug}"), body, theme)
 }
 
 /// Renders `Route::ProjectHistory`.

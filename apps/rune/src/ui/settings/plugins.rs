@@ -20,8 +20,8 @@ use crate::ui::components::{
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::palette::page::{self, PageButton};
 use crate::ui::settings::editor::{
-    EditorLayout, EntityEditorConfig, PageKind, create_entity_panel, entity_editor_shell,
-    field_divider, settings_card, settings_page, settings_page_header, status_pill,
+    EditorLayout, EntityEditorConfig, create_entity_panel, entity_editor_shell, field_divider,
+    settings_card, settings_page, settings_page_header, status_pill,
 };
 
 use detail::{
@@ -53,7 +53,7 @@ fn is_not_found_error(err: &str) -> bool {
 fn muted_small(msg: impl Into<String>, theme: &UsineTheme) -> El {
     text(msg.into())
         .font(theme.kit.ty.small)
-        .color(theme.colors.subtext0)
+        .color(theme.colors.text_muted)
         .wrap()
 }
 
@@ -76,7 +76,7 @@ fn plugin_status_badge(plugin: &PluginView, theme: &UsineTheme) -> El {
         "Failed" => ("Failed", theme.colors.run_failed),
         other if other.eq_ignore_ascii_case("disabled") => ("Disabled", theme.colors.run_canceled),
         other if !other.trim().is_empty() => (other, theme.colors.warning),
-        _ => ("Unknown", theme.colors.subtext0),
+        _ => ("Unknown", theme.colors.text_muted),
     };
     status_pill(label, tone, theme)
 }
@@ -86,7 +86,7 @@ fn preflight_outcome_tone(outcome: &str, theme: &UsineTheme) -> Color {
         "Passed" => theme.colors.run_succeeded,
         "Degraded" => theme.colors.warning,
         "Failed" => theme.colors.run_failed,
-        _ => theme.colors.subtext0,
+        _ => theme.colors.text_muted,
     }
 }
 
@@ -163,7 +163,7 @@ fn preflight_block(
         .child(
             text(format_timestamp(&pf.at, deterministic))
                 .font(theme.tabular_xs())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
     if pf.findings.is_empty() {
         return col()
@@ -183,7 +183,7 @@ fn preflight_block(
             );
         }
         if !f.code.trim().is_empty() {
-            trow = trow.child(mono_sm(&f.code, theme.colors.subtext0, theme));
+            trow = trow.child(mono_sm(&f.code, theme.colors.text_muted, theme));
         }
         let mut item = surface_card(col(), theme)
             .w_full()
@@ -213,7 +213,7 @@ fn list_capabilities_pills(manifest: &PluginManifestView, theme: &UsineTheme) ->
         } else {
             format!("Stream: {} ({})", s.label, s.name)
         };
-        pills = pills.child(status_pill(&lbl, theme.colors.sapphire, theme));
+        pills = pills.child(status_pill(&lbl, theme.colors.info, theme));
         count += 1;
     }
     for s in &manifest.secrets {
@@ -222,7 +222,7 @@ fn list_capabilities_pills(manifest: &PluginManifestView, theme: &UsineTheme) ->
         } else if s.required {
             ("unset · required", theme.colors.warning)
         } else {
-            ("unset", theme.colors.subtext0)
+            ("unset", theme.colors.text_muted)
         };
         pills = pills.child(status_pill(&format!("Secret {}: {st}", s.id), tone, theme));
         count += 1;
@@ -233,7 +233,7 @@ fn list_capabilities_pills(manifest: &PluginManifestView, theme: &UsineTheme) ->
         } else {
             format!("Op: {} ({})", op.label, op.name)
         };
-        pills = pills.child(status_pill(&lbl, theme.colors.mauve, theme));
+        pills = pills.child(status_pill(&lbl, theme.colors.accent, theme));
         count += 1;
     }
     for ev in &manifest.factory_events {
@@ -245,7 +245,7 @@ fn list_capabilities_pills(manifest: &PluginManifestView, theme: &UsineTheme) ->
         count += 1;
     }
     if manifest.webhook {
-        pills = pills.child(status_pill("Webhook", theme.colors.subtext1, theme));
+        pills = pills.child(status_pill("Webhook", theme.colors.text_secondary, theme));
         count += 1;
     }
     (count > 0).then_some(pills)
@@ -295,9 +295,9 @@ fn add_plugin_button(key: &str, theme: &UsineTheme) -> El {
 fn plugin_list_card(state: &AppState, plugin: &PluginView, theme: &UsineTheme) -> El {
     let safe = sanitize_key_segment(&plugin.name);
     let origin = if plugin.bundled {
-        status_pill("Bundled", theme.colors.sapphire, theme)
+        status_pill("Bundled", theme.colors.info, theme)
     } else {
-        status_pill("External", theme.colors.mauve, theme)
+        status_pill("External", theme.colors.accent, theme)
     };
     let meta = package_meta_line(plugin);
     let cfg_name = plugin.name.clone();
@@ -333,7 +333,7 @@ fn plugin_list_card(state: &AppState, plugin: &PluginView, theme: &UsineTheme) -
         title_col = title_col.child(
             text(meta)
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .w_full(),
         );
@@ -348,7 +348,7 @@ fn plugin_list_card(state: &AppState, plugin: &PluginView, theme: &UsineTheme) -
         .center_y()
         .flex_wrap()
         .corners(inset_header_corners(theme.kit.radius.md))
-        .fill(theme.colors.surface0.alpha(0.28))
+        .fill(theme.colors.surface.alpha(0.28))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(title_col)
         .child(
@@ -388,7 +388,7 @@ fn plugin_list_card(state: &AppState, plugin: &PluginView, theme: &UsineTheme) -
             .child(
                 text("Last preflight")
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             )
             .child(preflight_block(
                 plugin.preflight.as_ref(),
@@ -401,7 +401,7 @@ fn plugin_list_card(state: &AppState, plugin: &PluginView, theme: &UsineTheme) -
         body = body.child(
             text(refusal)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0)
+                .color(theme.colors.text_faint)
                 .wrap(),
         );
     }
@@ -439,14 +439,13 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             |s: &mut AppState| s.entity_editor.reset(),
             theme,
         );
-        return settings_page("plugins-create-scroll", PageKind::Form, panel, theme);
+        return settings_page("plugins-create-scroll", panel, theme);
     }
 
-    let subtitle = match state.plugins.as_ref().map(|v| v.plugins.len()) {
-        Some(1) => "1 plugin".to_owned(),
-        Some(n) => format!("{n} plugins"),
-        None => "Installed plugins, capabilities, and preflight status".to_owned(),
-    };
+    let subtitle = state.plugins.as_ref().map(|v| match v.plugins.len() {
+        1 => "1 plugin".to_owned(),
+        n => format!("{n} plugins"),
+    });
     let mut actions = row().gap(8.0).center_y().child(
         Button::new("Refresh")
             .icon(&icons::REFRESH)
@@ -474,7 +473,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .child(settings_page_header(
                 state,
                 "Plugins",
-                Some(&subtitle),
+                subtitle.as_deref(),
                 Some(actions),
                 theme,
             ));
@@ -533,12 +532,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         );
     }
     if state.plugins_loading && state.plugins.is_none() {
-        content = content.child(loading_skeleton_panel(
-            "Loading plugins…",
-            "Fetching installed plugins, manifests, and preflight status.",
-            3,
-            theme,
-        ));
+        content = content.child(loading_skeleton_panel("Loading plugins…", 3, theme));
     } else if let Some(view) = &state.plugins {
         if view.plugins.is_empty() {
             let empty_action = state
@@ -559,7 +553,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             content = content.child(list);
         }
     }
-    settings_page("plugins-list-scroll", PageKind::List, content, theme)
+    settings_page("plugins-list-scroll", content, theme)
 }
 
 /// Renders `Route::PluginDetail`.
@@ -580,10 +574,7 @@ pub fn detail_view(
         .as_ref()
         .map(|v| v.agent_operations.plain())
         .unwrap_or_default();
-    let subtitle = plugin
-        .map(package_meta_line)
-        .filter(|s| !s.is_empty())
-        .or_else(|| Some("Plugin configuration and runtime diagnostics".to_owned()));
+    let subtitle = plugin.map(package_meta_line).filter(|s| !s.is_empty());
 
     let ed = &state.entity_editor;
     if !ed.creating
@@ -622,21 +613,24 @@ pub fn detail_view(
             .key(format!("plugin-detail-missing-{safe}"))
             .w_full()
             .gap(16.0)
-            .child(settings_page_header(state, name, subtitle.as_deref(), Some(actions), theme))
-            .child(settings_card(
-                "Configuration entry",
-                Some("No stored override in usine.yaml yet."),
-                None,
-                muted_small("This plugin currently uses its defaults. Add a configuration entry to customize settings or secret mappings.", theme),
+            .child(settings_page_header(
+                state,
+                name,
+                subtitle.as_deref(),
+                Some(actions),
                 theme,
             ))
-            .child(plugin_summary_section(state, name, plugin, &agent_ops, theme));
-        return settings_page(
-            &format!("plugin-detail-scroll-{name}"),
-            PageKind::Form,
-            body,
-            theme,
-        );
+            .child(settings_card(
+                "Configuration entry",
+                None,
+                None,
+                muted_small("Using plugin defaults.", theme),
+                theme,
+            ))
+            .child(plugin_summary_section(
+                state, name, plugin, &agent_ops, theme,
+            ));
+        return settings_page(&format!("plugin-detail-scroll-{name}"), body, theme);
     }
 
     let entity_can = ed.entity.as_ref().and_then(|e| e.can.as_ref());
@@ -670,7 +664,7 @@ pub fn detail_view(
     {
         read_body = read_body.child(settings_card(
             "Stored configuration",
-            Some("Current YAML entry stored for this plugin."),
+            None,
             None,
             surface_card(col(), theme).w_full().px(12.0).py(8.0).child(
                 text(entity.text.clone())
@@ -742,12 +736,7 @@ pub fn detail_view(
             state, name, plugin, &agent_ops, theme,
         ));
     }
-    settings_page(
-        &format!("plugin-detail-scroll-{name}"),
-        PageKind::Form,
-        page_body,
-        theme,
-    )
+    settings_page(&format!("plugin-detail-scroll-{name}"), page_body, theme)
 }
 
 #[cfg(test)]

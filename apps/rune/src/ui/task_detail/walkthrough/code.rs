@@ -78,7 +78,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
                 },
                 13.0,
             )
-            .color(theme.colors.subtext0),
+            .color(theme.colors.text_muted),
         )
         .child(
             text(block.file.clone())
@@ -90,7 +90,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
         .child(
             text(ctx.strings.line_range(block.from, block.to))
                 .font(theme.tabular_xs())
-                .color(theme.colors.subtext0),
+                .color(theme.colors.text_muted),
         );
 
     if let Some(url) = github_diff_url {
@@ -141,7 +141,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
         .justify_between()
         .flex_wrap()
         .corners(inset_header_corners(theme.kit.radius.md))
-        .fill(theme.colors.mantle)
+        .fill(theme.colors.panel)
         .child(left)
         .child(switcher);
 
@@ -176,7 +176,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
                 .child(
                     text(ctx.strings.expect_mismatch_body(&expect.value))
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext1)
+                        .color(theme.colors.text_secondary)
                         .wrap()
                         .shrink(),
                 ),
@@ -213,7 +213,7 @@ fn render_code_lines(
         let is_marked = marked.contains(&abs_line);
 
         let bg = if is_marked {
-            theme.colors.mauve.alpha(0.10)
+            theme.colors.accent.alpha(0.10)
         } else if is_changed {
             theme.colors.run_succeeded.alpha(0.09)
         } else {
@@ -231,9 +231,9 @@ fn render_code_lines(
                     text(abs_line.to_string())
                         .font(theme.mono_sm())
                         .color(if is_marked {
-                            theme.colors.mauve
+                            theme.colors.accent
                         } else {
-                            theme.colors.overlay0
+                            theme.colors.text_faint
                         }),
                 ),
             )
@@ -251,7 +251,7 @@ fn render_code_lines(
             );
 
         if is_marked {
-            line_row = line_row.border_sides([0.0, 0.0, 0.0, 2.0], theme.colors.mauve);
+            line_row = line_row.border_sides([0.0, 0.0, 0.0, 2.0], theme.colors.accent);
         }
 
         rows = rows.child(line_row);
@@ -280,7 +280,7 @@ fn render_code_diff(block: &CodeBlock, block_key: &str, ctx: &WalkthroughCtx<'_>
             .child(
                 text(ctx.strings.unchanged_notice())
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
     }
 
@@ -333,8 +333,8 @@ fn render_code_diff(block: &CodeBlock, block_key: &str, ctx: &WalkthroughCtx<'_>
                     " ",
                     body,
                     Color::TRANSPARENT,
-                    theme.colors.overlay0,
-                    theme.colors.subtext1,
+                    theme.colors.text_faint,
+                    theme.colors.text_secondary,
                 )
             };
 
@@ -349,14 +349,14 @@ fn render_code_diff(block: &CodeBlock, block_key: &str, ctx: &WalkthroughCtx<'_>
                     row().w(44.0).justify_end().child(
                         text(old_str)
                             .font(theme.mono_sm())
-                            .color(theme.colors.overlay0),
+                            .color(theme.colors.text_faint),
                     ),
                 )
                 .child(
                     row().w(44.0).justify_end().child(
                         text(new_str)
                             .font(theme.mono_sm())
-                            .color(theme.colors.overlay0),
+                            .color(theme.colors.text_faint),
                     ),
                 )
                 .child(

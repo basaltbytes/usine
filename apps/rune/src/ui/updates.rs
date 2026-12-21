@@ -222,7 +222,7 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .child(usine_mark_el(20.0))
+                .child(usine_mark_el(20.0, theme))
                 .child(version_label),
         )
         .child(channel_badge);
@@ -248,7 +248,7 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
             text(source_label)
                 .key("updates-install-source")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .wrap()
                 .w_full(),
         );
@@ -260,7 +260,7 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
             text(format!("Last checked {formatted}"))
                 .key("updates-last-checked")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+                .color(theme.colors.text_faint),
         );
     }
 
@@ -291,7 +291,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
             let mut callout = Callout::success()
                 .role("status")
                 .title(title)
-                .description("Restart to apply the verified update.")
+                .description("Restart required.")
                 .action(restart_btn);
             if let Some(url) = notes_url.as_deref() {
                 callout = callout.action(release_notes_button(url, theme));
@@ -363,7 +363,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
         UpdaterStatus::Verifying { version } => Callout::info()
             .role("status")
             .title(format!("Verifying usine {version}…"))
-            .description("Checking SHA-256 checksum and platform code signature before staging.")
+            .description("Verifying update…")
             .build(k)
             .key("updates-status-verifying"),
 
@@ -371,7 +371,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
             .role("status")
             .title("Checking for updates…")
             .description(format!(
-                "Fetching the {} desktop release manifest.",
+                "Checking {} channel…",
                 state.updater.active_channel.label()
             ))
             .build(k)
@@ -424,9 +424,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
                 Some(version) => format!("usine {version} available via {manager}"),
                 None => "Updated by your package manager".to_owned(),
             };
-            let description = format!(
-                "This installation is managed by {manager}. In-app replacement is disabled so your package manager stays authoritative."
-            );
+            let description = format!("Managed by {manager}.");
             let mut callout = if available_version.is_some() {
                 Callout::info()
             } else {
@@ -473,9 +471,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
         UpdaterStatus::SourceCheckout => Callout::neutral()
             .role("note")
             .title("Updated from your source checkout")
-            .description(
-                "This build is running from a local source checkout or Cargo target directory. Pull and rebuild from git to update.",
-            )
+            .description("Pull and rebuild from source to update.")
             .build(k)
             .key("updates-status-source-checkout"),
 
@@ -500,7 +496,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
         UpdaterStatus::Idle => status_action_card(
             "updates-status-idle",
             icon(&icons::INFO, 16.0)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .a11y_hidden(),
             "Ready to check for desktop updates.",
             "Check for updates",
@@ -611,7 +607,7 @@ fn channel_section(state: &AppState, theme: &UsineTheme) -> El {
                     .child(
                         text("Stable for releases, Next for pre-releases.")
                             .font(k.ty.small)
-                            .color(theme.colors.subtext0)
+                            .color(theme.colors.text_muted)
                             .wrap()
                             .w_full(),
                     ),
@@ -651,9 +647,7 @@ fn channel_section(state: &AppState, theme: &UsineTheme) -> El {
             .role("note")
             .title(format!("Switch to {} channel?", target.label()))
             .description(format!(
-                "Switching from {} to {} will download and install the {} channel's current desktop release.",
-                active.label(),
-                target.label(),
+                "Downloads and installs the current {} release.",
                 target.label(),
             ))
             .action(confirm_btn)

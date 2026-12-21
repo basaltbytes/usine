@@ -281,7 +281,7 @@ impl RunTarget {
     }
 }
 
-/// Renders Markdown prose with Catppuccin Mocha fenced code frames (language header, Copy
+/// Renders Markdown prose with themed fenced code frames (language header, Copy
 /// button, and horizontal scrolling via `scroll_wide(true)`).
 pub fn markdown_with_code_frames(
     body: &str,
@@ -361,7 +361,7 @@ pub(crate) fn cost_cell_el(cost: Option<&CostView>, at_least: bool, theme: &Usin
             cell = cell.child(
                 text("at least")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
         }
         cell = cell.child(
@@ -374,7 +374,7 @@ pub(crate) fn cost_cell_el(cost: Option<&CostView>, at_least: bool, theme: &Usin
             cell = cell.child(
                 text("estimate")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.text_muted),
             );
         }
     }

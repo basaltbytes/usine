@@ -1,6 +1,5 @@
-use rune::TextStyle;
-
 use super::UsineTheme;
+use rune::TextStyle;
 
 impl UsineTheme {
     pub fn heading_xl(&self) -> TextStyle {

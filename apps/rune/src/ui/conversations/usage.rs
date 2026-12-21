@@ -32,7 +32,7 @@ pub(super) fn trigger(
         .gap(6.0)
         .flex_wrap()
         .cursor(Cursor::Pointer)
-        .hover(theme.colors.surface0)
+        .hover(theme.colors.surface)
         .role("button")
         .label("Show token usage")
         .help(format!(
@@ -46,7 +46,7 @@ pub(super) fn trigger(
         .children((!delta.is_empty()).then(|| {
             text(format!("Last turn {}", delta.join(" · ")))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
         }))
 }
 
@@ -84,7 +84,7 @@ pub(super) fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut
                 .child(
                     text(label)
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.text_secondary),
                 )
                 .child(
                     text(format_commas(n))

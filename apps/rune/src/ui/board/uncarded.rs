@@ -1,4 +1,4 @@
-//! Mantle table card for project runs whose item has no card on the board, matching
+//! Table card for project runs whose item has no card on the board, matching
 //! `apps/web/src/features/projects/components/uncarded-runs.tsx`.
 
 use crate::ui::components::read::DetailPrefetch;
@@ -10,7 +10,7 @@ use usine_rune_core::api::types::{ProjectView, RunSummaryView};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{standard_card, status_badge};
+use crate::ui::components::{section_heading, standard_card, status_badge};
 
 /// Returns the project's runs whose `item_key` is not represented by any card on the board.
 pub fn runs_without_card(project: &ProjectView) -> Vec<&RunSummaryView> {
@@ -39,27 +39,9 @@ pub fn runs_without_card(project: &ProjectView) -> Vec<&RunSummaryView> {
         .collect()
 }
 
-/// Renders the `Runs without a card` Mantle panel below the board lanes strip.
+/// Renders the `Runs without a card` panel below the board lanes strip.
 pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
-    let subtitle = format!(
-        "{} {} with no card on this board",
-        runs.len(),
-        if runs.len() == 1 { "run" } else { "runs" }
-    );
-
-    let header = col()
-        .w_full()
-        .gap(2.0)
-        .child(
-            text("Runs without a card")
-                .font(theme.heading_lg())
-                .color(theme.colors.text),
-        )
-        .child(
-            text(subtitle)
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
-        );
+    let header = section_heading("Runs without a card", Some(runs.len()), None, theme);
 
     let table_head = row()
         .w_full()
@@ -71,21 +53,21 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
         .child(
             text("Loop")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .w(180.0)
                 .shrink_by(0.0),
         )
         .child(
             text("Agent")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .w(140.0)
                 .shrink_by(0.0),
         )
         .child(
             text("Item")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .grow(1.0)
                 .shrink()
                 .min_w(140.0),
@@ -93,7 +75,7 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
         .child(
             text("State")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .w(148.0)
                 .shrink_by(0.0),
         )
@@ -112,7 +94,7 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
             .gap(12.0)
             .center_y()
             .radius(theme.kit.radius.sm)
-            .hover(theme.colors.surface0.alpha(0.55))
+            .hover(theme.colors.surface.alpha(0.55))
             .cursor(Cursor::Pointer)
             .prefetch_run(&run_id_row)
             .on_press(move |s: &mut AppState| {
@@ -129,7 +111,7 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
             .child(
                 text(run.agent.clone())
                     .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext1)
+                    .color(theme.colors.text_secondary)
                     .w(140.0)
                     .shrink_by(0.0)
                     .truncate(),
@@ -137,7 +119,7 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
             .child(
                 text(run.item_key.clone())
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext0)
+                    .color(theme.colors.text_muted)
                     .grow(1.0)
                     .shrink()
                     .min_w(140.0)

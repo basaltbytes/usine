@@ -18,7 +18,7 @@ use crate::ui::components::{
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::palette::page::{self, PageButton};
 use crate::ui::settings::editor::{
-    PageKind, field_block, settings_card, settings_page, settings_page_header, status_pill,
+    field_block, settings_card, settings_page, settings_page_header, status_pill,
     two_step_danger_button,
 };
 
@@ -81,7 +81,7 @@ pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El
         .child(add_member_card(state, theme))
         .child(members_table_card(state, theme));
 
-    settings_page("members-scroll", PageKind::List, body, theme)
+    settings_page("members-scroll", body, theme)
 }
 
 fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
@@ -107,7 +107,7 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
                     "This instance acts on GitHub as @{login}, so only @{login} can sign in. Switch to a GitHub App to add additional members."
                 ))
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext1)
+                .color(theme.colors.text_secondary)
                 .wrap(),
             );
     }
@@ -172,13 +172,7 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
         );
     }
 
-    settings_card(
-        "Add member",
-        Some("Enroll a GitHub user so they can sign in."),
-        None,
-        form_body,
-        theme,
-    )
+    settings_card("Add member", None, None, form_body, theme)
 }
 
 fn binding_chip(binding: &RoleBindingView, theme: &UsineTheme) -> El {
@@ -199,9 +193,9 @@ fn binding_chip(binding: &RoleBindingView, theme: &UsineTheme) -> El {
     };
     let tone = match binding.role.as_str() {
         "admin" => theme.colors.run_succeeded,
-        "maintainer" => theme.colors.mauve,
+        "maintainer" => theme.colors.accent,
         "operator" => theme.colors.run_active,
-        _ => theme.colors.subtext1,
+        _ => theme.colors.text_secondary,
     };
     let safe_name = sanitize_key_segment(&binding.name);
     let label = format!("{} · {scope_text}", binding.role);
@@ -272,7 +266,7 @@ fn member_row(
             member.id, member.added_by
         ))
         .font(theme.body_sm())
-        .color(theme.colors.subtext0)
+        .color(theme.colors.text_muted)
         .wrap(),
     );
 
@@ -343,7 +337,7 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
         } else {
             format!("{} members", ui.members.len())
         },
-        theme.colors.subtext1,
+        theme.colors.text_secondary,
         theme,
     );
 
@@ -361,12 +355,7 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
     }
 
     if ui.loading && ui.members.is_empty() {
-        body = body.child(loading_skeleton_panel(
-            "Loading members…",
-            "Fetching enrolled instance members.",
-            3,
-            theme,
-        ));
+        body = body.child(loading_skeleton_panel("Loading members…", 3, theme));
     } else if let Some(err) = &ui.error {
         body = body
             .child(

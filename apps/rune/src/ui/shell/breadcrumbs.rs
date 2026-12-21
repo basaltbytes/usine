@@ -16,7 +16,7 @@ fn breadcrumb_link(label: String, target: Route, theme: &UsineTheme) -> El {
         .px(4.0)
         .py(2.0)
         .radius(theme.kit.radius.xs)
-        .hover(theme.colors.surface0)
+        .hover(theme.colors.surface)
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.request_navigate_tx(target.clone(), tx);
@@ -24,7 +24,7 @@ fn breadcrumb_link(label: String, target: Route, theme: &UsineTheme) -> El {
         .child(
             text(label)
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .truncate()
                 .shrink()
                 .min_w(0.0),
@@ -56,7 +56,7 @@ fn breadcrumb_project_link(project_id: &str, state: &AppState, theme: &UsineThem
         .gap(6.0)
         .center_y()
         .radius(theme.kit.radius.xs)
-        .hover(theme.colors.surface0)
+        .hover(theme.colors.surface)
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.request_navigate_tx(target.clone(), tx);
@@ -65,7 +65,7 @@ fn breadcrumb_project_link(project_id: &str, state: &AppState, theme: &UsineThem
         .child(
             text(label)
                 .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
+                .color(theme.colors.text_muted)
                 .truncate()
                 .shrink()
                 .min_w(0.0),
@@ -74,7 +74,7 @@ fn breadcrumb_project_link(project_id: &str, state: &AppState, theme: &UsineThem
 
 fn breadcrumb_sep(theme: &UsineTheme) -> El {
     icon(&icons::CHEVRON_RIGHT, 12.0)
-        .color(theme.colors.overlay0)
+        .color(theme.colors.text_faint)
         .a11y_hidden()
 }
 
@@ -681,7 +681,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
 fn breadcrumb_section_label(label: &str, theme: &UsineTheme) -> El {
     text(label.to_owned())
         .font(theme.kit.ty.ui)
-        .color(theme.colors.subtext0)
+        .color(theme.colors.text_muted)
         .truncate()
         .shrink()
 }

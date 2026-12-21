@@ -25,9 +25,8 @@ pub use self::diff::{
     DiffLine, DiffLineKind, compute_line_diff, format_revision_value, unified_diff_view,
 };
 pub use self::primitives::{
-    EditorLayout, PageKind, choice_pills, fact_row, field_block, field_divider, field_row,
-    settings_card, settings_page, settings_page_header, status_pill, toggle_switch,
-    two_step_danger_button,
+    EditorLayout, choice_pills, fact_row, field_block, field_divider, field_row, settings_card,
+    settings_page, settings_page_header, status_pill, toggle_switch, two_step_danger_button,
 };
 pub use self::shell::{
     EntityEditorConfig, dispatch_entity_save, entity_editor_shell, field_problem,
