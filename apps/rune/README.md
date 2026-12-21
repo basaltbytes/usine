@@ -30,6 +30,8 @@ The board loads more cards when a lane has 400 pixels or less left to scroll. Us
 
 On [the task page](../docs/src/content/docs/guides/use-the-desktop-app.md#review-a-task), select **Download JSON** to save a step output. Use the debug scenes `task-multi-repo`, `task-truncated`, `task-files-no-attempts`, and `task-files-no-commits` to inspect the repository filter, GitHub link, and comparison messages.
 
+On **Files**, select line numbers and choose **+** to [ask the supervisor about a diff](../docs/src/content/docs/guides/use-the-desktop-app.md#ask-about-lines-in-a-diff). Use the `task-files-question-box`, `task-files-note`, and `task-files-note-popover` scenes to inspect the editor, status, and answer.
+
 Use the `task-walkthrough`, `run-tools`, and `history` scenes to inspect syntax highlighting in code excerpts and diffs. The walkthrough caches syntax colors and word backgrounds for both **Unified** and **Split** views.
 
 ## Run details
