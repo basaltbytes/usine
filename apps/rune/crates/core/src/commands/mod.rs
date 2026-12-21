@@ -246,6 +246,8 @@ pub enum ConversationCreateOrigin {
     Panel,
     /// Floating `RunDrawer` supervisor steer footer.
     RunDrawer,
+    /// A question in the Files tab, identified by its pending send.
+    TaskReview(u64),
 }
 
 impl PermissionAnswer {

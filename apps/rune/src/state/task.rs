@@ -245,6 +245,7 @@ pub struct TaskState {
     pub selected_pr_files: Option<u64>,
     pub pr_compare: HashMap<u64, PrCompareChoice>,
     pub pr_files: HashMap<(u64, FileChangesScope, String, String), PrFilesCache>,
+    pub review: super::review::TaskReview,
     pub pr_diff_states: HashMap<u64, DiffState>,
     pub diff_mode: DiffMode,
     pub diff_wrap: bool,
@@ -286,6 +287,7 @@ impl TaskState {
             selected_pr_files: None,
             pr_compare: HashMap::new(),
             pr_files: HashMap::new(),
+            review: Default::default(),
             pr_diff_states: HashMap::new(),
             diff_mode: DiffMode::Unified,
             diff_wrap: false,
@@ -354,6 +356,7 @@ impl TaskState {
         state.set_mode(diff_mode);
         state.set_wrap(diff_wrap);
         state.set_files(file_diffs);
+        self.review.annotate(pull_number, state);
         for (idx, expanded) in expanded_flags.into_iter().enumerate() {
             state.set_collapsed(idx, !expanded);
         }
@@ -501,6 +504,7 @@ impl AppState {
                         .collect()
                 };
                 let repo = task.repository.clone();
+                let needs_lookup = active.review.needs_lookup();
                 for (pr_num, scope, base, head) in prs {
                     crate::ui::task_detail::files::dispatch_pr_files(
                         self,
@@ -512,6 +516,9 @@ impl AppState {
                         head,
                         false,
                     );
+                }
+                if needs_lookup {
+                    self.load_task_review();
                 }
             }
             TaskTab::Result | TaskTab::Issue => {}

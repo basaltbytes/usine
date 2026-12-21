@@ -165,18 +165,14 @@ impl RuntimeActor {
                 number,
                 offset,
             } => {
-                let key = TaskKey { repository, number };
-                if let Some(ctx) = self.fetch_ctx() {
-                    tokio::spawn(async move {
-                        ctx.fetch_task_runs_page(key, offset).await;
-                    });
-                } else {
-                    self.sink.emit(BackendEvent::TaskRunsPageLoaded {
-                        key,
-                        offset,
-                        result: Err("Local server is not running".to_owned()),
-                    });
-                }
+                self.load_task_runs(repository, number, offset);
+            }
+            AppCommand::LoadTaskReview {
+                request,
+                project,
+                anchor,
+            } => {
+                self.load_task_review(request, project, anchor);
             }
             AppCommand::LoadPullRequestFiles {
                 project,

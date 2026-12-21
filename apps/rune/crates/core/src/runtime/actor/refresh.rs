@@ -164,6 +164,14 @@ impl RuntimeActor {
             return;
         }
 
+        if self.active_view.task.is_some() {
+            for target in &notice.changes {
+                if target.kind == "conversation" {
+                    self.sink
+                        .emit(BackendEvent::TaskReviewChanged(target.id.clone()));
+                }
+            }
+        }
         let plan = plan_invalidation(&notice, &self.active_view);
         if plan.is_empty() {
             return;

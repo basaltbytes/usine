@@ -66,11 +66,16 @@ impl FetchCtx {
                     .await
                 {
                     Ok(conv) => {
-                        let cid = conv.conversation.id.clone();
-                        self.send_internal(InternalEvent::ConversationSelected {
-                            generation: self.my_gen,
-                            conversation_id: cid,
-                        });
+                        if !matches!(
+                            origin,
+                            crate::commands::ConversationCreateOrigin::TaskReview(_)
+                        ) {
+                            self.send_internal(InternalEvent::ConversationSelected {
+                                generation: self.my_gen,
+                                conversation_id: conv.conversation.id.clone(),
+                            });
+                            plan.active_conversation = true;
+                        }
                         self.emit(BackendEvent::ConversationCreated {
                             conversation: conv,
                             origin,
@@ -78,12 +83,17 @@ impl FetchCtx {
                         self.finish_action("Start conversation", Ok(()));
                         plan.conversations = true;
                         plan.unread = true;
-                        plan.active_conversation = true;
                     }
                     Err(err) => {
                         let not_ready = is_supervisor_not_ready(&err);
                         let message = err.to_string();
                         match origin {
+                            crate::commands::ConversationCreateOrigin::TaskReview(request) => {
+                                self.emit(BackendEvent::TaskReviewSent {
+                                    request,
+                                    result: Err(message.clone()),
+                                });
+                            }
                             crate::commands::ConversationCreateOrigin::RunDrawer => {
                                 self.emit(BackendEvent::ConversationCreateFailed {
                                     error: message,
@@ -102,6 +112,7 @@ impl FetchCtx {
                 }
             }
             AppCommand::SendConversationMessage {
+                review_request,
                 uploads,
                 conversation_id,
                 body,
@@ -112,20 +123,28 @@ impl FetchCtx {
                     .send_conversation_message(&conversation_id, &body, &uploads)
                     .await;
                 let success = res.is_ok();
-                match res {
-                    Ok(sequence) => {
-                        self.emit(BackendEvent::ConversationMessagePosted {
-                            sequence,
-                            conversation_id: conversation_id.clone(),
-                        });
-                        self.finish_action("Send message", Ok(()));
-                    }
-                    Err(err) => {
-                        self.emit(BackendEvent::ConversationPostFailed {
-                            conversation_id: conversation_id.clone(),
-                            message: err.to_string(),
-                        });
-                        self.finish_action("Send message", Err(err));
+                if let Some(request) = review_request {
+                    self.emit(BackendEvent::TaskReviewSent {
+                        request,
+                        result: res.as_ref().map(|_| ()).map_err(ToString::to_string),
+                    });
+                    self.finish_action("Send message", res.map(|_| ()));
+                } else {
+                    match res {
+                        Ok(sequence) => {
+                            self.emit(BackendEvent::ConversationMessagePosted {
+                                sequence,
+                                conversation_id: conversation_id.clone(),
+                            });
+                            self.finish_action("Send message", Ok(()));
+                        }
+                        Err(err) => {
+                            self.emit(BackendEvent::ConversationPostFailed {
+                                conversation_id: conversation_id.clone(),
+                                message: err.to_string(),
+                            });
+                            self.finish_action("Send message", Err(err));
+                        }
                     }
                 }
                 if success {

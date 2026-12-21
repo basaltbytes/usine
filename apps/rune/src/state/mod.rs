@@ -12,6 +12,7 @@ mod preview;
 mod reader;
 mod recent;
 mod refresh;
+pub(crate) mod review;
 mod route;
 mod run;
 mod settings;

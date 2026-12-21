@@ -206,6 +206,12 @@ impl RuntimeActor {
                 AppCommand::CreateConversation { origin, .. } => {
                     let message = "Local server is not running".to_owned();
                     match origin {
+                        crate::commands::ConversationCreateOrigin::TaskReview(request) => {
+                            self.sink.emit(BackendEvent::TaskReviewSent {
+                                request,
+                                result: Err(message.clone()),
+                            });
+                        }
                         crate::commands::ConversationCreateOrigin::RunDrawer => {
                             self.sink.emit(BackendEvent::ConversationCreateFailed {
                                 error: message.clone(),
@@ -222,6 +228,15 @@ impl RuntimeActor {
                     self.sink.emit(BackendEvent::ActionFinished {
                         label: "Start conversation".to_owned(),
                         error: Some(message),
+                    });
+                }
+                AppCommand::SendConversationMessage {
+                    review_request: Some(request),
+                    ..
+                } => {
+                    self.sink.emit(BackendEvent::TaskReviewSent {
+                        request,
+                        result: Err("Local server is not running".into()),
                     });
                 }
                 AppCommand::SendConversationMessage {

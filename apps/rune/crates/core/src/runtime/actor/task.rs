@@ -4,6 +4,48 @@ use crate::runtime::fetch::TaskRead;
 use crate::runtime::refresh::{MergeOrigin, PullKey};
 
 impl RuntimeActor {
+    pub(super) fn load_task_runs(&self, repository: String, number: u64, offset: u64) {
+        let key = TaskKey { repository, number };
+        if let Some(ctx) = self.fetch_ctx() {
+            tokio::spawn(async move {
+                ctx.fetch_task_runs_page(key, offset).await;
+            });
+        } else {
+            self.sink.emit(BackendEvent::TaskRunsPageLoaded {
+                key,
+                offset,
+                result: Err("Local server is not running".to_owned()),
+            });
+        }
+    }
+
+    pub(super) fn load_task_review(
+        &mut self,
+        request: u64,
+        project: String,
+        anchor: crate::api::types::ConversationAnchorPayload,
+    ) {
+        if let Some(ctx) = self.fetch_ctx() {
+            tokio::spawn(async move {
+                let result = ctx
+                    .client
+                    .anchored_conversation(&project, &anchor)
+                    .await
+                    .map_err(|err| {
+                        ctx.observe_api_error(&err);
+                        warn!(%err, %project, "Failed to fetch task review");
+                        err.to_string()
+                    });
+                ctx.emit(BackendEvent::TaskReviewLoaded { request, result });
+            });
+        } else {
+            self.sink.emit(BackendEvent::TaskReviewLoaded {
+                request,
+                result: Err("Local server is not running".to_owned()),
+            });
+        }
+    }
+
     pub(super) fn check_merge(&mut self, repository: String, number: u64, head: Option<String>) {
         if self.client.is_none() {
             self.sink.emit(BackendEvent::ActionFinished {

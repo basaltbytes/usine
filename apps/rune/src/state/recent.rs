@@ -35,6 +35,13 @@ impl AppState {
         .then(RunState::loading);
     }
 
+    pub(super) fn task_for_question(&mut self, request: u64) -> Option<&mut TaskState> {
+        self.active_task
+            .iter_mut()
+            .chain(&mut self.recent.tasks)
+            .find(|t| t.review.sending == Some(request))
+    }
+
     pub(super) fn task_for_update(&mut self, key: &TaskKey) -> Option<&mut TaskState> {
         self.active_task
             .iter_mut()
@@ -83,9 +90,10 @@ impl AppState {
     }
 
     pub(super) fn leave_task(&mut self) {
-        if let Some(entry) = self.active_task.take()
+        if let Some(mut entry) = self.active_task.take()
             && entry.task.is_some()
         {
+            entry.review.leave();
             self.keep_task(entry);
         }
     }
