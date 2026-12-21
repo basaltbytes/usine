@@ -7,9 +7,9 @@ interface Props {
 const { view } = Astro.props;
 
 const agents = [
-  { name: "developer", harness: "claude", label: "Claude Code", model: "claude-opus-5-5", loops: "start-dev, act-on-findings, walkthrough" },
+  { name: "developer", harness: "claude", label: "Claude Code", model: "claude-opus-5-6", loops: "start-dev, act-on-findings, walkthrough" },
   { name: "finisher", harness: "codex", label: "Codex", model: "gpt-6.2-astra", loops: "rebase-pr" },
-  { name: "reviewer", harness: "claude", label: "Claude Code", model: "claude-opus-5-5", loops: "review-pr" },
+  { name: "reviewer", harness: "claude", label: "Claude Code", model: "claude-opus-5-6", loops: "review-pr" },
 ];
 const workers = [
   { name: "usine-worker-1", location: "usine-worker-1", slots: 1, busy: 0, paused: true },

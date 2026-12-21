@@ -81,7 +81,7 @@ version: 2
 settings:
   supervisor:
     harness: claude
-    model: claude-sonnet-5-5
+    model: claude-sonnet-5-6
     effort: medium
   supervisor_persona: |-
     Review the oldest pull requests first.
