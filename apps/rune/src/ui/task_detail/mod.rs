@@ -191,10 +191,13 @@ pub fn view(
                     overlays,
                 ),
             ),
-            TaskTab::Files => (
-                "task-detail-files-layout",
-                files::view(state, task, task_state, project_id, theme),
-            ),
+            TaskTab::Files => {
+                diff::review::mount(task_state, theme, overlays);
+                (
+                    "task-detail-files-layout",
+                    files::view(state, task, task_state, project_id, theme),
+                )
+            }
             TaskTab::Result | TaskTab::Issue => unreachable!("matched Walkthrough or Files"),
         };
 
@@ -352,6 +355,9 @@ fn tab_strip(
                         resolved_head,
                         false,
                     );
+                }
+                if tab == TaskTab::Files {
+                    s.load_task_review();
                 }
                 if tab == TaskTab::Walkthrough
                     && let Some((rid, name)) = &wt_preload

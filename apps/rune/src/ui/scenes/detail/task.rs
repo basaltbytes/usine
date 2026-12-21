@@ -192,14 +192,25 @@ pub(crate) fn scene_task_palette(state: &mut AppState) {
 }
 
 pub(crate) fn scene_task_files(state: &mut AppState) {
+    files_at(state, "feat/sse-tail");
+}
+
+pub(crate) fn files_at(state: &mut AppState, head: &str) {
     scene_task(state);
     if let Some(ts) = state.active_task.as_mut() {
+        if let Some(pr) = ts
+            .task
+            .as_mut()
+            .and_then(|task| task.items.iter_mut().find_map(|i| i.pull_request.as_mut()))
+        {
+            pr.head = head.into();
+        }
         ts.active_tab = Some(TaskTab::Files);
         ts.selected_pr_files = Some(188);
         ts.expanded_pr_changes.insert(188);
         let changes = FileChangesView {
             base: "main".to_owned(),
-            head: "feat/sse-tail".to_owned(),
+            head: head.to_owned(),
             files: vec![
                 ChangedFileView {
                     path: "src/state/transcript_reducer.rs".to_owned(),
@@ -248,7 +259,7 @@ pub(crate) fn scene_task_files(state: &mut AppState) {
                 188,
                 FileChangesScope::PullRequestFiles,
                 "main".to_owned(),
-                "feat/sse-tail".to_owned(),
+                head.to_owned(),
             ),
             PrFilesCache {
                 loading: false,

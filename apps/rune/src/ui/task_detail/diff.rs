@@ -1,6 +1,7 @@
 //! Virtualized native GPU diff viewer for the PR `Files` tab, backed by `rune_kit::diff::DiffView`.
 
 mod header;
+pub(super) mod review;
 
 use crate::state::{AppState, TaskState};
 use crate::theme::{UsineTheme, icons, tone_border};
@@ -386,6 +387,7 @@ pub fn file_changes_view(
     );
     let repo_owned = repository.to_owned();
     let header_theme = theme.clone();
+    let review_theme = theme.clone();
 
     let diff_view = DiffView::new(
         move |s: &AppState| {
@@ -409,6 +411,7 @@ pub fn file_changes_view(
     .scroll_bar_styled(theme.scroll_bar())
     .header_height(FILE_HEADER_HEIGHT)
     .labels(|label| match label {
+        DiffLabel::CommentLine => Some("Ask the supervisor about these lines".into()),
         DiffLabel::BinaryFile => Some("Patch omitted (binary or too large).".to_owned()),
         _ => None,
     })
@@ -423,6 +426,20 @@ pub fn file_changes_view(
             &header_theme,
         )
     })
+    .annotation(move |s, annotation| review::annotation(s, &annotation.id, &review_theme))
+    .on_select(move |_, _, tx| tx.focus(format!("pr-diff-viewport-{pull_number}"), false));
+    let diff_view = if state.can_ask_about_lines() {
+        let head = changes.head.clone();
+        diff_view.on_comment(move |s, range, tx| {
+            if let Some(task) = &mut s.active_task {
+                task.ask_about_lines(pull_number, &head, range);
+                tx.scroll_into_view(crate::state::review::QUESTION);
+                tx.focus_when_shown("review-input", false);
+            }
+        })
+    } else {
+        diff_view
+    }
     .build(state, &theme.kit);
 
     let viewport = col()
@@ -435,6 +452,13 @@ pub fn file_changes_view(
         .focus_on_press()
         .no_focus_ring()
         .on_key(move |s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| {
+            if ev.key == rune::Key::Escape
+                && s.active_task
+                    .as_mut()
+                    .is_some_and(TaskState::dismiss_review)
+            {
+                return true;
+            }
             s.active_task
                 .as_mut()
                 .and_then(|ts| ts.pr_diff_states.get_mut(&pull_number))

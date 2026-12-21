@@ -19,6 +19,22 @@ const REMOTE_ORIGIN: &str = "https://usine.example.com";
 const REMOTE_HOST: &str = "usine.example.com";
 const DEVICE_TOKEN_NAME: &str = "usine desktop on macbook";
 
+pub(crate) fn ready_server(dir: &str) -> ServerSnapshot {
+    ServerSnapshot {
+        phase: ServerPhase::Ready,
+        instance_dir: PathBuf::from(dir),
+        remote_origin: None,
+        url: Some("http://127.0.0.1:4190".to_owned()),
+        port: Some(4190),
+        version: Some("0.9.0".to_owned()),
+        pid: Some(42180),
+        log_file: Some(PathBuf::from(format!("{dir}/server.log"))),
+        error: None,
+        restart_attempt: 0,
+        member_login: Some("operator".to_owned()),
+    }
+}
+
 fn demo_saved_connections() -> Vec<SavedConnection> {
     vec![
         SavedConnection {

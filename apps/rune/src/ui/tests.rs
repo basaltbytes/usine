@@ -2,6 +2,7 @@
 
 mod access;
 mod palette;
+mod review;
 
 use std::path::PathBuf;
 
@@ -63,7 +64,7 @@ fn build_scene_runtime(
 #[test]
 fn all_debug_scenes_layout_and_render_without_panicking() {
     let list = scenes();
-    assert_eq!(list.len(), 110, "expected all 110 registered debug scenes");
+    assert_eq!(list.len(), 113, "expected all 113 registered debug scenes");
 
     for (name, _) in list {
         let (rt, _rx) = build_scene_runtime(name);
