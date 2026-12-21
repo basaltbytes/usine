@@ -1,0 +1,210 @@
+use super::{SIZES, mount_scene};
+use crate::state::{AppState, WalkthroughDiffMode};
+use rune::color::srgb_encode;
+use rune::{Color, Pixels, Runtime};
+use serde_json::json;
+use usine_rune_core::commands::ConfigurationWriteError;
+use usine_rune_core::walkthrough::CodeView;
+
+fn line_pixels(rt: &mut Runtime<AppState>, panel: &str, code: &str) -> Pixels {
+    let line = rt
+        .elements()
+        .into_iter()
+        .find(|el| el.path.contains(panel) && el.text.as_deref() == Some(code))
+        .unwrap_or_else(|| panic!("missing {code} in {panel}"));
+    rt.capture_subtree_pixels(&line.path)
+        .expect("capture code line")
+}
+
+fn text_colors(pixels: &Pixels) -> Vec<[u8; 3]> {
+    // Isolate the text over transparency. Ignore faint antialiased edges and
+    // tolerate rounding when converting the remaining pixels to straight alpha.
+    let mut colors: Vec<[u8; 3]> = Vec::new();
+    for pixel in pixels
+        .rgba()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[3] >= 128)
+    {
+        if !colors
+            .iter()
+            .any(|rgb| rgb.iter().zip(pixel).all(|(a, b)| a.abs_diff(*b) <= 8))
+        {
+            colors.push([pixel[0], pixel[1], pixel[2]]);
+        }
+    }
+    colors
+}
+
+fn assert_highlighted(rt: &mut Runtime<AppState>, panel: &str, code: &str) {
+    let colors = text_colors(&line_pixels(rt, panel, code));
+    assert!(colors.len() >= 3, "{panel} {code}: {colors:?}");
+}
+
+fn assert_token_color(pixels: &Pixels, code: &str, token: &str, color: Color) {
+    // All samples are single-line, monospaced ASCII. Check only the token's columns.
+    let width = pixels.size().0 as usize;
+    let start = code.find(token).expect("token in line");
+    let columns = start * width / code.len()..(start + token.len()) * width / code.len();
+    let expected = [
+        srgb_encode(color.r),
+        srgb_encode(color.g),
+        srgb_encode(color.b),
+        color.a,
+    ]
+    .map(|c| (c * 255.0).round() as u8);
+    let matches = pixels
+        .rgba()
+        .as_chunks::<4>()
+        .0
+        .chunks_exact(width)
+        .any(|row| {
+            row[columns.clone()]
+                .iter()
+                .any(|pixel| pixel.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 8))
+        });
+    assert!(
+        matches,
+        "missing {expected:?} on {token} in {code}, colors {:?}",
+        text_colors(pixels)
+    );
+}
+
+fn assert_changed_lines(rt: &mut Runtime<AppState>, left: &str, right: &str) {
+    let colors = &rt.state.theme.colors;
+    // Rune maps Rust's `self` (variable.special) to the number color.
+    let self_color = colors.needs_you;
+    for (panel, code, changed, bg) in [
+        (left, "    self.events = incoming;", "=", colors.run_failed),
+        (
+            right,
+            "    self.events.extend(incoming);",
+            "extend",
+            colors.run_succeeded,
+        ),
+    ] {
+        let pixels = line_pixels(rt, panel, code);
+        assert_token_color(&pixels, code, "self", self_color);
+        assert_token_color(&pixels, code, changed, bg.alpha(0.26));
+    }
+}
+
+#[test]
+fn walkthrough_keeps_syntax_and_changed_word_backgrounds_in_both_layouts() {
+    let code = "pub fn merge_tail(&mut self, incoming: Vec<Event>) {";
+    for view in [CodeView::Plain, CodeView::Change, CodeView::Diff] {
+        let (mut rt, _rx) = mount_scene("task-walkthrough", (1440.0, 3600.0), |state| {
+            let wt = &mut state.active_task.as_mut().expect("task").walkthrough;
+            wt.code_views.insert("wt-block-1-2".into(), view);
+            if view == CodeView::Diff {
+                wt.file_diff_modes.insert(
+                    "wt-block-2-0:p0:src/state/transcript_reducer.rs".into(),
+                    WalkthroughDiffMode::Split,
+                );
+            }
+        });
+        if view == CodeView::Diff {
+            assert_highlighted(&mut rt, "-diff-rows", code);
+            assert_changed_lines(&mut rt, "-split-l-", "-split-r-");
+        } else {
+            assert_highlighted(&mut rt, "-lines", code);
+            assert_highlighted(&mut rt, "-unified", code);
+            if view == CodeView::Plain {
+                assert_changed_lines(&mut rt, "-unified", "-unified");
+            }
+        }
+    }
+}
+
+#[test]
+fn transcript_edit_shows_rust_syntax_colors() {
+    let (mut rt, _rx) = mount_scene("run-tools", (1440.0, 2200.0), |_| {});
+    assert_highlighted(&mut rt, "tool-diff-", "+self.events.extend(incoming);");
+}
+
+#[test]
+fn history_shows_json_syntax_colors() {
+    let (mut rt, _rx) = mount_scene("history", SIZES[0], |_| {});
+    assert_highlighted(&mut rt, "history-diff-", r#"+   "effort": "high","#);
+}
+
+#[test]
+fn completed_file_change_uses_each_path_despite_the_kind_in_the_title() {
+    let (mut rt, _rx) = mount_scene("run-tools", (1440.0, 2200.0), |state| {
+        let run = state.active_run.as_mut().expect("run");
+        let detail = run.detail.as_mut().expect("detail");
+        for entry in &mut detail.transcript {
+            if entry.payload["event"]["callId"] != "call-edit" {
+                continue;
+            }
+            let event = &mut entry.payload["event"];
+            event["tool"] = json!("file_change");
+            if event["_tag"] == "ToolStarted" {
+                event["input"] = json!({"type": "fileChange", "id": "call-edit", "changes": []});
+            } else {
+                event["output"] = json!({
+                    "type": "fileChange",
+                    "id": "call-edit",
+                    "status": "completed",
+                    "changes": [
+                        {"path": "notes.unknown", "kind": {"type": "add"}, "diff": "@@ -0,0 +1 @@\n+let x = 1;"},
+                        {"path": "src/state.rs", "kind": {"type": "update"}, "diff": "@@ -1 +1 @@\n-let x = 0;\n+let x = 42;"}
+                    ]
+                });
+            }
+        }
+    });
+    assert_highlighted(&mut rt, "tool-diff-", "+let x = 42;");
+    let plain = line_pixels(&mut rt, "tool-diff-", "+let x = 1;");
+    assert_eq!(text_colors(&plain).len(), 1);
+}
+
+#[test]
+fn history_leaves_json_looking_strings_plain() {
+    let (mut rt, _rx) = mount_scene("history", SIZES[0], |state| {
+        let revision = state.history_ui.details.get_mut(&18).expect("revision");
+        let change = &mut revision.changes[0];
+        change.before = Some(json!(r#"{"port": 22}"#));
+        change.after = Some(json!(r#"{"port": 2222}"#));
+    });
+    let pixels = line_pixels(&mut rt, "history-diff-", r#"+ {"port": 2222}"#);
+    assert_eq!(text_colors(&pixels).len(), 1);
+}
+
+#[test]
+fn conflicts_highlight_worker_yaml_and_agent_markdown() {
+    for (scene, original, updated, token) in [
+        ("worker-detail", "port: 22", "port: 2222", "2222"),
+        (
+            "agent-detail",
+            "# Coding Agent",
+            "# Updated Agent",
+            "Updated",
+        ),
+    ] {
+        let (mut rt, _rx) = mount_scene(scene, (1440.0, 2200.0), |state| {
+            let editor = &mut state.entity_editor;
+            editor.editing = true;
+            editor.text_mode = true;
+            let mut latest = editor.entity.clone().expect("loaded entity");
+            editor.write_error = Some(ConfigurationWriteError::StaleRevision {
+                expected: latest.number,
+                current: latest.number + 1,
+                message: "stale".into(),
+            });
+            latest.number += 1;
+            latest.text = latest.text.replace(original, updated);
+            editor.conflict_latest = Some(latest);
+        });
+        let code = format!("+ {updated}");
+        let pixels = line_pixels(&mut rt, "entity-conflict-diff-", &code);
+        let colors = &rt.state.theme.colors;
+        let expected = if scene == "worker-detail" {
+            colors.needs_you
+        } else {
+            colors.accent
+        };
+        assert_token_color(&pixels, &code, token, expected);
+    }
+}

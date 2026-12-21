@@ -1,5 +1,6 @@
 //! Unified line diff engine and scrollable diff card shared by conflict resolution and history.
 
+use crate::ui::components::code_lines::{HunkLine, diff_spans, prefixed_code};
 use crate::ui::components::{compact_empty_state, inset_header_corners, surface_card};
 use rune::{Color, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
@@ -220,6 +221,7 @@ pub fn unified_diff_view(
     title: &str,
     before: &str,
     after: &str,
+    language: Option<&str>,
     theme: &UsineTheme,
 ) -> El {
     let safe_key = sanitize_key_segment(key);
@@ -312,37 +314,30 @@ pub fn unified_diff_view(
         compact_empty_state("No text changes", theme)
     } else {
         let mut rows = col().w_full().py(4.0);
-        for (idx, line) in lines.iter().enumerate() {
-            let (prefix, bg, prefix_color, text_color) = match line.kind {
+        let spans = diff_spans(
+            language,
+            lines.iter().map(|line| match line.kind {
+                DiffLineKind::Added => HunkLine::Added(&line.text),
+                DiffLineKind::Removed => HunkLine::Removed(&line.text),
+                DiffLineKind::Context => HunkLine::Context(&line.text),
+                DiffLineKind::HunkHeader => HunkLine::Boundary,
+            }),
+            theme,
+        );
+        for (idx, (line, spans)) in lines.iter().zip(spans).enumerate() {
+            let (prefix, bg, text_color) = match line.kind {
                 DiffLineKind::Added => (
-                    "+",
+                    "+ ",
                     theme.colors.run_succeeded.alpha(0.11),
-                    theme.colors.run_succeeded,
                     theme.colors.text,
                 ),
-                DiffLineKind::Removed => (
-                    "-",
-                    theme.colors.run_failed.alpha(0.11),
-                    theme.colors.run_failed,
-                    theme.colors.text,
-                ),
-                DiffLineKind::HunkHeader => (
-                    "",
-                    theme.colors.accent.alpha(0.08),
-                    theme.colors.accent,
-                    theme.colors.accent,
-                ),
-                DiffLineKind::Context => (
-                    " ",
-                    Color::TRANSPARENT,
-                    theme.colors.text_faint,
-                    theme.colors.text_muted,
-                ),
-            };
-            let display = if prefix.is_empty() {
-                line.text.clone()
-            } else {
-                format!("{prefix} {}", line.text)
+                DiffLineKind::Removed => {
+                    ("- ", theme.colors.run_failed.alpha(0.11), theme.colors.text)
+                }
+                DiffLineKind::HunkHeader => {
+                    ("", theme.colors.accent.alpha(0.08), theme.colors.accent)
+                }
+                DiffLineKind::Context => ("  ", Color::TRANSPARENT, theme.colors.text_muted),
             };
             let mut line_row = row()
                 .key(format!("{safe_key}-ln-{idx}"))
@@ -350,13 +345,9 @@ pub fn unified_diff_view(
                 .px(12.0)
                 .py(2.0)
                 .child(
-                    text(display)
+                    prefixed_code(prefix, &line.text, spans)
                         .font(theme.mono_table())
-                        .color(if line.kind == DiffLineKind::HunkHeader {
-                            prefix_color
-                        } else {
-                            text_color
-                        })
+                        .color(text_color)
                         .single_line(),
                 );
             if bg.a > 0.0 {

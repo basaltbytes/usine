@@ -21,6 +21,13 @@ use crate::ui::live_clock::LiveClockKind;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::palette::page::{self, PageButton};
 
+pub(super) fn source_language(kind: &str) -> &'static str {
+    match kind {
+        "agent" | "loop" => "markdown",
+        _ => "yaml",
+    }
+}
+
 /// Configuration metadata describing an entity edited through [`entity_editor_shell`].
 #[derive(Clone, Debug)]
 pub struct EntityEditorConfig {
@@ -519,16 +526,12 @@ pub fn entity_editor_shell(
     // 6. Main body: source editor in text_mode, structured form_body when editing, or read_body.
     let main_body = if show_editor {
         if ed.text_mode {
-            let language = match config.kind.as_str() {
-                "agent" | "loop" => "markdown",
-                _ => "yaml",
-            };
             settings_card(
                 "Configuration source",
                 None,
                 None,
                 CodeEditor::new(&ed.source_input)
-                    .language(language)
+                    .language(source_language(&config.kind))
                     .label("Configuration source")
                     .style(theme.mono_table())
                     .gutter_digits(1)

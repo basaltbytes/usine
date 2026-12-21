@@ -1,4 +1,4 @@
-use crate::state::AppState;
+use crate::state::{AppState, CachedFileDiff};
 use crate::theme::UsineTheme;
 use rune::{Color, Cursor, El, Span, col, rich, row, text};
 use usine_rune_core::walkthrough::{
@@ -63,7 +63,7 @@ fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El 
                                 .entry(gap_idx)
                                 .or_default();
                             action(exp);
-                            active.recompute_open_file_diffs();
+                            active.recompute_open_file_diffs(&s.theme);
                         }
                     })
                     .child(text(label).font(theme.mono_sm()).color(theme.colors.info))
@@ -98,39 +98,11 @@ fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El 
     bar
 }
 
-fn render_highlighted_code(
-    content: &str,
-    highlights: &[(usize, usize)],
-    code_color: Color,
-    hl_bg: Color,
-    theme: &UsineTheme,
-) -> El {
-    let spans: Vec<Span> = highlights
-        .iter()
-        .filter(|&&(s, e)| {
-            s < e
-                && e <= content.len()
-                && content.is_char_boundary(s)
-                && content.is_char_boundary(e)
-        })
-        .map(|&(s, e)| Span::new(s, e).bg(hl_bg, 0.0))
-        .collect();
-
-    if spans.is_empty() {
-        text(content.to_owned())
-            .font(theme.kit.ty.mono)
-            .color(code_color)
-    } else {
-        rich(content.to_owned(), spans)
-            .font(theme.kit.ty.mono)
-            .color(code_color)
-    }
-}
-
 pub(super) fn render_unified_row(
     file_key: &str,
     idx: usize,
     row_item: &UnifiedDiffRow,
+    spans: &[Span],
     theme: &UsineTheme,
 ) -> El {
     match row_item {
@@ -155,8 +127,7 @@ pub(super) fn render_unified_row(
             Some(*new_line),
             " ",
             code,
-            &[],
-            Color::TRANSPARENT,
+            spans,
             Color::TRANSPARENT,
             theme.colors.text_faint,
             theme.colors.text_secondary,
@@ -165,15 +136,14 @@ pub(super) fn render_unified_row(
         UnifiedDiffRow::Added {
             new_line,
             text: code,
-            highlights,
+            ..
         } => unified_code_line(
             None,
             Some(*new_line),
             "+",
             code,
-            highlights,
+            spans,
             theme.colors.run_succeeded.alpha(0.09),
-            theme.colors.run_succeeded.alpha(0.26),
             theme.colors.run_succeeded,
             theme.colors.text,
             theme,
@@ -181,15 +151,14 @@ pub(super) fn render_unified_row(
         UnifiedDiffRow::Removed {
             old_line,
             text: code,
-            highlights,
+            ..
         } => unified_code_line(
             Some(*old_line),
             None,
             "−",
             code,
-            highlights,
+            spans,
             theme.colors.run_failed.alpha(0.10),
-            theme.colors.run_failed.alpha(0.26),
             theme.colors.run_failed,
             theme.colors.text,
             theme,
@@ -208,9 +177,8 @@ fn unified_code_line(
     new_num: Option<u64>,
     sign: &str,
     code: &str,
-    highlights: &[(usize, usize)],
+    spans: &[Span],
     bg: Color,
-    hl_bg: Color,
     sign_color: Color,
     code_color: Color,
     theme: &UsineTheme,
@@ -243,9 +211,12 @@ fn unified_code_line(
                 .center()
                 .child(text(sign).font(theme.kit.ty.mono).color(sign_color)),
         )
-        .child(render_highlighted_code(
-            code, highlights, code_color, hl_bg, theme,
-        ))
+        .child(
+            rich(code, spans.to_vec())
+                .nowrap()
+                .font(theme.kit.ty.mono)
+                .color(code_color),
+        )
 }
 
 const SPLIT_ROW_H: f32 = 22.0;
@@ -253,11 +224,8 @@ const SPLIT_ROW_H: f32 = 22.0;
 /// Renders Split diff rows in segments: full-width `HunkGap` / `HunkHeader` / `Meta` bands
 /// alternating with strictly 50/50 side-by-side scrollable columns of fixed-height paired lines,
 /// keeping the center divider dead-straight regardless of line length.
-pub(super) fn render_split_diff(
-    file_key: &str,
-    split_rows: &[SplitDiffRow],
-    theme: &UsineTheme,
-) -> El {
+pub(super) fn render_split_diff(file_key: &str, cached: &CachedFileDiff, theme: &UsineTheme) -> El {
+    let split_rows = &cached.split_rows;
     let mut container = col().key(format!("{file_key}-split")).w_full();
     let mut i = 0;
 
@@ -301,8 +269,10 @@ pub(super) fn render_split_diff(
                 let mut left_lines = col().w_full();
                 let mut right_lines = col().w_full();
                 while let Some(SplitDiffRow::Pair { left, right }) = split_rows.get(i) {
-                    left_lines = left_lines.child(render_split_line(left.as_ref(), theme));
-                    right_lines = right_lines.child(render_split_line(right.as_ref(), theme));
+                    left_lines =
+                        left_lines.child(render_split_line(left.as_ref(), &cached.spans, theme));
+                    right_lines =
+                        right_lines.child(render_split_line(right.as_ref(), &cached.spans, theme));
                     i += 1;
                 }
                 let left_pane = col()
@@ -335,17 +305,16 @@ pub(super) fn render_split_diff(
     container
 }
 
-fn render_split_line(cell: Option<&SplitCell>, theme: &UsineTheme) -> El {
+fn render_split_line(cell: Option<&SplitCell>, spans: &[Vec<Span>], theme: &UsineTheme) -> El {
     let base_row = row().w_full().h(SPLIT_ROW_H).px(6.0).gap(6.0).center_y();
 
     let Some(cell) = cell else {
         return base_row.fill(theme.colors.panel.alpha(0.35));
     };
 
-    let (sign, bg, hl_bg, sign_color, code_color) = match cell.kind {
+    let (sign, bg, sign_color, code_color) = match cell.kind {
         SplitCellKind::Context => (
             " ",
-            Color::TRANSPARENT,
             Color::TRANSPARENT,
             theme.colors.text_faint,
             theme.colors.text_secondary,
@@ -353,14 +322,12 @@ fn render_split_line(cell: Option<&SplitCell>, theme: &UsineTheme) -> El {
         SplitCellKind::Added => (
             "+",
             theme.colors.run_succeeded.alpha(0.09),
-            theme.colors.run_succeeded.alpha(0.26),
             theme.colors.run_succeeded,
             theme.colors.text,
         ),
         SplitCellKind::Removed => (
             "−",
             theme.colors.run_failed.alpha(0.10),
-            theme.colors.run_failed.alpha(0.26),
             theme.colors.run_failed,
             theme.colors.text,
         ),
@@ -382,11 +349,10 @@ fn render_split_line(cell: Option<&SplitCell>, theme: &UsineTheme) -> El {
                 .center()
                 .child(text(sign).font(theme.kit.ty.mono).color(sign_color)),
         )
-        .child(render_highlighted_code(
-            &cell.text,
-            &cell.highlights,
-            code_color,
-            hl_bg,
-            theme,
-        ))
+        .child(
+            rich(&cell.text, spans[cell.unified_index].clone())
+                .nowrap()
+                .font(theme.kit.ty.mono)
+                .color(code_color),
+        )
 }

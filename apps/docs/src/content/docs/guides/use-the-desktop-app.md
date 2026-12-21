@@ -199,6 +199,7 @@ Open a task from **Board** or **Tasks**. If the project has several repositories
 
 - On **Result**, select **Download JSON** beside a step output and choose where to save `<name>.json`. The app marks outputs removed by the retention policy as **Pruned**.
 - If the server returned only part of an issue or pull request description, select **The rest is on GitHub** to read the full text.
+- On **Walkthrough**, code excerpts and file diffs use syntax highlighting for recognized file types. In **Unified** and **Split** views, a stronger background marks the words that changed.
 - On **Files**, compare the whole pull request or select an attempt that pushed commits. If only the whole pull request is available, the page tells you whether usine recorded any attempts for that pull request and whether they pushed new commits.
 
 ## Check when a page last updated
@@ -243,6 +244,7 @@ If the run is waiting for CI, select **Waiting for CI** in the task summary to o
 
 If you see **Personal token**, attempts use the named account's GitHub token. The token has access to every repository that account can access and has no expiry. With `permissions: read`, only the pre-push hook stops pushes. The token still allows writes through the GitHub API.
 
+- Expand a file edit in the transcript to see the diff. The app uses the file path to choose syntax colors for added, removed, and unchanged lines.
 - In the transcript, tool output shows the first 16,000 characters. Select **Show all** to read the full output in the same block. **Copy** copies the full output even before you expand it.
 - To inspect the event that opened the run, select **Trigger** and expand **Raw details**. Use **Copy code** on the highlighted JSON block to copy the payload.
 - **Retry** uses the saved agent definition. **Retry with current agent** appears when the definition has changed since the run and the server allows the action.
@@ -279,7 +281,7 @@ For an issue or pull request loop, set [**Item access**](/reference/configuratio
 
 The server supplies the starting configuration for new entities. In an editor, select **Edit as text** to work in YAML or Markdown. The server checks your draft as you type. Use the line numbers beside the text to find a reported error. If a file fails to load, the editor explains what went wrong and shows the failing expression when the server supplies one. Correct any errors before selecting **Edit as form**.
 
-When the entity has a revision, **Changed by** shows who made the last change and how long ago. Select **View history** to see revisions for the open entity.
+When the entity has a revision, **Changed by** shows who made the last change and how long ago. Select **View history** to see revisions for the open entity. History highlights JSON objects and arrays and displays string values as plain text. If someone else saves a change while you edit, the conflict diff uses the same YAML or Markdown highlighting as the source editor.
 
 - To save from a configuration form or the source editor, press **Command+Enter** on macOS or **Ctrl+Enter** on Windows and Linux.
 - In the label form, the same shortcut applies the label and saves pending Flow changes. To stage the label without saving, use the form button. **Command+S** on macOS or **Ctrl+S** on Windows and Linux saves pending changes on **Loops**.

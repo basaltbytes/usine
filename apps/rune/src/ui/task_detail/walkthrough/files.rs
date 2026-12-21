@@ -351,7 +351,7 @@ fn render_entry_row(
                     );
                 }
                 if let Some(active) = s.active_task.as_mut() {
-                    active.recompute_open_file_diffs();
+                    active.recompute_open_file_diffs(&s.theme);
                 }
             }
         })

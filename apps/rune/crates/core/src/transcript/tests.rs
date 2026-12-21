@@ -640,7 +640,7 @@ fn present_tool_covers_command_read_edit_agent_mcp_wrapped_and_text_blocks() {
     assert!(edit_patched.patch_first);
     assert!(matches!(
         &edit_patched.output_sections[0],
-        ToolSection::Code { language, .. } if language == "diff"
+        ToolSection::Diff { path: Some(path), .. } if path == "src/count.ts"
     ));
 
     // 4. Edit with old_string/new_string and no patch -> Before/After in input, patch_first == false
@@ -656,6 +656,22 @@ fn present_tool_covers_command_read_edit_agent_mcp_wrapped_and_text_blocks() {
     assert!(matches!(
         &edit_raw.input_sections[0],
         ToolSection::Code { title, text, .. } if title == "Before" && text == "old"
+    ));
+
+    // A Codex edit needs the patch path for syntax highlighting before the output arrives.
+    let change_in = json!({
+        "type": "fileChange",
+        "status": "inProgress",
+        "changes": [{
+            "path": "src/count.rs",
+            "kind": { "type": "update" },
+            "diff": "@@ -1 +1 @@\n-let count = 1;\n+let count = 2;"
+        }]
+    });
+    let pending = present_tool("file_change", Some(&change_in), None);
+    assert!(matches!(
+        pending.input_sections.as_slice(),
+        [ToolSection::Diff { path: Some(path), .. }] if path == "src/count.rs"
     ));
 
     // 5. Agent delegation

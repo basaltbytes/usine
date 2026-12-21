@@ -5,7 +5,7 @@ use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{ConfigFileError, ReloadPreflightCause};
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 
-use super::shell::reload_entity_from_latest;
+use super::shell::{reload_entity_from_latest, source_language};
 use super::{format_agent_markdown, status_pill, unified_diff_view};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
@@ -225,6 +225,7 @@ pub fn render_write_error_banner(
                     ),
                     before_text,
                     &latest.text,
+                    Some(source_language(kind)),
                     theme,
                 ));
             } else {

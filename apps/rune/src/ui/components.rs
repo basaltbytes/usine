@@ -2,6 +2,7 @@
 mod badges;
 mod brand;
 mod cards;
+pub(crate) mod code_lines;
 mod controls;
 mod forms;
 mod gate;

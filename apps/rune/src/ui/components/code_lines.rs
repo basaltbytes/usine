@@ -1,0 +1,228 @@
+//! Syntax spans for inline code and diffs.
+
+use crate::theme::UsineTheme;
+use rune::{Color, El, Span, rich};
+use rune_kit::syntax::{Syntax, SyntaxTheme, highlight, known};
+
+pub(crate) fn syntax_theme(theme: &UsineTheme) -> SyntaxTheme {
+    let c = &theme.colors;
+    SyntaxTheme::from_kit(&theme.kit)
+        .with(Syntax::Keyword, c.accent)
+        .with(Syntax::String, c.run_succeeded)
+        .with(Syntax::Number, c.needs_you)
+        .with(Syntax::Comment, c.text_faint)
+        .with(Syntax::Type, c.warning)
+        .with(Syntax::Function, c.run_active)
+        .with(Syntax::Property, c.info)
+        .with(Syntax::Punctuation, c.text_muted)
+        .with(Syntax::Inserted, c.run_succeeded)
+        .with(Syntax::Deleted, c.run_failed)
+        .with(Syntax::Parameter, c.text_secondary)
+        .with(Syntax::Heading, c.accent)
+        .with(Syntax::Link, c.info)
+        .with(Syntax::Operator, c.info)
+        .with(Syntax::Regex, c.run_failed)
+        .with(Syntax::Attribute, c.warning)
+        .with(Syntax::Variable, c.text)
+}
+
+/// Keeps the lexer state across lines and returns byte ranges local to each line.
+pub(crate) fn line_spans(
+    language: Option<&str>,
+    lines: &[&str],
+    theme: &SyntaxTheme,
+) -> Vec<Vec<Span>> {
+    let mut result = vec![Vec::new(); lines.len()];
+    if lines.is_empty() || !language.is_some_and(known) {
+        return result;
+    }
+    let source = lines.join("\n");
+    let spans = theme.spans(&highlight(language, &source), 0);
+    let mut spans = spans.into_iter().peekable();
+    let mut start = 0;
+    for (line, output) in lines.iter().zip(&mut result) {
+        let end = start + line.len() as u32;
+        while let Some(span) = spans.peek().filter(|s| s.start < end) {
+            let from = span.start.saturating_sub(start);
+            let to = span.end.min(end).saturating_sub(start);
+            if from < to {
+                output.push(Span {
+                    start: from,
+                    end: to,
+                    ..span.clone()
+                });
+            }
+            if span.end > end {
+                break;
+            }
+            spans.next();
+        }
+        start = end + 1;
+    }
+    result
+}
+
+pub(crate) enum HunkLine<'a> {
+    Added(&'a str),
+    Removed(&'a str),
+    Context(&'a str),
+    Boundary,
+    Meta,
+}
+
+/// Highlight each side independently. Context participates in both parses but displays
+/// the new side's colors, even when a removed line opened a multiline token.
+pub(crate) fn diff_spans<'a>(
+    language: Option<&str>,
+    lines: impl Iterator<Item = HunkLine<'a>>,
+    theme: &UsineTheme,
+) -> Vec<Vec<Span>> {
+    let lines: Vec<_> = lines.collect();
+    let mut result = vec![Vec::new(); lines.len()];
+    if !language.is_some_and(known) {
+        return result;
+    }
+    let syntax = syntax_theme(theme);
+    let mut offset = 0;
+    for hunk in lines.chunk_by(|_, next| !matches!(next, HunkLine::Boundary)) {
+        for old in [true, false] {
+            let (indices, source): (Vec<_>, Vec<_>) = hunk
+                .iter()
+                .enumerate()
+                .filter_map(|(i, line)| {
+                    let text = match line {
+                        HunkLine::Removed(text) if old => text,
+                        HunkLine::Added(text) if !old => text,
+                        HunkLine::Context(text) => text,
+                        _ => return None,
+                    };
+                    Some((offset + i, *text))
+                })
+                .unzip();
+            for (index, spans) in indices
+                .into_iter()
+                .zip(line_spans(language, &source, &syntax))
+            {
+                result[index] = spans;
+            }
+        }
+        offset += hunk.len();
+    }
+    result
+}
+
+/// Merge overlapping styles once when the file opens, before drawing either layout.
+pub(crate) fn with_word_changes(
+    code: &str,
+    mut spans: Vec<Span>,
+    changes: &[(usize, usize)],
+    background: Color,
+) -> Vec<Span> {
+    if changes.is_empty() {
+        return spans;
+    }
+    for &(start, end) in changes {
+        if start < end && code.get(start..end).is_some() {
+            spans.push(Span::new(start, end).bg(background, 0.0));
+        }
+    }
+    rune::text::flatten_spans(&spans)
+}
+
+/// Leave the diff marker in the row's base color.
+pub(crate) fn prefixed_code(prefix: &str, code: &str, mut spans: Vec<Span>) -> El {
+    for span in &mut spans {
+        span.start += prefix.len() as u32;
+        span.end += prefix.len() as u32;
+    }
+    rich(format!("{prefix}{code}"), spans)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rust_keyword_uses_the_code_panel_color() {
+        let syntax = syntax_theme(&UsineTheme::mocha());
+        let spans = line_spans(Some("rust"), &["let x = 1;"], &syntax);
+        let keyword = &spans[0][0];
+        assert_eq!(keyword.start, 0);
+        assert!(keyword.end >= 3 && keyword.end <= 4);
+        assert_eq!(keyword.color, Some(syntax.color(Syntax::Keyword)));
+    }
+
+    #[test]
+    fn unsupported_languages_keep_every_line_plain() {
+        let syntax = syntax_theme(&UsineTheme::mocha());
+        for lang in [None, Some("unknown-language")] {
+            let spans = line_spans(lang, &["let x = 1;", ""], &syntax);
+            assert_eq!(spans, [vec![], vec![]]);
+        }
+    }
+
+    #[test]
+    fn comment_color_continues_across_lines() {
+        let syntax = syntax_theme(&UsineTheme::mocha());
+        let lines = ["/* start", "middle", "end */"];
+        let spans = line_spans(Some("rust"), &lines, &syntax);
+        for (line, spans) in lines.iter().zip(spans) {
+            assert_eq!(
+                spans,
+                [Span::new(0, line.len()).color(syntax.color(Syntax::Comment))]
+            );
+        }
+    }
+
+    #[test]
+    fn spans_stay_on_utf8_boundaries_after_multibyte_text() {
+        let syntax = syntax_theme(&UsineTheme::mocha());
+        let lines = ["// 🦀", r#"let café = "☕";"#];
+        let spans = line_spans(Some("rust"), &lines, &syntax);
+        assert!(
+            spans[1]
+                .iter()
+                .any(|s| s.color == Some(syntax.color(Syntax::String)))
+        );
+        for (line, spans) in lines.iter().zip(spans) {
+            for span in spans {
+                assert!(line.get(span.start as usize..span.end as usize).is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn word_background_preserves_the_keyword_color() {
+        let theme = UsineTheme::mocha();
+        let syntax = syntax_theme(&theme);
+        let code = "let x = 1;";
+        let spans = line_spans(Some("rust"), &[code], &syntax);
+        let bg = theme.colors.run_succeeded.alpha(0.26);
+        let merged = with_word_changes(code, spans[0].clone(), &[(0, 5)], bg);
+        assert!(merged.iter().any(|span| span.start == 0
+            && span.end >= 3
+            && span.color == Some(syntax.color(Syntax::Keyword))
+            && span.bg == Some(bg)));
+        assert!(merged.iter().all(|span| span.end <= 5 || span.bg.is_none()));
+    }
+
+    #[test]
+    fn comments_do_not_leak_between_sides_or_hunks() {
+        let theme = UsineTheme::mocha();
+        let lines = [
+            HunkLine::Removed("/*"),
+            HunkLine::Added("let x = 1;"),
+            HunkLine::Context("let y = 2;"),
+            HunkLine::Removed("still a comment */"),
+            HunkLine::Added("/*"),
+            HunkLine::Boundary,
+            HunkLine::Context("let z = 3;"),
+        ];
+        let spans = diff_spans(Some("rust"), lines.into_iter(), &theme);
+        for i in [1, 2, 6] {
+            assert_eq!(spans[i][0].color, Some(theme.colors.accent));
+        }
+        assert_eq!(spans[3][0].color, Some(theme.colors.text_faint));
+        assert!(spans[5].is_empty());
+    }
+}

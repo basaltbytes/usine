@@ -245,25 +245,7 @@ pub fn build_file_diff_rows(
                         &mut unified_rows,
                         &mut split_rows,
                     );
-                    unified_rows.push(UnifiedDiffRow::Context {
-                        old_line,
-                        new_line,
-                        text: text.clone(),
-                    });
-                    split_rows.push(SplitDiffRow::Pair {
-                        left: Some(SplitCell {
-                            line: old_line,
-                            kind: SplitCellKind::Context,
-                            text: text.clone(),
-                            highlights: Vec::new(),
-                        }),
-                        right: Some(SplitCell {
-                            line: new_line,
-                            kind: SplitCellKind::Context,
-                            text: text.clone(),
-                            highlights: Vec::new(),
-                        }),
-                    });
+                    push_context(old_line, new_line, text, &mut unified_rows, &mut split_rows);
                     old_line = old_line.saturating_add(1);
                     new_line = new_line.saturating_add(1);
                 }
@@ -372,7 +354,7 @@ fn emit_gap(
 
     let exp = expansions.get(&gap_index).copied().unwrap_or_default();
 
-    let push_context =
+    let expand_line =
         |offset: usize, u_rows: &mut Vec<UnifiedDiffRow>, s_rows: &mut Vec<SplitDiffRow>| {
             let old_line = old_start.saturating_add(offset as u64);
             let new_line = new_start.saturating_add(offset as u64);
@@ -391,27 +373,8 @@ fn emit_gap(
                             .and_then(|idx| lines.get(idx).copied())
                     })
                 })
-                .unwrap_or("")
-                .to_owned();
-            u_rows.push(UnifiedDiffRow::Context {
-                old_line,
-                new_line,
-                text: text.clone(),
-            });
-            s_rows.push(SplitDiffRow::Pair {
-                left: Some(SplitCell {
-                    line: old_line,
-                    kind: SplitCellKind::Context,
-                    text: text.clone(),
-                    highlights: Vec::new(),
-                }),
-                right: Some(SplitCell {
-                    line: new_line,
-                    kind: SplitCellKind::Context,
-                    text,
-                    highlights: Vec::new(),
-                }),
-            });
+                .unwrap_or("");
+            push_context(old_line, new_line, text, u_rows, s_rows);
         };
 
     if !can_expand {
@@ -432,13 +395,13 @@ fn emit_gap(
 
     if exp.all || exp.top.saturating_add(exp.bottom) >= count {
         for offset in 0..count {
-            push_context(offset, unified_rows, split_rows);
+            expand_line(offset, unified_rows, split_rows);
         }
         return;
     }
 
     for offset in 0..exp.top {
-        push_context(offset, unified_rows, split_rows);
+        expand_line(offset, unified_rows, split_rows);
     }
 
     let rem_start = exp.top;
@@ -459,8 +422,33 @@ fn emit_gap(
     split_rows.push(SplitDiffRow::HunkGap(gap));
 
     for offset in count.saturating_sub(exp.bottom)..count {
-        push_context(offset, unified_rows, split_rows);
+        expand_line(offset, unified_rows, split_rows);
     }
+}
+
+fn push_context(
+    old_line: u64,
+    new_line: u64,
+    text: &str,
+    unified_rows: &mut Vec<UnifiedDiffRow>,
+    split_rows: &mut Vec<SplitDiffRow>,
+) {
+    let unified_index = unified_rows.len();
+    let cell = |line| SplitCell {
+        line,
+        kind: SplitCellKind::Context,
+        text: text.to_owned(),
+        unified_index,
+    };
+    unified_rows.push(UnifiedDiffRow::Context {
+        old_line,
+        new_line,
+        text: text.to_owned(),
+    });
+    split_rows.push(SplitDiffRow::Pair {
+        left: Some(cell(old_line)),
+        right: Some(cell(new_line)),
+    });
 }
 
 fn flush_change_run(
@@ -473,48 +461,44 @@ fn flush_change_run(
         return;
     }
 
-    let pair_count = removed.len().min(added.len());
-    let mut rem_highlights: Vec<Vec<(usize, usize)>> = vec![Vec::new(); removed.len()];
-    let mut add_highlights: Vec<Vec<(usize, usize)>> = vec![Vec::new(); added.len()];
-
-    for idx in 0..pair_count {
-        let (r_hl, a_hl) = compute_word_diff(&removed[idx].1, &added[idx].1);
-        rem_highlights[idx] = r_hl;
-        add_highlights[idx] = a_hl;
-    }
-
-    for (idx, (old_line, text)) in removed.iter().enumerate() {
-        unified_rows.push(UnifiedDiffRow::Removed {
-            old_line: *old_line,
-            text: text.clone(),
-            highlights: rem_highlights[idx].clone(),
-        });
-    }
-    for (idx, (new_line, text)) in added.iter().enumerate() {
-        unified_rows.push(UnifiedDiffRow::Added {
-            new_line: *new_line,
-            text: text.clone(),
-            highlights: add_highlights[idx].clone(),
-        });
-    }
-
-    let total_pairs = removed.len().max(added.len());
-    for idx in 0..total_pairs {
+    let removed_start = unified_rows.len();
+    let added_start = removed_start + removed.len();
+    for idx in 0..removed.len().max(added.len()) {
         let left = removed.get(idx).map(|(line, text)| SplitCell {
             line: *line,
             kind: SplitCellKind::Removed,
             text: text.clone(),
-            highlights: rem_highlights[idx].clone(),
+            unified_index: removed_start + idx,
         });
         let right = added.get(idx).map(|(line, text)| SplitCell {
             line: *line,
             kind: SplitCellKind::Added,
             text: text.clone(),
-            highlights: add_highlights[idx].clone(),
+            unified_index: added_start + idx,
         });
         split_rows.push(SplitDiffRow::Pair { left, right });
     }
 
-    removed.clear();
-    added.clear();
+    let mut added_highlights = vec![Vec::new(); added.len()];
+    for (idx, (old_line, text)) in removed.drain(..).enumerate() {
+        let highlights = if let Some((_, new_text)) = added.get(idx) {
+            let (old, new) = compute_word_diff(&text, new_text);
+            added_highlights[idx] = new;
+            old
+        } else {
+            Vec::new()
+        };
+        unified_rows.push(UnifiedDiffRow::Removed {
+            old_line,
+            text,
+            highlights,
+        });
+    }
+    for ((new_line, text), highlights) in added.drain(..).zip(added_highlights) {
+        unified_rows.push(UnifiedDiffRow::Added {
+            new_line,
+            text,
+            highlights,
+        });
+    }
 }

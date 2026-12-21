@@ -51,6 +51,11 @@ pub enum ToolActivity {
 /// One structured display section of a tool call's input or output.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToolSection {
+    Diff {
+        title: String,
+        path: Option<String>,
+        patch: String,
+    },
     Code {
         title: String,
         text: String,
@@ -217,7 +222,7 @@ pub fn present_tool(name: &str, input: Option<&Value>, output: Option<&Value>) -
         && view
             .output_sections
             .iter()
-            .any(|s| matches!(s, ToolSection::Code { language, .. } if language == "diff"));
+            .any(|s| matches!(s, ToolSection::Diff { .. }));
     view
 }
 

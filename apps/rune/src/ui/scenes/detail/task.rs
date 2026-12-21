@@ -571,5 +571,5 @@ fn walkthrough(state: &mut AppState, blocks: Option<serde_json::Value>) {
     ts.walkthrough
         .expanded_files
         .insert("wt-block-2-0:p0:src/state/transcript_reducer.rs".to_owned());
-    ts.recompute_open_file_diffs();
+    ts.recompute_open_file_diffs(&state.theme);
 }

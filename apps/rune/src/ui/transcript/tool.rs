@@ -9,7 +9,7 @@ use crate::ui::components::{open_external_url, panel_card, usine_mark_running_el
 use crate::ui::live_clock::LiveClockKind;
 use chrono::DateTime;
 use panels::diff_panel_el;
-pub use panels::{build_ansi_rich_content, code_panel_el, render_ansi_terminal_el, syntax_theme};
+pub use panels::{build_ansi_rich_content, code_panel_el, render_ansi_terminal_el};
 use rune::{Align, Color, Cursor, El, Icon, Tx, col, icon, row, text};
 use rune_kit::{Callout, Markdown};
 use serde_json::Value;
@@ -443,26 +443,25 @@ pub fn render_tool_sections(
     for (idx, section) in sections.iter().enumerate() {
         let sec_id = format!("{tool_key}-{direction}-{idx}");
         match section {
+            ToolSection::Diff { title, path, patch } => {
+                stack = stack.child(diff_panel_el(title, path.as_deref(), patch, &sec_id, theme));
+            }
             ToolSection::Code {
                 title,
                 text: body,
                 language,
             } => {
-                if language == "diff" {
-                    stack = stack.child(diff_panel_el(title, body, &sec_id, theme));
+                let is_terminal = language == "terminal"
+                    || (language == "text"
+                        && (category == ToolCategory::Command || body.contains('\x1b')));
+                let lang = if is_terminal {
+                    "terminal"
                 } else {
-                    let is_terminal = language == "terminal"
-                        || (language == "text"
-                            && (category == ToolCategory::Command || body.contains('\x1b')));
-                    let lang = if is_terminal {
-                        "terminal"
-                    } else {
-                        language.as_str()
-                    };
-                    stack = stack.child(code_panel_el(
-                        title, body, lang, is_error, &sec_id, scope, state,
-                    ));
-                }
+                    language.as_str()
+                };
+                stack = stack.child(code_panel_el(
+                    title, body, lang, is_error, &sec_id, scope, state,
+                ));
             }
             ToolSection::Text { title, text: body } => {
                 let md = Markdown::new(body)

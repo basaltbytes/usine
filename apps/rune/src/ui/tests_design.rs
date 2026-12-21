@@ -2,6 +2,7 @@
 
 mod settings_tabs;
 mod surfaces;
+mod syntax;
 
 use std::collections::BTreeMap;
 

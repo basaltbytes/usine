@@ -4,12 +4,14 @@
 use crate::theme::tone_border;
 use std::collections::HashSet;
 
-use rune::{Color, Cursor, El, Tx, col, icon, row, text};
+use rune::{Color, Cursor, El, Span, Tx, col, icon, rich, row, text};
+use rune_kit::syntax::lang_for_path;
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar, SegmentedControl};
 use usine_rune_core::walkthrough::{CodeBlock, CodeView, build_code_excerpt_unified, sha256_hex};
 
 use crate::state::AppState;
 use crate::theme::icons;
+use crate::ui::components::code_lines::{line_spans, syntax_theme};
 use crate::ui::components::{inset_header_corners, open_external_url, panel_card};
 use crate::ui::task_detail::walkthrough::WalkthroughCtx;
 
@@ -184,11 +186,13 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
     }
 
     if !collapsed {
+        let lines: Vec<_> = block.lines.iter().map(String::as_str).collect();
+        let spans = line_spans(lang_for_path(&block.file), &lines, &syntax_theme(theme));
         let body = match active_view {
             CodeView::Plain | CodeView::Change => {
-                render_code_lines(block, active_view, block_key, ctx)
+                render_code_lines(block, active_view, block_key, ctx, spans)
             }
-            CodeView::Diff => render_code_diff(block, block_key, ctx),
+            CodeView::Diff => render_code_diff(block, block_key, ctx, spans),
         };
         card = card.child(body);
     }
@@ -201,13 +205,14 @@ fn render_code_lines(
     view: CodeView,
     block_key: &str,
     ctx: &WalkthroughCtx<'_>,
+    spans: Vec<Vec<Span>>,
 ) -> El {
     let theme = ctx.theme;
     let changed: HashSet<u64> = block.changed.iter().copied().collect();
     let marked: HashSet<u64> = block.mark.iter().copied().collect();
 
     let mut rows = col().key(format!("{block_key}-lines")).w_full().py(6.0);
-    for (idx, line) in block.lines.iter().enumerate() {
+    for (idx, (line, spans)) in block.lines.iter().zip(spans).enumerate() {
         let abs_line = block.from.saturating_add(idx as u64);
         let is_changed = view == CodeView::Change && changed.contains(&abs_line);
         let is_marked = marked.contains(&abs_line);
@@ -245,7 +250,8 @@ fn render_code_lines(
                 ),
             )
             .child(
-                text(line.clone())
+                rich(line.clone(), spans)
+                    .nowrap()
                     .font(theme.kit.ty.mono)
                     .color(theme.colors.text),
             );
@@ -267,7 +273,12 @@ fn render_code_lines(
         .scroll_bars_xy_styled(theme.scroll_bar(), theme.scroll_bar().horizontal())
 }
 
-fn render_code_diff(block: &CodeBlock, block_key: &str, ctx: &WalkthroughCtx<'_>) -> El {
+fn render_code_diff(
+    block: &CodeBlock,
+    block_key: &str,
+    ctx: &WalkthroughCtx<'_>,
+    spans: Vec<Vec<Span>>,
+) -> El {
     let theme = ctx.theme;
     let unified = build_code_excerpt_unified(block);
     if unified.is_empty() {
@@ -288,14 +299,8 @@ fn render_code_diff(block: &CodeBlock, block_key: &str, ctx: &WalkthroughCtx<'_>
     let mut old_line = block.from;
     let mut new_line = block.from;
 
-    for raw_line in unified.lines() {
-        // Hide synthetic `---`, `+++`, and `@@` header lines cleanly.
-        if raw_line.starts_with("--- ")
-            || raw_line.starts_with("+++ ")
-            || raw_line.starts_with("@@ ")
-        {
-            continue;
-        }
+    // The synthetic excerpt has three headers followed by one row per source line.
+    for (raw_line, spans) in unified.lines().skip(3).zip(spans) {
         let (old_str, new_str, sign, body, bg, sign_color, code_color) =
             if let Some(added) = raw_line.strip_prefix('+') {
                 let n = new_line;
@@ -366,7 +371,8 @@ fn render_code_diff(block: &CodeBlock, block_key: &str, ctx: &WalkthroughCtx<'_>
                         .child(text(sign).font(theme.kit.ty.mono).color(sign_color)),
                 )
                 .child(
-                    text(body.to_owned())
+                    rich(body, spans)
+                        .nowrap()
                         .font(theme.kit.ty.mono)
                         .color(code_color),
                 ),
