@@ -3,7 +3,6 @@
 mod quote;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use rune::TextEdit;
 use rune_kit::diff::{Annotation, DiffState, LineRange};
@@ -11,14 +10,9 @@ use usine_rune_core::api::types::{ConversationAnchorPayload, ConversationView, T
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 
 use super::{AppState, TaskState, TaskTab};
-use quote::Quote;
+use quote::{Quote, Selection, SelectionProblem};
 
 pub const QUESTION: &str = "review-question";
-
-fn request_id() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    NEXT.fetch_add(1, Ordering::Relaxed)
-}
 
 #[derive(Debug)]
 pub struct Note {
@@ -77,12 +71,86 @@ fn notes(view: &ConversationView) -> Vec<Note> {
 enum Lookup {
     #[default]
     Idle,
-    Loading {
-        request: u64,
-        again: bool,
+    Loading(u64),
+    Ready(u64),
+    Failed(u64, String),
+}
+
+#[derive(Default, Debug)]
+enum Draft {
+    #[default]
+    None,
+    Editing {
+        selection: Result<Quote, SelectionProblem>,
+        input: TextEdit,
+        error: Option<String>,
     },
-    Ready,
-    Failed(String),
+    Sending {
+        quote: Quote,
+        input: TextEdit,
+        request: u64,
+    },
+}
+
+impl Draft {
+    fn edit(&mut self, selection: Result<Quote, SelectionProblem>) -> bool {
+        let input = match self {
+            Self::None => TextEdit::default(),
+            Self::Editing { input, .. } => std::mem::take(input),
+            Self::Sending { .. } => return false,
+        };
+        *self = Self::Editing {
+            selection,
+            input,
+            error: None,
+        };
+        true
+    }
+
+    fn cancel(&mut self) -> bool {
+        if !matches!(self, Self::Editing { .. }) {
+            return false;
+        }
+        *self = Self::None;
+        true
+    }
+
+    fn can_send(&self) -> bool {
+        matches!(self, Self::Editing { selection: Ok(_), input, .. } if !input.text.trim().is_empty())
+    }
+
+    fn send(&mut self, request: u64) -> Option<String> {
+        match std::mem::take(self) {
+            Self::Editing {
+                selection: Ok(quote),
+                input,
+                ..
+            } if !input.text.trim().is_empty() => {
+                let body = quote.message(input.text.trim());
+                *self = Self::Sending {
+                    quote,
+                    input,
+                    request,
+                };
+                Some(body)
+            }
+            other => {
+                *self = other;
+                None
+            }
+        }
+    }
+
+    fn fail(&mut self, message: &str) {
+        *self = match std::mem::take(self) {
+            Self::Sending { quote, input, .. } => Self::Editing {
+                selection: Ok(quote),
+                input,
+                error: Some(message.into()),
+            },
+            other => other,
+        };
+    }
 }
 
 #[derive(Default, Debug)]
@@ -90,10 +158,7 @@ pub struct TaskReview {
     pub conversation: Option<String>,
     pub notes: Vec<Note>,
     pub open: Option<u64>,
-    pub draft: Option<Quote>,
-    pub input: TextEdit,
-    pub error: Option<String>,
-    pub sending: Option<u64>,
+    draft: Draft,
     lookup: Lookup,
 }
 
@@ -107,44 +172,87 @@ impl TaskReview {
         matches!(self.lookup, Lookup::Idle)
     }
 
+    pub(super) fn interrupt(&mut self) {
+        self.leave();
+        self.draft
+            .fail("The connection closed before the server confirmed your question.");
+    }
+
+    pub fn sending(&self) -> Option<u64> {
+        match self.draft {
+            Draft::Sending { request, .. } => Some(request),
+            _ => None,
+        }
+    }
+
+    pub fn input(&self) -> Option<&TextEdit> {
+        match &self.draft {
+            Draft::None => None,
+            Draft::Editing { input, .. } | Draft::Sending { input, .. } => Some(input),
+        }
+    }
+
+    pub fn edit_input(&mut self) -> Option<&mut TextEdit> {
+        match &mut self.draft {
+            Draft::Editing { input, .. } => Some(input),
+            _ => None,
+        }
+    }
+
+    pub fn selection(&self) -> Option<Result<&Quote, &SelectionProblem>> {
+        match &self.draft {
+            Draft::None => None,
+            Draft::Editing { selection, .. } => Some(selection.as_ref()),
+            Draft::Sending { quote, .. } => Some(Ok(quote)),
+        }
+    }
+
     pub(super) fn annotate(&self, pull: u64, diff: &mut DiffState) {
         let mut annotations = Vec::new();
         for note in &self.notes {
-            let q = &note.quote;
-            if q.pull == pull
-                && let Some(file) = diff.file_index(&q.path)
-                && q.matches(diff, file)
+            let range = &note.quote.range;
+            if range.pull == pull
+                && let Some(file) = diff.file_index(&range.path)
+                && note.quote.matches(diff, file)
             {
-                annotations.push(Annotation::new(file, q.last_line(), note.key()));
+                annotations.push(Annotation::new(file, range.last_line(), note.key()));
             }
         }
-        if let Some(q) = &self.draft
-            && q.pull == pull
-            && let Some(file) = diff.file_index(&q.path)
-            && (q.problem().is_some() || q.matches(diff, file))
-        {
-            annotations.push(Annotation::new(file, q.last_line(), QUESTION));
+        if let Some(selection) = self.selection() {
+            let range = match selection {
+                Ok(q) => &q.range,
+                Err(problem) => &problem.range,
+            };
+            if range.pull == pull
+                && let Some(file) = diff.file_index(&range.path)
+                && selection.ok().is_none_or(|q| q.matches(diff, file))
+            {
+                annotations.push(Annotation::new(file, range.last_line(), QUESTION));
+            }
         }
         diff.set_annotations(annotations);
     }
 
     pub fn problem(&self) -> Option<&str> {
-        if let Some(problem) = self.draft.as_ref().and_then(Quote::problem) {
-            Some(problem)
-        } else if let Some(error) = self.error.as_deref() {
-            Some(error)
-        } else if let Lookup::Failed(error) = &self.lookup {
-            Some(error)
-        } else {
-            None
+        match &self.draft {
+            Draft::Editing {
+                selection: Err(problem),
+                ..
+            } => Some(problem.message),
+            Draft::Editing {
+                error: Some(error), ..
+            } => Some(error),
+            Draft::Editing { .. } => match &self.lookup {
+                Lookup::Failed(_, error) => Some(error),
+                _ => None,
+            },
+            _ => None,
         }
     }
 
     pub fn can_send(&self) -> bool {
-        self.sending.is_none()
-            && self.draft.as_ref().is_some_and(|q| q.problem().is_none())
-            && !self.input.text.trim().is_empty()
-            && (self.conversation.is_some() || !matches!(self.lookup, Lookup::Loading { .. }))
+        self.draft.can_send()
+            && (self.conversation.is_some() || !matches!(self.lookup, Lookup::Loading(_)))
     }
 }
 
@@ -160,18 +268,20 @@ impl TaskState {
     }
 
     pub fn ask_about_lines(&mut self, pull: u64, head: &str, range: LineRange) {
-        if self.review.sending.is_some() {
-            return;
-        }
         let Some(diff) = self.pr_diff_states.get_mut(&pull) else {
             return;
         };
-        let Some(quote) = Quote::selected(diff, range, pull, head) else {
+        let Some(selection) = Selection::from_diff(diff, range, pull) else {
             return;
         };
+        if !self
+            .review
+            .draft
+            .edit(Quote::selected(diff, range.file, selection, head))
+        {
+            return;
+        }
         diff.set_selection(Some(range));
-        self.review.draft = Some(quote);
-        self.review.error = None;
         self.review.open = None;
         self.annotate_reviews();
     }
@@ -183,26 +293,22 @@ impl TaskState {
         if self.review.open.take().is_some() {
             return true;
         }
-        if self.review.draft.is_some()
-            && self.review.input.text.is_empty()
-            && self.review.sending.is_none()
-        {
-            self.cancel_question();
-            return true;
+        self.review
+            .input()
+            .is_some_and(|input| input.text.is_empty())
+            && self.cancel_question()
+    }
+
+    pub fn cancel_question(&mut self) -> bool {
+        if !self.review.draft.cancel() {
+            return false;
         }
-        false
-    }
-
-    pub fn cancel_question(&mut self) {
-        self.review.draft = None;
-        self.review.input = TextEdit::default();
-        self.review.error = None;
-        self.review.sending = None;
         self.annotate_reviews();
+        true
     }
 
-    pub fn set_review(&mut self, view: Option<&ConversationView>) {
-        self.review.lookup = Lookup::Ready;
+    pub fn set_review(&mut self, request: u64, view: Option<&ConversationView>) {
+        self.review.lookup = Lookup::Ready(request);
         self.review.conversation = view.map(|v| v.conversation.id.clone());
         self.review.notes = view.map(notes).unwrap_or_default();
         self.annotate_reviews();
@@ -227,36 +333,24 @@ impl AppState {
         if task.active_tab != Some(TaskTab::Files) {
             return;
         }
-        if let Lookup::Loading { again, .. } = &mut task.review.lookup {
-            *again = true;
-            return;
-        }
-        let request = request_id();
-        task.review.lookup = Lookup::Loading {
-            request,
-            again: false,
-        };
+        let request = u64::from(self.review_requests.next().0);
+        task.review.lookup = Lookup::Loading(request);
         let cmd = AppCommand::LoadTaskReview {
             request,
             project: project.into(),
             anchor: task.anchor(),
+            conversation_id: task.review.conversation.clone(),
         };
         if !self.cmd_tx.as_ref().is_some_and(|tx| tx.send(cmd).is_ok()) {
-            task.review.lookup = Lookup::Failed("The desktop app is disconnected.".into());
+            task.review.lookup = Lookup::Failed(request, "The desktop app is disconnected.".into());
         }
     }
 
-    pub(super) fn review_changed(&mut self, id: &str) {
-        if self.active_task.as_ref().is_some_and(|task| {
-            id.is_empty()
-                || task
-                    .review
-                    .conversation
-                    .as_deref()
-                    .is_none_or(|cid| cid == id)
-        }) {
-            self.load_task_review();
+    pub fn close_task_review(&mut self) {
+        if let Some(task) = &mut self.active_task {
+            task.review.leave();
         }
+        self.send(AppCommand::CloseTaskReview);
     }
 
     pub(super) fn review_loaded(
@@ -267,22 +361,23 @@ impl AppState {
         let Some(task) = &mut self.active_task else {
             return;
         };
-        let Lookup::Loading {
-            request: pending,
-            again,
-        } = task.review.lookup
-        else {
-            return;
+        let pending = match task.review.lookup {
+            Lookup::Idle => return,
+            Lookup::Loading(id) | Lookup::Ready(id) | Lookup::Failed(id, _) => id,
         };
         if pending != request {
             return;
         }
         match result {
-            Ok(view) => task.set_review(view.as_ref()),
-            Err(error) => task.review.lookup = Lookup::Failed(error),
-        }
-        if again {
-            self.load_task_review();
+            Ok(view) => {
+                let previous = task.review.conversation.take();
+                task.set_review(request, view.as_ref());
+                if task.review.conversation != previous {
+                    let id = task.review.conversation.clone();
+                    self.send(AppCommand::SetTaskReviewConversation(id));
+                }
+            }
+            Err(error) => task.review.lookup = Lookup::Failed(request, error),
         }
     }
 
@@ -299,18 +394,15 @@ impl AppState {
         if !task.review.can_send() {
             return;
         }
-        if task.review.conversation.is_none() && !matches!(task.review.lookup, Lookup::Ready) {
+        if task.review.conversation.is_none() && !matches!(task.review.lookup, Lookup::Ready(_)) {
             self.load_task_review();
             return;
         }
-        let Some(quote) = &task.review.draft else {
-            return;
-        };
         let Some(view) = &task.task else { return };
-        let Some(body) = quote.message(task.review.input.text.trim()) else {
+        let request = u64::from(self.review_requests.next().0);
+        let Some(body) = task.review.draft.send(request) else {
             return;
         };
-        let request = request_id();
         let cmd = if let Some(id) = &task.review.conversation {
             AppCommand::SendConversationMessage {
                 conversation_id: id.clone(),
@@ -333,11 +425,8 @@ impl AppState {
                 origin: ConversationCreateOrigin::TaskReview(request),
             }
         };
-        if self.cmd_tx.as_ref().is_some_and(|tx| tx.send(cmd).is_ok()) {
-            task.review.error = None;
-            task.review.sending = Some(request);
-        } else {
-            task.review.error = Some("The desktop app is disconnected.".into());
+        if !self.cmd_tx.as_ref().is_some_and(|tx| tx.send(cmd).is_ok()) {
+            task.review.draft.fail("The desktop app is disconnected.");
         }
     }
 
@@ -349,15 +438,16 @@ impl AppState {
         let active = self
             .active_task
             .as_ref()
-            .is_some_and(|t| t.review.sending == Some(request));
+            .is_some_and(|t| t.review.sending() == Some(request));
         let Some(task) = self.task_for_question(request) else {
             return;
         };
         match result {
             Ok(created) => {
-                task.cancel_question();
+                task.review.draft = Draft::None;
+                task.annotate_reviews();
                 if let Some(view) = created {
-                    task.set_review(Some(&view));
+                    task.set_review(request, Some(&view));
                 }
                 if active {
                     self.load_task_review();
@@ -365,10 +455,7 @@ impl AppState {
                     task.review.leave();
                 }
             }
-            Err(error) => {
-                task.review.sending = None;
-                task.review.error = Some(error);
-            }
+            Err(error) => task.review.draft.fail(&error),
         }
     }
 }

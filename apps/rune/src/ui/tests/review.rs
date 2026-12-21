@@ -29,8 +29,11 @@ fn question_is_below_last_selected_line_and_moves_without_losing_text() {
     settle(&mut rt);
     click(&mut rt, "df0.o115/gutter/plus");
     let task = rt.state.active_task.as_ref().unwrap();
-    assert_eq!(task.review.input.text, "Why?");
-    assert_eq!(task.review.draft.as_ref().unwrap().side, Side::Old);
+    assert_eq!(task.review.input().unwrap().text, "Why?");
+    assert_eq!(
+        task.review.selection().unwrap().unwrap().range.side,
+        Side::Old
+    );
     assert_eq!(
         rt.elements()
             .iter()
@@ -128,7 +131,7 @@ fn range_of_201_lines_disables_send_even_with_a_question() {
     );
     diff.set_files(rune_kit::diff::parse(&patch));
     task.ask_about_lines(188, "123456789abc", range);
-    task.review.input = TextEdit::new("Why?");
+    *task.review.edit_input().unwrap() = TextEdit::new("Why?");
     rt.update(|s, tx| {
         s.active_task
             .as_mut()
@@ -193,7 +196,7 @@ fn questions_share_one_task_conversation_and_failed_replies_keep_the_draft() {
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::ConversationCreated {
-                conversation: queued,
+                conversation: queued.clone(),
                 origin,
             },
             tx,
@@ -203,9 +206,24 @@ fn questions_share_one_task_conversation_and_failed_replies_keep_the_draft() {
     assert!(rt.find("task-detail-files-layout").is_some());
     assert!(rt.find("review-input").is_none());
     assert!(collect_visible_text(&rt).iter().any(|t| t == "Queued"));
-    let AppCommand::LoadTaskReview { request, .. } = rx.try_recv().unwrap() else {
+    let AppCommand::LoadTaskReview {
+        request,
+        conversation_id,
+        ..
+    } = rx.try_recv().unwrap()
+    else {
         panic!("refresh review")
     };
+    assert_eq!(conversation_id.as_deref(), Some("review-142"));
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::TaskReviewLoaded {
+                request,
+                result: Ok(Some(queued)),
+            },
+            tx,
+        )
+    });
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::TaskReviewLoaded {
@@ -244,7 +262,14 @@ fn questions_share_one_task_conversation_and_failed_replies_keep_the_draft() {
     });
     settle(&mut rt);
     assert_eq!(
-        rt.state.active_task.as_ref().unwrap().review.input.text,
+        rt.state
+            .active_task
+            .as_ref()
+            .unwrap()
+            .review
+            .input()
+            .unwrap()
+            .text,
         "What changed?"
     );
     assert!(collect_visible_text(&rt).iter().any(|t| t == "Offline"));
@@ -287,13 +312,9 @@ fn files_restores_stacked_questions_and_hides_both_after_a_line_changes() {
     let second = rt.presented("review-note-3").unwrap().0;
     assert_eq!(first[1] + first[3], second[1]);
     assert!(collect_visible_text(&rt).iter().any(|t| t == "Answering"));
-    rt.update(|s, tx| {
-        s.apply_backend_event(BackendEvent::TaskReviewChanged("review-142".into()), tx)
-    });
-    assert!(matches!(
-        rx.try_recv(),
-        Ok(AppCommand::LoadTaskReview { .. })
-    ));
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::SetTaskReviewConversation(Some(id))) if id == "review-142")
+    );
     let task = rt.state.active_task.as_mut().unwrap();
     let mut changes = task.pr_files.values().next().unwrap().data.clone().unwrap();
     if let usine_rune_core::api::types::FilePatchView::Text { text, .. } =
@@ -305,4 +326,141 @@ fn files_restores_stacked_questions_and_hides_both_after_a_line_changes() {
     settle(&mut rt);
     assert!(rt.find("review-note-1").is_none());
     assert!(rt.find("review-note-3").is_none());
+    click(&mut rt, "task-tab-issue");
+    assert!(matches!(rx.try_recv(), Ok(AppCommand::CloseTaskReview)));
+}
+
+#[test]
+fn identical_lines_in_another_pull_request_do_not_inherit_the_note() {
+    let (mut rt, _) = build_scene_runtime("task-files-note");
+    let task = rt.state.active_task.as_mut().unwrap();
+    let changes = task.pr_files.values().next().unwrap().data.clone().unwrap();
+    task.sync_pr_diff_state(189, &changes);
+    assert_eq!(task.pr_diff_states[&188].annotations().len(), 1);
+    assert!(task.pr_diff_states[&189].annotations().is_empty());
+}
+
+#[test]
+fn a_late_files_lookup_cannot_route_the_next_tasks_question_to_the_previous_thread() {
+    let (mut rt, mut rx) = build_scene_runtime("task-files-question-box");
+    click(&mut rt, "task-tab-files");
+    let AppCommand::LoadTaskReview { request: first, .. } = rx.try_recv().unwrap() else {
+        panic!("first lookup")
+    };
+    let previous = rt.state.active_task.as_ref().unwrap();
+    let changes = previous
+        .pr_files
+        .values()
+        .next()
+        .unwrap()
+        .data
+        .clone()
+        .unwrap();
+    let mut next = previous.task.clone().unwrap();
+    next.number = 143;
+    next.current = "acme/core#143".into();
+    next.items[0].number = 143;
+    next.items[0].item_key.clone_from(&next.current);
+    rt.update(|s, tx| {
+        s.navigate(Route::TaskDetail {
+            project: "core".into(),
+            repository: next.repository.clone(),
+            number: next.number,
+        });
+        s.apply_backend_event(
+            BackendEvent::TaskLoaded {
+                key: s.active_task.as_ref().unwrap().key.clone(),
+                task: next,
+                item: None,
+                merge: None,
+                etag: None,
+            },
+            tx,
+        );
+    });
+    settle(&mut rt);
+    click(&mut rt, "task-tab-files");
+    let second = std::iter::from_fn(|| rx.try_recv().ok())
+        .find_map(|cmd| match cmd {
+            AppCommand::LoadTaskReview {
+                request, anchor, ..
+            } if anchor.reference == "acme/core#143" => Some(request),
+            _ => None,
+        })
+        .unwrap();
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::TaskReviewLoaded {
+                request: first,
+                result: Ok(Some(conversation("First task"))),
+            },
+            tx,
+        );
+    });
+    let task = rt.state.active_task.as_mut().unwrap();
+    task.sync_pr_diff_state(188, &changes);
+    let line = LineRef::new(Side::New, 115);
+    task.ask_about_lines(
+        188,
+        &changes.head,
+        LineRange {
+            file: 0,
+            start: line,
+            end: line,
+        },
+    );
+    *task.review.edit_input().unwrap() = TextEdit::new("Why?");
+    rt.state.send_question();
+    assert!(rx.try_recv().is_err());
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::TaskReviewLoaded {
+                request: second,
+                result: Ok(None),
+            },
+            tx,
+        );
+        s.send_question();
+    });
+    assert!(
+        matches!(rx.try_recv(),Ok(AppCommand::CreateConversation {anchor:Some(anchor),..}) if anchor.reference == "acme/core#143")
+    );
+}
+
+#[test]
+fn an_interrupted_send_restores_the_question_and_ignores_late_success() {
+    use usine_rune_core::commands::ServerPhase;
+
+    let (mut rt, mut rx) = build_scene_runtime("task-files-question-box");
+    click(&mut rt, "review-input");
+    rt.key(Key::Text("Why?".into()).into());
+    settle(&mut rt);
+    click(&mut rt, "review-send");
+    let AppCommand::CreateConversation { origin, body, .. } = rx.try_recv().unwrap() else {
+        panic!("expected first question")
+    };
+    let task = rt.state.active_task.as_mut().unwrap();
+    assert!(!task.cancel_question());
+    rt.update(|s, tx| {
+        let ready = s.server.clone();
+        let mut restarting = ready.clone();
+        restarting.phase = ServerPhase::Restarting;
+        s.apply_backend_event(BackendEvent::ServerStatusChanged(restarting), tx);
+        s.apply_backend_event(BackendEvent::ServerStatusChanged(ready), tx);
+        s.apply_backend_event(
+            BackendEvent::ConversationCreated {
+                conversation: conversation(&body),
+                origin,
+            },
+            tx,
+        );
+    });
+    settle(&mut rt);
+    assert!(
+        collect_visible_text(&rt)
+            .iter()
+            .any(|text| text.contains("before the server confirmed"))
+    );
+    let task = rt.state.active_task.as_mut().unwrap();
+    assert_eq!(task.review.edit_input().unwrap().text, "Why?");
 }

@@ -259,7 +259,6 @@ pub enum BackendEvent {
     UnreadConversationsLoaded(usize),
     ConversationsLoaded(Vec<ConversationListEntry>),
     ConversationLoaded(ConversationView),
-    TaskReviewChanged(String),
     TaskReviewLoaded {
         request: u64,
         result: Result<Option<ConversationView>, String>,

@@ -20,24 +20,20 @@ impl RuntimeActor {
     }
 
     pub(super) fn load_task_review(
-        &self,
+        &mut self,
         request: u64,
         project: String,
         anchor: crate::api::types::ConversationAnchorPayload,
+        conversation_id: Option<String>,
     ) {
-        if let Some(ctx) = self.fetch_ctx() {
-            tokio::spawn(async move {
-                let result = ctx
-                    .client
-                    .anchored_conversation(&project, &anchor)
-                    .await
-                    .map_err(|err| {
-                        ctx.observe_api_error(&err);
-                        warn!(%err, %project, "Failed to fetch task review");
-                        err.to_string()
-                    });
-                ctx.emit(BackendEvent::TaskReviewLoaded { request, result });
+        if self.client.is_some() {
+            self.active_view.task_review = Some(crate::runtime::fetch::TaskReviewRead {
+                request,
+                project,
+                anchor,
+                conversation_id,
             });
+            self.dispatch_refresh_slot(RefreshSlot::TaskReview(request), SlotOptions::default());
         } else {
             self.sink.emit(BackendEvent::TaskReviewLoaded {
                 request,

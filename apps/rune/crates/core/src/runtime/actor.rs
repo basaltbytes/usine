@@ -619,8 +619,16 @@ impl RuntimeActor {
                     number: *number,
                 });
             }
+            AppCommand::CloseTaskReview => self.active_view.task_review = None,
+            AppCommand::SetTaskReviewConversation(id) => {
+                if let Some(read) = &mut self.active_view.task_review {
+                    read.conversation_id.clone_from(id);
+                }
+            }
             AppCommand::CloseTask => {
                 self.active_view.task = None;
+                self.active_view.task_validator = None;
+                self.active_view.task_review = None;
             }
             AppCommand::LoadEarlierTranscript {
                 run_id,

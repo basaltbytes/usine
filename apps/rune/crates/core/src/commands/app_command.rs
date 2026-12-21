@@ -42,7 +42,10 @@ pub enum AppCommand {
         request: u64,
         project: String,
         anchor: ConversationAnchorPayload,
+        conversation_id: Option<String>,
     },
+    SetTaskReviewConversation(Option<String>),
+    CloseTaskReview,
     LoadFoldedLane {
         project: String,
         lane: String,

@@ -156,10 +156,9 @@ impl RuntimeActor {
                 pull_number,
                 head,
             } => self.check_merge(repository, pull_number, head),
-            AppCommand::CloseTask => {
-                self.active_view.task = None;
-                self.active_view.task_validator = None;
-            }
+            cmd @ (AppCommand::CloseTask
+            | AppCommand::CloseTaskReview
+            | AppCommand::SetTaskReviewConversation(_)) => self.record_view_intent(&cmd),
             AppCommand::LoadMoreTaskRuns {
                 repository,
                 number,
@@ -171,9 +170,8 @@ impl RuntimeActor {
                 request,
                 project,
                 anchor,
-            } => {
-                self.load_task_review(request, project, anchor);
-            }
+                conversation_id,
+            } => self.load_task_review(request, project, anchor, conversation_id),
             AppCommand::LoadPullRequestFiles {
                 project,
                 repository,

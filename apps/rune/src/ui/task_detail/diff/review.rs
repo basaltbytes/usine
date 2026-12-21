@@ -72,22 +72,23 @@ fn status(note: &Note, theme: &UsineTheme) -> El {
 }
 
 fn cancel(s: &mut AppState) {
-    if let Some(task) = &mut s.active_task
-        && task.review.sending.is_none()
-    {
+    if let Some(task) = &mut s.active_task {
         task.cancel_question();
     }
 }
 
 fn question_box(review: &TaskReview, allowed: bool, theme: &UsineTheme) -> El {
-    let pending = review.sending.is_some();
-    let input = TextArea::new(&review.input)
+    let pending = review.sending().is_some();
+    let Some(editor) = review.input() else {
+        return col();
+    };
+    let input = TextArea::new(editor)
         .placeholder("Ask the supervisor about these lines…")
         .width(None)
         .auto_grow(2, 6)
         .scroll_bar_styled(theme.scroll_bar())
         .read_only(pending)
-        .on_edit_opt(|s: &mut AppState| Some(&mut s.active_task.as_mut()?.review.input))
+        .on_edit_opt(|s: &mut AppState| s.active_task.as_mut()?.review.edit_input())
         .on_key_preview(|s: &mut AppState, ev: &KeyEvent, _| {
             if ev.key != Key::Escape {
                 return false;
@@ -157,7 +158,7 @@ pub(in crate::ui::task_detail) fn mount(
     let Some(note) = review.notes.iter().find(|n| n.sequence == sequence) else {
         return;
     };
-    let quote = &note.quote;
+    let quote = &note.quote.range;
     let mut body = col()
         .w_full()
         .gap(12.0)

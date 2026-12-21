@@ -43,6 +43,7 @@ pub(crate) enum RefreshSlot {
     Project(String),
     UnfoldedLane(String, String),
     Task(TaskKey),
+    TaskReview(u64),
     TaskItem(TaskKey),
     TaskPrItem { task: TaskKey, pull: u64 },
     MergeCheck(PullKey),
@@ -78,7 +79,8 @@ impl RefreshSlot {
     pub(super) fn is_detail(&self) -> bool {
         matches!(
             self,
-            Self::Task(_)
+            Self::TaskReview(_)
+                | Self::Task(_)
                 | Self::TaskItem(_)
                 | Self::TaskPrItem { .. }
                 | Self::MergeCheck(_)
@@ -88,7 +90,9 @@ impl RefreshSlot {
 
     fn interval(&self) -> Duration {
         match self {
-            Self::Run(_) | Self::ActiveConversation => Duration::from_millis(250),
+            Self::TaskReview(_) | Self::Run(_) | Self::ActiveConversation => {
+                Duration::from_millis(250)
+            }
             Self::Desk
             | Self::Overview
             | Self::Attention

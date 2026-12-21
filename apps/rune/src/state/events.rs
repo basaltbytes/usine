@@ -408,7 +408,6 @@ impl AppState {
             BackendEvent::UnreadConversationsLoaded(count) => {
                 self.conversation_ui.unread = Some(count)
             }
-            BackendEvent::TaskReviewChanged(id) => self.review_changed(&id),
             BackendEvent::TaskReviewLoaded { request, result } => {
                 self.review_loaded(request, result)
             }

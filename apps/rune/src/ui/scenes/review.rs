@@ -23,7 +23,7 @@ pub(super) fn question_box(state: &mut AppState) {
         refusal: None,
     });
     if let Some(task) = &mut state.active_task {
-        task.set_review(None);
+        task.set_review(0, None);
         task.ask_about_lines(
             188,
             HEAD,
@@ -41,14 +41,12 @@ pub(super) fn note(state: &mut AppState) {
     let Some(task) = &mut state.active_task else {
         return;
     };
-    let Some(quote) = &task.review.draft else {
+    let Some(Ok(quote)) = task.review.selection() else {
         return;
     };
-    let Some(body) = quote.message(QUESTION) else {
-        return;
-    };
+    let body = quote.message(QUESTION);
     task.cancel_question();
-    task.set_review(Some(&conversation(&body)));
+    task.set_review(0, Some(&conversation(&body)));
 }
 
 pub(super) fn popover(state: &mut AppState) {

@@ -37,11 +37,7 @@ impl AppState {
 
     pub(super) fn interrupt_reviews(&mut self) {
         for task in self.active_task.iter_mut().chain(&mut self.recent.tasks) {
-            task.review.leave();
-            if task.review.sending.take().is_some() {
-                task.review.error =
-                    Some("The connection closed before the server confirmed your question.".into());
-            }
+            task.review.interrupt();
         }
     }
 
@@ -49,7 +45,7 @@ impl AppState {
         self.active_task
             .iter_mut()
             .chain(&mut self.recent.tasks)
-            .find(|t| t.review.sending == Some(request))
+            .find(|t| t.review.sending() == Some(request))
     }
 
     pub(super) fn task_for_update(&mut self, key: &TaskKey) -> Option<&mut TaskState> {

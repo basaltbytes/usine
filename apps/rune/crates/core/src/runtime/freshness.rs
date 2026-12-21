@@ -84,7 +84,10 @@ impl Freshness {
     pub fn start(&mut self, slot: &RefreshSlot, options: &SlotOptions, view: &ActiveView) {
         if matches!(
             slot,
-            RefreshSlot::TaskItem(_) | RefreshSlot::TaskPrItem { .. } | RefreshSlot::MergeCheck(_)
+            RefreshSlot::TaskReview(_)
+                | RefreshSlot::TaskItem(_)
+                | RefreshSlot::TaskPrItem { .. }
+                | RefreshSlot::MergeCheck(_)
         ) {
             return;
         }
