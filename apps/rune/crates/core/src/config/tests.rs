@@ -223,6 +223,10 @@ fn a_skipped_value_is_named_and_never_quoted() {
             "folded_lanes[\"core/x\"] (",
         ),
         (
+            serde_json::json!({ "folded_lanes": { "core/x": true, "https://me:s3cret@h.example": 1 } }),
+            "folded_lanes[1] (",
+        ),
+        (
             serde_json::json!({ "update_channel": secret() }),
             "update_channel (",
         ),

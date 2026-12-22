@@ -15,7 +15,7 @@ use tracing::{info, warn};
 
 use super::{
     ConfigError, MAX_FOLDED_LANES, MAX_RECENT_INSTANCES, OperatorConfig, PersistedConfig,
-    SavedConnection, same_origin, write_atomically,
+    SavedConnection, is_id_like, same_origin, write_atomically,
 };
 
 /// The top-level keys that the app writes.
@@ -578,11 +578,16 @@ impl Reader<'_> {
             }
         };
         let mut values = BTreeMap::new();
-        for (lane, value) in lanes {
+        for (index, (lane, value)) in lanes.iter().enumerate() {
             if let Some(folded) = value.as_bool() {
                 values.insert(lane.clone(), folded);
             } else {
-                let problem = format!("{FOLDED_LANES}[\"{lane}\"] (expected `true` or `false`)");
+                let place = if is_id_like(lane) {
+                    format!("\"{lane}\"")
+                } else {
+                    index.to_string()
+                };
+                let problem = format!("{FOLDED_LANES}[{place}] (expected `true` or `false`)");
                 self.skipped.push(problem);
                 self.unread.folded_lanes.insert(lane.clone(), value.clone());
             }
