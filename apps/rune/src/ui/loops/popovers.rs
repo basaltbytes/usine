@@ -31,6 +31,24 @@ pub fn mount_popovers(
     }
 }
 
+fn edits_outcome(state: &AppState, outcome: &FlowOutcome) -> bool {
+    let form = state.loops_ui.outcome_form.as_ref();
+    form.is_some_and(|form| form.editing_name.as_deref() == Some(outcome.name.as_str()))
+}
+
+/// Returns whether the open popover shows the form that edits an outcome.
+pub(super) fn shows_outcome_form(state: &AppState) -> bool {
+    let ui = &state.loops_ui;
+    let Some((loop_id, open)) = &ui.open_moment else {
+        return false;
+    };
+    ui.effective_loop_pair(loop_id).is_some_and(|(flow, ..)| {
+        let moment = moments(&flow).into_iter().find(|m| m.kind == *open);
+        let outcome = moment.and_then(|m| m.outcome);
+        outcome.is_some_and(|outcome| edits_outcome(state, &outcome))
+    })
+}
+
 fn mount_change_editor(
     state: &AppState,
     scene: &FlowSceneData,
@@ -84,12 +102,7 @@ fn mount_change_editor(
     );
 
     if let Some(outcome) = &moment.outcome {
-        let editing_this = state
-            .loops_ui
-            .outcome_form
-            .as_ref()
-            .is_some_and(|f| f.editing_name.as_deref() == Some(outcome.name.as_str()));
-        if editing_this {
+        if edits_outcome(state, outcome) {
             body = body.child(outcome_form_el(state, flow, Some(outcome), theme));
         } else {
             body = body.child(

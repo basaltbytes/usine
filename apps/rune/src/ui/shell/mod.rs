@@ -224,7 +224,7 @@ fn dialog_blocks_palette(state: &AppState) -> bool {
         || state.pending_operation_confirm.is_some()
         || state.need_details_id.is_some()
         || board::dialog_open(state)
-        || state.loops_ui.form_open()
+        || loops::form_open(state)
         || state
             .active_task
             .as_ref()

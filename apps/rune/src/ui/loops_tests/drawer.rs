@@ -589,13 +589,19 @@ fn click_in_drawer(rt: &mut Runtime<AppState>, key: &str) {
 #[test]
 fn page_shortcuts_work_once_an_outcome_form_is_out_of_sight() {
     type Hide = fn(&mut Runtime<AppState>);
-    let hides: [(&str, Hide); 5] = [
+    let hides: [(&str, Hide); 6] = [
         ("YAML", |rt| click_key(rt, "drawer-mode-seg/segment1")),
         ("the list", |rt| click_key(rt, "loops-view-switch/segment1")),
         ("the list, after a discard", |rt| {
             click_in_drawer(rt, "drawer-trig-without-rm-blocked");
             click_key(rt, "loops-view-switch/segment1");
             click_key(rt, "leave-guard-discard-btn");
+        }),
+        ("Edit as text", |rt| {
+            click_key(rt, "drawer-actions-btn");
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            click_key(rt, "drawer-actions-menu-item-edit");
         }),
         ("a folded section", |rt| {
             click_in_drawer(rt, "drawer-section-toggle-2")
@@ -625,5 +631,32 @@ fn page_shortcuts_work_once_an_outcome_form_is_out_of_sight() {
         assert!(rt.find("outcome-form").is_none(), "{name}");
         press_overview(&mut rt);
         assert_eq!(rt.state.route, Route::Overview, "{name}");
+    }
+}
+
+#[test]
+fn a_half_typed_outcome_comes_back_from_the_yaml_and_the_list() {
+    for control in ["drawer-mode-seg", "loops-view-switch"] {
+        let (mut rt, _rx) = build_loops_runtime("loops");
+        crate::ui::loops::state::open_loop_drawer(&mut rt.state, "core/review");
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        click_in_drawer(&mut rt, "drawer-add-outcome-btn");
+        click_in_drawer(&mut rt, "outcome-form-name");
+        rt.paste("half-typed");
+        rt.frame(1.0 / 60.0);
+        for segment in ["segment1", "segment0"] {
+            click_key(&mut rt, &format!("{control}/{segment}"));
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            let shown = rt.find("outcome-form").is_some();
+            assert_eq!(shown, segment == "segment0", "{control}");
+        }
+        let elements = rt.elements();
+        let typed = elements
+            .iter()
+            .any(|e| e.text.as_deref() == Some("half-typed"));
+        assert!(typed, "{control}");
     }
 }

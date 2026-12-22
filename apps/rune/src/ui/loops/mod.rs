@@ -24,7 +24,8 @@ use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{empty_state, page_frame, page_header};
 use crate::ui::loops::state::{
-    FlowSceneData, discard_flow_changes, open_new_loop_modal, request_view_mode, save_flow_changes,
+    DrawerOverlay, FlowSceneData, discard_flow_changes, open_new_loop_modal, request_view_mode,
+    save_flow_changes,
 };
 use crate::ui::palette::page::{self, PageButton};
 
@@ -34,6 +35,31 @@ pub use state::{
     open_label_popover, open_loop_drawer,
 };
 
+/// Returns whether the page shows a dialog, or a form that the project's drafts don't hold yet.
+pub fn form_open(state: &AppState) -> bool {
+    let ui = &state.loops_ui;
+    if shows_source(state) {
+        return false;
+    }
+    ui.new_loop.is_some()
+        || ui.preview.is_some()
+        || ui.open_label.is_some()
+        || ui.drawer_overlay == Some(DrawerOverlay::ConfirmDelete)
+        || outcome_form_shown(state)
+}
+
+/// Returns whether the page shows the form of an outcome, in the drawer or in a popover.
+fn outcome_form_shown(state: &AppState) -> bool {
+    state.loops_ui.view_mode == LoopsViewMode::Flow
+        && !shows_source(state)
+        && (drawer::shows_outcome_form(state) || popovers::shows_outcome_form(state))
+}
+
+/// Returns whether the source of one loop takes the place of the loops.
+fn shows_source(state: &AppState) -> bool {
+    state.entity_editor.kind == "loop"
+}
+
 /// Main Loops screen entry point rendered inside the application shell.
 pub fn view(
     state: &AppState,
@@ -42,7 +68,7 @@ pub fn view(
     cx: &mut Cx<AppState>,
     overlays: &mut Vec<El>,
 ) -> El {
-    if state.entity_editor.kind == "loop" {
+    if shows_source(state) {
         return source::view(state, project_id, theme);
     }
     let scene = state
@@ -649,7 +675,6 @@ pub fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: 
                         PendingLeave::LoopSource(id) => source::open(s, &id),
                         PendingLeave::ViewMode(mode) => {
                             s.loops_ui.view_mode = mode;
-                            s.loops_ui.outcome_form = None;
                             s.loops_ui.live_hover.clear();
                         }
                     }
