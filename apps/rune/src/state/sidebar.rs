@@ -25,6 +25,8 @@ pub struct SidebarUiState {
     /// Conversations added by "Show more".
     pub(super) added: usize,
     pub account_menu_open: bool,
+    /// The pointer opened the closed sidebar from its button and has not left the button.
+    pub toggle_holds_peek: bool,
 }
 
 impl AppState {

@@ -343,6 +343,7 @@ fn every_command_that_the_palette_lists_can_be_bound() {
 #[test]
 fn every_control_runs_the_command_that_a_key_would_run() {
     let controls = [
+        ("sidebar", "sidebar-toggle", "sidebar.toggle"),
         ("sidebar", "toolbar-palette", "palette.open"),
         ("sidebar", "toolbar-conversations", "supervisor.toggle"),
         ("sidebar", "toolbar-notifications", "tray.toggle"),

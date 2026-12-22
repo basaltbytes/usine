@@ -6,6 +6,7 @@ mod breadcrumbs;
 mod dialogs;
 pub(crate) mod inspector;
 pub(crate) mod sidebar;
+mod sidebar_toggle;
 pub(crate) mod status_bar;
 
 pub(crate) use sidebar::{can_sign_out, lists_tokens};
@@ -17,7 +18,7 @@ use crate::ui::components::Callout;
 use rune::{
     Align, Cursor, Curve, Cx, Easing, El, Key, KeyEvent, Side, Spring, Tx, col, el, icon, row, text,
 };
-use rune_kit::shell::{PaneMotion, SidebarPeek, SidebarToggle, SplitView, Toolbar};
+use rune_kit::shell::{PaneMotion, SidebarPeek, SplitView, Toolbar};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, root};
 use usine_rune_core::commands::ServerPhase;
 
@@ -26,7 +27,7 @@ use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::{
     board, boot,
-    components::{keycaps, static_label, toast_stack_overlay, tooltip_look, with_shortcut_help},
+    components::{keycaps, toast_stack_overlay, tooltip_look, with_shortcut_help},
     connections, conversations, first_launch, loops, notification_tray, overview, overview_needs,
     palette, run, settings, setup, task_detail, tasks, updates,
 };
@@ -161,28 +162,22 @@ fn split_view(
 ) -> El {
     let theme = &state.theme;
     let sb = sidebar::build_sidebar(state, theme);
+    let inset = cx.titlebar_inset();
+    let padding = 8.0;
+    let motion = PaneMotion::new()
+        .spring(Spring::new(0.28, 0.0))
+        .scale_with_width(480.0, 0.14, 0.28)
+        .fade_tail(0.14);
     let split = SplitView::new(main_body)
         .sidebar(&state.sidebar, |s: &mut AppState| &mut s.sidebar, sb)
         .toolbar(toolbar)
-        .titlebar_inset(cx.titlebar_inset())
+        .titlebar_inset(inset)
         .flat_main(true)
         .toolbar_in_panel()
-        .sidebar_padding(8.0, 8.0)
-        .sidebar_toggle(
-            SidebarToggle::new()
-                .shortcut(static_label(state.commands.chord(ids::SIDEBAR_TOGGLE)))
-                .size(ControlSize::Large)
-                .past_lights(14.0)
-                .edge(14.0)
-                .gap(4.0)
-                .in_header(),
-        )
-        .pane_motion(
-            PaneMotion::new()
-                .spring(Spring::new(0.28, 0.0))
-                .scale_with_width(480.0, 0.14, 0.28)
-                .fade_tail(0.14),
-        )
+        .sidebar_padding(padding, padding)
+        .sidebar_toggle(sidebar_toggle::space())
+        .hide_sidebar_toggle()
+        .pane_motion(motion)
         .sidebar_peek(
             SidebarPeek::new()
                 .edge(16.0, Duration::from_millis(40))
@@ -191,11 +186,11 @@ fn split_view(
                 .spring(Spring::new(0.18, 0.0)),
         )
         .reduced_motion(cx.is_reduced_motion())
-        .build(&theme.kit);
+        .build(&theme.kit)
+        .child(sidebar_toggle::button(state, inset, padding, motion));
     if !unread_indicator {
         return split;
     }
-    // SidebarToggle hardcodes its unread dot's radius.
     split.child(
         el().key("sidebar-toggle-unread")
             .anchored("sidebar-toggle", Side::Right, Align::Start, -5.0)
