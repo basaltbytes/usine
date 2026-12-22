@@ -181,3 +181,18 @@ fn a_command_that_did_nothing_leaves_its_key() {
     assert!(takes(()));
     assert!(!takes(false));
 }
+
+/// Catches a script that takes ⌘S from the Flow's Save because it replaces a command that the app
+/// registered before it.
+#[test]
+fn a_replaced_command_does_not_hand_its_place_to_the_default_keys_of_a_script() {
+    let said = Said::default();
+    let (mut rt, _sent) = open("overview", Value::Null);
+    let commands = &mut rt.state.commands;
+    let palette = says(CommandId::new("palette.open"), "Acme palette", &said);
+    let palette = palette.chord(chord("mod+s")).chord(chord("mod+j"));
+    commands.register_for(acme(), palette);
+    assert_eq!(commands.chord("flow.save"), Some(chord("mod+s")));
+    assert_eq!(hears(&mut rt, 's', &said), NOTHING);
+    assert_eq!(hears(&mut rt, 'j', &said), ["Acme palette"]);
+}

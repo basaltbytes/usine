@@ -20,12 +20,24 @@ pub(crate) trait Registered {
 /// The entries of one kind, in the order their IDs were first registered.
 pub(crate) struct Registry<T> {
     /// The entries of each ID. The last one is in effect and covers the others. Never empty.
-    layers: Vec<Vec<(Owner, T)>>,
+    layers: Vec<Vec<Layer<T>>>,
+    /// How many entries were ever registered.
+    registered: u64,
+}
+
+struct Layer<T> {
+    owner: Owner,
+    entry: T,
+    /// Its place among all registrations.
+    place: u64,
 }
 
 impl<T> Default for Registry<T> {
     fn default() -> Self {
-        Self { layers: Vec::new() }
+        Self {
+            layers: Vec::new(),
+            registered: 0,
+        }
     }
 }
 
@@ -33,14 +45,22 @@ impl<T: Registered> Registry<T> {
     /// Puts `entry` in effect. It replaces the owner's own entry with the same ID, and covers
     /// those of other owners.
     pub fn register(&mut self, owner: Owner, entry: T) {
-        let same_id =
-            |layer: &&mut Vec<(Owner, T)>| layer.iter().any(|(_, e)| e.id() == entry.id());
-        match self.layers.iter_mut().find(same_id) {
-            Some(layer) => {
-                layer.retain(|(other, _)| *other != owner);
-                layer.push((owner, entry));
+        let id_layers = self.layers.iter().position(|layers| {
+            let mut layers = layers.iter();
+            layers.any(|layer| layer.entry.id() == entry.id())
+        });
+        self.registered += 1;
+        let layer = Layer {
+            owner,
+            entry,
+            place: self.registered,
+        };
+        match id_layers {
+            Some(id) => {
+                self.layers[id].retain(|other| other.owner != layer.owner);
+                self.layers[id].push(layer);
             }
-            None => self.layers.push(vec![(owner, entry)]),
+            None => self.layers.push(vec![layer]),
         }
     }
 
@@ -53,16 +73,27 @@ impl<T: Registered> Registry<T> {
     }
 
     fn retain(&mut self, keep: impl Fn(&Owner, &T) -> bool) {
-        for layer in &mut self.layers {
-            layer.retain(|(owner, entry)| keep(owner, entry));
+        for layers in &mut self.layers {
+            layers.retain(|layer| keep(&layer.owner, &layer.entry));
         }
-        self.layers.retain(|layer| !layer.is_empty());
+        self.layers.retain(|layers| !layers.is_empty());
     }
 
-    /// The entries in effect.
+    fn in_effect(&self) -> impl Iterator<Item = &Layer<T>> {
+        self.layers.iter().filter_map(|layers| layers.last())
+    }
+
+    /// The entries in effect, in the order their IDs were first registered.
     pub fn iter(&self) -> impl Iterator<Item = &T> {
-        let last = self.layers.iter().filter_map(|layer| layer.last());
-        last.map(|(_, entry)| entry)
+        self.in_effect().map(|layer| &layer.entry)
+    }
+
+    /// The entries in effect, in the order they were registered themselves. One that covers an
+    /// earlier entry doesn't take its place.
+    pub fn by_registration(&self) -> impl Iterator<Item = &T> {
+        let mut layers: Vec<_> = self.in_effect().collect();
+        layers.sort_by_key(|layer| layer.place);
+        layers.into_iter().map(|layer| &layer.entry)
     }
 
     pub fn get(&self, id: &str) -> Option<&T> {

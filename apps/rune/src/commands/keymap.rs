@@ -166,7 +166,7 @@ impl Keymap {
 
         self.skipped_defaults.clear();
         let mut defaults: Vec<(Chord, CommandCall)> = Vec::new();
-        for command in commands.iter() {
+        for command in commands.by_registration() {
             for (chord, target) in &command.chords {
                 if taken.iter().any(|other| same_keys(chord, other)) {
                     continue;
