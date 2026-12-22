@@ -221,6 +221,7 @@ fn binding_form_body(
                 .key(format!("binding-member-choice-{}", member.id))
                 .role("radio")
                 .label(member.login.clone())
+                .checked(selected)
                 .h(28.0)
                 .px(8.0)
                 .gap(6.0)

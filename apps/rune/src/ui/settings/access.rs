@@ -484,7 +484,7 @@ mod tests {
     use std::path::PathBuf;
 
     use rune::{Cx, El, Env, Runtime, col};
-    use serde_json::json;
+    use serde_json::{Value, json};
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{
         ConfigProjectView, ConfigurationEntityKey, ConfigurationEntityView, ConfigurationView,
@@ -510,6 +510,21 @@ mod tests {
             }
         }
         out
+    }
+
+    fn is_checked(rt: &Runtime<AppState>, key: &str) -> bool {
+        fn find<'a>(node: &'a Value, key: &str) -> Option<&'a Value> {
+            if node["key"] == key {
+                return Some(node);
+            }
+            let mut children = node["children"].as_array()?.iter();
+            children.find_map(|child| find(child, key))
+        }
+        let tree = rt.accessibility_json();
+        let states = &find(&tree, key).expect("choice")["states"];
+        states
+            .as_array()
+            .is_some_and(|s| s.contains(&json!("checked")))
     }
 
     fn make_access_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
@@ -798,6 +813,9 @@ mod tests {
         let mut brt = Runtime::new(bstate, binding_host, (960.0, 900.0), Env::new(true, 1.0));
         brt.frame(0.0);
         brt.settle_all();
+
+        assert!(is_checked(&brt, "binding-member-choice-7"));
+        assert!(!is_checked(&brt, "binding-member-choice-42"));
 
         brt.click("binding-scope-project_core");
         brt.frame(1.0 / 60.0);
