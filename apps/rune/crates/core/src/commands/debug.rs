@@ -31,6 +31,9 @@ impl std::fmt::Debug for AppCommand {
                 .field("project", project)
                 .finish(),
             Self::LoadConfiguration => f.write_str("LoadConfiguration"),
+            Self::LoadTaskReview { anchor, .. } => {
+                f.debug_tuple("LoadTaskReview").field(anchor).finish()
+            }
             Self::RefreshConversations => f.write_str("RefreshConversations"),
             Self::LoadFoldedLane {
                 project,
@@ -56,6 +59,11 @@ impl std::fmt::Debug for AppCommand {
                 .field("repository", repository)
                 .field("number", number)
                 .finish(),
+            Self::SetTaskReviewConversation(id) => f
+                .debug_tuple("SetTaskReviewConversation")
+                .field(id)
+                .finish(),
+            Self::CloseTaskReview => f.write_str("CloseTaskReview"),
             Self::CloseTask => f.write_str("CloseTask"),
             Self::LoadMoreTaskRuns {
                 repository,

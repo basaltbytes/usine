@@ -335,6 +335,10 @@ impl RuntimeActor {
             }
             _ => None,
         };
+        let task_review = match &slot {
+            RefreshSlot::TaskReview(_) => self.active_view.task_review.clone(),
+            _ => None,
+        };
         let active_conv = match &slot {
             RefreshSlot::ActiveConversation => self
                 .active_view
@@ -439,6 +443,11 @@ impl RuntimeActor {
                 RefreshSlot::UnreadConversations => success = ctx.fetch_unread().await,
                 RefreshSlot::Conversations => {
                     success = ctx.fetch_conversations().await;
+                }
+                RefreshSlot::TaskReview(_) => {
+                    if let Some(read) = task_review {
+                        success = ctx.fetch_task_review(read).await;
+                    }
                 }
                 RefreshSlot::ActiveConversation => {
                     if let Some((cid, conv_after)) = active_conv {
@@ -580,6 +589,9 @@ impl RefreshBatch {
         }
         if let Some(task) = &view.task {
             include(Task(task.clone()));
+        }
+        if let Some(read) = &view.task_review {
+            include(TaskReview(read.request));
         }
         if let Some(run) = &view.run_id {
             include(Run(run.clone()));

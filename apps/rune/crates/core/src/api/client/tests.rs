@@ -1306,3 +1306,27 @@ async fn conditional_get_revalidates_the_retained_body_and_returns_a_replacement
         Conditional::NotModified
     ));
 }
+
+#[tokio::test]
+async fn task_review_reads_latest_matching_project_thread_by_anchor() {
+    let (url, _) = spawn_mock_http(|request| {
+        let entry = |id:&str,project:&str,day:u32| json!({
+            "conversation":{"id":id,"title":"Review","scope":{"_tag":"Project","project":project},"createdBy":"a","createdAt":"2026-01-01T00:00:00Z"},
+            "lastActivity":format!("2026-01-{day:02}T00:00:00Z"),"lastMessage":1,"preview":""
+        });
+        match request.target.as_str() {
+            "/api/conversations?anchor=3871cd5e0ab431489da89529fb9a93497b347988d9daec3a42b744ca227172f4" =>
+                MockResponse::json(200, &json!({"conversations":[entry("other","docs",4),entry("latest","core",3),entry("older","core",2)]})),
+            "/api/conversations/latest" => MockResponse::json(200, &entry("latest","core",3)),
+            _ => MockResponse::json(404, &json!({})),
+        }
+    }).await;
+    let client = UsineClient::new_remote(url, "device").unwrap();
+    let anchor = crate::api::types::ConversationAnchorPayload::task_review("acme/core", 142);
+    let view = client
+        .anchored_conversation("core", &anchor)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(view.conversation.id, "latest");
+}

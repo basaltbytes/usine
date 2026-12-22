@@ -18,6 +18,7 @@ pub(crate) struct RefreshPlan {
     pub project: bool,
     pub unfolded_lanes: bool,
     pub task: bool,
+    pub task_review: bool,
     pub run_tail: bool,
     pub run_github_changes: bool,
     pub configuration: bool,
@@ -55,6 +56,7 @@ impl RefreshPlan {
         self.project |= other.project;
         self.unfolded_lanes |= other.unfolded_lanes;
         self.task |= other.task;
+        self.task_review |= other.task_review;
         self.run_tail |= other.run_tail;
         self.run_github_changes |= other.run_github_changes;
         self.configuration |= other.configuration;
@@ -91,6 +93,7 @@ impl RefreshPlan {
             || self.project
             || self.unfolded_lanes
             || self.task
+            || self.task_review
             || self.run_tail
             || self.run_github_changes
             || self.configuration
@@ -135,6 +138,7 @@ impl RefreshPlan {
             project: (view.board_or_tasks_open || view.task.is_some()) && view.project.is_some(),
             unfolded_lanes: has_unfolded,
             task: view.task.is_some(),
+            task_review: view.task_review.is_some(),
             run_tail: view.run_id.is_some(),
             run_github_changes: view.run_id.is_some(),
             configuration: view.loops_open || view.is_configuration_active(),
@@ -174,6 +178,7 @@ impl RefreshPlan {
             Project(_) => self.project,
             UnfoldedLane(..) => self.unfolded_lanes,
             Task(_) => self.task,
+            TaskReview(_) => self.task_review,
             Run(_) => self.run_tail,
             RunGitHubChanges(_) => self.run_github_changes,
             Configuration => self.configuration || self.flow_project,
@@ -212,6 +217,7 @@ fn changed_reads(
     task: Option<&TaskKey>,
     run: Option<&str>,
     conversation: Option<&str>,
+    review: Option<&crate::runtime::fetch::TaskReviewRead>,
 ) -> Option<RefreshPlan> {
     let matches_id =
         |key: Option<&str>| key.is_some_and(|id| target.id.is_empty() || target.id == id);
@@ -277,6 +283,9 @@ fn changed_reads(
             plan.conversations = true;
             plan.unread = true;
             plan.active_conversation = matches_id(conversation);
+            plan.task_review = review.is_some_and(|read| {
+                read.conversation_id.is_none() || matches_id(read.conversation_id.as_deref())
+            });
         }
         "permission" => {
             plan.conversations = true;
@@ -299,7 +308,7 @@ pub(super) fn invalidates_slot(target: &ChangeTarget, slot: &RefreshSlot) -> boo
         RefreshSlot::Run(id) | RefreshSlot::RunGitHubChanges(id) => (None, None, Some(id.as_str())),
         _ => (None, None, None),
     };
-    changed_reads(target, project, task, run, None).is_none_or(|plan| plan.covers(slot))
+    changed_reads(target, project, task, run, None, None).is_none_or(|plan| plan.covers(slot))
 }
 
 /// Computes the minimal set of active-view refetches needed for `notice`.
@@ -316,6 +325,7 @@ pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> Ref
             view.task.as_ref(),
             view.run_id.as_deref(),
             view.conversation_id.as_deref(),
+            view.task_review.as_ref(),
         ) else {
             return active;
         };

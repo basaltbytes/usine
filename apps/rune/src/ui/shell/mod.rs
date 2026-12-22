@@ -332,6 +332,9 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if matches!(state.route, Route::TaskDetail { .. })
             && let Some(ts) = state.active_task.as_mut()
         {
+            if ts.dismiss_review() {
+                return true;
+            }
             if ts.confirm_merge_pr.is_some() {
                 ts.confirm_merge_pr = None;
                 return true;

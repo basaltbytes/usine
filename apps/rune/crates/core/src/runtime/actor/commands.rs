@@ -156,28 +156,22 @@ impl RuntimeActor {
                 pull_number,
                 head,
             } => self.check_merge(repository, pull_number, head),
-            AppCommand::CloseTask => {
-                self.active_view.task = None;
-                self.active_view.task_validator = None;
-            }
+            cmd @ (AppCommand::CloseTask
+            | AppCommand::CloseTaskReview
+            | AppCommand::SetTaskReviewConversation(_)) => self.record_view_intent(&cmd),
             AppCommand::LoadMoreTaskRuns {
                 repository,
                 number,
                 offset,
             } => {
-                let key = TaskKey { repository, number };
-                if let Some(ctx) = self.fetch_ctx() {
-                    tokio::spawn(async move {
-                        ctx.fetch_task_runs_page(key, offset).await;
-                    });
-                } else {
-                    self.sink.emit(BackendEvent::TaskRunsPageLoaded {
-                        key,
-                        offset,
-                        result: Err("Local server is not running".to_owned()),
-                    });
-                }
+                self.load_task_runs(repository, number, offset);
             }
+            AppCommand::LoadTaskReview {
+                request,
+                project,
+                anchor,
+                conversation_id,
+            } => self.load_task_review(request, project, anchor, conversation_id),
             AppCommand::LoadPullRequestFiles {
                 project,
                 repository,

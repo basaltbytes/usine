@@ -6,6 +6,7 @@ pub(crate) mod detail;
 mod full;
 mod permissions;
 mod reads;
+pub(crate) mod review;
 mod run;
 mod setup;
 
@@ -71,6 +72,9 @@ static SCENES: &[SceneEntry] = &[
     ("task-multi-repo", reads::multi_repository_task),
     ("task-truncated", reads::truncated_description),
     ("task-files", scene_task_files),
+    ("task-files-question-box", review::question_box),
+    ("task-files-note", review::note),
+    ("task-files-note-popover", review::popover),
     ("task-files-no-attempts", reads::files_without_attempts),
     ("task-files-no-commits", reads::files_without_commits),
     ("task-walkthrough", scene_task_walkthrough),
@@ -178,21 +182,7 @@ pub(crate) fn demo_brain() -> AgentBrain {
     }
 }
 
-pub(crate) fn ready_server(dir: &str) -> ServerSnapshot {
-    ServerSnapshot {
-        phase: ServerPhase::Ready,
-        instance_dir: PathBuf::from(dir),
-        remote_origin: None,
-        url: Some("http://127.0.0.1:4190".to_owned()),
-        port: Some(4190),
-        version: Some("0.9.0".to_owned()),
-        pid: Some(42180),
-        log_file: Some(PathBuf::from(format!("{dir}/server.log"))),
-        error: None,
-        restart_attempt: 0,
-        member_login: Some("operator".to_owned()),
-    }
-}
+pub(crate) use desktop::ready_server;
 
 pub(crate) fn sample_run_summary(id: &str, loop_name: &str, state: &str) -> RunSummaryView {
     let allowed_for = |status: &str| {

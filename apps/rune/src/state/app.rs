@@ -115,6 +115,7 @@ impl AppState {
             plugin_operations: Vec::new(),
             pending_operation_confirm: None,
             operations: Default::default(),
+            review_requests: Default::default(),
             agents: Vec::new(),
             refresh: Default::default(),
             selected_loop: None,

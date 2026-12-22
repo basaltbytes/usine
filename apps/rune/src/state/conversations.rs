@@ -547,10 +547,16 @@ impl AppState {
         origin: ConversationCreateOrigin,
     ) {
         let cid = conversation.conversation.id.clone();
-        if origin != ConversationCreateOrigin::RunDrawer {
+        if matches!(
+            origin,
+            ConversationCreateOrigin::Page | ConversationCreateOrigin::Panel
+        ) {
             self.conversation_ui.new_files = Default::default();
         }
         match origin {
+            ConversationCreateOrigin::TaskReview(request) => {
+                self.review_sent(request, Ok(Some(conversation)))
+            }
             ConversationCreateOrigin::RunDrawer => {
                 if let Some(drawer) = self.run_drawer.as_mut() {
                     drawer.steer_sending = false;

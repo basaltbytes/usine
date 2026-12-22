@@ -12,6 +12,7 @@ mod preview;
 mod reader;
 mod recent;
 mod refresh;
+pub(crate) mod review;
 mod route;
 mod run;
 mod settings;
@@ -178,6 +179,7 @@ pub struct AppState {
     pub plugin_operations: Vec<PluginOperationView>,
     pub pending_operation_confirm: Option<OperationCall>,
     pub(crate) operations: operations::Operations,
+    review_requests: rune::machine::Seq,
     pub agents: Vec<String>,
     pub refresh: refresh::RefreshStatus,
     pub selected_loop: Option<String>,

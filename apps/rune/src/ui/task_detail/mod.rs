@@ -191,10 +191,13 @@ pub fn view(
                     overlays,
                 ),
             ),
-            TaskTab::Files => (
-                "task-detail-files-layout",
-                files::view(state, task, task_state, project_id, theme),
-            ),
+            TaskTab::Files => {
+                diff::review::mount(task_state, theme, overlays);
+                (
+                    "task-detail-files-layout",
+                    files::view(state, task, task_state, project_id, theme),
+                )
+            }
             TaskTab::Result | TaskTab::Issue => unreachable!("matched Walkthrough or Files"),
         };
 
@@ -287,6 +290,13 @@ fn tab_strip(
 
         strip = strip.child(page_tab(key, &label, is_active, theme).on_press(
             move |s: &mut AppState| {
+                if tab != TaskTab::Files
+                    && s.active_task
+                        .as_ref()
+                        .is_some_and(|a| a.active_tab == Some(TaskTab::Files))
+                {
+                    s.close_task_review();
+                }
                 let mut target_pr: Option<(u64, String, String)> = None;
                 if let Some(a) = s.active_task.as_mut() {
                     a.active_tab = Some(tab);
@@ -352,6 +362,9 @@ fn tab_strip(
                         resolved_head,
                         false,
                     );
+                }
+                if tab == TaskTab::Files {
+                    s.load_task_review();
                 }
                 if tab == TaskTab::Walkthrough
                     && let Some((rid, name)) = &wt_preload

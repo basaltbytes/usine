@@ -38,6 +38,14 @@ pub enum AppCommand {
     /// Refreshes conversation status and list in the background (e.g. when opening the slide-over
     /// `ConversationPanel` over another route).
     RefreshConversations,
+    LoadTaskReview {
+        request: u64,
+        project: String,
+        anchor: ConversationAnchorPayload,
+        conversation_id: Option<String>,
+    },
+    SetTaskReviewConversation(Option<String>),
+    CloseTaskReview,
     LoadFoldedLane {
         project: String,
         lane: String,
@@ -236,6 +244,7 @@ pub enum AppCommand {
         origin: ConversationCreateOrigin,
     },
     SendConversationMessage {
+        review_request: Option<u64>,
         uploads: Uploads,
         conversation_id: String,
         body: String,

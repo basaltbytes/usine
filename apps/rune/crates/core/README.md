@@ -14,6 +14,8 @@ The actor reports project and task read errors separately from missing resources
 
 If an instance or project omits `can.converse`, the client treats that scope as read-only. The conversation client sends uploads with a new conversation and posts attachment references in replies. The actor reads selected files and saves attachments and step outputs off the UI thread. It writes the JSON response directly to the chosen path and reports read and write errors to the app. The conversation timeline pairs tool events, groups reasoning and calls between messages and permission requests, and exposes the latest reasoning line. The usage projection compares the latest two cumulative reports in message order.
 
+For questions on **Files**, the client filters conversations by the task review anchor and loads the most recently active match in the project. The actor routes the result to the task and leaves the selected conversation unchanged.
+
 Manual GitHub access checks bypass the navigation cache and share the setup read with automatic polling. The actor reports when a check starts, completes, or fails. It includes the runtime state with each setup read and requests the supervisor's conversation status when setup allows activation and the runtime is running. The desktop offers to replace a GitHub App only when the runtime is stopped. The client restores GitHub App credentials and requests a backup before replacing an App.
 
 After a configuration entity loads, the actor requests its newest revision with `limit=1`. The editor can display the entity while the request runs. The revision event identifies the entity and configuration head so the editor can ignore late results.

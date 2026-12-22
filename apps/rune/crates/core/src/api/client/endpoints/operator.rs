@@ -30,6 +30,25 @@ impl UsineClient {
             .map(|resp| resp.conversations)
     }
 
+    pub async fn anchored_conversation(
+        &self,
+        project: &str,
+        anchor: &ConversationAnchorPayload,
+    ) -> Result<Option<ConversationView>, ApiError> {
+        let list: crate::api::types::ConversationListResponse = self
+            .get_json(&["api", "conversations"], &[("anchor", &anchor.key())])
+            .await?;
+        let latest = list
+            .conversations
+            .into_iter()
+            .filter(|entry| entry.conversation.project_scope() == Some(project))
+            .max_by(|a, b| a.last_activity.cmp(&b.last_activity));
+        match latest {
+            Some(entry) => self.conversation(&entry.conversation.id).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
     pub async fn conversation(&self, id: &str) -> Result<ConversationView, ApiError> {
         self.get_json(&["api", "conversations", id], &[]).await
     }

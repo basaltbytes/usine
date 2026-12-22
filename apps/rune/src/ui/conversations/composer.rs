@@ -572,6 +572,7 @@ fn submit_thread_message(state: &mut AppState, conversation_id: &str) {
     );
     state.composer_input = rune::TextEdit::default();
     state.send(AppCommand::SendConversationMessage {
+        review_request: None,
         conversation_id: conversation_id.to_owned(),
         body,
         uploads,

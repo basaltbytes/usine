@@ -171,6 +171,14 @@ pub(crate) enum TaskRead {
     Unchanged(TaskValidator),
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct TaskReviewRead {
+    pub request: u64,
+    pub project: String,
+    pub anchor: crate::api::types::ConversationAnchorPayload,
+    pub conversation_id: Option<String>,
+}
+
 /// Snapshot of active route selections used by SSE invalidation and post-mutation refreshes.
 #[derive(Clone, Debug)]
 pub(crate) struct ActiveView {
@@ -180,6 +188,7 @@ pub(crate) struct ActiveView {
     pub project_full: bool,
     pub unfolded_lanes: HashSet<(String, String)>,
     pub task: Option<TaskKey>,
+    pub task_review: Option<TaskReviewRead>,
     pub task_links: TaskLinks,
     pub run_id: Option<String>,
     pub run_last_seq: Option<u64>,
@@ -206,6 +215,7 @@ impl Default for ActiveView {
             project_full: false,
             unfolded_lanes: HashSet::new(),
             task: None,
+            task_review: None,
             task_links: TaskLinks::default(),
             run_id: None,
             run_last_seq: None,
@@ -253,6 +263,7 @@ impl ActiveView {
 
     pub fn clear_task_pulls(&mut self) {
         self.task_links = TaskLinks::default();
+        self.task_review = None;
     }
 
     pub fn enter_task(&mut self, key: TaskKey) {
@@ -420,6 +431,10 @@ impl ActiveView {
                         .unfolded_lanes
                         .contains(&(project.clone(), lane.clone()))
             }
+            RefreshSlot::TaskReview(request) => self
+                .task_review
+                .as_ref()
+                .is_some_and(|read| read.request == *request),
             RefreshSlot::Task(key) | RefreshSlot::TaskItem(key) => self.task.as_ref() == Some(key),
             RefreshSlot::TaskPrItem { task, pull } => {
                 self.task.as_ref() == Some(task) && self.task_links.newest_pr_number == Some(*pull)
@@ -607,6 +622,24 @@ impl FetchCtx {
             }
         }
         true
+    }
+
+    pub async fn fetch_task_review(&self, read: TaskReviewRead) -> bool {
+        let result = self
+            .client
+            .anchored_conversation(&read.project, &read.anchor)
+            .await
+            .map_err(|err| {
+                self.observe_api_error(&err);
+                warn!(%err, project = %read.project, "Failed to fetch task review");
+                err.to_string()
+            });
+        let success = result.is_ok();
+        self.emit(BackendEvent::TaskReviewLoaded {
+            request: read.request,
+            result,
+        });
+        success
     }
 
     pub async fn fetch_conversation(&self, id: &str, events_after: u64) {

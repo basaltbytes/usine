@@ -487,6 +487,7 @@ fn run_effects_row(
                         head.clone(),
                         false,
                     );
+                    s.load_task_review();
                 })
                 .child(icon(&icons::GIT_COMMIT, 12.0).color(theme.colors.accent))
                 .child(

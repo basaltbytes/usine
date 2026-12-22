@@ -202,6 +202,18 @@ Open a task from **Board** or **Tasks**. If the project has several repositories
 - On **Walkthrough**, code excerpts and file diffs use syntax highlighting for recognized file types. In **Unified** and **Split** views, a stronger background marks the words that changed.
 - On **Files**, compare the whole pull request or select an attempt that pushed commits. If only the whole pull request is available, the page tells you whether usine recorded any attempts for that pull request and whether they pushed new commits.
 
+### Ask about lines in a diff
+
+When the supervisor is ready and you can post in the project, you can ask about either side of the diff on **Files**.
+
+1. Click a line number. To select a range of up to 200 lines, drag across the line numbers or Shift-click the last one.
+2. Select **+** beside the selection and type your question. To change the quoted lines, select **+** beside another line or range. The box moves with your draft.
+3. Select **Send**, or press **Command+Enter** on macOS or **Ctrl+Enter** on Windows and Linux.
+
+A note below the last line shows the status of your question. Select the note to read the answer. Select **Open conversation** to see all questions and quoted lines for the task in **Review: &lt;task title&gt;**.
+
+Members who can read the conversation can see the notes. If the quoted text changes or the lines disappear from the diff, the question and answer remain in the conversation.
+
 ## Check when a page last updated
 
 Look for **Last updated** at the bottom of the page header. It shows the local time when the app last received data for the page. If the server confirms the saved data is still current, the time stays the same. On **Loops**, it appears below the loop counts. **Setup** and **Conversations** omit this line.
