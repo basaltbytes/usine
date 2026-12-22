@@ -543,6 +543,10 @@ fn repository_selector_copies_a_field_without_changing_the_loop() {
     rt.state.loops_ui.drawer_sections_open = [false, false, false, true];
     rt.invalidate();
     rt.frame(0.1);
+    // The button sits below the fold of the drawer.
+    let (x, y) = rt.find("flow-loop-drawer").expect("loop drawer");
+    rt.wheel(x, y, -120.0);
+    rt.frame(0.1);
     rt.click("drawer-selector-fields-btn");
     let (x, y) = rt.find("drawer-selector-fields-btn").expect("field button");
     rt.wheel(x, y, -300.0);

@@ -157,6 +157,12 @@ pub static CHEVRON_DOWN: Icon = Icon {
     body: r#"<path d="M4.25 6L8 10L11.75 6" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
+pub static CHEVRON_UP_DOWN: Icon = Icon {
+    name: "usine-chevron-up-down",
+    view: 16.0,
+    body: r#"<path d="M5 6.5L8 3.5L11 6.5M5 9.5L8 12.5L11 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
 pub static PLUS: Icon = Icon {
     name: "usine-plus",
     view: 16.0,

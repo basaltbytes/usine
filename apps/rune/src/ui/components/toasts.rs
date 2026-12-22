@@ -8,14 +8,14 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 
 /// Floating dismissible toast stack rendered in the overlay layer with auto-dismissal and
-/// zero-rebuild hover / focus-within timer pause.
-pub fn toast_stack_overlay(state: &AppState, theme: &UsineTheme) -> Option<El> {
+/// zero-rebuild hover / focus-within timer pause. `bottom` is its distance from the window's edge.
+pub fn toast_stack_overlay(state: &AppState, bottom: f32, theme: &UsineTheme) -> Option<El> {
     let entries = state.toast_stack.entries();
     if entries.is_empty() {
         return None;
     }
     let start = entries.len().saturating_sub(MAX_VISIBLE_TOASTS);
-    let mut region = ToastRegion::new().pin(None, None, Some(20.0), Some(20.0));
+    let mut region = ToastRegion::new().pin(None, None, Some(20.0), Some(bottom));
     for entry in &entries[start..] {
         let id = entry.id;
         let toast = &entry.options;

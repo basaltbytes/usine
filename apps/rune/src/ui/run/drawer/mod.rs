@@ -18,6 +18,7 @@ use crate::ui::run::parts::{
     run_item_ref_el, run_markdown_el, run_state_line_el, run_summary_el, run_who_el,
     short_loop_name, usage_fact_el, wait_line,
 };
+use crate::ui::shell::STATUS_BAR_HEIGHT;
 use crate::ui::transcript::{
     ConversationParams, conversation_view, current_activity_el, reader_document_for,
     session_composer_view, update_navigation_el,
@@ -55,7 +56,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         .min_h(0.0)
         .hit()
         .on_press(|_: &mut AppState| {})
-        .pin(None, Some(64.0), Some(16.0), Some(16.0))
+        .pin(None, Some(64.0), Some(16.0), Some(STATUS_BAR_HEIGHT + 16.0))
         .transition(
             Transition::offset(DRAWER_WIDTH + 24.0, 0.0)
                 .fade_last(0.01)

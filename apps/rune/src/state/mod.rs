@@ -5,6 +5,7 @@ mod attachments;
 mod attention;
 mod board;
 mod conversations;
+mod dock_badge;
 mod events;
 mod formatting;
 mod operations;
@@ -226,6 +227,7 @@ pub struct AppState {
     pub frame_remembered: bool,
     pub is_scene_fixture: bool,
     desk_loaded: bool,
+    dock_badge: dock_badge::DockBadge,
     pub dismissed_expanded: bool,
     pub tray_dismissed_expanded: bool,
     pub live_clocks: LiveClockStore,

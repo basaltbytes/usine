@@ -742,6 +742,7 @@ impl AppState {
             self.anchor_unclocked_toasts(tx.clock());
             crate::ui::live_clock::sync_toast_wake(self, tx);
         }
+        self.sync_dock_badge();
         self.sync_refresh_wake(tx);
         arm_wake_if_needed(self, tx);
     }

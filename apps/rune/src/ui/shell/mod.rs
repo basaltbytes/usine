@@ -4,6 +4,9 @@
 mod breadcrumbs;
 mod dialogs;
 mod sidebar;
+mod status_bar;
+
+pub(crate) use status_bar::HEIGHT as STATUS_BAR_HEIGHT;
 
 use std::time::Duration;
 
@@ -33,12 +36,24 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     state.live_clocks.begin_frame();
     let mut overlays = Vec::new();
     let body = shell_body(state, cx, &mut overlays);
-    if let Some(toasts) = toast_stack_overlay(state, &state.theme) {
+    let bar_height = if shows_shell(state) {
+        STATUS_BAR_HEIGHT
+    } else {
+        0.0
+    };
+    if let Some(toasts) = toast_stack_overlay(state, bar_height + 20.0, &state.theme) {
         overlays.push(toasts);
     }
     let tree = root(body, overlays).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
     state.live_clocks.end_frame();
     tree
+}
+
+/// Whether the window holds the shell, not the version gate or a boot or sign-in screen.
+fn shows_shell(state: &AppState) -> bool {
+    !state.version_gate.blocks_connection()
+        && !state.signed_out
+        && (state.server.phase == ServerPhase::Ready || state.overview.is_some())
 }
 
 fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -> El {
@@ -48,7 +63,7 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
         return connections::version_gate_view(state, theme);
     }
 
-    if state.signed_out || (state.server.phase != ServerPhase::Ready && state.overview.is_none()) {
+    if !shows_shell(state) {
         let body = if state.signed_out {
             boot::signed_out_view(state, theme)
         } else if first_launch::is_first_launch(state) {
@@ -67,13 +82,14 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
             no_project_access(state, theme)
         };
         mount_shell_dialogs(state, overlays);
-        return split_view(
+        let split = split_view(
             state,
             cx,
             page_container(state).child(page),
             Toolbar::new(),
             false,
         );
+        return status_bar::under(state, split);
     }
 
     let (main_body, mut commands) = if state.palette_open && state.run_drawer.is_none() {
@@ -110,7 +126,10 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
 
     let unread_indicator = state.needs_you_total() > 0
         || (state.shows_conversations() && state.unread_conversations_count() > 0);
-    split_view(state, cx, main_body, toolbar, unread_indicator)
+    status_bar::under(
+        state,
+        split_view(state, cx, main_body, toolbar, unread_indicator),
+    )
 }
 
 fn mount_shell_dialogs(state: &AppState, overlays: &mut Vec<El>) {

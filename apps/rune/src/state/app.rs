@@ -162,6 +162,7 @@ impl AppState {
             frame_remembered: false,
             is_scene_fixture: false,
             desk_loaded: false,
+            dock_badge: Default::default(),
             dismissed_expanded: false,
             tray_dismissed_expanded: false,
             live_clocks: LiveClockStore::new(),
