@@ -1,6 +1,7 @@
 //! Top-level application shell: themed `SplitView`, `Sidebar`, `Toolbar`,
 //! and global keyboard shortcuts.
 
+mod access;
 mod breadcrumbs;
 mod dialogs;
 pub(crate) mod inspector;
@@ -16,7 +17,6 @@ use rune::{
 };
 use rune_kit::shell::{self, PaneMotion, SidebarPeek, SidebarToggle, SplitView, Toolbar};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, root};
-use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::{AppCommand, ServerPhase};
 
 use crate::state::{AppState, Route};
@@ -24,9 +24,7 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::palette::page::PageCommands;
 use crate::ui::{
     board, boot,
-    components::{
-        empty_state, keycap, open_external_url, page_header, page_scroll, toast_stack_overlay,
-    },
+    components::{keycap, open_external_url, toast_stack_overlay},
     connections, conversations, first_launch, loops, notification_tray, overview, overview_needs,
     palette, run, settings, setup, task_detail, tasks, updates,
 };
@@ -91,7 +89,7 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
         let page = if state.route == Route::Tokens {
             settings::tokens::view(state, theme, overlays)
         } else {
-            no_project_access(state, theme)
+            access::no_project_access(state, theme)
         };
         mount_shell_dialogs(state, overlays);
         let split = split_view(
@@ -472,9 +470,9 @@ fn main_content(
     let page = if let Some(op_view) = state.route.operator_view()
         && !state.shows_view(op_view)
     {
-        page_not_shown_view(state, op_view, theme)
+        access::page_not_shown_view(state, op_view, theme)
     } else if !state.can_access_route(&state.route) {
-        access_restricted_view(theme)
+        access::access_restricted_view(theme)
     } else {
         match &state.route {
             Route::Overview => overview::view(state, theme),
@@ -709,100 +707,6 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
     }
 
     tb
-}
-
-fn page_not_shown_view(state: &AppState, view: OperatorView, theme: &UsineTheme) -> El {
-    let description = if view == OperatorView::Conversations && !state.is_supervisor_ready() {
-        "Conversations appear once the supervisor is ready."
-    } else {
-        "Hidden in essential mode. Show all pages in instance settings to open this view."
-    };
-
-    col()
-        .key("page-not-shown")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .padding(24.0)
-        .center()
-        .child(
-            col().w_full().max_w(520.0).child(empty_state(
-                &icons::SHIELD,
-                "Page not shown",
-                description,
-                Some(
-                    Button::new("Back to Overview")
-                        .variant(ButtonVariant::Contrast)
-                        .control_size(ControlSize::Regular)
-                        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                            s.request_navigate_tx(Route::Overview, tx)
-                        })
-                        .build(&theme.kit)
-                        .key("page-not-shown-overview-btn"),
-                ),
-                theme,
-            )),
-        )
-}
-
-fn no_project_access(state: &AppState, theme: &UsineTheme) -> El {
-    let description = text(
-        "Ask an instance admin to grant you a role. You can still manage your tokens or sign out.",
-    )
-    .font(theme.kit.ty.ui)
-    .color(theme.colors.text_muted)
-    .wrap()
-    .w_full();
-    let content = col()
-        .items_start()
-        .child(page_header(
-            state,
-            text("No project access"),
-            None,
-            Some(description),
-            None,
-            theme,
-        ))
-        .child(
-            Button::new("Tokens")
-                .variant(ButtonVariant::Contrast)
-                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                    s.request_navigate_tx(Route::Tokens, tx)
-                })
-                .build(&theme.kit)
-                .key("no-access-tokens"),
-        );
-    page_scroll("no-project-access", content, theme)
-}
-
-fn access_restricted_view(theme: &UsineTheme) -> El {
-    col()
-        .key("access-restricted")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .padding(24.0)
-        .center()
-        .child(
-            col().w_full().max_w(520.0).child(empty_state(
-                &icons::SHIELD,
-                "Access restricted",
-                "Your account does not have permission to open this page.",
-                Some(
-                    Button::new("Back to Overview")
-                        .variant(ButtonVariant::Contrast)
-                        .control_size(ControlSize::Regular)
-                        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                            s.request_navigate_tx(Route::Overview, tx)
-                        })
-                        .build(&theme.kit)
-                        .key("access-restricted-overview-btn"),
-                ),
-                theme,
-            )),
-        )
 }
 
 #[cfg(test)]
