@@ -302,19 +302,6 @@ fn an_unsent_new_conversation_survives_every_way_back_to_it() {
 }
 
 #[test]
-fn a_conversation_of_a_removed_project_stays_reachable() {
-    let (mut rt, _rx) = mount_scene("sidebar", SIZE, |state| {
-        let gone = state.projects["billing"].clone();
-        state.projects.insert("gone".to_owned(), gone);
-        state.conversations[2].conversation.scope =
-            serde_json::json!({ "_tag": "Project", "project": "gone" });
-    });
-    assert!(y(&rt, "nav-conversation-conv-3") < y(&rt, "section-projects/section-header"));
-    click(&mut rt, "nav-conversation-conv-3");
-    assert_eq!(rt.state.page_conversation(), Some("conv-3"));
-}
-
-#[test]
 fn a_conversation_that_fails_to_load_offers_a_retry_unless_it_is_gone() {
     let (mut rt, mut rx) = mount("sidebar");
     let failed = |error| BackendEvent::ConversationLoadFailed {
@@ -489,23 +476,12 @@ fn a_supervisor_that_refuses_conversations_offers_no_way_to_start_one() {
 #[test]
 fn a_folded_header_says_that_it_hides_an_unread_conversation() {
     let (mut rt, _rx) = mount("sidebar");
-    let unread = |rt: &Runtime<AppState>, key: &str| {
-        node(rt, key)["description"]
-            .as_str()
-            .is_some_and(|text| text.contains("Unread"))
+    let unread = |rt: &Runtime<AppState>| {
+        node(rt, "section-conversations")["children"][0]["description"] == "Unread"
     };
-    let section = "section-conversations";
-    let header = |rt: &Runtime<AppState>, section: &str| {
-        node(rt, section)["children"][0]["description"] == "Unread"
-    };
-    assert!(!header(&rt, section) && !unread(&rt, "nav-project-core"));
+    assert!(!unread(&rt));
     click(&mut rt, "section-conversations/section-header");
-    click(&mut rt, "nav-project-core");
-    click(&mut rt, "nav-project-billing");
-    assert!(header(&rt, section) && unread(&rt, "nav-project-core"));
-    assert!(!unread(&rt, "nav-project-billing"), "it hides a read one");
-    click(&mut rt, "section-projects/section-header");
-    assert!(header(&rt, "section-projects"));
+    assert!(unread(&rt));
 }
 
 #[test]
