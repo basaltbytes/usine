@@ -325,7 +325,7 @@ pub(super) fn kpi_tokens_per_task_card(
                         text("Tokens per task")
                             .font(theme.kit.ty.small_medium)
                             .color(theme.colors.text_muted)
-                            .single_line(),
+                            .nowrap(),
                     )
                     .child(
                         text("loop: 100%")
@@ -434,7 +434,7 @@ pub(super) fn time_per_task_card(
                             text(count_label(t.tasks, "measured task", "measured tasks"))
                                 .font(theme.tabular_xs())
                                 .color(theme.colors.text_muted)
-                                .single_line()
+                                .nowrap()
                         })),
                 ),
         );

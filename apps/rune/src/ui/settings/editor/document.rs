@@ -218,7 +218,7 @@ fn header(
             text("Unsaved changes")
                 .font(theme.kit.ty.ui)
                 .color(theme.colors.text_muted)
-                .single_line(),
+                .nowrap(),
         ));
     } else if let Some(revision) = ed
         .revisions

@@ -326,7 +326,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
                             text(span_label(item.wait.median_millis))
                                 .font(theme.tabular_sm())
                                 .color(theme.colors.text_secondary)
-                                .single_line(),
+                                .nowrap(),
                         ),
                 );
             }
@@ -426,7 +426,7 @@ fn render_attempts_distribution(counts: &[AttemptCountView], theme: &UsineTheme)
                         .w(78.0)
                         .font(theme.kit.ty.small)
                         .color(theme.colors.text_muted)
-                        .single_line(),
+                        .nowrap(),
                 )
                 .child(
                     row()

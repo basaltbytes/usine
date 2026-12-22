@@ -279,7 +279,7 @@ pub(crate) fn throughput_chart(
                     text(utc_day_label(&p.start))
                         .font(theme.tabular_xs())
                         .color(theme.colors.text_faint)
-                        .single_line(),
+                        .nowrap(),
                 );
             }
         }
@@ -526,7 +526,7 @@ pub(crate) fn needs_attention_chart(
                     text(utc_day_label(&p.start))
                         .font(theme.tabular_xs())
                         .color(theme.colors.text_faint)
-                        .single_line(),
+                        .nowrap(),
                 );
             }
         }
