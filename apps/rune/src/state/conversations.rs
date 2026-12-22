@@ -617,6 +617,10 @@ impl AppState {
                 if self.conversation_panel.open {
                     self.activate_created_conversation(conversation, &cid);
                     self.conversation_panel.view = ConversationPanelView::Thread(cid);
+                } else if self.route == Route::Conversations && self.creating_conversation {
+                    // The composer moved from the panel to the page while the message was on its way.
+                    self.creating_conversation = false;
+                    self.activate_created_conversation(conversation, &cid);
                 }
             }
             ConversationCreateOrigin::Page => {

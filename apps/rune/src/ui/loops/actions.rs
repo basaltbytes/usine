@@ -530,6 +530,7 @@ pub fn request_view_mode(state: &mut AppState, mode: LoopsViewMode) {
         state.loops_ui.view_mode = mode;
         state.loops_ui.open_moment = None;
         state.loops_ui.open_label = None;
+        state.loops_ui.outcome_form = None;
         state.loops_ui.live_hover.clear();
     }
 }

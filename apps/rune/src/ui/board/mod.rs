@@ -23,7 +23,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::AppCommand;
 
-use crate::state::{AppState, BoardMovePhase, TrackedBoardMove};
+use crate::state::{AppState, BoardMovePhase, Route, TrackedBoardMove};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::board::card::task_stall;
 use crate::ui::board::column::{BoardColumnParams, board_column};
@@ -216,6 +216,16 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
     page
 }
 
+/// Returns whether [`mount_overlays`] shows a dialog.
+pub fn dialog_open(state: &AppState) -> bool {
+    let Route::Board { project } = &state.route else {
+        return false;
+    };
+    state.project_by_id(project).is_some_and(|project| {
+        state.board_ui.confirm_cancel.is_some() || issue::open_draft(state, project).is_some()
+    })
+}
+
 /// Mounts active Board overlays (card `⋯` menu, cancel confirmation dialog, floating `DraggedCard`)
 /// above the non-modal `RunDrawer` so interactive board menus, dialogs, and drags stay on top.
 pub fn mount_overlays(
@@ -278,9 +288,7 @@ pub fn mount_overlays(
         );
     }
 
-    if !read_only && issue::allowed(project) {
-        issue::mount_dialog(state, project, theme, overlays);
-    }
+    issue::mount_dialog(state, project, theme, overlays);
 
     if let Some(confirm) = &state.board_ui.confirm_cancel {
         menu::mount_cancel_dialog(confirm, theme, overlays);

@@ -90,6 +90,55 @@ fn unsaved_edits_hold_back_the_conversation_of_an_allowed_call() {
 }
 
 #[test]
+fn unsaved_edits_hold_back_the_page_of_a_run_in_the_drawer() {
+    let (mut rt, _rx) = mount("sidebar");
+    edit_agent(&mut rt);
+    let agent = rt.state.route.clone();
+    click(&mut rt, "nav-run-run-31");
+    click(&mut rt, "run-drawer-expand");
+    click(&mut rt, "entity-leave-guard-stay-btn");
+    assert_eq!(rt.state.route, agent);
+    assert!(rt.state.entity_editor.has_unsaved_changes());
+    assert!(rt.find("run-drawer-expand").is_some());
+
+    click(&mut rt, "run-drawer-expand");
+    click(&mut rt, "entity-leave-guard-discard-btn");
+    assert!(matches!(&rt.state.route, Route::RunDetail { run_id, .. } if run_id == "run-31"));
+    assert!(rt.find("run-drawer-expand").is_none());
+    click(&mut rt, "nav-overview");
+    assert_eq!(rt.state.route, Route::Overview);
+}
+
+#[test]
+fn a_conversation_sent_from_the_panel_opens_on_the_page_that_replaced_it() {
+    type Leave = fn(&mut Runtime<AppState>);
+    let leaves: [(&str, Leave); 2] = [
+        ("pop out", |rt| click(rt, "conv-panel-popout")),
+        ("Command-N", |rt| command(rt, 'n')),
+    ];
+    for (name, leave) in leaves {
+        let conversation = {
+            let (rt, _rx) = mount("conversations");
+            rt.state.active_conversation.clone().expect("conversation")
+        };
+        let (mut rt, _rx) = mount("sidebar");
+        rt.state
+            .open_conversation_panel(ConversationPanelView::Inbox);
+        rt.state.start_new_conversation_view(true);
+        rt.state.new_conversation_input = TextEdit::new("Why did it stop?");
+        refresh(&mut rt);
+        click(&mut rt, "panel-new-conv-send");
+        leave(&mut rt);
+        let created = BackendEvent::ConversationCreated {
+            conversation,
+            origin: ConversationCreateOrigin::Panel,
+        };
+        apply(&mut rt, created);
+        assert_eq!(highlighted(&rt), ["nav-conversation-conv-1"], "{name}");
+    }
+}
+
+#[test]
 fn an_unsent_reply_survives_another_conversation_that_does_not_load() {
     type Return = fn(&mut Runtime<AppState>);
     let returns: [(&str, Return); 4] = [
@@ -284,18 +333,19 @@ fn a_failed_list_read_offers_a_retry_but_keeps_the_rows_of_an_earlier_read() {
     assert!(rt.find("nav-conversations-retry").is_none());
 }
 
+fn open_issue(state: &mut AppState) {
+    let project = state.projects.get_mut("core").expect("project");
+    project.can.get_or_insert_default().create_issue = Can::allowed();
+    state.board_ui.issue = Some(IssueDraft {
+        project: "core".to_owned(),
+        title: TextEdit::new("Half a title"),
+        ..IssueDraft::default()
+    });
+}
+
 #[test]
-fn command_n_waits_for_an_open_dialog() {
+fn page_shortcuts_wait_for_an_open_dialog() {
     type Open = fn(&mut AppState);
-    let issue: Open = |state| {
-        let project = state.projects.get_mut("core").expect("project");
-        project.can.get_or_insert_default().create_issue = Can::allowed();
-        state.board_ui.issue = Some(IssueDraft {
-            project: "core".to_owned(),
-            title: TextEdit::new("Half a title"),
-            ..IssueDraft::default()
-        });
-    };
     let dialogs: [(&str, &str, Open); 10] = [
         (
             "sidebar",
@@ -319,7 +369,7 @@ fn command_n_waits_for_an_open_dialog() {
             });
         }),
         ("need-details", "need-details-dialog", |_| {}),
-        ("board", "board-issue-dialog", issue),
+        ("board", "board-issue-dialog", open_issue),
         ("board", "board-cancel-run-dialog", |state| {
             state.board_ui.confirm_cancel = Some(BoardCancelConfirm {
                 run_id: "run-142".to_owned(),
@@ -345,7 +395,8 @@ fn command_n_waits_for_an_open_dialog() {
         refresh(&mut rt);
         let route = rt.state.route.clone();
         let is_open = |rt: &Runtime<AppState>| {
-            let keys = rt.elements().into_iter().filter_map(|e| e.key);
+            let shown = rt.elements().into_iter().filter(|e| !e.exiting);
+            let keys = shown.filter_map(|e| e.key);
             keys.filter(|key| key.starts_with(dialog)).count() > 0
         };
         assert!(is_open(&rt), "{dialog}");
@@ -354,7 +405,28 @@ fn command_n_waits_for_an_open_dialog() {
             assert_eq!(rt.state.route, route, "{dialog}");
             assert!(is_open(&rt), "{dialog}");
         }
+        command(&mut rt, 'k');
+        let palette_replaces = matches!(
+            dialog,
+            "connections-modal" | "updates-modal" | "sign-out-confirm-dialog"
+        );
+        assert_eq!(rt.state.palette_open, palette_replaces, "{dialog}");
+        assert_eq!(is_open(&rt), !palette_replaces, "{dialog}");
     }
+}
+
+#[test]
+fn page_shortcuts_work_after_the_server_withdraws_an_open_dialog() {
+    let (mut rt, _rx) = mount("board");
+    open_issue(&mut rt.state);
+    refresh(&mut rt);
+    assert!(rt.find("issue-title").is_some());
+    let project = rt.state.projects.get_mut("core").expect("project");
+    project.can.get_or_insert_default().create_issue = Can::denied();
+    refresh(&mut rt);
+    assert!(rt.find("issue-title").is_none());
+    command(&mut rt, '1');
+    assert_eq!(rt.state.route, Route::Overview);
 }
 
 #[test]

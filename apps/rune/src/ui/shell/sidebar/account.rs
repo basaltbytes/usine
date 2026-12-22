@@ -55,6 +55,7 @@ pub(super) fn account_row(state: &AppState, theme: &UsineTheme) -> El {
         .focusable(true)
         // The row fills the pane's width, which would clip a ring around it.
         .focus_ring(2.0, -2.0, k.c.border_focus)
+        .press_on_return()
         .child(tile.a11y_hidden())
         .child(
             label

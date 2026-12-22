@@ -288,6 +288,7 @@ fn drawer_header(
                 // cleanly only after warning or reset.
             }
             s.loops_ui.drawer_mode = next_mode;
+            s.loops_ui.outcome_form = None;
         })
         .build(&theme.segmented_kit())
         .key("drawer-mode-seg");

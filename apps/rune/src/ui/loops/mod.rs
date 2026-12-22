@@ -649,6 +649,7 @@ pub fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: 
                         PendingLeave::LoopSource(id) => source::open(s, &id),
                         PendingLeave::ViewMode(mode) => {
                             s.loops_ui.view_mode = mode;
+                            s.loops_ui.outcome_form = None;
                             s.loops_ui.live_hover.clear();
                         }
                     }

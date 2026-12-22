@@ -5,7 +5,7 @@ mod access;
 use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::{AppCommand, ConfigSection, TaskKey};
 
-use super::{AppState, HistoryUiState, RunDrawerState};
+use super::{AppState, Destination, HistoryUiState, RunDrawerState};
 
 /// Active screen inside the desktop shell.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -221,26 +221,30 @@ impl AppState {
     }
 
     /// Expands the active floating `RunDrawer` into the full-page `Route::RunDetail`, preserving
-    /// the already-loaded `RunDetailView` and transcript.
+    /// the already-loaded `RunDetailView` and transcript. Unsaved edits on the page hold it back.
     pub fn expand_run_drawer(&mut self) {
-        let Some(drawer) = self.run_drawer.take() else {
+        let Some(drawer) = &self.run_drawer else {
             return;
         };
-        if let Some(run) = &mut self.active_run
-            && let Some(anchor) = run.reader.anchor()
-        {
-            run.resume_in_workspace(anchor);
-        }
         let project = self
             .active_run
             .as_ref()
             .and_then(|r| r.detail.as_ref())
             .and_then(|d| self.project_for_repository(&d.run.repository))
             .or_else(|| self.route.active_project().map(ToOwned::to_owned));
-        self.navigate(Route::RunDetail {
+        let page = Destination::Route(Route::RunDetail {
             project,
-            run_id: drawer.run_id,
+            run_id: drawer.run_id.clone(),
         });
+        if self.guard_leave(&page) {
+            return;
+        }
+        if let Some(run) = &mut self.active_run
+            && let Some(anchor) = run.reader.anchor()
+        {
+            run.resume_in_workspace(anchor);
+        }
+        self.open_destination(page);
     }
 
     /// Opens `route`. The Conversations page resumes the conversation it last showed.

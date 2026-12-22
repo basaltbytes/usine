@@ -46,6 +46,19 @@ fn the_keyboard_opens_a_sidebar_row_and_folds_a_section() {
 }
 
 #[test]
+fn enter_opens_the_account_menu() {
+    let (mut rt, _rx) = mount("sidebar");
+    let mut tabs = 0;
+    while focused(&rt).as_deref() != Some("sidebar-account") {
+        assert!(tabs < 60, "the keyboard never reached the account row");
+        press(&mut rt, Key::Tab);
+        tabs += 1;
+    }
+    press(&mut rt, Key::Enter);
+    assert!(rt.find("sidebar-account-menu-item-connections").is_some());
+}
+
+#[test]
 fn the_row_with_the_keyboard_draws_a_ring() {
     let (mut rt, _rx) = mount("sidebar");
     let ringed = |rt: &mut Runtime<AppState>, key: &str| {

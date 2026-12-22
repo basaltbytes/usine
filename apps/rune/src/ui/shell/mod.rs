@@ -211,15 +211,19 @@ fn split_view(
 /// Returns whether a dialog covers the page, or a popover on it holds a form. Leaving the page
 /// would close either without asking.
 fn dialog_open(state: &AppState) -> bool {
-    state.entity_editor.leave_guard.is_some()
-        || state.loops_ui.leave_guard.is_some()
-        || state.connections_modal_open
+    state.connections_modal_open
         || state.updates_modal_open
         || state.sign_out_confirm_open
+        || dialog_blocks_palette(state)
+}
+
+/// Returns whether one of the dialogs and forms that the palette does not replace is open.
+fn dialog_blocks_palette(state: &AppState) -> bool {
+    state.entity_editor.leave_guard.is_some()
+        || state.loops_ui.leave_guard.is_some()
         || state.pending_operation_confirm.is_some()
         || state.need_details_id.is_some()
-        || state.board_ui.issue.is_some()
-        || state.board_ui.confirm_cancel.is_some()
+        || board::dialog_open(state)
         || state.loops_ui.form_open()
         || state
             .active_task
@@ -268,6 +272,9 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 
     if ev.is_command('k') {
+        if !state.palette_open && dialog_blocks_palette(state) {
+            return false;
+        }
         state.palette_open = !state.palette_open;
         if state.palette_open {
             state.sidebar_ui.account_menu_open = false;

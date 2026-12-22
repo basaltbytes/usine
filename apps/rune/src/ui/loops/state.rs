@@ -287,10 +287,15 @@ impl LoopsUiState {
 
     /// Returns whether a dialog is open, or a form that the project's drafts don't hold yet.
     pub fn form_open(&self) -> bool {
+        // The drawer keeps a new outcome's form while the form's section is folded.
+        let outcome_form = self.outcome_form.as_ref().is_some_and(|form| {
+            form.editing_name.is_some()
+                || (self.drawer_loop.is_some() && self.drawer_sections_open[2])
+        });
         self.new_loop.is_some()
             || self.preview.is_some()
             || self.open_label.is_some()
-            || self.outcome_form.is_some()
+            || outcome_form
             || self.drawer_overlay == Some(DrawerOverlay::ConfirmDelete)
     }
 

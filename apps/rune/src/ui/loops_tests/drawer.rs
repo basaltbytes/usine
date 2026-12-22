@@ -1,7 +1,8 @@
-use rune::{Key, KeyEvent, Mods};
+use rune::{Key, KeyEvent, Mods, Runtime};
 use usine_rune_core::commands::AppCommand;
 
 use super::{build_loops_runtime, click_key};
+use crate::state::{AppState, Route};
 
 #[test]
 fn clicking_loop_header_opens_drawer_and_close_or_escape_dismisses_it() {
@@ -575,4 +576,54 @@ fn prompt_picker_inserts_a_nested_field_as_a_template_expression() {
     assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|command| matches!(command,
         AppCommand::CheckLoopDraft { value: Some(value), .. } if value["body"] == "{{ item.labels.nodes[0].name }}"
     )));
+}
+
+fn click_in_drawer(rt: &mut Runtime<AppState>, key: &str) {
+    rt.update(|_, tx| tx.scroll_center_in_instant("loop-drawer-scroll", key));
+    rt.frame(1.0 / 60.0);
+    click_key(rt, key);
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+}
+
+#[test]
+fn page_shortcuts_work_once_an_outcome_form_is_out_of_sight() {
+    type Hide = fn(&mut Runtime<AppState>);
+    let hides: [(&str, Hide); 5] = [
+        ("YAML", |rt| click_key(rt, "drawer-mode-seg/segment1")),
+        ("the list", |rt| click_key(rt, "loops-view-switch/segment1")),
+        ("the list, after a discard", |rt| {
+            click_in_drawer(rt, "drawer-trig-without-rm-blocked");
+            click_key(rt, "loops-view-switch/segment1");
+            click_key(rt, "leave-guard-discard-btn");
+        }),
+        ("a folded section", |rt| {
+            click_in_drawer(rt, "drawer-section-toggle-2")
+        }),
+        ("a deleted loop", |rt| {
+            rt.state.loops_ui.handle_loop_deleted("core", "core/review");
+            rt.invalidate();
+            rt.frame(1.0 / 60.0);
+        }),
+    ];
+    for (name, hide) in hides {
+        let (mut rt, _rx) = build_loops_runtime("loops");
+        crate::ui::loops::state::open_loop_drawer(&mut rt.state, "core/review");
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        click_in_drawer(&mut rt, "drawer-add-outcome-btn");
+        assert!(rt.find("outcome-form").is_some(), "{name}");
+        let press_overview = |rt: &mut Runtime<AppState>| {
+            rt.key(KeyEvent::from(Key::Command('1')));
+            rt.frame(1.0 / 60.0);
+        };
+        press_overview(&mut rt);
+        assert_ne!(rt.state.route, Route::Overview, "{name}");
+        hide(&mut rt);
+        rt.settle_all();
+        assert!(rt.find("outcome-form").is_none(), "{name}");
+        press_overview(&mut rt);
+        assert_eq!(rt.state.route, Route::Overview, "{name}");
+    }
 }
