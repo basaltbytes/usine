@@ -257,7 +257,7 @@ If a read keeps failing for more than a minute, the header shows the latest erro
 
 ## Find page actions
 
-Press **Command+K** on macOS or **Ctrl+K** on Windows and Linux to open the command palette. **On this page** lists actions for the current page or open run drawer above the navigation shortcuts. Type to filter the list, use the arrow keys to select an action, and press **Enter**. Press **Esc** to close the palette.
+Press **Command+K** on macOS or **Ctrl+K** on Windows and Linux to open the command palette. **On this page** lists actions for the current page or open run drawer above the navigation shortcuts. Type to filter the list, use the arrow keys to select an action, and press **Enter**. Press **Esc** to close the palette. A command that has a [keyboard shortcut](#change-keyboard-shortcuts) shows it at the end of its row.
 
 For example, on a task, search for **Move to** and select a lane. While a move saves, **Move to** is unavailable for other tasks in the project. On the **Result** tab, you can also run actions from the newest run in **History**. On **Overview**, search for the title of a notice to find its actions. The palette keeps the same confirmation steps as the page. If a permission blocks an action, the disabled entry shows the reason.
 
@@ -274,6 +274,74 @@ In project and instance settings, use the tabs below the heading to switch betwe
 On a task, select **Result**, **Files**, **Issue**, or **Walkthrough** when available. The underline marks the active tab on task and settings pages.
 
 Use the segmented controls to switch between **Flow** and **List** on **Loops**, choose a run drawer tab, or compare changes in **Unified** or **Split** view. In **History**, select a revision kind to filter the list. Scroll the control horizontally if the window is too narrow to show all kinds. In statistics, select **7d**, **30d**, or **all** to change the reporting period.
+
+## Change keyboard shortcuts
+
+To choose your own shortcuts, edit `usine-rune/config.json` under your platform's configuration directory. On macOS, the file is `~/Library/Application Support/usine-rune/config.json`. Add a `keymap` object that maps a shortcut to a command ID:
+
+```json
+{
+  "keymap": {
+    "mod+shift+p": "palette.open",
+    "mod+m": "task.move:ready",
+    "j": "view.refresh",
+    "mod+1": null
+  }
+}
+```
+
+To apply your changes without restarting the app, open the command palette and run **Reload config.json**. Tooltips, buttons, and the palette show the new shortcuts.
+
+- Write a shortcut as modifiers and one key, joined by `+`. Uppercase and lowercase are the same.
+- The modifiers are `mod`, `ctrl`, `alt`, `shift`, and `cmd`. `mod` is **Command** on macOS and **Ctrl** on Windows and Linux.
+- The key is a letter, a digit, a punctuation character, or a name: `enter`, `escape`, `space`, `tab`, `backspace`, `up`, `down`, `left`, `right`, or `f1` to `f24`.
+- A shortcut you set no longer runs its default command. The command keeps its other shortcuts.
+- To remove a shortcut, set it to `null`.
+- A shortcut without `mod`, `ctrl`, `alt`, or `cmd` does nothing while you type in a field.
+
+If an entry has an unknown key or command ID, the app skips it, names it in an error message, and applies the others. If the file isn't valid JSON, the app keeps the current shortcuts and doesn't save other preferences until you correct the file.
+
+These commands work on any page where they apply:
+
+| Command ID | Action | Default shortcut |
+| --- | --- | --- |
+| `palette.open` | Open or close the command palette | `mod+k` |
+| `conversation.new` | Start a conversation | `mod+n` |
+| `view.refresh` | Refresh all data | `mod+r` |
+| `sidebar.toggle` | Show or hide the sidebar | `mod+shift+b`, and `ctrl+cmd+s` on macOS |
+| `inspector.toggle` | Show or hide the inspector on an agent or worker page | `mod+alt+i` |
+| `config.reload` | Apply the `keymap` in `config.json` | None |
+| `nav.overview` | Open **Overview** | `mod+1` |
+| `nav.conversations`, `nav.setup`, `nav.new-project`, `nav.agents`, `nav.workers`, `nav.plugins`, `nav.members`, `nav.settings`, `nav.access`, `nav.history`, `nav.tokens` | Open a page of the instance | None |
+| `nav.board:<project>`, `nav.tasks:<project>`, `nav.loops:<project>`, `nav.project-settings:<project>`, `nav.project-access:<project>`, `nav.project-history:<project>` | Open a page of a project | None |
+| `task.open:<project>/<owner>/<repository>#<number>`, `run.open:<run ID>` | Open a task or run | None |
+| `loops.save` | Save pending changes on **Loops** | `mod+s` |
+| `flow.zoom-in` | Zoom in on **Loops > Flow** | `+`, `=`, `mod++`, `mod+=` |
+| `flow.zoom-out` | Zoom out on **Loops > Flow** | `-`, `_`, `mod+-` |
+| `flow.fit` | Fit the flow in view | `0`, `mod+0` |
+
+These commands work while the page or run drawer offers the action. For a command in the form `command:<target>`, name the item to act on. Where the target is in brackets, you can leave it out to act on the first item on the page.
+
+| Command ID | Action | Default shortcut |
+| --- | --- | --- |
+| `editor.save` | Save the open editor or label form | `mod+enter` |
+| `editor.edit`, `editor.delete` | Edit or delete the open entity | None |
+| `task.move:<lane ID>` | Move the task to a lane | None |
+| `task.merge[:<pull request number>]` | Merge the task's pull request | None |
+| `run.approve`, `run.retry`, `run.retry-with-current-agent`, `run.edit-and-retry`, `run.again`, `run.edit-and-run-again`, `run.resolve`, `run.cancel`, `run.apply-ci-labels` | Act on the open run, or on the newest run of a task | None |
+| `run.pick-outcome:<outcome>` | Pick the outcome of a run | None |
+| `session.send`, `session.pause`, `session.release` | Message, pause, or release a live session | None |
+| `need.approve[:<entry ID>]`, `need.cancel[:<entry ID>]`, `need.reset-budget[:<entry ID>]` | Approve or cancel a run, or reset a cycle budget, in **Needs attention** | None |
+| `need.operate:<operation>/<entry ID>` | Run another action of a **Needs attention** entry | None |
+| `lane.fold:<lane ID>`, `lane.unfold:<lane ID>` | Fold or open a lane on **Board** | None |
+| `loop.pause:<loop>`, `loop.resume:<loop>` | Pause or resume a loop, such as `core/implement` | None |
+| `worker.preflight[:<worker>]`, `plugin.preflight[:<plugin>]` | Run a preflight | None |
+| `provider.connect:<target>/<provider>`, `provider.disconnect:<target>/<provider>` | Connect or disconnect a model provider | None |
+| `repository.new`, `member.add` | Register a repository or add a member | None |
+| `upgrade.check` | Check for a server upgrade | None |
+| `upgrade.start:idle`, `upgrade.start:now` | Upgrade the server when idle or now | None |
+
+The shortcuts for sending a message, closing a dialog, moving in a list, and inserting a payload field don't change.
 
 ## Inspect a run
 
