@@ -6,17 +6,39 @@ use rune_kit::toast_stack::VISIBLE as MAX_VISIBLE_TOASTS;
 use rune_kit::{Kit, ToastRegion};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, top_dialog};
 
-/// Floating dismissible toast stack rendered in the overlay layer with auto-dismissal and
-/// zero-rebuild hover / focus-within timer pause. `bottom` is its distance from the window's edge.
-pub fn toast_stack_overlay(state: &AppState, bottom: f32, theme: &UsineTheme) -> Option<El> {
+const WIDTH: f32 = 320.0;
+/// The distance from the right edge of the window.
+const RIGHT: f32 = 20.0;
+/// The least distance from the panel of a dialog.
+const DIALOG_GAP: f32 = 12.0;
+
+/// Mounts the toasts over everything in `overlays` but the panel of an open dialog. Beside that
+/// panel they are as narrow as the space there, so that neither hides the other. `bottom` is their
+/// distance from the edge of the window.
+pub fn mount_toasts(state: &AppState, window_width: f32, bottom: f32, overlays: &mut Vec<El>) {
+    let theme = &state.theme;
+    let Some(dialog) = top_dialog(overlays) else {
+        overlays.extend(toast_stack(state, WIDTH, bottom, theme));
+        return;
+    };
+    // Every dialog has this width, in the middle of the window.
+    let beside = (window_width - theme.layout.modal_md_w) / 2.0;
+    let width = (beside - RIGHT - DIALOG_GAP).min(WIDTH);
+    if let Some(toasts) = toast_stack(state, width, bottom, theme) {
+        overlays.insert(dialog, toasts.raise());
+    }
+}
+
+/// Dismissible toasts with auto-dismissal and zero-rebuild hover / focus-within timer pause.
+fn toast_stack(state: &AppState, width: f32, bottom: f32, theme: &UsineTheme) -> Option<El> {
     let entries = state.toast_stack.entries();
     if entries.is_empty() {
         return None;
     }
     let start = entries.len().saturating_sub(MAX_VISIBLE_TOASTS);
-    let mut region = ToastRegion::new().pin(None, None, Some(20.0), Some(bottom));
+    let mut region = ToastRegion::new().pin(None, None, Some(RIGHT), Some(bottom));
     for entry in &entries[start..] {
         let id = entry.id;
         let toast = &entry.options;
@@ -34,6 +56,7 @@ pub fn toast_stack_overlay(state: &AppState, bottom: f32, theme: &UsineTheme) ->
             &toast.title,
             icon(glyph, 16.0).color(tone),
             move |s| s.dismiss_toast(id),
+            width,
             &theme.kit,
         );
         let item = Toast::new(format!("toast-{id}"))
@@ -57,7 +80,13 @@ pub fn toast_stack_overlay(state: &AppState, bottom: f32, theme: &UsineTheme) ->
 }
 
 /// The look of `rune_kit::Toast`, whose title runs out of the toast at a word wider than it.
-fn toast_surface(title: &str, mark: El, on_close: impl Fn(&mut AppState) + 'static, k: &Kit) -> El {
+fn toast_surface(
+    title: &str,
+    mark: El,
+    on_close: impl Fn(&mut AppState) + 'static,
+    width: f32,
+    k: &Kit,
+) -> El {
     let close = k.interactive(
         k.focus_ring(
             row()
@@ -108,7 +137,7 @@ fn toast_surface(title: &str, mark: El, on_close: impl Fn(&mut AppState) + 'stat
         .child(close.on_press(on_close));
     k.elevate(
         col()
-            .w(320.0)
+            .w(width)
             .padding(12.0)
             .radius(k.radius.md)
             .fill(k.c.layer_01),

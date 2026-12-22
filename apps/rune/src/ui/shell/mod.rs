@@ -27,7 +27,7 @@ use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::{
     board, boot,
-    components::{keycaps, toast_stack_overlay, tooltip_look, with_shortcut_help},
+    components::{keycaps, mount_toasts, tooltip_look, with_shortcut_help},
     connections, conversations, first_launch, loops, notification_tray, overview, overview_needs,
     palette, run, settings, setup, task_detail, tasks, updates,
 };
@@ -54,9 +54,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         }
         0.0
     };
-    if let Some(toasts) = toast_stack_overlay(state, bar_height + 20.0, &state.theme) {
-        overlays.push(toasts);
-    }
+    mount_toasts(state, cx.window_size().0, bar_height + 20.0, &mut overlays);
     let tree = root(body, overlays).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
     state.live_clocks.end_frame();
     tree
@@ -123,7 +121,8 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
     // 1. page popovers -> ConversationPanel -> RunDrawer and its popovers -> Board card menu and
     //    DraggedCard -> NotificationTray -> CommandPalette -> account menu -> toasts, as mounted;
     // 2. the sidebar while it floats over the page;
-    // 3. modal dialogs of a page, the drawer, or the shell, which `Dialog::mount` raises.
+    // 3. modal dialogs of a page, the drawer, or the shell, which `Dialog::mount` raises. While one
+    //    is open, the toasts lie between the scrim and the panel of the top one, beside the panel.
     conversations::mount_overlay(state, theme, overlays);
     if state.run_drawer.is_some() {
         page::collect_drawer(state, cx, |_| {

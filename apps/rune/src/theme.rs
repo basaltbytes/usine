@@ -9,7 +9,7 @@ pub mod icons;
 mod overlay;
 mod typography;
 
-pub use overlay::{ThemedOverlay, raised_shadow};
+pub use overlay::{ThemedOverlay, raised_shadow, top_dialog};
 
 use rune::color::srgb_decode;
 use rune::{Color, TextStyle};

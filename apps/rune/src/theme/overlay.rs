@@ -1,5 +1,6 @@
 use super::UsineTheme;
 use rune::{Color, El, Shadow};
+use rune_kit::headless::{dialog_layer_key, scrim_key};
 use rune_kit::{Dialog, IconButtonMetrics, Kit, Popover};
 
 /// Front to back, as expected by Kit::elevate.
@@ -31,7 +32,8 @@ pub trait ThemedOverlay {
 impl ThemedOverlay for Dialog {
     /// Puts the dialog and its scrim over everything mounted before and after them, except a later
     /// dialog: a page mounts its dialogs before the run drawer. A modal dialog takes the press
-    /// wherever it lies, so nothing may hide it. See the order in `ui::shell`.
+    /// wherever it lies, so nothing may hide it. Toasts go [below its panel](top_dialog). See the
+    /// order in `ui::shell`.
     fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>) {
         let mut layers = Vec::new();
         self.width(theme.layout.modal_md_w)
@@ -39,6 +41,20 @@ impl ThemedOverlay for Dialog {
             .build(&theme.overlay_kit(), &mut layers);
         overlays.extend(layers.into_iter().map(El::raise));
     }
+}
+
+/// The place in `overlays` of the panel of the top dialog. A raised overlay inserted there lies
+/// between the dialog's scrim and its panel.
+pub fn top_dialog(overlays: &[El]) -> Option<usize> {
+    let suffix = dialog_layer_key("");
+    let scrim = overlays.windows(2).rposition(|pair| {
+        let [scrim, panel] = pair else {
+            return false;
+        };
+        let dialog = panel.key_ref().and_then(|key| key.strip_suffix(&*suffix));
+        dialog.is_some_and(|dialog| scrim.key_ref() == Some(&*scrim_key(dialog)))
+    })?;
+    Some(scrim + 1)
 }
 
 impl ThemedOverlay for Popover {

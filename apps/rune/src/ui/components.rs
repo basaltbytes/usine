@@ -49,7 +49,7 @@ pub use pill::{
 };
 pub(crate) use table::{Column, DataTable, data_table};
 pub(crate) use tabs::{page_tab, page_tabs};
-pub use toasts::toast_stack_overlay;
+pub use toasts::mount_toasts;
 
 pub(crate) use link_routing::{is_http_or_https_url, is_root_relative_link};
 pub use link_routing::{open_external_url, open_markdown_link, resolve_in_app_route};
