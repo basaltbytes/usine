@@ -2,6 +2,7 @@
 
 use rune::{Anim, Chord, El, Icon, Key, KeyEvent, Tx, col, el, icon, row, text};
 
+use crate::commands::{CommandCall, ids};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::keycaps;
@@ -136,7 +137,20 @@ impl TreeRow {
         self
     }
 
+    /// Builds a row that runs `command` on a press.
     pub(super) fn build(
+        self,
+        key: impl Into<String>,
+        theme: &UsineTheme,
+        command: impl Into<CommandCall>,
+    ) -> El {
+        let command = command.into();
+        self.build_with(key.into(), theme, move |s, tx| {
+            s.run_command(command.clone(), tx);
+        })
+    }
+
+    pub(super) fn build_with(
         self,
         key: String,
         theme: &UsineTheme,
@@ -193,14 +207,16 @@ impl TreeRow {
                     // would open its page, so the chevron carries the state.
                     let label = format!("{} {}", if open { "Fold" } else { "Unfold" }, self.label);
                     let action = key.clone();
-                    line = line.a11y_action("fold", label.clone(), move |s: &mut AppState, _| {
-                        s.set_sidebar_open(&action, !open);
+                    line = line.a11y_action("fold", label.clone(), move |s: &mut AppState, tx| {
+                        set_open(s, &action, !open, tx);
                     });
                     Some(
                         chevron(open, theme)
                             .key(format!("nav-fold-{key}"))
                             .label(label)
-                            .on_press(move |s: &mut AppState| s.set_sidebar_open(&key, !open))
+                            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                                set_open(s, &key, !open, tx);
+                            })
                             .role("button")
                             .expanded(open)
                             .focusable(false),
@@ -259,13 +275,23 @@ fn chevron(open: bool, theme: &UsineTheme) -> El {
     )
 }
 
+/// Folds or unfolds the group saved as `key`.
+pub(super) fn set_open(state: &mut AppState, key: &str, open: bool, tx: &mut Tx) {
+    let command = if open {
+        ids::SIDEBAR_UNFOLD
+    } else {
+        ids::SIDEBAR_FOLD
+    };
+    state.run_command(command.on(key), tx);
+}
+
 /// Folds an open group on Left and unfolds a closed one on Right, as a file tree does.
 fn fold_keys(row: El, key: String, open: bool) -> El {
-    row.on_key(move |s: &mut AppState, ev: &KeyEvent, _| {
+    row.on_key(move |s: &mut AppState, ev: &KeyEvent, tx| {
         let folds = ev.key == if open { Key::Left } else { Key::Right };
         let plain = !(ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo || ev.mods.shift);
         if folds && plain {
-            s.set_sidebar_open(&key, !open);
+            set_open(s, &key, !open, tx);
         }
         folds && plain
     })
@@ -409,7 +435,7 @@ impl Section {
             .children(unread.then(|| unread_dot(theme)))
             .child(el().grow(1.0))
             .children(self.action.map(|action| action.group_opacity(0.0, 1.0)))
-            .on_press(move |s: &mut AppState| s.set_sidebar_open(key, !open))
+            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| set_open(s, key, !open, tx))
             .role("button")
             .focusable(true)
             .focus_ring(2.0, -2.0, theme.kit.c.border_focus)

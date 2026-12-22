@@ -4,7 +4,8 @@ use rune::{Align, El, text};
 use usine_rune_core::api::types::{BoardItemLink, FailureView, NeedView, RunningAttemptView};
 
 use super::row::{Section, TreeRow, detail, sub_label};
-use crate::state::{AppState, Route};
+use crate::commands::{CommandCall, ids, run_target, task_target};
+use crate::state::{AppState, RUNNING, Route};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::state_dot;
@@ -13,14 +14,11 @@ use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::overview_needs::need_kind_label;
 use crate::ui::run::parts::short_loop_name;
 
-const KEY: &str = "running";
-
 enum Progress {
     Waits(&'static str),
     Since(String),
 }
 
-#[derive(Clone)]
 enum Target {
     Run(String),
     Task { repository: String, number: u64 },
@@ -33,13 +31,13 @@ struct Item {
     progress: Progress,
 }
 
-/// Work in flight, resolved once for the section and for the highlight.
-pub(super) struct Running {
+/// Work in flight.
+struct Running {
     items: Vec<Item>,
 }
 
 impl Running {
-    pub(super) fn collect(state: &AppState) -> Self {
+    fn collect(state: &AppState) -> Self {
         let needs = state.overview.as_ref().map_or(&[][..], |o| o.needs_you());
         let mut items: Vec<Item> = Vec::new();
         for item in needs.iter().filter_map(|need| need_item(state, need)) {
@@ -51,13 +49,8 @@ impl Running {
         Self { items }
     }
 
-    /// Returns whether the section shows the run of the open run page.
-    pub(super) fn lists_open_run(&self, state: &AppState) -> bool {
-        state.sidebar_open(KEY) && self.items.iter().any(|item| is_open(item, state))
-    }
-
-    pub(super) fn section(&self, state: &AppState, theme: &UsineTheme) -> El {
-        Section::new(KEY, "Running")
+    fn section(&self, state: &AppState, theme: &UsineTheme) -> El {
+        Section::new(RUNNING, "Running")
             .count(self.items.len())
             .build(state, theme, || {
                 // Items of no known project come first, where no project's heading claims them.
@@ -85,6 +78,21 @@ impl Running {
             .filter(move |item| item.project.as_deref() == project)
             .map(move |item| item_row(item, state, theme))
     }
+}
+
+pub(super) fn section(state: &AppState) -> El {
+    Running::collect(state).section(state, &state.theme)
+}
+
+/// Returns whether the section shows the run of the open run page.
+pub(super) fn lists_open_run(state: &AppState) -> bool {
+    matches!(state.route, Route::RunDetail { .. })
+        && state.slots.sidebar.lists(RUNNING)
+        && state.sidebar_open(RUNNING)
+        && Running::collect(state)
+            .items
+            .iter()
+            .any(|item| is_open(item, state))
 }
 
 fn push_unseen(items: &mut Vec<Item>, item: Item) {
@@ -141,21 +149,15 @@ fn item_row(item: &Item, state: &AppState, theme: &UsineTheme) -> El {
                 .description("Running")
         }
     };
-    let target = item.target.clone();
-    let project = item.project.clone();
-    let row = row.build(key, theme, move |s, tx| match (&target, &project) {
-        (Target::Run(id), project) => s.open_project_run(id.clone(), project.clone()),
+    let command: CommandCall = match (&item.target, item.project.as_deref()) {
+        (Target::Run(id), project) => run_target(project, id),
         (Target::Task { repository, number }, Some(project)) => {
-            let route = Route::TaskDetail {
-                project: project.clone(),
-                repository: repository.clone(),
-                number: *number,
-            };
-            s.request_navigate_tx(route, tx);
+            task_target(project, repository, *number)
         }
         // Only a project has task pages. Overview lists every need.
-        (Target::Task { .. }, None) => s.request_navigate_tx(Route::Overview, tx),
-    });
+        (Target::Task { .. }, None) => ids::NAV_OVERVIEW.into(),
+    };
+    let row = row.build(key, theme, command);
     match &item.target {
         Target::Run(id) => row.prefetch_run(id),
         Target::Task { repository, number } => row.prefetch_task(repository, *number),

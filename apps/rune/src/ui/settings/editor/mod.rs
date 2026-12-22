@@ -24,7 +24,10 @@ pub use self::diagnostics::render_write_error_banner;
 pub use self::diff::{
     DiffLine, DiffLineKind, compute_line_diff, format_revision_value, unified_diff_view,
 };
-pub(crate) use self::document::{EntityDocument, document_editable, entity_document};
+pub(crate) use self::document::{
+    EntityDocument, can_replace_open, document_editable, entity_document, entity_entries,
+    shows_source,
+};
 pub use self::primitives::{
     EditorLayout, choice_pills, fact_row, field_block, field_divider, field_row, settings_card,
     settings_page, settings_page_header, status_pill, toggle_switch, two_step_danger_button,

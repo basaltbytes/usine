@@ -3,7 +3,8 @@
 use rune::{El, Icon};
 use usine_rune_core::api::types::OperatorView;
 
-use super::row::{TreeRow, detail, labelled_section};
+use super::row::{TreeRow, detail, labelled_section, set_open};
+use crate::commands::{CommandCall, CommandId, ids};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::tone_dot;
@@ -14,15 +15,22 @@ use crate::ui::settings::workers::WorkerStatus;
 const AGENTS: &str = "agents";
 const WORKERS: &str = "workers";
 
-pub(super) fn section(state: &AppState, theme: &UsineTheme) -> Option<El> {
-    let shows_configuration = state.shows_view(OperatorView::Configuration);
-    let configures = shows_configuration && state.is_admin();
-    let shows_members = state.shows_view(OperatorView::Members) && state.is_admin();
-    if state.in_setup() || !(shows_configuration || shows_members) {
-        return None;
-    }
+fn shows_configuration(state: &AppState) -> bool {
+    state.shows_view(OperatorView::Configuration)
+}
+
+fn shows_members(state: &AppState) -> bool {
+    state.shows_view(OperatorView::Members) && state.is_admin()
+}
+
+pub(super) fn shows(state: &AppState) -> bool {
+    !state.in_setup() && (shows_configuration(state) || shows_members(state))
+}
+
+pub(super) fn section(state: &AppState) -> El {
+    let theme = &state.theme;
     let mut rows = Vec::new();
-    if configures {
+    if shows_configuration(state) && state.is_admin() {
         rows.extend(agents(state, theme));
         rows.extend(workers(state, theme));
         rows.push(page_row(
@@ -30,21 +38,21 @@ pub(super) fn section(state: &AppState, theme: &UsineTheme) -> Option<El> {
             &icons::PLUG,
             "nav-plugins",
             matches!(state.route, Route::Plugins | Route::PluginDetail { .. }),
-            Route::Plugins,
+            ids::NAV_PLUGINS,
             theme,
         ));
     }
-    if shows_members {
+    if shows_members(state) {
         rows.push(page_row(
             "Members",
             &icons::USERS,
             "nav-members",
             state.route == Route::Members,
-            Route::Members,
+            ids::NAV_MEMBERS,
             theme,
         ));
     }
-    if shows_configuration {
+    if shows_configuration(state) {
         rows.push(page_row(
             "Settings",
             &icons::GEAR,
@@ -60,14 +68,14 @@ pub(super) fn section(state: &AppState, theme: &UsineTheme) -> Option<El> {
                     | Route::InstanceHistory
             ),
             if state.is_admin() {
-                Route::InstanceSettings
+                ids::NAV_SETTINGS
             } else {
-                Route::InstanceAccess
+                ids::NAV_ACCESS
             },
             theme,
         ));
     }
-    Some(labelled_section("instance", "Instance", rows, theme))
+    labelled_section("instance", "Instance", rows, theme)
 }
 
 fn agents(state: &AppState, theme: &UsineTheme) -> Vec<El> {
@@ -85,9 +93,7 @@ fn agents(state: &AppState, theme: &UsineTheme) -> Vec<El> {
                 .description(harness),
             format!("nav-agent-{}", sanitize_key_segment(&agent.name)),
             current == Some(agent.name.as_str()),
-            Route::AgentDetail {
-                agent: agent.name.clone(),
-            },
+            ids::NAV_AGENT.on(agent.name.as_str()),
             theme,
         ));
     }
@@ -96,9 +102,7 @@ fn agents(state: &AppState, theme: &UsineTheme) -> Vec<El> {
             TreeRow::new(agent.name.clone()).not_loaded(theme),
             format!("nav-agent-{}", sanitize_key_segment(&agent.name)),
             current == Some(agent.name.as_str()),
-            Route::AgentDetail {
-                agent: agent.name.clone(),
-            },
+            ids::NAV_AGENT.on(agent.name.as_str()),
             theme,
         ));
     }
@@ -108,6 +112,7 @@ fn agents(state: &AppState, theme: &UsineTheme) -> Vec<El> {
         "Agents",
         &icons::ROBOT,
         Route::Agents,
+        ids::NAV_AGENTS,
         current.is_some(),
         entities,
         theme,
@@ -135,9 +140,7 @@ fn workers(state: &AppState, theme: &UsineTheme) -> Vec<El> {
             row,
             format!("nav-worker-{}", sanitize_key_segment(name)),
             current == Some(name),
-            Route::WorkerDetail {
-                worker: name.to_owned(),
-            },
+            ids::NAV_WORKER.on(name),
             theme,
         )
     };
@@ -167,6 +170,7 @@ fn workers(state: &AppState, theme: &UsineTheme) -> Vec<El> {
         "Workers",
         &icons::SERVER,
         Route::Workers,
+        ids::NAV_WORKERS,
         current.is_some(),
         entities,
         theme,
@@ -181,6 +185,7 @@ fn group(
     label: &str,
     glyph: &'static Icon,
     list: Route,
+    open_list: CommandId,
     entity_open: bool,
     entities: Vec<El>,
     theme: &UsineTheme,
@@ -194,12 +199,12 @@ fn group(
         .selected(on_list || (entity_open && !open))
         .trailing(detail(count.clone(), theme))
         .description(count)
-        .build(format!("nav-{fold_key}"), theme, move |s, tx| {
+        .build_with(format!("nav-{fold_key}"), theme, move |s, tx| {
             if s.route == list {
-                s.set_sidebar_open(fold_key, !open);
+                set_open(s, fold_key, !open, tx);
             } else {
-                s.set_sidebar_open(fold_key, true);
-                s.request_navigate_tx(list.clone(), tx);
+                set_open(s, fold_key, true, tx);
+                s.run_command(open_list.clone(), tx);
             }
         });
     let mut rows = vec![head];
@@ -209,12 +214,14 @@ fn group(
     rows
 }
 
-fn entity_row(row: TreeRow, key: String, selected: bool, target: Route, theme: &UsineTheme) -> El {
-    row.nested(1)
-        .selected(selected)
-        .build(key, theme, move |s, tx| {
-            s.request_navigate_tx(target.clone(), tx);
-        })
+fn entity_row(
+    row: TreeRow,
+    key: String,
+    selected: bool,
+    open: CommandCall,
+    theme: &UsineTheme,
+) -> El {
+    row.nested(1).selected(selected).build(key, theme, open)
 }
 
 fn page_row(
@@ -222,14 +229,12 @@ fn page_row(
     glyph: &'static Icon,
     key: &str,
     selected: bool,
-    target: Route,
+    open: CommandId,
     theme: &UsineTheme,
 ) -> El {
     TreeRow::new(label)
         .nested(0)
         .icon(glyph)
         .selected(selected)
-        .build(key.to_owned(), theme, move |s, tx| {
-            s.request_navigate_tx(target.clone(), tx);
-        })
+        .build(key, theme, open)
 }

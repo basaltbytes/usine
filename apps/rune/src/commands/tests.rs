@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{FactoryOverview, NeedView};
 use usine_rune_core::commands::{AppCommand, BackendEvent};
+use usine_rune_core::config::OperatorConfig;
 
 use super::{Command, CommandCall, CommandId};
 use crate::state::{AppState, Route, scenes};
@@ -15,13 +16,21 @@ type Sent = mpsc::UnboundedReceiver<AppCommand>;
 /// Opens `scene` with a `keymap` read from `config.json`.
 fn open(scene: &str, keymap: Value) -> (Runtime<AppState>, Sent) {
     let (mut rt, mut sent) = build_scene_runtime(scene);
-    load(&mut rt, Ok(keymap));
+    load(
+        &mut rt,
+        Ok(OperatorConfig {
+            keymap,
+            ..Default::default()
+        }),
+    );
     while sent.try_recv().is_ok() {}
     (rt, sent)
 }
 
-fn load(rt: &mut Runtime<AppState>, keymap: Result<Value, String>) {
-    rt.update(|state, tx| state.apply_backend_event(BackendEvent::KeymapLoaded(keymap), tx));
+fn load(rt: &mut Runtime<AppState>, config: Result<OperatorConfig, String>) {
+    rt.update(|state, tx| {
+        state.apply_backend_event(BackendEvent::OperatorConfigLoaded(config), tx);
+    });
     frame(rt);
 }
 
@@ -254,7 +263,14 @@ fn a_chord_for_two_identical_commands_runs_neither_and_each_palette_row_runs_its
         entry.and_then(|e| e.call).expect("page command")
     };
     let call = repair(&rt).to_string();
-    load(&mut rt, Ok(json!({ "mod+j": call })));
+    let keymap = json!({ "mod+j": call });
+    load(
+        &mut rt,
+        Ok(OperatorConfig {
+            keymap,
+            ..OperatorConfig::default()
+        }),
+    );
     let repaired = |sent: &mut Sent| {
         std::iter::from_fn(|| sent.try_recv().ok())
             .any(|cmd| matches!(cmd, AppCommand::CallOperation { .. }))
@@ -283,6 +299,24 @@ fn every_page_action_has_its_own_id_and_target() {
         for call in entries.into_iter().filter_map(|entry| entry.call) {
             assert!(calls.insert(call.clone()), "{scene}: {call} twice");
         }
+    }
+}
+
+/// Catches a task that opens under the wrong repository when Overview knows no project for it.
+#[test]
+fn a_task_without_a_known_project_opens_in_its_repository() {
+    let (mut rt, _sent) = open("overview", Value::Null);
+    for (project, repository) in [("core", "acme/app"), ("acme/app", "acme/app")] {
+        let task = super::task_target(project, repository, 7);
+        rt.update(|state, tx| {
+            assert!(state.run_command(task, tx));
+        });
+        let expected = Route::TaskDetail {
+            project: project.to_owned(),
+            repository: repository.to_owned(),
+            number: 7,
+        };
+        assert_eq!(rt.state.route, expected);
     }
 }
 

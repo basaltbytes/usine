@@ -1,8 +1,8 @@
-//! The sidebar: brand, quick rows, and the foldable tree of runs, conversations, projects, and
-//! configuration.
+//! The sidebar: the brand row, the tree that the `sidebar` slot holds, and the account row.
 
 mod account;
 mod conversations;
+mod entries;
 mod instance;
 mod projects;
 mod row;
@@ -10,17 +10,17 @@ mod running;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use self::entries::entries;
+
 use rune::{El, ScrollSpec, Tx, col, row, text};
 use rune_kit::ScrollBar;
 use rune_kit::shell::Sidebar;
 
-use self::row::{TreeRow, detail};
-use self::running::Running;
+use self::row::TreeRow;
 use crate::commands::ids;
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{count_pill, usine_mark_el};
-use crate::ui::connections;
+use crate::ui::components::usine_mark_el;
 
 pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
     let k = &theme.kit;
@@ -32,28 +32,14 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
             .build(k);
     }
 
-    let mut list = col()
+    let list = col()
         .key("sidebar-list")
         .role("list")
         .label("Navigation")
         .focus_group()
         .w_full()
         .pb(8.0)
-        .children(quick_rows(state, theme));
-    let running = Running::collect(state);
-    if !state.in_setup() {
-        list = list.child(running.section(state, theme));
-    }
-    if state.shows_conversations() {
-        list = list.child(conversations::section(state, theme));
-    }
-    list = list
-        .children(projects::section(
-            state,
-            running.lists_open_run(state),
-            theme,
-        ))
-        .children(instance::section(state, theme));
+        .children(state.slots.sidebar.contents(state).map(|(_, entry)| entry));
 
     let body = col()
         .child(
@@ -96,7 +82,9 @@ fn brand_row(state: &AppState, theme: &UsineTheme) -> El {
         .center_y()
         .justify_between()
         .radius(theme.kit.radius.md)
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| s.request_navigate_tx(Route::Overview, tx))
+        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            s.run_command(ids::NAV_OVERVIEW, tx);
+        })
         .child(
             row()
                 .gap(6.0)
@@ -119,63 +107,20 @@ fn brand_row(state: &AppState, theme: &UsineTheme) -> El {
         }))
 }
 
-fn quick_rows(state: &AppState, theme: &UsineTheme) -> Vec<El> {
-    let mut rows = Vec::new();
-    if state.shows_conversations() && state.can_start_conversation() {
-        let composing = state.route == Route::Conversations && state.page_conversation().is_none();
-        rows.push(
-            TreeRow::new("New conversation")
-                .icon(&icons::PLUS)
-                .shortcut(state.commands.chord(ids::CONVERSATION_NEW))
-                .selected(composing)
-                .build(
-                    "nav-new-conversation".to_owned(),
-                    theme,
-                    AppState::compose_conversation,
-                ),
-        );
-    }
-    let needs = state.needs_you_total();
-    rows.push(
-        TreeRow::new("Overview")
-            .icon(&icons::OVERVIEW)
-            .selected(state.route == Route::Overview)
-            .trailing(if needs > 0 {
-                count_pill(needs, theme.colors.needs_you, true, theme).a11y_hidden()
-            } else {
-                detail("0", theme)
-            })
-            .description(format!("{needs} need attention"))
-            .build("nav-overview".to_owned(), theme, |s, tx| {
-                s.request_navigate_tx(Route::Overview, tx);
-            }),
-    );
-    if state.in_setup() || state.route == Route::Setup {
-        rows.push(
-            TreeRow::new("Setup")
-                .icon(&icons::SPARKLES)
-                .selected(state.route == Route::Setup)
-                .build("nav-setup".to_owned(), theme, |s, tx| {
-                    s.request_navigate_tx(Route::Setup, tx);
-                }),
-        );
-    }
-    rows
-}
-
 fn tokens_row(state: &AppState, theme: &UsineTheme) -> El {
     TreeRow::new("Tokens")
         .icon(&icons::KEY)
         .selected(state.route == Route::Tokens)
-        .build("nav-tokens".to_owned(), theme, |s, tx| {
+        // `nav.tokens` needs access to Overview, which this user doesn't have.
+        .build_with("nav-tokens".to_owned(), theme, |s, tx| {
             s.request_navigate_tx(Route::Tokens, tx);
         })
 }
 
 fn connections_row(theme: &UsineTheme) -> El {
     TreeRow::new("Connections…").icon(&icons::SERVER).build(
-        "sidebar-connections-btn".to_owned(),
+        "sidebar-connections-btn",
         theme,
-        |s, _| connections::open_connections_modal(s),
+        ids::CONNECTIONS_OPEN,
     )
 }

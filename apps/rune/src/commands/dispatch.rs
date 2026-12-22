@@ -1,10 +1,9 @@
 //! Runs commands: from a control by ID, and from a key through the keymap.
 
 use rune::{El, KeyEvent, Tx};
-use serde_json::Value;
-use tracing::{debug, warn};
+use tracing::debug;
 
-use super::{CommandCall, CommandId, Entry, SkippedBinding};
+use super::{CommandCall, CommandId, Entry};
 use crate::state::AppState;
 
 impl AppState {
@@ -32,24 +31,6 @@ impl AppState {
             }
             (None, None) => {}
         }
-    }
-
-    /// Applies the `keymap` value of `config.json`, and names the entries that it left out. An
-    /// unreadable file leaves the keys as they are.
-    pub(crate) fn apply_keymap(&mut self, config: Result<Value, String>, tx: &mut Tx) {
-        let notice = match config {
-            Ok(config) => {
-                let skipped = self.commands.set_keymap(&config);
-                if skipped.is_empty() {
-                    return;
-                }
-                let entries: Vec<String> = skipped.iter().map(SkippedBinding::to_string).collect();
-                format!("Skipped in the config.json keymap: {}.", entries.join(", "))
-            }
-            Err(error) => format!("Can't read config.json: {error}."),
-        };
-        warn!(%notice, "Keymap not fully applied");
-        self.push_toast_tx(notice, true, tx);
     }
 }
 

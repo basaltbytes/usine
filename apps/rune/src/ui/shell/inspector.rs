@@ -8,6 +8,7 @@ use rune_kit::shell::PaneState;
 use rune_kit::{ControlSize, Grip, IconButton, IconButtonVariant, ScrollBar};
 
 use crate::commands::ids;
+use crate::slots::InspectorSection;
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::with_shortcut_help;
@@ -296,8 +297,14 @@ fn grip(inspector: &Inspector) -> El {
 }
 
 /// Stacks sections separated by hairlines above an optional footer that stays in view.
-pub(crate) fn sections(key: &str, sections: Vec<El>, footer: Option<El>, theme: &UsineTheme) -> El {
-    let divided = sections.into_iter().enumerate().map(|(i, section)| {
+pub(crate) fn sections(
+    key: &str,
+    sections: impl Iterator<Item = InspectorSection>,
+    footer: Option<El>,
+    theme: &UsineTheme,
+) -> El {
+    let divided = sections.enumerate().map(|(i, section)| {
+        let section = draw(section, theme);
         if i == 0 {
             section
         } else {
@@ -331,32 +338,32 @@ pub(crate) fn footer_bar(key: &str, content: El, theme: &UsineTheme) -> El {
         .child(content)
 }
 
-/// One titled group of properties.
-pub(crate) fn section(title: &str, action: Option<El>, body: El, theme: &UsineTheme) -> El {
-    untitled_section(
-        col()
+fn draw(section: InspectorSection, theme: &UsineTheme) -> El {
+    let InspectorSection {
+        title,
+        action,
+        body,
+    } = section;
+    let body = if title.is_some() || action.is_some() {
+        let title = title.map(|title| {
+            text(title)
+                .role("heading")
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.text_muted)
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+        });
+        let header = row()
             .w_full()
-            .gap(10.0)
-            .child(
-                row()
-                    .w_full()
-                    .gap(8.0)
-                    .center_y()
-                    .child(
-                        text(title.to_owned())
-                            .role("heading")
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.text_muted)
-                            .grow(1.0)
-                            .shrink()
-                            .min_w(0.0),
-                    )
-                    .children(action),
-            )
-            .child(body),
-    )
-}
-
-pub(crate) fn untitled_section(body: El) -> El {
+            .gap(8.0)
+            .center_y()
+            .justify_end()
+            .children(title)
+            .children(action);
+        col().w_full().gap(10.0).child(header).child(body)
+    } else {
+        body
+    };
     col().w_full().px(16.0).py(14.0).child(body)
 }

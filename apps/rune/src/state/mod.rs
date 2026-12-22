@@ -10,6 +10,7 @@ mod dock_badge;
 mod events;
 mod formatting;
 mod operations;
+mod operator_config;
 mod preview;
 mod reader;
 mod recent;
@@ -48,6 +49,7 @@ use usine_rune_core::updater::UpdaterSnapshot;
 use usine_rune_core::version_gate::VersionGateState;
 
 use crate::commands::Commands;
+use crate::slots::Slots;
 use crate::ui::shell::inspector::Inspector;
 
 use crate::theme::UsineTheme;
@@ -80,7 +82,7 @@ pub use settings::{
     MembersUiState, PendingConnectionSwitch, StatisticsBreakdownTab, StatisticsUiState,
     TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
 };
-pub use sidebar::{CONVERSATIONS, SidebarUiState};
+pub use sidebar::{CONVERSATIONS, RUNNING, SidebarUiState};
 pub use task::{
     BlobLoadCache, CachedFileDiff, PrCompareChoice, PrFilesCache, RunTextCache, StepOutputCache,
     TaskState, TaskTab, WalkthroughDiffMode, WalkthroughReviewCache, WalkthroughUiState,
@@ -223,6 +225,7 @@ pub struct AppState {
     pub tasks_repository_filter: HashMap<String, String>,
     pub tasks_pool_popover: Option<String>,
     pub commands: Commands,
+    pub slots: Slots,
     pub palette_open: bool,
     pub palette_query: TextEdit,
     pub palette_index: usize,

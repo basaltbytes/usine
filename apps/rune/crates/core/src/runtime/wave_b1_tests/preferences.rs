@@ -36,10 +36,10 @@ async fn sidebar_folds_come_back_after_a_restart_and_unfolded_ones_do_not() {
     handle.shutdown_and_wait();
 }
 
-/// Catches a saved preference that writes the key bindings of the launch over an edit made since,
-/// or that replaces a file whose edit left it invalid.
+/// Catches a saved preference that writes the key bindings or the layout of the launch over an edit
+/// made since, or that replaces a file whose edit left it invalid.
 #[tokio::test]
-async fn key_bindings_edited_while_the_app_runs_survive_a_saved_preference() {
+async fn settings_edited_while_the_app_runs_survive_a_saved_preference() {
     let tmp = TempDir::new().expect("temp dir");
     let file = temp_paths(&tmp).config_file;
     let edit = |text: &str| {
@@ -59,7 +59,9 @@ async fn key_bindings_edited_while_the_app_runs_survive_a_saved_preference() {
     let handle = start_runtime_with_config(cfg);
     let bound_to = |command: &'static str| {
         move |event: &BackendEvent| match event {
-            BackendEvent::KeymapLoaded(Ok(keymap)) => (keymap["mod+j"] == command).then_some(()),
+            BackendEvent::OperatorConfigLoaded(Ok(config)) => {
+                (config.keymap["mod+j"] == command).then(|| config.layout.clone())
+            }
             _ => None,
         }
     };
@@ -69,19 +71,20 @@ async fn key_bindings_edited_while_the_app_runs_survive_a_saved_preference() {
     };
     sink.wait_for(0, bound_to("view.refresh")).await;
 
-    edit(r#"{ "keymap": { "mod+j": "palette.open" } }"#);
+    edit(r#"{ "keymap": { "mod+j": "palette.open" }, "layout": { "status_bar": ["running"] } }"#);
     handle.send(fold("agents"));
-    handle.send(AppCommand::ReloadKeymap);
-    sink.wait_for(0, bound_to("palette.open")).await;
+    handle.send(AppCommand::ReloadConfig);
+    let layout = sink.wait_for(0, bound_to("palette.open")).await;
+    assert_eq!(layout["status_bar"][0], "running");
     let saved = std::fs::read_to_string(&file).expect("read config");
     assert!(saved.contains("agents"), "{saved}");
 
     let invalid = r#"{ "keymap": { "mod+j": "palette.open", } }"#;
     edit(invalid);
     handle.send(fold("workers"));
-    handle.send(AppCommand::ReloadKeymap);
+    handle.send(AppCommand::ReloadConfig);
     let refused = |event: &BackendEvent| match event {
-        BackendEvent::KeymapLoaded(Err(_)) => Some(()),
+        BackendEvent::OperatorConfigLoaded(Err(_)) => Some(()),
         _ => None,
     };
     sink.wait_for(0, refused).await;

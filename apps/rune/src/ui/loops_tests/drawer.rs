@@ -634,6 +634,22 @@ fn page_shortcuts_work_once_an_outcome_form_is_out_of_sight() {
     }
 }
 
+/// Catches a sidebar and a status bar that go dead beside an open form: only keys wait for it.
+#[test]
+fn a_press_leaves_the_page_beside_an_open_outcome_form() {
+    for control in ["status-running", "nav-overview"] {
+        let (mut rt, _rx) = build_loops_runtime("loops");
+        crate::ui::loops::state::open_loop_drawer(&mut rt.state, "core/review");
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        click_in_drawer(&mut rt, "drawer-add-outcome-btn");
+        assert!(crate::ui::loops::form_open(&rt.state));
+        click_key(&mut rt, control);
+        assert_eq!(rt.state.route, Route::Overview, "{control}");
+    }
+}
+
 #[test]
 fn a_half_typed_outcome_comes_back_from_the_yaml_and_the_list() {
     for control in ["drawer-mode-seg", "loops-view-switch"] {

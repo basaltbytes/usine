@@ -162,7 +162,7 @@ impl std::fmt::Debug for AppCommand {
                 .field("key", key)
                 .field("folded", folded)
                 .finish(),
-            Self::ReloadKeymap => f.write_str("ReloadKeymap"),
+            Self::ReloadConfig => f.write_str("ReloadConfig"),
             Self::OpenLoops => f.write_str("OpenLoops"),
             Self::FetchFlowProject { project } => f
                 .debug_struct("FetchFlowProject")

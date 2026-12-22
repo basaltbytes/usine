@@ -34,7 +34,7 @@ mod tests_design;
 #[cfg(test)]
 mod tests_invariants;
 #[cfg(test)]
-mod tests_layout;
+pub(crate) mod tests_layout;
 #[cfg(test)]
 mod tests_reads;
 

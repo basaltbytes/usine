@@ -4,40 +4,45 @@ use rune::{El, Icon, Tx, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::{OperatorView, ProjectView};
 
-use super::row::{Section, TreeRow};
+use super::row::{Section, TreeRow, set_open};
+use super::running;
+use crate::commands::{CommandId, ids};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::repository_mark_with_pixels;
 
-pub(super) fn section(state: &AppState, run_listed: bool, theme: &UsineTheme) -> Option<El> {
-    let projects = state.ordered_projects();
-    let can_create =
-        !state.in_setup() && state.shows_view(OperatorView::Configuration) && state.is_admin();
-    if projects.is_empty() && !can_create {
-        return None;
-    }
-    let new_project = can_create.then(|| {
+fn can_create(state: &AppState) -> bool {
+    !state.in_setup() && state.shows_view(OperatorView::Configuration) && state.is_admin()
+}
+
+pub(super) fn shows(state: &AppState) -> bool {
+    can_create(state) || !state.ordered_projects().is_empty()
+}
+
+pub(super) fn section(state: &AppState) -> El {
+    let theme = &state.theme;
+    let new_project = can_create(state).then(|| {
         IconButton::new(&icons::PLUS)
             .variant(IconButtonVariant::GhostMuted)
             .control_size(ControlSize::Small)
             .label("New project")
             .help("New project")
             .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                s.request_navigate_tx(Route::NewProject, tx);
+                s.run_command(ids::NAV_NEW_PROJECT, tx);
             })
             .build(&theme.kit)
             .key("nav-new-project")
     });
-    Some(
-        Section::new("projects", "Projects")
-            .action(new_project)
-            .build(state, theme, || {
-                projects
-                    .iter()
-                    .flat_map(|project| project_rows(state, project, run_listed, theme))
-                    .collect()
-            }),
-    )
+    Section::new("projects", "Projects")
+        .action(new_project)
+        .build(state, theme, || {
+            let run_listed = running::lists_open_run(state);
+            state
+                .ordered_projects()
+                .into_iter()
+                .flat_map(|project| project_rows(state, project, run_listed, theme))
+                .collect()
+        })
 }
 
 fn project_rows(
@@ -78,8 +83,8 @@ fn project_rows(
         head = head.help(format!("{} repositories", project.repositories.len()));
     }
     let mut rows = vec![
-        head.build(format!("nav-project-{pid}"), theme, move |s, _| {
-            s.set_sidebar_open(&fold_key, !open);
+        head.build_with(format!("nav-project-{pid}"), theme, move |s, tx| {
+            set_open(s, &fold_key, !open, tx);
         }),
     ];
     if !open {
@@ -92,9 +97,8 @@ fn project_rows(
         &icons::BOARD,
         format!("nav-board-{pid}"),
         matches!(&state.route, Route::Board { project } if owns(project)),
-        Route::Board {
-            project: pid.clone(),
-        },
+        ids::NAV_BOARD,
+        &pid,
         theme,
     ));
     rows.push(page_row(
@@ -105,9 +109,8 @@ fn project_rows(
             &state.route,
             Route::Tasks { project } | Route::TaskDetail { project, .. } if owns(project)
         ),
-        Route::Tasks {
-            project: pid.clone(),
-        },
+        ids::NAV_TASKS,
+        &pid,
         theme,
     ));
     rows.push(page_row(
@@ -115,9 +118,8 @@ fn project_rows(
         &icons::LOOPS,
         format!("nav-loops-{pid}"),
         matches!(&state.route, Route::Loops { project } if owns(project)),
-        Route::Loops {
-            project: pid.clone(),
-        },
+        ids::NAV_LOOPS,
+        &pid,
         theme,
     ));
     if state.shows_view(OperatorView::ProjectConfiguration) {
@@ -134,9 +136,8 @@ fn project_rows(
                     | Route::ProjectHistory { project }
                     if owns(project)
             ),
-            Route::ProjectSettings {
-                project: pid.clone(),
-            },
+            ids::NAV_PROJECT_SETTINGS,
+            &pid,
             theme,
         ));
     }
@@ -148,14 +149,13 @@ fn page_row(
     glyph: &'static Icon,
     key: String,
     selected: bool,
-    target: Route,
+    page: CommandId,
+    project: &str,
     theme: &UsineTheme,
 ) -> El {
     TreeRow::new(label)
         .nested(1)
         .icon(glyph)
         .selected(selected)
-        .build(key, theme, move |s, tx| {
-            s.request_navigate_tx(target.clone(), tx);
-        })
+        .build(key, theme, page.on(project))
 }

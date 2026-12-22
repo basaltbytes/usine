@@ -327,7 +327,7 @@ pub(crate) async fn run_actor(
         folded_lanes: actor.persisted.folded_lanes.clone(),
         folded_sidebar: actor.persisted.folded_sidebar.clone(),
     });
-    actor.load_keymap();
+    actor.load_operator_config();
     actor.start_updater();
 
     if !actor.boot_loop(0, &mut cmd_rx).await {
@@ -616,7 +616,7 @@ impl RuntimeActor {
             AppCommand::SetSidebarFolded { key, folded } => {
                 self.persist_sidebar_folded(key.clone(), *folded);
             }
-            AppCommand::ReloadKeymap => self.load_keymap(),
+            AppCommand::ReloadConfig => self.load_operator_config(),
             AppCommand::OpenTask {
                 repository, number, ..
             } => {
@@ -689,23 +689,23 @@ impl RuntimeActor {
         }
     }
 
-    /// Reads the operator's key bindings from the file, which they edit while the app runs.
-    pub(super) fn load_keymap(&self) {
+    /// Reads the operator's own settings from the file, which they edit while the app runs.
+    pub(super) fn load_operator_config(&self) {
         let path = &self.paths.config_file;
-        let keymap = match PersistedConfig::load(path) {
+        let config = match PersistedConfig::load(path) {
             Ok(config) => {
-                info!(path = %path.display(), "Read keymap");
-                Ok(config.keymap)
+                info!(path = %path.display(), "Read operator config");
+                Ok(config.operator)
             }
             Err(error) => {
-                warn!(path = %path.display(), %error, "Failed to read keymap");
+                warn!(path = %path.display(), %error, "Failed to read operator config");
                 Err(match error {
                     ConfigError::Json { source, .. } => source.to_string(),
                     error => error.to_string(),
                 })
             }
         };
-        self.sink.emit(BackendEvent::KeymapLoaded(keymap));
+        self.sink.emit(BackendEvent::OperatorConfigLoaded(config));
     }
 
     fn persist_sidebar_folded(&mut self, key: String, folded: bool) {

@@ -1,25 +1,28 @@
 //! The Conversations section: every conversation, whatever its scope, latest first.
 
-use rune::{Align, El, text};
+use rune::{Align, El, Tx, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::{ConversationListEntry, ProjectView};
-use usine_rune_core::commands::AppCommand;
 
 use super::row::{Section, TreeRow, unread_dot};
+use crate::commands::ids;
 use crate::state::{AppState, CONVERSATIONS};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::repository_mark_with_pixels;
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::markdown::sanitize_key_segment;
 
-pub(super) fn section(state: &AppState, theme: &UsineTheme) -> El {
+pub(super) fn section(state: &AppState) -> El {
+    let theme = &state.theme;
     let start = state.can_start_conversation().then(|| {
         IconButton::new(&icons::PLUS)
             .variant(IconButtonVariant::GhostMuted)
             .control_size(ControlSize::Small)
             .label("New conversation")
             .help("New conversation")
-            .on_press_tx(AppState::compose_instance_conversation)
+            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                s.run_command(ids::CONVERSATION_NEW_INSTANCE, tx);
+            })
             .build(&theme.kit)
             .key("nav-start-conversation")
     });
@@ -56,11 +59,11 @@ fn rows(state: &AppState, theme: &UsineTheme) -> Vec<El> {
         if has_unread(older) {
             more = more.trailing(unread_dot(theme)).description("Unread");
         }
-        rows.push(
-            more.build("nav-more-conversations".to_owned(), theme, |s, _| {
-                s.show_more_sidebar_conversations();
-            }),
-        );
+        rows.push(more.build(
+            "nav-more-conversations",
+            theme,
+            ids::SIDEBAR_MORE_CONVERSATIONS,
+        ));
     }
     rows
 }
@@ -116,7 +119,7 @@ fn conversation_row(
     row.selected(selected)
         .trailing(trailing)
         .description(description)
-        .build(key, theme, move |s, tx| s.show_conversation(id.clone(), tx))
+        .build(key, theme, ids::CONVERSATION_OPEN.on(id))
 }
 
 /// Whether a conversation shows its project: with a single project, every mark is the same.
@@ -133,13 +136,5 @@ fn retry_row(theme: &UsineTheme) -> El {
         .nested(0)
         .icon(&icons::REFRESH)
         .not_loaded(theme)
-        .build(
-            "nav-conversations-retry".to_owned(),
-            theme,
-            |s: &mut AppState, _| {
-                s.conversation_ui.inbox_error = None;
-                s.conversation_ui.inbox_loading = true;
-                s.send(AppCommand::RefreshConversations);
-            },
-        )
+        .build("nav-conversations-retry", theme, ids::CONVERSATION_REFRESH)
 }

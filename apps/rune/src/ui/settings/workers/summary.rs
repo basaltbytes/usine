@@ -1,14 +1,14 @@
 //! Read-only worker facts: core settings, provisioner, container, and gateway.
 
-use rune::{Color, El, col, text};
+use rune::{Color, col, text};
 use serde_json::Value;
 use usine_rune_core::api::types::{ContainerLimitsView, ContainerView, WorkerConfigurationView};
 
 use super::helpers::{prov_bool, prov_str, provisioner_tag, worker_kind_label};
+use crate::slots::InspectorSection;
 use crate::state::machine_provider_label;
 use crate::theme::UsineTheme;
 use crate::ui::settings::editor::{fact_row, field_divider, status_pill};
-use crate::ui::shell::inspector;
 
 fn format_container_limits_summary(
     container: &ContainerView,
@@ -65,7 +65,10 @@ fn format_container_limits_summary(
 }
 
 /// The stored connection settings, for people who can't edit them.
-pub(super) fn worker_facts_section(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
+pub(super) fn worker_facts_section(
+    worker: &WorkerConfigurationView,
+    theme: &UsineTheme,
+) -> InspectorSection {
     // Core & SSH facts
     let mut facts = col()
         .w_full()
@@ -363,5 +366,5 @@ pub(super) fn worker_facts_section(worker: &WorkerConfigurationView, theme: &Usi
         }
     }
 
-    inspector::section("Connection", None, facts, theme)
+    InspectorSection::new(facts).title("Connection")
 }

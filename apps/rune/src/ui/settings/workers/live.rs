@@ -11,6 +11,7 @@ use super::helpers::{
     capability_label, check_checked_at, creation_failure_title, run_preflight_button,
 };
 use super::status::WorkerStatus;
+use crate::slots::InspectorSection;
 use crate::state::{AppState, Route, day_time_label, elapsed_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
@@ -20,7 +21,6 @@ use crate::ui::components::{
 use crate::ui::live_clock::duration_placeholder;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::status_pill;
-use crate::ui::shell::inspector;
 
 fn machine_state_pill(state: &str, theme: &UsineTheme) -> El {
     let (label, tone) = match state {
@@ -472,10 +472,7 @@ pub(super) fn logins_section(
     state: &AppState,
     worker: &WorkerConfigurationView,
     theme: &UsineTheme,
-) -> Option<El> {
-    if worker.harnesses.is_empty() {
-        return None;
-    }
+) -> InspectorSection {
     let rows = worker.harnesses.iter().map(|harness| {
         let label = state
             .capabilities
@@ -515,7 +512,7 @@ pub(super) fn logins_section(
             )
     });
     let body = col().w_full().gap(6.0).children(rows);
-    Some(inspector::section("Harness logins", None, body, theme))
+    InspectorSection::new(body).title("Harness logins")
 }
 
 /// What the worker is doing now: status, slots, attempts, machines, and the last preflight.

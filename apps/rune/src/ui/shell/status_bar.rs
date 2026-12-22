@@ -1,12 +1,16 @@
-//! Status bar across the bottom of the signed-in shell: facts about the whole instance.
+//! Status bar across the bottom of the signed-in shell. It draws the items of the `status_bar`
+//! slot.
 
-use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
-use usine_rune_core::commands::ServerPhase;
+mod entries;
 
-use crate::state::{AppState, Route};
+pub(crate) use entries::entries;
+
+use rune::{Color, Cursor, El, Icon, Tx, col, el, icon, row, text};
+
+use crate::slots::{Mark, StatusItem, Tone};
+use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::slot_bars;
-use crate::ui::connections;
 
 pub(crate) const HEIGHT: f32 = 24.0;
 
@@ -27,7 +31,8 @@ pub(super) fn under(state: &AppState, split: El) -> El {
 }
 
 fn view(state: &AppState, theme: &UsineTheme) -> El {
-    let mut bar = row()
+    let items = state.slots.status_bar.contents(state);
+    row()
         .key("status-bar")
         .role("group")
         .label("Status bar")
@@ -40,150 +45,109 @@ fn view(state: &AppState, theme: &UsineTheme) -> El {
         .fill(theme.colors.sunken)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .border_layout()
-        .child(connection_item(state, theme));
-
-    if can_open(state, &Route::Overview) {
-        let running = format!("{} running", state.running_total());
-        bar = bar.child(
-            item("status-running", running.clone(), theme)
-                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                    s.request_navigate_tx(Route::Overview, tx);
-                })
-                .child(
-                    icon(&icons::PLAY, 13.0)
-                        .color(theme.colors.text_muted)
-                        .group_color(theme.colors.text)
-                        .a11y_hidden(),
-                )
-                .child(figures(running, theme.colors.text_muted, theme)),
-        );
-
-        let needs = state.needs_you_total();
-        if needs > 0 {
-            let verb = if needs == 1 { "needs" } else { "need" };
-            let label = format!("{needs} {verb} you");
-            bar = bar.child(
-                item("status-needs-you", label.clone(), theme)
-                    .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                        s.request_navigate_tx(Route::Overview, tx);
-                    })
-                    .child(dot(theme.colors.needs_you))
-                    .child(figures(label, theme.colors.needs_you, theme)),
-            );
-        }
-    }
-
-    bar.children(slots_item(state, theme))
+        .children(items.map(|(id, content)| item(id, content, theme)))
 }
 
-fn connection_item(state: &AppState, theme: &UsineTheme) -> El {
-    let (status, tone) = match state.server.phase {
-        ServerPhase::Ready if state.sse_live => ("Live", theme.colors.run_succeeded),
-        ServerPhase::Ready => ("Idle", theme.colors.run_waiting),
-        ServerPhase::Error => (ServerPhase::Error.label(), theme.colors.run_failed),
-        phase => (phase.label(), theme.colors.run_waiting),
-    };
-    let instance = super::instance_name(state);
-    item(
-        "status-connection",
-        format!("{status}, {instance}. Open connections"),
-        theme,
-    )
-    .shrink()
-    .min_w(0.0)
-    .on_press(connections::open_connections_modal)
-    .child(dot(tone))
-    .child(
-        text(status)
-            .font(theme.kit.ty.small_medium)
-            .color(theme.colors.text_secondary)
-            .group_color(theme.colors.text)
-            .shrink_by(0.0),
-    )
-    .child(
-        text(instance)
-            .font(theme.kit.ty.small)
-            .color(theme.colors.text_muted)
-            .group_color(theme.colors.text)
-            .truncate()
-            .shrink()
-            .min_w(0.0),
-    )
-    .child(
-        icon(&icons::CHEVRON_UP_DOWN, 13.0)
-            .color(theme.colors.text_muted)
-            .group_color(theme.colors.text)
-            .shrink_by(0.0)
-            .a11y_hidden(),
-    )
-}
-
-fn slots_item(state: &AppState, theme: &UsineTheme) -> Option<El> {
-    if state.in_setup() || !can_open(state, &Route::Workers) {
-        return None;
-    }
-    let slots = || state.desk.workers.iter().map(|worker| &worker.slots);
-    let total: u64 = slots().map(|s| s.capacity).sum();
-    let used: u64 = slots().map(|s| s.leased).sum();
-    if total == 0 {
-        return None;
-    }
-
-    let label = format!("{used}/{total} slots");
-    Some(
-        item(
-            "status-slots",
-            format!("{used} of {total} worker slots in use"),
-            theme,
-        )
-        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-            s.request_navigate_tx(Route::Workers, tx);
-        })
-        .children(slot_bars(used, total, theme))
-        .child(figures(label, theme.colors.text_muted, theme)),
-    )
-}
-
-/// Whether `route` opens for this user, by the two checks the shell makes before it shows a page.
-fn can_open(state: &AppState, route: &Route) -> bool {
-    state.can_access_route(route)
-        && route
-            .operator_view()
-            .is_none_or(|view| state.shows_view(view))
-}
-
-fn item(key: &'static str, label: String, theme: &UsineTheme) -> El {
-    row()
-        .key(key)
-        .role("button")
+fn item(id: &str, item: StatusItem, theme: &UsineTheme) -> El {
+    let StatusItem {
+        text: words,
+        detail,
+        mark,
+        tone,
+        label,
+        tooltip,
+        opens_chooser,
+        press,
+    } = item;
+    let label = label.unwrap_or_else(|| match &detail {
+        Some(detail) => format!("{words}, {detail}"),
+        None => words.clone(),
+    });
+    let mut line = row()
+        .key(format!("status-{id}"))
         .label(label)
         .h(20.0)
         .px(7.0)
         .gap(6.0)
         .center_y()
-        .shrink_by(0.0)
-        .radius(theme.kit.radius.xs)
-        .hover_group()
-        .hover(theme.colors.hover_strong)
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        // The bar is barely taller than the item, so a ring around it would be cut.
-        .focus_ring(2.0, -2.0, theme.kit.c.border_focus)
+        .radius(theme.kit.radius.xs);
+    line = if detail.is_some() {
+        line.shrink().min_w(0.0)
+    } else {
+        line.shrink_by(0.0)
+    };
+    if let Some(tooltip) = tooltip {
+        line = line.help(tooltip);
+    }
+    line = match press {
+        Some(command) => line
+            .role("button")
+            .hover_group()
+            .hover(theme.colors.hover_strong)
+            .cursor(Cursor::Pointer)
+            .focusable(true)
+            // The bar is barely taller than the item, so a ring around it would be cut.
+            .focus_ring(2.0, -2.0, theme.kit.c.border_focus)
+            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                s.run_command(command.clone(), tx);
+            }),
+        None => line.role("group"),
+    };
+
+    let words = text(words).group_color(theme.colors.text).shrink_by(0.0);
+    let words = match (&detail, tone) {
+        // Set apart from the muted detail after it.
+        (Some(_), Tone::Neutral) => words
+            .font(theme.kit.ty.small_medium)
+            .color(theme.colors.text_secondary),
+        (Some(_), tone) => words
+            .font(theme.kit.ty.small_medium)
+            .color(color(tone, theme)),
+        (None, tone) => words.font(theme.tabular_xs()).color(color(tone, theme)),
+    };
+    line.children(mark.and_then(|mark| draw_mark(mark, theme)))
+        .child(words)
+        .children(detail.map(|detail| {
+            text(detail)
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_muted)
+                .group_color(theme.colors.text)
+                .truncate()
+                .shrink()
+                .min_w(0.0)
+        }))
+        .children(opens_chooser.then(|| glyph(&icons::CHEVRON_UP_DOWN, theme)))
 }
 
-fn figures(label: String, color: Color, theme: &UsineTheme) -> El {
-    text(label)
-        .font(theme.tabular_xs())
-        .color(color)
+fn color(tone: Tone, theme: &UsineTheme) -> Color {
+    match tone {
+        Tone::Neutral => theme.colors.text_muted,
+        Tone::Good => theme.colors.run_succeeded,
+        Tone::Waiting => theme.colors.run_waiting,
+        Tone::Attention => theme.colors.needs_you,
+        Tone::Bad => theme.colors.run_failed,
+    }
+}
+
+fn draw_mark(mark: Mark, theme: &UsineTheme) -> Option<El> {
+    match mark {
+        Mark::Dot(tone) => Some(
+            el().size(8.0, 8.0)
+                .radius(999.0)
+                .shrink_by(0.0)
+                .fill(color(tone, theme))
+                .a11y_hidden(),
+        ),
+        Mark::Icon(icon) => Some(glyph(icon, theme)),
+        Mark::Meter { used, capacity } => slot_bars(used, capacity, theme),
+    }
+}
+
+fn glyph(glyph: &'static Icon, theme: &UsineTheme) -> El {
+    icon(glyph, 13.0)
+        .color(theme.colors.text_muted)
         .group_color(theme.colors.text)
         .shrink_by(0.0)
-}
-
-fn dot(color: Color) -> El {
-    el().size(8.0, 8.0)
-        .radius(999.0)
-        .shrink_by(0.0)
-        .fill(color)
         .a11y_hidden()
 }
 
