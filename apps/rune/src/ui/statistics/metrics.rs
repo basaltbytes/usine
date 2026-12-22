@@ -274,7 +274,9 @@ pub(super) fn kpi_first_time_right_card(
                         ))
                         .font(theme.kit.ty.small_medium)
                         .color(theme.colors.warning)
-                        .wrap(),
+                        .wrap()
+                        .shrink()
+                        .min_w(0.0),
                     ),
             );
         }

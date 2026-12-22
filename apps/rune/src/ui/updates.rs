@@ -1,8 +1,7 @@
 //! Desktop auto-updater sidebar indicator and Updates modal (`#1712`).
 
 use chrono::{DateTime, Local};
-use rune::{El, Tx, col, icon, row, text};
-use rune_kit::shell::SidebarRow;
+use rune::{El, Icon, Tx, col, icon, row, text};
 use rune_kit::{
     Badge, BadgeVariant, Button, ButtonVariant, Callout, ControlSize, Dialog, Progress,
 };
@@ -110,8 +109,18 @@ pub(crate) fn version_gate_update_action(
     None
 }
 
-/// Renders the sidebar footer row surfacing desktop update status and opening the Updates modal.
-pub fn sidebar_updates_row(state: &AppState, theme: &UsineTheme) -> El {
+/// The account menu's entry for desktop updates.
+pub(crate) struct UpdatesMenuEntry {
+    pub label: &'static str,
+    pub glyph: &'static Icon,
+    /// A badge shown while an update waits for the operator.
+    pub notice: Option<El>,
+    /// The installed version, shown while there is nothing to do.
+    pub version: Option<El>,
+}
+
+/// Describes the update status for the account menu, which opens the Updates modal.
+pub(crate) fn menu_entry(state: &AppState, theme: &UsineTheme) -> UpdatesMenuEntry {
     let k = &theme.kit;
     let badge = |label: &'static str, variant| {
         Badge::new(label)
@@ -120,47 +129,51 @@ pub fn sidebar_updates_row(state: &AppState, theme: &UsineTheme) -> El {
             .build(k)
             .shrink_by(0.0)
     };
-    let mut row_b = match &state.updater.status {
-        UpdaterStatus::ReadyToRestart { .. } => SidebarRow::new("Restart to update")
-            .icon(&icons::REFRESH)
-            .title_style(k.ty.ui_medium)
-            .trailing(badge("Ready", BadgeVariant::Accent)),
-        UpdaterStatus::UpdateAvailable { .. } | UpdaterStatus::DownloadRequired { .. } => {
-            SidebarRow::new("Update available")
-                .icon(&icons::ARROW_DOWN)
-                .trailing(badge("New", BadgeVariant::Accent))
-        }
-        UpdaterStatus::Downloading { .. } => {
-            SidebarRow::new("Downloading update…").icon(&icons::ARROW_DOWN)
-        }
-        UpdaterStatus::Verifying { .. } => {
-            SidebarRow::new("Verifying update…").icon(&icons::REFRESH)
-        }
-        UpdaterStatus::Applying { .. } => SidebarRow::new("Applying update…").icon(&icons::REFRESH),
+    let (label, glyph, notice) = match &state.updater.status {
+        UpdaterStatus::ReadyToRestart { .. } => (
+            "Restart to update",
+            &icons::REFRESH,
+            Some(badge("Ready", BadgeVariant::Accent)),
+        ),
+        UpdaterStatus::UpdateAvailable { .. } | UpdaterStatus::DownloadRequired { .. } => (
+            "Update available",
+            &icons::ARROW_DOWN,
+            Some(badge("New", BadgeVariant::Accent)),
+        ),
+        UpdaterStatus::Downloading { .. } => ("Downloading update…", &icons::ARROW_DOWN, None),
+        UpdaterStatus::Verifying { .. } => ("Verifying update…", &icons::REFRESH, None),
+        UpdaterStatus::Applying { .. } => ("Applying update…", &icons::REFRESH, None),
         UpdaterStatus::PackageManaged {
             available_version: Some(_),
             ..
-        } => SidebarRow::new("Update available")
-            .icon(&icons::ARROW_DOWN)
-            .trailing(badge("New", BadgeVariant::Subtle)),
-        _ => SidebarRow::new("Updates…").icon(&icons::REFRESH).trailing(
-            text(sidebar_version_tag(&state.updater.current_version))
-                .font(k.ty.small)
-                .color(k.c.text_faint)
-                .truncate()
-                .shrink()
-                .min_w(0.0)
-                .max_w(72.0)
-                .a11y_hidden(),
+        } => (
+            "Update available",
+            &icons::ARROW_DOWN,
+            Some(badge("New", BadgeVariant::Subtle)),
         ),
+        _ => {
+            return UpdatesMenuEntry {
+                label: "Updates…",
+                glyph: &icons::REFRESH,
+                notice: None,
+                version: Some(
+                    text(sidebar_version_tag(&state.updater.current_version))
+                        .font(k.ty.small)
+                        .color(k.c.text_faint)
+                        .truncate()
+                        .shrink()
+                        .min_w(0.0)
+                        .max_w(72.0),
+                ),
+            };
+        }
     };
-
-    row_b = row_b
-        .height(28.0)
-        .selected(state.updates_modal_open)
-        .on_select(|s: &mut AppState, _| open_updates_modal(s));
-
-    row_b.build(k).key("sidebar-updates-btn")
+    UpdatesMenuEntry {
+        label,
+        glyph,
+        notice,
+        version: None,
+    }
 }
 
 /// Mounts the Desktop updates dialog whenever `state.updates_modal_open` is `true`.

@@ -1,0 +1,135 @@
+//! Scenes of the sidebar tree: several projects, conversations in both scopes, and work in flight.
+
+use serde_json::json;
+use usine_rune_core::api::types::{
+    BoardItemLink, ConversationListEntry, ConversationRecord, FactoryOverview, NeedView,
+    ProjectView,
+};
+
+use super::full::scene_overview_stats;
+use super::{sample_run_summary, scene_conversations};
+use crate::state::{AppState, Route};
+
+fn project(id: &str, name: &str, repositories: &[&str], template: &ProjectView) -> ProjectView {
+    let mut project = template.clone();
+    project.id = Some(id.to_owned());
+    project.name = Some(name.to_owned());
+    project.repositories = repositories.iter().map(|r| (*r).to_owned()).collect();
+    project.repository = repositories.first().copied().unwrap_or_default().to_owned();
+    project.runs = None;
+    project.board = Default::default();
+    project
+}
+
+fn conversation(id: &str, title: &str, project: Option<&str>, at: &str) -> ConversationListEntry {
+    ConversationListEntry {
+        conversation: ConversationRecord {
+            id: id.to_owned(),
+            title: title.to_owned(),
+            scope: match project {
+                Some(project) => json!({ "_tag": "Project", "project": project }),
+                None => json!({ "_tag": "Instance" }),
+            },
+            anchor: None,
+            created_by: "operator".to_owned(),
+            created_at: at.to_owned(),
+        },
+        last_turn: None,
+        last_message: 1,
+        last_activity: at.to_owned(),
+        preview: String::new(),
+        unread: Some(id == "conv-4"),
+    }
+}
+
+/// An admin's sidebar with every section open.
+pub(super) fn tree(state: &mut AppState) {
+    scene_conversations(state);
+    let conversations = std::mem::take(&mut state.conversations);
+    scene_overview_stats(state);
+    state.route = Route::Overview;
+    state.server.member_login = Some("operator".to_owned());
+    state.conversation_ui.selected_conversation_id = None;
+    state.conversations = conversations;
+    state.conversations.extend([
+        conversation(
+            "conv-3",
+            "Which runs touched the invoice module this week?",
+            Some("billing"),
+            "2026-12-07T09:00:00Z",
+        ),
+        conversation(
+            "conv-4",
+            "Give me the next five tasks to queue",
+            None,
+            "2026-12-06T09:00:00Z",
+        ),
+    ]);
+
+    let Some(FactoryOverview::Ready {
+        projects,
+        needs_you,
+        ..
+    }) = state.overview.as_mut()
+    else {
+        return;
+    };
+    let billing = project(
+        "billing",
+        "Billing",
+        &["acme/invoices", "acme/payments"],
+        &projects[0],
+    );
+    state.projects.insert("billing".to_owned(), billing.clone());
+    projects.push(billing);
+    let item = |number: u64, title: &str| {
+        json!({
+            "itemKey": format!("acme/payments#{number}"),
+            "kind": "issue",
+            "number": number,
+            "title": title,
+            "url": format!("https://github.com/acme/payments/issues/{number}"),
+            "state": "issue-open"
+        })
+    };
+    needs_you.push(NeedView::from_raw(json!({
+        "_tag": "ApprovalNeed",
+        "id": "need-approval-2",
+        "runId": "run-27",
+        "repository": "acme/payments",
+        "loop": "billing/implement",
+        "item": item(27, "Refund a partially captured payment")
+    })));
+    if let Some(mut running) = state.desk.running.first().cloned() {
+        let mut run = sample_run_summary("run-31", "billing/implement", "Running");
+        run.repository = "acme/payments".to_owned();
+        run.item_key = "acme/payments#31".to_owned();
+        running.run = run;
+        running.attempt.started_at = "2026-12-10T17:28:00Z".to_owned();
+        running.item =
+            serde_json::from_value::<BoardItemLink>(item(31, "Round invoice totals once")).ok();
+        state.desk.running.push(running);
+    }
+}
+
+/// The same sidebar with sections and groups folded.
+pub(super) fn folded(state: &mut AppState) {
+    tree(state);
+    for key in ["running", "conversations", "project:core", "agents"] {
+        state.set_sidebar_open(key, false);
+    }
+    state.route = Route::Board {
+        project: "core".to_owned(),
+    };
+}
+
+pub(super) fn account_menu(state: &mut AppState) {
+    tree(state);
+    state.sidebar_ui.account_menu_open = true;
+}
+
+/// The composer for a new conversation, scoped to a project.
+pub(super) fn new_conversation(state: &mut AppState) {
+    scene_conversations(state);
+    state.start_new_conversation_view(false);
+}

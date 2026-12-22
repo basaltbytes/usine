@@ -27,7 +27,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
     let controls = panel_window_controls(theme);
 
     let body = match &state.conversation_panel.view {
-        ConversationPanelView::Inbox => inbox::inbox_list_pane(state, true, Some(controls), theme),
+        ConversationPanelView::Inbox => inbox::inbox_list_pane(state, Some(controls), theme),
         ConversationPanelView::New => {
             composer::new_conversation_view(state, true, Some(controls), theme)
         }

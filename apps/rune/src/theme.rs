@@ -212,6 +212,8 @@ pub struct ThemeLayout {
     pub card_pad: f32,
     pub card_gap: f32,
     pub reader_max_w: f32,
+    /// Width of a conversation's message column and composer, side padding included.
+    pub conversation_max_w: f32,
     pub gate_card_w: f32,
     pub modal_md_w: f32,
 }
@@ -225,6 +227,7 @@ impl Default for ThemeLayout {
             card_pad: 16.0,
             card_gap: 12.0,
             reader_max_w: 860.0,
+            conversation_max_w: 760.0,
             gate_card_w: 520.0,
             modal_md_w: 520.0,
         }

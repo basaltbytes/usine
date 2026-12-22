@@ -303,6 +303,7 @@ pub enum BackendEvent {
     PreferencesLoaded {
         reader: crate::config::ReaderMemory,
         folded_lanes: std::collections::BTreeMap<String, bool>,
+        folded_sidebar: std::collections::BTreeSet<String>,
     },
     ConversationEventsLoaded {
         conversation_id: String,

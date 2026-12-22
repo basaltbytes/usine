@@ -738,5 +738,8 @@ impl AppState {
                 window: self.statistics.window,
             });
         }
+        if self.configuration.is_none() {
+            self.load_sidebar_configuration();
+        }
     }
 }

@@ -9,6 +9,7 @@ mod reads;
 pub(crate) mod review;
 mod run;
 mod setup;
+mod sidebar;
 
 use std::path::PathBuf;
 
@@ -121,6 +122,10 @@ static SCENES: &[SceneEntry] = &[
         "conversations-read-only",
         permissions::read_only_conversation,
     ),
+    ("conversations-new", sidebar::new_conversation),
+    ("sidebar", sidebar::tree),
+    ("sidebar-folded", sidebar::folded),
+    ("sidebar-account-menu", sidebar::account_menu),
     ("setup", scene_setup),
     ("setup-supervisor-ready", setup::supervisor_ready),
     ("setup-supervisor-not-ready", setup::supervisor_not_ready),
@@ -302,9 +307,10 @@ fn build_task_card(seed: TaskCardSeed<'_>) -> BoardTaskView {
         attempt_count: run_count,
         run_context: Vec::new(),
         loop_states,
-        run: seed
-            .run_state
-            .map(|st| sample_run_summary(&format!("run-{}", seed.num), "core/implement", st)),
+        run: seed.run_state.map(|st| RunSummaryView {
+            item_key: format!("acme/core#{}", seed.num),
+            ..sample_run_summary(&format!("run-{}", seed.num), "core/implement", st)
+        }),
         needs_you: seed.needs_you,
         conflicting: false,
         loops: vec!["core/implement".to_owned()],

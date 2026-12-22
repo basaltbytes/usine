@@ -435,7 +435,7 @@ fn stress_long_next_versions_in_updates_modal_sidebar_and_version_gate() {
         );
         let sb_rect = rt.presented("sidebar").expect("sidebar").0;
         let sb_right = sb_rect[0] + sb_rect[2];
-        for sb_key in ["sidebar-brand", "sidebar-status", "sidebar-updates-btn"] {
+        for sb_key in ["sidebar-brand", "sidebar-account"] {
             let r = rt.presented(sb_key).expect(sb_key).0;
             assert!(
                 r[0] + r[2] <= sb_right + 1.5,

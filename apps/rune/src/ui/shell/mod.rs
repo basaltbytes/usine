@@ -136,6 +136,7 @@ fn mount_shell_dialogs(state: &AppState, overlays: &mut Vec<El>) {
     let theme = &state.theme;
     connections::mount_connections_modal(state, theme, overlays);
     updates::mount_updates_modal(state, theme, overlays);
+    sidebar::mount_account_menu(state, theme, overlays);
     dialogs::mount_sign_out_dialog(state, theme, overlays);
     dialogs::mount_entity_leave_guard_dialog(state, theme, overlays);
     loops::mount_leave_guard_dialog(state, theme, overlays);
@@ -156,7 +157,7 @@ fn split_view(
         .titlebar_inset(cx.titlebar_inset())
         .flat_main(true)
         .toolbar_in_panel()
-        .sidebar_padding(12.0, 8.0)
+        .sidebar_padding(8.0, 8.0)
         .sidebar_toggle(
             SidebarToggle::new()
                 .size(ControlSize::Large)
@@ -198,6 +199,9 @@ fn split_view(
 }
 
 fn dismiss_shell_dialog(state: &mut AppState) -> bool {
+    if std::mem::take(&mut state.sidebar_ui.account_menu_open) {
+        return true;
+    }
     if state.entity_editor.leave_guard.take().is_some()
         || state.loops_ui.leave_guard.take().is_some()
     {
@@ -407,6 +411,10 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
     if ev.is_command('r') && !ev.mods.shift {
         state.send(AppCommand::RefreshAll);
+        return true;
+    }
+
+    if conversations::handle_shortcut(state, ev, tx) {
         return true;
     }
 

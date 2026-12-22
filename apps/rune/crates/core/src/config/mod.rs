@@ -1,6 +1,6 @@
 //! CLI options, desktop storage paths, atomic config persistence, and server discovery.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -364,6 +364,8 @@ pub struct PersistedConfig {
     pub recent_instances: Vec<PathBuf>,
     #[serde(default)]
     pub folded_lanes: BTreeMap<String, bool>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub folded_sidebar: BTreeSet<String>,
     #[serde(default)]
     pub connections: Vec<SavedConnection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -441,6 +443,16 @@ impl PersistedConfig {
             }
         }
     }
+
+    /// Records whether a sidebar section or group is folded. An open one leaves no entry.
+    pub fn set_sidebar_folded(&mut self, key: String, folded: bool) {
+        if folded {
+            self.folded_sidebar.insert(key);
+        } else {
+            self.folded_sidebar.remove(&key);
+        }
+    }
+
     /// Returns the active update channel, falling back to the build's default channel.
     pub fn resolved_update_channel(&self) -> UpdateChannel {
         self.update_channel.unwrap_or_else(default_update_channel)

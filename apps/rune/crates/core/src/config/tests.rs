@@ -137,6 +137,23 @@ fn persisted_config_tracks_and_caps_folded_lanes() {
 }
 
 #[test]
+fn folded_sidebar_groups_survive_a_restart_until_unfolded() {
+    let tmp = TempDir::new().expect("temp dir");
+    let path = tmp.path().join("config.json");
+    let mut cfg = PersistedConfig::default();
+    cfg.set_sidebar_folded("agents".to_owned(), true);
+    cfg.set_sidebar_folded("project:core".to_owned(), true);
+    cfg.set_sidebar_folded("agents".to_owned(), false);
+    cfg.save(&path).expect("save config");
+
+    let loaded = PersistedConfig::load(&path).expect("load config");
+    assert_eq!(
+        loaded.folded_sidebar.into_iter().collect::<Vec<_>>(),
+        ["project:core"]
+    );
+}
+
+#[test]
 fn desktop_paths_includes_updates_dir_under_cache() {
     let tmp = TempDir::new().expect("temp dir");
     let cache = tmp.path().join("cache");

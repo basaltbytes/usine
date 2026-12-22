@@ -60,10 +60,15 @@ pub fn loading_thread_view(
         .min_w(0.0)
         .h_full()
         .min_h(0.0)
-        .padding(16.0)
-        .gap(12.0)
-        .children(controls)
-        .child(loading_skeleton_panel("Loading conversation…", 4, theme))
+        .child(
+            if in_panel {
+                col().w_full().padding(16.0).gap(12.0)
+            } else {
+                super::page_column(theme).py(theme.layout.page_pad_y)
+            }
+            .children(controls)
+            .child(loading_skeleton_panel("Loading conversation…", 4, theme)),
+        )
 }
 
 /// Renders one loaded conversation thread (shared by `Route::Conversations` and `ConversationPanel`).
@@ -129,7 +134,7 @@ pub fn thread_view(
         col()
             .key(format!("{prefix}-conv-feed-{safe_cid}"))
             .w_full()
-            .max_w(760.0)
+            .max_w(theme.layout.conversation_max_w)
             .self_center()
             .px(24.0)
             .py(20.0)
@@ -160,7 +165,7 @@ pub fn thread_view(
         let mut feed_list = col()
             .key(format!("{prefix}-conv-feed-{safe_cid}"))
             .w_full()
-            .max_w(760.0)
+            .max_w(theme.layout.conversation_max_w)
             .self_center()
             .px(24.0)
             .py(20.0)
@@ -209,6 +214,12 @@ pub fn thread_view(
         )
     };
 
+    let (fixed_header, content) = if in_panel {
+        (Some(header), feed)
+    } else {
+        (None, col().w_full().child(header).child(feed.pt(6.0)))
+    };
+
     let scroll = col()
         .key(scroll_key.clone())
         .w_full()
@@ -227,7 +238,7 @@ pub fn thread_view(
             prev_at != s.conversation_ui.at_bottom
                 || prev_unread != s.conversation_ui.unread_updates
         })
-        .child(feed)
+        .child(content)
         .scroll_bar_styled(theme.scroll_bar());
 
     let mut scroll_wrap = col()
@@ -254,7 +265,7 @@ pub fn thread_view(
         .min_w(0.0)
         .h_full()
         .min_h(0.0)
-        .child(header)
+        .children(fixed_header)
         .child(scroll_wrap);
 
     if let Some(footer) = composer::thread_composer_footer(
@@ -281,20 +292,23 @@ fn thread_header(
 ) -> El {
     let project_scope = conv.conversation.project_scope();
     let scope_name = scope_display_name(state, project_scope);
+    let font = if in_panel {
+        theme.kit.ty.ui
+    } else {
+        theme.kit.ty.small
+    };
 
     let mut facts = row()
-        .gap(12.0)
+        .w_full()
+        .flex_wrap()
+        .gap(if in_panel { 12.0 } else { 10.0 })
         .center_y()
         .child(
             row()
                 .gap(4.0)
                 .center_y()
                 .child(scope_mark_el(state, project_scope, 14.0, theme))
-                .child(
-                    text(scope_name)
-                        .font(theme.kit.ty.ui)
-                        .color(theme.colors.text_muted),
-                ),
+                .child(text(scope_name).font(font).color(theme.colors.text_muted)),
         )
         .child(
             row()
@@ -307,7 +321,7 @@ fn thread_header(
                 )
                 .child(
                     text(conv.conversation.created_by.clone())
-                        .font(theme.kit.ty.ui)
+                        .font(font)
                         .color(theme.colors.text_muted),
                 ),
         )
@@ -360,17 +374,18 @@ fn thread_header(
         facts = facts.child(badge);
     }
 
+    let title = &conv.conversation.title;
     if in_panel {
-        facts = facts.w_full().flex_wrap();
+        super::panel_header(
+            title,
+            Some(back_to_inbox_button(theme)),
+            Some(facts),
+            header_controls,
+            theme,
+        )
+    } else {
+        super::page_title(title, Some(facts), theme)
     }
-    super::pane_header(
-        &conv.conversation.title,
-        in_panel.then(|| back_to_inbox_button(theme)),
-        Some(facts),
-        header_controls,
-        in_panel,
-        theme,
-    )
     .key(format!(
         "{}-conv-header-{}",
         if in_panel { "panel" } else { "page" },

@@ -312,6 +312,7 @@ impl AppState {
             }
             BackendEvent::AgentsLoaded(agents) => {
                 self.agents = agents;
+                self.load_sidebar_configuration();
             }
             BackendEvent::FlowProjectLoaded {
                 project,
@@ -462,8 +463,10 @@ impl AppState {
             }
             BackendEvent::PreferencesLoaded {
                 folded_lanes,
+                folded_sidebar,
                 reader,
             } => {
+                self.sidebar_ui.folded = folded_sidebar;
                 self.reader_memory = reader;
                 for (key, folded) in folded_lanes {
                     self.board_ui.fold_overrides.entry(key).or_insert(folded);
@@ -504,6 +507,9 @@ impl AppState {
                 self.session_loaded = true;
                 self.signed_out = false;
                 self.server.member_login = session.member.map(|member| member.login);
+                if self.configuration.is_none() {
+                    self.load_sidebar_configuration();
+                }
             }
             BackendEvent::StatisticsLoaded { window, result } => {
                 let matches_overview = window == self.statistics.window;

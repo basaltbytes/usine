@@ -82,7 +82,8 @@ impl AppState {
             last_opened_auth_url: None,
             last_opened_setup_url: None,
             pending_incoming_urls: Vec::new(),
-            sidebar: PaneState::new(244.0).range(188.0, 340.0),
+            sidebar: PaneState::new(262.0).range(188.0, 340.0),
+            sidebar_ui: Default::default(),
             route: Route::Overview,
             overview: None,
             desk: DeskView::default(),
@@ -276,6 +277,7 @@ impl AppState {
         self.dismissed_expanded = false;
         self.tray_dismissed_expanded = false;
         self.live_clocks.clear();
+        self.sidebar_ui.account_menu_open = false;
     }
 
     /// Returns the currently active saved connection entry, if any.
@@ -399,6 +401,11 @@ impl AppState {
             && !self.attention_first_seen.is_empty()
         {
             consider(Duration::from_secs(15));
+        }
+
+        // The sidebar's Running section shows every attempt on every page.
+        if !self.desk.running.is_empty() {
+            consider(Duration::from_secs(30));
         }
 
         match &self.route {

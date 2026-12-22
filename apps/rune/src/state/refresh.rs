@@ -63,7 +63,7 @@ pub struct RefreshStatus {
     next_poll: Option<f64>,
 }
 
-fn shows_configuration(route: &Route) -> bool {
+pub(super) fn shows_configuration(route: &Route) -> bool {
     matches!(
         route.operator_view(),
         Some(

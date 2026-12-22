@@ -452,8 +452,8 @@ fn losing_overview_access_limits_the_shell_to_tokens_and_connections() {
     for hidden in [
         "nav-overview",
         "nav-project-core",
-        "nav-conversations",
-        "nav-sign-out",
+        "section-conversations",
+        "sidebar-account",
         "run-drawer",
         "toolbar-palette",
     ] {

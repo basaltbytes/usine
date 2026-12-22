@@ -136,6 +136,9 @@ impl RuntimeActor {
             } => {
                 self.persist_lane_folded(&project, &lane_id, folded);
             }
+            AppCommand::SetSidebarFolded { key, folded } => {
+                self.persist_sidebar_folded(key, folded);
+            }
             AppCommand::WindowVisible(visible) => {
                 self.refreshes.hidden = !visible;
                 if !visible && let Some((slot, _)) = self.refreshes.hover.take() {
