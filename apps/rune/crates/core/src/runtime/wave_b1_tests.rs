@@ -23,6 +23,13 @@ use crate::version_gate::VersionGateState;
 // Test Event Sink & Mock HTTP/SSE Server Harness
 // ---------------------------------------------------------------------------
 
+/// How long a test waits for an event.
+const EVENT_WAIT: Duration = Duration::from_secs(30);
+
+/// How long the mock server keeps a stream open: past every wait, so that no reconnect can
+/// satisfy one.
+const SSE_HOLD: Duration = Duration::from_secs(300);
+
 struct EventRecorder {
     events: Mutex<Vec<BackendEvent>>,
     notify: Notify,
@@ -48,9 +55,11 @@ impl EventRecorder {
     where
         F: FnMut(&BackendEvent) -> Option<T>,
     {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        let deadline = tokio::time::Instant::now() + EVENT_WAIT;
         let mut cursor = from_idx;
         loop {
+            // Created before the scan, so that it also hears an event that lands during the scan.
+            let emitted = self.notify.notified();
             {
                 let guard = self.events.lock().expect("lock");
                 while cursor < guard.len() {
@@ -66,7 +75,7 @@ impl EventRecorder {
                 "timed out waiting for expected BackendEvent; seen events: {:?}",
                 self.snapshot()
             );
-            drop(tokio::time::timeout(remaining, self.notify.notified()).await);
+            drop(tokio::time::timeout(remaining, emitted).await);
         }
     }
 }
@@ -149,7 +158,7 @@ where
                             return;
                         }
                         if keep_open {
-                            tokio::time::sleep(Duration::from_secs(30)).await;
+                            tokio::time::sleep(SSE_HOLD).await;
                         }
                     }
                 }
