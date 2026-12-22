@@ -135,6 +135,29 @@ fn a_bad_entry_is_named_once_and_the_other_entries_still_work() {
     assert!(rt.state.palette_open);
 }
 
+/// Catches a toast that shows a secret written in the wrong place of the file.
+#[test]
+fn a_value_that_is_not_an_id_is_never_quoted() {
+    let keymap = json!({
+        "mod+j": "https://me:s3cret@h.example",
+        "mod+u": { "token": "s3cret" },
+        "mod+i": "task.open:me:s3cret@h.example",
+        "mod+o": "my s3cret:",
+        "mod+y": "s3cret".repeat(10),
+    });
+    let (rt, _sent) = open("overview", keymap);
+    assert!(!rt.state.has_error_toast("s3cret"));
+    for named in [
+        "\"mod+j\" (a string,",
+        "\"mod+u\" (an object,",
+        "\"mod+i\" (task.open can't use its target",
+        "\"mod+o\" (a string,",
+        "\"mod+y\" (a string,",
+    ] {
+        assert!(rt.state.has_error_toast(named), "{named}");
+    }
+}
+
 /// Catches a file saved halfway through an edit, which would take every binding away.
 #[test]
 fn an_unreadable_file_leaves_the_keys_as_they_are() {

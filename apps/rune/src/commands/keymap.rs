@@ -20,7 +20,8 @@ pub struct SkippedBinding {
 enum SkipReason {
     NotAnObject,
     Chord,
-    Value,
+    /// Not a command ID. Holds the JSON type.
+    Value(&'static str),
     UnknownCommand(String),
     NeedsTarget(String),
     TakesNoTarget(String),
@@ -36,17 +37,42 @@ enum SkipReason {
     },
 }
 
+/// Whether `text` from the file has the shape of an ID, so that a notice and the log can show it.
+/// Any other text can be a secret in the wrong place: a message says where it is and never quotes
+/// it. The longest IDs are UUIDs, and access tokens are longer.
+pub(crate) fn is_id_like(text: &str) -> bool {
+    text.len() <= 36
+        && text.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-/#".contains(c))
+}
+
+pub(crate) fn json_type(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "a boolean",
+        Value::Number(_) => "a number",
+        Value::String(_) => "a string",
+        Value::Array(_) => "a list",
+        Value::Object(_) => "an object",
+    }
+}
+
 impl fmt::Display for SkippedBinding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let entry = &self.entry;
         match &self.reason {
             SkipReason::NotAnObject => write!(f, "\"{entry}\" (not an object)"),
             SkipReason::Chord => write!(f, "\"{entry}\" (unknown key)"),
-            SkipReason::Value => write!(f, "\"{entry}\" (not a command ID)"),
+            SkipReason::Value(found) => write!(f, "\"{entry}\" ({found}, not a command ID)"),
             SkipReason::UnknownCommand(id) => write!(f, "\"{entry}\" (no command {id})"),
             SkipReason::NeedsTarget(id) => write!(f, "\"{entry}\" ({id} needs a target)"),
             SkipReason::TakesNoTarget(id) => write!(f, "\"{entry}\" ({id} takes no target)"),
             SkipReason::EmptyTarget(id) => write!(f, "\"{entry}\" (no target after {id}:)"),
+            SkipReason::Target { id, target } if !is_id_like(target) => {
+                write!(f, "\"{entry}\" ({id} can't use its target, a string)")
+            }
             SkipReason::Target { id, target } => {
                 write!(f, "\"{entry}\" ({id} can't use the target \"{target}\")")
             }
@@ -223,14 +249,19 @@ fn parse(entry: &str, value: &Value) -> Result<Binding, SkipReason> {
     let call = match value {
         Value::Null => None,
         Value::String(call) => Some(CommandCall::from(call.as_str())),
-        _ => return Err(SkipReason::Value),
+        _ => return Err(SkipReason::Value(json_type(value))),
     };
     if let Some(call) = &call {
         if call.id.0.is_empty() {
-            return Err(SkipReason::Value);
+            return Err(SkipReason::Value(json_type(value)));
         }
         if call.target.as_deref() == Some("") {
-            return Err(SkipReason::EmptyTarget(call.id.to_string()));
+            let id = call.id.to_string();
+            return Err(if is_id_like(&id) {
+                SkipReason::EmptyTarget(id)
+            } else {
+                SkipReason::Value(json_type(value))
+            });
         }
     }
     Ok(Binding {
@@ -244,7 +275,12 @@ fn parse(entry: &str, value: &Value) -> Result<Binding, SkipReason> {
 fn check(call: &CommandCall, commands: &Registry<Command>) -> Result<(), SkipReason> {
     let id = call.id.to_string();
     let Some(command) = commands.get(&id) else {
-        return Err(SkipReason::UnknownCommand(id));
+        let shown = is_id_like(&id) && call.target.as_deref().is_none_or(is_id_like);
+        return Err(if shown {
+            SkipReason::UnknownCommand(id)
+        } else {
+            SkipReason::Value("a string")
+        });
     };
     match (&command.run, &call.target) {
         (Run::App(_), Some(target)) if !target.is_empty() && names_page_item(commands, call) => {

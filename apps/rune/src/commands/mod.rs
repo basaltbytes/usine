@@ -16,6 +16,7 @@ mod tests;
 pub(crate) use dispatch::{Press, before_fields, dispatch};
 pub(crate) use first_party::{run_target, task_route, task_target};
 pub use keymap::SkippedBinding;
+pub(crate) use keymap::{is_id_like, json_type};
 
 use std::borrow::Cow;
 use std::cell::RefCell;
