@@ -9,7 +9,7 @@ use usine_rune_core::commands::{AppCommand, InterveneKind};
 use usine_rune_core::transcript::{ReaderDocument, SessionStatus, TranscriptSession};
 
 use crate::commands::ids;
-use crate::commands::page::PageButton;
+use crate::commands::page::{PageButton, Takes};
 use crate::state::{AppState, OutlineSelection, RunState};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{key_legend, tone_pill};
@@ -163,7 +163,7 @@ pub fn session_composer_view(
         .page_action(
             ids::SESSION_SEND,
             send_label,
-            !sending && !draft_empty,
+            Takes::unless(sending, !draft_empty),
             move |s: &mut AppState| {
                 submit_operator_message(s, &rid_send, &aid_send, target_send.clone());
             },
@@ -188,7 +188,7 @@ pub fn session_composer_view(
                 .page_action(
                     ids::SESSION_PAUSE,
                     "Pause session",
-                    !sending,
+                    Takes::unless(sending, true),
                     move |s: &mut AppState| {
                         dispatch_control_action(
                             s,
@@ -228,7 +228,7 @@ pub fn session_composer_view(
                     } else {
                         "Release parent"
                     },
-                    !sending,
+                    Takes::unless(sending, true),
                     move |s: &mut AppState| {
                         dispatch_control_action(
                             s,

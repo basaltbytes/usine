@@ -10,7 +10,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
-use crate::commands::page::{self, PageButton};
+use crate::commands::page::{self, PageButton, Takes};
 use crate::commands::{CommandId, ids};
 use crate::state::{AppState, RunEditFormState, RunEditIntent};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
@@ -366,7 +366,7 @@ pub fn contextual_actions_el(
                     .variant(ButtonVariant::Neutral)
                     .control_size(target.action_size())
                     .help("After CI on the same head passes, apply the labels that the CI wait records and mark the failure resolved")
-                    .page_action(ids::RUN_APPLY_CI_LABELS, "Apply CI labels", !busy, move |s: &mut AppState| {
+                    .page_action(ids::RUN_APPLY_CI_LABELS, "Apply CI labels", Takes::unless(busy, true), move |s: &mut AppState| {
                         target.begin_action(s, "Applying CI labels…");
                         s.send(AppCommand::RunAction {
                             run_id: rid.clone(),
@@ -466,7 +466,7 @@ pub fn contextual_actions_el(
                     .help(format!(
                         "Apply the label changes of outcome {outcome}, record it, and close the run as succeeded"
                     ))
-                    .page_action(ids::RUN_PICK_OUTCOME.on(outcome), format!("Pick {outcome}"), !busy, move |s: &mut AppState| {
+                    .page_action(ids::RUN_PICK_OUTCOME.on(outcome), format!("Pick {outcome}"), Takes::unless(busy, true), move |s: &mut AppState| {
                         target.begin_action(s, "Applying the outcome…");
                         s.send(AppCommand::RunAction {
                             run_id: rid.clone(),

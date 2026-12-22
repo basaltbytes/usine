@@ -226,7 +226,7 @@ pub(crate) enum PageTarget {
     /// The command acts on the page itself.
     None,
     /// Without a target, the command acts on the first item that allows it, and on none while the
-    /// page reports one of them [`page::busy`].
+    /// page reports one of them [held](page::Takes::Held).
     Optional,
     Required,
 }

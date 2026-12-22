@@ -118,9 +118,10 @@ fn pause_resume_button(name: &str, paused: bool, can: Option<&LoopCan>, theme: &
         ids::LOOP_PAUSE
     };
     let command = id.on(name);
-    let enabled = page::permitted(
+    let takes = page::takes(
         command.clone(),
         &title,
+        false,
         can.map(|c| if paused { &c.unpause } else { &c.pause }),
     );
     let name = name.to_owned();
@@ -132,7 +133,7 @@ fn pause_resume_button(name: &str, paused: bool, can: Option<&LoopCan>, theme: &
             ButtonVariant::Neutral
         })
         .control_size(ControlSize::Small)
-        .page_action(command, title, enabled, move |s| {
+        .page_action(command, title, takes, move |s| {
             if paused {
                 state::open_preview_modal(s, &name, true);
             } else {

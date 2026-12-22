@@ -10,7 +10,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::commands::ids;
-use crate::commands::page::{self, PageButton};
+use crate::commands::page::{self, PageButton, Takes};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
@@ -119,8 +119,8 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
         "Add member",
         state.session_can.as_ref().map(|can| &can.add_member),
     );
-    let can_submit =
-        permitted && !ui.adding && !trimmed.is_empty() && trimmed.chars().count() <= 39;
+    let valid = !trimmed.is_empty() && trimmed.chars().count() <= 39;
+    let takes = Takes::unless(ui.adding, permitted && valid);
 
     let input = TextInput::new(&ui.add_login)
         .placeholder("GitHub login (e.g. octocat)")
@@ -143,12 +143,7 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
         .icon(&icons::PLUS)
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular)
-        .page_action(
-            ids::MEMBER_NEW,
-            "Add member",
-            can_submit,
-            dispatch_add_member,
-        )
+        .page_action(ids::MEMBER_NEW, "Add member", takes, dispatch_add_member)
         .build(&theme.kit)
         .key("members-add-submit");
 

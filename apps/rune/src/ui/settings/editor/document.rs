@@ -11,7 +11,7 @@ use super::parts::{
     revision_byline, save_action, save_progress,
 };
 use super::shell::{discard_entity_draft, source_language};
-use crate::commands::page::{self, PageButton};
+use crate::commands::page::{self, PageButton, Takes};
 use crate::commands::{before_fields, ids};
 use crate::slots::{Entry, InspectorSection, Slot};
 use crate::state::AppState;
@@ -307,7 +307,12 @@ fn save_button(
         button = button.trailing(keycaps_on_accent(chord, theme));
     }
     let button = button
-        .page_action(ids::EDITOR_SAVE, "Save changes", !saving, move |s| save(s))
+        .page_action(
+            ids::EDITOR_SAVE,
+            "Save changes",
+            Takes::unless(saving, true),
+            move |s| save(s),
+        )
         .build(&theme.kit)
         .key(format!("entity-save-{}", config.safe_id()));
     match state.commands.chord(ids::EDITOR_SAVE) {
@@ -415,13 +420,13 @@ fn delete_section(state: &AppState, config: &EntityEditorConfig) -> InspectorSec
     }
     let can = ed.entity.as_ref().and_then(|entity| entity.can.as_ref());
     let delete = can.map(|can| &can.delete_configuration_entity);
-    let enabled =
-        !ed.saving && !ed.deleting && page::permitted(ids::EDITOR_DELETE, "Delete", delete);
+    let busy = ed.saving || ed.deleting;
+    let takes = page::takes(ids::EDITOR_DELETE, "Delete", busy, delete);
     let button = Button::new(format!("Delete {}", config.kind))
         .icon(&icons::TRASH)
         .variant(ButtonVariant::Danger)
         .control_size(ControlSize::Regular)
-        .page_action(ids::EDITOR_DELETE, "Delete", enabled, |s: &mut AppState| {
+        .page_action(ids::EDITOR_DELETE, "Delete", takes, |s: &mut AppState| {
             s.entity_editor.confirm_delete = true;
             s.entity_editor.write_error = None;
             s.inspector.open();

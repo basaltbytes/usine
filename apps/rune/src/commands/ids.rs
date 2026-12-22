@@ -85,6 +85,7 @@ ids! {
     NEED_CANCEL = "need.cancel";
     NEED_RESET_BUDGET = "need.reset-budget";
     NEED_DISMISS = "need.dismiss";
+    NEED_UNDO_DISMISS = "need.undo-dismiss";
     NEED_RETRY = "need.retry";
     NEED_PICK_OUTCOME = "need.pick-outcome";
     NEED_APPLY_CI_LABELS = "need.apply-ci-labels";

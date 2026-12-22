@@ -351,6 +351,7 @@ These commands work while the page or run drawer offers the action. For a comman
 | `session.send`, `session.pause`, `session.release` | Message, pause, or release a live session | None |
 | `need.approve[:<entry ID>]`, `need.cancel[:<entry ID>]`, `need.reset-budget[:<entry ID>]` | Approve or cancel a run, or reset a cycle budget, in **Needs attention** | None |
 | `need.dismiss[:<entry ID>]`, `need.retry[:<entry ID>]`, `need.apply-ci-labels[:<entry ID>]` | Dismiss an entry, retry its run, or apply the CI labels of its run | None |
+| `need.undo-dismiss[:<entry ID>]` | Bring back a dismissed entry. It works while Overview shows the entries under **Dismissed** | None |
 | `need.pick-outcome:<outcome>/<entry ID>` | Pick the outcome of the run of an entry | None |
 | `need.discard-leftovers:<entry ID>` | Discard what an unconfigured worker left behind, without a confirmation | None |
 | `need.operate:<operation>/<entry ID>?<parameters>` | Run another action of a **Needs attention** entry. Write the parameters in alphabetical order, as in `usine.pick_outcome/need-9?outcome=ship&runId=run-9`. If the action names a repository, end with `@<owner>/<repository>` as another parameter | None |

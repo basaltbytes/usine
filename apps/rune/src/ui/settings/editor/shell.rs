@@ -11,7 +11,7 @@ use super::parts::{
     save_action, save_progress,
 };
 use super::{EditorLayout, generate_save_token, settings_card, status_pill};
-use crate::commands::page::{self, PageButton};
+use crate::commands::page::{self, PageButton, Takes};
 use crate::commands::{before_fields, ids};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
@@ -293,13 +293,13 @@ pub fn entity_editor_shell(
                     .key(format!("entity-cancel-edit-{safe_id}")),
             );
         } else {
-            let enabled = !ed.confirm_delete && page::permitted(ids::EDITOR_EDIT, "Edit", replace);
+            let takes = page::takes(ids::EDITOR_EDIT, "Edit", ed.confirm_delete, replace);
             actions = actions.child(
                 Button::new("Edit")
                     .icon(&icons::EDIT)
                     .variant(ButtonVariant::Outline)
                     .control_size(ControlSize::Regular)
-                    .page_action(ids::EDITOR_EDIT, "Edit", enabled, |s: &mut AppState| {
+                    .page_action(ids::EDITOR_EDIT, "Edit", takes, |s: &mut AppState| {
                         s.entity_editor.editing = true;
                         s.entity_editor.confirm_delete = false;
                         s.entity_editor.write_error = None;
@@ -311,14 +311,14 @@ pub fn entity_editor_shell(
     }
 
     if config.can_delete && !ed.creating && ed.entity.is_some() && !ed.confirm_delete {
-        let enabled =
-            !ed.saving && !ed.deleting && page::permitted(ids::EDITOR_DELETE, "Delete", delete);
+        let busy = ed.saving || ed.deleting;
+        let takes = page::takes(ids::EDITOR_DELETE, "Delete", busy, delete);
         actions = actions.child(
             Button::new("Delete")
                 .icon(&icons::TRASH)
                 .variant(ButtonVariant::Danger)
                 .control_size(ControlSize::Regular)
-                .page_action(ids::EDITOR_DELETE, "Delete", enabled, |s: &mut AppState| {
+                .page_action(ids::EDITOR_DELETE, "Delete", takes, |s: &mut AppState| {
                     s.entity_editor.confirm_delete = true;
                     s.entity_editor.write_error = None;
                 })
@@ -414,10 +414,10 @@ pub fn entity_editor_shell(
         } else {
             "Save changes"
         };
-        let enabled =
-            !ed.saving && (ed.creating || page::permitted(ids::EDITOR_SAVE, save_title, replace));
+        let replace = replace.filter(|_| !ed.creating);
+        let takes = page::takes(ids::EDITOR_SAVE, save_title, ed.saving, replace);
         let save = save_action(state, config, on_save);
-        if enabled {
+        if takes == Takes::Yes {
             root = before_fields(root, ids::EDITOR_SAVE);
         }
 
@@ -463,7 +463,7 @@ pub fn entity_editor_shell(
                         })
                         .variant(ButtonVariant::Contrast)
                         .control_size(ControlSize::Regular)
-                        .page_action(ids::EDITOR_SAVE, save_title, enabled, move |s| save(s))
+                        .page_action(ids::EDITOR_SAVE, save_title, takes, move |s| save(s))
                         .build(&theme.kit)
                         .key(format!("entity-save-{safe_id}")),
                     ),

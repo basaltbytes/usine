@@ -8,7 +8,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::commands::ids;
-use crate::commands::page::PageButton;
+use crate::commands::page::{PageButton, Takes};
 use crate::state::{AppState, full_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
@@ -220,7 +220,7 @@ fn provider_entry_row(
                 .page_action(
                     ids::PROVIDER_CONNECT.on(format!("{target_id}/{}", entry.provider)),
                     format!("{label} · {} ({target_id})", entry.label),
-                    !waiting,
+                    Takes::unless(waiting, true),
                     move |s: &mut AppState| {
                         s.send(AppCommand::StartProviderLogin {
                             target: tgt.clone(),
@@ -243,7 +243,7 @@ fn provider_entry_row(
                 .page_action(
                     ids::PROVIDER_DISCONNECT.on(format!("{target_id}/{}", entry.provider)),
                     format!("Disconnect · {} ({target_id})", entry.label),
-                    !waiting,
+                    Takes::unless(waiting, true),
                     move |s: &mut AppState| {
                         s.send(AppCommand::DisconnectProvider {
                             target: tgt.clone(),

@@ -38,7 +38,7 @@ fn approved(sent: &mut Sent) -> Vec<String> {
 }
 
 /// Overview with a key on `need.approve` and three runs that wait for approval.
-fn open_approvals() -> (Runtime<AppState>, Sent) {
+pub(super) fn open_approvals() -> (Runtime<AppState>, Sent) {
     let (mut rt, sent) = open("overview", json!({ "mod+e": "need.approve" }));
     let Some(FactoryOverview::Ready { needs_you, .. }) = &mut rt.state.overview else {
         panic!("overview")
@@ -93,6 +93,114 @@ fn a_key_without_a_target_waits_while_an_entry_asks_to_confirm() {
     assert_eq!(approved(&mut sent), Vec::<String>::new());
     let first = Some("review-1".to_owned());
     assert_eq!(rt.state.overview_confirm_cancel, first);
+}
+
+/// Fills the Overview with three failed runs, and an entry that waits for approval before them.
+fn open_failures(keymap: Value) -> (Runtime<AppState>, Sent) {
+    let (mut rt, sent) = open("overview", keymap);
+    let Some(FactoryOverview::Ready { needs_you, .. }) = &mut rt.state.overview else {
+        panic!("overview")
+    };
+    let failure = |i: u8| {
+        json!({
+            "_tag": "RunFailureNeed", "id": format!("n-{i}"), "runId": format!("run-{i}"),
+            "attention": { "id": format!("n-{i}"), "revision": "1" },
+            "unfinishedCiAttemptId": format!("attempt-{i}"),
+            "can": { "retry": Can::allowed(), "dismissNeed": Can::allowed() },
+        })
+    };
+    let approval = json!({
+        "_tag": "ApprovalNeed", "id": "review", "runId": "run-9",
+        "attention": { "id": "review", "revision": "1" },
+        "can": { "cancel": Can::allowed(), "dismissNeed": Can::allowed() },
+    });
+    *needs_you = std::iter::once(approval)
+        .chain((1..=3).map(failure))
+        .map(NeedView::from_raw)
+        .collect();
+    rt.invalidate();
+    frame(&mut rt);
+    (rt, sent)
+}
+
+/// Catches a key that works its way down the list, one entry per press, while the server has not
+/// answered the first press yet.
+#[test]
+fn repeated_presses_without_a_target_act_on_one_entry() {
+    for command in ["need.retry", "need.apply-ci-labels", "need.dismiss"] {
+        let (mut rt, mut sent) = open_failures(json!({ "mod+e": command }));
+        for _ in 0..3 {
+            press(&mut rt, shortcut('e'));
+        }
+        let acted = sent_commands(&mut sent).into_iter().filter(|cmd| {
+            matches!(
+                cmd,
+                AppCommand::RunAction { .. } | AppCommand::DismissNeed { .. }
+            )
+        });
+        assert_eq!(acted.count(), 1, "{command}");
+    }
+}
+
+/// Catches a dismissal of the next entry while the first one asks whether to cancel its run.
+#[test]
+fn a_dismiss_key_waits_while_an_entry_asks_to_confirm() {
+    let (mut rt, mut sent) = open_failures(json!({ "mod+e": "need.dismiss" }));
+    rt.click("need-cancel-run-review");
+    assert!(rt.find("need-confirm-cancel-review").is_some());
+    press(&mut rt, shortcut('e'));
+    assert!(sent_commands(&mut sent).is_empty());
+
+    rt.click("need-keep-running-review");
+    press(&mut rt, shortcut('e'));
+    let sent = sent_commands(&mut sent);
+    assert!(matches!(&sent[..], [AppCommand::DismissNeed { id, .. }] if id == "review"));
+}
+
+/// Catches a dismissal that only a pointer can take back, and a key that takes back the next one
+/// too while the first is on its way.
+#[test]
+fn a_key_takes_back_one_dismissal_like_its_button() {
+    let undone = |by_key: bool| {
+        let (mut rt, mut sent) = open("overview", json!({ "mod+e": "need.undo-dismiss" }));
+        let Some(FactoryOverview::Ready {
+            needs_you,
+            dismissed_needs,
+            ..
+        }) = &mut rt.state.overview
+        else {
+            panic!("overview")
+        };
+        needs_you.clear();
+        let need = |id: &str, can: bool| {
+            NeedView::from_raw(json!({
+                "_tag": "RunFailureNeed", "id": id, "runId": id,
+                "notice": { "title": id },
+                "attention": { "id": id, "revision": "7" },
+                "can": { "undoDismissNeed": { "allowed": can } },
+            }))
+        };
+        *dismissed_needs = vec![need("kept", false), need("first", true), need("next", true)];
+        rt.state.dismissed_expanded = true;
+        rt.invalidate();
+        frame(&mut rt);
+        let entries = rt.state.commands.entries(&rt.state);
+        assert!(entries.iter().any(|entry| entry.title == "Undo · first"));
+        if by_key {
+            press(&mut rt, shortcut('e'));
+            press(&mut rt, shortcut('e'));
+        } else {
+            rt.click("need-undo-first");
+        }
+        let sent = sent_commands(&mut sent).into_iter();
+        sent.filter_map(|cmd| match cmd {
+            AppCommand::UndoDismissNeed { id, revision } => Some((id, revision)),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(undone(true), [("first".to_owned(), "7".to_owned())]);
+    assert_eq!(undone(false), undone(true));
 }
 
 /// Catches a held ⌘K that opens and closes the palette over and over.

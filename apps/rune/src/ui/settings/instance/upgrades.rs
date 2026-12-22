@@ -6,7 +6,7 @@ use usine_rune_core::api::types::{UpgradeOutcomeView, UpgradeView};
 use usine_rune_core::commands::AppCommand;
 
 use crate::commands::ids;
-use crate::commands::page::{self, PageButton};
+use crate::commands::page::{self, PageButton, Takes};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
@@ -80,7 +80,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
         .page_action(
             ids::UPGRADE_CHECK,
             "Check for upgrades",
-            !ui.loading && ui.can_check,
+            Takes::unless(ui.loading, ui.can_check),
             |s: &mut AppState| {
                 s.upgrade_ui.loading = true;
                 s.upgrade_ui.error = None;
@@ -224,11 +224,11 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                 let request = state.session_can.as_ref().map(|can| &can.request_upgrade);
                 let start_button = |label: &'static str, timing: &'static str, variant| {
                     let command = ids::UPGRADE_START.on(timing);
-                    let enabled = !ui.busy && page::permitted(command.clone(), label, request);
+                    let takes = page::takes(command.clone(), label, ui.busy, request);
                     Button::new(label)
                         .variant(variant)
                         .control_size(ControlSize::Regular)
-                        .page_action(command, label, enabled, move |s| {
+                        .page_action(command, label, takes, move |s| {
                             s.upgrade_ui.busy = true;
                             s.upgrade_ui.action_error = None;
                             s.send(AppCommand::StartUpgrade {

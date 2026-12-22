@@ -12,7 +12,7 @@ use usine_rune_core::commands::AppCommand;
 
 use super::status::{Preflight, WorkerStatus};
 use crate::commands::ids;
-use crate::commands::page::{self, PageButton};
+use crate::commands::page::{self, PageButton, Takes};
 use crate::state::{AppState, day_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::markdown::sanitize_key_segment;
@@ -319,15 +319,12 @@ pub(super) fn run_preflight_button(
 
     let title = format!("Run preflight · {}", worker.name);
     let command = ids::WORKER_PREFLIGHT.on(&worker.name);
-    if running {
-        page::busy(command.clone());
-    }
-    let enabled = disabled_reason.is_none()
-        && page::permitted(
-            command.clone(),
-            &title,
-            worker.can.as_ref().map(|c| &c.run_preflight),
-        );
+    let takes = if running || disabled_reason.is_none() {
+        let can = worker.can.as_ref().map(|c| &c.run_preflight);
+        page::takes(command.clone(), &title, running, can)
+    } else {
+        Takes::No
+    };
     let worker_name = worker.name.clone();
     let mut wrap = col().gap(4.0).items_start().child(
         Button::new(if running {
@@ -338,7 +335,7 @@ pub(super) fn run_preflight_button(
         .icon(&icons::REFRESH)
         .variant(ButtonVariant::Outline)
         .control_size(ControlSize::Small)
-        .page_action(command, title, enabled, move |s: &mut AppState| {
+        .page_action(command, title, takes, move |s: &mut AppState| {
             s.workers_ui.preflighting.insert(worker_name.clone());
             s.workers_ui.preflight_errors.remove(&worker_name);
             s.send(AppCommand::RunWorkerPreflight {

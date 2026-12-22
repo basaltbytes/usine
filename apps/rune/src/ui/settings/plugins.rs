@@ -261,11 +261,12 @@ fn run_preflight_button(
     let title = format!("Run preflight · {}", plugin.name);
     let busy = state.plugin_preflight_busy.contains(&plugin.name);
     let command = ids::PLUGIN_PREFLIGHT.on(&plugin.name);
-    if busy {
-        page::busy(command.clone());
-    }
-    let enabled =
-        !busy && page::permitted(command.clone(), &title, Some(&plugin.can.run_preflight));
+    let takes = page::takes(
+        command.clone(),
+        &title,
+        busy,
+        Some(&plugin.can.run_preflight),
+    );
     let name = plugin.name.clone();
     let mut btn = Button::new(if busy {
         "Running preflight…"
@@ -275,7 +276,7 @@ fn run_preflight_button(
     .icon(&icons::REFRESH)
     .variant(ButtonVariant::Outline)
     .control_size(ControlSize::Regular)
-    .page_action(command, title, enabled, move |s: &mut AppState| {
+    .page_action(command, title, takes, move |s: &mut AppState| {
         if s.plugin_preflight_busy.insert(name.clone()) {
             s.send(AppCommand::RunPluginPreflight { name: name.clone() });
         }

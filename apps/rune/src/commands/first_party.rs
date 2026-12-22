@@ -491,6 +491,7 @@ fn page_commands() -> Vec<Command> {
         (ids::NEED_CANCEL, Optional),
         (ids::NEED_RESET_BUDGET, Optional),
         (ids::NEED_DISMISS, Optional),
+        (ids::NEED_UNDO_DISMISS, Optional),
         (ids::NEED_RETRY, Optional),
         (ids::NEED_PICK_OUTCOME, Required),
         (ids::NEED_APPLY_CI_LABELS, Optional),

@@ -26,8 +26,33 @@ enum Offer {
     Ready(Handler),
     /// Why the command is refused.
     Refused(String),
-    /// The item is still busy with an earlier command.
-    Busy,
+    /// See [`Takes::Held`].
+    Held,
+}
+
+/// Whether an item takes a command now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Takes {
+    Yes,
+    /// Not until the item is done with an earlier command, or the operator answered what it asks.
+    /// Without a target, the command then acts on no other item either.
+    Held,
+    No,
+}
+
+impl Takes {
+    pub(crate) fn when(allowed: bool) -> Self {
+        if allowed { Self::Yes } else { Self::No }
+    }
+
+    /// [`Self::Held`] while `held`, whatever the item allows then.
+    pub(crate) fn unless(held: bool, allowed: bool) -> Self {
+        if held {
+            Self::Held
+        } else {
+            Self::when(allowed)
+        }
+    }
 }
 
 impl PageCommand {
@@ -35,7 +60,7 @@ impl PageCommand {
         let (page, subtitle) = match &self.offer {
             Offer::Ready(run) => (Some(run.clone()), String::new()),
             Offer::Refused(reason) => (None, reason.clone()),
-            Offer::Busy => return None,
+            Offer::Held => return None,
         };
         Some(Entry {
             call: self.call.clone(),
@@ -76,12 +101,12 @@ pub(super) fn handler(
     }
     match &command.offer {
         Offer::Ready(run) => Some(run.clone()),
-        Offer::Refused(_) | Offer::Busy => None,
+        Offer::Refused(_) | Offer::Held => None,
     }
 }
 
-/// The item that `id` acts on without a target. While one item is [`busy`] there is none: the
-/// operator who presses a key twice doesn't mean the next item.
+/// The item that `id` acts on without a target. While one item is [held](Takes::Held) there is
+/// none: the operator who presses a key twice doesn't mean the next item.
 fn first<'a>(
     commands: &'a [PageCommand],
     id: &CommandId,
@@ -91,7 +116,7 @@ fn first<'a>(
         let shown = commands.iter().filter(|c| c.in_dialog == dialog_open);
         shown.filter(|c| c.is_for(id))
     };
-    if items().any(|c| matches!(c.offer, Offer::Busy)) {
+    if items().any(|c| matches!(c.offer, Offer::Held)) {
         return None;
     }
     let mut ready = items().filter(|c| matches!(c.offer, Offer::Ready(_)));
@@ -179,13 +204,12 @@ pub(crate) fn denied(call: impl Into<CommandCall>, title: impl Into<String>, can
     }
 }
 
-/// Tells that the item of `call` is still busy with an earlier command, or asks about it. Until it
-/// is done, the command doesn't run without a target.
-pub(crate) fn busy(call: impl Into<CommandCall>) {
+/// Supplies the command of an item that is [held](Takes::Held) and shows no button for it.
+pub(crate) fn held(call: impl Into<CommandCall>) {
     supply(PageCommand {
         call: Some(call.into()),
         title: String::new(),
-        offer: Offer::Busy,
+        offer: Offer::Held,
         in_dialog: false,
     });
 }
@@ -267,13 +291,28 @@ pub(crate) fn permitted(
     })
 }
 
+/// Like [`Takes::unless`], for a capability of the server. Also supplies a permission refusal.
+pub(crate) fn takes(
+    call: impl Into<CommandCall>,
+    title: impl Into<String>,
+    held: bool,
+    can: Option<&Can>,
+) -> Takes {
+    if held {
+        Takes::Held
+    } else {
+        Takes::when(permitted(call, title, can))
+    }
+}
+
 pub(crate) trait PageButton {
-    /// Runs `handler` on a press, and supplies it as the command `call` while `enabled`.
+    /// Runs `handler` on a press, and supplies it as the command `call`. The button is disabled
+    /// unless the item takes the command.
     fn page_action(
         self,
         call: impl Into<CommandCall>,
         title: impl Into<String>,
-        enabled: bool,
+        takes: Takes,
         handler: impl Fn(&mut AppState) + 'static,
     ) -> Self;
 }
@@ -283,13 +322,19 @@ impl PageButton for Button {
         self,
         call: impl Into<CommandCall>,
         title: impl Into<String>,
-        enabled: bool,
+        takes: Takes,
         handler: impl Fn(&mut AppState) + 'static,
     ) -> Self {
-        if !enabled {
-            return self.disabled(true);
+        match takes {
+            Takes::Yes => {
+                let handler = Rc::new(handler);
+                self.on_press(action(call, title, move |s: &mut AppState| handler(s)))
+            }
+            Takes::Held => {
+                held(call);
+                self.disabled(true)
+            }
+            Takes::No => self.disabled(true),
         }
-        let handler = Rc::new(handler);
-        self.on_press(action(call, title, move |s: &mut AppState| handler(s)))
     }
 }

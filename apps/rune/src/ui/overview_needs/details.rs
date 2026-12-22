@@ -3,7 +3,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
 use usine_rune_core::api::types::NeedView;
 
 use super::{
-    actions::primary_action_button, need_accent_color, render_notice_action_button,
+    actions::primary_action_button, need_accent_color, need_key, render_notice_action_button,
     resolve_need_copy,
 };
 use crate::state::{AppState, NeedStatus};
@@ -122,7 +122,10 @@ pub(in crate::ui) fn mount_details(state: &AppState, theme: &UsineTheme, overlay
         ));
     if !notice.actions.is_empty() {
         let status = state.need_status(need);
-        let primary = primary_action_button(need, status, &mut notice.actions, None, theme)
+        let (key, title) = (need_key(need), need.title());
+        let entry = (key.as_str(), title.as_str());
+        let held = status.busy();
+        let primary = primary_action_button(need, status, &mut notice.actions, entry, held, theme)
             .map(|button| button.key("need-details-primary"));
         let actions = notice
             .actions

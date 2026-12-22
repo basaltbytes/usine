@@ -8,7 +8,7 @@ use usine_rune_core::api::types::{PullRequestMergeCheckView, TaskItemView, TaskV
 use usine_rune_core::commands::AppCommand;
 
 use crate::commands::ids;
-use crate::commands::page::{self, PageButton};
+use crate::commands::page::{self, PageButton, Takes};
 use crate::state::{AppState, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{Pill, mono_chip};
@@ -77,6 +77,7 @@ fn pr_merge_control(
 ) -> Option<El> {
     let pr_num = pr.number;
     if task_state.merging_pr == Some(pr_num) {
+        page::held(ids::TASK_MERGE.on(pr_num.to_string()));
         return Some(
             row()
                 .key(format!("task-merging-{pr_num}"))
@@ -174,7 +175,7 @@ fn pr_merge_control(
                 .page_action(
                     ids::TASK_MERGE.on(pr_num.to_string()),
                     format!("Merge #{pr_num}"),
-                    task_state.merging_pr.is_none(),
+                    Takes::unless(task_state.merging_pr.is_some(), true),
                     move |s: &mut AppState| {
                         if let Some(active) = s.active_task.as_mut() {
                             active.merge_error = None;
