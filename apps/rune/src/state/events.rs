@@ -659,6 +659,10 @@ impl AppState {
                     self.push_toast(format!("Sign out: {err}"), true);
                 }
             }
+            // The target is the same, so the page and the drafts stay.
+            BackendEvent::RunningConnectionRelinked { id } => {
+                self.running_connection_id = Some(id);
+            }
             BackendEvent::ConnectionsUpdated {
                 connections,
                 active_connection_id,

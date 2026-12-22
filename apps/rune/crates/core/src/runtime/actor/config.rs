@@ -97,7 +97,7 @@ impl RuntimeActor {
     fn show_hand_edits(&mut self) -> bool {
         let edits = self.config.take_edits();
         if edits.connections {
-            self.active_target.relink(self.config.values());
+            self.relink_active_target();
             self.emit_connections_updated();
             // As at launch, the app opens the connection that the file names when none is open.
             if matches!(self.active_target, ActiveTarget::None)

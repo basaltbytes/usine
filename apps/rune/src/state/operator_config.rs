@@ -87,9 +87,13 @@ fn skipped(place: &str, entries: &[impl Display]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::Route;
     use crate::ui::tests::build_scene_runtime;
     use rune::Runtime;
+    use rune::TextEdit;
     use usine_rune_core::commands::{AppCommand, BackendEvent};
+    use usine_rune_core::config::SavedConnection;
+    use usine_rune_core::keychain::KeychainStatus;
 
     /// Catches changes that look saved while `config.json` can't be read: a notice that goes away
     /// on its own or with the instance's own errors, that the start screens leave out or give no
@@ -122,12 +126,47 @@ mod tests {
     fn a_value_that_the_app_cannot_read_is_named() {
         let (mut rt, _sent) = build_scene_runtime("overview");
         let config = OperatorConfig {
-            skipped: vec!["update_channel (unknown variant `beta`)".to_owned()],
+            skipped: vec!["update_channel (expected `stable` or `next`)".to_owned()],
             ..OperatorConfig::default()
         };
         rt.update(|state, tx| {
             state.apply_backend_event(BackendEvent::OperatorConfigLoaded(Ok(config)), tx);
         });
         assert!(rt.state.has_error_toast("update_channel"));
+    }
+
+    /// Catches a page and a draft that go away because `config.json` gives the running connection
+    /// another ID, or its first one.
+    #[test]
+    fn a_new_id_for_the_running_connection_keeps_the_page_and_the_draft() {
+        for before in [None, Some("old".to_owned())] {
+            let (mut rt, _sent) = build_scene_runtime("overview");
+            rt.state.explicit_cli_target = before.is_none();
+            let update = |running: Option<String>| {
+                let mut connection =
+                    SavedConnection::remote("https://usine.example.com".to_owned(), None);
+                connection.id = running.clone().unwrap_or_else(|| "new".to_owned());
+                BackendEvent::ConnectionsUpdated {
+                    active_connection_id: Some(connection.id.clone()),
+                    connections: vec![connection],
+                    running_connection_id: running,
+                    keychain_status: KeychainStatus::Available,
+                }
+            };
+            rt.update(|state, tx| {
+                state.apply_backend_event(update(before), tx);
+                state.route = Route::Conversations;
+                state.composer_input = TextEdit::new("Half a message".to_owned());
+            });
+
+            let id = "new".to_owned();
+            rt.update(|state, tx| {
+                let relinked = BackendEvent::RunningConnectionRelinked { id: id.clone() };
+                state.apply_backend_event(relinked, tx);
+                state.apply_backend_event(update(Some(id)), tx);
+            });
+            assert_eq!(rt.state.route, Route::Conversations);
+            assert_eq!(rt.state.composer_input.text, "Half a message");
+        }
     }
 }

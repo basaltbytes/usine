@@ -22,6 +22,7 @@ pub use reader::{DisclosureState, ReaderBookmark, ReaderMemory, ReadingAnchor};
 mod server_discovery;
 
 pub use crate::env::{REMOTE_TOKEN_ENV, SERVER_ENTRY_ENV};
+pub(crate) use connections::new_connection_id;
 pub use connections::{ConnectionKind, SavedConnection, normalize_origin};
 pub(crate) use file::{ConfigFile, SaveError};
 pub(crate) use server_discovery::bundled_resource_dir_candidates;

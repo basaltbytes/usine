@@ -17,9 +17,9 @@ use crate::auth_flow::{
     parse_auth_callback, parse_setup_callback,
 };
 use crate::commands::{AppCommand, BackendEvent, BrowserAuthState};
-use crate::config::normalize_origin;
+use crate::config::{new_connection_id, normalize_origin};
 use crate::runtime::actor::RuntimeActor;
-use crate::runtime::connections::ActiveTarget;
+use crate::runtime::connections::{ActiveTarget, connection_to_origin};
 use crate::runtime::fetch::InternalEvent;
 use crate::runtime::refresh::{RefreshSlot, SlotOptions};
 use crate::version_gate::{VersionGateState, evaluate_versions, version_header};
@@ -643,8 +643,9 @@ impl RuntimeActor {
                     exchanged.connection_id.clone()
                 } else {
                     let origin = exchanged.origin.clone();
+                    let new_id = new_connection_id();
                     self.keep_preference(move |config| {
-                        config.upsert_remote_connection(origin.clone(), None)
+                        config.upsert_remote_connection_as(new_id.clone(), origin.clone(), None)
                     })
                 };
                 let keychain_key = format!("connection:{conn_id}");
@@ -664,12 +665,20 @@ impl RuntimeActor {
                     return true;
                 }
 
-                let id = conn_id.clone();
+                let stored_id = conn_id.clone();
+                let signed_in = conn_id;
+                let origin = normalize_origin(&exchanged.origin);
                 let token_name = Some(exchanged.device_token_name);
-                self.keep_preference(move |config| {
+                let conn_id = self.keep_preference(move |config| {
+                    // A file that could not be read until now can have the server under another ID.
+                    let listed = config.connection_by_id(&signed_in).is_some();
+                    let other = (!listed).then(|| connection_to_origin(config, &origin));
+                    let id = other.flatten().unwrap_or_else(|| signed_in.clone());
                     config.set_remote_device_token_name(&id, token_name.clone());
                     config.set_active_connection(&id);
+                    id
                 });
+                self.move_sign_in(&stored_id, &conn_id, &exchanged.origin);
                 self.options.origin = None;
                 self.options.token_file = None;
                 self.active_target = ActiveTarget::Remote {

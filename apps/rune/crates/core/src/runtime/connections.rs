@@ -9,7 +9,8 @@ use crate::api::client::{ApiError, UsineClient, validate_remote_base_url};
 use crate::api::types::{ApiVersions, InstanceTokenView};
 use crate::commands::{BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot};
 use crate::config::{
-    ConfigFile, LaunchOptions, PersistedConfig, SavedConnection, normalize_origin, normalize_path,
+    ConfigFile, LaunchOptions, PersistedConfig, SavedConnection, new_connection_id,
+    normalize_origin, normalize_path,
 };
 use crate::keychain::SecretStoreError;
 use crate::runtime::actor::{BootOutcome, RuntimeActor};
@@ -103,10 +104,11 @@ impl ActiveTarget {
     }
 
     /// Points this target at its entry in `config` when that entry has another ID, or is new.
-    pub(super) fn relink(&mut self, config: &PersistedConfig) {
+    /// Returns whether it did.
+    fn relink(&mut self, config: &PersistedConfig) -> bool {
         let id = self.connection_id();
         if id.is_some_and(|id| config.connection_by_id(id).is_some()) {
-            return;
+            return false;
         }
         let (connection_id, found) = match self {
             Self::Local {
@@ -118,11 +120,13 @@ impl ActiveTarget {
                 origin,
                 ..
             } => (connection_id, connection_to_origin(config, origin)),
-            Self::None => return,
+            Self::None => return false,
         };
-        if found.is_some() {
+        let relinked = found.is_some();
+        if relinked {
             *connection_id = found;
         }
+        relinked
     }
 
     pub(super) fn keychain_key(&self) -> Option<String> {
@@ -130,7 +134,7 @@ impl ActiveTarget {
     }
 }
 
-fn connection_to_origin(config: &PersistedConfig, normalized: &str) -> Option<String> {
+pub(super) fn connection_to_origin(config: &PersistedConfig, normalized: &str) -> Option<String> {
     let mut connections = config.connections.iter();
     let found = connections.find(|conn| {
         conn.origin()
@@ -186,9 +190,11 @@ pub(super) fn resolve_initial_target(
                 }
                 if let Ok(valid_origin) = validate_remote_base_url(&normalized) {
                     let origin = valid_origin.clone();
+                    let new_id = new_connection_id();
                     let id = config.keep(move |saved| {
                         let prev_active = saved.active_connection_id.clone();
-                        let id = saved.upsert_remote_connection(origin.clone(), None);
+                        let id =
+                            saved.upsert_remote_connection_as(new_id.clone(), origin.clone(), None);
                         // Preserve user's saved active connection when launching with CLI `--origin`.
                         if prev_active.is_some() {
                             saved.active_connection_id = prev_active;
@@ -323,6 +329,44 @@ impl RuntimeActor {
             running_connection_id: self.active_target.connection_id().map(ToOwned::to_owned),
             keychain_status: self.secret_store.status(),
         });
+    }
+
+    /// Follows the running connection to its entry in `config.json` after an edit of the file.
+    pub(super) fn relink_active_target(&mut self) {
+        let old = self.active_target.connection_id().map(ToOwned::to_owned);
+        if !self.active_target.relink(self.config.values()) {
+            return;
+        }
+        let Some(id) = self.active_target.connection_id().map(ToOwned::to_owned) else {
+            return;
+        };
+        info!(connection_id = %id, old_id = ?old, "config.json has the running connection under another ID");
+        if let Some((old, origin)) = old.zip(self.active_target.origin()) {
+            self.move_sign_in(&old, &id, origin);
+        }
+        self.sink
+            .emit(BackendEvent::RunningConnectionRelinked { id });
+    }
+
+    /// Moves the token for the server `origin` from connection `from` to `to`, unless `to` has its
+    /// own or `from` is still in the file.
+    pub(super) fn move_sign_in(&self, from: &str, to: &str, origin: &str) {
+        if from == to || self.config.has_remote_entry(from, origin) {
+            return;
+        }
+        let [old_key, key] = [from, to].map(|id| format!("connection:{id}"));
+        let moved = self.read_remote_keychain_token(&old_key).and_then(|token| {
+            let Some(token) = token else {
+                return Ok(());
+            };
+            if self.read_remote_keychain_token(&key)?.is_none() {
+                self.store_remote_keychain_token(&key, &token)?;
+            }
+            self.delete_remote_keychain_token(&old_key)
+        });
+        if let Err(err) = moved {
+            warn!(connection_id = %to, old_id = %from, error = %err, "Failed to move a sign-in to a new ID");
+        }
     }
 
     pub(super) fn active_remote_device_token_name(&self) -> Option<String> {

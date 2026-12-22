@@ -76,6 +76,88 @@ impl App {
     }
 }
 
+/// Catches a sign-in that is lost, and a token that stays behind, once the file that was invalid at
+/// launch is corrected.
+#[tokio::test]
+async fn a_sign_in_made_while_the_file_is_invalid_outlives_its_correction() {
+    let mut listed = full_config();
+    listed["connections"][0]["origin"] = json!(ORIGIN);
+    for (corrected, saved_id) in [(full_config(), None), (listed, Some("a"))] {
+        let tmp = TempDir::new().expect("temp dir");
+        let app = App::launch_with(&tmp, &format!("{corrected},"), from_origin());
+        let signed_in = app.sink.wait_for(0, running).await;
+        app.sign_in(&signed_in);
+
+        app.edit(&corrected.to_string());
+        app.readable(true).await;
+        let id = app.last_running().expect("running connection");
+        assert_eq!(id, saved_id.unwrap_or(&signed_in));
+        if id != signed_in {
+            // The window keeps its page only when it hears of the new ID first.
+            let relinked = app.sink.wait_for(0, |event| match event {
+                BackendEvent::RunningConnectionRelinked { .. } => Some(true),
+                other => running(other).and_then(|running| (running == id).then_some(false)),
+            });
+            assert!(relinked.await);
+        }
+        assert_eq!(app.token(&id).as_deref(), Some("secret"));
+        if id != signed_in {
+            assert_eq!(app.token(&signed_in), None);
+        }
+
+        let file = app.quit();
+        let connections = file["connections"].as_array().expect("connections");
+        let entry = connections.iter().find(|entry| entry["origin"] == ORIGIN);
+        assert_eq!(entry.expect("saved connection")["id"], json!(id));
+    }
+}
+
+/// Catches a sign-in stored under an ID that the file, corrected before the sign-in ended, does not
+/// have.
+#[tokio::test]
+async fn a_sign_in_that_ends_after_the_correction_belongs_to_the_saved_connection() {
+    let state = default_remote_state("0.14.0", "secret");
+    let (origin, _requests) =
+        spawn_mock_server(move |request| handle_remote_request(&state, request)).await;
+    let mut listed = full_config();
+    listed["connections"][0]["origin"] = json!(origin);
+    let options = LaunchOptions {
+        origin: Some(origin),
+        allow_version_mismatch: true,
+        ..LaunchOptions::default()
+    };
+    let tmp = TempDir::new().expect("temp dir");
+    let app = App::launch_with(&tmp, &format!("{listed},"), options);
+    let connection_id = app.sink.wait_for(0, running).await;
+    app.handle.send(AppCommand::SetUrlSchemeRegistered(true));
+    app.handle.send(AppCommand::StartRemoteBrowserSignIn {
+        connection_id: connection_id.clone(),
+    });
+    let waiting = app.sink.wait_for(0, |event| match event {
+        BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Waiting { request_id, .. }) => {
+            Some(request_id.clone())
+        }
+        _ => None,
+    });
+    let request = waiting.await;
+
+    app.edit(&listed.to_string());
+    app.handle.send(AppCommand::HandleIncomingUrl(format!(
+        "usine-desktop://auth?request={request}&code=good-code"
+    )));
+    let ready = app.sink.wait_for(0, |event| match event {
+        BackendEvent::ServerStatusChanged(server) => {
+            (server.phase == ServerPhase::Ready).then_some(())
+        }
+        _ => None,
+    });
+    ready.await;
+    assert_eq!(app.last_running().as_deref(), Some("a"));
+    assert_eq!(app.token("a").as_deref(), Some("secret"));
+    assert_eq!(app.token(&connection_id), None);
+    assert_eq!(app.quit()["active_connection_id"], "a");
+}
+
 /// Catches a removed connection that comes back after a restart, signed out.
 #[tokio::test]
 async fn removing_a_connection_that_an_edit_broke_removes_its_entry() {
