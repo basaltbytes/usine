@@ -1,7 +1,7 @@
 //! The Instance section: agents and workers as foldable groups, then the instance's pages.
 
-use rune::{Color, El, Icon};
-use usine_rune_core::api::types::{OperatorView, WorkerDeskView};
+use rune::{El, Icon};
+use usine_rune_core::api::types::OperatorView;
 
 use super::row::{Section, TreeRow, detail};
 use crate::state::{AppState, Route};
@@ -125,9 +125,10 @@ fn workers(state: &AppState, theme: &UsineTheme) -> Vec<El> {
         Route::WorkerDetail { worker } => Some(worker.as_str()),
         _ => None,
     };
-    let row = |name: &str, live: Option<&WorkerDeskView>, slots: Option<u64>| {
-        let (tone, status) = worker_status(state, name, live, theme);
-        let mut row = TreeRow::new(name).mark(tone_dot(tone).help(status));
+    let row = |name: &str, slots: Option<u64>| {
+        let status = WorkerStatus::of(state, name);
+        let (tone, status) = (status.tone(theme), status.label());
+        let mut row = TreeRow::new(name).mark(tone_dot(tone).help(status.clone()));
         if let Some(slots) = slots {
             let noun = if slots == 1 { "slot" } else { "slots" };
             row = row
@@ -158,12 +159,12 @@ fn workers(state: &AppState, theme: &UsineTheme) -> Vec<El> {
                     .map(|live| &live.slots)
                     .or(worker.slots.as_ref())
                     .map(|slots| slots.capacity);
-                row(&worker.name, live, slots)
+                row(&worker.name, slots)
             })
             .collect(),
         None => live
             .iter()
-            .map(|live| row(&live.name, Some(live), Some(live.slots.capacity)))
+            .map(|live| row(&live.name, Some(live.slots.capacity)))
             .collect(),
     };
     group(
@@ -176,26 +177,6 @@ fn workers(state: &AppState, theme: &UsineTheme) -> Vec<El> {
         entities,
         theme,
     )
-}
-
-/// The desk's facts are live. The configuration's cover a worker that the desk doesn't list.
-fn worker_status(
-    state: &AppState,
-    name: &str,
-    live: Option<&WorkerDeskView>,
-    theme: &UsineTheme,
-) -> (Color, &'static str) {
-    let configured = || {
-        let configuration = state.configuration.as_ref()?;
-        configuration.workers.iter().find(|w| w.name == name)
-    };
-    let status = live
-        .map(WorkerStatus::from)
-        .or_else(|| configured().map(WorkerStatus::from));
-    let (label, tone) = status.map_or(("Not checked", theme.colors.text_muted), |status| {
-        status.label(theme)
-    });
-    (tone, label)
 }
 
 /// A foldable group row and, while it is open, its entities. The row opens the list page.

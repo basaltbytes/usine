@@ -6,7 +6,7 @@ use crate::ui::components::{
     Column, DataTable, data_table, section_heading, usine_mark_running_el,
 };
 use crate::ui::live_clock::{LiveClockKind, duration_placeholder};
-use crate::ui::run::parts::{run_who_el, short_loop_name};
+use crate::ui::run::parts::{run_who_el, short_loop_name, upgrade_wait_line};
 use chrono::{DateTime, Utc};
 use rune::{Align, Cursor, El, col, row, text};
 use std::time::Duration;
@@ -42,12 +42,9 @@ pub(super) fn running_section(
 
     if let Some(upgrade) = workers.iter().find_map(|w| w.upgrade_wait.as_ref()) {
         section = section.child(
-            text(format!(
-                "Waiting for the upgrade restart to {}",
-                upgrade.target
-            ))
-            .font(theme.kit.ty.small)
-            .color(theme.colors.text_muted),
+            text(upgrade_wait_line(upgrade))
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_muted),
         );
     }
 

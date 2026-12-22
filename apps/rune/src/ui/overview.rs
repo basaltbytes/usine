@@ -246,7 +246,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         ));
 
     if !state.desk.workers.is_empty() {
-        content = content.child(workers_line(&state.desk.workers, theme));
+        content = content.child(workers_line(state, theme));
     }
 
     page_scroll("overview-scroll", content, theme)

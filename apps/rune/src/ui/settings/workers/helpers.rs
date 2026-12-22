@@ -133,7 +133,7 @@ pub(super) fn check_checked_at(check: &PreflightCheckView) -> Option<&str> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PreflightSummaryState {
+pub(crate) enum PreflightSummaryState {
     Passed,
     Degraded,
     Deferred,
@@ -144,13 +144,15 @@ pub(super) enum PreflightSummaryState {
 pub(super) fn preflight_summary(
     worker: &WorkerConfigurationView,
 ) -> (PreflightSummaryState, Option<String>) {
-    let mut checks: Vec<&PreflightCheckView> = Vec::new();
-    if let Some(prereq) = worker.prerequisites.as_ref() {
-        checks.push(prereq);
-    }
-    for h in &worker.harnesses {
-        checks.push(&h.check);
-    }
+    let harnesses = worker.harnesses.iter().map(|h| &h.check);
+    summarize_checks(worker.prerequisites.iter().chain(harnesses))
+}
+
+/// The result that stands for all of a worker's checks, and when it was found.
+pub(super) fn summarize_checks<'a>(
+    checks: impl IntoIterator<Item = &'a PreflightCheckView>,
+) -> (PreflightSummaryState, Option<String>) {
+    let checks: Vec<_> = checks.into_iter().collect();
     if checks.is_empty() {
         return (PreflightSummaryState::Unchecked, None);
     }
