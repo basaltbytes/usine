@@ -80,19 +80,25 @@ impl<'a> WorkerStatus<'a> {
     }
 }
 
+fn shows_workers(state: &AppState) -> bool {
+    matches!(state.route, Route::Workers | Route::WorkerDetail { .. })
+}
+
 /// The worker pages keep their own copy of the configuration. It refreshes only while one of them
 /// is open.
 fn configuration_of<'a>(state: &'a AppState, name: &str) -> Option<&'a WorkerConfigurationView> {
     let page = || state.workers_ui.data.as_ref().map(|data| &data.workers);
     let shared = || state.configuration.as_ref().map(|config| &config.workers);
-    let workers = match state.route {
-        Route::Workers | Route::WorkerDetail { .. } => page().or_else(shared),
-        _ => shared().or_else(page),
+    let workers = if shows_workers(state) {
+        page().or_else(shared)
+    } else {
+        shared().or_else(page)
     };
     workers?.iter().find(|w| w.name == name)
 }
 
-/// A worker's preflight, as the view with the newer check has it.
+/// A worker's preflight, from the desk. A worker page reads the configuration too, and shows the
+/// newer check.
 pub(crate) struct Preflight {
     pub(crate) running: bool,
     pub(crate) result: PreflightSummaryState,
@@ -111,19 +117,19 @@ impl Preflight {
                 (result, checked, worker.preflight_running)
             },
         );
-        let requested = state.workers_ui.preflighting.contains(name);
-        if live_checked > checked {
-            Self {
-                running: requested,
-                result: live_result,
-                checked_at: live_checked,
-            }
+        let newer = live_checked > checked;
+        let running = state.workers_ui.preflighting.contains(name) || (running && !newer);
+        // The newer check isn't always the current one: a machine that starts clears the failure
+        // of the machine before it, which restores an older check.
+        let (result, checked_at) = if newer || (live.is_some() && !shows_workers(state)) {
+            (live_result, live_checked)
         } else {
-            Self {
-                running: requested || running,
-                result,
-                checked_at: checked,
-            }
+            (result, checked)
+        };
+        Self {
+            running,
+            result,
+            checked_at,
         }
     }
 

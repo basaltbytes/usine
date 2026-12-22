@@ -185,6 +185,40 @@ fn the_worker_list_names_an_upgrade_wait() {
 }
 
 #[test]
+fn a_machine_check_failure_that_the_next_machine_cleared_does_not_outlast_the_desk() {
+    let colors = UsineColors::mocha();
+    // The server restores the check from before the failure. Overview reads only the desk again.
+    for (restored, label, tone, overview) in [
+        (
+            passed(CHECKED),
+            "Ready",
+            colors.run_succeeded,
+            "Preflight passed",
+        ),
+        (None, "Not checked", colors.text_muted, "Not checked"),
+    ] {
+        let mut rt = mount(|worker, desk| {
+            worker.prerequisites = Some(PreflightCheckView::Failed {
+                checked_at: "2026-12-10T17:55:00Z".to_owned(),
+                capability: Some("disk".to_owned()),
+                message: "Disk full".to_owned(),
+            });
+            desk.preflight = restored.clone();
+        });
+        show(&mut rt, Route::Overview);
+        let sidebar = accessibility_node(&rt, &format!("nav-worker-{WORKER}"));
+        assert_eq!(sidebar["description"], format!("{label}, 4 slots"));
+        let line = format!("workers-line-{WORKER}");
+        assert_eq!(dot(&rt, &line), tone, "{label}");
+        let words = words(&rt, &line);
+        assert!(
+            words.iter().any(|(text, _)| text.starts_with(overview)),
+            "{words:?}"
+        );
+    }
+}
+
+#[test]
 fn overview_says_in_words_what_the_dot_shows() {
     let colors = UsineColors::mocha();
     type Change = fn(&mut WorkerConfigurationView, &mut WorkerDeskView);
@@ -205,9 +239,8 @@ fn overview_says_in_words_what_the_dot_shows() {
             "Preflight deferred",
             colors.info,
         ),
-        // The desk has no result of its own for a harness.
         (
-            |worker, _| worker.prerequisites = failed(),
+            |_, desk| desk.preflight = failed(),
             "Preflight failed",
             colors.run_failed,
         ),
