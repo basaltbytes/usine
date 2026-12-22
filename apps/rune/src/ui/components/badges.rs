@@ -1,5 +1,5 @@
-//! Shared semantic badges, status indicators, pills, mono chips, metric pills, keycaps, and
-//! GitHub item marks.
+//! Shared semantic badges, status indicators, pills, mono chips, metric pills, and GitHub item
+//! marks.
 
 use rune::{Color, Cursor, El, Icon, Tx, el, icon, row, text};
 
@@ -258,20 +258,4 @@ pub fn metric_pill(
                 .color(theme.colors.text_muted),
         )
         .child(text(value.into()).font(theme.mono_sm()).color(value_color))
-}
-
-/// Subtle keyboard shortcut badge.
-pub fn keycap(label: &str, theme: &UsineTheme) -> El {
-    row()
-        .h(20.0)
-        .px(6.0)
-        .center()
-        .radius(theme.kit.radius.xs)
-        .fill(theme.colors.surface)
-        .border(1.0, theme.colors.border_subtle)
-        .child(
-            text(label.to_owned())
-                .font(theme.mono_sm())
-                .color(theme.colors.text_muted),
-        )
 }

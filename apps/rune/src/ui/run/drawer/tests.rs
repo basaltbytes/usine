@@ -543,7 +543,7 @@ fn drawer_steer_hides_without_conversations_and_sends_anchored_conversation_when
         "footer covers the bottom border"
     );
 
-    assert!(collect_text(&rt).iter().any(|t| t.contains("Shift+Enter")));
+    assert!(collect_text(&rt).iter().any(|t| t == "New line"));
     assert!(rt.find("attach-files").is_some());
     let at = rt.find("run-drawer-steer-input").unwrap();
     rt.drop_files(vec![PathBuf::from("/tmp/trace.txt")], Some(at));

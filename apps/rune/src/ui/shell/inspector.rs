@@ -9,6 +9,7 @@ use rune_kit::{ControlSize, Grip, IconButton, IconButtonVariant, ScrollBar};
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::with_shortcut_help;
 use crate::ui::palette::page;
 
 const WIDTH: f32 = 320.0;
@@ -168,16 +169,16 @@ pub(crate) fn toggle_button(state: &AppState, theme: &UsineTheme) -> El {
         "Show inspector"
     };
     let toggle = page::action(label, |s: &mut AppState| s.inspector.toggle());
-    IconButton::new(&icons::INSPECTOR)
+    let button = IconButton::new(&icons::INSPECTOR)
         .variant(IconButtonVariant::GhostMuted)
         .control_size(ControlSize::Regular)
         .pressed(open)
         .label(label)
         .help(label)
-        .shortcut("⌥⌘I")
         .on_press(toggle)
         .build(&theme.kit)
-        .key("inspector-toggle")
+        .key("inspector-toggle");
+    with_shortcut_help(button, TOGGLE)
 }
 
 /// Lays out `page` with `content` in the inspector on its right.

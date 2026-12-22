@@ -1,9 +1,10 @@
 //! Rows, section headers, and labels of the sidebar tree.
 
-use rune::{Anim, El, Icon, Key, KeyEvent, Tx, col, el, icon, row, text};
+use rune::{Anim, Chord, El, Icon, Key, KeyEvent, Tx, col, el, icon, row, text};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::keycaps;
 
 const ROW_HEIGHT: f32 = 28.0;
 const SUB_LABEL_HEIGHT: f32 = 22.0;
@@ -32,6 +33,7 @@ pub(super) struct TreeRow {
     mark: Option<El>,
     glyph: Option<&'static Icon>,
     trailing: Option<El>,
+    shortcut: Option<Chord>,
     description: Option<String>,
     help: Option<String>,
     selected: bool,
@@ -47,6 +49,7 @@ impl TreeRow {
             mark: None,
             glyph: None,
             trailing: None,
+            shortcut: None,
             description: None,
             help: None,
             selected: false,
@@ -94,6 +97,12 @@ impl TreeRow {
 
     pub(super) fn trailing(mut self, trailing: El) -> Self {
         self.trailing = Some(trailing);
+        self
+    }
+
+    /// Shows the keys that do what pressing the row does, after the trailing detail.
+    pub(super) fn shortcut(mut self, shortcut: Chord) -> Self {
+        self.shortcut = Some(shortcut);
         self
     }
 
@@ -168,6 +177,9 @@ impl TreeRow {
         if let Some(description) = self.description {
             line = line.description(description);
         }
+        if let Some(shortcut) = self.shortcut {
+            line = line.shortcut_hint(shortcut.label());
+        }
         if let Some(help) = self.help {
             line = line.help(help);
         }
@@ -222,7 +234,8 @@ impl TreeRow {
                             .min_w(0.0)
                             .a11y_hidden(),
                     )
-                    .children(self.trailing),
+                    .children(self.trailing)
+                    .children(self.shortcut.map(|shortcut| keycaps(shortcut, theme))),
             )
             .on_press_tx(on_press)
             .role("listitem")

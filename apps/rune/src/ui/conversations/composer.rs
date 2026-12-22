@@ -262,7 +262,7 @@ pub fn new_conversation_view(
     }
     composer_col = composer_col
         .child(with_files(textarea, Composer::New, files, creating, theme))
-        .child(crate::ui::transcript::composer::shortcut_hint(theme));
+        .child(crate::ui::transcript::composer::message_keys(theme));
 
     let mut root = col()
         .key(if in_panel {
@@ -486,7 +486,7 @@ pub fn thread_composer_footer(
             posting_in_flight,
             theme,
         ))
-        .child(crate::ui::transcript::composer::shortcut_hint(theme));
+        .child(crate::ui::transcript::composer::message_keys(theme));
 
     if let Some(meter) = usage.and_then(|usage| super::usage::context_meter(usage, theme)) {
         composer_col = composer_col.child(meter);

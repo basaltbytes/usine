@@ -242,6 +242,20 @@ fn a_shortcut_that_opens_a_page_closes_the_account_menu() {
     }
 }
 
+/// Catches a hint that shows its keys on screen but tells a screen reader nothing, or that reads
+/// each cap out as a separate item.
+#[test]
+fn a_screen_reader_hears_a_row_and_its_shortcut_as_one_item() {
+    let (rt, _rx) = mount("sidebar");
+    let row = node(&rt, "nav-new-conversation");
+    assert_eq!(row["name"], "New conversation");
+    assert_eq!(
+        row["shortcut"],
+        crate::ui::conversations::NEW_SHORTCUT.label()
+    );
+    assert!(row["children"].as_array().is_none_or(Vec::is_empty));
+}
+
 #[test]
 fn command_n_starts_a_conversation_in_the_project_on_screen() {
     let (mut rt, _rx) = mount("sidebar");

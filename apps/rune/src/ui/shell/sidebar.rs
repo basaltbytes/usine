@@ -19,7 +19,7 @@ use self::row::{TreeRow, detail};
 use self::running::Running;
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{count_pill, keycap, usine_mark_el};
+use crate::ui::components::{count_pill, usine_mark_el};
 use crate::ui::connections;
 
 pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
@@ -128,7 +128,7 @@ fn quick_rows(state: &AppState, theme: &UsineTheme) -> Vec<El> {
         rows.push(
             TreeRow::new("New conversation")
                 .icon(&icons::PLUS)
-                .trailing(keycap("⌘N", theme).a11y_hidden())
+                .shortcut(crate::ui::conversations::NEW_SHORTCUT)
                 .selected(composing)
                 .build(
                     "nav-new-conversation".to_owned(),

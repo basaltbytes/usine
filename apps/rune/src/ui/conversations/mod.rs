@@ -11,7 +11,7 @@ pub mod panel;
 pub mod permission;
 pub mod thread;
 
-use rune::{El, Key, KeyEvent, Tx, col, icon, row, text};
+use rune::{Chord, ChordKey, ChordMod, El, Key, KeyEvent, Tx, col, icon, row, text};
 
 use crate::state::{AppState, ConversationPanelView, Route};
 use crate::theme::{UsineTheme, icons};
@@ -94,6 +94,8 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         None => thread::pending_thread_view(state, id, false, None, theme),
     }
 }
+
+pub(crate) const NEW_SHORTCUT: Chord = Chord::new(ChordKey::Char('n')).with(ChordMod::Primary);
 
 /// Opens the composer for a new conversation on Command-N.
 pub fn handle_shortcut(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {

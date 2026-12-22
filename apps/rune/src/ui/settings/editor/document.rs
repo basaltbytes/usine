@@ -13,13 +13,13 @@ use super::shell::{discard_entity_draft, source_language};
 use super::{EntityEditorConfig, SAVE_SHORTCUT};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{choice_pills, loading_skeleton_row};
+use crate::ui::components::{choice_pills, keycaps_on_accent, keycaps_width, loading_skeleton_row};
 use crate::ui::palette::page::{self, PageButton};
 use crate::ui::shell::inspector;
 
 const IDENTITY_HEIGHT: f32 = 20.0;
-/// The most that a header takes beside its path, with the shortcut in the Save button.
-const HEADER_CONTROLS_WIDTH: f32 = 370.0;
+/// The most that a header takes beside its path and the shortcut in its Save button.
+const HEADER_CONTROLS_WIDTH: f32 = 350.0;
 
 /// What an entity's page adds to the frame that [`entity_document`] draws.
 pub(crate) struct EntityDocument {
@@ -77,7 +77,8 @@ pub(crate) fn entity_document(
     let (file_name_width, _) =
         rune::text::measure(&format!("…{file_name}"), &[], theme.mono_table(), None);
     // The file name is the last thing in the header to give up space.
-    let shortcut = state.inspector.page_width() >= HEADER_CONTROLS_WIDTH + file_name_width;
+    let shortcut = state.inspector.page_width()
+        >= HEADER_CONTROLS_WIDTH + keycaps_width(SAVE_SHORTCUT, theme) + file_name_width;
     let mut trailing = Vec::new();
     trailing.extend(
         save.as_ref()
@@ -288,16 +289,12 @@ fn save_button(
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular);
     if shortcut {
-        button = button.trailing(
-            text("⌘↵")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.ink_on_accent.alpha(0.6))
-                .a11y_hidden(),
-        );
+        button = button.trailing(keycaps_on_accent(SAVE_SHORTCUT, theme));
     }
     button
         .page_action("Save changes", !saving, move |s| save(s))
         .build(&theme.kit)
+        .shortcut_hint(SAVE_SHORTCUT.label())
         .key(format!("entity-save-{}", config.safe_id()))
 }
 

@@ -538,7 +538,7 @@ fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_coun
         "Last turn +150",
         "Context window",
         "25%",
-        "Shift+Enter",
+        "New line",
     ] {
         assert!(labels.contains(expected), "missing {expected} in {labels}");
     }

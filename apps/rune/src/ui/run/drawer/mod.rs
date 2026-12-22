@@ -641,7 +641,7 @@ fn steer_footer(
             sending,
             theme,
         ))
-        .child(crate::ui::transcript::composer::shortcut_hint(theme))
+        .child(crate::ui::transcript::composer::message_keys(theme))
 }
 
 fn submit_drawer_steer(
