@@ -55,15 +55,20 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         .child(body);
 
     overlays.push(
-        card.pin(None, Some(56.0), Some(16.0), Some(16.0))
-            .transition(
-                Transition::offset(PANEL_WIDTH + 24.0, 0.0)
-                    .fade_last(0.01)
-                    .springs(SpringPair::new(
-                        Spring::new(0.42, 0.0),
-                        Spring::new(0.42, 0.0),
-                    )),
-            ),
+        card.pin(
+            None,
+            Some(56.0),
+            Some(16.0),
+            Some(crate::ui::shell::STATUS_BAR_HEIGHT + 16.0),
+        )
+        .transition(
+            Transition::offset(PANEL_WIDTH + 24.0, 0.0)
+                .fade_last(0.01)
+                .springs(SpringPair::new(
+                    Spring::new(0.42, 0.0),
+                    Spring::new(0.42, 0.0),
+                )),
+        ),
     );
 }
 

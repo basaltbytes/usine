@@ -491,10 +491,3 @@ pub static PLUG: Icon = Icon {
     view: 16.0,
     body: r#"<path d="M5.75 2.5V5.75M10.25 2.5V5.75M4 5.75H12V8.25A4 4 0 0 1 8 12.25A4 4 0 0 1 4 8.25V5.75ZM8 12.25V14" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
-
-/// Up and down chevrons for a row that opens a menu of choices.
-pub static CHEVRON_UP_DOWN: Icon = Icon {
-    name: "usine-chevron-up-down",
-    view: 16.0,
-    body: r#"<path d="M5 6.5L8 3.5L11 6.5M5 9.5L8 12.5L11 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
-};

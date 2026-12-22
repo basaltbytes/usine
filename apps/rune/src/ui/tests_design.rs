@@ -352,15 +352,21 @@ fn scene_borders_stay_visible_and_use_theme_colors() {
                 if el.fill.a <= 0.0 {
                     continue;
                 }
+                // Content inside a scroll viewport is clipped by it, so its position along the
+                // scrolled axis can coincide with the page edge without covering the divider.
+                let mut scrolled = [false; 2];
                 for index in ancestors(&elements, el) {
                     let parent = &elements[index];
                     if parent.key.as_deref() == Some("page-container") {
                         assert!(
-                            el.rect[0] != parent.rect[0] && el.rect[1] != parent.rect[1],
+                            (scrolled[0] || el.rect[0] != parent.rect[0])
+                                && (scrolled[1] || el.rect[1] != parent.rect[1]),
                             "{context} {} covers a shell divider",
                             el.path
                         );
                     }
+                    scrolled[0] |= parent.scroll_axes[0];
+                    scrolled[1] |= parent.scroll_axes[1];
                     if parent.border_color.is_some() && el.fill.a >= 0.1 {
                         check_top_corners(&mut rt, parent, el, &context);
                         for side in 0..4 {
