@@ -27,9 +27,10 @@ use crate::ui::settings::editor::{
     EntityDocument, EntityEditorConfig, dispatch_entity_save, document_editable, entity_document,
 };
 
+pub(crate) use self::helpers::PreflightSummaryState;
 pub use self::list::list_view;
 pub(crate) use self::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};
-pub(crate) use self::status::WorkerStatus;
+pub(crate) use self::status::{Preflight, WorkerStatus};
 
 /// Renders `Route::WorkerDetail`.
 pub fn detail_view(

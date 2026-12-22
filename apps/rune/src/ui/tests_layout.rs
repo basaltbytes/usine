@@ -61,6 +61,20 @@ pub(super) fn mount_scene(
     (rt, rx)
 }
 
+/// The accessibility node of the element `key`.
+pub(super) fn accessibility_node(rt: &Runtime<AppState>, key: &str) -> Value {
+    fn find<'a>(node: &'a Value, key: &str) -> Option<&'a Value> {
+        if node["key"] == key {
+            return Some(node);
+        }
+        let mut children = node["children"].as_array()?.iter();
+        children.find_map(|child| find(child, key))
+    }
+    let tree = rt.accessibility_json();
+    let node = find(&tree, key).unwrap_or_else(|| panic!("missing {key}"));
+    node.clone()
+}
+
 fn collect_unlabeled_interactive(node: &Value, path: &mut Vec<String>, out: &mut Vec<String>) {
     let role = node.get("role").and_then(Value::as_str).unwrap_or("");
     let key = node.get("key").and_then(Value::as_str).unwrap_or("");

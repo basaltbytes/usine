@@ -1,7 +1,6 @@
 //! Overview, the sidebar, and the worker's page give a worker the same status.
 
 use rune::{Color, Runtime};
-use serde_json::Value;
 use usine_rune_core::api::types::{
     PreflightCheckView, ProvisioningPauseView, UpgradeWaitView, WorkerConfigurationView,
     WorkerDeskView,
@@ -10,7 +9,7 @@ use usine_rune_core::api::types::{
 use crate::state::{AppState, Route};
 use crate::theme::UsineColors;
 use crate::ui::tests_design::ancestors;
-use crate::ui::tests_layout::mount_scene;
+use crate::ui::tests_layout::{accessibility_node, mount_scene};
 
 const WORKER: &str = "eu-hetzner-1";
 const CHECKED: &str = "2026-12-10T17:49:00Z";
@@ -78,12 +77,23 @@ fn dot(rt: &Runtime<AppState>, row: &str) -> Color {
     dot.unwrap_or_else(|| panic!("no dot in {row}")).fill
 }
 
-fn description(node: &Value, key: &str) -> Option<String> {
-    if node["key"] == key {
-        return node["description"].as_str().map(str::to_owned);
-    }
-    let mut children = node["children"].as_array()?.iter();
-    children.find_map(|child| description(child, key))
+fn show(rt: &mut Runtime<AppState>, route: Route) {
+    rt.state.navigate(route);
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+}
+
+/// The texts in the row `key`, with their colors.
+fn words(rt: &Runtime<AppState>, key: &str) -> Vec<(String, Color)> {
+    let elements = rt.elements();
+    let inside = |el: &&rune::ElementInfo| {
+        ancestors(&elements, el).any(|i| elements[i].key.as_deref() == Some(key))
+    };
+    let texts = elements.iter().filter(inside);
+    texts
+        .filter_map(|el| Some((el.text.clone()?, el.text_color?)))
+        .collect()
 }
 
 /// Checks `label` and `tone` in the sidebar, on the worker's page, and in Overview.
@@ -92,13 +102,10 @@ fn assert_status(mut rt: Runtime<AppState>, label: &str, tone: Color) {
     for route in [None, Some(Route::Overview)] {
         let on_page = route.is_none();
         if let Some(route) = route {
-            rt.state.navigate(route);
-            rt.invalidate();
-            rt.frame(1.0 / 60.0);
+            show(&mut rt, route);
         }
-        rt.settle_all();
-        let sidebar = description(&rt.accessibility_json(), &row).expect("sidebar row");
-        assert_eq!(sidebar, format!("{label}, 4 slots"));
+        let sidebar = accessibility_node(&rt, &row);
+        assert_eq!(sidebar["description"], format!("{label}, 4 slots"));
         assert_eq!(dot(&rt, &row), tone, "sidebar dot");
         if on_page {
             let elements = rt.elements();
@@ -140,11 +147,81 @@ fn a_running_preflight_shows_wherever_the_worker_does() {
 
 #[test]
 fn a_preflight_that_ended_after_the_configuration_loaded_no_longer_runs() {
-    let rt = mount(|worker, desk| {
+    let ended = |worker: &mut WorkerConfigurationView, desk: &mut WorkerDeskView| {
         worker.preflight_running = true;
         desk.preflight = passed("2026-12-10T17:55:00Z");
+    };
+    assert_status(mount(ended), "Ready", UsineColors::mocha().run_succeeded);
+    let rt = mount(ended);
+    let texts = rt.elements().into_iter().filter_map(|el| el.text);
+    let button: Vec<_> = texts
+        .filter(|t| t.starts_with("Run") && t.contains("preflight"))
+        .collect();
+    assert_eq!(button, ["Run preflight"]);
+}
+
+#[test]
+fn the_worker_list_shows_the_newest_preflight() {
+    let mut rt = mount(|_, desk| {
+        desk.preflight = Some(PreflightCheckView::Failed {
+            checked_at: "2026-12-10T17:55:00Z".to_owned(),
+            capability: None,
+            message: "git is missing".to_owned(),
+        });
     });
-    assert_status(rt, "Ready", UsineColors::mocha().run_succeeded);
+    show(&mut rt, Route::Workers);
+    let row = words(&rt, &format!("worker-row-{WORKER}"));
+    assert!(row.iter().any(|(text, _)| text == "Failed"), "{row:?}");
+}
+
+#[test]
+fn the_worker_list_names_an_upgrade_wait() {
+    let mut rt = mount(|_, desk| desk.upgrade_wait = upgrade());
+    show(&mut rt, Route::Workers);
+    let row = words(&rt, &format!("worker-row-{WORKER}"));
+    let label = "Waiting for the upgrade restart to 0.42.0".to_owned();
+    let tone = UsineColors::mocha().run_waiting;
+    assert!(row.contains(&(label, tone)), "{row:?}");
+}
+
+#[test]
+fn overview_says_in_words_what_the_dot_shows() {
+    let colors = UsineColors::mocha();
+    type Change = fn(&mut WorkerConfigurationView, &mut WorkerDeskView);
+    let cases: [(Change, &str, Color); 4] = [
+        (
+            |worker, _| worker.preflight_running = true,
+            "Running preflight",
+            colors.run_active,
+        ),
+        (|_, desk| desk.paused = true, "Paused", colors.warning),
+        (
+            |_, desk| {
+                desk.preflight = Some(PreflightCheckView::Deferred {
+                    checked_at: "2026-12-10T17:55:00Z".to_owned(),
+                    message: String::new(),
+                });
+            },
+            "Preflight deferred",
+            colors.info,
+        ),
+        // The desk has no result of its own for a harness.
+        (
+            |worker, _| worker.prerequisites = failed(),
+            "Preflight failed",
+            colors.run_failed,
+        ),
+    ];
+    for (change, label, tone) in cases {
+        let mut rt = mount(change);
+        show(&mut rt, Route::Overview);
+        let line = format!("workers-line-{WORKER}");
+        assert_eq!(dot(&rt, &line), tone, "{label}");
+        let words = words(&rt, &line);
+        assert!(words.contains(&(label.to_owned(), tone)), "{words:?}");
+        let passed = words.iter().any(|(text, _)| text.contains("passed"));
+        assert_eq!(passed, label == "Paused", "{words:?}");
+    }
 }
 
 #[test]

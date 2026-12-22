@@ -484,7 +484,7 @@ mod tests {
     use std::path::PathBuf;
 
     use rune::{Cx, El, Env, Runtime, col};
-    use serde_json::{Value, json};
+    use serde_json::json;
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{
         ConfigProjectView, ConfigurationEntityKey, ConfigurationEntityView, ConfigurationView,
@@ -498,6 +498,7 @@ mod tests {
         serialize_binding_value,
     };
     use crate::state::{AppState, Route};
+    use crate::ui::tests_layout::accessibility_node;
 
     fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
         let mut out = Vec::new();
@@ -513,15 +514,7 @@ mod tests {
     }
 
     fn is_checked(rt: &Runtime<AppState>, key: &str) -> bool {
-        fn find<'a>(node: &'a Value, key: &str) -> Option<&'a Value> {
-            if node["key"] == key {
-                return Some(node);
-            }
-            let mut children = node["children"].as_array()?.iter();
-            children.find_map(|child| find(child, key))
-        }
-        let tree = rt.accessibility_json();
-        let states = &find(&tree, key).expect("choice")["states"];
+        let states = &accessibility_node(rt, key)["states"];
         states
             .as_array()
             .is_some_and(|s| s.contains(&json!("checked")))

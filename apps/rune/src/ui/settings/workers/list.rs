@@ -11,6 +11,7 @@ use super::helpers::{
     worker_location_summary, workers_snapshot,
 };
 use super::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};
+use super::status::WorkerStatus;
 use crate::state::{AppState, Route, day_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Column, DataTable, data_table, empty_state, slot_bars};
@@ -44,9 +45,22 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
             .shrink()
             .min_w(0.0),
     );
-    if worker.paused {
-        name_col =
-            name_col.child(status_pill("Paused", theme.colors.warning, theme).shrink_by(0.0));
+    let status = WorkerStatus::of(state, &worker.name);
+    let mut upgrade = None;
+    match status {
+        WorkerStatus::Paused => {
+            let pill = status_pill(&status.label(), status.tone(theme), theme);
+            name_col = name_col.child(pill.shrink_by(0.0));
+        }
+        WorkerStatus::AwaitingUpgrade(_) => {
+            upgrade = Some(
+                text(status.label())
+                    .font(theme.kit.ty.small)
+                    .color(status.tone(theme))
+                    .wrap(),
+            );
+        }
+        _ => {}
     }
 
     let slots_el = if let Some(slots) = worker.slots.as_ref() {
@@ -66,7 +80,7 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
     };
 
     let cells = [
-        name_col,
+        col().gap(4.0).child(name_col).children(upgrade),
         row().child(status_pill(
             worker_kind_label(&worker.kind),
             theme.colors.text_secondary,
@@ -81,7 +95,7 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
         col()
             .py(8.0)
             .gap(6.0)
-            .child(preflight_summary_pill(worker, theme))
+            .child(preflight_summary_pill(state, &worker.name, theme))
             .child(run_preflight_button(state, worker, "list", theme)),
     ];
 

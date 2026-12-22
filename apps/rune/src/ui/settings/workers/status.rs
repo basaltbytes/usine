@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use rune::Color;
-use usine_rune_core::api::types::{UpgradeWaitView, WorkerConfigurationView, WorkerDeskView};
+use usine_rune_core::api::types::{UpgradeWaitView, WorkerConfigurationView};
 
 use super::helpers::{PreflightSummaryState, preflight_summary, summarize_checks};
 use crate::state::{AppState, Route};
@@ -40,7 +40,7 @@ impl<'a> WorkerStatus<'a> {
         if pause.is_some_and(|pause| pause.blocked) {
             return Self::CreationBlocked;
         }
-        let preflight = preflight_status(state, name, configured, live);
+        let preflight = Preflight::of(state, name).status();
         let upgrade = live.and_then(|w| w.upgrade_wait.as_ref());
         match (upgrade, preflight) {
             // The upgrade ends its own wait, but someone has to repair a failed worker.
@@ -92,27 +92,46 @@ fn configuration_of<'a>(state: &'a AppState, name: &str) -> Option<&'a WorkerCon
     workers?.iter().find(|w| w.name == name)
 }
 
-/// The preflight as the view with the newer check has it.
-fn preflight_status<'a>(
-    state: &AppState,
-    name: &str,
-    configured: Option<&WorkerConfigurationView>,
-    live: Option<&WorkerDeskView>,
-) -> WorkerStatus<'a> {
-    if state.workers_ui.preflighting.contains(name) {
-        return WorkerStatus::PreflightRunning;
+/// A worker's preflight, as the view with the newer check has it.
+pub(crate) struct Preflight {
+    pub(crate) running: bool,
+    pub(crate) result: PreflightSummaryState,
+    pub(crate) checked_at: Option<String>,
+}
+
+impl Preflight {
+    pub(crate) fn of(state: &AppState, name: &str) -> Self {
+        let live = state.desk.workers.iter().find(|w| w.name == name);
+        let (live_result, live_checked) =
+            summarize_checks(live.iter().filter_map(|w| w.preflight.as_ref()));
+        let (result, checked, running) = configuration_of(state, name).map_or_else(
+            || (PreflightSummaryState::Unchecked, None, false),
+            |worker| {
+                let (result, checked) = preflight_summary(worker);
+                (result, checked, worker.preflight_running)
+            },
+        );
+        let requested = state.workers_ui.preflighting.contains(name);
+        if live_checked > checked {
+            Self {
+                running: requested,
+                result: live_result,
+                checked_at: live_checked,
+            }
+        } else {
+            Self {
+                running: requested || running,
+                result,
+                checked_at: checked,
+            }
+        }
     }
-    let (live_result, live_checked) =
-        summarize_checks(live.iter().filter_map(|w| w.preflight.as_ref()));
-    let Some(worker) = configured else {
-        return WorkerStatus::Preflight(live_result);
-    };
-    let (result, checked) = preflight_summary(worker);
-    if live_checked > checked {
-        WorkerStatus::Preflight(live_result)
-    } else if worker.preflight_running {
-        WorkerStatus::PreflightRunning
-    } else {
-        WorkerStatus::Preflight(result)
+
+    pub(crate) fn status(&self) -> WorkerStatus<'static> {
+        if self.running {
+            WorkerStatus::PreflightRunning
+        } else {
+            WorkerStatus::Preflight(self.result)
+        }
     }
 }

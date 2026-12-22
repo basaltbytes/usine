@@ -10,6 +10,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::AppCommand;
 
+use super::status::{Preflight, WorkerStatus};
 use crate::state::{AppState, day_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::markdown::sanitize_key_segment;
@@ -190,6 +191,7 @@ pub(super) fn summarize_checks<'a>(
     if let Some(check) = latest {
         let state = match check {
             PreflightCheckView::Deferred { .. } => PreflightSummaryState::Deferred,
+            PreflightCheckView::Unknown => PreflightSummaryState::Unchecked,
             _ => PreflightSummaryState::Passed,
         };
         return (state, check_checked_at(check).map(ToOwned::to_owned));
@@ -273,20 +275,20 @@ pub(super) fn workers_snapshot(
 // Visual Building Blocks (Preflight Pill & Button)
 // ---------------------------------------------------------------------------
 
-pub(super) fn preflight_summary_pill(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
-    let (state, checked_at) = preflight_summary(worker);
-    let badge = match state {
-        PreflightSummaryState::Passed => status_pill("Passed", theme.colors.run_succeeded, theme),
-        PreflightSummaryState::Degraded => status_pill("Degraded", theme.colors.warning, theme),
-        PreflightSummaryState::Deferred => status_pill("Deferred", theme.colors.info, theme),
-        PreflightSummaryState::Failed => status_pill("Failed", theme.colors.run_failed, theme),
-        PreflightSummaryState::Unchecked => {
-            status_pill("Not checked", theme.colors.text_muted, theme)
-        }
+pub(super) fn preflight_summary_pill(state: &AppState, worker: &str, theme: &UsineTheme) -> El {
+    let preflight = Preflight::of(state, worker);
+    let label = match preflight.result {
+        PreflightSummaryState::Passed => "Passed",
+        PreflightSummaryState::Degraded => "Degraded",
+        PreflightSummaryState::Deferred => "Deferred",
+        PreflightSummaryState::Failed => "Failed",
+        PreflightSummaryState::Unchecked => "Not checked",
     };
+    let tone = WorkerStatus::Preflight(preflight.result).tone(theme);
+    let badge = status_pill(label, tone, theme);
 
     let mut wrap = row().gap(8.0).center_y().flex_wrap().child(badge);
-    if let Some(ts) = checked_at {
+    if let Some(ts) = preflight.checked_at {
         wrap = wrap.child(
             text(day_time_label(&ts))
                 .font(theme.mono_sm())
@@ -303,7 +305,7 @@ pub(super) fn run_preflight_button(
     theme: &UsineTheme,
 ) -> El {
     let safe_name = sanitize_key_segment(&worker.name);
-    let running = worker.preflight_running || state.workers_ui.preflighting.contains(&worker.name);
+    let running = Preflight::of(state, &worker.name).running;
     let disabled_reason = if running {
         Some("Preflight running")
     } else if state.in_setup() || worker.slots.is_none() {

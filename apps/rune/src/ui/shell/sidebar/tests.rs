@@ -7,7 +7,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 
 use crate::state::{AppState, Route};
-use crate::ui::tests_layout::mount_scene;
+use crate::ui::tests_layout::{accessibility_node as node, mount_scene};
 
 const SIZE: (f32, f32) = (1360.0, 1400.0);
 
@@ -38,20 +38,6 @@ fn refresh(rt: &mut Runtime<AppState>) {
     rt.invalidate();
     rt.settle_all();
     rt.frame(1.0 / 60.0);
-}
-
-/// The accessibility node of the element `key`.
-fn node(rt: &Runtime<AppState>, key: &str) -> serde_json::Value {
-    fn find(node: &serde_json::Value, key: &str) -> Option<serde_json::Value> {
-        if node["key"] == key {
-            return Some(node.clone());
-        }
-        node["children"]
-            .as_array()?
-            .iter()
-            .find_map(|child| find(child, key))
-    }
-    find(&rt.accessibility_json(), key).unwrap_or_else(|| panic!("missing {key}"))
 }
 
 /// Keys of the highlighted sidebar rows.
