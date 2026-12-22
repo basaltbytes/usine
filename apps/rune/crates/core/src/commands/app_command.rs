@@ -124,6 +124,10 @@ pub enum AppCommand {
         lane_id: String,
         folded: bool,
     },
+    SetSidebarFolded {
+        key: String,
+        folded: bool,
+    },
     OpenLoops,
     FetchFlowProject {
         project: String,

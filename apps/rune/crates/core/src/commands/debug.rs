@@ -157,6 +157,11 @@ impl std::fmt::Debug for AppCommand {
                 .field("lane_id", lane_id)
                 .field("folded", folded)
                 .finish(),
+            Self::SetSidebarFolded { key, folded } => f
+                .debug_struct("SetSidebarFolded")
+                .field("key", key)
+                .field("folded", folded)
+                .finish(),
             Self::OpenLoops => f.write_str("OpenLoops"),
             Self::FetchFlowProject { project } => f
                 .debug_struct("FetchFlowProject")

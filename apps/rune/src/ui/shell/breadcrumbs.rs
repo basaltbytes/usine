@@ -306,6 +306,16 @@ fn resolve_run_crumb_task(state: &AppState, run_id: &str) -> Option<RunCrumbTask
     None
 }
 
+fn conversation_title<'a>(state: &'a AppState, id: &str) -> Option<&'a str> {
+    state
+        .active_conversation
+        .iter()
+        .map(|active| &active.conversation)
+        .chain(state.conversations.iter().map(|entry| &entry.conversation))
+        .find(|conversation| conversation.id == id)
+        .map(|conversation| conversation.title.as_str())
+}
+
 pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
     let mut lead = row()
         .key(format!("breadcrumbs-{:?}", state.route))
@@ -433,11 +443,25 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                 .truncate()
                 .shrink()
         }
-        Route::Conversations => text("Conversations")
-            .font(theme.kit.ty.ui_medium)
-            .color(theme.colors.text)
-            .truncate()
-            .shrink(),
+        Route::Conversations => {
+            let title = if state.creating_conversation {
+                Some("New conversation")
+            } else {
+                state
+                    .page_conversation()
+                    .and_then(|id| conversation_title(state, id))
+            };
+            if title.is_some() {
+                lead = lead
+                    .child(breadcrumb_section_label("Conversations", theme))
+                    .child(breadcrumb_sep(theme));
+            }
+            text(title.unwrap_or("Conversations").to_owned())
+                .font(theme.kit.ty.ui_medium)
+                .color(theme.colors.text)
+                .truncate()
+                .shrink()
+        }
         Route::Setup => text("Setup")
             .font(theme.kit.ty.ui_medium)
             .color(theme.colors.text)

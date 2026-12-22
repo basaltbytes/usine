@@ -1,0 +1,203 @@
+//! The account row at the foot of the sidebar and the menu it opens.
+
+use rune::{Cursor, El, Icon, Span, Tx, el, icon, row, text};
+use rune_kit::headless::{Menu, MenuItem};
+use rune_kit::{Placement, Popover};
+use usine_rune_core::api::types::OperatorView;
+
+use crate::state::{AppState, Route};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::{connections, updates};
+
+const ROW: &str = "sidebar-account";
+
+pub(super) fn account_row(state: &AppState, theme: &UsineTheme) -> El {
+    let k = &theme.kit;
+    let instance = instance_name(state);
+    let login = state.server.member_login.as_deref();
+    let name = login.unwrap_or(&instance);
+    let initial: String = name
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .into_iter()
+        .flat_map(char::to_uppercase)
+        .collect();
+    let mut label = text(match login {
+        Some(login) => format!("{login} · {instance}"),
+        None => instance.clone(),
+    });
+    if let Some(login) = login {
+        let end = login.len() + " · ".len() + instance.len();
+        label = label.spans([Span::new(login.len(), end).color(theme.colors.text_muted)]);
+    }
+    let (dot, status) = if state.sse_live {
+        (theme.colors.run_succeeded, "Live")
+    } else {
+        (theme.colors.text_faint, "Idle")
+    };
+    let tile = row()
+        .size(22.0, 22.0)
+        .center()
+        .shrink_by(0.0)
+        .radius(k.radius.sm)
+        .fill(theme.colors.brand_tile_bg)
+        .child(text(initial).font(k.ty.small_medium).color(if k.dark {
+            theme.colors.sunken
+        } else {
+            theme.colors.text
+        }));
+    let account = row()
+        .key(ROW)
+        .label("Account")
+        .description(format!("{name}, {instance}, {status}"))
+        .w_full()
+        .h(40.0)
+        .px(8.0)
+        .gap(8.0)
+        .center_y()
+        .radius(k.radius.md)
+        .cursor(Cursor::Pointer)
+        .child(tile.a11y_hidden())
+        .child(
+            label
+                .font(k.ty.ui)
+                .color(theme.colors.text)
+                .truncate()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .a11y_hidden(),
+        )
+        .children(updates::menu_entry(state, theme).notice)
+        .child(
+            el().key("sidebar-sse-dot")
+                .size(6.0, 6.0)
+                .radius(999.0)
+                .shrink_by(0.0)
+                .fill(dot)
+                .a11y_hidden(),
+        )
+        .child(
+            icon(&icons::CHEVRON_UP_DOWN, 16.0)
+                .color(theme.colors.text_faint)
+                .shrink_by(0.0)
+                .a11y_hidden(),
+        )
+        .on_press(|s: &mut AppState| {
+            s.sidebar_ui.account_menu_open = !s.sidebar_ui.account_menu_open;
+        });
+    let account = k.interactive(account);
+    let account = if state.route == Route::Tokens || state.sidebar_ui.account_menu_open {
+        account.fill(k.c.pressed)
+    } else {
+        account
+    };
+    menu(state).wire_trigger(account)
+}
+
+fn menu(state: &AppState) -> Menu {
+    Menu::new(ROW)
+        .label("Account")
+        .open(state.sidebar_ui.account_menu_open)
+}
+
+fn instance_name(state: &AppState) -> String {
+    state.server.remote_origin.clone().unwrap_or_else(|| {
+        let dir = &state.server.instance_dir;
+        dir.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| dir.display().to_string())
+    })
+}
+
+/// Mounts the account menu while it is open.
+pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
+    if !state.sidebar_ui.account_menu_open || !state.can_read_overview() {
+        return;
+    }
+    let shows_tokens = !state.in_setup() && state.shows_view(OperatorView::Tokens);
+    let signs_out = !state.in_setup()
+        && (shows_tokens
+            || state.server.remote_origin.is_some()
+            || state.server.member_login.is_some());
+    let update = updates::menu_entry(state, theme);
+    let mut items = Vec::new();
+    if shows_tokens {
+        items.push(item("tokens", "Tokens", &icons::KEY, None, theme));
+    }
+    items.push(item(
+        "connections",
+        "Connections…",
+        &icons::SERVER,
+        None,
+        theme,
+    ));
+    items.push(item(
+        "updates",
+        update.label,
+        update.glyph,
+        update.notice.or(update.version),
+        theme,
+    ));
+    if signs_out {
+        items.push(item("sign-out", "Sign out", &icons::SIGN_OUT, None, theme));
+    }
+    let menu = menu(state)
+        .container(rune::col().w_full().gap(2.0))
+        .items(items)
+        .on_choose_tx(|s: &mut AppState, _, action, tx: &mut Tx| {
+            dismiss(s);
+            match action {
+                "tokens" => s.request_navigate_tx(Route::Tokens, tx),
+                "connections" => connections::open_connections_modal(s),
+                "updates" => updates::open_updates_modal(s),
+                "sign-out" => s.sign_out_confirm_open = true,
+                _ => {}
+            }
+        });
+    Popover::new("sidebar-account-popover")
+        .anchor_key(ROW)
+        .placement(Placement::TopStart)
+        .gutter(4.0)
+        .width(state.sidebar.width() - 16.0)
+        .padding(4.0)
+        .open(true)
+        .on_close(dismiss)
+        .child(menu.build())
+        .mount(theme, overlays);
+}
+
+fn item(
+    key: &str,
+    label: &str,
+    glyph: &'static Icon,
+    trailing: Option<El>,
+    theme: &UsineTheme,
+) -> MenuItem {
+    let content = row()
+        .w_full()
+        .h(28.0)
+        .px(8.0)
+        .gap(8.0)
+        .center_y()
+        .radius(theme.kit.radius.sm)
+        .hover(theme.colors.surface)
+        .cursor(Cursor::Pointer)
+        .child(icon(glyph, 14.0).color(theme.colors.text_muted))
+        .child(
+            text(label.to_owned())
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.text)
+                .truncate()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0),
+        )
+        .children(trailing);
+    MenuItem::new(key, label).visual(content)
+}
+
+fn dismiss(state: &mut AppState) {
+    state.sidebar_ui.account_menu_open = false;
+}

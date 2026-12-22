@@ -64,7 +64,7 @@ fn build_scene_runtime(
 #[test]
 fn all_debug_scenes_layout_and_render_without_panicking() {
     let list = scenes();
-    assert_eq!(list.len(), 113, "expected all 113 registered debug scenes");
+    assert_eq!(list.len(), 117, "expected all 117 registered debug scenes");
 
     for (name, _) in list {
         let (rt, _rx) = build_scene_runtime(name);
@@ -188,7 +188,7 @@ fn overview_omits_statistics_and_hides_conversations_until_supervisor_ready() {
         "essential overview must never render Statistics"
     );
     assert!(
-        rt.find("nav-conversations").is_none(),
+        rt.find("section-conversations").is_none(),
         "Conversations nav item must stay hidden when supervisor is not ready"
     );
     assert!(
@@ -207,7 +207,7 @@ fn overview_omits_statistics_and_hides_conversations_until_supervisor_ready() {
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     assert!(
-        rt.find("nav-conversations").is_some(),
+        rt.find("section-conversations").is_some(),
         "Conversations nav item must appear once supervisor is ready"
     );
 }
@@ -1395,7 +1395,7 @@ fn unknown_permission_state_renders_neutral_fallback_and_preload_dedupes_fetches
     );
 
     // start_new_conversation_view clears confirm_cancel_turn, and Escape exits creating_conversation
-    // while clearing focus on new_conversation_input so inbox j/k/Up/Down navigation keeps working.
+    // while clearing focus on new_conversation_input.
     rt.state.conversation_ui.confirm_cancel_turn = Some("turn-x".to_owned());
     rt.state.start_new_conversation_view(false);
     assert!(
@@ -1442,7 +1442,14 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
     assert!(rt.find("nav-plugins").is_none());
     assert!(rt.find("nav-members").is_none());
     assert!(rt.find("nav-instance-settings").is_none());
-    assert!(rt.find("nav-tokens").is_none());
+    rt.click("sidebar-account");
+    rt.settle_all();
+    assert!(
+        rt.find("sidebar-account-menu-item-connections").is_some()
+            && rt.find("sidebar-account-menu-item-updates").is_some()
+    );
+    assert!(rt.find("sidebar-account-menu-item-tokens").is_none());
+    rt.state.sidebar_ui.account_menu_open = false;
 
     for hidden_route in [
         Route::Agents,
@@ -1485,7 +1492,7 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
     rt.frame(1.0 / 60.0);
 
     assert!(
-        rt.find("nav-conversations").is_some(),
+        rt.find("section-conversations").is_some(),
         "full mode must show Conversations even before supervisor is ready"
     );
     assert!(rt.find("nav-new-project").is_some());
@@ -1495,8 +1502,11 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
     assert!(rt.find("nav-plugins").is_some());
     assert!(rt.find("nav-members").is_some());
     assert!(rt.find("nav-instance-settings").is_some());
-    assert!(rt.find("nav-tokens").is_some());
-    assert!(rt.find("nav-sign-out").is_some());
+    rt.click("sidebar-account");
+    rt.settle_all();
+    assert!(rt.find("sidebar-account-menu-item-tokens").is_some());
+    assert!(rt.find("sidebar-account-menu-item-sign-out").is_some());
+    rt.state.sidebar_ui.account_menu_open = false;
 
     // Non-admin member sees project Settings + Instance Settings (routing to InstanceAccess) + Tokens,
     // while admin-only rows (New project, Agents, Workers, Members) stay hidden.
@@ -1908,12 +1918,9 @@ fn sign_out_modal_warns_for_remote_token_revocation_and_dispatches_sign_out() {
     while rx.try_recv().is_ok() {}
 
     // Local Sign out modal offers Cancel + Sign out (no Disconnect).
-    assert!(rt.find("sidebar-connections-btn").is_some());
-    let Some((sx, sy)) = rt.find("nav-sign-out") else {
-        panic!("Sign out row should be visible in full mode");
-    };
-    rt.pointer_down(sx, sy);
-    rt.pointer_up(sx, sy);
+    rt.click("sidebar-account");
+    rt.settle_all();
+    rt.click("sidebar-account-menu-item-sign-out");
     rt.frame(1.0 / 60.0);
     assert!(rt.state.sign_out_confirm_open);
     assert!(rt.find("sign-out-local-btn").is_none());
@@ -1929,12 +1936,9 @@ fn sign_out_modal_warns_for_remote_token_revocation_and_dispatches_sign_out() {
     rt.invalidate();
     rt.frame(1.0 / 60.0);
 
-    let Some((sx2, sy2)) = rt.find("nav-sign-out") else {
-        panic!("Sign out row should be visible in remote mode");
-    };
-    rt.pointer_move(sx2, sy2);
-    rt.pointer_down(sx2, sy2);
-    rt.pointer_up(sx2, sy2);
+    rt.click("sidebar-account");
+    rt.settle_all();
+    rt.click("sidebar-account-menu-item-sign-out");
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     let modal_texts = collect_visible_text(&rt);

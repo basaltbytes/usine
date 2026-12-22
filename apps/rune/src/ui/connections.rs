@@ -359,6 +359,14 @@ fn browser_auth_cancel_button(theme: &UsineTheme) -> El {
         .key("browser-auth-cancel-btn")
 }
 
+/// Opens the Connections dialog and closes the Updates dialog.
+pub(crate) fn open_connections_modal(state: &mut AppState) {
+    state.updates_modal_open = false;
+    state.add_remote_error = None;
+    state.renaming_connection_id = None;
+    state.connections_modal_open = true;
+}
+
 pub(crate) fn open_connections_button(
     key: &'static str,
     label: &'static str,
@@ -369,12 +377,7 @@ pub(crate) fn open_connections_button(
         .icon(&icons::SERVER)
         .variant(variant)
         .control_size(ControlSize::Regular)
-        .on_press(|s: &mut AppState| {
-            s.updates_modal_open = false;
-            s.add_remote_error = None;
-            s.renaming_connection_id = None;
-            s.connections_modal_open = true;
-        })
+        .on_press(open_connections_modal)
         .build(&theme.kit)
         .key(key)
 }
@@ -941,8 +944,9 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 
-        assert!(rt.find("sidebar-connections-btn").is_some());
-        rt.click("sidebar-connections-btn");
+        rt.click("sidebar-account");
+        rt.settle_all();
+        rt.click("sidebar-account-menu-item-connections");
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 

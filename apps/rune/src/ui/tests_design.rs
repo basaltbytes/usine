@@ -110,17 +110,22 @@ fn page_titles_actions_and_content_align_at_both_widths() {
                 .iter()
                 .filter(|e| e.key.as_deref() == Some("page-title"))
                 .collect();
-            let split = matches!(scene, "conversations" | "conversations-read-only");
-            assert_eq!(titles.len(), if split { 2 } else { 1 }, "{context}");
-            for (idx, title) in titles.iter().enumerate() {
-                let x = if idx == 0 {
-                    main.rect[0] + 25.0
-                } else {
-                    let list = keyed(&elements, "conv-list-pane");
-                    list.rect[0] + list.rect[2] + 24.0
-                };
-                assert_eq!(title.rect[0], x, "{context}");
-                assert_eq!(title.rect[1], title_top, "{context}");
+            assert_eq!(titles.len(), 1, "{context}");
+            let available: f32 = if size.0 == 1360.0 { 1049.0 } else { 649.0 };
+            // A conversation reads in a centered column, and its title scrolls with the messages.
+            let conversation = scene.starts_with("conversations");
+            let column = if conversation {
+                available.min(712.0)
+            } else {
+                available
+            };
+            let scrolls_away = matches!(scene, "conversations" | "conversations-read-only");
+            for title in &titles {
+                let x = main.rect[0] + 25.0 + (available - column) / 2.0;
+                assert!((title.rect[0] - x).abs() <= 0.5, "{context}");
+                if !scrolls_away {
+                    assert_eq!(title.rect[1], title_top, "{context}");
+                }
                 assert_eq!(title.role, "heading", "{context}");
                 let style = title.text_style.as_ref().expect("title typography");
                 assert_eq!(
@@ -142,10 +147,7 @@ fn page_titles_actions_and_content_align_at_both_widths() {
                 );
             }
             let header = keyed(&elements, "page-header");
-            if !split && scene != "conversations-empty" {
-                let available: f32 = if size.0 == 1360.0 { 1067.0 } else { 667.0 };
-                assert_eq!(header.rect[2], available, "{context}");
-            }
+            assert_eq!(header.rect[2], column, "{context}");
             check_page_content(scene, &elements, header, &context);
             for button in elements.iter().filter(|e| is_page_action(&elements, e)) {
                 check_action(button, titles[0], &context);
@@ -242,10 +244,7 @@ fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInf
     if elements
         .iter()
         .any(|e| e.key.as_deref() == Some("setup-content"))
-        || matches!(
-            scene,
-            "conversations" | "conversations-read-only" | "conversations-empty"
-        )
+        || scene.starts_with("conversations")
     {
         assert!(statuses.is_empty(), "{context}");
     } else {
@@ -304,33 +303,6 @@ fn task_tabs_stay_in_place_when_switching_views() {
         let result = tabs("task");
         assert_eq!(result, tabs("task-files"), "{size:?}");
         assert_eq!(result, tabs("task-walkthrough"), "{size:?}");
-    }
-}
-
-#[test]
-fn conversations_pane_header_dividers_meet() {
-    for size in SIZES {
-        for unread in [0, 1] {
-            let (rt, _rx) = mount_scene("conversations", size, |s| {
-                s.conversation_ui.unread = Some(unread);
-            });
-            let elements = rt.elements();
-            let bands: Vec<_> = elements
-                .iter()
-                .filter(|e| e.key.as_deref() == Some("page-header"))
-                .map(|header| &elements[header.parent.expect("pane header band")])
-                .collect();
-            assert_eq!(bands.len(), 2);
-            assert_eq!(
-                bands[0].rect[1], bands[1].rect[1],
-                "{size:?} unread={unread}"
-            );
-            assert_eq!(
-                bottom(bands[0]),
-                bottom(bands[1]),
-                "{size:?} unread={unread}"
-            );
-        }
     }
 }
 

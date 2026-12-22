@@ -16,6 +16,7 @@ pub(crate) mod review;
 mod route;
 mod run;
 mod settings;
+mod sidebar;
 mod task;
 mod toasts_notify;
 
@@ -73,6 +74,7 @@ pub use settings::{
     MembersUiState, PendingConnectionSwitch, PendingEditorLeave, StatisticsBreakdownTab,
     StatisticsUiState, TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
 };
+pub use sidebar::SidebarUiState;
 pub use task::{
     BlobLoadCache, CachedFileDiff, PrCompareChoice, PrFilesCache, RunTextCache, StepOutputCache,
     TaskState, TaskTab, WalkthroughDiffMode, WalkthroughReviewCache, WalkthroughUiState,
@@ -144,6 +146,7 @@ pub struct AppState {
     pub last_opened_setup_url: Option<String>,
     pending_incoming_urls: Vec<String>,
     pub sidebar: PaneState,
+    pub sidebar_ui: SidebarUiState,
     pub route: Route,
     pub overview: Option<FactoryOverview>,
     pub desk: DeskView,

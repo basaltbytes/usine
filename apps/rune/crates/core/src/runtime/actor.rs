@@ -325,6 +325,7 @@ pub(crate) async fn run_actor(
     actor.sink.emit(BackendEvent::PreferencesLoaded {
         reader: crate::config::ReaderMemory::load(&actor.paths.data_dir),
         folded_lanes: actor.persisted.folded_lanes.clone(),
+        folded_sidebar: actor.persisted.folded_sidebar.clone(),
     });
     actor.start_updater();
 
@@ -611,6 +612,9 @@ impl RuntimeActor {
             } => {
                 self.persist_lane_folded(project, lane_id, *folded);
             }
+            AppCommand::SetSidebarFolded { key, folded } => {
+                self.persist_sidebar_folded(key.clone(), *folded);
+            }
             AppCommand::OpenTask {
                 repository, number, ..
             } => {
@@ -680,6 +684,17 @@ impl RuntimeActor {
                 };
             }
             _ => {}
+        }
+    }
+
+    fn persist_sidebar_folded(&mut self, key: String, folded: bool) {
+        self.persisted.set_sidebar_folded(key, folded);
+        if let Err(err) = self.persisted.save(&self.paths.config_file) {
+            warn!(
+                path = %self.paths.config_file.display(),
+                error = %err,
+                "Failed to persist sidebar fold preference"
+            );
         }
     }
 
