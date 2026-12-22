@@ -139,9 +139,10 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
     let mut columns_row = row()
         .key("board-columns-row")
         .h_full()
-        .px(24.0)
+        .pl(24.0)
+        .pr(8.0)
         .pb(16.0)
-        .gap(12.0)
+        .gap(10.0)
         .items_stretch();
 
     if lanes.is_empty() {
