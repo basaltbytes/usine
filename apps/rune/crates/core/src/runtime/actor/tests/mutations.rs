@@ -4,7 +4,7 @@ use super::*;
 use crate::api::client::tests::{MockResponse, spawn_mock_http};
 use crate::api::types::CreateIssuePayload;
 
-fn mutation_context(url: &str, sink: Arc<RecordingSink>) -> FetchCtx {
+pub(super) fn mutation_context(url: &str, sink: Arc<RecordingSink>) -> FetchCtx {
     FetchCtx {
         reads: Default::default(),
         client: Arc::new(UsineClient::new(url, "token").expect("client")),
@@ -542,79 +542,5 @@ async fn editor_reads_only_the_latest_revision_of_the_open_entity() {
     assert!(sink.snapshot().iter().any(|event| matches!(event,
         BackendEvent::EntityRevisionLoaded(change)
             if change.head == 17 && change.revision.number == 12 && change.revision.actor.as_deref() == Some("Alex")
-    )));
-}
-
-#[tokio::test]
-async fn creating_a_task_review_leaves_the_selected_conversation_open() {
-    use crate::api::types::ConversationAnchorPayload;
-    use crate::commands::ConversationCreateOrigin;
-
-    let (url, _) = spawn_mock_http(|request| match (request.method.as_str(), request.target.as_str()) {
-        ("POST", "/api/conversations") => MockResponse::json(200, &json!({
-            "conversation":{"id":"review","title":"Review","scope":{"_tag":"Project","project":"core"},
-                "createdBy":"a","createdAt":"2026-01-01T00:00:00Z"}
-        })),
-        _ => MockResponse::json(404, &json!({})),
-    }).await;
-    let sink = Arc::new(RecordingSink::new());
-    let (mut actor, mut internal) = test_actor(sink.clone());
-    actor.active_view.conversation_id = Some("previous".into());
-    actor.client = Some(Arc::new(UsineClient::new_remote(url, "device").unwrap()));
-    let ctx = actor.fetch_ctx().unwrap();
-    let plan = ctx
-        .execute_mutation(
-            AppCommand::CreateConversation {
-                project: Some("core".into()),
-                title: Some("Review".into()),
-                anchor: Some(ConversationAnchorPayload::task_review("acme/core", 142)),
-                body: "Why?".into(),
-                uploads: Default::default(),
-                origin: ConversationCreateOrigin::TaskReview(42),
-            },
-            actor.active_view.clone(),
-        )
-        .await;
-    let mut commands = mpsc::unbounded_channel().1;
-    while let Ok(event) = internal.try_recv() {
-        actor.handle_internal(event, &mut commands).await;
-    }
-    assert!(sink.snapshot().iter().any(|event| matches!(event,
-        BackendEvent::ConversationCreated {conversation, origin: ConversationCreateOrigin::TaskReview(42)}
-            if conversation.conversation.id == "review"
-    )));
-    assert_eq!(
-        actor.active_view.conversation_id.as_deref(),
-        Some("previous")
-    );
-    assert!(!plan.active_conversation);
-}
-
-#[tokio::test]
-async fn rejected_task_review_reply_reports_the_error_to_its_question() {
-    let (url, _) =
-        spawn_mock_http(
-            |request| match (request.method.as_str(), request.target.as_str()) {
-                ("POST", "/api/conversations/review/messages") => {
-                    MockResponse::json(403, &json!({"message":"Posting denied"}))
-                }
-                _ => MockResponse::json(404, &json!({})),
-            },
-        )
-        .await;
-    let sink = Arc::new(RecordingSink::new());
-    mutation_context(&url, sink.clone())
-        .execute_mutation(
-            AppCommand::SendConversationMessage {
-                conversation_id: "review".into(),
-                body: "Why?".into(),
-                uploads: Default::default(),
-                review_request: Some(43),
-            },
-            ActiveView::default(),
-        )
-        .await;
-    assert!(sink.snapshot().iter().any(|event| matches!(event,
-        BackendEvent::TaskReviewSent {request:43,result:Err(error)} if error.contains("Posting denied")
     )));
 }
