@@ -5,6 +5,7 @@
 mod actions;
 mod details;
 
+pub(crate) use actions::asks_to_confirm;
 pub(super) use details::mount_details;
 use details::{need_heading, reading_actions};
 

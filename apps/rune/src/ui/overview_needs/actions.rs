@@ -95,6 +95,18 @@ pub(super) fn open_run_button(button: Button, run_id: &str, busy: bool, theme: &
         .prefetch_run(run_id)
 }
 
+/// Whether an entry asks whether to cancel its run, on Overview or in the notification tray.
+pub(crate) fn asks_to_confirm(state: &AppState) -> bool {
+    let asked = [&state.overview_confirm_cancel, &state.tray_confirm_cancel];
+    let needs = state.overview.as_ref().map_or(&[][..], |o| o.needs_you());
+    let mut asked = asked.into_iter().flatten();
+    asked.any(|id| needs.iter().any(|need| asks_to_cancel(need, id)))
+}
+
+fn asks_to_cancel(need: &NeedView, asked: &str) -> bool {
+    need.tag() == "ApprovalNeed" && need_key(need) == asked
+}
+
 /// The actions of an entry, or the two answers while it asks whether to cancel its run.
 pub(super) fn build_active_need_actions(
     need: &NeedView,
@@ -110,7 +122,7 @@ pub(super) fn build_active_need_actions(
     } else {
         &state.overview_confirm_cancel
     };
-    let asks = need.tag() == "ApprovalNeed" && asked.as_deref() == Some(need_id.as_str());
+    let asks = asked.as_deref().is_some_and(|id| asks_to_cancel(need, id));
     let busy = state.need_status(need).busy();
     // Built while it asks too, to supply the commands that wait for the answer.
     let actions = need_actions(need, state, prefix, title, compact, busy || asks, theme);

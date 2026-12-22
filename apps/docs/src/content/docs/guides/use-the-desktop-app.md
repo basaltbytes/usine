@@ -340,7 +340,7 @@ These commands work on any page where they apply:
 | `flow.zoom-out` | Zoom out on **Loops > Flow** | `-`, `_`, `mod+-` |
 | `flow.fit` | Fit the flow in view | `0`, `mod+0` |
 
-These commands work while the page or run drawer offers the action. For a command in the form `command:<target>`, name the item to act on. Where the target is in brackets, you can leave it out to act on the first item on the page that allows the action. The palette shows such a shortcut on the row of that item. While an item on the page is still busy with one of these commands or asks you to confirm it, the shortcut without a target does nothing, so a second press can't act on the next item.
+These commands work while the page or run drawer offers the action. For a command in the form `command:<target>`, name the item to act on. Where the target is in brackets, you can leave it out to act on the first item on the page that allows the action. The palette shows such a shortcut on the row of that item. While an item on the page is still busy with one of these commands or asks you to confirm it, on the page or in the notification tray, the shortcut without a target does nothing, so a second press can't act on the next item.
 
 | Command ID | Action | Default shortcut |
 | --- | --- | --- |

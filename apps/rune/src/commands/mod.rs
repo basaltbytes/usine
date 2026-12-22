@@ -516,6 +516,13 @@ impl Commands {
     /// The handler of `call`, or `None` when it can't run now.
     fn handler(&self, call: &CommandCall, state: &AppState) -> Option<Handler> {
         let command = self.get(&call.id)?;
+        if call.target.is_none()
+            && call.id.area() == ids::NEED_APPROVE.area()
+            && !matches!(command.run, Run::App(_))
+            && crate::ui::overview_needs::asks_to_confirm(state)
+        {
+            return None;
+        }
         let page = self.page.borrow();
         let first = match (&command.run, &call.target) {
             (Run::On { .. }, None)

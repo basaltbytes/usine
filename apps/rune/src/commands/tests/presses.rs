@@ -95,6 +95,27 @@ fn a_key_without_a_target_waits_while_an_entry_asks_to_confirm() {
     assert_eq!(rt.state.overview_confirm_cancel, first);
 }
 
+/// Catches a key that approves the very run whose cancellation the notification tray asks about.
+#[test]
+fn a_key_without_a_target_waits_while_the_tray_asks_to_confirm() {
+    for command in ["need.approve", "need.dismiss"] {
+        let (mut rt, mut sent) = open_failures(json!({ "mod+e": command }));
+        rt.click("toolbar-notifications");
+        frame(&mut rt);
+        rt.click("tray-need-cancel-run-review");
+        frame(&mut rt);
+        assert!(rt.find("tray-need-confirm-cancel-review").is_some());
+        sent_commands(&mut sent);
+        press(&mut rt, shortcut('e'));
+        assert!(sent_commands(&mut sent).is_empty(), "{command}");
+
+        rt.click("tray-need-keep-running-review");
+        frame(&mut rt);
+        press(&mut rt, shortcut('e'));
+        assert_eq!(sent_commands(&mut sent).len(), 1, "{command}");
+    }
+}
+
 /// Fills the Overview with three failed runs, and an entry that waits for approval before them.
 fn open_failures(keymap: Value) -> (Runtime<AppState>, Sent) {
     let (mut rt, sent) = open("overview", keymap);
@@ -112,7 +133,9 @@ fn open_failures(keymap: Value) -> (Runtime<AppState>, Sent) {
     let approval = json!({
         "_tag": "ApprovalNeed", "id": "review", "runId": "run-9",
         "attention": { "id": "review", "revision": "1" },
-        "can": { "cancel": Can::allowed(), "dismissNeed": Can::allowed() },
+        "can": {
+            "approve": Can::allowed(), "cancel": Can::allowed(), "dismissNeed": Can::allowed(),
+        },
     });
     *needs_you = std::iter::once(approval)
         .chain((1..=3).map(failure))
