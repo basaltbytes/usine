@@ -137,14 +137,16 @@ fn a_bad_entry_is_named_once_and_the_other_entries_still_work() {
 
 /// Catches a toast that shows a secret written in the wrong place of the file.
 #[test]
-fn a_value_that_is_not_an_id_is_never_quoted() {
-    let keymap = json!({
+fn a_text_that_is_not_an_id_is_never_quoted() {
+    let mut keymap = json!({
         "mod+j": "https://me:s3cret@h.example",
         "mod+u": { "token": "s3cret" },
         "mod+i": "task.open:me:s3cret@h.example",
         "mod+o": "my s3cret:",
-        "mod+y": "s3cret".repeat(10),
+        "mod+y": "s3cret".repeat(4),
+        "https://me:s3cret@h.example": null,
     });
+    keymap["s3cret".repeat(4)] = json!("palette.open");
     let (rt, _sent) = open("overview", keymap);
     assert!(!rt.state.has_error_toast("s3cret"));
     for named in [
@@ -153,6 +155,8 @@ fn a_value_that_is_not_an_id_is_never_quoted() {
         "\"mod+i\" (task.open can't use its target",
         "\"mod+o\" (a string,",
         "\"mod+y\" (a string,",
+        "keymap[5], a string (unknown key)",
+        "keymap[6], a string (unknown key)",
     ] {
         assert!(rt.state.has_error_toast(named), "{named}");
     }

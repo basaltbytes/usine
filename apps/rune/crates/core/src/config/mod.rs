@@ -24,7 +24,7 @@ mod server_discovery;
 pub use crate::env::{REMOTE_TOKEN_ENV, SERVER_ENTRY_ENV};
 pub use connections::{ConnectionKind, SavedConnection, normalize_origin};
 pub(crate) use connections::{new_connection_id, same_origin};
-pub(crate) use file::{ConfigFile, LeftConnection, SaveError};
+pub(crate) use file::{ConfigFile, MovedConnection, SaveError};
 pub(crate) use server_discovery::bundled_resource_dir_candidates;
 #[cfg(test)]
 use server_discovery::discover_server_entry_in;
@@ -49,6 +49,19 @@ pub const MAX_FOLDED_LANES: usize = 200;
 /// Canonical persistence key for a project's board lane fold preference.
 pub fn lane_fold_key(project: &str, lane_id: &str) -> String {
     format!("{project}/{lane_id}")
+}
+
+/// Whether `text` from `config.json` has the shape of an ID, a key chord, or a target, so that a
+/// message and the log can quote it. Any other text can be a secret in the wrong place: a message
+/// says where it is instead. The longest IDs are UUIDs, and a long text without a separator can be an API key.
+pub fn is_id_like(text: &str) -> bool {
+    const SEPARATORS: &str = "._-/#+";
+    text.len() <= 36
+        && text.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || SEPARATORS.contains(c))
+        && (text.len() <= 16 || text.contains(|c| SEPARATORS.contains(c)))
 }
 
 const APP_DIR_NAME: &str = "usine-rune";

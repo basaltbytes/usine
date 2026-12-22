@@ -1,14 +1,63 @@
 use std::path::PathBuf;
 
 use super::*;
+use crate::keychain::SecretStoreError;
 use crate::runtime::RuntimeHandle;
 use crate::version_gate::UpdateChannel;
+
+/// A keychain that lists the items written to it, and refuses to write one.
+pub(super) struct TestStore {
+    items: MemorySecretStore,
+    writes: Mutex<Vec<String>>,
+    refused: Mutex<Option<String>>,
+}
+
+impl TestStore {
+    fn new() -> Self {
+        Self {
+            items: MemorySecretStore::persistent(),
+            writes: Mutex::default(),
+            refused: Mutex::default(),
+        }
+    }
+
+    /// The key of each item written so far, the refused ones too.
+    pub(super) fn writes(&self) -> Vec<String> {
+        self.writes.lock().expect("lock").clone()
+    }
+
+    pub(super) fn refuse(&self, key: &str) {
+        *self.refused.lock().expect("lock") = Some(key.to_owned());
+    }
+}
+
+impl SecretStore for TestStore {
+    fn status(&self) -> KeychainStatus {
+        self.items.status()
+    }
+
+    fn get(&self, key: &str) -> Result<Option<String>, SecretStoreError> {
+        self.items.get(key)
+    }
+
+    fn set(&self, key: &str, secret: &str) -> Result<(), SecretStoreError> {
+        self.writes.lock().expect("lock").push(key.to_owned());
+        if self.refused.lock().expect("lock").as_deref() == Some(key) {
+            return Err(SecretStoreError::Backend("refused".to_owned()));
+        }
+        self.items.set(key, secret)
+    }
+
+    fn delete(&self, key: &str) -> Result<(), SecretStoreError> {
+        self.items.delete(key)
+    }
+}
 
 /// The app running on a `config.json` that the test edits by hand.
 pub(super) struct App {
     pub(super) handle: RuntimeHandle,
     pub(super) sink: Arc<EventRecorder>,
-    pub(super) store: Arc<MemorySecretStore>,
+    pub(super) store: Arc<TestStore>,
     pub(super) file: PathBuf,
 }
 
@@ -27,7 +76,7 @@ impl App {
 
     fn start(paths: DesktopPaths, file: PathBuf, options: LaunchOptions) -> Self {
         let sink = Arc::new(EventRecorder::new());
-        let store = Arc::new(MemorySecretStore::persistent());
+        let store = Arc::new(TestStore::new());
         let mut cfg = ActorStartConfig::new(options, sink.clone(), store.clone());
         cfg.paths_override = Some(paths);
         cfg.headless = true;

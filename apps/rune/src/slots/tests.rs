@@ -129,18 +129,20 @@ fn a_bad_part_is_named_in_one_notice_and_the_rest_applies() {
 
 /// Catches a toast that shows a secret written in the wrong place of the file.
 #[test]
-fn a_value_that_is_not_an_id_is_never_quoted() {
+fn a_text_that_is_not_an_id_is_never_quoted() {
     let (mut rt, _rx) = mount("sidebar");
     let secret = "https://me:s3cret@h.example";
     let layout = json!({
         "status_bar": ["running", { "token": "s3cret" }],
         "sidebar": ["overview", secret, secret],
+        secret: [],
     });
     arrange(&mut rt, layout);
     assert!(!rt.state.has_error_toast("s3cret"));
     for named in [
         "status_bar[1], an object (not an entry ID)",
         "sidebar[2], a string (listed twice)",
+        "layout[2], a string (no such slot)",
         "sidebar, a string (not an entry ID)",
     ] {
         assert!(rt.state.has_error_toast(named), "{named}");

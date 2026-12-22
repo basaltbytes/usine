@@ -3,9 +3,10 @@
 use std::fmt;
 
 use serde_json::{Map, Value};
+use usine_rune_core::config::is_id_like;
 
 use super::{REST, Slot};
-use crate::commands::{is_id_like, json_type};
+use crate::commands::json_type;
 use crate::registry::Owner;
 
 /// A part of the operator's layout that has no effect.
@@ -98,9 +99,14 @@ pub(super) fn apply<const N: usize>(
             &none
         }
     };
-    for name in lists.keys() {
+    for (index, name) in lists.keys().enumerate() {
         if !slots.iter().any(|(slot, _)| slot == name) {
-            skip(format!("\"{name}\""), SkipReason::UnknownSlot);
+            let part = if is_id_like(name) {
+                format!("\"{name}\"")
+            } else {
+                format!("layout[{index}], a string")
+            };
+            skip(part, SkipReason::UnknownSlot);
         }
     }
     for (name, slot) in &mut slots {

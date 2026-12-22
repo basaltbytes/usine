@@ -9,8 +9,8 @@ use crate::api::client::{ApiError, UsineClient, validate_remote_base_url};
 use crate::api::types::{ApiVersions, InstanceTokenView};
 use crate::commands::{BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot};
 use crate::config::{
-    ConfigFile, LaunchOptions, PersistedConfig, SavedConnection, new_connection_id,
-    normalize_origin, normalize_path,
+    ConfigFile, LaunchOptions, MovedConnection, PersistedConfig, SavedConnection,
+    new_connection_id, normalize_origin, normalize_path, same_origin,
 };
 use crate::runtime::actor::{BootOutcome, RuntimeActor};
 use crate::runtime::fetch::ActiveView;
@@ -102,14 +102,28 @@ impl ActiveTarget {
         matches!(self, Self::Remote { .. })
     }
 
+    /// Follows this connection to the ID that an edit gave it, where its token is too.
+    fn follow(&mut self, moved: &[MovedConnection]) {
+        if let Self::Remote {
+            connection_id: Some(id),
+            origin,
+            ..
+        } = self
+            && let Some(to) = moved
+                .iter()
+                .find(|conn| conn.id == *id && same_origin(&conn.origin, origin))
+        {
+            *id = to.to.clone();
+        }
+    }
+
     /// Points this target at its entry in `config` when that entry has another ID, or is new.
-    /// Returns whether it did.
-    fn relink(&mut self, config: &PersistedConfig) -> bool {
+    fn relink(&mut self, config: &PersistedConfig) {
         let (connection_id, found) = match self {
             Self::Local {
                 connection_id: Some(id),
                 ..
-            } if config.connection_by_id(id).is_some() => return false,
+            } if config.connection_by_id(id).is_some() => return,
             Self::Local {
                 connection_id,
                 instance_dir,
@@ -123,13 +137,11 @@ impl ActiveTarget {
                 let found = found.map(|conn| conn.id.clone());
                 (connection_id, found)
             }
-            Self::None => return false,
+            Self::None => return,
         };
-        let relinked = found.is_some() && found != *connection_id;
-        if relinked {
+        if found.is_some() {
             *connection_id = found;
         }
-        relinked
     }
 }
 
@@ -307,13 +319,16 @@ impl RuntimeActor {
         });
     }
 
-    /// Follows the running connection to its entry in `config.json` after an edit of the file.
-    pub(super) fn relink_active_target(&mut self) {
+    /// Follows the running connection to its entry in `config.json` after edits of the file, which
+    /// `moved` its connections to other IDs, oldest edit first.
+    pub(super) fn relink_active_target(&mut self, moved: &[Vec<MovedConnection>]) {
         let old = self.active_target.connection_id().map(ToOwned::to_owned);
-        if !self.active_target.relink(self.config.values()) {
-            return;
+        for moved in moved {
+            self.active_target.follow(moved);
         }
-        let Some(id) = self.active_target.connection_id().map(ToOwned::to_owned) else {
+        self.active_target.relink(self.config.values());
+        let new = self.active_target.connection_id().map(ToOwned::to_owned);
+        let Some(id) = new.filter(|id| old.as_ref() != Some(id)) else {
             return;
         };
         info!(connection_id = %id, old_id = ?old, "config.json has the running connection under another ID");
@@ -445,8 +460,8 @@ impl RuntimeActor {
             return false;
         }
 
-        if let Some(origin) = existing.origin() {
-            self.forget_removed_token(id, origin);
+        if existing.is_remote() {
+            self.forget_removed_token(id);
         }
 
         if !was_active {

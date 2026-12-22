@@ -1,6 +1,5 @@
 //! Which server gets the token of a connection when `config.json` changes by hand.
 
-use super::hand_edits::running;
 use super::preferences::{App, full_config};
 use super::*;
 
@@ -40,6 +39,14 @@ impl App {
         Self::launch_with(tmp, config, options)
     }
 
+    /// Waits for the end of the launch, whose last event `readable` could otherwise take for its own.
+    async fn started(&self) {
+        let loaded = self.sink.wait_for(0, |event| {
+            matches!(event, BackendEvent::OperatorConfigLoaded(_)).then_some(())
+        });
+        loaded.await;
+    }
+
     fn select(&self, id: &str) -> usize {
         let from = self.sink.len();
         self.handle
@@ -74,25 +81,44 @@ async fn a_connection_with_another_origin_has_no_token() {
     app.ready(app.select("a")).await;
 }
 
-/// Catches the same with a token that an earlier version stored without its server, whether or not
-/// this version used it before the edit.
+/// Catches a token that an earlier version stored without its server and that the app sends to the
+/// server that the file names now, and a connection that such an item keeps signed out.
 #[tokio::test]
-async fn a_token_of_an_earlier_version_stays_with_its_server() {
-    for used in [true, false] {
-        let ((x, _), (y, sent_to_y)) = (server("secret").await, server("other").await);
+async fn a_token_without_its_server_is_never_sent() {
+    for item in ["secret", r#"{"token":"secret"}"#] {
+        let (x, sent_to_x) = server("secret").await;
         let tmp = TempDir::new().expect("temp dir");
-        let app = App::open(&tmp, &config(&[("b", "http://127.0.0.1:2"), ("a", &x)]));
-        app.sink.wait_for(0, running).await;
-        app.store_token("a", "secret");
-        if used {
-            app.ready(app.select("a")).await;
-        }
-
-        app.edit(&config(&[("a", &y)]));
-        app.readable(true).await;
+        let app = App::open(&tmp, &config(&[("run", "http://127.0.0.1:2"), ("a", &x)]));
+        app.started().await;
+        app.store_item("a", item);
         app.signed_out(app.select("a")).await;
-        assert_eq!(credentials(&sent_to_y), [""; 0], "used: {used}");
+        assert_eq!(credentials(&sent_to_x), [""; 0]);
+
+        let from = app.sink.len();
+        app.browser_sign_in("a", || ()).await;
+        app.ready(from).await;
+        assert_eq!(app.token("a").as_deref(), Some("secret"));
     }
+}
+
+/// Catches a read that writes: a keychain that can be read but not written then signs every
+/// connection out until the app quits.
+#[tokio::test]
+async fn reading_tokens_writes_nothing() {
+    let ((x, _), (y, _)) = (server("for x").await, server("for y").await);
+    let run = ("run", "http://127.0.0.1:2");
+    let tmp = TempDir::new().expect("temp dir");
+    let app = App::open(&tmp, &config(&[run, ("a", &x), ("b", &y)]));
+    app.started().await;
+    app.store_item("a", "for x");
+    app.store_token("b", &y, "for y");
+    let written = app.store.writes();
+
+    app.ready(app.select("b")).await;
+    app.edit(&config(&[run, ("a", &y), ("b", &y)]));
+    app.readable(true).await;
+    app.signed_out(app.select("a")).await;
+    assert_eq!(app.store.writes(), written);
 }
 
 /// Catches a sign-in stored for another server than the one that the browser signed in to, because
@@ -137,8 +163,8 @@ async fn a_connection_pointed_at_the_server_of_a_removed_one_takes_its_token() {
     let ((one, sent_to_one), (two, _)) = (server("first").await, server("second").await);
     let tmp = TempDir::new().expect("temp dir");
     let app = App::open(&tmp, &config(&[("a", &one), ("b", &two)]));
-    app.store_token("a", "first");
-    app.store_token("b", "second");
+    app.store_token("a", &one, "first");
+    app.store_token("b", &two, "second");
     app.ready(app.select("a")).await;
 
     app.edit(&config(&[("b", &one)]));
@@ -159,9 +185,9 @@ async fn tokens_follow_the_ids_of_connections_that_do_not_run() {
     let [x, y, z] = [11, 12, 13].map(|port| format!("http://127.0.0.1:{port}"));
     let tmp = TempDir::new().expect("temp dir");
     let app = App::open(&tmp, &config(&[("run", &z), ("a", &x), ("b", &y)]));
-    app.sink.wait_for(0, running).await;
-    app.store_token("a", "for x");
-    app.store_token("b", "for y");
+    app.started().await;
+    app.store_token("a", &x, "for x");
+    app.store_token("b", &y, "for y");
     let tokens = |ids: [&str; 3]| ids.map(|id| app.token(id));
     let saved = |token: &str| Some(token.to_owned());
 
@@ -210,8 +236,8 @@ async fn a_token_rejected_after_a_new_id_is_deleted() {
     let tmp = TempDir::new().expect("temp dir");
     let idle = ("idle", "http://127.0.0.1:2");
     let app = App::open(&tmp, &config(&[idle, ("a", &origin)]));
-    app.sink.wait_for(0, running).await;
-    app.store_token("a", "rejected");
+    app.started().await;
+    app.store_token("a", &origin, "rejected");
     let from = app.select("a");
     let reached = tokio::time::timeout(EVENT_WAIT, asked.notified()).await;
     reached.expect("the app checks its token");
@@ -222,4 +248,75 @@ async fn a_token_rejected_after_a_new_id_is_deleted() {
     app.signed_out(from).await;
     assert_eq!(app.last_running().as_deref(), Some("a2"));
     assert_eq!([app.token("a"), app.token("a2")], [None, None]);
+}
+
+/// Catches a session that is linked to one connection while its token goes to another: signing out
+/// then deletes the token of the wrong one.
+#[tokio::test]
+async fn a_session_follows_its_token_to_the_new_id() {
+    let (x, _) = server("mine").await;
+    let tmp = TempDir::new().expect("temp dir");
+    let app = App::open(
+        &tmp,
+        &config(&[("run", "http://127.0.0.1:2"), ("a", &x), ("c", &x)]),
+    );
+    app.started().await;
+    app.store_token("a", &x, "mine");
+    app.store_token("c", &x, "other");
+    app.ready(app.select("a")).await;
+
+    app.edit(&config(&[("c", &x), ("a2", &x)]));
+    app.readable(true).await;
+    assert_eq!(app.last_running().as_deref(), Some("a2"));
+    let from = app.sink.len();
+    app.handle.send(AppCommand::SignOut {
+        revoke_remote: false,
+    });
+    app.signed_out(from).await;
+    assert_eq!(app.token("a2"), None);
+    assert_eq!(app.token("c").as_deref(), Some("other"));
+}
+
+/// Catches a sign-in that reports a failure, and still makes the next launch open its connection.
+#[tokio::test]
+async fn a_sign_in_that_cannot_be_stored_leaves_the_file_as_it_was() {
+    let (x, _) = server("secret").await;
+    let tmp = TempDir::new().expect("temp dir");
+    let app = App::open(&tmp, &config(&[("run", "http://127.0.0.1:2"), ("a", &x)]));
+    app.started().await;
+    app.store.refuse("connection:a");
+    app.browser_sign_in("a", || ()).await;
+    let failed = app.sink.wait_for(0, |event| {
+        matches!(
+            event,
+            BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Failed { .. })
+        )
+        .then_some(())
+    });
+    failed.await;
+    let file = app.quit();
+    assert_eq!(file["active_connection_id"], "run");
+    assert_eq!(file["connections"][1].get("device_token_name"), None);
+}
+
+/// Catches a sign-in that is lost without a message, because two connections change places and the
+/// keychain takes only the first token.
+#[tokio::test]
+async fn a_token_that_cannot_be_moved_is_reported() {
+    let [x, y, z] = [11, 12, 13].map(|port| format!("http://127.0.0.1:{port}"));
+    let tmp = TempDir::new().expect("temp dir");
+    let app = App::open(&tmp, &config(&[("run", &z), ("a", &x), ("b", &y)]));
+    app.started().await;
+    app.store_token("a", &x, "for x");
+    app.store_token("b", &y, "for y");
+    app.store.refuse("connection:a");
+    let from = app.sink.len();
+    app.edit(&config(&[("run", &z), ("a", &y), ("b", &x)]));
+    app.readable(true).await;
+    let error = app.sink.wait_for(from, |event| match event {
+        BackendEvent::ActionFinished { error, .. } => error.clone(),
+        _ => None,
+    });
+    assert!(error.await.contains("Sign in again"));
+    assert_eq!(app.token("b").as_deref(), Some("for x"));
 }

@@ -5,6 +5,7 @@ use std::fmt;
 
 use rune::{Chord, ChordKey, ChordMod, KeyEvent, KeyPlatform, Tx};
 use serde_json::Value;
+use usine_rune_core::config::is_id_like;
 
 use super::{Command, CommandCall, PageTarget, Run, names_page_item, page_target};
 use crate::registry::{Owner, Registry};
@@ -12,6 +13,7 @@ use crate::registry::{Owner, Registry};
 /// A key binding that has no effect.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SkippedBinding {
+    /// The entry in quotes, or its place in the file.
     entry: String,
     reason: SkipReason,
 }
@@ -37,17 +39,6 @@ enum SkipReason {
     },
 }
 
-/// Whether `text` from the file has the shape of an ID, so that a notice and the log can show it.
-/// Any other text can be a secret in the wrong place: a message says where it is and never quotes
-/// it. The longest IDs are UUIDs, and access tokens are longer.
-pub(crate) fn is_id_like(text: &str) -> bool {
-    text.len() <= 36
-        && text.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "._-/#".contains(c))
-}
-
 pub(crate) fn json_type(value: &Value) -> &'static str {
     match value {
         Value::Null => "null",
@@ -63,20 +54,20 @@ impl fmt::Display for SkippedBinding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let entry = &self.entry;
         match &self.reason {
-            SkipReason::NotAnObject => write!(f, "\"{entry}\" (not an object)"),
-            SkipReason::Chord => write!(f, "\"{entry}\" (unknown key)"),
-            SkipReason::Value(found) => write!(f, "\"{entry}\" ({found}, not a command ID)"),
-            SkipReason::UnknownCommand(id) => write!(f, "\"{entry}\" (no command {id})"),
-            SkipReason::NeedsTarget(id) => write!(f, "\"{entry}\" ({id} needs a target)"),
-            SkipReason::TakesNoTarget(id) => write!(f, "\"{entry}\" ({id} takes no target)"),
-            SkipReason::EmptyTarget(id) => write!(f, "\"{entry}\" (no target after {id}:)"),
+            SkipReason::NotAnObject => write!(f, "{entry} (not an object)"),
+            SkipReason::Chord => write!(f, "{entry} (unknown key)"),
+            SkipReason::Value(found) => write!(f, "{entry} ({found}, not a command ID)"),
+            SkipReason::UnknownCommand(id) => write!(f, "{entry} (no command {id})"),
+            SkipReason::NeedsTarget(id) => write!(f, "{entry} ({id} needs a target)"),
+            SkipReason::TakesNoTarget(id) => write!(f, "{entry} ({id} takes no target)"),
+            SkipReason::EmptyTarget(id) => write!(f, "{entry} (no target after {id}:)"),
             SkipReason::Target { id, target } if !is_id_like(target) => {
-                write!(f, "\"{entry}\" ({id} can't use its target, a string)")
+                write!(f, "{entry} ({id} can't use its target, a string)")
             }
             SkipReason::Target { id, target } => {
-                write!(f, "\"{entry}\" ({id} can't use the target \"{target}\")")
+                write!(f, "{entry} ({id} can't use the target \"{target}\")")
             }
-            SkipReason::Taken { id, by } => write!(f, "\"{entry}\" (runs {by}, not {id})"),
+            SkipReason::Taken { id, by } => write!(f, "{entry} (runs {by}, not {id})"),
         }
     }
 }
@@ -92,7 +83,7 @@ struct Binding {
 impl Binding {
     fn skipped(&self, commands: &Registry<Command>) -> Option<SkippedBinding> {
         let reason = check(self.call.as_ref()?, commands).err()?;
-        let entry = self.entry.clone();
+        let entry = format!("\"{}\"", self.entry);
         Some(SkippedBinding { entry, reason })
     }
 }
@@ -119,23 +110,21 @@ impl Keymap {
     ) -> Vec<SkippedBinding> {
         self.operator.clear();
         let mut skipped = Vec::new();
-        let mut skip = |entry: &str, reason| {
-            skipped.push(SkippedBinding {
-                entry: entry.to_owned(),
-                reason,
-            });
-        };
+        let mut skip = |entry, reason| skipped.push(SkippedBinding { entry, reason });
         match config {
             Value::Null => {}
             Value::Object(entries) => {
-                for (entry, value) in entries {
+                for (index, (entry, value)) in entries.iter().enumerate() {
                     match parse(entry, value) {
                         Ok(binding) => self.operator.push(binding),
-                        Err(reason) => skip(entry, reason),
+                        Err(SkipReason::Chord) if !is_id_like(entry) => {
+                            skip(format!("keymap[{index}], a string"), SkipReason::Chord);
+                        }
+                        Err(reason) => skip(format!("\"{entry}\""), reason),
                     }
                 }
             }
-            _ => skip("keymap", SkipReason::NotAnObject),
+            _ => skip("\"keymap\"".to_owned(), SkipReason::NotAnObject),
         }
         self.rebuild(commands);
         skipped
@@ -214,7 +203,7 @@ impl Keymap {
                     }
                 };
                 self.skipped_defaults.push(SkippedBinding {
-                    entry: chord.label(),
+                    entry: format!("\"{}\"", chord.label()),
                     reason,
                 });
             }
