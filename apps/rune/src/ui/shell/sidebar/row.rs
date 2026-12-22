@@ -328,15 +328,15 @@ fn section_title(title: &str, lead: El, theme: &UsineTheme) -> El {
     )
 }
 
-/// A section that doesn't fold: a label in line with the titles of the foldable ones, and its
-/// rows.
+/// A section that doesn't fold: a faint label at the sidebar's left edge that separates its rows
+/// from the section above.
 pub(super) fn labelled_section(key: &str, title: &str, rows: Vec<El>, theme: &UsineTheme) -> El {
-    let label = row()
-        .w_full()
-        .h(ROW_HEIGHT)
-        .px(PADDING_X)
-        .center_y()
-        .child(section_title(title, chevron_slot(), theme));
+    let label = row().w_full().h(ROW_HEIGHT).px(PADDING_X).center_y().child(
+        text(title)
+            .font(theme.kit.ty.small_medium)
+            .color(theme.colors.text_faint)
+            .a11y_hidden(),
+    );
     section_group(key, title, theme).child(label).children(rows)
 }
 
