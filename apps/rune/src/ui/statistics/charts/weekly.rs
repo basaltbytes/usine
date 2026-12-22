@@ -302,7 +302,7 @@ pub(super) fn weekly_tasks_chart(
                     text(utc_day_label(&period.start))
                         .font(theme.tabular_xs())
                         .color(theme.colors.text_faint)
-                        .single_line(),
+                        .nowrap(),
                 );
             }
         }

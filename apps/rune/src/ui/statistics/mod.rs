@@ -35,7 +35,7 @@ fn right_cell(value: String, color: rune::Color, theme: &UsineTheme) -> El {
         .align(rune::Align::End)
         .font(theme.body_sm())
         .color(color)
-        .single_line()
+        .nowrap()
 }
 
 /// Compact hashable fingerprint of the active [`UsineTheme`] for `rune::memo` version keys.

@@ -108,7 +108,7 @@ fn caps(chord: Chord, ink: Color, theme: &UsineTheme) -> El {
                 None => text(label)
                     .font(theme.kit.ty.small_medium)
                     .color(ink)
-                    .single_line()
+                    .nowrap()
                     // Capitals sit half a point above the middle of their line.
                     .pt(1.0),
             };

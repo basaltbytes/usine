@@ -630,7 +630,7 @@ pub(super) fn task_scatter_chart(
                     text(label)
                         .font(theme.tabular_xs())
                         .color(theme.colors.text_faint)
-                        .single_line(),
+                        .nowrap(),
                 ),
             );
         }
@@ -642,7 +642,7 @@ pub(super) fn task_scatter_chart(
                 text(lbl.clone())
                     .font(theme.tabular_xs())
                     .color(theme.colors.text_faint)
-                    .single_line(),
+                    .nowrap(),
             );
         }
 

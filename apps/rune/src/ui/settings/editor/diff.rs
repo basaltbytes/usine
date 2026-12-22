@@ -348,7 +348,7 @@ pub fn unified_diff_view(
                     prefixed_code(prefix, &line.text, spans)
                         .font(theme.mono_table())
                         .color(text_color)
-                        .single_line(),
+                        .nowrap(),
                 );
             if bg.a > 0.0 {
                 line_row = line_row.fill(bg);
