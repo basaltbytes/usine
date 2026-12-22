@@ -8,6 +8,7 @@ mod list;
 mod live;
 mod providers;
 mod serialize;
+mod status;
 mod summary;
 
 #[cfg(test)]
@@ -28,6 +29,7 @@ use crate::ui::settings::editor::{
 
 pub use self::list::list_view;
 pub(crate) use self::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};
+pub(crate) use self::status::WorkerStatus;
 
 /// Renders `Route::WorkerDetail`.
 pub fn detail_view(
@@ -55,10 +57,10 @@ pub fn detail_view(
     };
     let editable = document_editable(state, &config);
     let form = if editable {
-        let compact = theme.compact();
-        worker_form_sections(state, worker, live_worker, &compact)
+        let inspector_theme = theme.with_small_field_labels();
+        worker_form_sections(state, worker, live_worker, &inspector_theme)
             .into_iter()
-            .map(|section| section.inspect(&compact))
+            .map(|section| section.inspect(&inspector_theme))
             .collect()
     } else {
         live_worker

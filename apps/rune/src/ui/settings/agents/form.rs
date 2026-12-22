@@ -64,6 +64,7 @@ fn harness_selector(
             .key(opt_key)
             .role("radio")
             .label(label.clone())
+            .checked(active)
             .h(28.0)
             .px(8.0)
             .gap(6.0)

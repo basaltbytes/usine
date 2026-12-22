@@ -4,7 +4,7 @@
 use rune::{Color, Cursor, El, Icon, Tx, el, icon, row, text};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{RADIUS_XXS, UsineTheme, icons, tone_border};
 use crate::ui::components::brand::usine_mark_running_el;
 use crate::ui::components::link_routing::{is_http_or_https_url, open_external_url};
 
@@ -114,6 +114,29 @@ pub fn tone_dot(color: Color) -> El {
                 .fill(color)
                 .a11y_hidden(),
         )
+}
+
+/// One bar per worker slot, the used ones filled. `None` when there are too many to tell apart.
+pub fn slot_bars(used: u64, capacity: u64, theme: &UsineTheme) -> Option<El> {
+    const MAX_BARS: u64 = 24;
+    let bars = capacity.max(used);
+    (bars <= MAX_BARS).then(|| {
+        row()
+            .gap(2.0)
+            .center_y()
+            .shrink_by(0.0)
+            .a11y_hidden()
+            .children((0..bars).map(|slot| {
+                el().size(5.0, 11.0)
+                    .shrink_by(0.0)
+                    .radius(RADIUS_XXS)
+                    .fill(if slot < used {
+                        theme.colors.run_active
+                    } else {
+                        theme.colors.surface_hover
+                    })
+            }))
+    })
 }
 
 /// Renders a compact status pill with a semantic dot (or animated running mark) and readable

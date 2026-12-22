@@ -6,8 +6,8 @@ use rune_kit::{Button, ButtonVariant, CodeEditor, ControlSize, ScrollBar};
 
 use super::draft::{self, DraftCheck};
 use super::parts::{
-    SaveAction, YIELD_FIRST, change_note_input, delete_confirmation, load_error_notice,
-    problem_notices, revision_byline, save_action, save_progress,
+    SaveAction, change_note_input, delete_confirmation, load_error_notice, problem_notices,
+    revision_byline, save_action, save_progress,
 };
 use super::shell::{discard_entity_draft, source_language};
 use super::{EntityEditorConfig, SAVE_SHORTCUT};
@@ -16,6 +16,8 @@ use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{choice_pills, loading_skeleton_row};
 use crate::ui::palette::page::{self, PageButton};
 use crate::ui::shell::inspector;
+
+const IDENTITY_HEIGHT: f32 = 20.0;
 
 /// What an entity's page adds to the frame that [`entity_document`] draws.
 pub(crate) struct EntityDocument {
@@ -93,6 +95,13 @@ pub(crate) fn entity_document(
         blocks.push(loading_skeleton_row(6, theme).key("loading-skeleton"));
     }
 
+    // The change note and Discard stay in reach when the inspector is closed.
+    let change = savable.then(|| change_footer(state, &config, theme));
+    let (page_footer, inspector_footer) = if state.inspector.is_open() {
+        (None, change)
+    } else {
+        (change, None)
+    };
     let page = col()
         .key(format!("document-{safe_id}"))
         .child(header(state, &config, trailing, theme))
@@ -121,18 +130,21 @@ pub(crate) fn entity_document(
                     ),
                 )
                 .scroll_bar_styled(theme.scroll_bar()),
-        );
+        )
+        .children(page_footer.map(|footer| {
+            let footer = footer.max_w(theme.layout.document_max_w).px(24.0);
+            inspector::footer_bar("document-footer", footer, theme)
+        }));
 
     // The source and the form hold separate drafts, so only one of them takes edits at a time.
     let mut properties = if source { Vec::new() } else { form };
     properties.extend(sections);
     properties.extend(history_section(state, &config, theme));
     properties.extend(delete_section(state, &config, theme));
-    let footer = savable.then(|| change_footer(state, &config, theme));
     let content = inspector::sections(
         &format!("inspector-scroll-{safe_id}"),
         properties,
-        footer,
+        inspector_footer,
         theme,
     );
 
@@ -160,50 +172,49 @@ fn header(
         .file_path
         .clone()
         .unwrap_or_else(|| format!("{}:{}", config.kind, config.identifier));
+    // An item that doesn't fit wraps to a line below the clip, so the last ones drop out whole.
     let mut lead = row()
         .key("document-identity")
+        .h(IDENTITY_HEIGHT)
         .gap(8.0)
-        .center_y()
+        .items_start()
+        .flex_wrap()
         .grow(1.0)
         .shrink()
         .min_w(0.0)
         .clip_soft(0.0)
-        .child(
+        .child(identity_item(
             text(path)
                 .key("document-path")
                 .role("heading")
                 .font(theme.mono_table())
                 .color(theme.colors.text_secondary)
-                .truncate()
-                .shrink_by(YIELD_FIRST)
-                .min_w(0.0),
-        );
+                .truncate_head(),
+        ));
     if let Some(entity) = &ed.entity {
-        lead = lead.child(revision_pill(entity.number, theme));
+        lead = lead.child(identity_item(revision_pill(entity.number, theme)));
     }
     if ed.saving {
-        lead = lead.child(save_progress(state, config, theme));
+        lead = lead.child(identity_item(save_progress(state, config, theme)));
     } else if ed.dirty {
-        lead = lead.child(
+        lead = lead.child(identity_item(
             text("Unsaved changes")
                 .font(theme.kit.ty.ui)
                 .color(theme.colors.text_muted)
-                .truncate()
-                .shrink_by(YIELD_FIRST)
-                .min_w(0.0),
-        );
+                .single_line(),
+        ));
     } else if let Some(revision) = ed
         .revisions
         .first()
         .filter(|_| config.history_route.is_some())
     {
-        lead = lead.child(revision_byline(
+        lead = lead.child(identity_item(revision_byline(
             state,
             revision,
             "Changed by ",
             format!("entity-changed-{}", config.safe_id()),
             theme,
-        ));
+        )));
     }
 
     row()
@@ -227,14 +238,22 @@ fn header(
         )
 }
 
-fn revision_pill(number: u64, theme: &UsineTheme) -> El {
-    let tone = theme.colors.accent;
+fn identity_item(item: El) -> El {
     row()
-        .h(20.0)
-        .px(6.0)
+        .h(IDENTITY_HEIGHT)
         .center_y()
         .shrink()
         .min_w(0.0)
+        .child(item)
+}
+
+fn revision_pill(number: u64, theme: &UsineTheme) -> El {
+    let tone = theme.colors.accent;
+    row()
+        .h(IDENTITY_HEIGHT)
+        .px(6.0)
+        .center_y()
+        .shrink_by(0.0)
         .radius(999.0)
         .fill(tone.alpha(0.14))
         .border(1.0, tone_border(tone))
@@ -242,9 +261,7 @@ fn revision_pill(number: u64, theme: &UsineTheme) -> El {
             text(format!("rev #{number}"))
                 .font(theme.kit.ty.small_medium)
                 .color(tone)
-                .truncate()
-                .shrink()
-                .min_w(0.0),
+                .single_line(),
         )
 }
 

@@ -1,14 +1,11 @@
 //! The inspector: a pane on the right of a page for the properties of what the page shows.
-//!
-//! It sits below the toolbar, beside the page. `SplitView::inspector` would put it beside the
-//! toolbar, because the toolbar is part of the main pane here.
 
 use rune::{
-    Chord, ChordKey, ChordMod, Color, Cursor, Drag, El, KeyEvent, Phase, ScrollSpec, Spring,
-    Transition, Tx, col, el, row, text,
+    Chord, ChordKey, ChordMod, Color, Cursor, Curve, Drag, Easing, El, KeyEvent, Phase, ScrollSpec,
+    Spring, Transition, Tx, col, el, row, text,
 };
 use rune_kit::shell::PaneState;
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar};
+use rune_kit::{ControlSize, Grip, IconButton, IconButtonVariant, ScrollBar};
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
@@ -32,15 +29,24 @@ const TOGGLE: Chord = Chord::new(ChordKey::Char('i'))
 #[derive(Clone, Copy, Debug)]
 pub struct Inspector {
     pane: PaneState,
-    /// The pane as it was when a drag on its edge started.
-    dragged_from: Option<PaneState>,
+    /// The most the pane can take beside the page. Unbounded until the first layout.
+    room: f32,
+    grip: Grip<DragStart>,
+}
+
+/// The pane when a drag on its edge started.
+#[derive(Clone, Copy, Debug)]
+struct DragStart {
+    pane: PaneState,
+    width: f32,
 }
 
 impl Default for Inspector {
     fn default() -> Self {
         Self {
             pane: PaneState::new(WIDTH).range(MIN_WIDTH, MAX_WIDTH),
-            dragged_from: None,
+            room: f32::INFINITY,
+            grip: Grip::Idle,
         }
     }
 }
@@ -58,29 +64,69 @@ impl Inspector {
         self.pane.set_open(true);
     }
 
+    /// The width on screen, which is less than the pane's own width in a narrow window.
+    fn width(&self) -> f32 {
+        self.pane.width().min(self.room)
+    }
+
+    fn range(&self) -> (f32, f32) {
+        (
+            self.pane.min_width().min(self.room),
+            self.pane.max_width().min(self.room),
+        )
+    }
+
+    /// Fits the pane beside the page in `available` points. Returns whether its edge moved.
+    fn fit(&mut self, available: f32) -> bool {
+        let before = (self.width(), self.range());
+        self.room = (available - PAGE_MIN_WIDTH).max(SQUEEZED_WIDTH);
+        (self.width(), self.range()) != before
+    }
+
+    /// Returns whether the edge moved. A width that the window already limits stays as it was.
+    fn set_width(&mut self, width: f32) -> bool {
+        let before = self.width();
+        let (min, max) = self.range();
+        let width = width.clamp(min, max);
+        if width != before {
+            self.pane.set_width(width);
+        }
+        self.width() != before
+    }
+
     fn drag(&mut self, drag: &Drag, tx: &mut Tx) {
         match drag.phase {
-            Phase::Down => self.dragged_from = Some(self.pane),
-            Phase::Move => {
-                let Some(start) = self.dragged_from else {
-                    return tx.live_only();
+            Phase::Down => {
+                let start = DragStart {
+                    pane: self.pane,
+                    width: self.width(),
                 };
-                let before = self.pane;
-                self.pane.drag_to(start.width() - drag.dx);
-                if self.pane == before {
-                    tx.live_only();
-                } else {
+                self.grip.press(start, Some(drag.window_point()));
+            }
+            Phase::Move => {
+                let start = self.grip.moved(drag.window_point()).copied();
+                if start.is_some_and(|start| self.drag_to(start.width - drag.dx)) {
                     tx.instant();
+                } else {
+                    tx.live_only();
                 }
             }
             Phase::Up => {
-                if let Some(start) = self.dragged_from.take()
+                if let Some(start) = self.grip.release()
                     && drag.cancelled()
                 {
-                    self.pane = start;
+                    self.pane = start.pane;
                 }
             }
         }
+    }
+
+    /// Closes the pane below half its minimum width, as the sidebar does.
+    fn drag_to(&mut self, width: f32) -> bool {
+        let was_open = self.is_open();
+        self.pane.set_open(width >= self.pane.min_width() * 0.5);
+        let resized = self.is_open() && self.set_width(width);
+        resized || self.is_open() != was_open
     }
 }
 
@@ -122,22 +168,31 @@ pub(crate) fn toggle_button(state: &AppState, theme: &UsineTheme) -> El {
 
 /// Lays out `page` with `content` in the inspector on its right.
 pub(crate) fn beside(state: &AppState, page: El, content: El, theme: &UsineTheme) -> El {
-    let pane = &state.inspector.pane;
+    let inspector = &state.inspector;
+    let pane = &inspector.pane;
     let open = pane.is_open();
     let spring = Spring::new(0.28, 0.0);
+    let fade = if open {
+        Curve::tween(spring.duration * 0.5, Easing::EASE_OUT)
+    } else {
+        Curve::tween(spring.duration * 0.35, Easing::EASE_IN)
+    };
 
     let body = col()
         .key("inspector-content")
         .fill(theme.colors.panel)
         .border_sides([0.0, 0.0, 0.0, 1.0], theme.colors.border_subtle)
         .border_layout()
+        // Rune takes focus and keys away from what is fully transparent.
+        .opacity(if open { 1.0 } else { 0.0 })
+        .opacity_motion(fade)
         .child(content);
     let body = if open {
         body.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
     } else {
         // Keep the width while the pane closes over it, so its text does not wrap again.
         body.pin(Some(0.0), Some(0.0), None, Some(0.0))
-            .w(pane.width())
+            .w(inspector.width())
     };
 
     let mut slot = el()
@@ -151,32 +206,58 @@ pub(crate) fn beside(state: &AppState, page: El, content: El, theme: &UsineTheme
         .clip_soft(0.0)
         .motion(spring)
         .child(body);
-    if !open {
+    if open {
+        slot = slot.child(
+            el().key("inspector-open")
+                .size(0.0, 0.0)
+                .a11y_hidden()
+                .transition(Transition::none())
+                .focus_return("inspector-toggle"),
+        );
+    } else {
         slot = slot.a11y_hidden();
     }
-    if open || state.inspector.dragged_from.is_some() {
-        slot = slot.child(grip(pane));
+    if open || inspector.grip.is_held() {
+        slot = slot.child(grip(inspector));
     }
 
-    row()
+    let frame = row()
         .key("page-with-inspector")
         .w_full()
         .grow(1.0)
         .shrink()
         .min_h(0.0)
+        .on_layout_tx(|s: &mut AppState, [_, _, width, _], tx| {
+            if !s.inspector.fit(width) {
+                tx.live_only();
+            }
+        })
         .child(page.h_full().grow(1.0).min_w(PAGE_MIN_WIDTH).motion(spring))
-        .child(slot)
+        .child(slot);
+    if !inspector.grip.is_held() {
+        return frame;
+    }
+    // A drag can lose its release, for example to a dialog. The pane then stays where it is.
+    frame
+        .on_window_focus(|s: &mut AppState, focused, tx| {
+            if focused || s.inspector.grip.lose().is_none() {
+                tx.live_only();
+            }
+        })
+        .on_pointer_move_local(|s: &mut AppState, pointer, tx| {
+            let at = [pointer.window_x, pointer.window_y];
+            if s.inspector.grip.pointer(at).is_none() {
+                tx.live_only();
+            }
+        })
 }
 
-fn grip(pane: &PaneState) -> El {
+fn grip(inspector: &Inspector) -> El {
+    let (min, max) = inspector.range();
     el().key("inspector-grip")
         .role("separator")
         .label("Resize inspector")
-        .range_value(
-            f64::from(pane.width()),
-            f64::from(pane.min_width()),
-            f64::from(pane.max_width()),
-        )
+        .range_value(f64::from(inspector.width()), f64::from(min), f64::from(max))
         .range_step(f64::from(STEP))
         .pin(Some(0.0), Some(0.0), None, Some(0.0))
         .w(GRIP)
@@ -188,12 +269,16 @@ fn grip(pane: &PaneState) -> El {
         .transition(Transition::none())
         .on_drag(|s: &mut AppState, drag: &mut Drag, tx: &mut Tx| s.inspector.drag(drag, tx))
         .on_double_press(|s: &mut AppState| s.inspector.pane.reset_width())
-        .on_step(|s: &mut AppState, steps, _| {
-            let pane = &mut s.inspector.pane;
-            pane.set_width(pane.width() + steps as f32 * STEP);
+        .on_step(|s: &mut AppState, steps, tx| {
+            let width = s.inspector.width() + steps as f32 * STEP;
+            if !s.inspector.set_width(width) {
+                tx.live_only();
+            }
         })
-        .on_set_value(|s: &mut AppState, value, _| {
-            s.inspector.pane.set_width(value as f32);
+        .on_set_value(|s: &mut AppState, value, tx| {
+            if !s.inspector.set_width(value as f32) {
+                tx.live_only();
+            }
         })
 }
 
@@ -217,18 +302,20 @@ pub(crate) fn sections(key: &str, sections: Vec<El>, footer: Option<El>, theme: 
         })
         .child(col().w_full().pt(4.0).pb(24.0).children(divided))
         .scroll_bar_styled(theme.scroll_bar());
-    let footer = footer.map(|footer| {
-        col()
-            .key("inspector-footer")
-            .w_full()
-            .shrink_by(0.0)
-            .px(16.0)
-            .py(12.0)
-            .gap(8.0)
-            .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-            .child(footer)
-    });
+    let footer = footer.map(|footer| footer_bar("inspector-footer", footer.px(16.0), theme));
     col().w_full().h_full().child(list).children(footer)
+}
+
+/// Holds `content` at the foot of a pane, under a hairline.
+pub(crate) fn footer_bar(key: &str, content: El, theme: &UsineTheme) -> El {
+    row()
+        .key(key)
+        .w_full()
+        .shrink_by(0.0)
+        .justify_center()
+        .py(12.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
+        .child(content)
 }
 
 /// One titled group of properties.

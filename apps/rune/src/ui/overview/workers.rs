@@ -1,27 +1,9 @@
 use super::inline_pill;
 use crate::state::{full_time_label, relative_time};
 use crate::theme::UsineTheme;
+use crate::ui::settings::workers::WorkerStatus;
 use rune::{El, el, row, text};
 use usine_rune_core::api::types::{PreflightCheckView, ProvisioningPauseView, WorkerDeskView};
-
-fn worker_status_color(worker: &WorkerDeskView, theme: &UsineTheme) -> rune::Color {
-    if matches!(worker.preflight, Some(PreflightCheckView::Failed { .. }))
-        || worker.provisioning.as_ref().is_some_and(|p| p.blocked)
-    {
-        return theme.colors.run_failed;
-    }
-    if worker.paused
-        || worker.upgrade_wait.is_some()
-        || matches!(
-            worker.preflight,
-            Some(PreflightCheckView::Degraded { .. } | PreflightCheckView::Deferred { .. })
-        )
-        || worker.provisioning.is_some()
-    {
-        return theme.colors.run_waiting;
-    }
-    theme.colors.run_succeeded
-}
 
 fn preflight_badge(preflight: Option<&PreflightCheckView>, theme: &UsineTheme) -> El {
     match preflight {
@@ -142,7 +124,7 @@ pub(super) fn workers_line(workers: &[WorkerDeskView], theme: &UsineTheme) -> El
         );
 
     for worker in workers {
-        let dot_tone = worker_status_color(worker, theme);
+        let (_, dot_tone) = WorkerStatus::from(worker).label(theme);
         let slots = if worker.slots.capacity > 0 {
             format!("{}/{}", worker.slots.leased, worker.slots.capacity)
         } else {

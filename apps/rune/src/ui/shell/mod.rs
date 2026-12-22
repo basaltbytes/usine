@@ -50,6 +50,17 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     tree
 }
 
+/// The address of the open remote instance, or the folder name of the local one.
+fn instance_name(state: &AppState) -> String {
+    state.server.remote_origin.clone().unwrap_or_else(|| {
+        let dir = &state.server.instance_dir;
+        dir.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| dir.display().to_string())
+    })
+}
+
 /// Whether the window holds the shell, not the version gate or a boot or sign-in screen.
 fn shows_shell(state: &AppState) -> bool {
     !state.version_gate.blocks_connection()

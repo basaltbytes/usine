@@ -2,17 +2,16 @@
 
 use std::collections::HashSet;
 
-use rune::{Color, El, col, el, row, text};
+use rune::{El, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde_json::Value;
 use usine_rune_core::api::types::{
     PreflightCheckView, ProvisioningPauseView, RemovedWorkerView, WorkerConfigurationView,
-    WorkerSlots,
 };
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, day_time_label};
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::palette::page::{self, PageButton};
 use crate::ui::settings::editor::status_pill;
@@ -134,7 +133,7 @@ pub(super) fn check_checked_at(check: &PreflightCheckView) -> Option<&str> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PreflightSummaryState {
+pub(super) enum PreflightSummaryState {
     Passed,
     Degraded,
     Deferred,
@@ -142,7 +141,9 @@ enum PreflightSummaryState {
     Unchecked,
 }
 
-fn preflight_summary(worker: &WorkerConfigurationView) -> (PreflightSummaryState, Option<String>) {
+pub(super) fn preflight_summary(
+    worker: &WorkerConfigurationView,
+) -> (PreflightSummaryState, Option<String>) {
     let mut checks: Vec<&PreflightCheckView> = Vec::new();
     if let Some(prereq) = worker.prerequisites.as_ref() {
         checks.push(prereq);
@@ -192,33 +193,6 @@ fn preflight_summary(worker: &WorkerConfigurationView) -> (PreflightSummaryState
         return (state, check_checked_at(check).map(ToOwned::to_owned));
     }
     (PreflightSummaryState::Unchecked, None)
-}
-
-/// The worker's state in a word or two, with its color.
-pub(super) fn worker_status(
-    worker: &WorkerConfigurationView,
-    theme: &UsineTheme,
-) -> (&'static str, Color) {
-    let c = &theme.colors;
-    if worker.paused {
-        return ("Paused", c.warning);
-    }
-    if worker.slots.is_none() {
-        return ("Waiting for GitHub setup", c.text_muted);
-    }
-    if worker.provisioning.as_ref().is_some_and(|p| p.blocked) {
-        return ("Machine creation failed", c.run_failed);
-    }
-    if worker.preflight_running {
-        return ("Running preflight", c.run_active);
-    }
-    match preflight_summary(worker).0 {
-        PreflightSummaryState::Passed => ("Ready", c.run_succeeded),
-        PreflightSummaryState::Degraded => ("Preflight degraded", c.warning),
-        PreflightSummaryState::Deferred => ("Preflight deferred", c.info),
-        PreflightSummaryState::Failed => ("Preflight failed", c.run_failed),
-        PreflightSummaryState::Unchecked => ("Not checked", c.text_muted),
-    }
 }
 
 pub(super) fn creation_failure_title(pause: &ProvisioningPauseView) -> String {
@@ -294,35 +268,8 @@ pub(super) fn workers_snapshot(
 }
 
 // ---------------------------------------------------------------------------
-// Visual Building Blocks (Slots, Preflight Pill & Button)
+// Visual Building Blocks (Preflight Pill & Button)
 // ---------------------------------------------------------------------------
-
-pub(super) fn slot_cells_el(slots: &WorkerSlots, theme: &UsineTheme) -> El {
-    let total = slots.capacity.max(slots.leased).min(24) as usize;
-    let leased = slots.leased as usize;
-    let mut cells = row().gap(2.0).center_y().shrink_by(0.0).a11y_hidden();
-    for idx in 0..total {
-        let filled = idx < leased;
-        cells = cells.child(
-            el().size(9.0, 9.0)
-                .radius(crate::theme::RADIUS_XXS)
-                .fill(if filled {
-                    theme.colors.run_active
-                } else {
-                    Color::TRANSPARENT
-                })
-                .border(
-                    1.0,
-                    if filled {
-                        tone_border(theme.colors.run_active)
-                    } else {
-                        theme.colors.border_strong
-                    },
-                ),
-        );
-    }
-    cells
-}
 
 pub(super) fn preflight_summary_pill(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
     let (state, checked_at) = preflight_summary(worker);
@@ -369,7 +316,7 @@ pub(super) fn run_preflight_button(
     let enabled = disabled_reason.is_none()
         && page::permitted(&title, worker.can.as_ref().map(|c| &c.run_preflight));
     let worker_name = worker.name.clone();
-    let mut wrap = col().gap(4.0).items_end().child(
+    let mut wrap = col().gap(4.0).items_start().child(
         Button::new(if running {
             "Running preflight…"
         } else {

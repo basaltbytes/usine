@@ -1,12 +1,13 @@
 //! The account row at the foot of the sidebar and the menu it opens.
 
-use rune::{Cursor, El, Icon, Span, Tx, el, icon, row, text};
+use rune::{Cursor, El, Icon, Span, Tx, icon, row, text};
 use rune_kit::headless::{Menu, MenuItem};
 use rune_kit::{Placement, Popover};
 use usine_rune_core::api::types::OperatorView;
 
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::shell::instance_name;
 use crate::ui::{connections, updates};
 
 const ROW: &str = "sidebar-account";
@@ -30,11 +31,6 @@ pub(super) fn account_row(state: &AppState, theme: &UsineTheme) -> El {
         let end = login.len() + " · ".len() + instance.len();
         label = label.spans([Span::new(login.len(), end).color(theme.colors.text_muted)]);
     }
-    let (dot, status) = if state.sse_live {
-        (theme.colors.run_succeeded, "Live")
-    } else {
-        (theme.colors.text_faint, "Idle")
-    };
     let tile = row()
         .size(22.0, 22.0)
         .center()
@@ -49,14 +45,16 @@ pub(super) fn account_row(state: &AppState, theme: &UsineTheme) -> El {
     let account = row()
         .key(ROW)
         .label("Account")
-        .description(format!("{name}, {instance}, {status}"))
+        .description(format!("{name}, {instance}"))
         .w_full()
-        .h(40.0)
-        .px(8.0)
+        .grow(1.0)
+        .px(16.0)
         .gap(8.0)
         .center_y()
-        .radius(k.radius.md)
         .cursor(Cursor::Pointer)
+        .focusable(true)
+        // The row fills the pane's width, which would clip a ring around it.
+        .focus_ring(2.0, -2.0, k.c.border_focus)
         .child(tile.a11y_hidden())
         .child(
             label
@@ -69,14 +67,6 @@ pub(super) fn account_row(state: &AppState, theme: &UsineTheme) -> El {
                 .a11y_hidden(),
         )
         .children(updates::menu_entry(state, theme).notice)
-        .child(
-            el().key("sidebar-sse-dot")
-                .size(6.0, 6.0)
-                .radius(999.0)
-                .shrink_by(0.0)
-                .fill(dot)
-                .a11y_hidden(),
-        )
         .child(
             icon(&icons::CHEVRON_UP_DOWN, 16.0)
                 .color(theme.colors.text_faint)
@@ -99,16 +89,6 @@ fn menu(state: &AppState) -> Menu {
     Menu::new(ROW)
         .label("Account")
         .open(state.sidebar_ui.account_menu_open)
-}
-
-fn instance_name(state: &AppState) -> String {
-    state.server.remote_origin.clone().unwrap_or_else(|| {
-        let dir = &state.server.instance_dir;
-        dir.file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| dir.display().to_string())
-    })
 }
 
 /// Mounts the account menu while it is open.
@@ -200,4 +180,37 @@ fn item(
 
 fn dismiss(state: &mut AppState) {
     state.sidebar_ui.account_menu_open = false;
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Key, KeyEvent};
+
+    use super::ROW;
+    use crate::ui::tests_layout::mount_scene;
+
+    #[test]
+    fn escape_in_the_menu_returns_focus_to_the_account_row() {
+        let (mut rt, _rx) = mount_scene("sidebar", (1360.0, 860.0), |_| {});
+        for _ in 0..200 {
+            rt.key(KeyEvent::from(Key::Tab));
+            rt.frame(1.0 / 60.0);
+            if rt
+                .elements()
+                .iter()
+                .any(|e| e.focused && e.key.as_deref() == Some(ROW))
+            {
+                break;
+            }
+        }
+        for key in [Key::Text(" ".to_owned()), Key::Escape] {
+            let opens = key != Key::Escape;
+            rt.key(KeyEvent::from(key));
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            assert_eq!(rt.state.sidebar_ui.account_menu_open, opens);
+        }
+        let focused = rt.elements().into_iter().find(|e| e.focused);
+        assert_eq!(focused.and_then(|e| e.key).as_deref(), Some(ROW));
+    }
 }

@@ -17,7 +17,7 @@ mod toasts;
 
 pub use badges::{
     compact_pill, count_pill, item_mark_el, item_mark_width, item_state_icon, keycap, metric_pill,
-    mono_chip, state_dot, status_badge, tone_dot, tone_pill,
+    mono_chip, slot_bars, state_dot, status_badge, tone_dot, tone_pill,
 };
 #[cfg(test)]
 pub(crate) use brand::cached_brand_mark_shape;

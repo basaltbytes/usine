@@ -1,7 +1,7 @@
 //! The Instance section: agents and workers as foldable groups, then the instance's pages.
 
 use rune::{Color, El, Icon};
-use usine_rune_core::api::types::{OperatorView, PreflightCheckView, WorkerDeskView};
+use usine_rune_core::api::types::{OperatorView, WorkerDeskView};
 
 use super::row::{Section, TreeRow, detail};
 use crate::state::{AppState, Route};
@@ -9,6 +9,7 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::tone_dot;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::run::parts::harness_label_for;
+use crate::ui::settings::workers::WorkerStatus;
 
 const AGENTS: &str = "agents";
 const WORKERS: &str = "workers";
@@ -136,7 +137,7 @@ fn workers(state: &AppState, theme: &UsineTheme) -> Vec<El> {
         _ => None,
     };
     let row = |name: &str, live: Option<&WorkerDeskView>, slots: Option<u64>| {
-        let (tone, status) = worker_status(live, theme);
+        let (tone, status) = worker_status(state, name, live, theme);
         let mut row = TreeRow::new(name).mark(tone_dot(tone).help(status));
         if let Some(slots) = slots {
             let noun = if slots == 1 { "slot" } else { "slots" };
@@ -188,24 +189,24 @@ fn workers(state: &AppState, theme: &UsineTheme) -> Vec<El> {
     )
 }
 
-fn worker_status(live: Option<&WorkerDeskView>, theme: &UsineTheme) -> (Color, &'static str) {
-    let unchecked = (theme.colors.text_faint, "Not checked");
-    let Some(live) = live else {
-        return unchecked;
+/// The desk's facts are live. The configuration's cover a worker that the desk doesn't list.
+fn worker_status(
+    state: &AppState,
+    name: &str,
+    live: Option<&WorkerDeskView>,
+    theme: &UsineTheme,
+) -> (Color, &'static str) {
+    let configured = || {
+        let configuration = state.configuration.as_ref()?;
+        configuration.workers.iter().find(|w| w.name == name)
     };
-    if live.paused {
-        return (theme.colors.run_canceled, "Paused");
-    }
-    if live.provisioning.is_some() {
-        return (theme.colors.run_failed, "Failed");
-    }
-    match live.preflight {
-        Some(PreflightCheckView::Passed { .. }) => (theme.colors.run_succeeded, "Passed"),
-        Some(PreflightCheckView::Degraded { .. }) => (theme.colors.warning, "Degraded"),
-        Some(PreflightCheckView::Deferred { .. }) => (theme.colors.info, "Deferred"),
-        Some(PreflightCheckView::Failed { .. }) => (theme.colors.run_failed, "Failed"),
-        Some(PreflightCheckView::Unknown) | None => unchecked,
-    }
+    let status = live
+        .map(WorkerStatus::from)
+        .or_else(|| configured().map(WorkerStatus::from));
+    let (label, tone) = status.map_or(("Not checked", theme.colors.text_muted), |status| {
+        status.label(theme)
+    });
+    (tone, label)
 }
 
 /// A foldable group row and, while it is open, its entities. The row opens the list page.

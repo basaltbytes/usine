@@ -215,8 +215,6 @@ pub struct ThemeLayout {
     /// Width of a conversation's message column and composer, side padding included.
     pub conversation_max_w: f32,
     pub document_max_w: f32,
-    /// Small secondary labels above form fields, for narrow panes.
-    pub compact_fields: bool,
     pub gate_card_w: f32,
     pub modal_md_w: f32,
 }
@@ -232,11 +230,17 @@ impl Default for ThemeLayout {
             reader_max_w: 860.0,
             conversation_max_w: 760.0,
             document_max_w: 760.0,
-            compact_fields: false,
             gate_card_w: 520.0,
             modal_md_w: 520.0,
         }
     }
+}
+
+/// How the label of a form field looks.
+#[derive(Clone, Copy, Debug)]
+pub struct FieldLabel {
+    pub font: TextStyle,
+    pub color: Color,
 }
 
 /// Complete Usine theme bundling `rune_kit::Kit`, semantic [`UsineColors`], and [`ThemeLayout`].
@@ -244,6 +248,7 @@ impl Default for ThemeLayout {
 pub struct UsineTheme {
     pub kit: Kit,
     pub colors: UsineColors,
+    pub field_label: FieldLabel,
     pub layout: ThemeLayout,
 }
 
@@ -372,6 +377,10 @@ impl UsineTheme {
         });
 
         Self {
+            field_label: FieldLabel {
+                font: kit.ty.ui_medium,
+                color: colors.text,
+            },
             kit,
             colors,
             layout: ThemeLayout::default(),
@@ -393,10 +402,13 @@ impl UsineTheme {
         ScrollBarStyle::from_kit(&self.kit).hover_width(self.kit.radius.xs * 2.0)
     }
 
-    /// The same theme with form fields sized for the inspector.
-    pub fn compact(&self) -> Self {
+    /// The same theme with small secondary labels on form fields, for the inspector.
+    pub fn with_small_field_labels(&self) -> Self {
         let mut theme = self.clone();
-        theme.layout.compact_fields = true;
+        theme.field_label = FieldLabel {
+            font: self.kit.ty.small_medium,
+            color: self.colors.text_secondary,
+        };
         theme
     }
 

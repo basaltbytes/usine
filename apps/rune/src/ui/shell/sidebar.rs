@@ -70,10 +70,12 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
         )
         .child(
             col()
-                .w_full()
+                // The pane insets its content; the account row reaches both edges.
+                .mx(-8.0)
+                .h(40.0)
                 .shrink_by(0.0)
-                .py(4.0)
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
+                .border_layout()
                 .child(account::account_row(state, theme)),
         );
     sidebar.header(brand_row(state, theme)).body(body).build(k)

@@ -7,13 +7,13 @@ use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 
 use super::form::worker_form_body;
 use super::helpers::{
-    creation_failure_title, preflight_summary_pill, run_preflight_button, slot_cells_el,
-    worker_kind_label, worker_location_summary, workers_snapshot,
+    creation_failure_title, preflight_summary_pill, run_preflight_button, worker_kind_label,
+    worker_location_summary, workers_snapshot,
 };
 use super::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};
 use crate::state::{AppState, Route, day_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{Column, DataTable, data_table, empty_state};
+use crate::ui::components::{Column, DataTable, data_table, empty_state, slot_bars};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EditorLayout, create_entity_panel, dispatch_entity_save, field_divider, settings_card,
@@ -53,7 +53,7 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
         row()
             .gap(8.0)
             .center_y()
-            .child(slot_cells_el(slots, theme))
+            .children(slot_bars(slots.leased, slots.capacity, theme))
             .child(
                 text(format!("{} / {}", slots.leased, slots.capacity))
                     .font(theme.body_sm())

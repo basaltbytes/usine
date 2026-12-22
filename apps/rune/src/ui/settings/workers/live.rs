@@ -9,13 +9,13 @@ use usine_rune_core::api::types::{
 
 use super::helpers::{
     capability_label, check_checked_at, creation_failure_title, run_preflight_button,
-    slot_cells_el, worker_status,
 };
+use super::status::WorkerStatus;
 use crate::state::{AppState, Route, day_time_label, elapsed_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
     Column, DataTable, brand_mark_el, compact_empty_state, data_table, empty_state,
-    loading_skeleton_row, usine_mark_running_el,
+    loading_skeleton_row, slot_bars, usine_mark_running_el,
 };
 use crate::ui::live_clock::duration_placeholder;
 use crate::ui::markdown::sanitize_key_segment;
@@ -359,14 +359,14 @@ fn preflight_block(state: &AppState, worker: &WorkerConfigurationView, theme: &U
 
     block(
         "Last preflight",
-        Some(run_preflight_button(state, worker, "detail", theme)),
+        Some(run_preflight_button(state, worker, "detail", theme).items_end()),
         body,
         theme,
     )
 }
 
 fn status_line(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
-    let (label, tone) = worker_status(worker, theme);
+    let (label, tone) = WorkerStatus::from(worker).label(theme);
     let mut line = row()
         .key("worker-live-status")
         .role("status")
@@ -387,12 +387,14 @@ fn status_line(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
         )
         .child(el().grow(1.0));
     if let Some(slots) = worker.slots.as_ref() {
-        line = line.child(slot_cells_el(slots, theme)).child(
-            text(format!("{}/{} slots in use", slots.leased, slots.capacity))
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.text_muted)
-                .shrink_by(0.0),
-        );
+        line = line
+            .children(slot_bars(slots.leased, slots.capacity, theme))
+            .child(
+                text(format!("{}/{} slots in use", slots.leased, slots.capacity))
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.text_muted)
+                    .shrink_by(0.0),
+            );
     }
     line
 }

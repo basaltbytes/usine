@@ -4,11 +4,11 @@ use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use usine_rune_core::commands::ServerPhase;
 
 use crate::state::{AppState, Route};
-use crate::theme::{RADIUS_XXS, UsineTheme, icons};
+use crate::theme::{UsineTheme, icons};
+use crate::ui::components::slot_bars;
+use crate::ui::connections;
 
 pub(crate) const HEIGHT: f32 = 24.0;
-/// Above this many slots, the item shows its figures without one bar per slot.
-const MAX_SLOT_BARS: u64 = 24;
 
 /// Places the status bar under `split`, which keeps the rest of the window's height.
 pub(super) fn under(state: &AppState, split: El) -> El {
@@ -83,7 +83,7 @@ fn connection_item(state: &AppState, theme: &UsineTheme) -> El {
         ServerPhase::Error => (ServerPhase::Error.label(), theme.colors.run_failed),
         phase => (phase.label(), theme.colors.run_waiting),
     };
-    let instance = instance_name(state);
+    let instance = super::instance_name(state);
     item(
         "status-connection",
         format!("{status}, {instance}. Open connections"),
@@ -91,11 +91,7 @@ fn connection_item(state: &AppState, theme: &UsineTheme) -> El {
     )
     .shrink()
     .min_w(0.0)
-    .on_press(|s: &mut AppState| {
-        s.updates_modal_open = false;
-        s.add_remote_error = None;
-        s.connections_modal_open = true;
-    })
+    .on_press(connections::open_connections_modal)
     .child(dot(tone))
     .child(
         text(status)
@@ -134,7 +130,6 @@ fn slots_item(state: &AppState, theme: &UsineTheme) -> Option<El> {
     }
 
     let label = format!("{used}/{total} slots");
-    let bars = total.max(used);
     Some(
         item(
             "status-slots",
@@ -144,24 +139,7 @@ fn slots_item(state: &AppState, theme: &UsineTheme) -> Option<El> {
         .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
             s.request_navigate_tx(Route::Workers, tx);
         })
-        .children((bars <= MAX_SLOT_BARS).then(|| {
-            row()
-                .key("status-slot-bars")
-                .gap(2.0)
-                .center_y()
-                .shrink_by(0.0)
-                .a11y_hidden()
-                .children((0..bars).map(|slot| {
-                    el().size(5.0, 11.0)
-                        .shrink_by(0.0)
-                        .radius(RADIUS_XXS)
-                        .fill(if slot < used {
-                            theme.colors.run_active
-                        } else {
-                            theme.colors.surface_hover
-                        })
-                }))
-        }))
+        .children(slot_bars(used, total, theme))
         .child(figures(label, theme.colors.text_muted, theme)),
     )
 }
@@ -172,15 +150,6 @@ fn can_open(state: &AppState, route: &Route) -> bool {
         && route
             .operator_view()
             .is_none_or(|view| state.shows_view(view))
-}
-
-fn instance_name(state: &AppState) -> String {
-    let dir = &state.server.instance_dir;
-    state.server.remote_origin.clone().unwrap_or_else(|| {
-        dir.file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| dir.display().to_string())
-    })
 }
 
 fn item(key: &'static str, label: String, theme: &UsineTheme) -> El {
@@ -197,6 +166,7 @@ fn item(key: &'static str, label: String, theme: &UsineTheme) -> El {
         .hover_group()
         .hover(theme.colors.hover_strong)
         .cursor(Cursor::Pointer)
+        .focusable(true)
 }
 
 fn figures(label: String, color: Color, theme: &UsineTheme) -> El {
@@ -217,37 +187,14 @@ fn dot(color: Color) -> El {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
-    use rune::{Env, Runtime};
+    use rune::{Key, KeyEvent, Mods, Runtime};
     use usine_rune_core::api::types::FactoryOverview;
 
-    use crate::state::{AppState, Route, scenes};
-    use crate::ui::view;
+    use crate::state::{AppState, Route};
+    use crate::ui::tests_layout;
 
     fn mount(scene: &str, tweak: impl FnOnce(&mut AppState)) -> Runtime<AppState> {
-        let mut state = AppState::new(PathBuf::from("/tmp/usine-status-bar-test"), None);
-        let (_, setup) = scenes()
-            .iter()
-            .find(|(name, _)| *name == scene)
-            .unwrap_or_else(|| panic!("scene `{scene}` should exist"));
-        setup(&mut state);
-        tweak(&mut state);
-        let mut rt = Runtime::new(state, view, (1360.0, 860.0), Env::new(true, 1.0));
-        rt.frame(0.0);
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
-        rt
-    }
-
-    fn press(rt: &mut Runtime<AppState>, key: &str) {
-        let (x, y) = rt
-            .find(key)
-            .unwrap_or_else(|| panic!("`{key}` should show"));
-        rt.pointer_move(x, y);
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.frame(1.0 / 60.0);
+        tests_layout::mount_scene(scene, (1360.0, 860.0), tweak).0
     }
 
     fn rect(rt: &Runtime<AppState>, key: &str) -> [f32; 4] {
@@ -261,14 +208,36 @@ mod tests {
     #[test]
     fn items_open_their_page() {
         let mut rt = mount("workers", |_| {});
-        press(&mut rt, "status-needs-you");
+        rt.click("status-needs-you");
         assert_eq!(rt.state.route, Route::Overview);
-        press(&mut rt, "status-slots");
+        rt.click("status-slots");
         assert_eq!(rt.state.route, Route::Workers);
-        press(&mut rt, "status-running");
+        rt.click("status-running");
         assert_eq!(rt.state.route, Route::Overview);
-        press(&mut rt, "status-connection");
+        rt.click("status-connection");
         assert!(rt.state.connections_modal_open);
+    }
+
+    #[test]
+    fn the_keyboard_reaches_and_activates_an_item() {
+        let mut rt = mount("workers", |_| {});
+        let press = |rt: &mut Runtime<AppState>, key| {
+            rt.key(KeyEvent {
+                key,
+                mods: Mods::default(),
+            });
+            rt.frame(1.0 / 60.0);
+        };
+        for _ in 0..200 {
+            press(&mut rt, Key::Tab);
+            let focused = rt.elements().into_iter().find(|e| e.focused);
+            if focused.is_some_and(|e| e.key.as_deref() == Some("status-running")) {
+                press(&mut rt, Key::Text(" ".to_owned()));
+                assert_eq!(rt.state.route, Route::Overview);
+                return;
+            }
+        }
+        panic!("Tab does not reach the status bar");
     }
 
     #[test]

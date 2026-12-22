@@ -80,16 +80,9 @@ pub(super) fn worker_facts_section(worker: &WorkerConfigurationView, theme: &Usi
         .child(field_divider(theme))
         .child(fact_row(
             "Max concurrent attempts",
-            text(if worker.provisioner.is_some() {
-                format!(
-                    "{} at the same time (one machine each)",
-                    worker.max_concurrent_attempts
-                )
-            } else {
-                format!("{} at the same time", worker.max_concurrent_attempts)
-            })
-            .font(theme.tabular_sm())
-            .color(theme.colors.text),
+            text(worker.max_concurrent_attempts.to_string())
+                .font(theme.tabular_sm())
+                .color(theme.colors.text),
             theme,
         ));
 
@@ -166,54 +159,42 @@ pub(super) fn worker_facts_section(worker: &WorkerConfigurationView, theme: &Usi
                 if let Some(st) = prov_str(prov, "serverType", "server_type") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Server type",
-                        text(st.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(st.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
                 if let Some(loc) = prov_str(prov, "location", "location") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Location",
-                        text(loc.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(loc.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
                 if let Some(img) = prov_str(prov, "image", "image") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Image",
-                        text(img.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(img.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
                 if let Some(ssh_key) = prov_str(prov, "sshKey", "ssh_key") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "SSH key",
-                        text(ssh_key.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(ssh_key.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
                 if let Some(net) = prov_str(prov, "network", "network") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Network",
-                        text(net.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(net.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
                 if let Some(fw) = prov_str(prov, "firewall", "firewall") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Firewall",
-                        text(fw.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(fw.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
@@ -222,27 +203,21 @@ pub(super) fn worker_facts_section(worker: &WorkerConfigurationView, theme: &Usi
                 if let Some(snap) = prov_str(prov, "snapshot", "snapshot") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Snapshot",
-                        text(snap.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(snap.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
                 if let Some(reg) = prov_str(prov, "region", "region") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Region",
-                        text(reg.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(reg.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
                 if let Some(sz) = prov_str(prov, "size", "size") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Size",
-                        text(sz.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(sz.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
@@ -262,18 +237,14 @@ pub(super) fn worker_facts_section(worker: &WorkerConfigurationView, theme: &Usi
                 if let Some(sz) = prov_str(prov, "size", "size") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Size",
-                        text(sz.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(sz.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
                 if let Some(snap) = prov_str(prov, "snapshot", "snapshot") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Snapshot",
-                        text(snap.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(snap.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
@@ -284,9 +255,10 @@ pub(super) fn worker_facts_section(worker: &WorkerConfigurationView, theme: &Usi
         if let Some(token_env) = prov_str(prov, "tokenEnv", "token_env") {
             facts = facts.child(field_divider(theme)).child(fact_row(
                 "API token variable",
-                text(format!("Read from {token_env}"))
-                    .font(theme.mono_sm())
-                    .color(theme.colors.text_secondary),
+                mono_fact(
+                    format!("Read from {token_env}"),
+                    theme.colors.text_secondary,
+                ),
                 theme,
             ));
         }
@@ -333,14 +305,19 @@ pub(super) fn worker_facts_section(worker: &WorkerConfigurationView, theme: &Usi
         ));
         let mut limits_col = col().gap(2.0).items_end();
         if let Some(s) = shown_limits {
-            limits_col =
-                limits_col.child(text(s).font(theme.tabular_sm()).color(theme.colors.text));
+            limits_col = limits_col.child(
+                text(s)
+                    .font(theme.tabular_sm())
+                    .color(theme.colors.text)
+                    .wrap(),
+            );
         }
         if let Some(d) = derived_note {
             limits_col = limits_col.child(
                 text(d)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.text_faint),
+                    .color(theme.colors.text_faint)
+                    .wrap(),
             );
         }
         facts = facts.child(field_divider(theme)).child(fact_row(

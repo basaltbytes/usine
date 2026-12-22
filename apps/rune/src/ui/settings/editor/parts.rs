@@ -19,7 +19,7 @@ use crate::ui::components::usine_mark_running_el;
 use crate::ui::live_clock::LiveClockKind;
 
 /// Shrink factor of text that gives way before the short labels beside it.
-pub(super) const YIELD_FIRST: f32 = 1000.0;
+const YIELD_FIRST: f32 = 1000.0;
 
 /// The reason an entity could not be read, with a way to read it again.
 pub(super) fn load_error_notice(config: &EntityEditorConfig, err: &str, theme: &UsineTheme) -> El {

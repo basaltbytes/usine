@@ -6,6 +6,7 @@ use usine_rune_core::commands::AppCommand;
 
 use super::{build_scene_runtime, collect_visible_text};
 use crate::state::{AppState, Route};
+use crate::ui::tests_layout::mount_scene;
 
 fn refresh(rt: &mut Runtime<AppState>) {
     rt.invalidate();
@@ -91,6 +92,155 @@ fn dragging_and_hiding_the_inspector_carries_over_to_the_next_page() {
     assert_eq!(width(&rt, "inspector"), 0.0);
     click(&mut rt, "inspector-toggle");
     assert_eq!(width(&rt, "inspector"), 360.0);
+}
+
+#[test]
+fn dragging_an_inspector_that_the_window_squeezes_moves_its_edge_at_once() {
+    let (mut rt, _rx) = mount_scene("agent-detail", (1006.0, 620.0), |_| {});
+    let start = width(&rt, "inspector");
+    assert!(start < 320.0, "{start}");
+    let reported = |rt: &Runtime<AppState>| {
+        fn find(node: &serde_json::Value) -> Option<f64> {
+            if node["name"] == "Resize inspector" {
+                return node["range"][0].as_f64();
+            }
+            node["children"].as_array()?.iter().find_map(find)
+        }
+        find(&rt.accessibility_json()).expect("grip value") as f32
+    };
+    assert_eq!(reported(&rt), start);
+
+    let (x, y) = rt.find("inspector-grip").expect("resize grip");
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + 20.0, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(x + 20.0, y);
+    refresh(&mut rt);
+    assert_eq!(width(&rt, "inspector"), start - 20.0);
+    assert_eq!(reported(&rt), start - 20.0);
+}
+
+#[test]
+fn a_closed_inspector_takes_no_focus_and_no_keys() {
+    let (mut rt, _rx) = build_scene_runtime("agent-detail");
+    click(&mut rt, "agent-model-input-coding-agent");
+    rt.key(chord(Key::Command('i'), true));
+    refresh(&mut rt);
+    rt.key(KeyEvent::from(Key::Text("x".to_owned())));
+    refresh(&mut rt);
+    assert!(
+        !rt.state.entity_editor.dirty,
+        "typing changed a hidden field"
+    );
+
+    for _ in 0..80 {
+        rt.key(KeyEvent::from(Key::Tab));
+        rt.frame(1.0 / 60.0);
+        let focused = rt.elements().into_iter().find(|e| e.focused);
+        let path = focused.map(|e| e.path).unwrap_or_default();
+        assert!(!path.contains("/inspector/"), "{path}");
+    }
+}
+
+#[test]
+fn an_edit_can_be_discarded_while_the_inspector_is_closed() {
+    let (mut rt, _rx) = build_scene_runtime("agent-detail-unsaved");
+    click(&mut rt, "inspector-toggle");
+    assert!(
+        rt.find("entity-commit-message-agent-coding-agent")
+            .is_some()
+    );
+    click(&mut rt, "entity-discard-agent-coding-agent");
+    assert!(!rt.state.entity_editor.dirty);
+}
+
+#[test]
+fn a_narrow_header_drops_whole_items_and_keeps_the_file_name() {
+    for scene in ["agent-detail", "agent-detail-unsaved", "worker-detail"] {
+        let (rt, _rx) = mount_scene(scene, (960.0, 620.0), |_| {});
+        let elements = rt.elements();
+        let identity = elements
+            .iter()
+            .position(|e| e.key.as_deref() == Some("document-identity"));
+        let items: Vec<_> = elements.iter().filter(|e| e.parent == identity).collect();
+        assert!(items.len() >= 3, "{scene}");
+        assert!(
+            items[0].visible[2] >= 60.0,
+            "{scene} {:?}",
+            items[0].visible
+        );
+        for item in items {
+            let shown = item.visible[2] * item.visible[3];
+            let whole = item.rect[2] * item.rect[3];
+            assert!(
+                shown <= 0.0 || (shown - whole).abs() < 1.0,
+                "{scene} cuts {}: {:?} of {:?}",
+                item.path,
+                item.visible,
+                item.rect
+            );
+        }
+    }
+}
+
+#[test]
+fn read_only_worker_facts_do_not_overlap() {
+    for size in [(1360.0, 860.0), (960.0, 620.0)] {
+        for worker in ["eu-hetzner-1", "edge-sandbox-1"] {
+            let (mut rt, _rx) = mount_scene("workers", size, |_| {});
+            rt.state.navigate(Route::WorkerDetail {
+                worker: worker.into(),
+            });
+            refresh(&mut rt);
+            let texts: Vec<_> = rt
+                .elements()
+                .into_iter()
+                .filter(|e| e.path.contains("/inspector/") && e.text.is_some())
+                .collect();
+            assert!(
+                texts
+                    .iter()
+                    .any(|e| { e.text.as_deref() == Some("Max concurrent attempts") })
+            );
+            for (i, a) in texts.iter().enumerate() {
+                for b in &texts[i + 1..] {
+                    let apart = |axis: usize| {
+                        a.rect[axis] + a.rect[axis + 2] <= b.rect[axis] + 0.5
+                            || b.rect[axis] + b.rect[axis + 2] <= a.rect[axis] + 0.5
+                    };
+                    assert!(
+                        apart(0) || apart(1),
+                        "{worker} {size:?}: {:?} is drawn over {:?}",
+                        a.text,
+                        b.text
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn segmented_switches_report_their_selection() {
+    let (rt, _rx) = build_scene_runtime("agent-detail");
+    let mut selected = Vec::new();
+    fn collect(node: &serde_json::Value, out: &mut Vec<String>) {
+        if node["role"] == "radio-button"
+            && node["states"]
+                .as_array()
+                .is_some_and(|s| s.contains(&"checked".into()))
+        {
+            out.push(node["name"].as_str().unwrap_or_default().to_owned());
+        }
+        for child in node["children"].as_array().into_iter().flatten() {
+            collect(child, out);
+        }
+    }
+    collect(&rt.accessibility_json(), &mut selected);
+    for name in ["Persona prompt", "Primary Harness", "high"] {
+        assert!(selected.iter().any(|s| s == name), "{name}: {selected:?}");
+    }
 }
 
 #[test]

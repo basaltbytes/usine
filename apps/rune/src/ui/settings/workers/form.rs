@@ -139,8 +139,8 @@ pub(super) fn worker_form_sections(
             theme,
         ),
     ]);
-    let mut sections = vec![FormSection::new("Core worker settings", core).note(
-        "Concurrent attempts and Paused take effect immediately. Other changes require a restart.",
+    let mut sections = vec![FormSection::new("Core worker settings", core).constraint(
+        "Concurrent attempts and Paused apply immediately. Other changes need a restart.",
     )];
 
     if current_kind == "ssh" {
@@ -373,7 +373,7 @@ pub(super) fn worker_form_sections(
             theme,
         );
 
-        let gw_body = if gw_enabled {
+        let gateway = gw_enabled.then(|| {
             let gw_prov_key = "worker.gateway.llm_providers".to_owned();
             let current_gw_provs = get_path(&ed.form_value, &["gateway", "llm_providers"])
                 .and_then(Value::as_array)
@@ -546,20 +546,10 @@ pub(super) fn worker_form_sections(
                     gw_provs_control,
                     theme,
                 ))
-        } else {
-            text("Disabled — attempts use direct credentials on the worker.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint)
-        };
-
-        // In the inspector, the switch already says that the gateway is off.
-        let gateway = if gw_enabled || !theme.layout.compact_fields {
-            vec![gw_body]
-        } else {
-            Vec::new()
-        };
+        });
         sections.push(
-            FormSection::new("Credential gateway (optional)", gateway)
+            FormSection::new("Credential gateway (optional)", gateway.into_iter().collect())
+                .empty_card("Disabled — attempts use direct credentials on the worker.")
                 .note("Proxy GitHub and LLM credentials over a private network so secrets never enter attempts.")
                 .action(gw_toggle),
         );

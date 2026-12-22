@@ -171,6 +171,12 @@ fn owning_clipped_ancestor_y(elements: &[ElementInfo], mut idx: usize) -> Option
     None
 }
 
+/// The document header wraps what doesn't fit below its clip, so that it drops out whole.
+fn dropped_from_document_header(elements: &[ElementInfo], el: &ElementInfo) -> bool {
+    std::iter::successors(el.parent, |&i| elements[i].parent)
+        .any(|i| elements[i].key.as_deref() == Some("document-identity"))
+}
+
 fn find_dialog_rect(rt: &Runtime<AppState>) -> [f32; 4] {
     rt.elements()
         .into_iter()
@@ -198,6 +204,9 @@ fn collect_layout_violations(elements: &[ElementInfo], vw: f32, vh: f32) -> Vec<
         // Skip elements scrolled completely outside a scroll viewport on its scrolling axis,
         // without masking elements clipped by fixed non-scrollable containers.
         if (el.visible[2] <= 0.0 && in_h_scroll) || (el.visible[3] <= 0.0 && in_v_scroll) {
+            continue;
+        }
+        if el.visible[3] <= 0.0 && dropped_from_document_header(elements, el) {
             continue;
         }
 
@@ -433,12 +442,14 @@ fn stress_long_next_versions_in_updates_modal_sidebar_and_version_gate() {
             progress_rect[0] + progress_rect[2] <= dialog_rect[0] + dialog_rect[2] + 1.0,
             "downloading progress bar overflowed updates modal"
         );
-        let sb_rect = rt.presented("sidebar").expect("sidebar").0;
-        let sb_right = sb_rect[0] + sb_rect[2];
-        for sb_key in ["sidebar-brand", "sidebar-account"] {
+        for (sb_key, bounds) in [
+            ("sidebar-brand", "sidebar"),
+            ("sidebar-account", "sidebar-pane"),
+        ] {
+            let sb_rect = rt.presented(bounds).expect(bounds).0;
             let r = rt.presented(sb_key).expect(sb_key).0;
             assert!(
-                r[0] + r[2] <= sb_right + 1.5,
+                r[0] + r[2] <= sb_rect[0] + sb_rect[2] + 1.5,
                 "`{sb_key}` ({r:?}) overflowed min-width sidebar ({sb_rect:?})"
             );
         }

@@ -432,11 +432,11 @@ pub fn detail_view(
         );
     }
 
-    let compact = theme.compact();
+    let inspector_theme = theme.with_small_field_labels();
     let (persona, execution) = if editable {
         (
             Some(persona_document(state, agent, theme)),
-            execution_section(state, agent, &compact).inspect(&compact),
+            execution_section(state, agent, &inspector_theme).inspect(&inspector_theme),
         )
     } else {
         let loaded = !is_admin || state.entity_editor.entity.is_some();
