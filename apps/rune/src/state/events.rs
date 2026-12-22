@@ -475,9 +475,7 @@ impl AppState {
             } => {
                 self.sidebar_ui.folded = folded_sidebar;
                 self.reader_memory = reader;
-                for (key, folded) in folded_lanes {
-                    self.board_ui.fold_overrides.entry(key).or_insert(folded);
-                }
+                self.board_ui.fold_overrides = folded_lanes.into_iter().collect();
             }
             BackendEvent::OperatorConfigLoaded(config) => self.apply_operator_config(config, tx),
             BackendEvent::ConversationEventsLoaded {

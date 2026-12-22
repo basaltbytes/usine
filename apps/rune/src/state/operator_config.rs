@@ -86,6 +86,8 @@ fn skipped(place: &str, entries: &[impl Display]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
     use crate::state::Route;
     use crate::ui::tests::build_scene_runtime;
@@ -167,6 +169,26 @@ mod tests {
             });
             assert_eq!(rt.state.route, Route::Conversations);
             assert_eq!(rt.state.composer_input.text, "Half a message");
+        }
+    }
+
+    /// Catches a lane fold that was changed by hand and does not show after a reload.
+    #[test]
+    fn lane_folds_follow_the_file() {
+        let (mut rt, _sent) = build_scene_runtime("overview");
+        for lanes in [
+            vec![("core/done", true)],
+            vec![("core/done", false)],
+            vec![],
+        ] {
+            let lanes: HashMap<_, _> = lanes.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect();
+            let loaded = BackendEvent::PreferencesLoaded {
+                folded_lanes: lanes.clone().into_iter().collect(),
+                folded_sidebar: Default::default(),
+                reader: Default::default(),
+            };
+            rt.update(|state, tx| state.apply_backend_event(loaded, tx));
+            assert_eq!(rt.state.board_ui.fold_overrides, lanes);
         }
     }
 }
