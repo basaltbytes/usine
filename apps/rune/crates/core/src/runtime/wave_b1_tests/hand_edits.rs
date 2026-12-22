@@ -33,19 +33,22 @@ impl App {
             .store
             .get(&format!("connection:{id}"))
             .expect("token")?;
-        let stored = serde_json::from_str::<Value>(&item).ok();
-        let token = stored.and_then(|stored| Some(stored["token"].as_str()?.to_owned()));
-        Some(token.unwrap_or(item))
+        let stored: Value = serde_json::from_str(&item).expect("item");
+        Some(stored["token"].as_str().expect("token").to_owned())
     }
 
-    /// Stores `token` for connection `id` as an earlier version did, without its server.
-    pub(super) fn store_token(&self, id: &str, token: &str) {
+    /// Stores the token that `origin` issued for connection `id`.
+    pub(super) fn store_token(&self, id: &str, origin: &str, token: &str) {
+        self.store_item(id, &token_item(origin, token));
+    }
+
+    pub(super) fn store_item(&self, id: &str, item: &str) {
         let key = format!("connection:{id}");
-        self.store.set(&key, token).expect("store token");
+        self.store.set(&key, item).expect("store item");
     }
 
-    fn sign_in(&self, id: &str) {
-        self.store_token(id, "secret");
+    fn sign_in(&self, id: &str, origin: &str) {
+        self.store_token(id, origin, "secret");
     }
 
     /// Signs in to connection `id` in the browser, with `during` before the browser returns.
@@ -128,7 +131,7 @@ async fn a_sign_in_made_while_the_file_is_invalid_outlives_its_correction() {
         let tmp = TempDir::new().expect("temp dir");
         let app = App::launch_with(&tmp, &format!("{corrected},"), from_origin());
         let signed_in = app.sink.wait_for(0, running).await;
-        app.sign_in(&signed_in);
+        app.sign_in(&signed_in, ORIGIN);
 
         app.edit(&corrected.to_string());
         app.readable(true).await;
@@ -164,14 +167,14 @@ async fn a_sign_in_that_ends_after_the_correction_belongs_to_the_saved_connectio
     let mut listed = full_config();
     listed["connections"][0]["origin"] = json!(origin);
     let options = LaunchOptions {
-        origin: Some(origin),
+        origin: Some(origin.clone()),
         allow_version_mismatch: true,
         ..LaunchOptions::default()
     };
     let tmp = TempDir::new().expect("temp dir");
     let app = App::launch_with(&tmp, &format!("{listed},"), options);
     let connection_id = app.sink.wait_for(0, running).await;
-    app.store_token("a", "expired");
+    app.store_token("a", &origin, "expired");
     let corrected = listed.to_string();
     app.browser_sign_in(&connection_id, || app.edit(&corrected))
         .await;
@@ -188,7 +191,7 @@ async fn removing_a_connection_that_an_edit_broke_removes_its_entry() {
     let tmp = TempDir::new().expect("temp dir");
     let app = App::launch(&tmp, &full_config().to_string());
     app.sink.wait_for(0, running).await;
-    app.sign_in("a");
+    app.sign_in("a", "http://127.0.0.1:1");
     let mut broken = full_config();
     broken["connections"][0]["kind"] = json!("remot");
     app.edit(&broken.to_string());
@@ -206,7 +209,7 @@ async fn removing_a_connection_whose_id_is_gone_from_the_file_fails() {
     let tmp = TempDir::new().expect("temp dir");
     let app = App::launch(&tmp, &full_config().to_string());
     app.sink.wait_for(0, running).await;
-    app.sign_in("a");
+    app.sign_in("a", "http://127.0.0.1:1");
     let mut broken = full_config();
     broken["connections"][0]["id"] = json!(7);
     app.edit(&broken.to_string());
@@ -235,7 +238,7 @@ async fn one_id_is_one_connection() {
         let app = App::launch(&tmp, &config.to_string());
         app.idle().await;
         assert!(app.skipped().contains("connections[1]"));
-        app.sign_in("b");
+        app.sign_in("b", "http://127.0.0.1:2");
 
         let from = app.sink.len();
         assert_eq!(app.remove("b").await, None);

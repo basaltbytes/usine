@@ -67,20 +67,20 @@ impl SaveError {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct HandEdits {
     pub connections: bool,
-    /// The remote connections that each edit took away, oldest edit first.
-    pub left: Vec<Vec<LeftConnection>>,
+    /// The remote connections that got another ID in each edit, oldest edit first.
+    pub moved: Vec<Vec<MovedConnection>>,
     pub folds: bool,
     pub update_channel: bool,
     pub operator: bool,
 }
 
-/// A remote connection that was removed, or got another ID or origin.
+/// A remote connection that an edit gave another ID.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct LeftConnection {
+pub(crate) struct MovedConnection {
     pub id: String,
     pub origin: String,
-    /// The connection to the same server that the edit added, which is this one under a new ID.
-    pub to: Option<String>,
+    /// The new ID.
+    pub to: String,
 }
 
 /// What the file holds that the app can't use. A save writes it back as it is.
@@ -298,9 +298,9 @@ impl ConfigFile {
                 || values.folded_sidebar != old.folded_sidebar;
             self.edits.update_channel |= values.update_channel != old.update_channel;
             self.edits.operator |= values.operator != old.operator;
-            let left = left_connections(&old.connections, &values.connections, &document);
-            if !left.is_empty() {
-                self.edits.left.push(left);
+            let moved = moved_connections(&old.connections, &values.connections, &document);
+            if !moved.is_empty() {
+                self.edits.moved.push(moved);
             }
             self.saved = saved;
             self.values = values;
@@ -609,12 +609,13 @@ fn origins_of<'a>(document: &'a Document, id: &str) -> impl Iterator<Item = &'a 
         .filter_map(|entry| entry["origin"].as_str())
 }
 
-/// Returns the remote connections of `old` that `new`, read from `document`, doesn't have.
-fn left_connections(
+/// Returns the remote connections of `old` that `new`, read from `document`, has under another ID:
+/// each one is gone, and an entry for the same server is new.
+fn moved_connections(
     old: &[SavedConnection],
     new: &[SavedConnection],
     document: &Document,
-) -> Vec<LeftConnection> {
+) -> Vec<MovedConnection> {
     let has = |list: &[SavedConnection], id: &str, origin: &str| {
         list.iter().any(|conn| conn.id == id && conn.is_to(origin))
     };
@@ -624,15 +625,17 @@ fn left_connections(
         .collect();
     let remote = old.iter().filter_map(|conn| Some((conn, conn.origin()?)));
     let left = remote.filter(|(conn, origin)| !has(new, &conn.id, origin));
-    left.map(|(conn, origin)| {
+    left.filter_map(|(conn, origin)| {
         // An entry that an edit broke is still this connection.
         let broken = origins_of(document, &conn.id).any(|other| same_origin(other, origin));
-        let to = added.iter().position(|conn| !broken && conn.is_to(origin));
-        LeftConnection {
+        let to = added
+            .iter()
+            .position(|conn| !broken && conn.is_to(origin))?;
+        Some(MovedConnection {
             id: conn.id.clone(),
             origin: origin.to_owned(),
-            to: to.map(|index| added.remove(index).id.clone()),
-        }
+            to: added.remove(to).id.clone(),
+        })
     })
     .collect()
 }

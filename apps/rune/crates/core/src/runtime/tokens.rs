@@ -6,13 +6,14 @@ use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 use zeroize::Zeroizing;
 
-use crate::commands::ServerPhase;
-use crate::config::{LeftConnection, normalize_origin, same_origin};
+use crate::commands::{BackendEvent, ServerPhase};
+use crate::config::{MovedConnection, normalize_origin, same_origin};
 use crate::keychain::{SecretStore, SecretStoreError};
 use crate::runtime::actor::RuntimeActor;
 use crate::runtime::connections::ActiveTarget;
 
-/// The JSON value of a secret-store item. Earlier versions stored the token alone.
+/// The JSON value of a secret-store item. An item of another form, such as the token alone, is never
+/// used, and stays until a sign-in replaces it or its connection is removed.
 #[derive(Serialize, Deserialize)]
 struct StoredToken {
     /// The server that issued the token.
@@ -68,18 +69,18 @@ impl RuntimeActor {
         else {
             return;
         };
-        match self.stored_token(id, origin) {
+        match self.stored_token(id) {
             Ok(Some(stored)) if !same_origin(&stored.origin, origin) => {}
             _ => self.delete_token(id),
         }
     }
 
-    /// Deletes the token of connection `id` to `origin`, which was removed from the file, unless
-    /// the file has another entry with this ID for the server that issued it.
-    pub(super) fn forget_removed_token(&self, id: &str, origin: &str) {
+    /// Deletes the token of connection `id`, which was removed from the file, unless the file has
+    /// another entry with this ID for the server that issued it.
+    pub(super) fn forget_removed_token(&self, id: &str) {
         let others = self.config.origins_of(id);
         let used = !others.is_empty()
-            && self.stored_token(id, origin).is_ok_and(|stored| {
+            && self.stored_token(id).is_ok_and(|stored| {
                 stored.is_some_and(|stored| others.iter().any(|o| same_origin(o, &stored.origin)))
             });
         if !used {
@@ -88,32 +89,35 @@ impl RuntimeActor {
     }
 
     /// Moves the tokens of connections that got another ID in the file.
-    pub(super) fn follow_left_connections(&self, left: &[LeftConnection]) {
-        // Two connections can swap their IDs, so this reads every token before it writes one. The
-        // read also binds a token of an earlier version to the origin its connection had until now.
+    pub(super) fn move_tokens(&self, moved: &[MovedConnection]) {
+        // Two connections can swap their IDs, so this reads every token before it writes one.
         let mut moves = Vec::new();
-        for LeftConnection { id, origin, to } in left {
-            match (self.token_for(id, origin), to) {
-                (Ok(Some(token)), Some(to)) => moves.push((id, to, origin, token)),
-                (Ok(_), _) => {}
-                (Err(err), _) => {
+        for MovedConnection { id, origin, to } in moved {
+            match self.token_for(id, origin) {
+                Ok(Some(token)) => moves.push((id, to, origin, token)),
+                Ok(None) => {}
+                Err(err) => {
                     warn!(connection_id = %id, error = %err, "Failed to read the token of an edited connection");
                 }
             }
         }
-        let mut moved = Vec::new();
+        let mut done = Vec::new();
         for (from, to, origin, token) in &moves {
             match self.store_token(to, origin, token) {
                 Ok(()) => {
                     info!(connection_id = %to, old_id = %from, "Moved a sign-in to the new ID of its connection");
-                    moved.push(*from);
+                    done.push(*from);
                 }
                 Err(err) => {
                     warn!(connection_id = %to, old_id = %from, error = %err, "Failed to move a sign-in to a new ID");
+                    self.sink.emit(BackendEvent::ActionFinished {
+                        label: "Keep the sign-in of a connection with a new ID".to_owned(),
+                        error: Some(format!("{err}. Sign in again.")),
+                    });
                 }
             }
         }
-        for from in moved {
+        for from in done {
             if !moves.iter().any(|(_, to, ..)| *to == from) {
                 self.delete_token(from);
             }
@@ -121,7 +125,7 @@ impl RuntimeActor {
     }
 
     fn token_for(&self, id: &str, origin: &str) -> Result<Option<String>, SecretStoreError> {
-        let stored = self.stored_token(id, origin)?;
+        let stored = self.stored_token(id)?;
         let issued_here = |stored: &StoredToken| same_origin(&stored.origin, origin);
         if stored.as_ref().is_some_and(|stored| !issued_here(stored)) {
             info!(connection_id = %id, "Not using a saved token, because another server issued it");
@@ -129,32 +133,16 @@ impl RuntimeActor {
         Ok(stored.filter(issued_here).map(|stored| stored.token))
     }
 
-    /// Reads the item of connection `id`. One that an earlier version stored doesn't say who
-    /// issued the token, so this binds it to `origin`, the server of the connection at this moment.
-    fn stored_token(
-        &self,
-        id: &str,
-        origin: &str,
-    ) -> Result<Option<StoredToken>, SecretStoreError> {
+    fn stored_token(&self, id: &str) -> Result<Option<StoredToken>, SecretStoreError> {
         let secret = self.with_store(|store| store.get(&key(id)))?;
-        let Some(secret) = secret.map(Zeroizing::new).filter(|s| !s.trim().is_empty()) else {
+        let Some(secret) = secret.map(Zeroizing::new) else {
             return Ok(None);
         };
-        if let Ok(stored) = serde_json::from_str::<StoredToken>(&secret) {
-            return Ok(Some(stored));
+        let stored = serde_json::from_str(&secret).ok();
+        if stored.is_none() {
+            info!(connection_id = %id, "Not using a saved token, because its server is unknown");
         }
-        let names_a_server = same_origin(origin, origin);
-        if !names_a_server || secret.starts_with('{') {
-            warn!(connection_id = %id, "Not using a saved token, because its server is unknown");
-            return Ok(None);
-        }
-        // Without this write, a later edit of the origin could bind the token to another server.
-        self.store_token(id, origin, &secret)?;
-        info!(connection_id = %id, "Bound the token of an earlier version to its server");
-        Ok(Some(StoredToken {
-            origin: origin.to_owned(),
-            token: secret.to_string(),
-        }))
+        Ok(stored)
     }
 
     fn delete_token(&self, id: &str) {

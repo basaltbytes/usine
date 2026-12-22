@@ -247,6 +247,11 @@ fn dir_contains_text(dir: &Path, needle: &str) -> bool {
     false
 }
 
+/// The keychain item of a connection that signed in to `origin`.
+fn token_item(origin: &str, token: &str) -> String {
+    json!({ "origin": origin, "token": token }).to_string()
+}
+
 fn default_remote_state(release: &str, token: &str) -> Arc<Mutex<RemoteServerState>> {
     Arc::new(Mutex::new(RemoteServerState {
         versions: json!({
@@ -939,7 +944,7 @@ async fn remote_browser_signin_handles_pkce_guards_loopback_noweb_sse_signout_an
     // 4. Mid-session HTTP 401 deletes keychain token and lands signed out.
     state.lock().expect("lock").valid_token = Some("usine_tok_revoked_mid".to_owned());
     store
-        .set(&keychain_key, "usine_tok_revoked_mid")
+        .set(&keychain_key, &token_item(&origin, "usine_tok_revoked_mid"))
         .expect("seed token");
     let before_reconnect = sink.len();
     handle.send(AppCommand::SelectConnection {
@@ -1718,12 +1723,13 @@ async fn startup_401_on_stored_remote_token_clears_keychain_and_lands_signed_out
     let tmp = TempDir::new().expect("temp dir 401");
     let paths = temp_paths(&tmp);
     let mut cfg_file = crate::config::PersistedConfig::default();
+    let stale = token_item(&origin, "revoked-stale-token");
     let conn_id = cfg_file.upsert_remote_connection(origin, Some("Stale Remote".to_owned()));
     cfg_file.save(&paths.config_file).expect("save config");
 
     let store = Arc::new(MemorySecretStore::persistent());
     let key = format!("connection:{conn_id}");
-    store.set(&key, "revoked-stale-token").expect("seed stale");
+    store.set(&key, &stale).expect("seed stale");
 
     let sink = Arc::new(EventRecorder::new());
     let mut cfg = ActorStartConfig::new(
