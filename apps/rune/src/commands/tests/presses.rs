@@ -123,7 +123,7 @@ fn a_held_zoom_key_goes_on() {
 #[test]
 fn a_second_press_on_the_task_page_sends_nothing_until_the_first_is_answered() {
     let keymap = json!({
-        "mod+e": "run.again",
+        "mod+e": "run.run-again",
         "mod+j": "run.retry",
         "mod+u": "run.approve",
         "mod+y": "run.resolve",

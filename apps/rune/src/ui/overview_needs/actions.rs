@@ -277,9 +277,12 @@ pub(super) fn build_active_need_actions(
                         )
                         .variant(ButtonVariant::Contrast)
                         .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| {
-                            s.start_need_action(NeedAction::Retry(rid.clone()))
-                        })
+                        .page_action(
+                            ids::NEED_RETRY.on(&need_id),
+                            format!("Retry · {title}"),
+                            !busy,
+                            move |s| s.start_need_action(NeedAction::Retry(rid.clone())),
+                        )
                         .build(&theme.kit)
                         .key(format!("{prefix}-retry-{need_id}")),
                     );
@@ -288,22 +291,25 @@ pub(super) fn build_active_need_actions(
                     for (o_idx, outcome) in outcomes.into_iter().enumerate() {
                         let rid = run_id.to_owned();
                         let aid = attempt_id.to_owned();
-                        let out_label = outcome.clone();
                         actions = actions.child(
-                            Button::new(format!("Pick: {out_label}"))
-                                .disabled(busy)
+                            Button::new(format!("Pick: {outcome}"))
                                 .variant(ButtonVariant::Neutral)
                                 .control_size(ControlSize::Small)
-                                .on_press(move |s: &mut AppState| {
-                                    s.start_run_action(
-                                        &rid,
-                                        RunActionKind::PickOutcome {
-                                            attempt_id: aid.clone(),
-                                            outcome: outcome.clone(),
-                                        },
-                                        "Picking outcome…",
-                                    );
-                                })
+                                .page_action(
+                                    ids::NEED_PICK_OUTCOME.on(format!("{outcome}/{need_id}")),
+                                    format!("Pick: {outcome} · {title}"),
+                                    !busy,
+                                    move |s| {
+                                        s.start_run_action(
+                                            &rid,
+                                            RunActionKind::PickOutcome {
+                                                attempt_id: aid.clone(),
+                                                outcome: outcome.clone(),
+                                            },
+                                            "Picking outcome…",
+                                        );
+                                    },
+                                )
                                 .build(&theme.kit)
                                 .key(format!("{prefix}-pick-{need_id}-{o_idx}")),
                         );
@@ -316,15 +322,20 @@ pub(super) fn build_active_need_actions(
                         button("Apply CI labels")
                             .variant(ButtonVariant::Neutral)
                             .control_size(ControlSize::Small)
-                            .on_press(move |s: &mut AppState| {
-                                s.start_run_action(
-                                    &rid,
-                                    RunActionKind::ApplyCiLabels {
-                                        attempt_id: aid.clone(),
-                                    },
-                                    "Applying CI labels…",
-                                );
-                            })
+                            .page_action(
+                                ids::NEED_APPLY_CI_LABELS.on(&need_id),
+                                format!("Apply CI labels · {title}"),
+                                !busy,
+                                move |s| {
+                                    s.start_run_action(
+                                        &rid,
+                                        RunActionKind::ApplyCiLabels {
+                                            attempt_id: aid.clone(),
+                                        },
+                                        "Applying CI labels…",
+                                    );
+                                },
+                            )
                             .build(&theme.kit)
                             .key(format!("{prefix}-ci-{need_id}")),
                     );
@@ -357,7 +368,7 @@ pub(super) fn build_active_need_actions(
                             if compact {
                                 s.notification_tray_open = false;
                             }
-                            s.run_command(ids::NAV_WORKER.on(target_worker.as_str()), tx);
+                            s.follow_link(ids::WORKER_OPEN.on(target_worker.as_str()), tx);
                         })
                         .build(&theme.kit)
                         .key(format!("{prefix}-open-worker-{need_id}")),
@@ -378,7 +389,7 @@ pub(super) fn build_active_need_actions(
                             if compact {
                                 s.notification_tray_open = false;
                             }
-                            s.run_command(ids::NAV_WORKER.on(target_worker.as_str()), tx);
+                            s.follow_link(ids::WORKER_OPEN.on(target_worker.as_str()), tx);
                         })
                         .build(&theme.kit)
                         .key(format!("{prefix}-open-worker-{need_id}")),
@@ -406,11 +417,11 @@ pub(super) fn build_active_need_actions(
                     button("Settings")
                         .variant(ButtonVariant::Neutral)
                         .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| {
+                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                             if compact {
                                 s.notification_tray_open = false;
                             }
-                            s.request_navigate(Route::InstanceSettings);
+                            s.follow_link(ids::NAV_SETTINGS, tx);
                         })
                         .build(&theme.kit)
                         .key(format!("{prefix}-open-settings-{need_id}")),
@@ -424,7 +435,7 @@ pub(super) fn build_active_need_actions(
                 let target_worker = worker.to_owned();
                 let running = need.running_count().unwrap_or(0);
                 let discarding = state.workers_ui.discarding.contains(worker);
-                let disabled = running > 0 || discarding || busy;
+                let enabled = running == 0 && !discarding && !busy;
                 let mut discard_btn = Button::new(if discarding {
                     "Discarding…"
                 } else {
@@ -432,19 +443,21 @@ pub(super) fn build_active_need_actions(
                 })
                 .variant(ButtonVariant::Danger)
                 .control_size(ControlSize::Small)
-                .disabled(disabled);
-                if running > 0 {
-                    discard_btn = discard_btn
-                        .help("Wait for running attempts on this worker to finish first");
-                }
-                if !disabled {
-                    discard_btn = discard_btn.on_press(move |s: &mut AppState| {
+                .page_action(
+                    ids::NEED_DISCARD_LEFTOVERS.on(&need_id),
+                    format!("Discard leftovers · {title}"),
+                    enabled,
+                    move |s| {
                         s.workers_ui.discard_errors.remove(&target_worker);
                         s.workers_ui.discarding.insert(target_worker.clone());
                         s.send(AppCommand::DiscardWorkerLeftovers {
                             worker: target_worker.clone(),
                         });
-                    });
+                    },
+                );
+                if running > 0 {
+                    discard_btn = discard_btn
+                        .help("Wait for running attempts on this worker to finish first");
                 }
                 actions = actions.child(
                     discard_btn
@@ -485,6 +498,10 @@ pub(super) fn build_active_need_actions(
 
     actions = actions.children(reading_actions(need, prefix, &need_id, status, theme));
 
+    let dismiss = ids::NEED_DISMISS.on(&need_id);
+    let dismiss_title = format!("Dismiss · {title}");
+    page::denied(dismiss.clone(), &dismiss_title, &can_dismiss);
+    let dismiss_run = need.run_id().map(str::to_owned);
     let mut dismiss_btn = button(
         pending
             .filter(|action| matches!(action, NeedAction::Dismiss { .. }))
@@ -492,22 +509,20 @@ pub(super) fn build_active_need_actions(
     )
     .variant(ButtonVariant::GhostMuted)
     .control_size(ControlSize::Small)
-    .disabled(busy || !can_dismiss.allowed);
+    .page_action(
+        dismiss,
+        dismiss_title,
+        !busy && can_dismiss.allowed,
+        move |s| {
+            s.start_need_action(NeedAction::Dismiss {
+                id: attention_id.clone(),
+                revision: revision.clone(),
+                run_id: dismiss_run.clone(),
+            });
+        },
+    );
     if let Some(reason) = can_dismiss.reason_plain() {
         dismiss_btn = dismiss_btn.help(reason);
-    }
-    if can_dismiss.allowed {
-        dismiss_btn = dismiss_btn.on_press({
-            let id = attention_id.clone();
-            let run_id = need.run_id().map(str::to_owned);
-            move |s: &mut AppState| {
-                s.start_need_action(NeedAction::Dismiss {
-                    id: id.clone(),
-                    revision: revision.clone(),
-                    run_id: run_id.clone(),
-                });
-            }
-        });
     }
     actions.child(
         dismiss_btn

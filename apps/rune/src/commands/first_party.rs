@@ -6,7 +6,8 @@ use usine_rune_core::commands::AppCommand;
 
 use super::{Command, CommandCall, CommandId, PageTarget, Section, Target, ids};
 use crate::state::{AppState, Route};
-use crate::ui::{connections, loops, palette, settings, shell};
+use crate::ui::components::open_external_url;
+use crate::ui::{connections, loops, notification_tray, palette, settings, shell, updates};
 
 const fn key(c: char) -> Chord {
     Chord::new(ChordKey::Char(c))
@@ -62,14 +63,43 @@ fn actions() -> Vec<Command> {
             connections::open_connections_modal(s);
         })
         .unlisted(),
+        Command::new(ids::UPDATES_OPEN, "Updates…", |s, _| {
+            updates::open_updates_modal(s);
+        })
+        .when(no_surface_over_page),
+        Command::new(ids::ACCOUNT_SIGN_OUT, "Sign out", |s, _| {
+            s.sidebar_ui.account_menu_open = false;
+            s.sign_out_confirm_open = true;
+        })
+        .available(shell::can_sign_out)
+        .when(no_surface_over_page),
+        Command::new(ids::SUPERVISOR_TOGGLE, "Ask the supervisor", |s, _| {
+            s.toggle_conversation_panel();
+        })
+        .available(|s| shows_toolbar(s) && s.shows_conversations())
+        .when(no_surface_over_page),
+        Command::new(ids::TRAY_TOGGLE, "Needs attention", |s, _| {
+            notification_tray::toggle(s);
+        })
+        .available(shows_toolbar)
+        .when(no_surface_over_page),
+        Command::new(ids::BROWSER_OPEN, "Open in browser", |s, tx| {
+            if let Some(url) = s.server.url.clone() {
+                open_external_url(s, &url, tx);
+            }
+        })
+        .available(|s| shows_toolbar(s) && s.server.url.is_some()),
         Command::new(ids::PALETTE_OPEN, "Jump", |s, _| palette::toggle(s))
             .unlisted()
             .chord(primary('k'))
-            .available(|s| {
-                s.can_read_overview() && (s.palette_open || !shell::dialog_blocks_palette(s))
-            })
-            .when(|_, _| true),
+            .available(AppState::can_read_overview)
+            .when(|s, _| s.palette_open || !shell::dialog_blocks_palette(s)),
     ]
+}
+
+/// Whether the window shows the toolbar with its controls.
+fn shows_toolbar(state: &AppState) -> bool {
+    shell::shows_shell(state) && state.can_read_overview()
 }
 
 fn starts_conversations(state: &AppState) -> bool {
@@ -113,16 +143,40 @@ fn project_page(
     .available(AppState::can_read_overview)
     .when(no_surface_over_page)
     .targets(move |s| {
-        let projects = s.ordered_projects().into_iter().map(|project| Target {
-            id: project.project_id().into_owned(),
-            title: format!("{} · {title}", project.display_name()),
-        });
-        projects.filter(|project| shows(s, &project.id)).collect()
+        let target = |id: &str, name: &str| Target {
+            id: id.to_owned(),
+            title: format!("{name} · {title}"),
+        };
+        let mut projects: Vec<Target> = s
+            .ordered_projects()
+            .into_iter()
+            .map(|project| target(&project.project_id(), project.display_name()))
+            .collect();
+        // A page can belong to a project that Overview doesn't list. It still links to the others.
+        if let Some(open) = s.route.active_project()
+            && !projects.iter().any(|project| project.id == open)
+        {
+            let name = s.project_by_id(open).map_or(open, |p| p.display_name());
+            projects.push(target(open, name));
+        }
+        projects.retain(|project| shows(s, &project.id));
+        projects
     })
 }
 
+/// During setup, only the instance's own pages link to one another.
 fn configures(state: &AppState) -> bool {
-    !state.in_setup() && state.shows_view(OperatorView::Configuration)
+    let shown = Some(OperatorView::Configuration);
+    state.shows_view(OperatorView::Configuration)
+        && (!state.in_setup() || state.route.operator_view() == shown)
+}
+
+/// An upgrade that waits links to the settings, during setup too.
+fn opens_settings(state: &AppState) -> bool {
+    let needs = state.overview.as_ref().map_or(&[][..], |o| o.needs_you());
+    let upgrade_waits = needs.iter().any(|need| need.tag() == "UpgradeDrainNeed");
+    administers(state)
+        || upgrade_waits && state.shows_view(OperatorView::Configuration) && state.is_admin()
 }
 
 fn administers(state: &AppState) -> bool {
@@ -202,11 +256,11 @@ fn destinations() -> Vec<Command> {
             },
         ),
         destination(
-            ids::NAV_NEW_PROJECT,
+            ids::PROJECT_NEW,
             "New project",
             "",
             Route::NewProject,
-            administers,
+            |s| !s.in_setup() && administers(s),
         ),
         destination(
             ids::NAV_AGENTS,
@@ -241,7 +295,7 @@ fn destinations() -> Vec<Command> {
             "Instance · Settings",
             "Providers, repositories, and upgrades",
             Route::InstanceSettings,
-            administers,
+            opens_settings,
         ),
         destination(
             ids::NAV_ACCESS,
@@ -262,8 +316,10 @@ fn destinations() -> Vec<Command> {
             "Tokens",
             "API access tokens",
             Route::Tokens,
-            |s| !s.in_setup() && s.shows_view(OperatorView::Tokens),
-        ),
+            |_| true,
+        )
+        // Without access to a project, a member still manages their own tokens.
+        .available(|s| !s.can_read_overview() || shell::lists_tokens(s)),
     ]
 }
 
@@ -291,11 +347,11 @@ fn row_commands() -> Vec<Command> {
         })
         .target_form(|target| !target.ends_with('/')),
         opens(ids::LOOP_OPEN, settings::agents::open_loop),
-        opens(ids::NAV_AGENT, |s, agent, tx| {
+        opens(ids::AGENT_OPEN, |s, agent, tx| {
             let agent = agent.to_owned();
             s.request_navigate_tx(Route::AgentDetail { agent }, tx);
         }),
-        opens(ids::NAV_WORKER, |s, worker, tx| {
+        opens(ids::WORKER_OPEN, |s, worker, tx| {
             let worker = worker.to_owned();
             s.request_navigate_tx(Route::WorkerDetail { worker }, tx);
         }),
@@ -326,7 +382,7 @@ fn row_commands() -> Vec<Command> {
         })
         .unlisted()
         .available(AppState::shows_conversations),
-        Command::new(ids::SIDEBAR_MORE_CONVERSATIONS, "Show more", |s, _| {
+        Command::new(ids::CONVERSATION_SHOW_MORE, "Show more", |s, _| {
             s.show_more_sidebar_conversations();
         })
         .unlisted()
@@ -367,13 +423,20 @@ pub(crate) fn task_route(target: &str) -> Option<Route> {
 
 fn loop_commands() -> Vec<Command> {
     let flow = |id, title, run: fn(&mut AppState)| {
-        Command::new(id, title, move |s, _| run(s))
+        let run = move |s: &mut AppState, tx: &mut Tx| {
+            run(s);
+            // The camera moves without a render, but the palette needs one to close.
+            if !s.palette_open {
+                tx.live_only();
+            }
+        };
+        Command::new(id, title, run)
             .section(Section::Page)
-            .available(loops::flow_in_view)
-            .when(|s: &AppState, tx: &Tx| !s.palette_open && !tx.text_focused())
+            .available(loops::shows_flow)
+            .when(|s, tx| !s.palette_open && !tx.text_focused() && !loops::covers_flow(s))
     };
     vec![
-        Command::new(ids::LOOPS_SAVE, "Save the Flow", |s, _| {
+        Command::new(ids::FLOW_SAVE, "Save the Flow", |s, _| {
             loops::save_flow_changes(s);
         })
         .section(Section::Page)
@@ -427,6 +490,12 @@ fn page_commands() -> Vec<Command> {
         (ids::NEED_APPROVE, Optional),
         (ids::NEED_CANCEL, Optional),
         (ids::NEED_RESET_BUDGET, Optional),
+        (ids::NEED_DISMISS, Optional),
+        (ids::NEED_RETRY, Optional),
+        (ids::NEED_PICK_OUTCOME, Required),
+        (ids::NEED_APPLY_CI_LABELS, Optional),
+        // It deletes work without asking, so a key has to name the entry.
+        (ids::NEED_DISCARD_LEFTOVERS, Required),
         (ids::NEED_OPERATE, Required),
         (ids::LANE_FOLD, Required),
         (ids::LANE_UNFOLD, Required),
@@ -437,7 +506,7 @@ fn page_commands() -> Vec<Command> {
         (ids::PROVIDER_CONNECT, Required),
         (ids::PROVIDER_DISCONNECT, Required),
         (ids::REPOSITORY_NEW, None),
-        (ids::MEMBER_ADD, None),
+        (ids::MEMBER_NEW, None),
         (ids::UPGRADE_CHECK, None),
         (ids::UPGRADE_START, Required),
     ];

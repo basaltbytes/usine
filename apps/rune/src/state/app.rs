@@ -172,6 +172,7 @@ impl AppState {
             dismissed_expanded: false,
             tray_dismissed_expanded: false,
             live_clocks: LiveClockStore::new(),
+            overview_origins: Default::default(),
             deterministic_now_ms: None,
             empty_diff_state: DiffState::default(),
         }
@@ -403,7 +404,9 @@ impl AppState {
             consider(Duration::from_secs(1));
         }
 
-        if (self.route == Route::Overview || self.notification_tray_open)
+        let on_overview =
+            |section| self.route == Route::Overview && self.slots.overview.lists(section);
+        if (on_overview("needs-attention") || self.notification_tray_open)
             && !self.attention_first_seen.is_empty()
         {
             consider(Duration::from_secs(15));
@@ -418,10 +421,10 @@ impl AppState {
 
         match &self.route {
             Route::Overview => {
-                if !self.desk.running.is_empty() {
+                if on_overview("running") && !self.desk.running.is_empty() {
                     consider(Duration::from_secs(1));
                 }
-                if !self.desk.last_outcomes.is_empty()
+                if (on_overview("recent-runs") && !self.desk.last_outcomes.is_empty())
                     || self.desk.polls.iter().any(|p| p.polled_at.is_some())
                 {
                     consider(Duration::from_secs(15));

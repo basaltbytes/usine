@@ -4,7 +4,8 @@ use rune::{El, Tx, col, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::OperatorView;
 
-use crate::state::{AppState, Route};
+use crate::commands::ids;
+use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, page_header, page_scroll};
 
@@ -33,7 +34,7 @@ pub(super) fn page_not_shown_view(state: &AppState, view: OperatorView, theme: &
                         .variant(ButtonVariant::Contrast)
                         .control_size(ControlSize::Regular)
                         .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                            s.request_navigate_tx(Route::Overview, tx)
+                            s.run_command(ids::NAV_OVERVIEW, tx);
                         })
                         .build(&theme.kit)
                         .key("page-not-shown-overview-btn"),
@@ -65,7 +66,7 @@ pub(super) fn no_project_access(state: &AppState, theme: &UsineTheme) -> El {
             Button::new("Tokens")
                 .variant(ButtonVariant::Contrast)
                 .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                    s.request_navigate_tx(Route::Tokens, tx)
+                    s.run_command(ids::NAV_TOKENS, tx);
                 })
                 .build(&theme.kit)
                 .key("no-access-tokens"),
@@ -92,7 +93,7 @@ pub(super) fn access_restricted_view(theme: &UsineTheme) -> El {
                         .variant(ButtonVariant::Contrast)
                         .control_size(ControlSize::Regular)
                         .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                            s.request_navigate_tx(Route::Overview, tx)
+                            s.run_command(ids::NAV_OVERVIEW, tx);
                         })
                         .build(&theme.kit)
                         .key("access-restricted-overview-btn"),

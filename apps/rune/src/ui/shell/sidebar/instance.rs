@@ -93,7 +93,7 @@ fn agents(state: &AppState, theme: &UsineTheme) -> Vec<El> {
                 .description(harness),
             format!("nav-agent-{}", sanitize_key_segment(&agent.name)),
             current == Some(agent.name.as_str()),
-            ids::NAV_AGENT.on(agent.name.as_str()),
+            ids::AGENT_OPEN.on(agent.name.as_str()),
             theme,
         ));
     }
@@ -102,7 +102,7 @@ fn agents(state: &AppState, theme: &UsineTheme) -> Vec<El> {
             TreeRow::new(agent.name.clone()).not_loaded(theme),
             format!("nav-agent-{}", sanitize_key_segment(&agent.name)),
             current == Some(agent.name.as_str()),
-            ids::NAV_AGENT.on(agent.name.as_str()),
+            ids::AGENT_OPEN.on(agent.name.as_str()),
             theme,
         ));
     }
@@ -140,7 +140,7 @@ fn workers(state: &AppState, theme: &UsineTheme) -> Vec<El> {
             row,
             format!("nav-worker-{}", sanitize_key_segment(name)),
             current == Some(name),
-            ids::NAV_WORKER.on(name),
+            ids::WORKER_OPEN.on(name),
             theme,
         )
     };

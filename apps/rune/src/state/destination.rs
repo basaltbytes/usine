@@ -3,6 +3,7 @@
 use rune::Tx;
 
 use super::{AppState, PendingConnectionSwitch, Route};
+use crate::commands::CommandCall;
 use crate::ui::loops::PendingLeave;
 
 /// What the Conversations page opens on.
@@ -83,6 +84,17 @@ impl AppState {
         if self.route != prev {
             tx.instant();
         }
+    }
+
+    /// Runs the command of a link in a page's content. The next page fades in, where the same
+    /// command from the sidebar, the palette, or a key swaps the pages at once. Returns whether
+    /// the command was available.
+    pub fn follow_link(&mut self, link: impl Into<CommandCall>, tx: &mut Tx) -> bool {
+        let ran = self.run_command(link, tx);
+        if ran {
+            tx.animated();
+        }
+        ran
     }
 
     fn open_conversation(&mut self, target: ConversationTarget) {

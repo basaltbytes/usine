@@ -11,10 +11,10 @@ pub(crate) use entries::entries;
 
 use chrono::{DateTime, Utc};
 use rune::{Align, Cursor, El, Tx, col, icon, row, text};
-use std::collections::HashMap;
-use usine_rune_core::api::types::{
-    BoardItemLink, DeskView, FactoryOverview, PollStatusView, ProjectView,
-};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use usine_rune_core::api::types::{BoardItemLink, DeskView, PollStatusView};
 
 use crate::commands::task_target;
 use crate::state::{AppState, full_time_label};
@@ -171,6 +171,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         theme,
     );
 
+    state.overview_origins.clear();
     let sections = state.slots.overview.contents(state);
     let content = col()
         .key("overview-content")
@@ -180,99 +181,91 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
     page_scroll("overview-scroll", content, theme)
 }
 
-/// Pre-indexed O(1) lookup table built once for a section with rows, so that its rows never
-/// linearly scan `identities` or sort `ordered_projects`.
-struct OriginLookup<'a> {
-    by_item_key: HashMap<&'a str, &'a BoardItemLink>,
-    project_by_repo: HashMap<&'a str, String>,
-    ordered_projects: Vec<&'a ProjectView>,
+/// The [`Origins`] of the current render, built for the first section that has rows.
+#[derive(Default)]
+pub(crate) struct OriginCache(RefCell<Option<Rc<Origins>>>);
+
+impl OriginCache {
+    fn clear(&self) {
+        self.0.take();
+    }
+
+    fn get(&self, state: &AppState) -> Rc<Origins> {
+        let mut origins = self.0.borrow_mut();
+        let origins = origins.get_or_insert_with(|| Rc::new(Origins::of_desk(state)));
+        origins.clone()
+    }
 }
 
-impl<'a> OriginLookup<'a> {
-    fn build(state: &'a AppState) -> Self {
-        let ordered_projects = state.ordered_projects();
-        let mut by_item_key: HashMap<&'a str, &'a BoardItemLink> = HashMap::new();
-        if let Some(overview) = &state.overview {
-            let identities = match overview {
-                FactoryOverview::Ready { identities, .. }
-                | FactoryOverview::NeedsSetup { identities, .. } => identities,
-            };
-            by_item_key.reserve(identities.len() * 2);
-            for identity in identities {
-                let Some(origin) = identity
-                    .items
-                    .iter()
-                    .filter(|m| m.kind == "issue")
-                    .min_by_key(|m| m.number)
-                    .or_else(|| identity.items.iter().min_by_key(|m| m.number))
-                else {
-                    continue;
-                };
-                by_item_key
-                    .entry(identity.item_key.as_str())
-                    .or_insert(origin);
-                for member in &identity.items {
-                    by_item_key
-                        .entry(member.item_key.as_str())
-                        .or_insert(origin);
-                }
+/// The task and the project that each row of the desk belongs to.
+struct Origins {
+    task_by_item: HashMap<String, BoardItemLink>,
+    project_by_repository: HashMap<String, String>,
+}
+
+impl Origins {
+    fn of_desk(state: &AppState) -> Self {
+        let desk = &state.desk;
+        let running = desk.running.iter();
+        let closed = desk.last_outcomes.iter();
+        let runs = running
+            .map(|entry| (&entry.run.repository, entry.item.as_ref()))
+            .chain(closed.map(|entry| (&entry.run.repository, entry.item.as_ref())));
+        let stalled = desk.not_moving.iter();
+        let rows = runs.chain(stalled.map(|entry| (&entry.repository, Some(&entry.item))));
+
+        let mut project_by_repository: HashMap<String, String> = HashMap::new();
+        let mut unresolved: HashSet<&str> = HashSet::new();
+        for (repository, item) in rows {
+            unresolved.extend(item.map(|item| item.item_key.as_str()));
+            if !project_by_repository.contains_key(repository)
+                && let Some(project) = state.project_for_repository(repository)
+            {
+                project_by_repository.insert(repository.clone(), project);
             }
         }
 
-        let mut project_by_repo: HashMap<&'a str, String> =
-            HashMap::with_capacity(ordered_projects.len() * 2);
-        for project in &ordered_projects {
-            let pid = project.project_id().into_owned();
-            project_by_repo
-                .entry(project.repository.as_str())
-                .or_insert_with(|| pid.clone());
-            for repo in &project.repositories {
-                project_by_repo
-                    .entry(repo.as_str())
-                    .or_insert_with(|| pid.clone());
+        let mut task_by_item = HashMap::with_capacity(unresolved.len());
+        let mut settle = |key: &str, origin: &BoardItemLink| {
+            if unresolved.remove(key) {
+                task_by_item.insert(key.to_owned(), origin.clone());
             }
-            for lane in &project.board.lanes {
-                for card in lane.items() {
-                    let Some(origin) = card.origin_item() else {
-                        continue;
-                    };
-                    by_item_key.entry(card.item_key.as_str()).or_insert(origin);
+        };
+        let identities = state.overview.as_ref().map_or(&[][..], |o| o.identities());
+        for identity in identities {
+            let issues = identity.items.iter().filter(|m| m.kind == "issue");
+            let origin = issues
+                .min_by_key(|m| m.number)
+                .or_else(|| identity.items.iter().min_by_key(|m| m.number));
+            if let Some(origin) = origin {
+                settle(&identity.item_key, origin);
+                for member in &identity.items {
+                    settle(&member.item_key, origin);
+                }
+            }
+        }
+        for project in state.ordered_projects() {
+            for card in project.board.lanes.iter().flat_map(|lane| lane.items()) {
+                if let Some(origin) = card.origin_item() {
+                    settle(&card.item_key, origin);
                     for member in &card.items {
-                        by_item_key
-                            .entry(member.item_key.as_str())
-                            .or_insert(origin);
+                        settle(&member.item_key, origin);
                     }
                 }
             }
         }
-
         Self {
-            by_item_key,
-            project_by_repo,
-            ordered_projects,
+            task_by_item,
+            project_by_repository,
         }
     }
 
-    fn resolve(&self, item: &'a BoardItemLink) -> &'a BoardItemLink {
-        self.by_item_key
-            .get(item.item_key.as_str())
-            .copied()
-            .unwrap_or(item)
+    fn resolve<'a>(&'a self, item: &'a BoardItemLink) -> &'a BoardItemLink {
+        self.task_by_item.get(&item.item_key).unwrap_or(item)
     }
 
     fn project_for_repository(&self, repository: &str) -> Option<String> {
-        if let Some(pid) = self.project_by_repo.get(repository) {
-            return Some(pid.clone());
-        }
-        self.ordered_projects
-            .iter()
-            .find(|p| {
-                p.repository.eq_ignore_ascii_case(repository)
-                    || p.repositories
-                        .iter()
-                        .any(|r| r.eq_ignore_ascii_case(repository))
-            })
-            .map(|p| p.project_id().into_owned())
+        self.project_by_repository.get(repository).cloned()
     }
 }
 
@@ -290,7 +283,7 @@ fn approval_reason(reason: Option<&str>, theme: &UsineTheme) -> Option<El> {
 }
 
 fn clickable_task_cell(
-    lookup: &OriginLookup<'_>,
+    lookup: &Origins,
     repository: &str,
     item: Option<&BoardItemLink>,
     run: Option<&usine_rune_core::api::types::RunSummaryView>,
@@ -326,7 +319,7 @@ fn clickable_task_cell(
         .min_w(0.0)
         .prefetch_task(&repo, number)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            if s.run_command(command.clone(), tx) {
+            if s.follow_link(command.clone(), tx) {
                 s.supply_task_preview(&repo, number, preview.clone());
             }
         })
@@ -366,8 +359,8 @@ mod tests {
     use rune::{Env, Runtime};
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{
-        DeskView, PollStatusView, PreflightCheckView, ProvisioningPauseView, WorkerDeskView,
-        WorkerSlots,
+        DeskView, FactoryOverview, PollStatusView, PreflightCheckView, ProvisioningPauseView,
+        WorkerDeskView, WorkerSlots,
     };
     use usine_rune_core::commands::AppCommand;
 

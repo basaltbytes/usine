@@ -3,12 +3,14 @@
 use rune::{Cursor, El, MotionIntent, Span, Tx, icon, row, text};
 use usine_rune_core::api::types::{FactoryOverview, is_pr_kind, repository_project_slug};
 
+use crate::commands::{CommandCall, ids, task_target};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::repository_mark_with_pixels;
 use crate::ui::{run::parts, task_detail};
 
-fn breadcrumb_link(label: String, target: Route, theme: &UsineTheme) -> El {
+fn breadcrumb_link(label: String, page: impl Into<CommandCall>, theme: &UsineTheme) -> El {
+    let page = page.into();
     row()
         .role("button")
         .shrink()
@@ -19,7 +21,7 @@ fn breadcrumb_link(label: String, target: Route, theme: &UsineTheme) -> El {
         .hover(theme.colors.surface)
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            s.request_navigate_tx(target.clone(), tx);
+            s.run_command(page.clone(), tx);
         })
         .child(
             text(label)
@@ -44,9 +46,7 @@ fn breadcrumb_project_link(project_id: &str, state: &AppState, theme: &UsineThem
             theme,
         )
     });
-    let target = Route::Board {
-        project: project_id.to_owned(),
-    };
+    let page = ids::NAV_BOARD.on(project_id);
     row()
         .role("button")
         .shrink()
@@ -59,7 +59,7 @@ fn breadcrumb_project_link(project_id: &str, state: &AppState, theme: &UsineThem
         .hover(theme.colors.surface)
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            s.request_navigate_tx(target.clone(), tx);
+            s.run_command(page.clone(), tx);
         })
         .children(repo_mark)
         .child(
@@ -379,9 +379,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                 .child(breadcrumb_sep(theme))
                 .child(breadcrumb_link(
                     "Tasks".to_owned(),
-                    Route::Tasks {
-                        project: project.clone(),
-                    },
+                    ids::NAV_TASKS.on(project),
                     theme,
                 ))
                 .child(breadcrumb_sep(theme));
@@ -412,11 +410,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                     .child(
                         breadcrumb_link(
                             task_label,
-                            Route::TaskDetail {
-                                project: target_project,
-                                repository: task.repository,
-                                number: task.number,
-                            },
+                            task_target(&target_project, &task.repository, task.number),
                             theme,
                         )
                         .key("breadcrumb-run-task"),
@@ -488,9 +482,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                 .child(breadcrumb_sep(theme))
                 .child(breadcrumb_link(
                     "Settings".to_owned(),
-                    Route::ProjectSettings {
-                        project: project.clone(),
-                    },
+                    ids::NAV_PROJECT_SETTINGS.on(project),
                     theme,
                 ))
                 .child(breadcrumb_sep(theme));
@@ -512,9 +504,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                 .child(breadcrumb_sep(theme))
                 .child(breadcrumb_link(
                     "Access".to_owned(),
-                    Route::ProjectAccess {
-                        project: project.clone(),
-                    },
+                    ids::NAV_PROJECT_ACCESS.on(project),
                     theme,
                 ))
                 .child(breadcrumb_sep(theme));
@@ -548,7 +538,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
             lead = lead
                 .child(breadcrumb_section_label("Instance", theme))
                 .child(breadcrumb_sep(theme))
-                .child(breadcrumb_link("Agents".to_owned(), Route::Agents, theme))
+                .child(breadcrumb_link("Agents".to_owned(), ids::NAV_AGENTS, theme))
                 .child(breadcrumb_sep(theme));
             text(agent.clone())
                 .font(theme.kit.ty.ui_medium)
@@ -570,7 +560,11 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
             lead = lead
                 .child(breadcrumb_section_label("Instance", theme))
                 .child(breadcrumb_sep(theme))
-                .child(breadcrumb_link("Workers".to_owned(), Route::Workers, theme))
+                .child(breadcrumb_link(
+                    "Workers".to_owned(),
+                    ids::NAV_WORKERS,
+                    theme,
+                ))
                 .child(breadcrumb_sep(theme));
             text(worker.clone())
                 .font(theme.kit.ty.ui_medium)
@@ -592,7 +586,11 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
             lead = lead
                 .child(breadcrumb_section_label("Instance", theme))
                 .child(breadcrumb_sep(theme))
-                .child(breadcrumb_link("Plugins".to_owned(), Route::Plugins, theme))
+                .child(breadcrumb_link(
+                    "Plugins".to_owned(),
+                    ids::NAV_PLUGINS,
+                    theme,
+                ))
                 .child(breadcrumb_sep(theme));
             text(name.clone())
                 .font(theme.kit.ty.ui_medium)
@@ -626,7 +624,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                 .child(breadcrumb_sep(theme))
                 .child(breadcrumb_link(
                     "Settings".to_owned(),
-                    Route::InstanceSettings,
+                    ids::NAV_SETTINGS,
                     theme,
                 ))
                 .child(breadcrumb_sep(theme));
@@ -647,7 +645,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                 .child(breadcrumb_sep(theme))
                 .child(breadcrumb_link(
                     "Settings".to_owned(),
-                    Route::InstanceSettings,
+                    ids::NAV_SETTINGS,
                     theme,
                 ))
                 .child(breadcrumb_sep(theme));
@@ -667,11 +665,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
             lead = lead
                 .child(breadcrumb_section_label("Instance", theme))
                 .child(breadcrumb_sep(theme))
-                .child(breadcrumb_link(
-                    "Access".to_owned(),
-                    Route::InstanceAccess,
-                    theme,
-                ))
+                .child(breadcrumb_link("Access".to_owned(), ids::NAV_ACCESS, theme))
                 .child(breadcrumb_sep(theme));
             text(binding.clone())
                 .font(theme.kit.ty.ui_medium)

@@ -305,14 +305,7 @@ impl AppState {
         match &route {
             Route::Overview => {
                 self.send(AppCommand::EnterOverview);
-                if self.shows_statistics() {
-                    if self.statistics.data_for(self.statistics.window).is_none() {
-                        self.statistics.loading = true;
-                    }
-                    self.send(AppCommand::LoadStatistics {
-                        window: self.statistics.window,
-                    });
-                }
+                self.load_overview_statistics();
             }
             Route::Board { project } => {
                 self.send(AppCommand::SelectProject(project.clone()));
@@ -686,6 +679,28 @@ impl AppState {
         }
     }
 
+    /// Requests the statistics that Overview shows. It shows none in essential mode, or when the
+    /// operator's layout leaves them out.
+    fn load_overview_statistics(&mut self) {
+        if !self.shows_statistics() || !self.slots.overview.lists("statistics") {
+            return;
+        }
+        let window = self.statistics.window;
+        if self.statistics.data_for(window).is_none() {
+            self.statistics.loading = true;
+        }
+        self.send(AppCommand::LoadStatistics { window });
+    }
+
+    /// Requests the statistics while Overview is open without them.
+    pub(super) fn load_missing_statistics(&mut self) {
+        let ready = self.overview.is_some() && !self.in_setup();
+        let missing = self.statistics.data_for(self.statistics.window).is_none();
+        if ready && self.route == Route::Overview && missing && !self.statistics.loading {
+            self.load_overview_statistics();
+        }
+    }
+
     pub(super) fn sync_route_after_overview(&mut self, was_needs_setup: bool, needs_setup: bool) {
         if needs_setup && self.route == Route::Overview {
             self.entity_editor.reset();
@@ -696,24 +711,9 @@ impl AppState {
             self.entity_editor.reset();
             self.route = Route::Overview;
             self.send(AppCommand::EnterOverview);
-            if self.shows_statistics() {
-                if self.statistics.data_for(self.statistics.window).is_none() {
-                    self.statistics.loading = true;
-                }
-                self.send(AppCommand::LoadStatistics {
-                    window: self.statistics.window,
-                });
-            }
-        } else if !needs_setup
-            && self.route == Route::Overview
-            && self.shows_statistics()
-            && self.statistics.data_for(self.statistics.window).is_none()
-            && !self.statistics.loading
-        {
-            self.statistics.loading = true;
-            self.send(AppCommand::LoadStatistics {
-                window: self.statistics.window,
-            });
+            self.load_overview_statistics();
+        } else {
+            self.load_missing_statistics();
         }
         if self.configuration.is_none() {
             self.load_sidebar_configuration();

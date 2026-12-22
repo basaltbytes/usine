@@ -28,6 +28,7 @@ impl AppState {
         self.config_error = None;
         let keymap = self.commands.set_keymap(&config.keymap);
         let layout = self.slots.set_layout(&config.layout);
+        self.load_missing_statistics();
         // The app's own commands and entries are all registered by now. A host that loads
         // scripts after this passes these to `notify_skipped`, and calls
         // `report_unknown_ids` once the scripts have registered theirs.

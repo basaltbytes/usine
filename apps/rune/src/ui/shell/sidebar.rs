@@ -10,6 +10,7 @@ mod running;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use self::account::{can_sign_out, lists_tokens};
 pub(crate) use self::entries::entries;
 
 use rune::{El, ScrollSpec, Tx, col, row, text};
@@ -111,10 +112,7 @@ fn tokens_row(state: &AppState, theme: &UsineTheme) -> El {
     TreeRow::new("Tokens")
         .icon(&icons::KEY)
         .selected(state.route == Route::Tokens)
-        // `nav.tokens` needs access to Overview, which this user doesn't have.
-        .build_with("nav-tokens".to_owned(), theme, |s, tx| {
-            s.request_navigate_tx(Route::Tokens, tx);
-        })
+        .build("nav-tokens", theme, ids::NAV_TOKENS)
 }
 
 fn connections_row(theme: &UsineTheme) -> El {

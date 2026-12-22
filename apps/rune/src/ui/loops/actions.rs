@@ -560,26 +560,31 @@ pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         && !ev.mods.cmd
         && !ev.mods.ctrl
         && !tx.text_focused()
-        && flow_in_view(state);
+        && shows_flow(state)
+        && !covers_flow(state);
     if pans {
         state.loops_ui.space_held = true;
     }
     pans
 }
 
-/// Whether the Flow canvas is on screen with nothing over it.
-pub(crate) fn flow_in_view(state: &AppState) -> bool {
-    let ui = &state.loops_ui;
+/// Whether the page shows the Flow canvas.
+pub(crate) fn shows_flow(state: &AppState) -> bool {
     matches!(state.route, Route::Loops { .. })
         && state.can_read_overview()
         && !super::shows_source(state)
-        && ui.view_mode == LoopsViewMode::Flow
-        && ui.leave_guard.is_none()
-        && ui.preview.is_none()
-        && ui.new_loop.is_none()
-        && ui.open_label.is_none()
-        && ui.open_moment.is_none()
-        && !ui.writing_sheet_open
+        && state.loops_ui.view_mode == LoopsViewMode::Flow
+}
+
+/// Whether a dialog, a popover, or the writing sheet is open over the canvas.
+pub(crate) fn covers_flow(state: &AppState) -> bool {
+    let ui = &state.loops_ui;
+    ui.leave_guard.is_some()
+        || ui.preview.is_some()
+        || ui.new_loop.is_some()
+        || ui.open_label.is_some()
+        || ui.open_moment.is_some()
+        || ui.writing_sheet_open
 }
 
 pub(crate) fn can_save(state: &AppState) -> bool {

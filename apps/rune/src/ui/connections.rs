@@ -13,6 +13,7 @@ use usine_rune_core::commands::{AppCommand, BrowserAuthState, TokenView};
 use usine_rune_core::config::{SavedConnection, normalize_origin};
 use usine_rune_core::version_gate::{CLIENT_VERSION, VersionGateState};
 
+use crate::commands::ids;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
@@ -28,6 +29,11 @@ pub(crate) use manager::submit_add_remote;
 pub fn is_remote_connection(state: &AppState) -> bool {
     state.server.remote_origin.is_some()
         || active_saved_connection(state).is_some_and(SavedConnection::is_remote)
+}
+
+/// Whether the Connections dialog offers to sign this device out of the open instance.
+pub(crate) fn signs_out(state: &AppState) -> bool {
+    is_remote_connection(state) && !state.signed_out && state.current_device_token.is_some()
 }
 
 /// Formats an optional Unix-millisecond token expiry timestamp cleanly (`"No expiry"` when absent).
@@ -377,7 +383,9 @@ pub(crate) fn open_connections_button(
         .icon(&icons::SERVER)
         .variant(variant)
         .control_size(ControlSize::Regular)
-        .on_press(open_connections_modal)
+        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            s.run_command(ids::CONNECTIONS_OPEN, tx);
+        })
         .build(&theme.kit)
         .key(key)
 }

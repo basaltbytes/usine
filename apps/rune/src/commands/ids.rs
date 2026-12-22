@@ -1,6 +1,9 @@
 //! The IDs of the app's own commands.
 //!
 //! Operators write these in `config.json`, so a rename breaks their key bindings.
+//!
+//! An ID is `<noun>.<verb>`, with a singular noun: `task.open` opens one task, `project.new`
+//! creates one. `nav.<page>` opens a page, in the plural for a list.
 
 use super::CommandId;
 
@@ -12,6 +15,9 @@ macro_rules! ids {
 
 ids! {
     PALETTE_OPEN = "palette.open";
+    SUPERVISOR_TOGGLE = "supervisor.toggle";
+    TRAY_TOGGLE = "tray.toggle";
+    BROWSER_OPEN = "browser.open";
     SIDEBAR_TOGGLE = "sidebar.toggle";
     INSPECTOR_TOGGLE = "inspector.toggle";
     VIEW_REFRESH = "view.refresh";
@@ -20,10 +26,12 @@ ids! {
     CONVERSATION_NEW_INSTANCE = "conversation.new-instance";
     CONVERSATION_OPEN = "conversation.open";
     CONVERSATION_REFRESH = "conversation.refresh";
+    CONVERSATION_SHOW_MORE = "conversation.show-more";
     CONNECTIONS_OPEN = "connections.open";
+    UPDATES_OPEN = "updates.open";
+    ACCOUNT_SIGN_OUT = "account.sign-out";
     SIDEBAR_FOLD = "sidebar.fold";
     SIDEBAR_UNFOLD = "sidebar.unfold";
-    SIDEBAR_MORE_CONVERSATIONS = "sidebar.more-conversations";
 
     NAV_OVERVIEW = "nav.overview";
     NAV_CONVERSATIONS = "nav.conversations";
@@ -34,7 +42,6 @@ ids! {
     NAV_PROJECT_SETTINGS = "nav.project-settings";
     NAV_PROJECT_ACCESS = "nav.project-access";
     NAV_PROJECT_HISTORY = "nav.project-history";
-    NAV_NEW_PROJECT = "nav.new-project";
     NAV_AGENTS = "nav.agents";
     NAV_WORKERS = "nav.workers";
     NAV_PLUGINS = "nav.plugins";
@@ -43,14 +50,15 @@ ids! {
     NAV_ACCESS = "nav.access";
     NAV_HISTORY = "nav.history";
     NAV_TOKENS = "nav.tokens";
-    NAV_AGENT = "nav.agent";
-    NAV_WORKER = "nav.worker";
+    AGENT_OPEN = "agent.open";
+    WORKER_OPEN = "worker.open";
     HISTORY_OPEN = "history.open";
     TASK_OPEN = "task.open";
     RUN_OPEN = "run.open";
     LOOP_OPEN = "loop.open";
+    PROJECT_NEW = "project.new";
 
-    LOOPS_SAVE = "loops.save";
+    FLOW_SAVE = "flow.save";
     FLOW_ZOOM_IN = "flow.zoom-in";
     FLOW_ZOOM_OUT = "flow.zoom-out";
     FLOW_FIT = "flow.fit";
@@ -64,7 +72,7 @@ ids! {
     RUN_RETRY = "run.retry";
     RUN_RETRY_WITH_CURRENT_AGENT = "run.retry-with-current-agent";
     RUN_EDIT_AND_RETRY = "run.edit-and-retry";
-    RUN_AGAIN = "run.again";
+    RUN_AGAIN = "run.run-again";
     RUN_EDIT_AND_RUN_AGAIN = "run.edit-and-run-again";
     RUN_RESOLVE = "run.resolve";
     RUN_CANCEL = "run.cancel";
@@ -76,6 +84,11 @@ ids! {
     NEED_APPROVE = "need.approve";
     NEED_CANCEL = "need.cancel";
     NEED_RESET_BUDGET = "need.reset-budget";
+    NEED_DISMISS = "need.dismiss";
+    NEED_RETRY = "need.retry";
+    NEED_PICK_OUTCOME = "need.pick-outcome";
+    NEED_APPLY_CI_LABELS = "need.apply-ci-labels";
+    NEED_DISCARD_LEFTOVERS = "need.discard-leftovers";
     NEED_OPERATE = "need.operate";
     LANE_FOLD = "lane.fold";
     LANE_UNFOLD = "lane.unfold";
@@ -86,7 +99,7 @@ ids! {
     PROVIDER_CONNECT = "provider.connect";
     PROVIDER_DISCONNECT = "provider.disconnect";
     REPOSITORY_NEW = "repository.new";
-    MEMBER_ADD = "member.add";
+    MEMBER_NEW = "member.new";
     UPGRADE_CHECK = "upgrade.check";
     UPGRADE_START = "upgrade.start";
 }
