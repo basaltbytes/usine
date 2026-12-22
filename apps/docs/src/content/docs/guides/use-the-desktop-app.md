@@ -299,7 +299,9 @@ To apply your changes without restarting the app, open the command palette and r
 - To remove a shortcut, set it to `null`.
 - A shortcut without `mod`, `ctrl`, `alt`, or `cmd` does nothing while you type in a field.
 
-If an entry has an unknown key or command ID, the app skips it, names it in an error message, and applies the others. If the file isn't valid JSON, the app keeps the current shortcuts and doesn't save other preferences until you correct the file.
+If an entry has an unknown key or command ID, the app skips it, names it in an error message, and applies the others. If another value in the file is wrong, such as an unknown `update_channel`, the app names it in the same way, uses the default, and keeps your value in the file.
+
+If the file isn't valid JSON, the app keeps the current shortcuts and layout, and an alert shows the error. Until you correct the file, the app saves nothing to it, and you can't add, rename, or remove a connection or switch the update channel. To clear the alert, correct the file and select **Reload** in the alert.
 
 These commands work on any page where they apply:
 
