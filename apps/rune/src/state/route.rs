@@ -5,7 +5,7 @@ mod access;
 use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::{AppCommand, ConfigSection, TaskKey};
 
-use super::{AppState, Destination, HistoryUiState, RunDrawerState};
+use super::{AppState, HistoryUiState, RunDrawerState};
 
 /// Active screen inside the desktop shell.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -232,19 +232,10 @@ impl AppState {
             .and_then(|r| r.detail.as_ref())
             .and_then(|d| self.project_for_repository(&d.run.repository))
             .or_else(|| self.route.active_project().map(ToOwned::to_owned));
-        let page = Destination::Route(Route::RunDetail {
+        self.request_navigate(Route::RunDetail {
             project,
             run_id: drawer.run_id.clone(),
         });
-        if self.guard_leave(&page) {
-            return;
-        }
-        if let Some(run) = &mut self.active_run
-            && let Some(anchor) = run.reader.anchor()
-        {
-            run.resume_in_workspace(anchor);
-        }
-        self.open_destination(page);
     }
 
     /// Opens `route`. The Conversations page resumes the conversation it last showed.
@@ -270,8 +261,13 @@ impl AppState {
         self.tray_confirm_cancel = None;
         self.overview_confirm_cancel = None;
         self.board_ui.clear_transient();
-        if matches!(route, Route::RunDetail { .. }) {
-            self.run_drawer = None;
+        if let Route::RunDetail { run_id, .. } = &route
+            && let Some(drawer) = self.run_drawer.take()
+            && drawer.run_id == *run_id
+            && let Some(run) = &mut self.active_run
+            && let Some(anchor) = run.reader.anchor()
+        {
+            run.resume_in_workspace(anchor);
         }
         if matches!(self.route, Route::Loops { .. }) && self.route != route {
             self.loops_ui.clear_transient_overlays();

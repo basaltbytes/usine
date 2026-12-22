@@ -1,9 +1,10 @@
 use rune::TextEdit;
-use usine_rune_core::api::types::{Can, ConversationListEntry};
+use usine_rune_core::api::types::{Can, ConversationListEntry, TranscriptEventView};
 use usine_rune_core::commands::{ConversationCreateOrigin, ReadError};
 
 use super::*;
 use crate::state::{BoardCancelConfirm, ConversationPanelView, IssueDraft, OperationCall};
+use crate::ui::scenes::detail::sample_run_detail;
 
 fn edit_agent(rt: &mut Runtime<AppState>) {
     click(rt, "nav-agent-coding-agent");
@@ -95,16 +96,57 @@ fn unsaved_edits_hold_back_the_page_of_a_run_in_the_drawer() {
     edit_agent(&mut rt);
     let agent = rt.state.route.clone();
     click(&mut rt, "nav-run-run-31");
-    click(&mut rt, "run-drawer-expand");
-    click(&mut rt, "entity-leave-guard-stay-btn");
+    let mut detail = sample_run_detail();
+    detail.run.id = "run-31".to_owned();
+    let attempt = detail.run.attempts.last().expect("attempt").id.clone();
+    detail.transcript = (1..=60)
+        .map(|sequence| TranscriptEventView {
+            sequence,
+            attempt_id: attempt.clone(),
+            received_at: "2026-12-08T21:36:00Z".to_owned(),
+            direction: "inbound".to_owned(),
+            target: None,
+            operator: None,
+            payload: serde_json::json!({
+                "_tag": "OperatorMessage", "message": format!("Message {sequence}")
+            }),
+        })
+        .collect();
+    let loaded = BackendEvent::RunLoaded {
+        detail,
+        append_tail: false,
+        prepend_earlier: false,
+        earlier_attempt_id: None,
+    };
+    apply(&mut rt, loaded);
+    click(&mut rt, "run-drawer-tabs/segment1");
+    rt.update(|_, tx| tx.scroll_key_to("vrow-event_20", -12.0));
+    refresh(&mut rt);
+    // `Runtime::click` scrolls a live transcript to its end first.
+    let press = |rt: &mut Runtime<AppState>, key: &str| {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+    };
+    let offset = |rt: &Runtime<AppState>, viewport: &str| {
+        let row = rt.presented("row-msg-event:20").expect("message 20").0;
+        row[1] - rt.presented(viewport).expect("transcript").0[1]
+    };
+    assert!((offset(&rt, "run-drawer-transcript-scroll") + 12.0).abs() < 1.0);
+    press(&mut rt, "run-drawer-expand");
+    press(&mut rt, "entity-leave-guard-stay-btn");
     assert_eq!(rt.state.route, agent);
     assert!(rt.state.entity_editor.has_unsaved_changes());
     assert!(rt.find("run-drawer-expand").is_some());
 
-    click(&mut rt, "run-drawer-expand");
-    click(&mut rt, "entity-leave-guard-discard-btn");
+    press(&mut rt, "run-drawer-expand");
+    press(&mut rt, "entity-leave-guard-discard-btn");
     assert!(matches!(&rt.state.route, Route::RunDetail { run_id, .. } if run_id == "run-31"));
     assert!(rt.find("run-drawer-expand").is_none());
+    assert!((offset(&rt, "run-detail-scroll") + 12.0).abs() < 1.0);
     click(&mut rt, "nav-overview");
     assert_eq!(rt.state.route, Route::Overview);
 }
