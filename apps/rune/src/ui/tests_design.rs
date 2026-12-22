@@ -338,19 +338,14 @@ fn overlaps(parent: &ElementInfo, child: &ElementInfo, side: usize) -> bool {
         && a[axis + 2].min(b[axis + 2]) - a[axis].max(b[axis]) >= parent.rect[axis + 2] / 2.0
 }
 
-/// `el` with the part of its rect that its scroll viewports show, or `None` when they show none.
-fn scrolled_into_view(elements: &[ElementInfo], el: &ElementInfo) -> Option<ElementInfo> {
-    let [mut left, mut top, mut right, mut bottom] = edges(el.rect);
-    for viewport in ancestors(elements, el).map(|i| &elements[i]) {
-        if viewport.scroll_axes.contains(&true) {
-            let [x, y, end, foot] = edges(viewport.rect);
-            (left, top) = (left.max(x), top.max(y));
-            (right, bottom) = (right.min(end), bottom.min(foot));
-        }
-    }
-    (right > left && bottom > top).then(|| ElementInfo {
+/// `el` with the part of its rect that `viewport` shows, or `None` when it shows none.
+fn clipped_to(viewport: &ElementInfo, el: ElementInfo) -> Option<ElementInfo> {
+    let ([x, y, end, foot], [left, top, right, bottom]) = (edges(viewport.rect), edges(el.rect));
+    let (left, top) = (left.max(x), top.max(y));
+    let (right, bottom) = (right.min(end), bottom.min(foot));
+    (right > left && bottom > top).then_some(ElementInfo {
         rect: [left, top, right - left, bottom - top],
-        ..el.clone()
+        ..el
     })
 }
 
@@ -381,23 +376,28 @@ fn scene_borders_stay_visible_and_use_theme_colors() {
                 if el.fill.a <= 0.0 {
                     continue;
                 }
-                let Some(el) = scrolled_into_view(&elements, el) else {
-                    continue;
-                };
-                for index in ancestors(&elements, &el) {
+                // A viewport hides what is scrolled out of it only from the parents around it.
+                let mut shown = el.clone();
+                for index in ancestors(&elements, el) {
                     let parent = &elements[index];
+                    if parent.scroll_axes.contains(&true) {
+                        let Some(part) = clipped_to(parent, shown) else {
+                            break;
+                        };
+                        shown = part;
+                    }
                     if parent.key.as_deref() == Some("page-container") {
                         assert!(
-                            el.rect[0] != parent.rect[0] && el.rect[1] != parent.rect[1],
+                            shown.rect[0] != parent.rect[0] && shown.rect[1] != parent.rect[1],
                             "{context} {} covers a shell divider",
                             el.path
                         );
                     }
                     if parent.border_color.is_some() && el.fill.a >= 0.1 {
-                        check_top_corners(&mut rt, parent, &el, &context);
+                        check_top_corners(&mut rt, parent, &shown, &context);
                         for side in 0..4 {
-                            if overlaps(parent, &el, side) {
-                                covered.entry(index).or_default()[side] = Some(el.clone());
+                            if overlaps(parent, &shown, side) {
+                                covered.entry(index).or_default()[side] = Some(shown.clone());
                             }
                         }
                     }

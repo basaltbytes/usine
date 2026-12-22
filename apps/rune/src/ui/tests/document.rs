@@ -1,11 +1,12 @@
 //! Agent and worker pages: content in the middle, properties in the inspector.
 
-use rune::{Key, KeyEvent, Mods, Runtime};
+use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime};
 use usine_rune_core::api::types::{Can, ConfigurationEntityCan, Message};
 use usine_rune_core::commands::AppCommand;
 
 use super::{build_scene_runtime, collect_visible_text};
 use crate::state::{AppState, Route};
+use crate::ui::tests_design::keyed;
 use crate::ui::tests_layout::mount_scene;
 
 fn refresh(rt: &mut Runtime<AppState>) {
@@ -96,7 +97,7 @@ fn dragging_and_hiding_the_inspector_carries_over_to_the_next_page() {
 
 #[test]
 fn dragging_an_inspector_that_the_window_squeezes_moves_its_edge_at_once() {
-    let (mut rt, _rx) = mount_scene("agent-detail", (1006.0, 620.0), |_| {});
+    let (mut rt, _rx) = mount_scene("agent-detail", (1016.0, 620.0), |_| {});
     let start = width(&rt, "inspector");
     assert!(start < 320.0, "{start}");
     let reported = |rt: &Runtime<AppState>| {
@@ -155,31 +156,58 @@ fn an_edit_can_be_discarded_while_the_inspector_is_closed() {
     assert!(!rt.state.entity_editor.dirty);
 }
 
+/// The items that say which document is open, from the path to who changed it.
+fn identity_items(elements: &[ElementInfo]) -> Vec<&ElementInfo> {
+    let identity = elements
+        .iter()
+        .position(|e| e.key.as_deref() == Some("document-identity"));
+    elements.iter().filter(|e| e.parent == identity).collect()
+}
+
+fn shows_whole(item: &ElementInfo) -> bool {
+    item.visible[2] >= item.rect[2] - 0.5 && item.visible[3] >= item.rect[3] - 0.5
+}
+
 #[test]
-fn a_narrow_header_drops_whole_items_and_keeps_the_file_name() {
+fn a_header_with_room_shows_every_item() {
     for scene in ["agent-detail", "agent-detail-unsaved", "worker-detail"] {
-        let (rt, _rx) = mount_scene(scene, (960.0, 620.0), |_| {});
+        let (rt, _rx) = mount_scene(scene, (1360.0, 860.0), |_| {});
         let elements = rt.elements();
-        let identity = elements
-            .iter()
-            .position(|e| e.key.as_deref() == Some("document-identity"));
-        let items: Vec<_> = elements.iter().filter(|e| e.parent == identity).collect();
-        assert!(items.len() >= 3, "{scene}");
-        assert!(
-            items[0].visible[2] >= 60.0,
-            "{scene} {:?}",
-            items[0].visible
-        );
+        let items = identity_items(&elements);
+        assert_eq!(items.len(), 3, "{scene}");
         for item in items {
-            let shown = item.visible[2] * item.visible[3];
-            let whole = item.rect[2] * item.rect[3];
+            assert!(shows_whole(item), "{scene} hides {}", item.path);
+        }
+    }
+}
+
+#[test]
+fn a_narrow_header_drops_whole_items_before_it_cuts_the_file_name() {
+    for (scene, name) in [
+        ("agent-detail", "coding-agent.md"),
+        ("agent-detail-unsaved", "coding-agent.md"),
+        ("worker-detail", "eu-hetzner-1"),
+    ] {
+        for width in [960.0, 1000.0, 1030.0, 1060.0, 1090.0] {
+            let (rt, _rx) = mount_scene(scene, (width, 620.0), |_| {});
+            let elements = rt.elements();
+            let path = keyed(&elements, "document-path");
+            let font = rt.state.theme.mono_table();
+            let (needed, _) = rune::text::measure(&format!("…{name}"), &[], font, None);
             assert!(
-                shown <= 0.0 || (shown - whole).abs() < 1.0,
-                "{scene} cuts {}: {:?} of {:?}",
-                item.path,
-                item.visible,
-                item.rect
+                path.visible[2] >= needed,
+                "{scene} at {width} cuts {name}: {:?} of {needed}",
+                path.visible
             );
+            for item in identity_items(&elements) {
+                assert!(
+                    item.visible[2] * item.visible[3] <= 0.0 || shows_whole(item),
+                    "{scene} at {width} cuts {}: {:?} of {:?}",
+                    item.path,
+                    item.visible,
+                    item.rect
+                );
+            }
         }
     }
 }

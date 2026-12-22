@@ -1,6 +1,10 @@
-use usine_rune_core::api::types::{ProviderRetryView, RunDetailView};
+use usine_rune_core::api::types::{ProviderRetryView, RunDetailView, UpgradeWaitView};
 
 use crate::state::{full_time_label, machine_provider_label};
+
+pub(crate) fn upgrade_wait_line(wait: &UpgradeWaitView) -> String {
+    format!("Waiting for the upgrade restart to {}", wait.target)
+}
 
 /// A wait that takes precedence over the normal status and activity summary.
 pub fn wait_line(detail: &RunDetailView) -> Option<String> {
@@ -17,10 +21,7 @@ pub fn wait_line(detail: &RunDetailView) -> Option<String> {
         ));
     }
     if let Some(wait) = &run.upgrade_wait {
-        return Some(format!(
-            "Waiting for the upgrade restart to {}",
-            wait.target
-        ));
+        return Some(upgrade_wait_line(wait));
     }
     if run.loop_paused
         && match run.state.as_str() {

@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use rune::{El, col, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Kit, TextInput};
 use usine_rune_core::api::types::{ConfigurationRevisionSummary, ConfigurationWrite};
 use usine_rune_core::commands::AppCommand;
 
@@ -282,16 +282,12 @@ pub(super) fn save_progress(
 }
 
 /// The change note stored with the next revision.
-pub(super) fn change_note_input(
-    state: &AppState,
-    config: &EntityEditorConfig,
-    theme: &UsineTheme,
-) -> El {
+pub(super) fn change_note_input(state: &AppState, config: &EntityEditorConfig, kit: &Kit) -> El {
     TextInput::new(&state.entity_editor.commit_message)
         .placeholder("Optional change note…")
         .width(None)
         .read_only(state.entity_editor.saving)
         .on_edit(|s: &mut AppState| &mut s.entity_editor.commit_message)
-        .build(&theme.kit)
+        .build(kit)
         .key(format!("entity-commit-message-{}", config.safe_id()))
 }

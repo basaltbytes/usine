@@ -1,9 +1,9 @@
 use super::inline_pill;
-use crate::state::{full_time_label, relative_time};
+use crate::state::{AppState, full_time_label, relative_time};
 use crate::theme::UsineTheme;
 use crate::ui::settings::workers::WorkerStatus;
 use rune::{El, el, row, text};
-use usine_rune_core::api::types::{PreflightCheckView, ProvisioningPauseView, WorkerDeskView};
+use usine_rune_core::api::types::{PreflightCheckView, ProvisioningPauseView};
 
 fn preflight_badge(preflight: Option<&PreflightCheckView>, theme: &UsineTheme) -> El {
     match preflight {
@@ -108,7 +108,7 @@ fn provisioning_notice(pause: &ProvisioningPauseView, theme: &UsineTheme) -> El 
 }
 
 /// Sleek horizontal workers footer strip — read-only, strictly omitting links to `/workers` or `/settings`.
-pub(super) fn workers_line(workers: &[WorkerDeskView], theme: &UsineTheme) -> El {
+pub(super) fn workers_line(state: &AppState, theme: &UsineTheme) -> El {
     let mut footer = row()
         .key("overview-workers-line")
         .w_full()
@@ -123,8 +123,8 @@ pub(super) fn workers_line(workers: &[WorkerDeskView], theme: &UsineTheme) -> El
                 .color(theme.colors.text),
         );
 
-    for worker in workers {
-        let (_, dot_tone) = WorkerStatus::from(worker).label(theme);
+    for worker in &state.desk.workers {
+        let dot_tone = WorkerStatus::of(state, &worker.name).tone(theme);
         let slots = if worker.slots.capacity > 0 {
             format!("{}/{}", worker.slots.leased, worker.slots.capacity)
         } else {

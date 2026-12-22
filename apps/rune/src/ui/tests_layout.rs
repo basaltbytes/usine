@@ -171,6 +171,9 @@ fn owning_clipped_ancestor_y(elements: &[ElementInfo], mut idx: usize) -> Option
     None
 }
 
+/// From this window width, the document header has room for all of its items.
+const ROOMY_WIDTH: f32 = 1360.0;
+
 /// The document header wraps what doesn't fit below its clip, so that it drops out whole.
 fn dropped_from_document_header(elements: &[ElementInfo], el: &ElementInfo) -> bool {
     std::iter::successors(el.parent, |&i| elements[i].parent)
@@ -206,7 +209,7 @@ fn collect_layout_violations(elements: &[ElementInfo], vw: f32, vh: f32) -> Vec<
         if (el.visible[2] <= 0.0 && in_h_scroll) || (el.visible[3] <= 0.0 && in_v_scroll) {
             continue;
         }
-        if el.visible[3] <= 0.0 && dropped_from_document_header(elements, el) {
+        if vw < ROOMY_WIDTH && el.visible[3] <= 0.0 && dropped_from_document_header(elements, el) {
             continue;
         }
 

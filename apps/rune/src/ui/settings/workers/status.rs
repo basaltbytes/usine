@@ -1,78 +1,118 @@
 //! What a worker's state is called and its color, wherever the worker shows.
 
+use std::borrow::Cow;
+
 use rune::Color;
-use usine_rune_core::api::types::{
-    PreflightCheckView, ProvisioningPauseView, WorkerConfigurationView, WorkerDeskView,
-};
+use usine_rune_core::api::types::{UpgradeWaitView, WorkerConfigurationView, WorkerDeskView};
 
-use super::helpers::{PreflightSummaryState, preflight_summary};
+use super::helpers::{PreflightSummaryState, preflight_summary, summarize_checks};
+use crate::state::{AppState, Route};
 use crate::theme::UsineTheme;
+use crate::ui::run::parts::upgrade_wait_line;
 
-/// The facts that decide a worker's status, from its configuration or from the desk.
-pub(crate) struct WorkerStatus {
-    paused: bool,
-    awaits_setup: bool,
-    creation_blocked: bool,
-    preflight_running: bool,
-    preflight: PreflightSummaryState,
+/// The one thing to say about a worker: what keeps it from taking attempts, or else its preflight.
+pub(crate) enum WorkerStatus<'a> {
+    Paused,
+    AwaitingSetup,
+    /// The last machine could not be created, and the worker does not try another yet.
+    CreationBlocked,
+    AwaitingUpgrade(&'a UpgradeWaitView),
+    PreflightRunning,
+    Preflight(PreflightSummaryState),
 }
 
-impl WorkerStatus {
-    pub(crate) fn label(&self, theme: &UsineTheme) -> (&'static str, Color) {
+impl<'a> WorkerStatus<'a> {
+    pub(crate) fn of(state: &'a AppState, name: &str) -> Self {
+        let live = state.desk.workers.iter().find(|w| w.name == name);
+        let configured = configuration_of(state, name);
+        // The desk is always live. The configuration refreshes only on the pages that show it.
+        if live.map_or_else(|| configured.is_some_and(|w| w.paused), |w| w.paused) {
+            return Self::Paused;
+        }
+        if configured.is_some_and(|w| w.slots.is_none()) {
+            return Self::AwaitingSetup;
+        }
+        // A pause that has ended does not stop the next machine, so it is not a failure.
+        let pause = live.map_or_else(
+            || configured.and_then(|w| w.provisioning.as_ref()),
+            |w| w.provisioning.as_ref(),
+        );
+        if pause.is_some_and(|pause| pause.blocked) {
+            return Self::CreationBlocked;
+        }
+        let preflight = preflight_status(state, name, configured, live);
+        let upgrade = live.and_then(|w| w.upgrade_wait.as_ref());
+        match (upgrade, preflight) {
+            // The upgrade ends its own wait, but someone has to repair a failed worker.
+            (Some(_), failed @ Self::Preflight(PreflightSummaryState::Failed)) => failed,
+            (None, preflight) => preflight,
+            (Some(wait), _) => Self::AwaitingUpgrade(wait),
+        }
+    }
+
+    pub(crate) fn label(&self) -> Cow<'static, str> {
+        match self {
+            Self::Paused => "Paused",
+            Self::AwaitingSetup => "Waiting for GitHub setup",
+            Self::CreationBlocked => "Machine creation failed",
+            Self::AwaitingUpgrade(wait) => return upgrade_wait_line(wait).into(),
+            Self::PreflightRunning => "Running preflight",
+            Self::Preflight(PreflightSummaryState::Passed) => "Ready",
+            Self::Preflight(PreflightSummaryState::Degraded) => "Preflight degraded",
+            Self::Preflight(PreflightSummaryState::Deferred) => "Preflight deferred",
+            Self::Preflight(PreflightSummaryState::Failed) => "Preflight failed",
+            Self::Preflight(PreflightSummaryState::Unchecked) => "Not checked",
+        }
+        .into()
+    }
+
+    pub(crate) fn tone(&self, theme: &UsineTheme) -> Color {
         let c = &theme.colors;
-        if self.paused {
-            return ("Paused", c.warning);
-        }
-        if self.awaits_setup {
-            return ("Waiting for GitHub setup", c.text_muted);
-        }
-        if self.creation_blocked {
-            return ("Machine creation failed", c.run_failed);
-        }
-        if self.preflight_running {
-            return ("Running preflight", c.run_active);
-        }
-        match self.preflight {
-            PreflightSummaryState::Passed => ("Ready", c.run_succeeded),
-            PreflightSummaryState::Degraded => ("Preflight degraded", c.warning),
-            PreflightSummaryState::Deferred => ("Preflight deferred", c.info),
-            PreflightSummaryState::Failed => ("Preflight failed", c.run_failed),
-            PreflightSummaryState::Unchecked => ("Not checked", c.text_muted),
+        match self {
+            Self::Paused | Self::Preflight(PreflightSummaryState::Degraded) => c.warning,
+            Self::AwaitingSetup | Self::Preflight(PreflightSummaryState::Unchecked) => c.text_muted,
+            Self::CreationBlocked | Self::Preflight(PreflightSummaryState::Failed) => c.run_failed,
+            Self::AwaitingUpgrade(_) => c.run_waiting,
+            Self::PreflightRunning => c.run_active,
+            Self::Preflight(PreflightSummaryState::Passed) => c.run_succeeded,
+            Self::Preflight(PreflightSummaryState::Deferred) => c.info,
         }
     }
 }
 
-/// A pause that has ended does not stop the next machine, so it is not a failure.
-fn blocks_creation(pause: Option<&ProvisioningPauseView>) -> bool {
-    pause.is_some_and(|pause| pause.blocked)
+/// The worker pages keep their own copy of the configuration. It refreshes only while one of them
+/// is open.
+fn configuration_of<'a>(state: &'a AppState, name: &str) -> Option<&'a WorkerConfigurationView> {
+    let page = || state.workers_ui.data.as_ref().map(|data| &data.workers);
+    let shared = || state.configuration.as_ref().map(|config| &config.workers);
+    let workers = match state.route {
+        Route::Workers | Route::WorkerDetail { .. } => page().or_else(shared),
+        _ => shared().or_else(page),
+    };
+    workers?.iter().find(|w| w.name == name)
 }
 
-impl From<&WorkerConfigurationView> for WorkerStatus {
-    fn from(worker: &WorkerConfigurationView) -> Self {
-        Self {
-            paused: worker.paused,
-            awaits_setup: worker.slots.is_none(),
-            creation_blocked: blocks_creation(worker.provisioning.as_ref()),
-            preflight_running: worker.preflight_running,
-            preflight: preflight_summary(worker).0,
-        }
+/// The preflight as the view with the newer check has it.
+fn preflight_status<'a>(
+    state: &AppState,
+    name: &str,
+    configured: Option<&WorkerConfigurationView>,
+    live: Option<&WorkerDeskView>,
+) -> WorkerStatus<'a> {
+    if state.workers_ui.preflighting.contains(name) {
+        return WorkerStatus::PreflightRunning;
     }
-}
-
-impl From<&WorkerDeskView> for WorkerStatus {
-    fn from(worker: &WorkerDeskView) -> Self {
-        Self {
-            paused: worker.paused,
-            awaits_setup: false,
-            creation_blocked: blocks_creation(worker.provisioning.as_ref()),
-            preflight_running: false,
-            preflight: match worker.preflight {
-                Some(PreflightCheckView::Passed { .. }) => PreflightSummaryState::Passed,
-                Some(PreflightCheckView::Degraded { .. }) => PreflightSummaryState::Degraded,
-                Some(PreflightCheckView::Deferred { .. }) => PreflightSummaryState::Deferred,
-                Some(PreflightCheckView::Failed { .. }) => PreflightSummaryState::Failed,
-                Some(PreflightCheckView::Unknown) | None => PreflightSummaryState::Unchecked,
-            },
-        }
+    let (live_result, live_checked) =
+        summarize_checks(live.iter().filter_map(|w| w.preflight.as_ref()));
+    let Some(worker) = configured else {
+        return WorkerStatus::Preflight(live_result);
+    };
+    let (result, checked) = preflight_summary(worker);
+    if live_checked > checked {
+        WorkerStatus::Preflight(live_result)
+    } else if worker.preflight_running {
+        WorkerStatus::PreflightRunning
+    } else {
+        WorkerStatus::Preflight(result)
     }
 }

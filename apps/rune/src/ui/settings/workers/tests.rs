@@ -1,3 +1,5 @@
+mod status;
+
 use std::path::PathBuf;
 
 use rune::{Cx, El, Env, Runtime, col};
@@ -16,7 +18,6 @@ use super::{
 };
 use crate::state::{AppState, CreateEntityStep, Route};
 use crate::ui::tests_design::{ancestors, keyed};
-use crate::ui::tests_layout::mount_scene;
 
 fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
     let mut out = Vec::new();
@@ -808,40 +809,4 @@ fn workers_toggles_prune_stale_form_inputs_and_invalid_numeric_blocks_save() {
         rt.state.entity_editor.write_error,
         Some(ConfigurationWriteError::ConfigurationInvalid { .. })
     ));
-}
-
-#[test]
-fn a_worker_whose_creation_pause_ended_has_one_status_in_the_sidebar_and_on_its_page() {
-    let (mut rt, _rx) = mount_scene("worker-detail", (1360.0, 1400.0), |s| {
-        let worker = s.configuration.as_ref().and_then(|configuration| {
-            configuration
-                .workers
-                .iter()
-                .find(|worker| worker.name == "eu-hetzner-1")
-        });
-        let worker = worker.expect("worker");
-        let pause = worker.provisioning.clone().expect("pause");
-        assert!(!pause.blocked);
-        let mut desk = s.desk.workers[0].clone();
-        desk.name = worker.name.clone();
-        desk.provisioning = Some(pause);
-        desk.preflight = worker.prerequisites.clone();
-        s.desk.workers.push(desk);
-    });
-    rt.settle_all();
-    let page = rt
-        .elements()
-        .into_iter()
-        .filter(|e| e.path.contains("/worker-live-status/"))
-        .find_map(|e| e.text)
-        .expect("page status");
-    assert_eq!(page, "Preflight degraded");
-    fn description(node: &Value) -> Option<String> {
-        if node["key"] == "nav-worker-eu-hetzner-1" {
-            return node["description"].as_str().map(str::to_owned);
-        }
-        node["children"].as_array()?.iter().find_map(description)
-    }
-    let row = description(&rt.accessibility_json()).expect("sidebar row");
-    assert!(row.starts_with(&page), "sidebar {row:?}, page {page:?}");
 }

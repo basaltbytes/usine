@@ -365,8 +365,8 @@ fn preflight_block(state: &AppState, worker: &WorkerConfigurationView, theme: &U
     )
 }
 
-fn status_line(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
-    let (label, tone) = WorkerStatus::from(worker).label(theme);
+fn status_line(state: &AppState, worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
+    let status = WorkerStatus::of(state, &worker.name);
     let mut line = row()
         .key("worker-live-status")
         .role("status")
@@ -377,11 +377,11 @@ fn status_line(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
             el().size(8.0, 8.0)
                 .radius(999.0)
                 .shrink_by(0.0)
-                .fill(tone)
+                .fill(status.tone(theme))
                 .a11y_hidden(),
         )
         .child(
-            text(label)
+            text(status.label())
                 .font(theme.kit.ty.ui_medium)
                 .color(theme.colors.text),
         )
@@ -541,7 +541,7 @@ pub(super) fn worker_live_view(
         .key(format!("worker-live-{}", sanitize_key_segment(worker_name)))
         .w_full()
         .gap(18.0)
-        .child(status_line(w, theme));
+        .child(status_line(state, w, theme));
 
     if w.kind == "exe.dev" {
         body = body.child(
