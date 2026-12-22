@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use rune::Runtime;
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -181,4 +183,36 @@ fn the_project_of_the_open_run_is_highlighted_when_the_layout_hides_running() {
     assert_eq!(selected(&rt), ["nav-run-run-142"]);
     arrange(&mut rt, json!({ "sidebar": ["projects"] }));
     assert_eq!(selected(&rt), ["nav-project-core"]);
+}
+
+/// Catches a section that the operator left out and that still wakes the app each second, or
+/// still asks the server for its numbers on each visit.
+#[test]
+fn a_hidden_overview_section_costs_no_timer_and_no_request() {
+    let (mut rt, mut rx) = mount("overview-stats");
+    rt.state.sidebar.set_open(false);
+    rt.state.desk.polls.clear();
+    let every = |secs| Some(Duration::from_secs(secs));
+    let mut asked = || {
+        let sent = std::iter::from_fn(|| rx.try_recv().ok());
+        let asks = sent.filter(|cmd| matches!(cmd, AppCommand::LoadStatistics { .. }));
+        asks.count() > 0
+    };
+    let mut visit = |rt: &mut Runtime<AppState>, sections: Value| {
+        arrange(rt, json!({ "overview": sections }));
+        rt.state.navigate(Route::Conversations);
+        asked();
+        rt.state.navigate(Route::Overview);
+        asked()
+    };
+    assert!(visit(&mut rt, json!(["statistics", "running"])));
+    assert_eq!(rt.state.expected_live_clock_cadence(), every(1));
+    assert!(!visit(&mut rt, json!(["recent-runs"])));
+    assert_eq!(rt.state.expected_live_clock_cadence(), every(15));
+    assert!(!visit(&mut rt, json!(["stalled"])));
+    assert_eq!(rt.state.expected_live_clock_cadence(), None);
+
+    rt.state.statistics = Default::default();
+    arrange(&mut rt, json!({ "overview": ["statistics"] }));
+    assert!(asked(), "listed again");
 }

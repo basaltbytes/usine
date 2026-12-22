@@ -1,4 +1,4 @@
-use super::{OriginLookup, approval_reason, clickable_task_cell, now};
+use super::{approval_reason, clickable_task_cell, now};
 use crate::commands::ids;
 use crate::state::{AppState, duration_label_web, full_time_label};
 use crate::theme::UsineTheme;
@@ -52,7 +52,7 @@ pub(super) fn recent_runs_section(state: &AppState, theme: &UsineTheme) -> El {
         return section.child(compact_empty_state("No recent runs", theme));
     }
 
-    let lookup = &OriginLookup::build(state);
+    let lookup = &state.overview_origins.get(state);
     let now = now(state);
     let table = data_table(
         "overview-recent-runs",

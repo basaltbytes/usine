@@ -1,4 +1,4 @@
-use super::{OriginLookup, approval_reason, clickable_task_cell, inline_pill, now};
+use super::{Origins, approval_reason, clickable_task_cell, inline_pill, now};
 use crate::commands::ids;
 use crate::state::{AppState, clock_label, full_time_label};
 use crate::theme::UsineTheme;
@@ -52,7 +52,7 @@ pub(super) fn running_section(state: &AppState, theme: &UsineTheme) -> El {
         );
     }
 
-    let lookup = &OriginLookup::build(state);
+    let lookup = &state.overview_origins.get(state);
     let now = now(state);
     let rows = running
         .iter()
@@ -73,7 +73,7 @@ const RUNNING: DataTable<4> = data_table(
 fn render_running_row(
     entry: &RunningAttemptView,
     state: &AppState,
-    lookup: &OriginLookup<'_>,
+    lookup: &Origins,
     now: DateTime<Utc>,
     theme: &UsineTheme,
 ) -> El {

@@ -1,6 +1,6 @@
 use rune::{Cursor, El, Tx, col, row, text};
 
-use super::{OriginLookup, clickable_task_cell};
+use super::clickable_task_cell;
 use crate::commands::{ids, task_target};
 use crate::state::{AppState, TaskPreview};
 use crate::theme::UsineTheme;
@@ -30,7 +30,7 @@ pub(super) fn stalled_section(state: &AppState, theme: &UsineTheme) -> El {
         );
     }
 
-    let lookup = &OriginLookup::build(state);
+    let lookup = &state.overview_origins.get(state);
     let read_only = state.in_setup();
     let table = data_table(
         "overview-stalled",

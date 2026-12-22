@@ -54,6 +54,7 @@ use crate::ui::shell::inspector::Inspector;
 
 use crate::theme::UsineTheme;
 use crate::ui::live_clock::LiveClockStore;
+use crate::ui::overview::OriginCache;
 
 pub use crate::ui::scenes::scenes;
 pub use attachments::{Composer, DraftFiles};
@@ -244,6 +245,7 @@ pub struct AppState {
     pub dismissed_expanded: bool,
     pub tray_dismissed_expanded: bool,
     pub live_clocks: LiveClockStore,
+    pub(crate) overview_origins: OriginCache,
     pub deterministic_now_ms: Option<i64>,
     pub(crate) empty_diff_state: DiffState,
 }

@@ -20,6 +20,7 @@ impl AppState {
             Ok(config) => {
                 let keymap = self.commands.set_keymap(&config.keymap);
                 let layout = self.slots.set_layout(&config.layout);
+                self.load_missing_statistics();
                 let notices = [skipped("keymap", &keymap), skipped("layout", &layout)];
                 let notices: Vec<String> = notices.into_iter().flatten().collect();
                 if notices.is_empty() {
