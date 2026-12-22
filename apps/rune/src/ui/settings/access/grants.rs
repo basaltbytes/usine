@@ -1,5 +1,5 @@
 use super::project_display_name;
-use crate::state::{AppState, Route, day_time_label, full_time_label};
+use crate::state::{AppState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Column, data_table, empty_state, loading_skeleton_panel};
 use crate::ui::markdown::sanitize_key_segment;
@@ -310,10 +310,7 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
                 .icon(&icons::ARROW_UP_RIGHT)
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
-                .on_press(move |s: &mut AppState| {
-                    s.request_navigate(Route::Conversations);
-                    s.open_conversation_thread(conv_id.clone(), false);
-                })
+                .on_press_tx(move |s: &mut AppState, tx| s.show_conversation(conv_id.clone(), tx))
                 .build(&theme.kit)
                 .key(format!("access-call-open-{safe_id}"));
 

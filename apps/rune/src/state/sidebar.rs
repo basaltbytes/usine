@@ -7,23 +7,12 @@ use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::AppCommand;
 
 use super::refresh::shows_configuration;
-use super::{AppState, Route};
+use super::{AppState, ConversationTarget, Destination, Route};
 
 /// Conversations that a sidebar section lists before its "Show more" row.
 const CONVERSATIONS_SHOWN: usize = 5;
 /// Conversations that each press of "Show more" adds.
 const CONVERSATIONS_ADDED: usize = 20;
-
-/// What the Conversations page opens on.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ConversationTarget {
-    Existing(String),
-    /// The composer. `scope` replaces the draft's scope: a project, or `Some(None)` for the
-    /// whole instance.
-    New {
-        scope: Option<Option<String>>,
-    },
-}
 
 /// Sections and groups are open unless their key is folded.
 #[derive(Default)]
@@ -120,29 +109,9 @@ impl AppState {
             .is_none_or(|status| status.state != "setup-required" && status.refusal.is_none())
     }
 
-    /// Opens the Conversations page on `target`, after a confirmation when the page to leave has
-    /// unsaved edits.
     fn request_conversation(&mut self, target: ConversationTarget, tx: &mut Tx) {
-        if self.route != Route::Conversations
-            && self.guard_leave(&Route::Conversations, Some(&target))
-        {
-            return;
-        }
-        self.open_conversation(target);
-        tx.instant();
-    }
-
-    /// Opens the Conversations page on `target` without checking for unsaved edits.
-    pub fn open_conversation(&mut self, target: ConversationTarget) {
-        self.navigate(Route::Conversations);
-        match target {
-            ConversationTarget::Existing(id) => self.open_conversation_thread(id, false),
-            ConversationTarget::New { scope } => {
-                self.start_new_conversation_view(false);
-                if let Some(scope) = scope {
-                    self.conversation_ui.selected_scope = Some(scope);
-                }
-            }
+        if self.request_destination(Destination::Conversation(target)) {
+            tx.instant();
         }
     }
 

@@ -4,7 +4,7 @@ use rune::{El, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
 use usine_rune_core::commands::AppCommand;
 
-use crate::state::{AppState, PendingEditorLeave};
+use crate::state::AppState;
 use crate::theme::ThemedOverlay;
 use crate::theme::UsineTheme;
 use crate::ui::components::dialog_footer;
@@ -32,13 +32,7 @@ pub(super) fn mount_entity_leave_guard_dialog(
             .on_press(move |s: &mut AppState| {
                 s.entity_editor.dirty = false;
                 s.entity_editor.leave_guard = None;
-                match pending.clone() {
-                    PendingEditorLeave::Route(route) => s.navigate(route),
-                    PendingEditorLeave::Conversation(target) => s.open_conversation(target),
-                    PendingEditorLeave::ConnectionSwitch(switch) => {
-                        s.execute_connection_switch(switch);
-                    }
-                }
+                s.open_destination(pending.clone());
             })
             .build(&theme.kit)
             .key("entity-leave-guard-discard-btn"),

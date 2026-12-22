@@ -2,12 +2,10 @@
 
 mod access;
 
-use rune::Tx;
 use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::{AppCommand, ConfigSection, TaskKey};
 
-use super::{AppState, ConversationTarget, HistoryUiState, PendingEditorLeave, RunDrawerState};
-use crate::ui::loops::PendingLeave;
+use super::{AppState, HistoryUiState, RunDrawerState};
 
 /// Active screen inside the desktop shell.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -173,55 +171,6 @@ impl Route {
 }
 
 impl AppState {
-    /// Navigates to `route`, opening the Loops or Entity Editor `LeaveGuard` confirmation when
-    /// leaving a screen with unsaved edits.
-    pub fn request_navigate(&mut self, route: Route) {
-        if !self.guard_leave(&route, None) {
-            self.navigate(route);
-        }
-    }
-
-    /// Returns whether unsaved edits hold the navigation to `route` back. The guard then opens
-    /// `route`, or the conversation when there is one, once the operator discards the edits.
-    pub(super) fn guard_leave(
-        &mut self,
-        route: &Route,
-        conversation: Option<&ConversationTarget>,
-    ) -> bool {
-        let leaves = self.route != *route;
-        let loops = matches!(self.route, Route::Loops { .. })
-            && leaves
-            && self.loops_ui.has_unsaved_changes();
-        if !loops && !self.entity_editor.has_unsaved_changes() {
-            return false;
-        }
-        self.palette_open = false;
-        self.notification_tray_open = false;
-        self.tray_confirm_cancel = None;
-        if loops {
-            self.loops_ui.leave_guard = Some(match conversation {
-                Some(target) => PendingLeave::Conversation(target.clone()),
-                None => PendingLeave::Route(route.clone()),
-            });
-        } else if leaves {
-            self.entity_editor.leave_guard = Some(match conversation {
-                Some(target) => PendingEditorLeave::Conversation(target.clone()),
-                None => PendingEditorLeave::Route(route.clone()),
-            });
-        }
-        true
-    }
-
-    /// Like [`Self::request_navigate`], requesting an instant commit (`tx.instant()`) whenever the
-    /// active page swaps so outgoing and incoming screens never crossfade over each other.
-    pub fn request_navigate_tx(&mut self, route: Route, tx: &mut Tx) {
-        let prev = self.route.clone();
-        self.request_navigate(route);
-        if self.route != prev {
-            tx.instant();
-        }
-    }
-
     /// Opens (or switches) the non-modal floating `RunDrawer` for `run_id` without leaving the
     /// active page. When already on `Route::RunDetail`, navigates directly to the requested run
     /// page so the underlying full-page view is never stranded on a loading screen.
@@ -294,8 +243,17 @@ impl AppState {
         });
     }
 
-    /// Transitions the active route and dispatches the corresponding backend load command.
+    /// Opens `route`. The Conversations page resumes the conversation it last showed.
     pub fn navigate(&mut self, route: Route) {
+        self.enter(route);
+        if self.route == Route::Conversations {
+            self.resume_conversation();
+        }
+    }
+
+    /// Transitions the active route and dispatches the corresponding backend load command.
+    pub(super) fn enter(&mut self, route: Route) {
+        self.keep_draft_scope();
         if route != self.route {
             self.refresh.change_page(&route);
         }
@@ -303,6 +261,7 @@ impl AppState {
         self.lane_move_open = None;
         self.tasks_pool_popover = None;
         self.palette_open = false;
+        self.sidebar_ui.account_menu_open = false;
         self.notification_tray_open = false;
         self.tray_confirm_cancel = None;
         self.overview_confirm_cancel = None;
@@ -404,13 +363,6 @@ impl AppState {
             }
             Route::Conversations => {
                 self.conversation_panel.open = false;
-                if !self.creating_conversation
-                    && self.conversation_ui.selected_conversation_id.is_none()
-                    && let Some(active) = &self.active_conversation
-                {
-                    self.conversation_ui.selected_conversation_id =
-                        Some(active.conversation.id.clone());
-                }
                 if self.conversations.is_empty() && !self.conversation_ui.inbox_loaded {
                     self.conversation_ui.inbox_loading = true;
                 }

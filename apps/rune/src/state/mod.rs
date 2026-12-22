@@ -5,6 +5,7 @@ mod attachments;
 mod attention;
 mod board;
 mod conversations;
+mod destination;
 mod dock_badge;
 mod events;
 mod formatting;
@@ -60,6 +61,7 @@ pub use board::{
     TrackedBoardMove,
 };
 pub use conversations::{ConversationPanelState, ConversationPanelView, ConversationUiState};
+pub use destination::{ConversationTarget, Destination};
 pub use formatting::{
     clock_label, clock_seconds_label, day_time_label, duration_label_web, elapsed_label,
     format_cost, format_duration_ms, format_tokens, full_time_label, machine_provider_label,
@@ -77,7 +79,7 @@ pub use settings::{
     MembersUiState, PendingConnectionSwitch, PendingEditorLeave, StatisticsBreakdownTab,
     StatisticsUiState, TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
 };
-pub use sidebar::{ConversationTarget, SidebarUiState};
+pub use sidebar::SidebarUiState;
 pub use task::{
     BlobLoadCache, CachedFileDiff, PrCompareChoice, PrFilesCache, RunTextCache, StepOutputCache,
     TaskState, TaskTab, WalkthroughDiffMode, WalkthroughReviewCache, WalkthroughUiState,

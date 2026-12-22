@@ -1,9 +1,9 @@
 use rune::TextEdit;
-use usine_rune_core::api::types::ConversationListEntry;
-use usine_rune_core::commands::ReadError;
+use usine_rune_core::api::types::{Can, ConversationListEntry};
+use usine_rune_core::commands::{ConversationCreateOrigin, ReadError};
 
 use super::*;
-use crate::state::ConversationPanelView;
+use crate::state::{BoardCancelConfirm, ConversationPanelView, IssueDraft, OperationCall};
 
 fn edit_agent(rt: &mut Runtime<AppState>) {
     click(rt, "nav-agent-coding-agent");
@@ -33,6 +33,8 @@ fn unsaved_edits_hold_a_conversation_back_until_they_are_discarded() {
     rt.update(|state, tx| state.show_conversation("conv-2".to_owned(), tx));
     refresh(&mut rt);
     click(&mut rt, "entity-leave-guard-stay-btn");
+    click(&mut rt, "conv-panel-popout");
+    click(&mut rt, "entity-leave-guard-stay-btn");
     assert_eq!(rt.state.route, agent);
     assert!(rt.find("panel-conv-thread-conv-1").is_some());
     assert_eq!(rt.state.composer_input.text, "Half a reply");
@@ -47,6 +49,138 @@ fn unsaved_edits_hold_a_conversation_back_until_they_are_discarded() {
     command(&mut rt, 'n');
     click(&mut rt, "entity-leave-guard-discard-btn");
     assert_eq!(highlighted(&rt), ["nav-new-conversation"]);
+}
+
+#[test]
+fn unsaved_edits_hold_back_the_conversation_that_a_run_drawer_starts() {
+    let (mut rt, _rx) = mount("sidebar");
+    let conversation = {
+        let (rt, _rx) = mount("conversations");
+        rt.state.active_conversation.clone().expect("conversation")
+    };
+    edit_agent(&mut rt);
+    let agent = rt.state.route.clone();
+    click(&mut rt, "nav-run-run-31");
+    let created = BackendEvent::ConversationCreated {
+        conversation,
+        origin: ConversationCreateOrigin::RunDrawer,
+    };
+    apply(&mut rt, created);
+    assert_eq!(rt.state.route, agent);
+    assert!(rt.state.entity_editor.has_unsaved_changes());
+    click(&mut rt, "entity-leave-guard-discard-btn");
+    assert_eq!(highlighted(&rt), ["nav-conversation-conv-1"]);
+}
+
+#[test]
+fn unsaved_edits_hold_back_the_conversation_of_an_allowed_call() {
+    let (mut rt, _rx) = mount("access");
+    rt.state.entity_editor.start_create("binding", None, None);
+    rt.state.entity_editor.changed();
+    refresh(&mut rt);
+    let call = |e: &rune::ElementInfo| {
+        let key = e.key.clone()?;
+        key.starts_with("access-call-open-").then_some(key)
+    };
+    let open = rt.elements().iter().find_map(call).expect("allowed call");
+    click(&mut rt, &open);
+    assert_eq!(rt.state.route, Route::InstanceAccess);
+    assert_eq!(rt.state.conversation_ui.selected_conversation_id, None);
+    assert!(rt.find("entity-leave-guard-stay-btn").is_some());
+}
+
+#[test]
+fn an_unsent_reply_survives_another_conversation_that_does_not_load() {
+    type Return = fn(&mut Runtime<AppState>);
+    let returns: [(&str, Return); 4] = [
+        ("its row", |_| {}),
+        ("another row", |rt| {
+            click(rt, "nav-conversation-conv-2");
+        }),
+        ("the page", |rt| rt.state.navigate(Route::Conversations)),
+        ("Escape from the composer", |rt| {
+            command(rt, 'n');
+            rt.key(KeyEvent::from(Key::Escape));
+        }),
+    ];
+    for (name, go) in returns {
+        let (mut rt, mut rx) = mount("conversations");
+        rt.state.composer_input = TextEdit::new("Half a reply");
+        refresh(&mut rt);
+        click(&mut rt, "nav-conversation-conv-2");
+        click(&mut rt, "nav-overview");
+        while rx.try_recv().is_ok() {}
+        go(&mut rt);
+        refresh(&mut rt);
+        if rt.state.page_conversation() != Some("conv-1") {
+            click(&mut rt, "nav-conversation-conv-1");
+        }
+        assert_eq!(rt.state.composer_input.text, "Half a reply", "{name}");
+        // Updates follow the conversation selected last.
+        let selected = std::iter::from_fn(|| rx.try_recv().ok()).filter_map(|c| match c {
+            AppCommand::SelectConversation(id) => Some(id),
+            _ => None,
+        });
+        assert_eq!(selected.last().as_deref(), Some("conv-1"), "{name}");
+    }
+}
+
+#[test]
+fn opening_a_conversation_leaves_the_last_one_unread() {
+    let (mut rt, mut rx) = mount("conversations");
+    click(&mut rt, "nav-overview");
+    rt.state.conversations[0].unread = Some(true);
+    while rx.try_recv().is_ok() {}
+    click(&mut rt, "nav-conversation-conv-2");
+    assert!(
+        !std::iter::from_fn(|| rx.try_recv().ok())
+            .any(|c| matches!(c, AppCommand::MarkConversationRead { .. }))
+    );
+}
+
+#[test]
+fn a_new_conversation_keeps_the_scope_it_was_written_in() {
+    let board = |project: &str| Route::Board {
+        project: project.to_owned(),
+    };
+    let scope = |rt: &Runtime<AppState>| rt.state.default_new_conversation_scope();
+    let write = |rt: &mut Runtime<AppState>| {
+        rt.state.navigate(board("billing"));
+        rt.state
+            .open_conversation_panel(ConversationPanelView::Inbox);
+        rt.state.start_new_conversation_view(true);
+        rt.state.new_conversation_input = TextEdit::new("Why did it stop?");
+        refresh(rt);
+    };
+
+    let (mut rt, _rx) = mount("sidebar");
+    write(&mut rt);
+    click(&mut rt, "conv-panel-popout");
+    assert_eq!(rt.state.route, Route::Conversations);
+    assert_eq!(scope(&rt).as_deref(), Some("billing"));
+
+    let (mut rt, _rx) = mount("sidebar");
+    write(&mut rt);
+    rt.state.close_conversation_panel();
+    rt.state.navigate(board("core"));
+    rt.state.start_new_conversation_view(true);
+    assert_eq!(scope(&rt).as_deref(), Some("billing"));
+
+    // The message on its way comes back as the draft when the server refuses it.
+    let (mut rt, _rx) = mount("sidebar");
+    write(&mut rt);
+    click(&mut rt, "panel-new-conv-send");
+    assert!(rt.state.new_conversation_input.text.is_empty());
+    rt.state.close_conversation_panel();
+    rt.state.navigate(board("core"));
+    command(&mut rt, 'n');
+    let failed = BackendEvent::ConversationStartFailed {
+        message: "offline".to_owned(),
+        not_ready: false,
+    };
+    apply(&mut rt, failed);
+    assert_eq!(rt.state.new_conversation_input.text, "Why did it stop?");
+    assert_eq!(scope(&rt).as_deref(), Some("billing"));
 }
 
 #[test]
@@ -121,6 +255,12 @@ fn a_conversation_that_fails_to_load_offers_a_retry_unless_it_is_gone() {
 
         apply(&mut rt, failed(ReadError::NotFound));
         assert!(shown(&rt, "Conversation not found"), "panel: {in_panel}");
+        assert!(!shown(&rt, "conv-2"), "panel: {in_panel}");
+        let notice = rt.elements().into_iter();
+        let notice = notice.filter(|e| e.key.as_deref() == Some("conversation-load-error-panel"));
+        let width = notice.map(|e| e.rect[2]).fold(0.0, f32::max);
+        let column = rt.state.theme.layout.conversation_max_w;
+        assert!(width > 0.0 && width <= column, "{width}, panel: {in_panel}");
         assert!(rt.find("conversation-load-retry-btn").is_none());
     }
 }
@@ -131,6 +271,8 @@ fn a_failed_list_read_offers_a_retry_but_keeps_the_rows_of_an_earlier_read() {
     let list = std::mem::take(&mut rt.state.conversations);
     let failed = || BackendEvent::ConversationsLoadFailed("offline".to_owned());
     apply(&mut rt, failed());
+    let retry = node(&rt, "nav-conversations-retry");
+    assert_eq!(retry["description"], "Not loaded");
     click(&mut rt, "nav-conversations-retry");
     assert!(
         std::iter::from_fn(|| rx.try_recv().ok())
@@ -145,17 +287,73 @@ fn a_failed_list_read_offers_a_retry_but_keeps_the_rows_of_an_earlier_read() {
 #[test]
 fn command_n_waits_for_an_open_dialog() {
     type Open = fn(&mut AppState);
-    let dialogs: [Open; 3] = [
-        crate::ui::connections::open_connections_modal,
-        crate::ui::updates::open_updates_modal,
-        |state| state.sign_out_confirm_open = true,
+    let issue: Open = |state| {
+        let project = state.projects.get_mut("core").expect("project");
+        project.can.get_or_insert_default().create_issue = Can::allowed();
+        state.board_ui.issue = Some(IssueDraft {
+            project: "core".to_owned(),
+            title: TextEdit::new("Half a title"),
+            ..IssueDraft::default()
+        });
+    };
+    let dialogs: [(&str, &str, Open); 10] = [
+        (
+            "sidebar",
+            "connections-modal",
+            crate::ui::connections::open_connections_modal,
+        ),
+        (
+            "sidebar",
+            "updates-modal",
+            crate::ui::updates::open_updates_modal,
+        ),
+        ("sidebar", "sign-out-confirm-dialog", |state| {
+            state.sign_out_confirm_open = true
+        }),
+        ("sidebar", "operation-confirm-dialog", |state| {
+            state.pending_operation_confirm = Some(OperationCall {
+                label: "Publish".to_owned(),
+                operation: "plugin.publish".to_owned(),
+                parameters: Default::default(),
+                repository: None,
+            });
+        }),
+        ("need-details", "need-details-dialog", |_| {}),
+        ("board", "board-issue-dialog", issue),
+        ("board", "board-cancel-run-dialog", |state| {
+            state.board_ui.confirm_cancel = Some(BoardCancelConfirm {
+                run_id: "run-142".to_owned(),
+                loop_name: "core/implement".to_owned(),
+                item_kind: "issue".to_owned(),
+                item_number: 142,
+            });
+        }),
+        (
+            "loops",
+            "new-loop-dialog",
+            crate::ui::loops::state::open_new_loop_modal,
+        ),
+        ("loops-label-edit", "flow-label-editor", |_| {}),
+        ("task", "task-merge-confirm-dialog", |state| {
+            let task = state.active_task.as_mut().expect("task");
+            task.confirm_merge_pr = Some((1, "head".to_owned()));
+        }),
     ];
-    for open in dialogs {
-        let (mut rt, _rx) = mount("sidebar");
+    for (scene, dialog, open) in dialogs {
+        let (mut rt, _rx) = mount(scene);
         open(&mut rt.state);
         refresh(&mut rt);
-        command(&mut rt, 'n');
-        assert_eq!(rt.state.route, Route::Overview);
+        let route = rt.state.route.clone();
+        let is_open = |rt: &Runtime<AppState>| {
+            let keys = rt.elements().into_iter().filter_map(|e| e.key);
+            keys.filter(|key| key.starts_with(dialog)).count() > 0
+        };
+        assert!(is_open(&rt), "{dialog}");
+        for key in ['n', '1'] {
+            command(&mut rt, key);
+            assert_eq!(rt.state.route, route, "{dialog}");
+            assert!(is_open(&rt), "{dialog}");
+        }
     }
 }
 

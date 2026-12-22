@@ -135,10 +135,7 @@ pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             if state.creating_conversation {
                 state.creating_conversation = false;
                 state.new_conversation_input.focused = false;
-                state.conversation_ui.selected_conversation_id = state
-                    .active_conversation
-                    .as_ref()
-                    .map(|c| c.conversation.id.clone());
+                state.resume_conversation();
                 return true;
             }
         }

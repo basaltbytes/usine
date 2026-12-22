@@ -10,7 +10,7 @@ use rune::{Env, Key, KeyEvent, MagnifyEvent, Mods, Runtime, WheelEvent};
 use tokio::sync::mpsc;
 use usine_rune_core::commands::AppCommand;
 
-use crate::state::{AppState, Route, scenes};
+use crate::state::{AppState, Destination, Route, scenes};
 use crate::ui::loops::{LoopsViewMode, PendingLeave};
 use crate::ui::{on_key, view};
 
@@ -332,7 +332,7 @@ fn switching_flow_to_list_or_leaving_route_while_dirty_triggers_leave_guard() {
     );
     assert_eq!(
         rt.state.loops_ui.leave_guard,
-        Some(PendingLeave::Route(Route::Overview))
+        Some(PendingLeave::To(Destination::Route(Route::Overview)))
     );
     assert!(rt.find("leave-guard-discard-btn").is_some());
 

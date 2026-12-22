@@ -208,8 +208,9 @@ fn split_view(
     )
 }
 
-/// Returns whether a dialog covers the page.
-fn shell_dialog_open(state: &AppState) -> bool {
+/// Returns whether a dialog covers the page, or a popover on it holds a form. Leaving the page
+/// would close either without asking.
+fn dialog_open(state: &AppState) -> bool {
     state.entity_editor.leave_guard.is_some()
         || state.loops_ui.leave_guard.is_some()
         || state.connections_modal_open
@@ -217,12 +218,16 @@ fn shell_dialog_open(state: &AppState) -> bool {
         || state.sign_out_confirm_open
         || state.pending_operation_confirm.is_some()
         || state.need_details_id.is_some()
+        || state.board_ui.issue.is_some()
+        || state.board_ui.confirm_cancel.is_some()
+        || state.loops_ui.form_open()
+        || state
+            .active_task
+            .as_ref()
+            .is_some_and(|task| task.confirm_merge_pr.is_some())
 }
 
 fn dismiss_shell_dialog(state: &mut AppState) -> bool {
-    if std::mem::take(&mut state.sidebar_ui.account_menu_open) {
-        return true;
-    }
     if state.entity_editor.leave_guard.take().is_some()
         || state.loops_ui.leave_guard.take().is_some()
     {
@@ -441,7 +446,11 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
 
-    if !shell_dialog_open(state) && conversations::handle_shortcut(state, ev, tx) {
+    if dialog_open(state) {
+        return false;
+    }
+
+    if conversations::handle_shortcut(state, ev, tx) {
         return true;
     }
 

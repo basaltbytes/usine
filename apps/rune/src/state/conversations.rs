@@ -10,7 +10,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin, ReadError};
 use usine_rune_core::conversations::PendingMessage;
 
-use super::{AppState, DisclosureState, Route};
+use super::{AppState, ConversationTarget, Destination, DisclosureState, Route};
 
 /// Active screen inside the slide-over `ConversationPanel`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -344,16 +344,39 @@ impl AppState {
         self.send(AppCommand::SelectConversation(conversation_id));
     }
 
+    /// Selects the conversation that loaded last when the page would show none.
+    pub fn resume_conversation(&mut self) {
+        if !self.creating_conversation
+            && self.conversation_ui.selected_conversation_id.is_none()
+            && let Some(active) = &self.active_conversation
+        {
+            self.select_conversation_thread(active.conversation.id.clone());
+        }
+    }
+
+    /// Returns whether a new conversation is written or on its way: a message that fails to send
+    /// comes back as the draft.
+    fn has_new_conversation_draft(&self) -> bool {
+        let files = &self.conversation_ui.new_files;
+        self.conversation_ui.creating_pending.is_some()
+            || !self.new_conversation_input.text.trim().is_empty()
+            || !files.files.is_empty()
+            || files.reading.is_some()
+    }
+
+    /// Fixes the scope of a draft that took it from the page on screen, before the page changes.
+    pub(super) fn keep_draft_scope(&mut self) {
+        if self.conversation_ui.selected_scope.is_none() && self.has_new_conversation_draft() {
+            self.conversation_ui.selected_scope = Some(self.default_new_conversation_scope());
+        }
+    }
+
     /// Switches to the "New conversation" composer in either the slide-over panel or the full page.
     /// An unsent draft keeps its text, files, and scope.
     pub fn start_new_conversation_view(&mut self, in_panel: bool) {
         self.save_active_composer_draft();
         self.conversation_ui.confirm_cancel_turn = None;
-        let files = &self.conversation_ui.new_files;
-        let has_draft = !self.new_conversation_input.text.trim().is_empty()
-            || !files.files.is_empty()
-            || files.reading.is_some();
-        if !has_draft {
+        if !self.has_new_conversation_draft() {
             self.conversation_ui.new_error = None;
             self.conversation_ui.selected_scope = None;
             self.conversation_ui.new_files = Default::default();
@@ -372,32 +395,18 @@ impl AppState {
         }
     }
 
-    /// Pops the slide-over `ConversationPanel` out onto the full `Route::Conversations` page,
-    /// preserving the active thread or new-conversation view.
+    /// Opens the page on what the slide-over `ConversationPanel` shows.
     pub fn pop_out_conversation_panel(&mut self) {
-        let current_view = self.conversation_panel.view.clone();
-        self.conversation_panel.open = false;
-        match current_view {
-            ConversationPanelView::New => {
-                self.creating_conversation = true;
-                self.conversation_ui.selected_conversation_id = None;
+        let destination = match &self.conversation_panel.view {
+            ConversationPanelView::New => Destination::Conversation(ConversationTarget::New {
+                scope: Some(self.default_new_conversation_scope()),
+            }),
+            ConversationPanelView::Thread(id) => {
+                Destination::Conversation(ConversationTarget::Existing(id.clone()))
             }
-            ConversationPanelView::Thread(cid) => {
-                self.creating_conversation = false;
-                self.conversation_ui.selected_conversation_id = Some(cid.clone());
-                let matches_active = self
-                    .active_conversation
-                    .as_ref()
-                    .is_some_and(|c| c.conversation.id == cid);
-                if !matches_active {
-                    self.select_conversation_thread(cid);
-                }
-            }
-            ConversationPanelView::Inbox => {
-                self.creating_conversation = false;
-            }
-        }
-        self.request_navigate(Route::Conversations);
+            ConversationPanelView::Inbox => Destination::Route(Route::Conversations),
+        };
+        self.request_destination(destination);
     }
 
     pub fn conversation_projects(&self) -> impl Iterator<Item = &ProjectView> {
@@ -589,13 +598,15 @@ impl AppState {
                     drawer.action_error = None;
                 }
                 self.close_run_drawer();
-                self.conversation_panel.open = false;
+                let created = ConversationTarget::Existing(cid.clone());
+                if self.guard_leave(&Destination::Conversation(created)) {
+                    return;
+                }
+                if self.route != Route::Conversations {
+                    self.enter(Route::Conversations);
+                }
                 self.creating_conversation = false;
                 self.activate_created_conversation(conversation, &cid);
-                if self.route != Route::Conversations {
-                    self.route = Route::Conversations;
-                    self.send(AppCommand::OpenConversations);
-                }
             }
             ConversationCreateOrigin::Panel => {
                 self.conversation_ui.creating_pending = None;

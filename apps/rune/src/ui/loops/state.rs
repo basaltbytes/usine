@@ -19,7 +19,7 @@ use usine_rune_core::flow::{
     read_lanes, same_label,
 };
 
-use crate::state::Route;
+use crate::state::Destination;
 
 pub use crate::ui::loops::actions::{
     close_loop_drawer, discard_flow_changes, edit_loop_field_and_check, edit_loop_full_and_check,
@@ -64,11 +64,9 @@ pub enum ApprovalMode {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PendingLeave {
-    Route(Route),
-    Conversation(crate::state::ConversationTarget),
+    To(Destination),
     LoopSource(String),
     ViewMode(LoopsViewMode),
-    ConnectionSwitch(crate::state::PendingConnectionSwitch),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -285,6 +283,15 @@ impl Default for LoopsUiState {
 impl LoopsUiState {
     pub fn has_unsaved_changes(&self) -> bool {
         self.drafts.is_dirty() || self.is_yaml_dirty()
+    }
+
+    /// Returns whether a dialog is open, or a form that the project's drafts don't hold yet.
+    pub fn form_open(&self) -> bool {
+        self.new_loop.is_some()
+            || self.preview.is_some()
+            || self.open_label.is_some()
+            || self.outcome_form.is_some()
+            || self.drawer_overlay == Some(DrawerOverlay::ConfirmDelete)
     }
 
     /// Clears transient overlays and modals that should not persist across route round-trips.

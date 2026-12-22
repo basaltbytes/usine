@@ -645,15 +645,11 @@ pub fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: 
                     discard_flow_changes(s);
                     s.loops_ui.leave_guard = None;
                     match pending.clone() {
-                        PendingLeave::Route(route) => s.navigate(route),
-                        PendingLeave::Conversation(target) => s.open_conversation(target),
+                        PendingLeave::To(destination) => s.open_destination(destination),
                         PendingLeave::LoopSource(id) => source::open(s, &id),
                         PendingLeave::ViewMode(mode) => {
                             s.loops_ui.view_mode = mode;
                             s.loops_ui.live_hover.clear();
-                        }
-                        PendingLeave::ConnectionSwitch(switch) => {
-                            s.execute_connection_switch(switch);
                         }
                     }
                 })

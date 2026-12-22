@@ -214,12 +214,12 @@ fn agents_load_for_the_sidebar_without_opening_a_configuration_page() {
 }
 
 #[test]
-fn the_account_menu_closes_on_escape_and_opens_tokens() {
+fn the_account_menu_closes_on_a_press_elsewhere_and_opens_tokens() {
     let (mut rt, _rx) = mount("sidebar");
     click(&mut rt, "sidebar-account");
-    rt.key(KeyEvent::from(Key::Escape));
-    rt.settle_all();
-    rt.frame(1.0 / 60.0);
+    rt.pointer_down(900.0, 500.0);
+    rt.pointer_up(900.0, 500.0);
+    refresh(&mut rt);
     assert!(rt.find("sidebar-account-menu-item-tokens").is_none());
 
     // Without its row, or under the palette, the menu would float over the page.
@@ -240,6 +240,20 @@ fn the_account_menu_closes_on_escape_and_opens_tokens() {
     click(&mut rt, "sidebar-account-menu-item-tokens");
     assert_eq!(rt.state.route, Route::Tokens);
     assert!(rt.find("sidebar-account-menu-item-tokens").is_none());
+}
+
+#[test]
+fn a_shortcut_that_opens_a_page_closes_the_account_menu() {
+    for (key, route) in [('n', Route::Conversations), ('1', Route::Overview)] {
+        let (mut rt, _rx) = mount("sidebar");
+        rt.state.navigate(Route::Plugins);
+        refresh(&mut rt);
+        click(&mut rt, "sidebar-account");
+        assert!(rt.find("sidebar-account-menu-item-tokens").is_some());
+        command(&mut rt, key);
+        assert_eq!(rt.state.route, route);
+        assert!(rt.find("sidebar-account-menu-item-tokens").is_none());
+    }
 }
 
 #[test]
