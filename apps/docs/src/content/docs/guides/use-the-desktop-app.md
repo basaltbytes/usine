@@ -320,7 +320,7 @@ These commands work on any page where they apply:
 | `flow.zoom-out` | Zoom out on **Loops > Flow** | `-`, `_`, `mod+-` |
 | `flow.fit` | Fit the flow in view | `0`, `mod+0` |
 
-These commands work while the page or run drawer offers the action. For a command in the form `command:<target>`, name the item to act on. Where the target is in brackets, you can leave it out to act on the first item on the page.
+These commands work while the page or run drawer offers the action. For a command in the form `command:<target>`, name the item to act on. Where the target is in brackets, you can leave it out to act on the first item on the page that allows the action.
 
 | Command ID | Action | Default shortcut |
 | --- | --- | --- |
@@ -332,7 +332,7 @@ These commands work while the page or run drawer offers the action. For a comman
 | `run.pick-outcome:<outcome>` | Pick the outcome of a run | None |
 | `session.send`, `session.pause`, `session.release` | Message, pause, or release a live session | None |
 | `need.approve[:<entry ID>]`, `need.cancel[:<entry ID>]`, `need.reset-budget[:<entry ID>]` | Approve or cancel a run, or reset a cycle budget, in **Needs attention** | None |
-| `need.operate:<operation>/<entry ID>` | Run another action of a **Needs attention** entry | None |
+| `need.operate:<operation>/<entry ID>?<parameters>` | Run another action of a **Needs attention** entry. Write the parameters in alphabetical order, as in `usine.pick_outcome/need-9?outcome=ship&runId=run-9`. If the action names a repository, end with `@<owner>/<repository>` as another parameter | None |
 | `lane.fold:<lane ID>`, `lane.unfold:<lane ID>` | Fold or open a lane on **Board** | None |
 | `loop.pause:<loop>`, `loop.resume:<loop>` | Pause or resume a loop, such as `core/implement` | None |
 | `worker.preflight[:<worker>]`, `plugin.preflight[:<plugin>]` | Run a preflight | None |

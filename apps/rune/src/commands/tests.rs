@@ -1,6 +1,9 @@
+use std::collections::HashSet;
+
 use rune::{Key, KeyEvent, Mods, PhysicalKeyCode, Runtime, TextEdit};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
+use usine_rune_core::api::types::{FactoryOverview, NeedView};
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 
 use super::{Command, CommandCall, CommandId};
@@ -227,6 +230,60 @@ fn a_command_registered_later_gets_its_keys_and_palette_row_and_loses_them_again
     assert!(!refreshed(&mut sent));
     press(&mut rt, shortcut('k'));
     assert!(rt.find("palette-item-acme.sync").is_none());
+}
+
+/// Catches a chord that picks one of two controls it can't tell apart, and a palette row that runs
+/// the control of its neighbour.
+#[test]
+fn a_chord_for_two_identical_commands_runs_neither_and_each_palette_row_runs_its_own() {
+    let (mut rt, mut sent) = open("overview", Value::Null);
+    let Some(FactoryOverview::Ready { needs_you, .. }) = &mut rt.state.overview else {
+        panic!("overview")
+    };
+    // Only the first asks before it runs.
+    let action = |label: &str, confirm: bool| json!({ "_tag": "Operation", "label": label, "operation": "source.repair", "confirm": confirm });
+    needs_you.push(NeedView::from_raw(json!({
+        "_tag": "SourceFailureNeed", "id": "sync",
+        "notice": { "title": "Sync", "actions": [action("Ask", true), action("Repair", false)] }
+    })));
+    rt.invalidate();
+    frame(&mut rt);
+    let repair = |rt: &Runtime<AppState>| {
+        let entries = rt.state.commands.entries(&rt.state);
+        let entry = entries.into_iter().find(|e| e.title == "Repair · Sync");
+        entry.and_then(|e| e.call).expect("page command")
+    };
+    let call = repair(&rt).to_string();
+    load(&mut rt, Ok(json!({ "mod+j": call })));
+    let repaired = |sent: &mut Sent| {
+        std::iter::from_fn(|| sent.try_recv().ok())
+            .any(|cmd| matches!(cmd, AppCommand::CallOperation { .. }))
+    };
+    press(&mut rt, shortcut('j'));
+    assert!(rt.state.pending_operation_confirm.is_none());
+    assert!(!repaired(&mut sent));
+
+    press(&mut rt, shortcut('k'));
+    rt.state.palette_query = TextEdit::new("Repair · Sync");
+    rt.state.palette_query.focused = true;
+    rt.invalidate();
+    frame(&mut rt);
+    press(&mut rt, KeyEvent::from(Key::Enter));
+    assert!(rt.state.pending_operation_confirm.is_none());
+    assert!(repaired(&mut sent));
+}
+
+/// Catches two actions of a page under one ID and target: a key could run neither.
+#[test]
+fn every_page_action_has_its_own_id_and_target() {
+    for (scene, _) in scenes() {
+        let (rt, _sent) = build_scene_runtime(scene);
+        let entries = rt.state.commands.entries(&rt.state);
+        let mut calls = HashSet::new();
+        for call in entries.into_iter().filter_map(|entry| entry.call) {
+            assert!(calls.insert(call.clone()), "{scene}: {call} twice");
+        }
+    }
 }
 
 /// Catches a page action whose ID no key can name, because the registry doesn't declare it.

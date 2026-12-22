@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use rune::{Cx, Provided, Tx, provided};
 use rune_kit::Button;
+use tracing::warn;
 use usine_rune_core::api::types::Can;
 
 use super::{CommandCall, Entry, Handler, Section};
@@ -23,23 +24,47 @@ pub(crate) struct PageCommand {
 }
 
 impl PageCommand {
-    /// The handler, when this is what `call` names. A dialog holds back the page under it.
-    pub(super) fn handler(&self, call: &CommandCall, dialog_open: bool) -> Option<Handler> {
-        let own = self.call.as_ref()?;
-        let named = own.id == call.id && (call.target.is_none() || call.target == own.target);
-        let run = self.run.as_ref().ok()?;
-        (named && self.in_dialog == dialog_open).then(|| run.clone())
-    }
-
     pub(super) fn entry(&self) -> Entry {
         Entry {
             call: self.call.clone(),
+            page: self.run.as_ref().ok().cloned(),
             title: self.title.clone(),
             subtitle: self.run.as_ref().err().cloned().unwrap_or_default(),
             section: Section::Page,
             enabled: self.run.is_ok(),
         }
     }
+}
+
+/// The handler of the one command that `call` names. Two that share an ID and a target can't be
+/// told apart, so neither runs. A dialog holds back the page under it.
+///
+/// Without a target, a command that `defaults_to_first` acts on the first item that allows it.
+pub(super) fn handler(
+    commands: &[PageCommand],
+    call: &CommandCall,
+    defaults_to_first: bool,
+    dialog_open: bool,
+) -> Option<Handler> {
+    let shown = || commands.iter().filter(|c| c.in_dialog == dialog_open);
+    let first = || {
+        let mut calls = shown()
+            .filter(|c| c.run.is_ok())
+            .filter_map(|c| c.call.as_ref());
+        calls.find(|item| item.id == call.id)
+    };
+    let call = if defaults_to_first && call.target.is_none() {
+        first()?
+    } else {
+        call
+    };
+    let mut named = shown().filter(|c| c.call.as_ref() == Some(call));
+    let command = named.next()?;
+    if named.next().is_some() {
+        warn!(command = %call, "Two controls supply this command; running neither");
+        return None;
+    }
+    command.run.as_ref().ok().cloned()
 }
 
 type Collector = RefCell<Vec<PageCommand>>;

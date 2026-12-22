@@ -367,7 +367,7 @@ pub(crate) fn render_notice_action_button(
             });
             let command = match context {
                 NoticeContext::Need { id, title } if !status.busy() && page::collecting() => {
-                    let command = ids::NEED_OPERATE.on(format!("{operation}/{id}"));
+                    let command = ids::NEED_OPERATE.on(call.command_target(id));
                     Some((command, format!("{label} · {title}")))
                 }
                 _ => None,

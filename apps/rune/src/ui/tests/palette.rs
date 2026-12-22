@@ -291,6 +291,30 @@ fn overview_uses_the_selected_needs_operation_and_confirmation() {
     assert!(rx.try_recv().is_err());
 }
 
+/// Catches two choices of one operation that share a command ID, so that the second runs the first.
+#[test]
+fn each_choice_of_one_operation_sends_its_own_parameters() {
+    let (mut rt, mut rx) = build_scene_runtime("overview");
+    let Some(FactoryOverview::Ready { needs_you, .. }) = &mut rt.state.overview else {
+        panic!()
+    };
+    let pick = |label: &str, outcome: &str| {
+        json!({
+            "_tag": "Operation", "label": label, "operation": "usine.pick_outcome",
+            "parameters": {"runId": "run-9", "outcome": outcome}
+        })
+    };
+    needs_you.push(NeedView::from_raw(json!({
+        "_tag": "SourceFailureNeed", "id": "pick", "notice": {
+            "title": "Report", "actions": [pick("Ship", "ship"), pick("Rework", "rework")]
+        }
+    })));
+    run(&mut rt, "Rework · Report");
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::CallOperation { parameters, .. }) if parameters["outcome"] == "rework")
+    );
+}
+
 #[test]
 fn refused_notice_operation_shows_the_reason_without_dispatching() {
     let (mut rt, mut rx) = build_scene_runtime("overview");

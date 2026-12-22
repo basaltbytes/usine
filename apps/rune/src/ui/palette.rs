@@ -76,16 +76,14 @@ fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx, items: &[Entry])
 
 fn submit(state: &mut AppState, items: &[Entry], tx: &mut Tx) {
     let index = state.palette_index.min(items.len().saturating_sub(1));
-    if let Some(item) = items.get(index).filter(|item| item.enabled)
-        && let Some(call) = item.call.clone()
-    {
-        run(state, call, tx);
+    if let Some(item) = items.get(index).filter(|item| item.enabled) {
+        run(state, item, tx);
     }
 }
 
-fn run(state: &mut AppState, call: CommandCall, tx: &mut Tx) {
+fn run(state: &mut AppState, item: &Entry, tx: &mut Tx) {
     state.palette_open = false;
-    state.run_command(call, tx);
+    state.run_entry(item, tx);
 }
 
 /// Loads the task or run of a search result while the pointer rests on it.
@@ -195,10 +193,18 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                     .shortcut_hint(chord.label())
                     .child(keycaps(chord, theme));
             }
-            if let Some(call) = item.call.clone().filter(|_| !disabled) {
-                row_el = prefetch(row_el, &call)
-                    .hover(theme.colors.surface)
-                    .on_press_tx(move |s: &mut AppState, tx| run(s, call.clone(), tx));
+            if !disabled {
+                if let Some(call) = &item.call {
+                    row_el = prefetch(row_el, call);
+                }
+                let items = entries.clone();
+                row_el = row_el.hover(theme.colors.surface).on_press_tx(
+                    move |s: &mut AppState, tx: &mut Tx| {
+                        if let Some(item) = items.get(idx) {
+                            run(s, item, tx);
+                        }
+                    },
+                );
             }
             list = list.child(
                 col()
@@ -327,6 +333,7 @@ fn append_matching_tasks(state: &AppState, q: &str, out: &mut Vec<Entry>) {
         added += 1;
         out.push(Entry {
             call: Some(task_target(project_id, repository, number)),
+            page: None,
             title: format!("#{number} {title}"),
             subtitle: format!("Task · {repository}"),
             section: Section::Tasks,
@@ -397,6 +404,7 @@ fn append_matching_runs(state: &AppState, q: &str, out: &mut Vec<Entry>) {
         added += 1;
         out.push(Entry {
             call: Some(ids::RUN_OPEN.on(run_id)),
+            page: None,
             title: format!(
                 "Run {} · {}",
                 short_prefix(run_id, 8),

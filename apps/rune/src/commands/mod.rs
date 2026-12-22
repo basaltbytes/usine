@@ -149,7 +149,7 @@ pub struct Target {
 pub(crate) enum PageTarget {
     /// The command acts on the page itself.
     None,
-    /// Without a target, the command acts on the first item that the page shows.
+    /// Without a target, the command acts on the first item that allows it.
     Optional,
     Required,
 }
@@ -274,6 +274,8 @@ impl Command {
 pub(crate) struct Entry {
     /// `None` for a refusal that covers several commands.
     pub call: Option<CommandCall>,
+    /// The page's own handler. The other commands run by `call`.
+    pub page: Option<Handler>,
     pub title: String,
     pub subtitle: String,
     pub section: Section,
@@ -354,10 +356,10 @@ impl Commands {
                 let (run, target) = (run.clone(), target.clone());
                 accepts.then(|| -> Handler { Rc::new(move |s, tx| run(s, &target, tx)) })
             }
-            (Run::Page(_), _) => {
+            (Run::Page(target), _) => {
+                let first = *target == PageTarget::Optional;
                 let dialog = crate::ui::shell::dialog_open(state);
-                let page = self.page.borrow();
-                page.iter().find_map(|item| item.handler(call, dialog))
+                page::handler(&self.page.borrow(), call, first, dialog)
             }
             _ => None,
         }
@@ -396,6 +398,7 @@ impl Command {
         };
         let entry = |call: CommandCall, title: String| Entry {
             call: Some(call),
+            page: None,
             title,
             subtitle: reason
                 .clone()

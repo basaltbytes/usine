@@ -4,7 +4,7 @@ use rune::{El, KeyEvent, Tx};
 use serde_json::Value;
 use tracing::{debug, warn};
 
-use super::{CommandCall, CommandId, SkippedBinding};
+use super::{CommandCall, CommandId, Entry, SkippedBinding};
 use crate::state::AppState;
 
 impl AppState {
@@ -18,6 +18,20 @@ impl AppState {
         };
         run(self, tx);
         true
+    }
+
+    /// Runs a row of the palette. A page's row keeps the handler of its own control.
+    pub(crate) fn run_entry(&mut self, entry: &Entry, tx: &mut Tx) {
+        if !entry.enabled {
+            return;
+        }
+        match (&entry.page, &entry.call) {
+            (Some(run), _) => run(self, tx),
+            (None, Some(call)) => {
+                self.run_command(call.clone(), tx);
+            }
+            (None, None) => {}
+        }
     }
 
     /// Applies the `keymap` value of `config.json`, and names the entries that it left out. An
