@@ -32,6 +32,9 @@ const CONNECTIONS: &str = "connections";
 const FOLDED_LANES: &str = "folded_lanes";
 const ACTIVE_CONNECTION: &str = "active_connection_id";
 
+/// The keys of a connection that the app leaves out when they have no value.
+const OPTIONAL_CONNECTION_KEYS: [&str; 2] = ["device_token_name", "last_used_at"];
+
 /// How long an editor may leave the file empty while it saves.
 const EDITOR_WRITE: Duration = Duration::from_millis(50);
 
@@ -74,32 +77,39 @@ pub(crate) struct HandEdits {
 struct Unread {
     /// App keys whose value stays until the app sets another one.
     keys: Vec<&'static str>,
-    /// Entries of the lists, each with the key of its list.
-    entries: Vec<(&'static str, Value)>,
+    /// Entries of the lists, each with the key of its list and its index there, in ascending order.
+    entries: Vec<(&'static str, usize, Value)>,
     /// Lanes whose value stays until the app folds or unfolds them.
     folded_lanes: Document,
 }
 
 impl Unread {
     fn has_connections(&self) -> bool {
-        self.entries.iter().any(|(key, _)| *key == CONNECTIONS)
+        self.entries.iter().any(|(key, ..)| *key == CONNECTIONS)
     }
 
     /// Returns whether an entry for connection `id` was there.
     fn remove_connection(&mut self, id: &str) -> bool {
         let before = self.entries.len();
         self.entries
-            .retain(|(key, entry)| *key != CONNECTIONS || entry["id"] != id);
+            .retain(|(key, _, entry)| *key != CONNECTIONS || entry["id"] != id);
         self.entries.len() < before
     }
 
-    /// Adds what the app can't use under `key` to the app's own `value`.
+    /// Adds what the app can't use under `key` to the app's own `value`, each entry at its place.
     fn merge(&self, key: &str, value: Option<Value>) -> Option<Value> {
-        let entries = self.entries.iter().filter(|(of, _)| *of == key);
-        let entries: Vec<Value> = entries.map(|(_, entry)| entry.clone()).collect();
+        let entries = self.entries.iter().filter(|(of, ..)| *of == key);
+        let entries: Vec<_> = entries.map(|(_, index, entry)| (*index, entry)).collect();
         match value {
-            Some(Value::Array(mut list)) => {
-                list.extend(entries);
+            None if entries.is_empty() => None,
+            None | Some(Value::Array(_)) => {
+                let mut list = match value {
+                    Some(Value::Array(list)) => list,
+                    _ => Vec::new(),
+                };
+                for (index, entry) in entries {
+                    list.insert(index.min(list.len()), entry.clone());
+                }
                 Some(Value::Array(list))
             }
             Some(Value::Object(mut lanes)) if key == FOLDED_LANES => {
@@ -110,7 +120,6 @@ impl Unread {
                 }
                 Some(Value::Object(lanes))
             }
-            None if !entries.is_empty() => Some(Value::Array(entries)),
             value => value,
         }
     }
@@ -128,12 +137,12 @@ pub(crate) struct ConfigFile {
     /// The values in `document`, with the changes in `unsaved`.
     values: PersistedConfig,
     unread: Unread,
-    /// Whether the app has had a list of connections, which ends the use of the older folder keys.
+    /// Whether the file has had a list of connections, which ends the use of the older folder keys.
     listed: bool,
     /// Whether another program emptied the file since the app last looked at it.
     emptied: bool,
-    /// Whether the last write failed. Only a write that works shows that the problem is gone.
-    write_failed: bool,
+    /// Why the last write failed. Only a write that works shows that the problem is gone.
+    write_failure: Option<SaveError>,
     /// Changes in `values` that are not in the file yet.
     unsaved: Vec<Change>,
     failure: Option<SaveError>,
@@ -153,7 +162,7 @@ impl ConfigFile {
             unread: Unread::default(),
             listed: false,
             emptied: false,
-            write_failed: false,
+            write_failure: None,
             unsaved: Vec::new(),
             failure: None,
             edits: HandEdits::default(),
@@ -186,15 +195,12 @@ impl ConfigFile {
         })
     }
 
-    /// Reads the file again, and saves the changes that wait for it.
+    /// Reads the file again, and saves the changes that wait for it. When an alert is about a file
+    /// that is now missing or empty, this writes the whole file again.
     pub(crate) fn reload(&mut self) {
         let result = self.read().and_then(|found| {
-            if !found {
-                self.values.operator = OperatorConfig::default();
-                self.document.shift_remove("keymap");
-                self.document.shift_remove("layout");
-            }
-            if self.unsaved.is_empty() && !self.write_failed {
+            let lost = !found && self.failure.is_some();
+            if self.unsaved.is_empty() && self.write_failure.is_none() && !lost {
                 self.emptied = false;
                 return Ok(());
             }
@@ -249,12 +255,14 @@ impl ConfigFile {
             Ok(_) => info!(%path, "config.json is up to date"),
             Err(error) => warn!(%path, %error, "Changes are not saved to config.json"),
         }
-        self.write_failed |= matches!(result, Err(SaveError::Write(_)));
+        if let Err(error @ SaveError::Write(_)) = result {
+            self.write_failure = Some(error.clone());
+        }
         self.failure = match result {
             Err(error @ (SaveError::Read(_) | SaveError::Write(_))) => Some(error.clone()),
             // The file is fine for every other change, so this lasts only while a change waits.
             Err(error) if !self.unsaved.is_empty() => Some(error.clone()),
-            Ok(_) | Err(_) => None,
+            Ok(_) | Err(_) => self.write_failure.clone(),
         };
     }
 
@@ -295,7 +303,6 @@ impl ConfigFile {
         let (mut values, mut unread) = parse(document);
         self.listed |= document.contains_key(CONNECTIONS);
         migrate(&mut values, &mut unread, !self.listed);
-        self.listed |= !values.connections.is_empty();
         (values, unread)
     }
 
@@ -313,7 +320,7 @@ impl ConfigFile {
             let mut unread = self.unread.clone();
             let value = change(&mut values, &mut unread);
             let document = self.render(&values, &unread)?;
-            if !found || document != self.document || self.write_failed {
+            if !found || document != self.document || self.write_failure.is_some() {
                 let text = serde_json::to_string_pretty(&document)
                     .map_err(|error| SaveError::Write(error.to_string()))?;
                 let replaced = replace(&self.path, &text, self.text.as_deref())
@@ -327,7 +334,7 @@ impl ConfigFile {
                 self.values = self.saved.clone();
                 self.text = Some(text);
                 self.document = document;
-                self.write_failed = false;
+                self.write_failure = None;
             } else {
                 self.values = values;
             }
@@ -343,15 +350,24 @@ impl ConfigFile {
         let mut document = self.document.clone();
         let old = app_values(&self.saved)?;
         let mut new = app_values(values)?;
+        let selected = self.selects_connection(values);
         for key in APP_KEYS {
             let value = new.shift_remove(key);
             if unread.keys.contains(&key) {
-                if value.as_ref() == old.get(key) {
+                let chosen = key == ACTIVE_CONNECTION && selected;
+                if value.as_ref() == old.get(key) && !chosen {
                     continue;
                 }
                 if key == CONNECTIONS {
                     return Err(SaveError::ConnectionsNotAList);
                 }
+            }
+            if key == CONNECTIONS
+                && let Some(Value::Array(connections)) = value
+            {
+                let list = self.render_connections(connections, unread);
+                document.insert(key.to_owned(), Value::Array(list));
+                continue;
             }
             match unread.merge(key, value) {
                 Some(value) => {
@@ -364,6 +380,47 @@ impl ConfigFile {
         }
         Ok(document)
     }
+
+    /// Returns the file's list with the entries of the app's `connections` updated in place. The
+    /// other entries stay as they are, unless a removal took them out of `unread`.
+    fn render_connections(&self, mut connections: Vec<Value>, unread: &Unread) -> Vec<Value> {
+        let entries = self.document.get(CONNECTIONS).and_then(Value::as_array);
+        let is_unread = |index| {
+            let mut unread = unread.entries.iter();
+            unread.any(|(key, at, _)| *key == CONNECTIONS && *at == index)
+        };
+        let mut list = Vec::new();
+        for (index, entry) in entries.into_iter().flatten().enumerate() {
+            if is_unread(index) {
+                list.push(entry.clone());
+            } else if let Some(at) = connections.iter().position(|c| c["id"] == entry["id"]) {
+                list.push(update_connection(entry, connections.remove(at)));
+            }
+        }
+        list.extend(connections);
+        list
+    }
+
+    /// Whether `values` hold a new choice of the active connection, which can be the one that the
+    /// app opened because it can't read the file's own choice. Only a choice updates this time.
+    fn selects_connection(&self, values: &PersistedConfig) -> bool {
+        let used = |values: &PersistedConfig| values.active_connection()?.last_used_at;
+        used(values) != used(&self.saved)
+    }
+}
+
+/// Sets the app's own keys in the `entry` of a connection, and keeps the others.
+fn update_connection(entry: &Value, connection: Value) -> Value {
+    let (Value::Object(mut entry), Value::Object(connection)) = (entry.clone(), connection) else {
+        return entry.clone();
+    };
+    for key in OPTIONAL_CONNECTION_KEYS {
+        if !connection.contains_key(key) {
+            entry.shift_remove(key);
+        }
+    }
+    entry.extend(connection);
+    Value::Object(entry)
 }
 
 /// Reads the values that `path` holds, or the defaults when it is missing or empty.
@@ -493,7 +550,7 @@ impl Reader<'_> {
                 Ok(value) => values.push(value),
                 Err(problem) => {
                     self.skipped.push(format!("{key}[{index}]{problem}"));
-                    self.unread.entries.push((key, entry.clone()));
+                    self.unread.entries.push((key, index, entry.clone()));
                 }
             }
         }

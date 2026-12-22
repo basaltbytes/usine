@@ -249,7 +249,7 @@ async fn one_wrong_fold_does_not_erase_the_others() {
     let file = app.quit();
     config["folded_lanes"]["web/todo"] = json!(true);
     assert_eq!(file["folded_lanes"], config["folded_lanes"]);
-    let folded = json!(["project:core", "workers", 5]);
+    let folded = json!(["project:core", 5, "workers"]);
     assert_eq!(file["folded_sidebar"], folded);
 }
 
@@ -309,6 +309,29 @@ async fn an_emptied_connection_list_stays_empty() {
     let app = App::launch(&tmp, &emptied.to_string());
     app.fold("agents");
     assert_eq!(app.quit()["connections"], json!([]));
+}
+
+/// Catches the folders of an older file that disappear when the file is edited before the app first
+/// writes it.
+#[tokio::test]
+async fn the_folders_of_an_older_file_survive_an_edit_before_the_first_save() {
+    let tmp = TempDir::new().expect("temp dir");
+    let folder = tmp.path().join("factory");
+    let mut old = json!({ "instance_dir": folder, "recent_instances": [folder] });
+    let options = LaunchOptions {
+        server_entry: Some("/nonexistent/entry.js".into()),
+        ..LaunchOptions::default()
+    };
+    let app = App::launch_with(&tmp, &old.to_string(), options);
+    app.sink.wait_for(0, running).await;
+
+    old["keymap"] = json!({ "mod+j": "palette.open" });
+    app.edit(&old.to_string());
+    app.readable(true).await;
+    app.fold("agents");
+    let file = app.quit();
+    assert_eq!(file["connections"].as_array().map(Vec::len), Some(1));
+    assert_eq!(file["keymap"], old["keymap"]);
 }
 
 #[cfg(unix)]
