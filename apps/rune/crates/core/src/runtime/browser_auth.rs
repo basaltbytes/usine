@@ -135,7 +135,8 @@ impl RuntimeActor {
     pub(super) fn start_remote_browser_sign_in(&mut self, connection_id: String) {
         self.cancel_pending_browser_auth_silent();
         let origin = self
-            .persisted
+            .config
+            .values()
             .connection_by_id(&connection_id)
             .and_then(|conn| conn.origin().map(ToOwned::to_owned))
             .or_else(|| {
@@ -634,14 +635,17 @@ impl RuntimeActor {
             }
             BrowserAuthExchangeOutcome::RemoteToken(token) => {
                 let conn_id = if self
-                    .persisted
+                    .config
+                    .values()
                     .connection_by_id(&exchanged.connection_id)
                     .is_some()
                 {
                     exchanged.connection_id.clone()
                 } else {
-                    self.persisted
-                        .upsert_remote_connection(exchanged.origin.clone(), None)
+                    let origin = exchanged.origin.clone();
+                    self.keep_preference(move |config| {
+                        config.upsert_remote_connection(origin.clone(), None)
+                    })
                 };
                 let keychain_key = format!("connection:{conn_id}");
                 if let Err(err) = self.store_remote_keychain_token(&keychain_key, token.as_str()) {
@@ -660,10 +664,12 @@ impl RuntimeActor {
                     return true;
                 }
 
-                self.persisted
-                    .set_remote_device_token_name(&conn_id, Some(exchanged.device_token_name));
-                let _ = self.persisted.set_active_connection(&conn_id);
-                self.save_persisted_config();
+                let id = conn_id.clone();
+                let token_name = Some(exchanged.device_token_name);
+                self.keep_preference(move |config| {
+                    config.set_remote_device_token_name(&id, token_name.clone());
+                    config.set_active_connection(&id);
+                });
                 self.options.origin = None;
                 self.options.token_file = None;
                 self.active_target = ActiveTarget::Remote {

@@ -362,9 +362,6 @@ pub enum UpdaterEffect {
         channel: UpdateChannel,
     },
     DownloadAndStage(Box<DownloadStagePlan>),
-    PersistChannel {
-        channel: UpdateChannel,
-    },
     ApplyAndRelaunch {
         attempt: Attempt,
         version: String,
@@ -588,7 +585,6 @@ pub fn step(mut state: MachineState, event: UpdaterEvent) -> (MachineState, Vec<
             (
                 state,
                 vec![
-                    UpdaterEffect::PersistChannel { channel: target },
                     UpdaterEffect::FetchManifest {
                         attempt,
                         channel: target,
@@ -914,9 +910,6 @@ mod tests {
         assert_eq!(
             effects,
             vec![
-                UpdaterEffect::PersistChannel {
-                    channel: UpdateChannel::Next,
-                },
                 UpdaterEffect::FetchManifest {
                     attempt: state.attempt,
                     channel: UpdateChannel::Next,

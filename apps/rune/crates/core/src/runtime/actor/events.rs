@@ -196,9 +196,6 @@ impl RuntimeActor {
             InternalEvent::OwnerAvatarDone { owner_key } => {
                 self.in_flight_avatars.remove(&owner_key);
             }
-            InternalEvent::UpdateChannelPersisted(channel) => {
-                self.persisted.update_channel = Some(channel);
-            }
             InternalEvent::SignedOutComplete {
                 generation,
                 error,

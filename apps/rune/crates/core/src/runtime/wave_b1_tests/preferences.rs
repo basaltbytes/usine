@@ -1,4 +1,329 @@
+use std::path::PathBuf;
+
 use super::*;
+use crate::runtime::RuntimeHandle;
+use crate::version_gate::UpdateChannel;
+
+/// The app running on a `config.json` that the test edits by hand.
+struct App {
+    handle: RuntimeHandle,
+    sink: Arc<EventRecorder>,
+    file: PathBuf,
+}
+
+impl App {
+    fn launch(tmp: &TempDir, config: &str) -> Self {
+        let paths = temp_paths(tmp);
+        let file = paths.config_file.clone();
+        std::fs::create_dir_all(&paths.config_dir).expect("create config dir");
+        std::fs::write(&file, config).expect("write config");
+        Self::start(paths, file)
+    }
+
+    fn start(paths: DesktopPaths, file: PathBuf) -> Self {
+        let sink = Arc::new(EventRecorder::new());
+        let mut cfg = ActorStartConfig::new(
+            LaunchOptions::default(),
+            sink.clone(),
+            Arc::new(MemorySecretStore::persistent()),
+        );
+        cfg.paths_override = Some(paths);
+        cfg.headless = true;
+        Self {
+            handle: start_runtime_with_config(cfg),
+            sink,
+            file,
+        }
+    }
+
+    /// Replaces the file at once, so that the app never reads half an edit.
+    fn edit(&self, config: &str) {
+        let edited = self.file.with_extension("edited");
+        std::fs::write(&edited, config).expect("write edit");
+        std::fs::rename(&edited, &self.file).expect("replace config");
+    }
+
+    fn fold(&self, key: &str) {
+        self.handle.send(AppCommand::SetSidebarFolded {
+            key: key.to_owned(),
+            folded: true,
+        });
+    }
+
+    /// Whether the last read of the file worked, which decides if the app shows its notice.
+    async fn readable(&self, expected: bool) {
+        let from = self.sink.len();
+        self.handle.send(AppCommand::ReloadConfig);
+        self.sink
+            .wait_for(from, |event| match event {
+                BackendEvent::OperatorConfigLoaded(result) => {
+                    (result.is_ok() == expected).then_some(())
+                }
+                _ => None,
+            })
+            .await;
+    }
+
+    /// Lets the app finish what it was sent, and returns what `config.json` then holds.
+    fn quit(self) -> Value {
+        self.handle.shutdown_and_wait();
+        let text = std::fs::read_to_string(&self.file).expect("read config");
+        serde_json::from_str(&text).expect("valid config")
+    }
+}
+
+/// Two connections that nothing answers, the second one in use, and the other saved preferences.
+fn full_config() -> Value {
+    json!({
+        "connections": [
+            { "id": "a", "name": "Staging", "kind": "remote", "origin": "http://127.0.0.1:1" },
+            { "id": "b", "name": "Prod", "kind": "remote", "origin": "http://127.0.0.1:2" }
+        ],
+        "active_connection_id": "b",
+        "folded_lanes": { "core/done": true },
+        "folded_sidebar": ["project:core"],
+        "update_channel": "next"
+    })
+}
+
+fn names(event: &BackendEvent) -> Option<(Vec<String>, Option<String>)> {
+    match event {
+        BackendEvent::ConnectionsUpdated {
+            connections,
+            active_connection_id,
+            ..
+        } if !connections.is_empty() => Some((
+            connections.iter().map(|c| c.name.clone()).collect(),
+            active_connection_id.clone(),
+        )),
+        _ => None,
+    }
+}
+
+/// Catches a save that writes the empty config of a failed launch over the file, once its typo is
+/// corrected.
+#[tokio::test]
+async fn a_typo_at_launch_costs_no_saved_connection() {
+    for reload in [true, false] {
+        let tmp = TempDir::new().expect("temp dir");
+        let app = App::launch(&tmp, &format!("{},", full_config()));
+        app.fold("agents");
+        app.readable(false).await;
+
+        app.edit(&full_config().to_string());
+        if reload {
+            app.readable(true).await;
+        }
+        app.fold("workers");
+        let (saved, active) = app.sink.wait_for(0, names).await;
+        assert_eq!(saved, ["Staging", "Prod"]);
+        assert_eq!(active.as_deref(), Some("b"));
+        // As after a launch that reads the file, the app opens the active connection.
+        app.sink
+            .wait_for(0, |event| match event {
+                BackendEvent::ConnectionsUpdated {
+                    running_connection_id,
+                    ..
+                } => (running_connection_id.as_deref() == Some("b")).then_some(()),
+                _ => None,
+            })
+            .await;
+        app.sink
+            .wait_for(0, |event| match event {
+                BackendEvent::UpdaterChanged(updater) => {
+                    (updater.active_channel == UpdateChannel::Next).then_some(())
+                }
+                _ => None,
+            })
+            .await;
+        app.sink
+            .wait_for(0, |event| match event {
+                BackendEvent::PreferencesLoaded { folded_lanes, .. } => {
+                    folded_lanes.contains_key("core/done").then_some(())
+                }
+                _ => None,
+            })
+            .await;
+
+        let file = app.quit();
+        let expected = full_config();
+        for key in ["active_connection_id", "folded_lanes", "update_channel"] {
+            assert_eq!(file[key], expected[key], "{key}");
+        }
+        let origins = |config: &Value| [0, 1].map(|n| config["connections"][n]["origin"].clone());
+        assert_eq!(origins(&file), origins(&expected));
+        // The fold made while the file was invalid is saved with the one made after.
+        let folds = json!(["agents", "project:core", "workers"]);
+        assert_eq!(file["folded_sidebar"], folds);
+    }
+}
+
+/// Catches a connection or an update channel that looks saved and is gone after a restart.
+#[tokio::test]
+async fn an_action_that_cannot_be_saved_reports_failure_and_changes_nothing() {
+    let tmp = TempDir::new().expect("temp dir");
+    let app = App::launch(&tmp, &full_config().to_string());
+    app.sink.wait_for(0, names).await;
+    let invalid = "{ \"keymap\": { \"mod+j\": null, } }";
+    app.edit(invalid);
+    app.handle.send(AppCommand::RequestUpdateChannelSwitch(
+        UpdateChannel::Stable,
+    ));
+
+    let from = app.sink.len();
+    let rename = || AppCommand::RenameConnection {
+        id: "a".to_owned(),
+        name: "Renamed".to_owned(),
+    };
+    let actions = [
+        rename(),
+        AppCommand::RemoveConnection { id: "a".to_owned() },
+        AppCommand::AddRemoteConnection {
+            origin: "http://127.0.0.1:3".to_owned(),
+            name: None,
+        },
+        AppCommand::AddLocalConnection {
+            instance_dir: tmp.path().join("other"),
+            name: None,
+        },
+        AppCommand::ConfirmUpdateChannelSwitch,
+    ];
+    for action in actions {
+        let sent = format!("{action:?}");
+        let from = app.sink.len();
+        app.handle.send(action);
+        let failed = app.sink.wait_for(from, |event| match event {
+            BackendEvent::ActionFinished { error, .. } => error.clone(),
+            _ => None,
+        });
+        let error = failed.await;
+        assert!(error.contains("trailing comma"), "{sent}: {error}");
+    }
+    // The file was valid when the app started, so the first failed save shows the notice.
+    let events = app.sink.snapshot().split_off(from);
+    let notices = events
+        .iter()
+        .filter(|event| matches!(event, BackendEvent::OperatorConfigLoaded(Err(_))));
+    assert_eq!(notices.count(), 1);
+    for (saved, _) in events.iter().filter_map(names) {
+        assert_eq!(saved, ["Staging", "Prod"]);
+    }
+    assert_eq!(std::fs::read_to_string(&app.file).expect("read"), invalid);
+
+    app.edit(&full_config().to_string());
+    let from = app.sink.len();
+    app.handle.send(rename());
+    app.sink
+        .wait_for(from, |event| match event {
+            BackendEvent::OperatorConfigLoaded(result) => result.is_ok().then_some(()),
+            _ => None,
+        })
+        .await;
+    let file = app.quit();
+    assert_eq!(file["connections"][0]["name"], "Renamed");
+    assert_eq!(file["connections"][1]["name"], "Prod");
+    assert_eq!(file["update_channel"], "next");
+}
+
+/// Catches an empty file, which holds nothing to lose, that keeps every change from being saved.
+#[tokio::test]
+async fn an_empty_file_is_repaired_by_the_next_save() {
+    for empty in ["", " \n"] {
+        let tmp = TempDir::new().expect("temp dir");
+        let app = App::launch(&tmp, empty);
+        app.readable(true).await;
+        app.fold("agents");
+        assert_eq!(app.quit()["folded_sidebar"], json!(["agents"]));
+    }
+}
+
+/// Catches one value or one key that makes the whole file unreadable, and a save that removes what
+/// the app could not read.
+#[tokio::test]
+async fn one_bad_value_does_not_drop_the_others() {
+    let mut config = full_config();
+    config["update_channel"] = json!("beta");
+    config["connections"][0]["kind"] = json!("remotee");
+    config["theme"] = json!({ "accent": "teal" });
+    let text = config.to_string();
+    let text = text.trim_end_matches('}');
+    let layouts = r#""layout": { "status_bar": [] }, "layout": { "status_bar": ["running"] }"#;
+
+    let tmp = TempDir::new().expect("temp dir");
+    let app = App::launch(&tmp, &format!("{text}}}, {layouts} }}"));
+    let (saved, active) = app.sink.wait_for(0, names).await;
+    assert_eq!(
+        (saved, active.as_deref()),
+        (vec!["Prod".to_owned()], Some("b"))
+    );
+    let read = app.sink.wait_for(0, |event| match event {
+        BackendEvent::OperatorConfigLoaded(config) => config.clone().ok(),
+        _ => None,
+    });
+    let read = read.await;
+    assert_eq!(read.layout["status_bar"], json!(["running"]));
+    let skipped = read.skipped.join(" ");
+    assert!(skipped.contains("update_channel"), "{skipped}");
+    assert!(skipped.contains("connections[0]"), "{skipped}");
+
+    app.fold("agents");
+    let file = app.quit();
+    assert_eq!(file["folded_sidebar"], json!(["agents", "project:core"]));
+    assert_eq!(file["update_channel"], "beta");
+    assert_eq!(file["theme"], config["theme"]);
+    let connections = file["connections"].as_array().expect("connections");
+    assert_eq!(connections.len(), 2);
+    assert!(connections.contains(&config["connections"][0]));
+}
+
+/// Catches a new connection that replaces the ones the app could not read.
+#[tokio::test]
+async fn connections_that_are_not_a_list_are_not_replaced() {
+    let config = json!({ "connections": { "prod": "http://127.0.0.1:2" } });
+    let tmp = TempDir::new().expect("temp dir");
+    let app = App::launch(&tmp, &config.to_string());
+    app.handle.send(AppCommand::AddRemoteConnection {
+        origin: "http://127.0.0.1:3".to_owned(),
+        name: None,
+    });
+    let failed = app.sink.wait_for(0, |event| match event {
+        BackendEvent::ActionFinished { error, .. } => error.clone(),
+        _ => None,
+    });
+    assert!(failed.await.contains("isn't a list"));
+    app.fold("agents");
+    let file = app.quit();
+    assert_eq!(file["connections"], config["connections"]);
+    assert_eq!(file["folded_sidebar"], json!(["agents"]));
+}
+
+/// Catches a save that turns a `config.json` linked from a dotfiles repository into a regular file
+/// that everyone can read.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_linked_file_stays_a_link_and_keeps_its_mode() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let tmp = TempDir::new().expect("temp dir");
+    let target = tmp.path().join("dotfiles.json");
+    std::fs::write(&target, "{}").expect("write target");
+    let private = std::fs::Permissions::from_mode(0o600);
+    std::fs::set_permissions(&target, private).expect("set mode");
+    let paths = temp_paths(&tmp);
+    let file = paths.config_file.clone();
+    std::fs::create_dir_all(&paths.config_dir).expect("create config dir");
+    symlink(&target, &file).expect("link config");
+
+    let app = App::start(paths, file.clone());
+    app.fold("agents");
+    app.quit();
+    let link = std::fs::symlink_metadata(&file).expect("link metadata");
+    assert!(link.file_type().is_symlink());
+    let saved = std::fs::read_to_string(&target).expect("read target");
+    assert!(saved.contains("agents"), "{saved}");
+    let mode = std::fs::metadata(&target).expect("metadata").permissions();
+    assert_eq!(mode.mode() & 0o777, 0o600);
+}
 
 #[tokio::test]
 async fn sidebar_folds_come_back_after_a_restart_and_unfolded_ones_do_not() {

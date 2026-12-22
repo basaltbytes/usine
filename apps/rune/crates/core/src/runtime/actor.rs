@@ -15,9 +15,7 @@ use crate::commands::{
     AppCommand, BackendEvent, ConfigSection, ConfigurationWriteError, EventSink, ServerPhase,
     ServerSnapshot, TaskKey, TaskValidator,
 };
-use crate::config::{
-    ConfigError, DesktopPaths, LaunchOptions, PersistedConfig, lane_fold_key, resolve_instance_dir,
-};
+use crate::config::{ConfigFile, DesktopPaths, LaunchOptions, resolve_instance_dir};
 use crate::keychain::SecretStore;
 use crate::runtime::ActorStartConfig;
 use crate::runtime::browser_auth::PendingBrowserAuth;
@@ -169,7 +167,7 @@ pub(super) enum InitialReads {
 pub(super) struct RuntimeActor {
     pub(super) options: LaunchOptions,
     pub(super) paths: DesktopPaths,
-    pub(super) persisted: PersistedConfig,
+    pub(super) config: ConfigFile,
     pub(super) secret_store: Arc<dyn SecretStore>,
     pub(super) client_version: String,
     pub(super) client_contract: Option<&'static str>,
@@ -240,9 +238,9 @@ pub(crate) async fn run_actor(
             )
         }),
     };
-    let mut persisted = PersistedConfig::load_or_default(&paths.config_file);
+    let mut saved = ConfigFile::open(paths.config_file.clone());
     #[cfg_attr(not(test), allow(unused_mut))]
-    let mut active_target = resolve_initial_target(&config.options, &mut persisted, &paths);
+    let mut active_target = resolve_initial_target(&config.options, &mut saved);
     #[cfg(test)]
     if matches!(active_target, ActiveTarget::None) && config.preconnected_local.is_some() {
         active_target = ActiveTarget::Local {
@@ -252,24 +250,15 @@ pub(crate) async fn run_actor(
     }
     let instance_dir = match &active_target {
         ActiveTarget::Local { instance_dir, .. } => instance_dir.clone(),
-        _ => resolve_instance_dir(&config.options, &persisted, &paths),
+        _ => resolve_instance_dir(&config.options, saved.values(), &paths),
     };
     let (internal_tx, mut internal_rx) = mpsc::unbounded_channel();
-
-    let mut initial_view = ActiveView::default();
-    for (key, folded) in &persisted.folded_lanes {
-        if !*folded && let Some((proj, lane_id)) = key.split_once('/') {
-            initial_view
-                .unfolded_lanes
-                .insert((proj.to_owned(), lane_id.to_owned()));
-        }
-    }
 
     let setup_poll_interval = config.setup_poll_interval;
     let mut actor = RuntimeActor {
         options: config.options,
         paths,
-        persisted,
+        config: saved,
         secret_store: config.secret_store,
         client_version: config.client_version,
         client_contract: config.client_contract,
@@ -287,7 +276,7 @@ pub(crate) async fn run_actor(
         sse_task: None,
         seen_initial_sse_reset: false,
         had_sse_disconnect: false,
-        active_view: initial_view,
+        active_view: ActiveView::default(),
         internal_tx,
         allow_volatile_fallback,
         bootstrap_member_absent: false,
@@ -322,12 +311,8 @@ pub(crate) async fn run_actor(
 
     actor.emit_snapshot();
     actor.emit_connections_updated();
-    actor.sink.emit(BackendEvent::PreferencesLoaded {
-        reader: crate::config::ReaderMemory::load(&actor.paths.data_dir),
-        folded_lanes: actor.persisted.folded_lanes.clone(),
-        folded_sidebar: actor.persisted.folded_sidebar.clone(),
-    });
-    actor.load_operator_config();
+    actor.emit_preferences();
+    actor.emit_operator_config();
     actor.start_updater();
 
     if !actor.boot_loop(0, &mut cmd_rx).await {
@@ -616,7 +601,7 @@ impl RuntimeActor {
             AppCommand::SetSidebarFolded { key, folded } => {
                 self.persist_sidebar_folded(key.clone(), *folded);
             }
-            AppCommand::ReloadConfig => self.load_operator_config(),
+            AppCommand::ReloadConfig => self.reload_config(),
             AppCommand::OpenTask {
                 repository, number, ..
             } => {
@@ -688,56 +673,10 @@ impl RuntimeActor {
             _ => {}
         }
     }
-
-    /// Reads the operator's own settings from the file, which they edit while the app runs.
-    pub(super) fn load_operator_config(&self) {
-        let path = &self.paths.config_file;
-        let config = match PersistedConfig::load(path) {
-            Ok(config) => {
-                info!(path = %path.display(), "Read operator config");
-                Ok(config.operator)
-            }
-            Err(error) => {
-                warn!(path = %path.display(), %error, "Failed to read operator config");
-                Err(match error {
-                    ConfigError::Json { source, .. } => source.to_string(),
-                    error => error.to_string(),
-                })
-            }
-        };
-        self.sink.emit(BackendEvent::OperatorConfigLoaded(config));
-    }
-
-    fn persist_sidebar_folded(&mut self, key: String, folded: bool) {
-        self.persisted.set_sidebar_folded(key, folded);
-        if let Err(err) = self.persisted.save(&self.paths.config_file) {
-            warn!(
-                path = %self.paths.config_file.display(),
-                error = %err,
-                "Failed to persist sidebar fold preference"
-            );
-        }
-    }
-
-    fn persist_lane_folded(&mut self, project: &str, lane_id: &str, folded: bool) {
-        let key = lane_fold_key(project, lane_id);
-        self.persisted.set_lane_folded(key, folded);
-        if let Err(err) = self.persisted.save(&self.paths.config_file) {
-            warn!(
-                path = %self.paths.config_file.display(),
-                error = %err,
-                "Failed to persist lane fold preference"
-            );
-        }
-        if folded {
-            self.active_view
-                .unfolded_lanes
-                .remove(&(project.to_owned(), lane_id.to_owned()));
-        }
-    }
 }
 
 mod commands;
+mod config;
 mod dispatch;
 mod events;
 mod refresh;

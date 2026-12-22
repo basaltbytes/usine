@@ -123,7 +123,7 @@ impl PersistedConfig {
     ///
     /// A brand-new config with no saved connections and no legacy folder paths stays empty so the
     /// desktop app can show its first-launch welcome screen before creating a local workspace.
-    pub fn ensure_migrated(&mut self, _default_instance_dir: &Path) {
+    pub fn ensure_migrated(&mut self) {
         if self.connections.is_empty() {
             let mut candidates = Vec::new();
             if let Some(dir) = self.instance_dir.clone() {
@@ -370,7 +370,6 @@ mod tests {
         let tmp = TempDir::new().expect("temp dir");
         let primary = tmp.path().join("primary-usine");
         let secondary = tmp.path().join("secondary-usine");
-        let fallback = tmp.path().join("default-usine");
 
         let legacy_json = serde_json::json!({
             "instance_dir": primary,
@@ -389,7 +388,7 @@ mod tests {
         assert_eq!(cfg.active_connection_id, None);
         assert_eq!(cfg.folded_lanes.get("repo/queued"), Some(&true));
 
-        cfg.ensure_migrated(&fallback);
+        cfg.ensure_migrated();
         assert_eq!(cfg.connections.len(), 2);
         assert_eq!(cfg.connections[0].name, "primary-usine");
         assert_eq!(cfg.connections[1].name, "secondary-usine");
@@ -402,17 +401,15 @@ mod tests {
 
         // Migration is idempotent on subsequent calls.
         let snapshot = cfg.clone();
-        cfg.ensure_migrated(&fallback);
+        cfg.ensure_migrated();
         assert_eq!(cfg, snapshot);
     }
 
     #[test]
     fn leaves_brand_new_empty_config_without_connections_for_first_launch() {
-        let tmp = TempDir::new().expect("temp dir");
-        let default_dir = tmp.path().join("usine");
         let mut cfg = PersistedConfig::default();
 
-        cfg.ensure_migrated(&default_dir);
+        cfg.ensure_migrated();
         assert!(cfg.connections.is_empty());
         assert_eq!(cfg.active_connection_id, None);
         assert_eq!(cfg.active_connection(), None);

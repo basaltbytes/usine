@@ -7,7 +7,7 @@ use std::io::{self, Write};
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Component, Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 use thiserror::Error;
 use tracing::{debug, info, warn};
@@ -16,12 +16,14 @@ use uuid::Uuid;
 use crate::version_gate::{CLIENT_VERSION, UpdateChannel, default_update_channel};
 
 mod connections;
+mod file;
 mod reader;
 pub use reader::{DisclosureState, ReaderBookmark, ReaderMemory, ReadingAnchor};
 mod server_discovery;
 
 pub use crate::env::{REMOTE_TOKEN_ENV, SERVER_ENTRY_ENV};
 pub use connections::{ConnectionKind, SavedConnection, normalize_origin};
+pub(crate) use file::{ConfigFile, SaveError};
 pub(crate) use server_discovery::bundled_resource_dir_candidates;
 #[cfg(test)]
 use server_discovery::discover_server_entry_in;
@@ -356,64 +358,38 @@ impl DesktopPaths {
     }
 }
 
-/// User-level desktop client configuration persisted atomically to `config.json`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// User-level desktop client configuration saved in `config.json` by [`ConfigFile`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct PersistedConfig {
-    #[serde(default)]
     pub instance_dir: Option<PathBuf>,
-    #[serde(default)]
     pub recent_instances: Vec<PathBuf>,
-    #[serde(default)]
     pub folded_lanes: BTreeMap<String, bool>,
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub folded_sidebar: BTreeSet<String>,
-    #[serde(default)]
     pub connections: Vec<SavedConnection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub active_connection_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub update_channel: Option<UpdateChannel>,
-    #[serde(flatten)]
+    #[serde(skip)]
     pub operator: OperatorConfig,
 }
 
 /// What the operator writes in `config.json` by hand. The app reads it and never edits it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OperatorConfig {
     /// The command that each chord runs.
-    #[serde(default, skip_serializing_if = "Value::is_null")]
     pub keymap: Value,
     /// The entries that each slot of the window shows, in order.
-    #[serde(default, skip_serializing_if = "Value::is_null")]
     pub layout: Value,
+    /// The other keys and connections that the app can't read, each with the reason.
+    pub skipped: Vec<String>,
 }
 
 impl PersistedConfig {
     /// Loads persisted configuration from `path`, returning default when the file does not exist.
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
-        let raw = match fs::read_to_string(path) {
-            Ok(raw) => raw,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
-            Err(source) => {
-                return Err(ConfigError::Io {
-                    path: path.to_path_buf(),
-                    source,
-                });
-            }
-        };
-        let mut parsed: Self = serde_json::from_str(&raw).map_err(|source| ConfigError::Json {
-            path: path.to_path_buf(),
-            source,
-        })?;
-        parsed.recent_instances.truncate(MAX_RECENT_INSTANCES);
-        while parsed.folded_lanes.len() > MAX_FOLDED_LANES {
-            if let Some(first) = parsed.folded_lanes.keys().next().cloned() {
-                parsed.folded_lanes.remove(&first);
-            } else {
-                break;
-            }
-        }
-        Ok(parsed)
+        file::load(path)
     }
 
     /// Loads persisted configuration, logging and returning default on read or parse errors.
@@ -427,21 +403,9 @@ impl PersistedConfig {
         }
     }
 
-    /// Persists configuration atomically using a temporary sibling file and rename.
-    ///
-    /// The operator edits [`OperatorConfig`] in the file while the app runs, so the file's own
-    /// values stay.
-    /// Fails when the file holds invalid JSON, which can be an edit to correct.
-    pub fn save(&self, path: &Path) -> Result<(), ConfigError> {
-        let mut config = self.clone();
-        if path.exists() {
-            config.operator = Self::load(path)?.operator;
-        }
-        let bytes = serde_json::to_vec_pretty(&config).map_err(|source| ConfigError::Json {
-            path: path.to_path_buf(),
-            source,
-        })?;
-        atomic_write(path, &bytes)
+    #[cfg(test)]
+    pub(crate) fn save(&self, path: &Path) -> Result<(), SaveError> {
+        ConfigFile::open(path.to_path_buf()).save(|values| *values = self.clone())
     }
 
     /// Sets the active instance directory and moves it to the front of `recent_instances`.
@@ -483,6 +447,16 @@ impl PersistedConfig {
 
 /// Writes `bytes` atomically to `path` via a unique temp file in the same directory.
 pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
+    write_atomically(path, bytes, None)
+}
+
+/// Writes as [`atomic_write`] does. On Unix the file gets `permissions` before it holds anything;
+/// elsewhere it has the ones of a new file.
+fn write_atomically(
+    path: &Path,
+    bytes: &[u8],
+    permissions: Option<fs::Permissions>,
+) -> Result<(), ConfigError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|source| ConfigError::Io {
             path: parent.to_path_buf(),
@@ -494,6 +468,9 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ConfigError>
 
     let write_result = (|| -> io::Result<()> {
         let mut file = File::create(&tmp_path)?;
+        if let Some(permissions) = permissions.filter(|_| cfg!(unix)) {
+            file.set_permissions(permissions)?;
+        }
         file.write_all(bytes)?;
         file.sync_all()?;
         Ok(())

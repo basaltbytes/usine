@@ -44,7 +44,6 @@ pub const DEFAULT_NEXT_CHECK_INTERVAL: Duration = Duration::from_secs(15 * 60);
 const INSTALL_ID_FILE: &str = "install-id";
 
 type SnapshotCallback = Arc<dyn Fn(UpdaterSnapshot) + Send + Sync>;
-type PersistChannelCallback = Arc<dyn Fn(UpdateChannel) + Send + Sync>;
 
 #[derive(Debug, Error)]
 pub enum UpdaterError {
@@ -181,7 +180,6 @@ pub struct UpdaterService {
     staged: Mutex<Option<StagedUpdate>>,
     backend: Arc<dyn UpdaterStageBackend>,
     on_snapshot: Option<SnapshotCallback>,
-    on_persist_channel: Option<PersistChannelCallback>,
 }
 
 impl UpdaterService {
@@ -234,7 +232,6 @@ impl UpdaterService {
             staged: Mutex::new(restored_staged),
             backend,
             on_snapshot: None,
-            on_persist_channel: None,
         })
     }
 
@@ -244,15 +241,6 @@ impl UpdaterService {
         F: Fn(UpdaterSnapshot) + Send + Sync + 'static,
     {
         self.on_snapshot = Some(Arc::new(callback));
-        self
-    }
-
-    /// Registers a callback invoked when the user confirms an update channel change.
-    pub fn with_on_persist_channel<F>(mut self, callback: F) -> Self
-    where
-        F: Fn(UpdateChannel) + Send + Sync + 'static,
-    {
-        self.on_persist_channel = Some(Arc::new(callback));
         self
     }
 
@@ -307,13 +295,10 @@ impl UpdaterService {
         self.snapshot()
     }
 
-    /// Confirms the pending channel switch, persists the channel, and immediately checks its manifest.
+    /// Confirms the pending channel switch, and immediately checks its manifest.
     pub async fn confirm_channel_switch(&self) -> UpdaterSnapshot {
         let effects = self.apply_event(UpdaterEvent::ConfirmChannelSwitch);
-        if effects
-            .iter()
-            .any(|effect| matches!(effect, UpdaterEffect::PersistChannel { .. }))
-        {
+        if !effects.is_empty() {
             self.set_cached_staged(None);
         }
         self.drive_effects(effects).await;
@@ -391,11 +376,6 @@ impl UpdaterService {
         while let Some(effect) = queue.pop_front() {
             match effect {
                 UpdaterEffect::EmitSnapshot => self.emit_snapshot(),
-                UpdaterEffect::PersistChannel { channel } => {
-                    if let Some(cb) = &self.on_persist_channel {
-                        cb(channel);
-                    }
-                }
                 UpdaterEffect::FetchManifest { attempt, channel } => {
                     let next = self.execute_fetch_manifest(attempt, channel).await;
                     queue.extend(next);
@@ -411,14 +391,8 @@ impl UpdaterService {
 
     fn run_sync_effects(&self, effects: Vec<UpdaterEffect>) {
         for effect in effects {
-            match effect {
-                UpdaterEffect::EmitSnapshot => self.emit_snapshot(),
-                UpdaterEffect::PersistChannel { channel } => {
-                    if let Some(cb) = &self.on_persist_channel {
-                        cb(channel);
-                    }
-                }
-                _ => {}
+            if effect == UpdaterEffect::EmitSnapshot {
+                self.emit_snapshot();
             }
         }
     }
@@ -955,8 +929,6 @@ mod tests {
 
         // 1. Start on 0.10.0 stable -> UpToDate, check interval is 4 hours.
         let backend = Arc::new(RecordingStageBackend::new());
-        let persisted_channels = Arc::new(Mutex::new(Vec::new()));
-        let persisted_clone = Arc::clone(&persisted_channels);
         let seen_snapshots = Arc::new(Mutex::new(Vec::new()));
         let snapshots_clone = Arc::clone(&seen_snapshots);
 
@@ -970,9 +942,6 @@ mod tests {
             Arc::clone(&backend) as Arc<dyn UpdaterStageBackend>,
         )
         .expect("service")
-        .with_on_persist_channel(move |ch| {
-            persisted_clone.lock().expect("lock").push(ch);
-        })
         .with_on_snapshot(move |snap| {
             snapshots_clone.lock().expect("lock").push(snap.status);
         });
@@ -987,14 +956,10 @@ mod tests {
         assert_eq!(pending.pending_channel_switch, Some(UpdateChannel::Next));
         assert_eq!(pending.active_channel, UpdateChannel::Stable);
 
-        // 3. Confirm switch -> persists Next, downloads & verifies 0.11.0-next.1, reaches ReadyToRestart.
+        // 3. Confirm switch -> downloads & verifies 0.11.0-next.1, reaches ReadyToRestart.
         let ready = service.confirm_channel_switch().await;
         assert_eq!(ready.active_channel, UpdateChannel::Next);
         assert_eq!(service.check_interval(), DEFAULT_NEXT_CHECK_INTERVAL);
-        assert_eq!(
-            *persisted_channels.lock().expect("lock"),
-            vec![UpdateChannel::Next]
-        );
         assert_eq!(
             ready.status,
             UpdaterStatus::ReadyToRestart {
