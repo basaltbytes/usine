@@ -7,7 +7,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, Tx, col, el, icon, memo, row, text};
+use rune::{Cursor, El, GrowthSpec, ScrollSpec, Tx, col, el, icon, memo, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::api::types::{
     ConversationView, OperatorView, RequestStateView, TurnStateView,
@@ -21,9 +21,9 @@ use usine_rune_core::references::ReferenceScope;
 use usine_rune_core::transcript::ToolState;
 
 use crate::state::{AppState, DisclosureState, day_time_label, full_time_label};
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    compact_empty_state, loading_skeleton_panel, state_dot, with_raised_shadow,
+    Pill, compact_empty_state, floating_pill, jump_pill, loading_skeleton_panel, state_dot,
 };
 use crate::ui::conversations::{
     composer, permission, scope_display_name, scope_mark_el, scope_repository,
@@ -348,30 +348,18 @@ fn thread_header(
         conv.conversation.anchor_reference(),
     ) {
         let short_ref = short_anchor_reference(reference);
-        let mut badge = row()
+        let mut badge =
+            Pill::new(format!("{kind} {short_ref}")).icon(&icons::LINK, theme.colors.text_muted);
+        if kind == "run" {
+            badge = badge.pressable();
+        }
+        let mut badge = badge
+            .build(theme)
             .key(format!("conv-anchor-{}", sanitize_key_segment(reference)))
-            .h(20.0)
-            .px(6.0)
-            .gap(4.0)
-            .center_y()
-            .radius(999.0)
-            .fill(theme.colors.surface.alpha(0.55))
-            .border(1.0, theme.colors.border_input)
-            .help(format!("{kind} {reference}"))
-            .child(
-                icon(&icons::LINK, 11.0)
-                    .color(theme.colors.text_muted)
-                    .a11y_hidden(),
-            )
-            .child(
-                text(format!("{kind} {short_ref}"))
-                    .font(theme.mono_sm())
-                    .color(theme.colors.text_secondary),
-            );
+            .help(format!("{kind} {reference}"));
         if kind == "run" {
             let run_id = reference.to_owned();
             badge = badge
-                .hover(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .prefetch_run(reference)
                 .on_press(move |s: &mut AppState| {
@@ -486,54 +474,19 @@ fn jump_to_latest_pill(
     in_panel: bool,
     theme: &UsineTheme,
 ) -> El {
-    let has_new = unread_updates > 0;
-    let label = if unread_updates == 1 {
-        "1 new update".to_owned()
-    } else if unread_updates > 1 {
-        format!("{unread_updates} new updates")
-    } else {
-        "Jump to latest".to_owned()
-    };
-
-    let (fill, border, hover, ink): (Color, Color, Color, Color) = if has_new {
-        (
-            theme.colors.accent.alpha(0.22),
-            tone_border(theme.colors.accent),
-            theme.colors.accent.alpha(0.32),
-            theme.colors.accent,
-        )
-    } else {
-        (
-            theme.colors.surface.alpha(0.92),
-            theme.colors.border_strong,
-            theme.colors.surface_hover,
-            theme.colors.text,
-        )
-    };
-
-    let pill = row()
+    let pill = jump_pill(unread_updates, theme)
         .key(if in_panel {
             "panel-conv-jump-latest"
         } else {
             "conv-jump-latest"
         })
-        .h(28.0)
-        .px(12.0)
-        .gap(6.0)
-        .center_y()
-        .radius(999.0)
-        .fill(fill)
-        .border(1.0, border)
-        .hover(hover)
         .wheel_passes_below()
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.conversation_ui.at_bottom = true;
             s.conversation_ui.unread_updates = 0;
             tx.scroll_to_bottom(&scroll_key);
-        })
-        .child(icon(&icons::ARROW_DOWN, 12.0).color(ink))
-        .child(text(label).font(theme.kit.ty.small_medium).color(ink));
+        });
 
     // Pinned over the bottom of the scroll viewport so it NEVER resizes the viewport.
     row()
@@ -544,10 +497,7 @@ fn jump_to_latest_pill(
         })
         .pin(Some(0.0), None, Some(0.0), Some(12.0))
         .justify_center()
-        .child(with_raised_shadow(
-            theme,
-            row().radius(999.0).fill(theme.colors.panel).child(pill),
-        ))
+        .child(floating_pill(pill, theme))
 }
 
 #[cfg(test)]

@@ -1,7 +1,6 @@
 use rune::{Cursor, El, Key, TextEdit, Tx, col, icon, row, text};
 use rune_kit::{
-    Badge, BadgeVariant, Button, ButtonVariant, Callout, ControlSize, Dialog, IconButton,
-    IconButtonVariant, TextInput,
+    Button, ButtonVariant, Callout, ControlSize, Dialog, IconButton, IconButtonVariant, TextInput,
 };
 use usine_rune_core::api::client::validate_remote_base_url;
 use usine_rune_core::commands::{AppCommand, TokenView};
@@ -9,7 +8,7 @@ use usine_rune_core::config::SavedConnection;
 
 use crate::state::{AppState, PendingConnectionSwitch};
 use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
-use crate::ui::components::{compact_empty_state, standard_card};
+use crate::ui::components::{compact_empty_state, standard_card, tone_pill};
 
 use super::{
     base_row, format_token_expiry, is_remote_connection, keychain_notice_callout, labeled_input,
@@ -296,12 +295,7 @@ fn saved_connection_row(
             .shrink(),
     );
     if is_active {
-        title_row = title_row.child(
-            Badge::new("Active")
-                .standard()
-                .variant(BadgeVariant::Accent)
-                .build(&theme.kit),
-        );
+        title_row = title_row.child(tone_pill("Active", theme.colors.accent, theme));
     }
 
     let mut select_area = row()

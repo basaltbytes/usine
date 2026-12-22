@@ -5,7 +5,9 @@ use crate::state::{
 };
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
-use crate::ui::components::{item_mark_el, open_external_url, panel_card, state_dot};
+use crate::ui::components::{
+    Pill, external_pill, item_mark_el, open_external_url, panel_card, state_dot,
+};
 use crate::ui::live_clock::duration_placeholder;
 use crate::ui::run::parts::{run_verdict_el, run_who_el, short_loop_name, short_prefix};
 use crate::ui::stall::resolve_harness_label;
@@ -452,15 +454,11 @@ fn run_effects_row(
         let short_head = short_prefix(&push.head, 7);
 
         bar = bar.child(
-            row()
+            Pill::new(format!("Attempt #{} · {short_head}", push.number))
+                .icon(&icons::GIT_COMMIT, theme.colors.accent)
+                .pressable()
+                .build(theme)
                 .key(format!("task-step-push-{}", push.attempt_id))
-                .h(22.0)
-                .px(6.0)
-                .gap(4.0)
-                .center_y()
-                .radius(theme.kit.radius.xs)
-                .fill(theme.colors.surface)
-                .hover(theme.colors.surface_hover)
                 .cursor(Cursor::Pointer)
                 .help("Open this attempt's diff in the Files tab")
                 .on_press(move |s: &mut AppState| {
@@ -488,13 +486,7 @@ fn run_effects_row(
                         false,
                     );
                     s.load_task_review();
-                })
-                .child(icon(&icons::GIT_COMMIT, 12.0).color(theme.colors.accent))
-                .child(
-                    text(format!("Attempt #{} · {short_head}", push.number))
-                        .font(theme.mono_sm())
-                        .color(theme.colors.text),
-                ),
+                }),
         );
     }
 
@@ -504,28 +496,10 @@ fn run_effects_row(
             "review-comment" => "Review comment",
             _ => "Comment",
         };
-        let url = comment.url.clone();
         bar = bar.child(
-            row()
+            external_pill(Pill::new(label), comment.url.clone(), theme)
                 .key(format!("task-step-comment-{}-{c_idx}", comment.run_id))
-                .h(22.0)
-                .px(6.0)
-                .gap(4.0)
-                .center_y()
-                .radius(theme.kit.radius.xs)
-                .fill(theme.colors.surface.alpha(0.70))
-                .hover(theme.colors.surface)
-                .cursor(Cursor::Pointer)
-                .help("Open on GitHub")
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    open_external_url(s, &url, tx);
-                })
-                .child(
-                    text(label)
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text_secondary),
-                )
-                .child(icon(&icons::EXTERNAL, 11.0).color(theme.colors.text_faint)),
+                .help("Open on GitHub"),
         );
     }
 

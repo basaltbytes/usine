@@ -10,9 +10,9 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Column, DataTable, compact_empty_state, data_table, empty_state, loading_skeleton_panel,
+    Column, DataTable, Pill, compact_empty_state, data_table, empty_state, loading_skeleton_panel,
     standard_card,
 };
 use crate::ui::markdown::sanitize_key_segment;
@@ -199,32 +199,17 @@ fn binding_chip(binding: &RoleBindingView, theme: &UsineTheme) -> El {
     };
     let safe_name = sanitize_key_segment(&binding.name);
     let label = format!("{} · {scope_text}", binding.role);
-    row()
+    Pill::new(label.clone())
+        .tone(tone)
+        .max_w(220.0)
+        .pressable()
+        .build(theme)
         .key(format!("member-binding-chip-{safe_name}"))
         .role("button")
-        .h(24.0)
-        .px(8.0)
-        .gap(4.0)
-        .shrink()
-        .min_w(0.0)
-        .max_w(220.0)
-        .center_y()
-        .radius(999.0)
-        .fill(tone.alpha(0.13))
-        .border(1.0, tone_border(tone))
-        .hover_fill(tone.alpha(0.22))
         .cursor(Cursor::Pointer)
         .focusable(true)
-        .help(label.clone())
+        .help(label)
         .on_press(move |s: &mut AppState| s.request_navigate(target_route.clone()))
-        .child(
-            text(label)
-                .font(theme.kit.ty.small_medium)
-                .color(tone)
-                .truncate()
-                .shrink()
-                .min_w(0.0),
-        )
 }
 
 const MEMBERS: DataTable<3> = data_table(

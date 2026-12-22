@@ -17,7 +17,7 @@ use crate::state::{AppState, LanePage, TrackedBoardMove};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::board::card::{BoardCardParams, board_card, task_stall};
 use crate::ui::board::flow::{LaneFlow, flow_arrow};
-use crate::ui::components::{compact_empty_state, panel_card, project_label_chip};
+use crate::ui::components::{Pill, compact_empty_state, panel_card, project_label_chip};
 use crate::ui::palette::page;
 
 /// Fixed logical width of an expanded Kanban column. Four of them and a folded rail fit a 1440 pt
@@ -287,17 +287,10 @@ fn lane_sources(
             }
             BoardLaneSource::State { state } => {
                 list = list.child(
-                    row()
-                        .h(20.0)
-                        .px(6.0)
-                        .center_y()
-                        .radius(999.0)
-                        .border(1.0, theme.colors.border_input)
-                        .child(
-                            text(state.clone())
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.text_muted),
-                        ),
+                    Pill::new(state.clone())
+                        .outline()
+                        .ink(theme.colors.text_muted)
+                        .build(theme),
                 );
             }
             BoardLaneSource::Unknown(_) => {}

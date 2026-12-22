@@ -5,13 +5,11 @@ use super::{
     form_project_repositories,
 };
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{
-    compact_empty_state, github_label_chip, item_state_icon, surface_card,
-};
+use crate::theme::{UsineTheme, icons};
+use crate::ui::components::{Pill, compact_empty_state, item_state_icon, label_pill, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{field_divider, field_problem, settings_card};
-use rune::{Cursor, El, TextEdit, col, icon, row, text};
+use rune::{Cursor, El, TextEdit, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, TextInput};
 use std::collections::HashMap;
 use usine_rune_core::api::types::RepositoryLabelView;
@@ -110,41 +108,16 @@ pub(super) fn state_source_chip(
     let tone = theme.colors.item_state_tone(state_name);
     let glyph = item_state_icon("", state_name);
 
-    let mut chip = row()
-        .key(key.clone())
-        .h(22.0)
-        .px(8.0)
-        .gap(4.0)
-        .center_y()
-        .shrink_by(0.0)
-        .radius(999.0)
-        .fill(tone.alpha(0.13))
-        .border(1.0, tone_border(tone))
-        .child(icon(glyph, 12.0).color(tone).a11y_hidden())
-        .child(
-            text(state_name.to_owned())
-                .font(theme.mono_sm())
-                .color(tone)
-                .single_line(),
-        );
-
+    let mut pill = Pill::new(state_name).tone(tone).icon(glyph, tone);
     if removable && let Some(cb) = on_remove {
-        chip = chip.child(
-            row()
-                .key(format!("{key}-rm"))
-                .role("button")
-                .label(format!("Remove {state_name}"))
-                .size(14.0, 14.0)
-                .center()
-                .radius(999.0)
-                .cursor(Cursor::Pointer)
-                .focusable(true)
-                .hover_fill(theme.colors.hover_strong)
-                .on_press(cb)
-                .child(icon(&icons::CLOSE, 10.0).color(tone).a11y_hidden()),
+        pill = pill.removable(
+            format!("{key}-rm"),
+            format!("Remove {state_name}"),
+            cb,
+            theme,
         );
     }
-    chip
+    pill.build(theme).key(key)
 }
 
 fn removable_label_chip(
@@ -155,39 +128,16 @@ fn removable_label_chip(
     on_remove: impl Fn(&mut AppState) + 'static,
     theme: &UsineTheme,
 ) -> El {
-    let mut wrap = row()
-        .key(key.clone())
-        .gap(4.0)
-        .center_y()
-        .shrink_by(0.0)
-        .pr(4.0)
-        .radius(999.0)
-        .fill(theme.colors.surface.alpha(0.45))
-        .border(1.0, theme.colors.border_subtle)
-        .border_layout()
-        .child(github_label_chip(label_name, hex_color, theme));
-
+    let mut pill = label_pill(label_name, hex_color);
     if !disabled {
-        wrap = wrap.child(
-            row()
-                .key(format!("{key}-rm"))
-                .role("button")
-                .label(format!("Remove {label_name}"))
-                .size(16.0, 16.0)
-                .center()
-                .radius(999.0)
-                .cursor(Cursor::Pointer)
-                .focusable(true)
-                .hover_fill(theme.colors.run_failed.alpha(0.18))
-                .on_press(on_remove)
-                .child(
-                    icon(&icons::CLOSE, 10.0)
-                        .color(theme.colors.text_muted)
-                        .a11y_hidden(),
-                ),
+        pill = pill.removable(
+            format!("{key}-rm"),
+            format!("Remove {label_name}"),
+            on_remove,
+            theme,
         );
     }
-    wrap
+    pill.build(theme).key(key)
 }
 
 pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
@@ -325,19 +275,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                     busy,
                     theme,
                 ))
-                .child(
-                    row()
-                        .h(22.0)
-                        .px(6.0)
-                        .center()
-                        .radius(999.0)
-                        .fill(theme.colors.surface_hover.alpha(0.65))
-                        .child(
-                            text(format!("#{}", idx + 1))
-                                .font(theme.tabular_sm())
-                                .color(theme.colors.text_secondary),
-                        ),
-                )
+                .child(Pill::new(format!("#{}", idx + 1)).build(theme))
                 .child(col().grow(1.0).shrink().min_w(140.0).child(lane_name_input))
                 .child(
                     IconButton::new(&icons::ARROW_UP)
@@ -452,40 +390,17 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                     .any(|s| matches!(s, FlowLaneSource::State { state: cur, .. } if cur == st));
                 let id_toggle_st = project_id.to_owned();
                 let st_owned = st.to_owned();
-                let mut pill = row()
+                let mut pill = Pill::choice(st, active, theme)
+                    .build(theme)
                     .key(format!("project-lane-state-{safe_id}-{idx}-{st}"))
                     .role("checkbox")
-                    .label(st.to_owned())
-                    .h(22.0)
-                    .px(8.0)
-                    .gap(4.0)
-                    .center_y()
-                    .radius(theme.kit.radius.xs)
-                    .border(
-                        1.0,
-                        if active {
-                            tone_border(theme.colors.accent)
-                        } else {
-                            theme.colors.border_subtle
-                        },
-                    )
-                    .fill(if active {
-                        theme.colors.accent.alpha(0.16)
-                    } else {
-                        theme.colors.sunken.alpha(0.45)
-                    })
-                    .child(text(st.to_owned()).font(theme.mono_sm()).color(if active {
-                        theme.colors.accent
-                    } else {
-                        theme.colors.text_muted
-                    }));
+                    .label(st.to_owned());
                 if busy {
                     pill = pill.opacity(0.5);
                 } else {
                     pill = pill
                         .cursor(Cursor::Pointer)
                         .focusable(true)
-                        .hover_fill(theme.colors.accent.alpha(0.12))
                         .on_press(move |s: &mut AppState| {
                             let mut next = form_project_lanes(&s.entity_editor.form_value);
                             if let Some(l) = next.get_mut(idx) {
@@ -625,19 +540,18 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                     let lbl_name = lbl.name.clone();
                     let id_sug = project_id.to_owned();
                     let color_opt = (!lbl.color.is_empty()).then_some(lbl.color.as_str());
-                    let mut sug_btn = row()
+                    let mut sug_btn = label_pill(&lbl.name, color_opt)
+                        .pressable()
+                        .build(theme)
                         .key(format!("project-lane-sug-{safe_id}-{idx}-{sug_idx}"))
                         .role("button")
-                        .label(format!("Add label {}", lbl.name))
-                        .radius(999.0)
-                        .child(github_label_chip(&lbl.name, color_opt, theme));
+                        .label(format!("Add label {}", lbl.name));
                     if busy {
                         sug_btn = sug_btn.opacity(0.5);
                     } else {
                         sug_btn = sug_btn
                             .cursor(Cursor::Pointer)
                             .focusable(true)
-                            .hover_fill(theme.colors.hover_strong)
                             .on_press(move |s: &mut AppState| {
                                 let mut next = form_project_lanes(&s.entity_editor.form_value);
                                 if let Some(l) = next.get_mut(idx) {

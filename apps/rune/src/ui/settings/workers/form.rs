@@ -16,6 +16,7 @@ use super::serialize::{
 };
 use crate::state::AppState;
 use crate::theme::UsineTheme;
+use crate::ui::components::{INSPECTOR_PILL_MAX_W, Pill};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     FormSection, choice_pills, fact_row, field_block, field_problem, field_row, toggle_switch,
@@ -435,19 +436,14 @@ pub(super) fn worker_form_sections(
                     let w_add_gwp = worker_name.to_owned();
                     let k_sync = gw_prov_key.clone();
                     sug = sug.child(
-                        row()
+                        Pill::choice(format!("+ {id}"), false, theme)
+                            .max_w(INSPECTOR_PILL_MAX_W)
+                            .build(theme)
                             .key(format!("worker-gw-prov-sug-{safe_w}-{idx}"))
                             .role("button")
                             .label(format!("Add {id}"))
-                            .h(22.0)
-                            .px(8.0)
-                            .center_y()
-                            .radius(999.0)
-                            .fill(theme.colors.surface.alpha(0.55))
-                            .border(1.0, theme.colors.border_subtle)
                             .cursor(Cursor::Pointer)
                             .focusable(true)
-                            .hover_fill(theme.colors.accent.alpha(0.16))
                             .on_press(move |s: &mut AppState| {
                                 let mut cur: Vec<String> = get_path(
                                     &s.entity_editor.form_value,
@@ -477,12 +473,7 @@ pub(super) fn worker_form_sections(
                                         .insert(k_sync.clone(), TextEdit::new(joined));
                                     s.entity_editor.changed();
                                 }
-                            })
-                            .child(
-                                text(format!("+ {id}"))
-                                    .font(theme.mono_sm())
-                                    .color(theme.colors.text_secondary),
-                            ),
+                            }),
                     );
                 }
                 gw_provs_control = gw_provs_control.child(sug);

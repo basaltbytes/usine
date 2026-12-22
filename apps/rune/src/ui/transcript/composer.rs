@@ -9,7 +9,8 @@ use usine_rune_core::commands::{AppCommand, InterveneKind};
 use usine_rune_core::transcript::{ReaderDocument, SessionStatus, TranscriptSession};
 
 use crate::state::{AppState, OutlineSelection, RunState};
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons};
+use crate::ui::components::tone_pill;
 use crate::ui::palette::page::PageButton;
 use crate::ui::run::parts::inline_error_el;
 use crate::ui::transcript::session_display_name;
@@ -261,18 +262,11 @@ pub fn session_composer_view(
                         .color(theme.colors.text),
                 )
                 .children((held || paused).then(|| {
-                    row()
-                        .h(18.0)
-                        .px(6.0)
-                        .center_y()
-                        .radius(999.0)
-                        .fill(theme.colors.needs_you.alpha(0.14))
-                        .border(1.0, tone_border(theme.colors.needs_you))
-                        .child(
-                            text(if paused { "Paused" } else { "Held" })
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.needs_you),
-                        )
+                    tone_pill(
+                        if paused { "Paused" } else { "Held" },
+                        theme.colors.needs_you,
+                        theme,
+                    )
                 })),
         )
         .child(input)

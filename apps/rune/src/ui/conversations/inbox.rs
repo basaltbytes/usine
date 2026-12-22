@@ -9,7 +9,9 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, ConversationPanelView, elapsed_label, full_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{empty_state, loading_skeleton_row, state_dot, usine_mark_running_el};
+use crate::ui::components::{
+    empty_state, loading_skeleton_row, state_dot, tone_pill, usine_mark_running_el,
+};
 use crate::ui::conversations::composer::setup_required_card;
 use crate::ui::conversations::{scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
@@ -36,20 +38,8 @@ pub fn inbox_list_pane(state: &AppState, header_controls: Option<El>, theme: &Us
     });
 
     let unread_pill = (unread > 0).then(|| {
-        row()
-            .w_fit()
+        tone_pill(&format!("{unread} unread"), theme.colors.accent, theme)
             .key("panel-conv-unread-pill")
-            .h(20.0)
-            .px(6.0)
-            .center_y()
-            .radius(999.0)
-            .fill(theme.colors.accent.alpha(0.14))
-            .border(1.0, tone_border(theme.colors.accent))
-            .child(
-                text(format!("{unread} unread"))
-                    .font(theme.tabular_sm())
-                    .color(theme.colors.accent),
-            )
     });
 
     let mut actions_group = row().gap(6.0).center_y().shrink_by(0.0);

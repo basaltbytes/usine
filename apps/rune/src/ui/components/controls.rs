@@ -160,7 +160,7 @@ pub fn choice_pills(
                     } else {
                         theme.colors.text_muted
                     })
-                    .single_line(),
+                    .nowrap(),
             );
 
         if active {

@@ -4,7 +4,9 @@ use super::{
 };
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{brand_mark_el, compact_empty_state, surface_card};
+use crate::ui::components::{
+    INSPECTOR_PILL_MAX_W, Pill, brand_mark_el, compact_empty_state, surface_card,
+};
 use crate::ui::markdown::{plain_markdown_el, sanitize_key_segment};
 use crate::ui::settings::editor::{
     FormSection, choice_pills, field_block, field_problem, settings_card,
@@ -86,7 +88,7 @@ fn harness_selector(
                 } else {
                     theme.colors.text_muted
                 })
-                .single_line(),
+                .nowrap(),
         );
 
         if active {
@@ -174,47 +176,25 @@ pub(super) fn execution_section(
             let chosen = model_id.clone();
             let key_for_click = model_key.clone();
             let name_for_click = agent_name.to_owned();
-            let mut chip = row()
+            let mut chip = Pill::choice(model_id.clone(), active, theme)
+                .max_w(INSPECTOR_PILL_MAX_W)
+                .build(theme)
                 .key(format!("agent-model-sug-{safe_agent}-{idx}"))
                 .role("button")
-                .label(format!("Use model {model_id}"))
-                .h(22.0)
-                .px(8.0)
-                .center_y()
-                .radius(999.0)
-                .fill(if active {
-                    theme.colors.accent.alpha(0.18)
-                } else {
-                    theme.colors.surface.alpha(0.55)
-                })
-                .border(
-                    1.0,
-                    if active {
-                        tone_border(theme.colors.accent)
-                    } else {
-                        theme.colors.border_subtle
-                    },
-                )
-                .child(text(model_id).font(theme.mono_sm()).color(if active {
-                    theme.colors.accent
-                } else {
-                    theme.colors.text_secondary
-                }));
+                .label(format!("Use model {model_id}"));
             if busy {
                 chip = chip.opacity(0.5);
             } else {
-                chip = chip
-                    .cursor(Cursor::Pointer)
-                    .focusable(true)
-                    .hover_fill(theme.colors.accent.alpha(0.15))
-                    .on_press(move |s: &mut AppState| {
+                chip = chip.cursor(Cursor::Pointer).focusable(true).on_press(
+                    move |s: &mut AppState| {
                         let obj = ensure_agent_object(s, &name_for_click);
                         obj.insert("model".to_owned(), Value::String(chosen.clone()));
                         s.entity_editor
                             .form_inputs
                             .insert(key_for_click.clone(), TextEdit::new(chosen.clone()));
                         s.entity_editor.changed();
-                    });
+                    },
+                );
             }
             sug_row = sug_row.child(chip);
         }

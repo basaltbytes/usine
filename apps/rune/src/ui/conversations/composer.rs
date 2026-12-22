@@ -10,6 +10,7 @@ use usine_rune_core::conversations::PendingMessage;
 use super::attachments::with_files;
 use crate::state::{AppState, Composer};
 use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::Pill;
 use crate::ui::conversations::{handle_key as handle_conv_key, scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
 
@@ -304,44 +305,14 @@ fn scope_pill_el(
         Some(pid) => format!("conv-scope-{}", sanitize_key_segment(pid)),
         None => "conv-scope-instance".to_owned(),
     };
-    let fill = if active {
-        theme.colors.accent.alpha(0.18)
-    } else {
-        theme.colors.surface.alpha(0.35)
-    };
-    let border = if active {
-        tone_border(theme.colors.accent)
-    } else {
-        theme.colors.border_input
-    };
-    let mut pill = row()
-        .key(key)
-        .h(28.0)
-        .px(8.0)
-        .gap(6.0)
-        .center_y()
-        .radius(999.0)
-        .fill(fill)
-        .border(1.0, border)
-        .child(scope_mark_el(state, project.as_deref(), 14.0, theme))
-        .child(
-            text(label)
-                .font(if active {
-                    theme.kit.ty.small_medium
-                } else {
-                    theme.kit.ty.small
-                })
-                .color(if active {
-                    theme.colors.text
-                } else {
-                    theme.colors.text_secondary
-                }),
-        );
+    let mut pill = Pill::choice(label, active, theme)
+        .lead(scope_mark_el(state, project.as_deref(), 14.0, theme))
+        .build(theme)
+        .key(key);
 
     if !disabled {
         let choice = project;
         pill = pill
-            .hover(theme.colors.surface.alpha(0.75))
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut AppState| {
                 s.conversation_ui.selected_scope = Some(choice.clone());

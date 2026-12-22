@@ -15,7 +15,7 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 
-use rune::{El, ScrollSpec, col, el, row, text};
+use rune::{El, ScrollSpec, col, row, text};
 use rune_kit::{Callout, ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::api::types::{
     BoardLaneView, BoardTaskView, FactoryOverview, LabelView, LoopView, ProjectView,
@@ -24,11 +24,12 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, BoardMovePhase, Route, TrackedBoardMove};
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::board::card::task_stall;
 use crate::ui::board::column::{BoardColumnParams, board_column};
 use crate::ui::components::{
     empty_state, loading_skeleton_panel, page_frame, page_header, repository_mark_with_pixels,
+    status_badge,
 };
 
 /// Renders the project's Kanban Board and mounts any active board overlays (card menu, cancel
@@ -342,28 +343,8 @@ fn board_header(
     );
 
     if project.status == "needs-you" {
-        meta = meta.child(
-            row()
-                .key("board-needs-attention-badge")
-                .h(22.0)
-                .px(8.0)
-                .gap(6.0)
-                .center_y()
-                .radius(999.0)
-                .fill(theme.colors.needs_you.alpha(0.13))
-                .border(1.0, tone_border(theme.colors.needs_you))
-                .child(
-                    el().size(6.0, 6.0)
-                        .radius(999.0)
-                        .fill(theme.colors.needs_you)
-                        .a11y_hidden(),
-                )
-                .child(
-                    text("Needs attention")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.needs_you),
-                ),
-        );
+        meta =
+            meta.child(status_badge("needs-you", None, theme).key("board-needs-attention-badge"));
     }
 
     let actions = (!state.in_setup() && issue::allowed(project))

@@ -9,8 +9,8 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, PrCompareChoice, TaskState};
-use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{empty_state, item_mark_el};
+use crate::theme::{UsineTheme, icons};
+use crate::ui::components::{Pill, empty_state, item_mark_el, tone_pill};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
 use crate::ui::task_detail::diff;
 
@@ -472,19 +472,11 @@ fn pr_metadata_header(pr: &TaskItemView, theme: &UsineTheme) -> El {
             );
     }
     if pr.conflicting {
-        meta = meta.child(
-            row()
-                .h(20.0)
-                .px(6.0)
-                .center_y()
-                .radius(999.0)
-                .fill(theme.colors.run_failed.alpha(0.14))
-                .child(
-                    text("Conflicts with base")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_failed),
-                ),
-        );
+        meta = meta.child(tone_pill(
+            "Conflicts with base",
+            theme.colors.run_failed,
+            theme,
+        ));
     }
 
     col()
@@ -604,43 +596,9 @@ fn compare_pill(
     theme: &UsineTheme,
     on_press: impl Fn(&mut AppState) + 'static,
 ) -> El {
-    row()
+    Pill::choice(label, active, theme)
+        .build(theme)
         .key(key)
-        .h(24.0)
-        .px(8.0)
-        .center_y()
-        .radius(999.0)
-        .fill(if active {
-            theme.colors.accent.alpha(0.16)
-        } else {
-            theme.colors.canvas
-        })
-        .border(
-            1.0,
-            if active {
-                tone_border(theme.colors.accent)
-            } else {
-                theme.colors.border_subtle
-            },
-        )
-        .hover(if active {
-            theme.colors.accent.alpha(0.22)
-        } else {
-            theme.colors.surface
-        })
         .cursor(Cursor::Pointer)
         .on_press(on_press)
-        .child(
-            text(label.to_owned())
-                .font(if active {
-                    theme.kit.ty.small_medium
-                } else {
-                    theme.kit.ty.small
-                })
-                .color(if active {
-                    theme.colors.accent
-                } else {
-                    theme.colors.text_secondary
-                }),
-        )
 }

@@ -11,7 +11,7 @@ use usine_rune_core::flow::{
 
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::surface_card;
+use crate::ui::components::{Pill, dot_mark, label_pill, surface_card};
 use crate::ui::loops::label_form::mount_label_form;
 use crate::ui::loops::nodes::{lifted_accent_color, moment_title_and_phrase};
 use crate::ui::loops::state::{FlowSceneData, OutcomeFormState, edit_loop_labels_and_check};
@@ -249,49 +249,26 @@ fn moment_label_section(
             let loop_id = flow.id.clone();
             let slot_c = slot.clone();
             let name_c = name.clone();
-            let accent = all_labels
+            let color = all_labels
                 .iter()
-                .find(|l| same_label(&l.name, name))
-                .map(|l| lifted_accent_color(&l.accent_hex))
-                .unwrap_or(theme.colors.text_secondary);
-            let tone = if key == MomentLabelKey::Remove {
-                theme.colors.text_muted
-            } else {
-                accent
-            };
+                .find(|l| key == MomentLabelKey::Add && same_label(&l.name, name))
+                .map(|l| l.accent_hex.as_str());
             chips = chips.child(
-                row()
-                    .key(format!("change-{key_slug}-chip-{name}"))
-                    .h(22.0)
-                    .pl(6.0)
-                    .pr(4.0)
-                    .gap(4.0)
-                    .center_y()
-                    .radius(999.0)
-                    .fill(tone.alpha(0.12))
-                    .border(1.0, theme.colors.border_strong)
-                    .child(
-                        text(format!("{sign} {name}"))
-                            .font(theme.kit.ty.small_medium)
-                            .color(tone),
+                label_pill(&format!("{sign} {name}"), color)
+                    .removable(
+                        format!("change-{key_slug}-rm-{name}"),
+                        format!("Remove label {name}"),
+                        move |s: &mut AppState| {
+                            edit_loop_labels_and_check(
+                                s,
+                                &loop_id,
+                                label_edit(slot_c.clone(), name_c.clone(), false),
+                            );
+                        },
+                        theme,
                     )
-                    .child(
-                        row()
-                            .key(format!("change-{key_slug}-rm-{name}"))
-                            .size(16.0, 16.0)
-                            .center()
-                            .radius(theme.kit.radius.md)
-                            .hover(theme.colors.surface_hover)
-                            .cursor(Cursor::Pointer)
-                            .on_press(move |s: &mut AppState| {
-                                edit_loop_labels_and_check(
-                                    s,
-                                    &loop_id,
-                                    label_edit(slot_c.clone(), name_c.clone(), false),
-                                );
-                            })
-                            .child(icon(&icons::CLOSE, 10.0).color(theme.colors.text_muted)),
-                    ),
+                    .build(theme)
+                    .key(format!("change-{key_slug}-chip-{name}")),
             );
         }
     }
@@ -320,16 +297,10 @@ fn moment_label_section(
                 .map(|l| lifted_accent_color(&l.accent_hex))
                 .unwrap_or(theme.colors.text_secondary);
             picker = picker.child(
-                row()
+                Pill::choice(choice.clone(), false, theme)
+                    .lead(dot_mark(accent))
+                    .build(theme)
                     .key(format!("change-{key_slug}-pick-{choice}"))
-                    .h(22.0)
-                    .px(6.0)
-                    .gap(4.0)
-                    .center_y()
-                    .radius(theme.kit.radius.sm)
-                    .fill(theme.colors.surface)
-                    .border(1.0, theme.colors.border_subtle)
-                    .hover(theme.colors.surface_hover)
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
                         edit_loop_labels_and_check(
@@ -337,13 +308,7 @@ fn moment_label_section(
                             &loop_id,
                             label_edit(slot_c.clone(), choice_c.clone(), true),
                         );
-                    })
-                    .child(el().size(6.0, 6.0).radius(999.0).fill(accent))
-                    .child(
-                        text(choice)
-                            .font(theme.kit.ty.small)
-                            .color(theme.colors.text),
-                    ),
+                    }),
             );
         }
         section = section.child(picker);

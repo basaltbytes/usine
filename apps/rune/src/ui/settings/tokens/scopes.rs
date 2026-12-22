@@ -1,6 +1,6 @@
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::surface_card;
+use crate::ui::components::{Pill, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::toggle_switch;
 use rune::{Cursor, El, col, icon, row, text};
@@ -95,54 +95,21 @@ fn scope_toggle_pill(
     on_toggle: impl Fn(&mut AppState) + 'static,
     theme: &UsineTheme,
 ) -> El {
-    let mut pill = row()
+    let mut pill = Pill::choice(label, checked, theme);
+    if checked {
+        pill = pill.icon(&icons::CHECK, theme.colors.accent);
+    }
+    let mut pill = pill
+        .build(theme)
         .key(key)
         .role("checkbox")
-        .label(label.to_owned())
-        .h(26.0)
-        .px(8.0)
-        .gap(4.0)
-        .center_y()
-        .radius(999.0)
-        .fill(if checked {
-            theme.colors.accent.alpha(0.16)
-        } else {
-            theme.colors.sunken.alpha(0.65)
-        })
-        .border(
-            1.0,
-            if checked {
-                tone_border(theme.colors.accent)
-            } else {
-                theme.colors.border_subtle
-            },
-        );
-
-    if checked {
-        pill = pill.child(icon(&icons::CHECK, 12.0).color(theme.colors.accent));
-    }
-    pill = pill.child(
-        text(label.to_owned())
-            .font(if checked {
-                theme.kit.ty.small_medium
-            } else {
-                theme.kit.ty.small
-            })
-            .color(if checked {
-                theme.colors.accent
-            } else {
-                theme.colors.text_muted
-            })
-            .single_line(),
-    );
-
+        .label(label.to_owned());
     if disabled {
         pill = pill.opacity(0.50);
     } else {
         pill = pill
             .cursor(Cursor::Pointer)
             .focusable(true)
-            .hover_fill(theme.colors.surface)
             .on_press(on_toggle);
     }
     pill

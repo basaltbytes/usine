@@ -3,8 +3,8 @@ use super::{
 };
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::open_external_url;
-use rune::{Color, Cursor, El, Tx, el, icon, row, text};
+use crate::ui::components::{open_external_url, tone_pill};
+use rune::{Cursor, El, Tx, el, icon, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::{FileChangesScope, FilePatchView};
 
@@ -167,13 +167,13 @@ pub(super) fn render_file_header(
         );
 
     if is_test {
-        left = left.child(tag_pill("test", theme.colors.info, theme));
+        left = left.child(tone_pill("test", theme.colors.info, theme));
     }
     if is_generated {
-        left = left.child(tag_pill("generated", theme.colors.text_muted, theme));
+        left = left.child(tone_pill("generated", theme.colors.text_muted, theme));
     }
     if is_truncated {
-        left = left.child(tag_pill("truncated", theme.colors.warning, theme));
+        left = left.child(tone_pill("truncated", theme.colors.warning, theme));
     }
     if !collapsed && has_text_patch {
         left = left.child(
@@ -241,15 +241,4 @@ pub(super) fn render_file_header(
         )
         .child(left)
         .child(right)
-}
-
-fn tag_pill(label: &str, tone: Color, theme: &UsineTheme) -> El {
-    row()
-        .h(18.0)
-        .px(6.0)
-        .shrink_by(0.0)
-        .center_y()
-        .radius(999.0)
-        .fill(tone.alpha(0.14))
-        .child(text(label.to_owned()).font(theme.kit.ty.small).color(tone))
 }

@@ -1,12 +1,12 @@
-//! Shared semantic badges, status indicators, pills, mono chips, metric pills, keycaps, and
-//! GitHub item marks.
+//! Status indicators, keycaps, GitHub item marks, and the named uses of [`Pill`].
 
 use rune::{Color, Cursor, El, Icon, Tx, el, icon, row, text};
 
 use crate::state::AppState;
-use crate::theme::{RADIUS_XXS, UsineTheme, icons, tone_border};
+use crate::theme::{RADIUS_XXS, UsineTheme, icons};
 use crate::ui::components::brand::usine_mark_running_el;
 use crate::ui::components::link_routing::{is_http_or_https_url, open_external_url};
+use crate::ui::components::pill::{Pill, state_mark};
 
 /// Returns the state-specific GitHub issue/PR icon matching `apps/web/src/components/item/mark.tsx`.
 pub fn item_state_icon(kind: &str, state: &str) -> &'static Icon {
@@ -19,6 +19,7 @@ pub fn item_state_icon(kind: &str, state: &str) -> &'static Icon {
     }
 }
 
+const MONO_CHIP_MAX_W: f32 = 340.0;
 const ITEM_MARK_ICON: f32 = 14.0;
 const ITEM_MARK_GAP: f32 = 4.0;
 const ITEM_MARK_FONT: rune::TextStyle = rune::TextStyle::new(12.0, 400.0)
@@ -139,11 +140,9 @@ pub fn slot_bars(used: u64, capacity: u64, theme: &UsineTheme) -> Option<El> {
     })
 }
 
-/// Renders a compact status pill with a semantic dot (or animated running mark) and readable
-/// sentence-case label.
+/// Renders the pill of a run, loop, or task state: its dot (or animated running mark) and its name.
 pub fn status_badge(state: &str, label: Option<&str>, theme: &UsineTheme) -> El {
-    let tone = theme.colors.state_tone(state);
-    let text_label = match label.unwrap_or(state) {
+    let label = match label.unwrap_or(state) {
         "AwaitingCi" => "Waiting for CI",
         "HandedOff" => "Handed off",
         "needs-you" | "needs_you" => "Needs attention",
@@ -151,113 +150,38 @@ pub fn status_badge(state: &str, label: Option<&str>, theme: &UsineTheme) -> El 
         "paused" => "Paused",
         other => other,
     };
-    let indicator = if state.eq_ignore_ascii_case("running") {
-        usine_mark_running_el(12.0, theme)
-    } else {
-        el().size(6.0, 6.0)
-            .radius(999.0)
-            .shrink_by(0.0)
-            .fill(tone)
-            .a11y_hidden()
-    };
-    row()
-        .h(22.0)
-        .px(8.0)
-        .gap(6.0)
-        .center_y()
-        .radius(999.0)
-        .fill(tone.alpha(0.13))
-        .border(1.0, tone_border(tone))
-        .child(indicator)
-        .child(
-            text(text_label.to_owned())
-                .font(theme.kit.ty.small_medium)
-                .color(tone),
-        )
+    Pill::new(label)
+        .tone(theme.colors.state_tone(state))
+        .lead(state_mark(state, theme))
+        .build(theme)
 }
 
-/// Renders a status pill tinted with the state color.
+/// Renders a pill tinted with `tone`.
 pub fn tone_pill(label: &str, tone: Color, theme: &UsineTheme) -> El {
-    row()
-        .h(22.0)
-        .px(8.0)
-        .center_y()
-        .shrink_by(0.0)
-        .radius(999.0)
-        .fill(tone.alpha(0.14))
-        .border(1.0, tone_border(tone))
-        .child(
-            text(label.to_owned())
-                .font(theme.kit.ty.small_medium)
-                .color(tone)
-                .single_line(),
-        )
+    Pill::new(label).tone(tone).build(theme)
 }
 
-pub fn compact_pill(label: &str, tone: Color, theme: &UsineTheme) -> El {
-    tone_pill(label, tone, theme).h(20.0).px(6.0)
-}
-
-/// Renders a compact numeric count badge for toolbar icons and headers.
+/// Renders a numeric count next to a toolbar icon or a sidebar row.
 pub fn count_pill(count: usize, tone: Color, solid: bool, theme: &UsineTheme) -> El {
-    let (fill, fg) = if solid {
-        (tone, theme.colors.ink_on_accent)
-    } else {
-        (tone.alpha(0.15), tone)
-    };
-    row()
-        .h(18.0)
-        .px(6.0)
-        .center()
-        .shrink_by(0.0)
-        .radius(999.0)
-        .fill(fill)
-        .child(text(count.to_string()).font(theme.tabular_sm()).color(fg))
+    let pill = Pill::new(count.to_string()).tone(tone).compact();
+    if solid { pill.solid() } else { pill }.build(theme)
 }
 
-/// Renders a compact monospace square chip for file paths, revision numbers, and identifiers.
+/// Renders a file path, identifier, or name from configuration.
 pub fn mono_chip(label: impl Into<String>, theme: &UsineTheme) -> El {
-    row()
-        .h(22.0)
-        .px(6.0)
-        .center_y()
-        .shrink()
-        .min_w(0.0)
-        .radius(theme.kit.radius.xs)
-        .fill(theme.colors.surface)
-        .border(1.0, theme.colors.border_subtle)
-        .child(
-            text(label.into())
-                .font(theme.mono_sm())
-                .color(theme.colors.text_secondary)
-                .truncate()
-                .shrink()
-                .min_w(0.0),
-        )
+    Pill::code(label).max_w(MONO_CHIP_MAX_W).build(theme)
 }
 
-/// Compact key/value metric pill with tabular numerals.
-pub fn metric_pill(
-    label: &str,
-    value: impl Into<String>,
-    tone: Option<Color>,
-    theme: &UsineTheme,
-) -> El {
-    let value_color = tone.unwrap_or(theme.colors.text);
-    row()
-        .h(26.0)
-        .px(8.0)
-        .gap(6.0)
-        .center_y()
-        .radius(999.0)
-        .fill(theme.colors.panel)
-        .border(1.0, theme.colors.border_subtle)
-        .child(
-            text(label.to_owned())
+/// Renders the worker that runs an attempt.
+pub fn worker_pill(worker: &str, theme: &UsineTheme) -> El {
+    Pill::new(worker)
+        .lead(
+            text("Worker")
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text_muted),
         )
-        .child(text(value.into()).font(theme.mono_sm()).color(value_color))
+        .ink(theme.colors.info)
+        .build(theme)
 }
 
 /// Subtle keyboard shortcut badge.

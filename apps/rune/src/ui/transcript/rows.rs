@@ -20,8 +20,8 @@ use crate::state::{
 };
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    compact_pill, github_label_chip, item_mark_el, open_external_url, state_dot,
-    usine_mark_running_el, with_raised_shadow,
+    floating_pill, github_label_chip, item_mark_el, jump_pill, open_external_url, state_dot,
+    tone_pill, usine_mark_running_el,
 };
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::{
@@ -101,10 +101,10 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     let badges_row = has_badges.then(|| {
         let mut r = row().gap(6.0).center_y().flex_wrap();
         if p.blocked {
-            r = r.child(compact_pill("Blocked", theme.colors.run_failed, theme));
+            r = r.child(tone_pill("Blocked", theme.colors.run_failed, theme));
         }
         if p.question {
-            r = r.child(compact_pill("Question", theme.colors.needs_you, theme));
+            r = r.child(tone_pill("Question", theme.colors.needs_you, theme));
         }
         if let Some(delivery) = p.delivery {
             let tone = if p.undelivered {
@@ -112,13 +112,9 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
             } else {
                 theme.colors.text_muted
             };
-            r = r.child(compact_pill(delivery_label(delivery), tone, theme));
+            r = r.child(tone_pill(delivery_label(delivery), tone, theme));
         } else if p.undelivered {
-            r = r.child(compact_pill(
-                "Not delivered",
-                theme.colors.run_failed,
-                theme,
-            ));
+            r = r.child(tone_pill("Not delivered", theme.colors.run_failed, theme));
         }
         r
     });
@@ -406,31 +402,6 @@ pub fn update_navigation_el(
         return None;
     }
 
-    let has_unread = unread_count > 0;
-    let label = if unread_count == 1 {
-        "1 new update".to_owned()
-    } else if unread_count > 1 {
-        format!("{unread_count} new updates")
-    } else {
-        "Jump to latest".to_owned()
-    };
-
-    let (fill, border, hover, ink) = if has_unread {
-        (
-            theme.colors.accent.alpha(0.16),
-            tone_border(theme.colors.accent),
-            theme.colors.accent.alpha(0.24),
-            theme.colors.accent,
-        )
-    } else {
-        (
-            theme.colors.surface.alpha(0.85),
-            theme.colors.border_strong,
-            theme.colors.surface_hover,
-            theme.colors.text_secondary,
-        )
-    };
-
     let bar_key = if is_drawer {
         "drawer-transcript-updates-bar"
     } else {
@@ -442,16 +413,8 @@ pub fn update_navigation_el(
         "transcript-new-updates"
     };
 
-    let pill = row()
+    let pill = jump_pill(unread_count, theme)
         .key(pill_key)
-        .h(26.0)
-        .px(12.0)
-        .gap(6.0)
-        .center_y()
-        .radius(999.0)
-        .fill(fill)
-        .border(1.0, border)
-        .hover(hover)
         .wheel_passes_below()
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -477,19 +440,14 @@ pub fn update_navigation_el(
                 rs.selected_error = None;
             }
             tx.scroll_to_bottom(scroll_key);
-        })
-        .child(icon(&icons::CHEVRON_DOWN, 12.0).color(ink))
-        .child(text(label).font(theme.kit.ty.small_medium).color(ink));
+        });
 
     Some(
         row()
             .key(bar_key)
             .pin(Some(0.0), None, Some(0.0), Some(12.0))
             .justify_center()
-            .child(with_raised_shadow(
-                theme,
-                row().radius(999.0).fill(theme.colors.panel).child(pill),
-            )),
+            .child(floating_pill(pill, theme)),
     )
 }
 

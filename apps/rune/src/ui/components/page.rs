@@ -1,3 +1,4 @@
+use super::pill::Pill;
 use super::{header, page_heading};
 use crate::state::AppState;
 use crate::theme::UsineTheme;
@@ -16,19 +17,7 @@ pub fn section_heading(
             .color(theme.colors.text),
     );
     if let Some(n) = count {
-        left = left.child(
-            row()
-                .h(20.0)
-                .px(6.0)
-                .center()
-                .radius(999.0)
-                .fill(theme.colors.surface)
-                .child(
-                    text(n.to_string())
-                        .font(theme.tabular_sm())
-                        .color(theme.colors.text_muted),
-                ),
-        );
+        left = left.child(Pill::new(n.to_string()).build(theme));
     }
     let mut bar = row()
         .w_full()

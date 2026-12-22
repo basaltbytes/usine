@@ -4,7 +4,7 @@ use super::{
 };
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{compact_empty_state, surface_card};
+use crate::ui::components::{Pill, compact_empty_state, surface_card};
 use crate::ui::settings::editor::{
     EditorLayout, EntityEditorConfig, choice_pills, create_entity_panel, dispatch_entity_save,
     entity_editor_shell, fact_row, field_block, field_divider, field_problem, settings_card,
@@ -217,55 +217,22 @@ fn binding_form_body(
             let b_name = draft.name.clone();
             let b_scope = draft.scope.clone();
             let b_role = draft.role.clone();
-            let mut pill = row()
-                .key(format!("binding-member-choice-{}", member.id))
-                .role("radio")
-                .label(member.login.clone())
-                .checked(selected)
-                .h(28.0)
-                .px(8.0)
-                .gap(6.0)
-                .center_y()
-                .radius(theme.kit.radius.sm)
-                .fill(if selected {
-                    theme.colors.accent.alpha(0.16)
-                } else {
-                    theme.colors.surface.alpha(0.45)
-                })
-                .border(
-                    1.0,
-                    if selected {
-                        tone_border(theme.colors.accent)
-                    } else {
-                        theme.colors.border_subtle
-                    },
-                )
-                .child(
-                    text(format!("@{}", member.login))
-                        .font(if selected {
-                            theme.kit.ty.small_medium
-                        } else {
-                            theme.kit.ty.small
-                        })
-                        .color(if selected {
-                            theme.colors.accent
-                        } else {
-                            theme.colors.text
-                        }),
-                )
-                .child(
+            let mut pill = Pill::choice(format!("@{}", member.login), selected, theme)
+                .trail(
                     text(format!("#{}", member.id))
                         .font(theme.mono_sm())
                         .color(theme.colors.text_muted),
-                );
+                )
+                .build(theme)
+                .key(format!("binding-member-choice-{}", member.id))
+                .role("radio")
+                .label(member.login.clone())
+                .checked(selected);
             if disabled {
                 pill = pill.opacity(0.5);
             } else {
-                pill = pill
-                    .cursor(Cursor::Pointer)
-                    .focusable(true)
-                    .hover_fill(theme.colors.surface)
-                    .on_press(move |s: &mut AppState| {
+                pill = pill.cursor(Cursor::Pointer).focusable(true).on_press(
+                    move |s: &mut AppState| {
                         s.entity_editor.form_inputs.remove(MEMBER_ID_INPUT_KEY);
                         write_binding_draft(
                             s,
@@ -274,7 +241,8 @@ fn binding_form_body(
                             b_scope.clone(),
                             b_role.clone(),
                         );
-                    });
+                    },
+                );
             }
             pills = pills.child(pill);
         }

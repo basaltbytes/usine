@@ -11,7 +11,7 @@ use crate::state::{
 };
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    compact_empty_state, open_external_url, panel_card, state_dot, usine_mark_running_el,
+    compact_empty_state, mono_chip, open_external_url, panel_card, state_dot, usine_mark_running_el,
 };
 
 use super::state_line::{provider_retry_line, wait_line};
@@ -439,18 +439,7 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
                         .font(theme.kit.ty.ui)
                         .color(theme.colors.text),
                 )
-                .child(
-                    row()
-                        .px(6.0)
-                        .py(2.0)
-                        .radius(theme.kit.radius.xs)
-                        .fill(theme.colors.surface)
-                        .child(
-                            text(picked.to_owned())
-                                .font(theme.mono_sm())
-                                .color(theme.colors.text),
-                        ),
-                ),
+                .child(mono_chip(picked, theme)),
         );
     }
 

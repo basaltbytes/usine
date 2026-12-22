@@ -14,7 +14,7 @@ use super::status::WorkerStatus;
 use crate::state::{AppState, Route, day_time_label, elapsed_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    Column, DataTable, brand_mark_el, compact_empty_state, data_table, empty_state,
+    Column, DataTable, Pill, brand_mark_el, compact_empty_state, data_table, empty_state,
     loading_skeleton_row, slot_bars, usine_mark_running_el,
 };
 use crate::ui::live_clock::duration_placeholder;
@@ -129,28 +129,19 @@ fn machine_row(safe_worker: &str, idx: usize, machine: &MachineView, theme: &Usi
     let run_cell = if let Some(run_id) = machine.run_id.as_deref() {
         let short: String = run_id.chars().take(8).collect();
         let target_run = run_id.to_owned();
-        row()
+        Pill::new(format!("Run {short}"))
+            .tone(theme.colors.accent)
+            .pressable()
+            .build(theme)
             .key(format!("worker-machine-run-{safe_worker}-{idx}"))
             .role("button")
             .label(format!("Open run {short}"))
-            .h(22.0)
-            .px(8.0)
-            .center_y()
-            .radius(theme.kit.radius.xs)
-            .fill(theme.colors.accent.alpha(0.14))
-            .border(1.0, tone_border(theme.colors.accent))
             .cursor(Cursor::Pointer)
             .focusable(true)
-            .hover_fill(theme.colors.accent.alpha(0.22))
             .prefetch_run(run_id)
             .on_press(move |s: &mut AppState| {
                 s.open_run_drawer(target_run.clone());
             })
-            .child(
-                text(format!("Run {short}"))
-                    .font(theme.mono_sm())
-                    .color(theme.colors.accent),
-            )
     } else if let Some(att_id) = machine.attempt_id.as_deref() {
         let short: String = att_id.chars().take(8).collect();
         text(format!("Attempt {short}"))

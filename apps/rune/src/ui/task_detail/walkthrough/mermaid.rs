@@ -8,7 +8,7 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 
 use crate::state::AppState;
 use crate::theme::icons;
-use crate::ui::components::panel_card;
+use crate::ui::components::{Pill, panel_card};
 use crate::ui::markdown::diagram_style;
 use crate::ui::task_detail::walkthrough::WalkthroughCtx;
 
@@ -83,21 +83,10 @@ fn render_fallback(
     let badge_text = mermaid_error_badge(err);
     let copy_src = source.to_owned();
 
-    let badge = row()
-        .key(format!("{block_key}-fallback-badge"))
-        .h(18.0)
-        .px(6.0)
-        .center_y()
-        .shrink_by(0.0)
-        .radius(theme.kit.radius.xs)
-        .fill(theme.colors.surface)
-        .border(1.0, theme.colors.border_subtle)
-        .child(
-            text(badge_text)
-                .font(theme.mono_sm())
-                .color(theme.colors.text_secondary)
-                .truncate(),
-        );
+    let badge = Pill::new(badge_text)
+        .max_w(340.0)
+        .build(theme)
+        .key(format!("{block_key}-fallback-badge"));
 
     let copy_btn = IconButton::new(&icons::COPY)
         .variant(IconButtonVariant::GhostMuted)

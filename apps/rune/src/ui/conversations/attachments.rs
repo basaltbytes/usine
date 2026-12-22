@@ -4,7 +4,10 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, Composer, DraftFiles};
 use crate::theme::UsineTheme;
+use crate::ui::components::Pill;
 use crate::ui::markdown::sanitize_key_segment;
+
+const FILE_PILL_MAX_W: f32 = 190.0;
 
 pub(crate) fn with_files(
     input: El,
@@ -45,32 +48,25 @@ pub(crate) fn with_files(
     let mut chips = row().w_full().gap(6.0).center_y().flex_wrap().child(button);
     for (index, file) in draft.files.iter().enumerate() {
         let remove = target.clone();
-        let mut chip = text(format!("{}  ×", file.name))
-            .key(format!("remove-file-{index}"))
-            .role("button")
-            .label(format!("Remove {}", file.name))
-            .help(format!("Remove {}", file.name))
-            .truncate()
-            .max_w(190.0)
-            .font(theme.kit.ty.small)
-            .color(theme.colors.text)
-            .px(8.0)
-            .py(4.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.surface);
+        let mut chip = Pill::new(file.name.clone())
+            .ink(theme.colors.text)
+            .max_w(FILE_PILL_MAX_W);
         if !busy {
-            chip = chip
-                .cursor(Cursor::Pointer)
-                .hover(theme.colors.surface_hover)
-                .on_press(move |s: &mut AppState| {
+            chip = chip.removable(
+                format!("remove-file-{index}"),
+                format!("Remove {}", file.name),
+                move |s: &mut AppState| {
                     if let Some(draft) = remove.draft_mut(s)
                         && index < draft.files.len()
                     {
                         draft.files.remove(index);
                         draft.error = None;
                     }
-                });
+                },
+                theme,
+            );
         }
+        let chip = chip.build(theme);
         chips = chips.child(chip);
     }
     let mut body = col().w_full().gap(4.0).child(input).child(chips);

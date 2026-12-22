@@ -4,7 +4,7 @@ mod cards;
 mod tables;
 
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{inset_header_corners, panel_card, standard_card};
+use crate::ui::components::{inset_header_corners, mono_chip, panel_card, standard_card};
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, code, diagram, files, inline, mermaid};
 use cards::{render_cards, render_patterns, render_tests};
 use rune::{El, col, icon, row, text};
@@ -263,21 +263,7 @@ fn render_method(
 fn render_attrs(items: &[String], block_key: &str, theme: &UsineTheme) -> El {
     let mut wrap = row().key(block_key).w_full().gap(6.0).flex_wrap();
     for (idx, attr) in items.iter().enumerate() {
-        wrap = wrap.child(
-            row()
-                .key(format!("{block_key}-a-{idx}"))
-                .h(22.0)
-                .px(8.0)
-                .center_y()
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.surface)
-                .border(1.0, theme.colors.border_subtle)
-                .child(
-                    text(attr.clone())
-                        .font(theme.mono_sm())
-                        .color(theme.colors.text_secondary),
-                ),
-        );
+        wrap = wrap.child(mono_chip(attr, theme).key(format!("{block_key}-a-{idx}")));
     }
     wrap
 }
@@ -347,19 +333,7 @@ fn render_preset_placeholder(ctx: &WalkthroughCtx<'_>, kind: &str, block_key: &s
         .border(1.0, theme.colors.border_strong)
         .border_dash(5.0, 4.0)
         .child(icon(&icons::LAYERS, 15.0).color(theme.colors.text_faint))
-        .child(
-            row()
-                .h(20.0)
-                .px(6.0)
-                .center_y()
-                .radius(theme.kit.radius.xs)
-                .fill(theme.colors.surface)
-                .child(
-                    text(kind.to_owned())
-                        .font(theme.mono_sm())
-                        .color(theme.colors.text_secondary),
-                ),
-        )
+        .child(mono_chip(kind, theme))
         .child(
             text(ctx.strings.unknown_block(kind))
                 .font(theme.kit.ty.small)

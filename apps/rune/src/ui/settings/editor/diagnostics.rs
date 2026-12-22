@@ -9,7 +9,7 @@ use super::shell::{reload_entity_from_latest, source_language};
 use super::{format_agent_markdown, status_pill, unified_diff_view};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::surface_card;
+use crate::ui::components::{Pill, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 
 fn stage_label(stage: &str) -> &str {
@@ -326,16 +326,10 @@ pub fn render_write_error_banner(
                         .items_start()
                         .flex_wrap()
                         .child(
-                            row()
-                                .px(6.0)
-                                .py(2.0)
-                                .radius(theme.kit.radius.xs)
-                                .fill(theme.colors.sunken.alpha(0.70))
-                                .child(
-                                    text(full_path)
-                                        .font(theme.mono_sm())
-                                        .color(theme.colors.run_failed),
-                                ),
+                            Pill::code(full_path)
+                                .tone(theme.colors.run_failed)
+                                .max_w(340.0)
+                                .build(theme),
                         )
                         .child(
                             text(problem.message.clone())

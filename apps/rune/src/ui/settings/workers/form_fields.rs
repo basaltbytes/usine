@@ -10,7 +10,7 @@ use super::serialize::{
 };
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::surface_card;
+use crate::ui::components::{INSPECTOR_PILL_MAX_W, Pill, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{field_block, field_problem, status_pill};
 
@@ -173,29 +173,19 @@ pub(super) fn provisioner_api_keys_editor(
             let pid_k = pid_key.clone();
             let chosen = id.clone();
             chips = chips.child(
-                row()
+                Pill::choice(format!("{label} ({id})"), false, theme)
+                    .max_w(INSPECTOR_PILL_MAX_W)
+                    .build(theme)
                     .key(format!("worker-prov-apikey-sug-{safe_w}-{idx}"))
                     .role("button")
                     .label(format!("Select provider {label}"))
-                    .h(22.0)
-                    .px(8.0)
-                    .center_y()
-                    .radius(999.0)
-                    .fill(theme.colors.surface.alpha(0.55))
-                    .border(1.0, theme.colors.border_subtle)
                     .cursor(Cursor::Pointer)
                     .focusable(true)
-                    .hover_fill(theme.colors.accent.alpha(0.16))
                     .on_press(move |s: &mut AppState| {
                         s.entity_editor
                             .form_inputs
                             .insert(pid_k.clone(), TextEdit::new(chosen.clone()));
-                    })
-                    .child(
-                        text(format!("{label} ({id})"))
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text_secondary),
-                    ),
+                    }),
             );
         }
         rows = rows.child(chips);

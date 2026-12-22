@@ -541,7 +541,7 @@ fn stalled_section(
 }
 
 fn inline_pill(label: &str, tone: rune::Color, tooltip: Option<String>, theme: &UsineTheme) -> El {
-    let mut p = crate::ui::components::compact_pill(label, tone, theme);
+    let mut p = crate::ui::components::tone_pill(label, tone, theme);
     if let Some(tip) = tooltip {
         p = p.help(tip);
     }

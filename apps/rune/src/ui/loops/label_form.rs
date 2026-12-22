@@ -11,7 +11,8 @@ use usine_rune_core::flow::{
 };
 
 use crate::state::AppState;
-use crate::theme::{ThemedOverlay, UsineTheme, icons, rgb, tone_border};
+use crate::theme::{ThemedOverlay, UsineTheme, icons, rgb};
+use crate::ui::components::Pill;
 use crate::ui::loops::state::{FlowSceneData, LabelFormState, save_flow_changes};
 use crate::ui::settings::editor::SAVE_SHORTCUT;
 
@@ -388,41 +389,16 @@ fn label_color_section(
                 .color(theme.colors.text_secondary),
         )
         .child(
-            row()
+            Pill::choice("No color", is_no_color, theme)
+                .build(theme)
                 .key("label-color-none")
-                .h(20.0)
-                .px(6.0)
-                .center()
-                .radius(theme.kit.radius.xs)
-                .fill(if is_no_color {
-                    theme.colors.surface_hover
-                } else {
-                    theme.colors.surface
-                })
-                .border(
-                    1.0,
-                    if is_no_color {
-                        tone_border(theme.colors.accent)
-                    } else {
-                        theme.colors.border_subtle
-                    },
-                )
                 .cursor(Cursor::Pointer)
                 .on_press(|s: &mut AppState| {
                     if let Some(f) = s.loops_ui.open_label.as_mut() {
                         f.color_hex = None;
                         f.color_edit = TextEdit::default();
                     }
-                })
-                .child(
-                    text("No color")
-                        .font(theme.kit.ty.small)
-                        .color(if is_no_color {
-                            theme.colors.text
-                        } else {
-                            theme.colors.text_muted
-                        }),
-                ),
+                }),
         );
 
     let build_swatch_row = |slice: &[&str]| -> El {
@@ -596,41 +572,15 @@ fn lane_pill(label: &str, active: bool, value: Option<String>, theme: &UsineThem
         Some(v) => format!("label-lane-pill-{v}"),
         None => "label-lane-pill-none".to_owned(),
     };
-    row()
+    Pill::choice(label, active, theme)
+        .build(theme)
         .key(key)
-        .h(22.0)
-        .px(8.0)
-        .center()
-        .radius(999.0)
-        .fill(if active {
-            theme.colors.accent.alpha(0.18)
-        } else {
-            theme.colors.surface
-        })
-        .border(
-            1.0,
-            if active {
-                tone_border(theme.colors.accent)
-            } else {
-                theme.colors.border_subtle
-            },
-        )
-        .hover(theme.colors.surface_hover)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             if let Some(f) = s.loops_ui.open_label.as_mut() {
                 f.lane = value.clone();
             }
         })
-        .child(
-            text(label.to_owned())
-                .font(theme.kit.ty.small_medium)
-                .color(if active {
-                    theme.colors.accent
-                } else {
-                    theme.colors.text_secondary
-                }),
-        )
 }
 
 fn apply_label_form_submit(state: &mut AppState, existing_names: &[String]) -> bool {

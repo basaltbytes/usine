@@ -1,5 +1,5 @@
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::panel_card;
+use crate::ui::components::{panel_card, tone_pill};
 use crate::ui::task_detail::walkthrough::{inline, walkthrough_icon};
 use rune::{El, col, el, icon, row, text};
 use usine_rune_core::walkthrough::{CardItem, PatternItem, TestCaseItem, TestKind};
@@ -62,20 +62,7 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
                                 .min_w(0.0),
                         ),
                 )
-                .child(
-                    row()
-                        .shrink_by(0.0)
-                        .h(19.0)
-                        .px(6.0)
-                        .center_y()
-                        .radius(999.0)
-                        .fill(kind_tone.alpha(0.14))
-                        .child(
-                            text(item.kind.as_str())
-                                .font(theme.mono_sm())
-                                .color(kind_tone),
-                        ),
-                ),
+                .child(tone_pill(item.kind.as_str(), kind_tone, theme)),
         );
 
     if !item.scenario.is_empty() {

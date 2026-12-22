@@ -1,6 +1,6 @@
 use super::*;
 use crate::theme::tone_border;
-use crate::ui::components::panel_card;
+use crate::ui::components::{Pill, mono_chip, panel_card};
 
 /// Renders an inline GitHub change row (labels changed, commented, or reviewed).
 pub fn github_change_row_el(
@@ -158,20 +158,7 @@ pub fn board_move_row_el(
     to_lane: &str,
     theme: &UsineTheme,
 ) -> El {
-    let lane_pill = |name: &str| {
-        row()
-            .h(20.0)
-            .px(6.0)
-            .center_y()
-            .radius(999.0)
-            .fill(theme.colors.surface)
-            .border(1.0, theme.colors.border_subtle)
-            .child(
-                text(name.to_owned())
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.text),
-            )
-    };
+    let lane_pill = |name: &str| Pill::new(name).ink(theme.colors.text).build(theme);
 
     row()
         .key(format!("row-board-move-{key}"))
@@ -257,6 +244,7 @@ pub(super) fn effect_state_tone(state: &str, theme: &UsineTheme) -> Color {
 }
 
 pub(super) const TOOL_ACTION_ARGS_MAX_CHARS: usize = 96;
+const TOOL_ACTION_ARGS_MAX_W: f32 = 640.0;
 
 pub(super) fn truncate_chars(raw: &str, max_chars: usize) -> String {
     let mut chars = raw.chars();
@@ -481,23 +469,11 @@ pub fn tool_action_row_el(p: ToolActionRowParams<'_>) -> El {
                 .color(theme.colors.text_secondary),
         )
         .child(
-            row()
+            Pill::code(args_snippet)
+                .max_w(TOOL_ACTION_ARGS_MAX_W)
+                .build(theme)
                 .key(format!("tool-action-args-{}", p.key))
-                .px(4.0)
-                .py(2.0)
-                .radius(theme.kit.radius.xs)
-                .fill(theme.colors.surface.alpha(0.75))
-                .shrink()
-                .min_w(0.0)
-                .help(full_json)
-                .child(
-                    text(args_snippet)
-                        .font(theme.mono_sm())
-                        .color(theme.colors.text_muted)
-                        .truncate()
-                        .shrink()
-                        .min_w(0.0),
-                ),
+                .help(full_json),
         );
 
     if let Some(err) = p.failure.filter(|f| !f.trim().is_empty()) {
@@ -717,16 +693,5 @@ pub(super) fn outcome_line_el(name: &str, picked: bool, theme: &UsineTheme) -> E
             .font(theme.kit.ty.small)
             .color(theme.colors.text_muted),
         )
-        .child(
-            row()
-                .px(6.0)
-                .py(2.0)
-                .radius(theme.kit.radius.xs)
-                .fill(theme.colors.surface)
-                .child(
-                    text(name.to_owned())
-                        .font(theme.mono_sm())
-                        .color(theme.colors.text),
-                ),
-        )
+        .child(mono_chip(name, theme))
 }

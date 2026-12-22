@@ -17,7 +17,7 @@ use usine_rune_core::flow::{EntitySaveStatus, FlowLoop, ProblemPlace, problem_pl
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{overlay_surface, status_badge};
+use crate::ui::components::{Pill, overlay_surface, status_badge};
 use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{
@@ -265,19 +265,9 @@ fn drawer_header(
                 .min_w(0.0),
         )
         .child(
-            row()
-                .h(20.0)
-                .px(6.0)
-                .gap(4.0)
-                .center_y()
-                .radius(theme.kit.radius.xs)
-                .fill(theme.colors.surface)
-                .child(icon(stream_icon(&flow.stream), 11.0).color(theme.colors.text_muted))
-                .child(
-                    text(stream_short_label(&flow.stream))
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text_muted),
-                ),
+            Pill::new(stream_short_label(&flow.stream))
+                .icon(stream_icon(&flow.stream), theme.colors.text_muted)
+                .build(theme),
         )
         .child(status_badge(
             if paused { "paused" } else { "live" },

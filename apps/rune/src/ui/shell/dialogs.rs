@@ -7,7 +7,7 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::AppState;
 use crate::theme::ThemedOverlay;
 use crate::theme::UsineTheme;
-use crate::ui::components::dialog_footer;
+use crate::ui::components::{dialog_footer, mono_chip};
 use crate::ui::connections;
 
 pub(super) fn mount_entity_leave_guard_dialog(
@@ -72,25 +72,6 @@ pub(super) fn mount_operation_confirm_dialog(
         "Run operation".to_owned()
     };
 
-    let code_pill = |val: String| {
-        row()
-            .px(6.0)
-            .py(2.0)
-            .radius(theme.kit.radius.xs)
-            .fill(theme.colors.surface)
-            .border(1.0, theme.colors.border_subtle)
-            .shrink()
-            .min_w(0.0)
-            .max_w(340.0)
-            .child(
-                text(val)
-                    .font(theme.mono_sm())
-                    .color(theme.colors.text)
-                    .truncate()
-                    .shrink()
-                    .min_w(0.0),
-            )
-    };
     let mut prompt_line = row()
         .w_full()
         .gap(6.0)
@@ -101,7 +82,7 @@ pub(super) fn mount_operation_confirm_dialog(
                 .font(theme.kit.ty.ui)
                 .color(theme.colors.text_muted),
         )
-        .child(code_pill(pending.operation.clone()));
+        .child(mono_chip(&pending.operation, theme));
     if let Some(repo) = &pending.repository {
         prompt_line = prompt_line
             .child(
@@ -109,7 +90,7 @@ pub(super) fn mount_operation_confirm_dialog(
                     .font(theme.kit.ty.ui)
                     .color(theme.colors.text_muted),
             )
-            .child(code_pill(repo.clone()));
+            .child(mono_chip(repo, theme));
     }
     prompt_line = prompt_line.child(
         text("?")

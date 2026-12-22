@@ -1,7 +1,7 @@
 //! Native GPU Grid UML Card Diagram (`Block::Diagram`) with deterministic grid layout,
 //! zero-rebuild vector `rune::Shape` edges, live hover neighbourhood isolation, and section-jump cards.
 
-use crate::ui::components::{inset_header_corners, panel_card, surface_card};
+use crate::ui::components::{Pill, PillSize, inset_header_corners, panel_card, surface_card};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -19,6 +19,7 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, inline, jump_to_section};
 
+const EDGE_LABEL_MAX_W: f32 = 180.0;
 const CARD_W: f32 = 204.0;
 const COL_STEP: f32 = 240.0;
 const ROW_GAP: f32 = 42.0;
@@ -557,21 +558,20 @@ pub fn render_diagram_block(
 
     // Edge midpoint label pills on top of lines.
     for (idx, (label, mx, my, color)) in edge_labels.into_iter().enumerate() {
-        let est_w = ((label.chars().count() as f32) * 6.5 + 14.0).clamp(32.0, 180.0);
+        let (text_w, _) = rune::text::measure(&label, &[], theme.kit.ty.small_medium, None);
+        let est_w = PillSize::Default.width(text_w).min(EDGE_LABEL_MAX_W);
         let pill_x = (mx - est_w * 0.5).clamp(4.0, (canvas_w - est_w - 4.0).max(4.0));
         let pill_y = (my - 10.0).clamp(4.0, (total_h - 22.0).max(4.0));
         let opacity = hover.edge_label_opacity(idx);
-        let pill = row()
+        let pill = Pill::new(label)
+            .tone(color)
+            .outline()
+            .max_w(EDGE_LABEL_MAX_W)
+            .build(theme)
             .key(format!("{diagram_key}-edge-lbl-{idx}"))
             .absolute(pill_x, pill_y)
-            .h(20.0)
-            .px(6.0)
-            .center()
-            .radius(999.0)
             .fill(theme.colors.canvas)
-            .border(1.0, tone_border(color))
-            .live_opacity(&opacity)
-            .child(text(label).font(theme.mono_sm()).color(color));
+            .live_opacity(&opacity);
         stage = stage.child(pill);
     }
 
@@ -624,15 +624,7 @@ fn render_node_card(
     );
 
     if let Some(badge) = &node.badge {
-        header = header.child(
-            row()
-                .h(17.0)
-                .px(4.0)
-                .center()
-                .radius(999.0)
-                .fill(tone.alpha(0.15))
-                .child(text(badge.clone()).font(theme.mono_sm()).color(tone)),
-        );
+        header = header.child(Pill::new(badge.clone()).tone(tone).compact().build(theme));
     }
 
     if node.r#ref.is_some() {

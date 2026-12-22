@@ -10,6 +10,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::{Pill, mono_chip};
 use crate::ui::palette::page::{self, PageButton};
 use crate::ui::run::parts::short_prefix;
 
@@ -288,33 +289,8 @@ fn mount_merge_confirm_dialog(
                         .font(theme.kit.ty.small)
                         .color(theme.colors.text_muted),
                 )
-                .child(
-                    row()
-                        .h(22.0)
-                        .px(8.0)
-                        .gap(4.0)
-                        .center_y()
-                        .radius(theme.kit.radius.xs)
-                        .fill(theme.colors.surface)
-                        .child(
-                            text(short_head)
-                                .font(theme.mono_sm())
-                                .color(theme.colors.accent),
-                        ),
-                )
-                .child(
-                    row()
-                        .h(22.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(theme.kit.radius.xs)
-                        .fill(theme.colors.surface)
-                        .child(
-                            text(method.to_owned())
-                                .font(theme.mono_sm())
-                                .color(theme.colors.text_secondary),
-                        ),
-                ),
+                .child(Pill::code(short_head).ink(theme.colors.accent).build(theme))
+                .child(mono_chip(method, theme)),
         )
         .child(
             text(MERGE_BRANCH_DELETED_NOTE)

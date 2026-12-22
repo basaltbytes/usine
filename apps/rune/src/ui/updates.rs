@@ -2,9 +2,7 @@
 
 use chrono::{DateTime, Local};
 use rune::{El, Icon, Tx, col, icon, row, text};
-use rune_kit::{
-    Badge, BadgeVariant, Button, ButtonVariant, Callout, ControlSize, Dialog, Progress,
-};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Dialog, Progress};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::updater::{InstallSource, UpdaterStatus};
 use usine_rune_core::version_gate::{ChannelMismatchHint, UpdateChannel};
@@ -12,7 +10,7 @@ use usine_rune_core::version_gate::{ChannelMismatchHint, UpdateChannel};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
-    open_external_url, panel_card, standard_card, surface_card, usine_mark_el,
+    Pill, open_external_url, panel_card, standard_card, surface_card, tone_pill, usine_mark_el,
 };
 
 /// Opens the Desktop updates dialog and closes mutually-exclusive overlays.
@@ -122,23 +120,16 @@ pub(crate) struct UpdatesMenuEntry {
 /// Describes the update status for the account menu, which opens the Updates modal.
 pub(crate) fn menu_entry(state: &AppState, theme: &UsineTheme) -> UpdatesMenuEntry {
     let k = &theme.kit;
-    let badge = |label: &'static str, variant| {
-        Badge::new(label)
-            .standard()
-            .variant(variant)
-            .build(k)
-            .shrink_by(0.0)
-    };
     let (label, glyph, notice) = match &state.updater.status {
         UpdaterStatus::ReadyToRestart { .. } => (
             "Restart to update",
             &icons::REFRESH,
-            Some(badge("Ready", BadgeVariant::Accent)),
+            Some(tone_pill("Ready", theme.colors.accent, theme)),
         ),
         UpdaterStatus::UpdateAvailable { .. } | UpdaterStatus::DownloadRequired { .. } => (
             "Update available",
             &icons::ARROW_DOWN,
-            Some(badge("New", BadgeVariant::Accent)),
+            Some(tone_pill("New", theme.colors.accent, theme)),
         ),
         UpdaterStatus::Downloading { .. } => ("Downloading update…", &icons::ARROW_DOWN, None),
         UpdaterStatus::Verifying { .. } => ("Verifying update…", &icons::REFRESH, None),
@@ -149,7 +140,7 @@ pub(crate) fn menu_entry(state: &AppState, theme: &UsineTheme) -> UpdatesMenuEnt
         } => (
             "Update available",
             &icons::ARROW_DOWN,
-            Some(badge("New", BadgeVariant::Subtle)),
+            Some(Pill::new("New").build(theme)),
         ),
         _ => {
             return UpdatesMenuEntry {
@@ -203,9 +194,9 @@ pub fn mount_updates_modal(state: &AppState, theme: &UsineTheme, overlays: &mut 
 
 fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
     let channel = state.updater.active_channel;
-    let channel_variant = match channel {
-        UpdateChannel::Stable => BadgeVariant::Accent,
-        UpdateChannel::Next => BadgeVariant::Warning,
+    let channel_tone = match channel {
+        UpdateChannel::Stable => theme.colors.accent,
+        UpdateChannel::Next => theme.colors.warning,
     };
 
     let version_label = text(format!("usine {}", state.updater.current_version))
@@ -216,12 +207,8 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
         .shrink()
         .min_w(0.0)
         .truncate();
-    let channel_badge = Badge::new(channel.label())
-        .variant(channel_variant)
-        .standard()
-        .build(&theme.kit)
-        .shrink_by(0.0)
-        .key("updates-active-channel");
+    let channel_badge =
+        tone_pill(channel.label(), channel_tone, theme).key("updates-active-channel");
 
     let top_row = row()
         .w_full()

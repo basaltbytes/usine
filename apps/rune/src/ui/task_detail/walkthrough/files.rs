@@ -5,7 +5,7 @@
 mod diff;
 mod rows;
 
-use crate::ui::components::{inset_header_corners, panel_card};
+use crate::ui::components::{Pill, inset_header_corners, panel_card};
 use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use std::collections::HashMap;
 use usine_rune_core::walkthrough::{
@@ -141,19 +141,7 @@ pub fn render_files_block(
                             .color(theme.colors.text)
                             .truncate(),
                     )
-                    .child(
-                        row()
-                            .h(18.0)
-                            .px(6.0)
-                            .center()
-                            .radius(999.0)
-                            .fill(theme.colors.surface)
-                            .child(
-                                text(group.paths.len().to_string())
-                                    .font(theme.tabular_xs())
-                                    .color(theme.colors.text_muted),
-                            ),
-                    ),
+                    .child(Pill::new(group.paths.len().to_string()).build(theme)),
             )
             .child(
                 row()
@@ -392,19 +380,7 @@ fn render_entry_row(
     }
 
     if is_generated {
-        path_row = path_row.child(
-            row()
-                .h(18.0)
-                .px(6.0)
-                .center_y()
-                .radius(999.0)
-                .fill(theme.colors.surface)
-                .child(
-                    text(ctx.strings.generated_tag())
-                        .font(theme.mono_sm())
-                        .color(theme.colors.text_muted),
-                ),
-        );
+        path_row = path_row.child(Pill::new(ctx.strings.generated_tag()).build(theme));
     }
 
     let mut right = row().gap(8.0).center_y();

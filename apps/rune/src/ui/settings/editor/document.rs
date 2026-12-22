@@ -12,8 +12,8 @@ use super::parts::{
 use super::shell::{discard_entity_draft, source_language};
 use super::{EntityEditorConfig, SAVE_SHORTCUT};
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{choice_pills, loading_skeleton_row};
+use crate::theme::{UsineTheme, icons};
+use crate::ui::components::{choice_pills, loading_skeleton_row, tone_pill};
 use crate::ui::palette::page::{self, PageButton};
 use crate::ui::shell::inspector;
 
@@ -202,7 +202,11 @@ fn header(
                 .truncate_head(),
         ));
     if let Some(entity) = &ed.entity {
-        lead = lead.child(identity_item(revision_pill(entity.number, theme)));
+        lead = lead.child(identity_item(tone_pill(
+            &format!("rev #{}", entity.number),
+            theme.colors.accent,
+            theme,
+        )));
     }
     if ed.saving {
         lead = lead.child(identity_item(save_progress(state, config, theme)));
@@ -255,24 +259,6 @@ fn identity_item(item: El) -> El {
         .shrink()
         .min_w(0.0)
         .child(item)
-}
-
-fn revision_pill(number: u64, theme: &UsineTheme) -> El {
-    let tone = theme.colors.accent;
-    row()
-        .h(IDENTITY_HEIGHT)
-        .px(6.0)
-        .center_y()
-        .shrink_by(0.0)
-        .radius(999.0)
-        .fill(tone.alpha(0.14))
-        .border(1.0, tone_border(tone))
-        .child(
-            text(format!("rev #{number}"))
-                .font(theme.kit.ty.small_medium)
-                .color(tone)
-                .single_line(),
-        )
 }
 
 fn save_button(
