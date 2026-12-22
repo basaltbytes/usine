@@ -779,7 +779,7 @@ impl RuntimeActor {
                         });
                     });
                 } else {
-                    self.delete_active_remote_keychain_token();
+                    self.forget_active_token();
                     self.snapshot.member_login = None;
                     self.emit_snapshot();
                     self.sink.emit(BackendEvent::CurrentDeviceTokenLoaded(None));

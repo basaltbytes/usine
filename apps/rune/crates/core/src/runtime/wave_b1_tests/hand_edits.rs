@@ -12,7 +12,7 @@ fn from_origin() -> LaunchOptions {
     }
 }
 
-fn running(event: &BackendEvent) -> Option<String> {
+pub(super) fn running(event: &BackendEvent) -> Option<String> {
     match event {
         BackendEvent::ConnectionsUpdated {
             running_connection_id,
@@ -23,18 +23,60 @@ fn running(event: &BackendEvent) -> Option<String> {
 }
 
 impl App {
-    fn last_running(&self) -> Option<String> {
+    pub(super) fn last_running(&self) -> Option<String> {
         self.sink.snapshot().iter().rev().find_map(running)
     }
 
-    fn token(&self, id: &str) -> Option<String> {
-        self.store.get(&format!("connection:{id}")).expect("token")
+    /// Returns the stored token of connection `id`, without the server that issued it.
+    pub(super) fn token(&self, id: &str) -> Option<String> {
+        let item = self
+            .store
+            .get(&format!("connection:{id}"))
+            .expect("token")?;
+        let stored = serde_json::from_str::<Value>(&item).ok();
+        let token = stored.and_then(|stored| Some(stored["token"].as_str()?.to_owned()));
+        Some(token.unwrap_or(item))
+    }
+
+    /// Stores `token` for connection `id` as an earlier version did, without its server.
+    pub(super) fn store_token(&self, id: &str, token: &str) {
+        let key = format!("connection:{id}");
+        self.store.set(&key, token).expect("store token");
     }
 
     fn sign_in(&self, id: &str) {
-        self.store
-            .set(&format!("connection:{id}"), "secret")
-            .expect("store token");
+        self.store_token(id, "secret");
+    }
+
+    /// Signs in to connection `id` in the browser, with `during` before the browser returns.
+    pub(super) async fn browser_sign_in(&self, id: &str, during: impl FnOnce()) {
+        self.handle.send(AppCommand::SetUrlSchemeRegistered(true));
+        let from = self.sink.len();
+        self.handle.send(AppCommand::StartRemoteBrowserSignIn {
+            connection_id: id.to_owned(),
+        });
+        let waiting = self.sink.wait_for(from, |event| match event {
+            BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Waiting {
+                request_id, ..
+            }) => Some(request_id.clone()),
+            _ => None,
+        });
+        let request = waiting.await;
+        during();
+        self.handle.send(AppCommand::HandleIncomingUrl(format!(
+            "usine-desktop://auth?request={request}&code=good-code"
+        )));
+    }
+
+    /// Waits until the app is signed in to a server, in the events after `from`.
+    pub(super) async fn ready(&self, from: usize) {
+        let ready = self.sink.wait_for(from, |event| match event {
+            BackendEvent::ServerStatusChanged(server) => {
+                (server.phase == ServerPhase::Ready).then_some(())
+            }
+            _ => None,
+        });
+        ready.await;
     }
 
     fn skipped(&self) -> String {
@@ -113,7 +155,7 @@ async fn a_sign_in_made_while_the_file_is_invalid_outlives_its_correction() {
 }
 
 /// Catches a sign-in stored under an ID that the file, corrected before the sign-in ended, does not
-/// have.
+/// have, or lost to the expired token of the connection that the file does have.
 #[tokio::test]
 async fn a_sign_in_that_ends_after_the_correction_belongs_to_the_saved_connection() {
     let state = default_remote_state("0.14.0", "secret");
@@ -129,29 +171,11 @@ async fn a_sign_in_that_ends_after_the_correction_belongs_to_the_saved_connectio
     let tmp = TempDir::new().expect("temp dir");
     let app = App::launch_with(&tmp, &format!("{listed},"), options);
     let connection_id = app.sink.wait_for(0, running).await;
-    app.handle.send(AppCommand::SetUrlSchemeRegistered(true));
-    app.handle.send(AppCommand::StartRemoteBrowserSignIn {
-        connection_id: connection_id.clone(),
-    });
-    let waiting = app.sink.wait_for(0, |event| match event {
-        BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Waiting { request_id, .. }) => {
-            Some(request_id.clone())
-        }
-        _ => None,
-    });
-    let request = waiting.await;
-
-    app.edit(&listed.to_string());
-    app.handle.send(AppCommand::HandleIncomingUrl(format!(
-        "usine-desktop://auth?request={request}&code=good-code"
-    )));
-    let ready = app.sink.wait_for(0, |event| match event {
-        BackendEvent::ServerStatusChanged(server) => {
-            (server.phase == ServerPhase::Ready).then_some(())
-        }
-        _ => None,
-    });
-    ready.await;
+    app.store_token("a", "expired");
+    let corrected = listed.to_string();
+    app.browser_sign_in(&connection_id, || app.edit(&corrected))
+        .await;
+    app.ready(0).await;
     assert_eq!(app.last_running().as_deref(), Some("a"));
     assert_eq!(app.token("a").as_deref(), Some("secret"));
     assert_eq!(app.token(&connection_id), None);

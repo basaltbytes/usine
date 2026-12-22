@@ -15,7 +15,7 @@ use tracing::{info, warn};
 
 use super::{
     ConfigError, MAX_FOLDED_LANES, MAX_RECENT_INSTANCES, OperatorConfig, PersistedConfig,
-    SavedConnection, normalize_origin, write_atomically,
+    SavedConnection, same_origin, write_atomically,
 };
 
 /// The top-level keys that the app writes.
@@ -64,12 +64,23 @@ impl SaveError {
 }
 
 /// What an edit made by hand changed, for the app to show.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct HandEdits {
     pub connections: bool,
+    /// The remote connections that each edit took away, oldest edit first.
+    pub left: Vec<Vec<LeftConnection>>,
     pub folds: bool,
     pub update_channel: bool,
     pub operator: bool,
+}
+
+/// A remote connection that was removed, or got another ID or origin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LeftConnection {
+    pub id: String,
+    pub origin: String,
+    /// The connection to the same server that the edit added, which is this one under a new ID.
+    pub to: Option<String>,
 }
 
 /// What the file holds that the app can't use. A save writes it back as it is.
@@ -186,13 +197,9 @@ impl ConfigFile {
         std::mem::take(&mut self.edits)
     }
 
-    /// Returns whether the file has an entry with this ID, usable or not, for the server `origin`.
-    pub(crate) fn has_remote_entry(&self, id: &str, origin: &str) -> bool {
-        let entries = self.document.get(CONNECTIONS).and_then(Value::as_array);
-        entries.into_iter().flatten().any(|entry| {
-            let entry_origin = entry["origin"].as_str().map(normalize_origin);
-            entry["id"] == id && entry_origin == Some(normalize_origin(origin))
-        })
+    /// Returns the origin of each entry of the file with this ID, usable or not.
+    pub(crate) fn origins_of(&self, id: &str) -> Vec<&str> {
+        origins_of(&self.document, id).collect()
     }
 
     /// Reads the file again, and saves the changes that wait for it. When an alert is about a file
@@ -291,6 +298,10 @@ impl ConfigFile {
                 || values.folded_sidebar != old.folded_sidebar;
             self.edits.update_channel |= values.update_channel != old.update_channel;
             self.edits.operator |= values.operator != old.operator;
+            let left = left_connections(&old.connections, &values.connections, &document);
+            if !left.is_empty() {
+                self.edits.left.push(left);
+            }
             self.saved = saved;
             self.values = values;
             self.unread = unread;
@@ -583,6 +594,42 @@ impl Reader<'_> {
         self.skipped.push(format!("{key} (expected {expected})"));
         self.unread.keys.push(key);
     }
+}
+
+fn origins_of<'a>(document: &'a Document, id: &str) -> impl Iterator<Item = &'a str> {
+    let entries = document.get(CONNECTIONS).and_then(Value::as_array);
+    let entries = entries.into_iter().flatten();
+    entries
+        .filter(move |entry| entry["id"] == id)
+        .filter_map(|entry| entry["origin"].as_str())
+}
+
+/// Returns the remote connections of `old` that `new`, read from `document`, doesn't have.
+fn left_connections(
+    old: &[SavedConnection],
+    new: &[SavedConnection],
+    document: &Document,
+) -> Vec<LeftConnection> {
+    let has = |list: &[SavedConnection], id: &str, origin: &str| {
+        list.iter().any(|conn| conn.id == id && conn.is_to(origin))
+    };
+    let mut added: Vec<_> = new
+        .iter()
+        .filter(|conn| conn.origin().is_some_and(|to| !has(old, &conn.id, to)))
+        .collect();
+    let remote = old.iter().filter_map(|conn| Some((conn, conn.origin()?)));
+    let left = remote.filter(|(conn, origin)| !has(new, &conn.id, origin));
+    left.map(|(conn, origin)| {
+        // An entry that an edit broke is still this connection.
+        let broken = origins_of(document, &conn.id).any(|other| same_origin(other, origin));
+        let to = added.iter().position(|conn| !broken && conn.is_to(origin));
+        LeftConnection {
+            id: conn.id.clone(),
+            origin: origin.to_owned(),
+            to: to.map(|index| added.remove(index).id.clone()),
+        }
+    })
+    .collect()
 }
 
 /// Returns why `entry` isn't a connection.

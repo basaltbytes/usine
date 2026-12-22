@@ -203,7 +203,7 @@ impl RuntimeActor {
                 disconnected,
             } if generation == current => {
                 if disconnected {
-                    self.delete_active_remote_keychain_token();
+                    self.forget_active_token();
                     self.snapshot.member_login = None;
                     self.stop_sse_nowait();
                     self.clear_in_flight_review_saves();

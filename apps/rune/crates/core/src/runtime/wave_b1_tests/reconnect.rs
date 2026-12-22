@@ -387,13 +387,8 @@ async fn incompatible_version_takes_priority_over_rejected_saved_session() {
         })
         .await;
     app.handle.shutdown_and_wait();
-    assert_eq!(
-        app.store
-            .get(&format!("connection:{id}"))
-            .unwrap()
-            .as_deref(),
-        Some("saved")
-    );
+    let item = app.store.get(&format!("connection:{id}")).unwrap();
+    assert!(item.unwrap().contains("saved"));
     assert!(!app.sink.snapshot().iter().any(|event| matches!(
         event,
         BackendEvent::SignedOut { .. } | BackendEvent::SessionLoaded(_)
