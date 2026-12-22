@@ -2,7 +2,7 @@
 
 use crate::ui::components::read::DetailPrefetch;
 use rune::{Cursor, El, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{
     MachineView, PreflightCheckView, RunningAttemptView, WorkerConfigurationView,
 };
@@ -14,7 +14,7 @@ use super::status::WorkerStatus;
 use crate::state::{AppState, Route, day_time_label, elapsed_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    Column, DataTable, Pill, brand_mark_el, compact_empty_state, data_table, empty_state,
+    Callout, Column, DataTable, Pill, brand_mark_el, compact_empty_state, data_table, empty_state,
     loading_skeleton_row, slot_bars, usine_mark_running_el,
 };
 use crate::ui::live_clock::duration_placeholder;
@@ -342,7 +342,7 @@ fn preflight_block(state: &AppState, worker: &WorkerConfigurationView, theme: &U
                     .key(format!("worker-finding-{safe_name}-{idx}"))
                     .font(theme.kit.ty.small)
                     .color(theme.colors.text)
-                    .wrap(),
+                    .wrap_anywhere(),
             );
         }
         body = body.child(findings_card);

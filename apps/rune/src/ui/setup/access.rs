@@ -1,11 +1,11 @@
 use rune::{El, row};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Spinner};
+use rune_kit::{Button, ButtonVariant, ControlSize, Spinner};
 use usine_rune_core::api::types::{AccessProblemEntry, SetupStateView};
 
 use super::{action_row, callout_box, first_member_card, muted_small, recovery, title_text};
 use crate::state::{AppState, SetupRead};
 use crate::theme::UsineTheme;
-use crate::ui::components::nested_standard_card;
+use crate::ui::components::{Callout, nested_standard_card};
 use crate::ui::stall::{NoticeContext, render_notice_action_button};
 
 pub(super) fn check_button(state: &AppState, label: &str, theme: &UsineTheme) -> El {

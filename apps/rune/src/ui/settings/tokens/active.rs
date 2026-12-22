@@ -7,14 +7,14 @@ use super::{
 use crate::state::{AppState, TokenOperationsEditMode};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    compact_empty_state, empty_state, loading_skeleton_panel, nested_standard_card,
+    Callout, compact_empty_state, empty_state, loading_skeleton_panel, nested_standard_card,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     choice_pills, field_block, field_divider, settings_card, status_pill, two_step_danger_button,
 };
 use rune::{El, TextEdit, col, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use usine_rune_core::api::types::{InstanceTokenView, PermissionGrant, PermissionScope, permits};
 use usine_rune_core::commands::AppCommand;
 
@@ -417,7 +417,7 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
                     ))
                     .font(theme.kit.ty.small)
                     .color(theme.colors.run_failed)
-                    .wrap(),
+                    .wrap_anywhere(),
                 ),
         );
     }

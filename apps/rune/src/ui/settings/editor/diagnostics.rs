@@ -1,7 +1,7 @@
 //! Quarantine banners and structured configuration write error / conflict diagnostics.
 
 use rune::{El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
+use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{ConfigFileError, ReloadPreflightCause};
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 
@@ -9,7 +9,7 @@ use super::shell::{reload_entity_from_latest, source_language};
 use super::{format_agent_markdown, status_pill, unified_diff_view};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{Pill, surface_card};
+use crate::ui::components::{Callout, Pill, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 
 fn stage_label(stage: &str) -> &str {
@@ -51,7 +51,7 @@ pub(super) fn render_quarantine_banner(error: &ConfigFileError, theme: &UsineThe
             text(error.file.clone())
                 .font(theme.mono_sm())
                 .color(theme.colors.text_secondary)
-                .wrap(),
+                .wrap_anywhere(),
         );
     }
 
@@ -66,7 +66,7 @@ pub(super) fn render_quarantine_banner(error: &ConfigFileError, theme: &UsineThe
             text(error.display_message().to_owned())
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text)
-                .wrap(),
+                .wrap_anywhere(),
         );
     if let Some(expression) = &error.expression {
         inner = inner.child(
@@ -335,7 +335,9 @@ pub fn render_write_error_banner(
                             text(problem.message.clone())
                                 .font(theme.kit.ty.small)
                                 .color(theme.colors.text)
-                                .wrap(),
+                                .wrap_anywhere()
+                                .shrink()
+                                .min_w(0.0),
                         ),
                 );
             }
@@ -387,7 +389,7 @@ pub fn render_write_error_banner(
                     text(detail)
                         .font(theme.kit.ty.small)
                         .color(theme.colors.text)
-                        .wrap(),
+                        .wrap_anywhere(),
                 )
         }
         ConfigurationWriteError::ReloadPreflight {
@@ -440,7 +442,7 @@ pub fn render_write_error_banner(
                     text(detail)
                         .font(theme.mono_sm())
                         .color(theme.colors.text_secondary)
-                        .wrap(),
+                        .wrap_anywhere(),
                 );
             }
             card.build(&theme.kit)

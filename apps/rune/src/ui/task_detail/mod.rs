@@ -153,7 +153,7 @@ pub fn view(
     let mut content = col().key("task-detail-content");
     if let Some(ReadError::Failed(error)) = &task_state.load_error {
         content = content.child(
-            rune_kit::Callout::danger()
+            crate::ui::components::Callout::danger()
                 .role("alert")
                 .title("Could not refresh the task")
                 .description(error.clone())

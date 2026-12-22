@@ -43,7 +43,7 @@ pub fn problems_list_el(messages: &[String], theme: &UsineTheme) -> Option<El> {
                     text(msg.clone())
                         .font(theme.kit.ty.small)
                         .color(theme.colors.run_failed)
-                        .wrap()
+                        .wrap_anywhere()
                         .shrink(),
                 ),
         );

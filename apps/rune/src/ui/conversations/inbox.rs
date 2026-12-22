@@ -1,16 +1,14 @@
 //! Conversations inbox list of the slide-over `ConversationPanel`.
 
 use rune::{Color, Cursor, El, ScrollSpec, col, el, row, text};
-use rune_kit::{
-    Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, ScrollBar,
-};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::api::types::{ConversationListEntry, TurnStateView};
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, ConversationPanelView, elapsed_label, full_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    empty_state, loading_skeleton_row, state_dot, tone_pill, usine_mark_running_el,
+    Callout, empty_state, loading_skeleton_row, state_dot, tone_pill, usine_mark_running_el,
 };
 use crate::ui::conversations::composer::setup_required_card;
 use crate::ui::conversations::{scope_display_name, scope_mark_el};

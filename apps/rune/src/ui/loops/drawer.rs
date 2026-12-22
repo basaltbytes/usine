@@ -8,8 +8,8 @@ pub mod triggers;
 
 use rune::{Cursor, El, ScrollSpec, col, el, icon, row, text};
 use rune_kit::{
-    Button, ButtonVariant, Callout, CodeEditor, ControlSize, IconButton, IconButtonVariant,
-    ScrollBar, SegmentedControl,
+    Button, ButtonVariant, CodeEditor, ControlSize, IconButton, IconButtonVariant, ScrollBar,
+    SegmentedControl,
 };
 use serde_json::Value;
 use usine_rune_core::commands::AppCommand;
@@ -17,7 +17,7 @@ use usine_rune_core::flow::{EntitySaveStatus, FlowLoop, ProblemPlace, problem_pl
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{Pill, overlay_surface, status_badge};
+use crate::ui::components::{Callout, Pill, overlay_surface, status_badge};
 use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{

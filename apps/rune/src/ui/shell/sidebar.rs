@@ -14,7 +14,6 @@ use rune::{El, ScrollSpec, Tx, col, row, text};
 use rune_kit::ScrollBar;
 use rune_kit::shell::Sidebar;
 
-use self::conversations::Conversations;
 use self::row::{TreeRow, detail};
 use self::running::Running;
 use crate::state::{AppState, Route};
@@ -44,14 +43,12 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
     if !state.in_setup() {
         list = list.child(running.section(state, theme));
     }
-    let conversations = Conversations::collect(state);
     if state.shows_conversations() {
-        list = list.child(conversations.section(state, theme));
+        list = list.child(conversations::section(state, theme));
     }
     list = list
         .children(projects::section(
             state,
-            &conversations,
             running.lists_open_run(state),
             theme,
         ))

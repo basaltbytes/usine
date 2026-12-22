@@ -443,7 +443,7 @@ pub(super) fn step_edit_form(
             text(err.clone())
                 .font(theme.kit.ty.small)
                 .color(theme.colors.run_failed)
-                .wrap()
+                .wrap_anywhere()
                 .w_full(),
         );
     }

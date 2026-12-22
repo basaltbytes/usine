@@ -79,7 +79,7 @@ pub use settings::{
     MembersUiState, PendingConnectionSwitch, StatisticsBreakdownTab, StatisticsUiState,
     TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
 };
-pub use sidebar::SidebarUiState;
+pub use sidebar::{CONVERSATIONS, SidebarUiState};
 pub use task::{
     BlobLoadCache, CachedFileDiff, PrCompareChoice, PrFilesCache, RunTextCache, StepOutputCache,
     TaskState, TaskTab, WalkthroughDiffMode, WalkthroughReviewCache, WalkthroughUiState,

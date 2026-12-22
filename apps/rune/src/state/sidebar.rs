@@ -1,6 +1,6 @@
 //! Sidebar fold state, the conversations it opens on the page, and the configuration it lists.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use rune::Tx;
 use usine_rune_core::api::types::OperatorView;
@@ -9,7 +9,9 @@ use usine_rune_core::commands::AppCommand;
 use super::refresh::shows_configuration;
 use super::{AppState, ConversationTarget, Destination, Route};
 
-/// Conversations that a sidebar section lists before its "Show more" row.
+/// Fold key of the Conversations section.
+pub const CONVERSATIONS: &str = "conversations";
+/// Conversations that the section lists before its "Show more" row.
 const CONVERSATIONS_SHOWN: usize = 5;
 /// Conversations that each press of "Show more" adds.
 const CONVERSATIONS_ADDED: usize = 20;
@@ -18,8 +20,8 @@ const CONVERSATIONS_ADDED: usize = 20;
 #[derive(Default)]
 pub struct SidebarUiState {
     pub(super) folded: BTreeSet<String>,
-    /// Conversations added by "Show more", by section.
-    pub(super) added: HashMap<String, usize>,
+    /// Conversations added by "Show more".
+    pub(super) added: usize,
     pub account_menu_open: bool,
 }
 
@@ -36,7 +38,9 @@ impl AppState {
             self.sidebar_ui.folded.insert(key.to_owned())
         };
         if changed {
-            self.sidebar_ui.added.remove(key);
+            if key == CONVERSATIONS {
+                self.sidebar_ui.added = 0;
+            }
             self.send(AppCommand::SetSidebarFolded {
                 key: key.to_owned(),
                 folded: !open,
@@ -64,33 +68,20 @@ impl AppState {
             })
     }
 
-    /// Returns whether an open section lists a conversation.
+    /// Returns whether the open Conversations section lists a conversation.
     pub(super) fn sidebar_shows_conversation(&self) -> bool {
-        let unscoped = self.shows_sidebar_section("conversations");
-        let scoped = self.shows_sidebar_section("projects");
-        if !(unscoped || scoped) || !self.shows_conversations() {
-            return false;
-        }
-        let projects = self.ordered_projects();
-        self.conversations.iter().any(|entry| {
-            let listed = entry
-                .conversation
-                .project_scope()
-                .filter(|id| projects.iter().any(|project| project.project_id() == *id));
-            match listed {
-                Some(id) => scoped && self.sidebar_open(&format!("project:{id}")),
-                None => unscoped,
-            }
-        })
+        self.shows_sidebar_section(CONVERSATIONS)
+            && self.shows_conversations()
+            && !self.conversations.is_empty()
     }
 
-    /// Returns how many conversations the section `key` lists.
-    pub fn sidebar_conversations_shown(&self, key: &str) -> usize {
-        CONVERSATIONS_SHOWN + self.sidebar_ui.added.get(key).copied().unwrap_or(0)
+    /// Returns how many of the latest conversations the sidebar lists.
+    pub fn sidebar_conversations_shown(&self) -> usize {
+        CONVERSATIONS_SHOWN + self.sidebar_ui.added
     }
 
-    pub fn show_more_sidebar_conversations(&mut self, key: &str) {
-        *self.sidebar_ui.added.entry(key.to_owned()).or_default() += CONVERSATIONS_ADDED;
+    pub fn show_more_sidebar_conversations(&mut self) {
+        self.sidebar_ui.added += CONVERSATIONS_ADDED;
     }
 
     /// Returns the conversation shown by the Conversations page, or `None` when the page shows

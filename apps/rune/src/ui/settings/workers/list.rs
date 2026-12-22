@@ -1,7 +1,7 @@
 //! Workers list view (`Route::Workers`), active worker table rows, and removed workers card.
 
 use rune::{Cursor, El, col, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{RemovedWorkerView, WorkerConfigurationView};
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 
@@ -14,7 +14,7 @@ use super::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fi
 use super::status::WorkerStatus;
 use crate::state::{AppState, Route, day_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{Column, DataTable, data_table, empty_state, slot_bars};
+use crate::ui::components::{Callout, Column, DataTable, data_table, empty_state, slot_bars};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EditorLayout, create_entity_panel, dispatch_entity_save, field_divider, settings_card,
@@ -193,7 +193,7 @@ fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: 
                     .role("alert")
                     .font(theme.kit.ty.small)
                     .color(theme.colors.run_failed)
-                    .wrap(),
+                    .wrap_anywhere(),
             );
         }
 

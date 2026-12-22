@@ -1,11 +1,11 @@
 use super::project_display_name;
 use crate::state::{AppState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{Column, data_table, empty_state, loading_skeleton_panel};
+use crate::ui::components::{Callout, Column, data_table, empty_state, loading_skeleton_panel};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{settings_card, status_pill, two_step_danger_button};
 use rune::{El, col, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{
     PermissionRequestView, RequestAllowanceView, RequestStateView, StandingGrantView,
 };

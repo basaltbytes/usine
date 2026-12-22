@@ -17,8 +17,8 @@ use usine_rune_core::references::ReferenceScope;
 
 use crate::state::{AppState, RunDrawerTab, RunEditFormState, format_cost};
 use crate::theme::UsineTheme;
+use crate::ui::components::Callout;
 use crate::ui::markdown::{plain_markdown_el, usine_markdown_el};
-use rune_kit::Callout;
 
 pub use actions::{ActionPlan, PlannedAction, action_plan, contextual_actions_el};
 pub use edit_form::{edit_and_retry_el, edit_applies};

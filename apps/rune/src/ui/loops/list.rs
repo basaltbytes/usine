@@ -2,15 +2,15 @@
 //! resume, and jump straight into the Flow canvas or LoopDrawer editor.
 
 use rune::{El, ScrollSpec, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
+use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{LoopFileView, QuarantinedLoopView};
 use usine_rune_core::flow::{FlowStream, project_loops, project_quarantined, short_name};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Pill, described_label_chip, empty_state, label_pill, mono_chip, standard_card, status_badge,
-    tone_pill,
+    Callout, Pill, described_label_chip, empty_state, label_pill, mono_chip, standard_card,
+    status_badge, tone_pill,
 };
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{LoopsViewMode, open_loop_drawer, open_new_loop_modal};
@@ -278,7 +278,7 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
             text(q.error.display_message().to_owned())
                 .font(theme.kit.ty.small)
                 .color(theme.colors.run_failed)
-                .wrap(),
+                .wrap_anywhere(),
         )
         .build(&theme.kit)
         .key(format!("list-quarantined-{}", q.name))

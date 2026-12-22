@@ -1,4 +1,4 @@
-use usine_rune_core::api::types::{FactoryOverview, NeedView};
+use usine_rune_core::api::types::NeedView;
 
 use super::*;
 
@@ -117,7 +117,7 @@ fn a_conversation_ages_while_the_window_is_idle() {
 #[test]
 fn folded_sections_leave_the_window_asleep() {
     let mut rt = live_sidebar();
-    for section in ["running", "conversations", "projects"] {
+    for section in ["running", "conversations"] {
         click(&mut rt, &format!("section-{section}/section-header"));
     }
     for second in 1..5 {

@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 
+use rune::render::KIND_GLYPH;
 use rune::{Cx, El, ElementInfo, Env, Runtime, ScrollSpec, col, el, text};
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -769,4 +770,26 @@ fn vertical_containment_catches_button_clipped_below_non_scrollable_dialog() {
         scroll_violations.is_empty(),
         "legitimately scrollable dialog content must not trigger vertical clipping violations; got: {scroll_violations:?}"
     );
+}
+
+/// Catches a path, a hash, or a URL that runs past the edge of an alert.
+#[test]
+fn long_unbroken_text_stays_inside_alerts() {
+    let path = format!("/home/usine/{}.ext4", "c0cc57b9704af56f".repeat(12));
+    let banner = |state: &mut AppState| {
+        state.push_toast(path.clone(), true);
+        state.error_banner = Some(path.clone());
+    };
+    let (mut rt, _rx) = mount_scene("conversations-turn-failed", (900.0, 620.0), banner);
+    for key in ["turn-failed-turn-1", "shell-error-banner", "toast-"] {
+        let mut elements = rt.elements().into_iter();
+        let alert = elements
+            .find(|e| e.key.as_deref().is_some_and(|k| k.starts_with(key)))
+            .expect(key);
+        let paint = rt.paint_subtree_at_scale(&alert.path, 1.0).expect(key);
+        let glyphs = paint.instances.iter().filter(|i| i.params[1] == KIND_GLYPH);
+        let right = glyphs.map(|i| i.rect[0] + i.rect[2]).fold(0.0, f32::max);
+        assert!(right > 0.0, "{key} has no text");
+        assert!(right < alert.rect[2], "{key}: {right} of {}", alert.rect[2]);
+    }
 }

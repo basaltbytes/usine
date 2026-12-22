@@ -16,11 +16,12 @@ mod tests;
 
 use crate::state::{AppState, TaskState, full_time_label};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::Callout;
 use crate::ui::components::{compact_empty_state, loading_skeleton_panel, standard_card};
 use crate::ui::task_detail::outputs;
 use controls::{reset_banner_view, stale_banner_view};
 use rune::{Color, El, Icon, ScrollSpec, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
+use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{TaskOutputView, TaskView};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::walkthrough::{

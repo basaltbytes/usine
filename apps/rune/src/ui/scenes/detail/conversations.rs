@@ -524,3 +524,27 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
         ],
     });
 }
+
+/// A conversation whose first turn failed with a path that is wider than the thread.
+pub(crate) fn scene_conversation_turn_failed(state: &mut AppState) {
+    scene_conversations(state);
+    if let Some(conversation) = state.active_conversation.as_mut() {
+        conversation.turns.truncate(1);
+        conversation.messages.truncate(1);
+        conversation.requests.clear();
+        conversation.turns[0].reply = "failed".to_owned();
+        conversation.turns[0].state = json!({
+            "_tag": "Failed",
+            "startedAt": "2026-12-08T21:20:06Z",
+            "endedAt": "2026-12-08T21:20:14Z",
+            "failure": {
+                "_tag": "TurnError",
+                "message": format!(
+                    "Cannot mount the supervisor conversation filesystem: fuse2fs exited with 0: /home/usine/factory/.usine/supervisor/disks/{}.ext4: Writing to the journal is not supported.\nfusermount3: mount failed: Operation not permitted",
+                    "c0cc57b9704af56f".repeat(5)
+                )
+            }
+        });
+    }
+    state.conversation_events.clear();
+}

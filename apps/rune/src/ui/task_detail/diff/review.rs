@@ -112,7 +112,7 @@ fn question_box(review: &TaskReview, allowed: bool, theme: &UsineTheme) -> El {
             text(message.to_owned())
                 .font(theme.kit.ty.small)
                 .color(theme.colors.run_failed)
-                .wrap()
+                .wrap_anywhere()
         }))
         .child(
             row()

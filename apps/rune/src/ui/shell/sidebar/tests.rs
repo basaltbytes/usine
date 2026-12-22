@@ -4,6 +4,7 @@ mod runs;
 
 use rune::{Key, KeyEvent, Runtime};
 use tokio::sync::mpsc::UnboundedReceiver;
+use usine_rune_core::api::types::FactoryOverview;
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 
 use crate::state::{AppState, Route};
@@ -50,21 +51,68 @@ fn highlighted(rt: &Runtime<AppState>) -> Vec<String> {
         .collect()
 }
 
+/// Catches an empty Conversations section on an instance whose conversations all have a project.
 #[test]
-fn a_project_conversation_is_listed_under_its_project_only() {
+fn the_conversations_section_lists_every_scope_latest_first() {
     let (rt, _rx) = mount("sidebar");
-    let projects = y(&rt, "section-projects/section-header");
-    assert!(y(&rt, "nav-conversation-conv-2") < projects);
-    assert!(y(&rt, "nav-conversation-conv-4") < projects);
-    let billing = y(&rt, "nav-project-billing");
-    let core = y(&rt, "nav-conversation-conv-1");
-    assert!(y(&rt, "nav-project-core") < core && core < billing);
-    assert!(billing < y(&rt, "nav-conversation-conv-3"));
-    for id in ["conv-1", "conv-2", "conv-3", "conv-4"] {
-        let key = format!("nav-conversation-{id}");
-        let rows = rt.elements();
-        let rows = rows.iter().filter(|e| e.key.as_deref() == Some(&key));
-        assert_eq!(rows.count(), 1, "{id}");
+    let top = y(&rt, "section-conversations/section-header");
+    let bottom = y(&rt, "section-projects/section-header");
+    let rows = rt.elements().into_iter().filter_map(|e| {
+        let id = e.key?.strip_prefix("nav-conversation-")?.to_owned();
+        Some((e.rect[1], id))
+    });
+    let mut rows: Vec<(f32, String)> = rows.collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(rows.iter().all(|(y, _)| top < *y && *y < bottom));
+    let ids: Vec<&str> = rows.iter().map(|(_, id)| id.as_str()).collect();
+    assert_eq!(ids, ["conv-1", "conv-2", "conv-3", "conv-4"]);
+}
+
+/// Catches conversations of two projects that look the same, and the same mark repeated on
+/// every row when there is one project.
+#[test]
+fn a_conversation_shows_its_project_only_among_several() {
+    let (mut rt, _rx) = mount("sidebar");
+    let mark = |rt: &Runtime<AppState>, id: &str| {
+        let path = format!("nav-conversation-{id}/");
+        let parts = rt.elements().into_iter();
+        let mut parts = parts.filter(|e| e.path.contains(&path));
+        parts.find_map(|e| e.text.filter(|text| text.chars().count() == 1))
+    };
+    assert_eq!(mark(&rt, "conv-1").as_deref(), Some("C"));
+    assert_eq!(mark(&rt, "conv-3").as_deref(), Some("I"));
+    assert_eq!(mark(&rt, "conv-2"), None, "it has no project");
+    let spoken = &node(&rt, "nav-conversation-conv-3")["description"];
+    assert!(spoken.as_str().is_some_and(|text| text.contains("Billing")));
+
+    let Some(FactoryOverview::Ready { projects, .. }) = &mut rt.state.overview else {
+        panic!("expected a configured instance");
+    };
+    projects.truncate(1);
+    refresh(&mut rt);
+    assert_eq!(mark(&rt, "conv-1"), None);
+}
+
+/// Catches Instance rows that stay hidden because an earlier version saved their section as
+/// folded.
+#[test]
+fn a_saved_fold_of_instance_hides_nothing() {
+    let (mut rt, _rx) = mount("sidebar");
+    let saved = BackendEvent::PreferencesLoaded {
+        folded_lanes: Default::default(),
+        folded_sidebar: ["instance".to_owned()].into(),
+        reader: Default::default(),
+    };
+    rt.update(|state, tx| state.apply_backend_event(saved, tx));
+    refresh(&mut rt);
+    for key in [
+        "agents",
+        "workers",
+        "plugins",
+        "members",
+        "instance-settings",
+    ] {
+        assert!(rt.find(&format!("nav-{key}")).is_some(), "{key}");
     }
 }
 
@@ -99,7 +147,6 @@ fn folds_are_saved_and_come_back_with_the_preferences() {
     let (mut rt, mut rx) = mount("sidebar");
     click(&mut rt, "section-conversations/section-header");
     assert!(rt.find("nav-conversation-conv-2").is_none());
-    assert!(rt.find("nav-conversation-conv-1").is_some());
     click(&mut rt, "nav-fold-agents");
     assert!(rt.find("nav-agent-coding-agent").is_none());
     assert_eq!(rt.state.route, Route::Overview, "the chevron opens no page");

@@ -280,7 +280,7 @@ pub fn note_row_el(
                     text(body.to_owned())
                         .font(theme.kit.ty.small)
                         .color(ink)
-                        .wrap()
+                        .wrap_anywhere()
                         .grow(1.0)
                         .shrink()
                         .min_w(0.0),

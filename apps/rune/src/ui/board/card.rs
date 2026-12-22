@@ -641,7 +641,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
                 .key(format!("card-error-{}", item.item_key))
                 .font(theme.kit.ty.small)
                 .color(theme.colors.run_failed)
-                .wrap()
+                .wrap_anywhere()
                 .w_full(),
         );
     }

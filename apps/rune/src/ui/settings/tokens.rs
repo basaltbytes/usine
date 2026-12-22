@@ -7,14 +7,14 @@ mod scopes;
 
 use crate::state::{AppState, TokenOperationsEditMode};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::surface_card;
+use crate::ui::components::{Callout, surface_card};
 use crate::ui::settings::editor::{
     field_block, field_divider, settings_card, settings_page, settings_page_header,
 };
 use active::active_tokens_card;
 use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use rune::{El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use scopes::{plugin_operations_selector_el, scope_matrix_el};
 use usine_rune_core::api::types::{
     CreateTokenRequest, PermissionGrant, SetTokenScopesRequest, TokenOperationsUpdate,

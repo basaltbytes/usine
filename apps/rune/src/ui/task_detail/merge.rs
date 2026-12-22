@@ -1,10 +1,9 @@
 //! Auto-checked per-PR `Merge` controls and head-pinned confirmation modal matching
 //! `apps/web/src/features/tasks/components/merge.tsx`.
 
+use crate::ui::components::Callout;
 use rune::{El, col, row, text};
-use rune_kit::{
-    Button, ButtonVariant, Callout, ControlSize, Dialog, IconButton, IconButtonVariant,
-};
+use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::{PullRequestMergeCheckView, TaskItemView, TaskView};
 use usine_rune_core::commands::AppCommand;
 

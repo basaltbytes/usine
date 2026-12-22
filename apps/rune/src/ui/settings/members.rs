@@ -3,7 +3,7 @@
 
 use chrono::{Local, TimeZone, Utc};
 use rune::{Cursor, El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use usine_rune_core::api::types::{
     GitHubIdentityView, MemberView, PermissionScope, RoleBindingView,
 };
@@ -12,8 +12,8 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Column, DataTable, Pill, compact_empty_state, data_table, empty_state, loading_skeleton_panel,
-    standard_card,
+    Callout, Column, DataTable, Pill, compact_empty_state, data_table, empty_state,
+    loading_skeleton_panel, standard_card,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::palette::page::{self, PageButton};

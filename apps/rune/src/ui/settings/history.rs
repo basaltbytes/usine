@@ -3,7 +3,7 @@
 
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use rune::{Cursor, El, TextEdit, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, SegmentedControl, State, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl, State, TextInput};
 use usine_rune_core::api::types::{
     ConfigurationEntityKey, ConfigurationRevisionSummary, ConfigurationRevisionView,
     ConfigurationWrite,
@@ -13,7 +13,8 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, clock_label, full_time_label, relative_time};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    compact_empty_state, empty_state, loading_skeleton_panel, standard_card, usine_mark_running_el,
+    Callout, compact_empty_state, empty_state, loading_skeleton_panel, standard_card,
+    usine_mark_running_el,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{

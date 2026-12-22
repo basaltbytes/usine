@@ -3,14 +3,14 @@
 use std::collections::HashSet;
 
 use rune::{Cursor, El, ScrollSpec, TextEdit, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar, TextInput};
 use usine_rune_core::api::types::RepositoryConfigView;
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    compact_empty_state, nested_standard_card, repository_mark_with_pixels, surface_card,
+    Callout, compact_empty_state, nested_standard_card, repository_mark_with_pixels, surface_card,
     usine_mark_running_el,
 };
 use crate::ui::markdown::sanitize_key_segment;

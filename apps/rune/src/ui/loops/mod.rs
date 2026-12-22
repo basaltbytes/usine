@@ -15,14 +15,14 @@ mod source;
 pub mod state;
 
 use rune::{Cx, El, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Dialog, SegmentedControl};
+use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, SegmentedControl};
 use usine_rune_core::api::types::{LoopCan, LoopFileView, QuarantinedLoopView};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{EntitySaveStatus, project_loops, project_quarantined, short_name};
 
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::{empty_state, page_frame, page_header};
+use crate::ui::components::{Callout, empty_state, page_frame, page_header};
 use crate::ui::loops::state::{
     DrawerOverlay, FlowSceneData, discard_flow_changes, open_new_loop_modal, request_view_mode,
     save_flow_changes,
@@ -292,7 +292,7 @@ fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme)
                             text(format!("Label {label_name} not saved. {reason}"))
                                 .font(theme.kit.ty.small)
                                 .color(theme.colors.run_failed)
-                                .wrap()
+                                .wrap_anywhere()
                                 .shrink(),
                         ),
                 )
@@ -352,7 +352,7 @@ fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme)
                             text(format!("Board lanes not saved. {reason}"))
                                 .font(theme.kit.ty.small)
                                 .color(theme.colors.run_failed)
-                                .wrap()
+                                .wrap_anywhere()
                                 .shrink(),
                         ),
                 )
@@ -613,10 +613,12 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
                         ),
                 )
                 .child(
-                    text(q.error.display_message().to_owned())
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.run_failed)
-                        .truncate(),
+                    row().w_full().child(
+                        text(q.error.display_message().to_owned())
+                            .font(theme.kit.ty.small)
+                            .color(theme.colors.run_failed)
+                            .truncate(),
+                    ),
                 )
                 .build(&theme.kit)
                 .key(format!("quarantined-strip-{}", q.name))

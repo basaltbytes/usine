@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use rune::{El, col, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Kit, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
 use usine_rune_core::api::types::{ConfigurationRevisionSummary, ConfigurationWrite};
 use usine_rune_core::commands::AppCommand;
 
@@ -15,7 +15,7 @@ use super::{
 };
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::usine_mark_running_el;
+use crate::ui::components::{Callout, usine_mark_running_el};
 use crate::ui::live_clock::LiveClockKind;
 
 /// Shrink factor of text that gives way before the short labels beside it.
@@ -131,7 +131,7 @@ pub(super) fn problem_notices(
             } else {
                 format!("{path} · {}", problem.message)
             };
-            notices.push(text(message).wrap().color(theme.colors.run_failed));
+            notices.push(text(message).wrap_anywhere().color(theme.colors.run_failed));
         }
         if let Some(err) = &ed.draft_error {
             notices.push(

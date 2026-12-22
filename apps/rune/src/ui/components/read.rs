@@ -1,8 +1,8 @@
 use rune::{El, col, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::commands::{DetailKey, ReadError, TaskKey};
 
-use super::{page_header, page_scroll};
+use super::{Callout, page_header, page_scroll};
 use crate::state::{AppState, Route};
 use crate::theme::UsineTheme;
 

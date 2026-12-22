@@ -1,8 +1,9 @@
 //! New-conversation setup view, shared `PanelFooter` gating, and thread follow-up composer.
 
+use crate::ui::components::Callout;
 use chrono::Utc;
 use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, icon, row, text};
-use rune_kit::{Callout, ControlSize, IconButton, IconButtonVariant, Kit, ScrollBar, TextArea};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, ScrollBar, TextArea};
 use usine_rune_core::api::types::{ConversationView, draft_text};
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 use usine_rune_core::conversations::PendingMessage;

@@ -6,7 +6,7 @@ use crate::state::{
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{
-    Pill, external_pill, item_mark_el, open_external_url, panel_card, state_dot,
+    Callout, Pill, external_pill, item_mark_el, open_external_url, panel_card, state_dot,
 };
 use crate::ui::live_clock::duration_placeholder;
 use crate::ui::run::parts::{run_verdict_el, run_who_el, short_loop_name, short_prefix};
@@ -14,7 +14,7 @@ use crate::ui::stall::resolve_harness_label;
 use crate::ui::task_detail::files::dispatch_pr_files;
 use chrono::{DateTime, Utc};
 use rune::{Align, Cursor, El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Markdown};
+use rune_kit::{Button, ButtonVariant, ControlSize, Markdown};
 use std::time::Duration;
 use usine_rune_core::api::types::{
     AttemptOutcomeView, FailureView, FileChangesScope, RunSummaryView, TaskAttemptChangesView,

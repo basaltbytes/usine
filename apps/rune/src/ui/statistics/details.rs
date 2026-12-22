@@ -8,14 +8,14 @@ mod machines;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    compact_empty_state, loading_skeleton_panel, panel_card, standard_card, surface_card,
+    Callout, compact_empty_state, loading_skeleton_panel, panel_card, standard_card, surface_card,
 };
 use crate::ui::statistics::charts::{needs_attention_chart, throughput_chart};
 use crate::ui::statistics::{count_label, format_int, percent_label, span_label, window_phrase};
 use breakdown::render_breakdown_card;
 use machines::{render_machine_starts_card, render_utilization_meters};
 use rune::{Color, Cursor, El, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{
     AttemptCountView, DurationSummaryView, OutcomeCountsView, RunStatisticsView,
 };

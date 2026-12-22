@@ -2,7 +2,7 @@
 
 use crate::ui::components::read::DetailPrefetch;
 use rune::{Cursor, El, Tx, col, icon, row, text};
-use rune_kit::{Callout, Markdown};
+use rune_kit::Markdown;
 use serde_json::Value;
 use usine_rune_core::api::types::{AttemptOutcomeView, FailureView, RunDetailView, RunView};
 
@@ -11,7 +11,8 @@ use crate::state::{
 };
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    compact_empty_state, mono_chip, open_external_url, panel_card, state_dot, usine_mark_running_el,
+    Callout, compact_empty_state, mono_chip, open_external_url, panel_card, state_dot,
+    usine_mark_running_el,
 };
 
 use super::state_line::{provider_retry_line, wait_line};
@@ -415,6 +416,7 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
         note_card = note_card.child(
             Markdown::new(&message)
                 .style(crate::ui::markdown::markdown_style(theme, false))
+                .wrap_anywhere(true)
                 .scroll_wide(true)
                 .selectable(true)
                 .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))
