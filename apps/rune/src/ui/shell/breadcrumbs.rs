@@ -9,28 +9,34 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::repository_mark_with_pixels;
 use crate::ui::{run::parts, task_detail};
 
-fn breadcrumb_link(label: String, page: impl Into<CommandCall>, theme: &UsineTheme) -> El {
-    let page = page.into();
-    row()
+/// A parent page in the trail. While its command can't run, it is plain text.
+fn breadcrumb_parent(page: CommandCall, state: &AppState) -> El {
+    let theme = &state.theme;
+    let crumb = row().shrink().min_w(0.0).px(4.0).py(2.0);
+    if !state.commands.can_run(&page, state) {
+        return crumb;
+    }
+    crumb
         .role("button")
-        .shrink()
-        .min_w(0.0)
-        .px(4.0)
-        .py(2.0)
         .radius(theme.kit.radius.xs)
         .hover(theme.colors.surface)
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(page.clone(), tx);
         })
-        .child(
-            text(label)
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.text_muted)
-                .truncate()
-                .shrink()
-                .min_w(0.0),
-        )
+}
+
+fn breadcrumb_label(label: String, theme: &UsineTheme) -> El {
+    text(label)
+        .font(theme.kit.ty.ui)
+        .color(theme.colors.text_muted)
+        .truncate()
+        .shrink()
+        .min_w(0.0)
+}
+
+fn breadcrumb_link(label: String, page: impl Into<CommandCall>, state: &AppState) -> El {
+    breadcrumb_parent(page.into(), state).child(breadcrumb_label(label, &state.theme))
 }
 
 fn breadcrumb_project_link(project_id: &str, state: &AppState, theme: &UsineTheme) -> El {
@@ -46,30 +52,11 @@ fn breadcrumb_project_link(project_id: &str, state: &AppState, theme: &UsineThem
             theme,
         )
     });
-    let page = ids::NAV_BOARD.on(project_id);
-    row()
-        .role("button")
-        .shrink()
-        .min_w(0.0)
-        .px(4.0)
-        .py(2.0)
+    breadcrumb_parent(ids::NAV_BOARD.on(project_id), state)
         .gap(6.0)
         .center_y()
-        .radius(theme.kit.radius.xs)
-        .hover(theme.colors.surface)
-        .cursor(Cursor::Pointer)
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            s.run_command(page.clone(), tx);
-        })
         .children(repo_mark)
-        .child(
-            text(label)
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.text_muted)
-                .truncate()
-                .shrink()
-                .min_w(0.0),
-        )
+        .child(breadcrumb_label(label, theme))
 }
 
 fn breadcrumb_sep(theme: &UsineTheme) -> El {
@@ -380,7 +367,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                 .child(breadcrumb_link(
                     "Tasks".to_owned(),
                     ids::NAV_TASKS.on(project),
-                    theme,
+                    state,
                 ))
                 .child(breadcrumb_sep(theme));
             let label = resolve_task_crumb_label(state, repository, *number);
@@ -411,7 +398,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                         breadcrumb_link(
                             task_label,
                             task_target(&target_project, &task.repository, task.number),
-                            theme,
+                            state,
                         )
                         .key("breadcrumb-run-task"),
                     )
@@ -483,7 +470,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                 .child(breadcrumb_link(
                     "Settings".to_owned(),
                     ids::NAV_PROJECT_SETTINGS.on(project),
-                    theme,
+                    state,
                 ))
                 .child(breadcrumb_sep(theme));
             breadcrumb_repository_current(repository, state, theme)
@@ -505,7 +492,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                 .child(breadcrumb_link(
                     "Access".to_owned(),
                     ids::NAV_PROJECT_ACCESS.on(project),
-                    theme,
+                    state,
                 ))
                 .child(breadcrumb_sep(theme));
             text(binding.clone())
@@ -538,7 +525,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
             lead = lead
                 .child(breadcrumb_section_label("Instance", theme))
                 .child(breadcrumb_sep(theme))
-                .child(breadcrumb_link("Agents".to_owned(), ids::NAV_AGENTS, theme))
+                .child(breadcrumb_link("Agents".to_owned(), ids::NAV_AGENTS, state))
                 .child(breadcrumb_sep(theme));
             text(agent.clone())
                 .font(theme.kit.ty.ui_medium)
@@ -563,7 +550,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                 .child(breadcrumb_link(
                     "Workers".to_owned(),
                     ids::NAV_WORKERS,
-                    theme,
+                    state,
                 ))
                 .child(breadcrumb_sep(theme));
             text(worker.clone())
@@ -589,7 +576,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                 .child(breadcrumb_link(
                     "Plugins".to_owned(),
                     ids::NAV_PLUGINS,
-                    theme,
+                    state,
                 ))
                 .child(breadcrumb_sep(theme));
             text(name.clone())
@@ -625,7 +612,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                 .child(breadcrumb_link(
                     "Settings".to_owned(),
                     ids::NAV_SETTINGS,
-                    theme,
+                    state,
                 ))
                 .child(breadcrumb_sep(theme));
             let label = if let Route::InstanceRule { rule } = &state.route {
@@ -646,7 +633,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                 .child(breadcrumb_link(
                     "Settings".to_owned(),
                     ids::NAV_SETTINGS,
-                    theme,
+                    state,
                 ))
                 .child(breadcrumb_sep(theme));
             breadcrumb_repository_current(repository, state, theme)
@@ -665,7 +652,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
             lead = lead
                 .child(breadcrumb_section_label("Instance", theme))
                 .child(breadcrumb_sep(theme))
-                .child(breadcrumb_link("Access".to_owned(), ids::NAV_ACCESS, theme))
+                .child(breadcrumb_link("Access".to_owned(), ids::NAV_ACCESS, state))
                 .child(breadcrumb_sep(theme));
             text(binding.clone())
                 .font(theme.kit.ty.ui_medium)

@@ -472,3 +472,35 @@ fn losing_overview_access_limits_the_shell_to_tokens_and_connections() {
     rt.frame(1.0 / 60.0);
     assert!(!rt.state.connections_modal_open);
 }
+
+/// Catches a parent in the trail that looks like a link and does nothing, on a page that the
+/// member can't open.
+#[test]
+fn every_link_in_the_trail_opens_a_page() {
+    let routes = [
+        Route::ProjectRepository {
+            project: "core".to_owned(),
+            repository: "acme/core".to_owned(),
+        },
+        Route::AgentDetail {
+            agent: "coding-agent".to_owned(),
+        },
+    ];
+    for (route, expected) in routes.into_iter().zip([1, 0]) {
+        let (mut rt, _rx) = build_scene_runtime("overview");
+        reader(&mut rt.state);
+        rt.state.navigate(route.clone());
+        refresh(&mut rt);
+        let links: Vec<String> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.role == "button" && e.path.contains("breadcrumbs-"))
+            .map(|e| e.path)
+            .collect();
+        assert_eq!(links.len(), expected, "{route:?}: {links:?}");
+        for link in links {
+            rt.click(&link);
+            assert_ne!(rt.state.route, route, "{link}");
+        }
+    }
+}
