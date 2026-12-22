@@ -320,6 +320,7 @@ pub(super) fn render_inline_el(
         .key(key_prefix.to_owned())
         .font(font)
         .color(base_color)
+        .wrap_anywhere()
         .wrap_greedy()
         .w_full()
         .min_w(0.0);

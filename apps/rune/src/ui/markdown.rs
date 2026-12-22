@@ -127,6 +127,7 @@ pub fn plain_markdown_el(
     let mut md = Markdown::new(body)
         .style(md_style)
         .scroll_wide(true)
+        .wrap_anywhere(true)
         .selectable(true)
         .streaming(streaming)
         .code_frame(move |card: El, frame: &CodeFrame<'_>| {

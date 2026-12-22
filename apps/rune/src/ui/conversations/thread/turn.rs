@@ -93,7 +93,7 @@ pub(super) fn render_prompt(
                     .font(theme.kit.ty.ui)
                     .color(theme.colors.text)
                     .selectable(true)
-                    .wrap()
+                    .wrap_anywhere()
             };
 
             let speaker_row = row()
@@ -174,7 +174,7 @@ pub(super) fn render_prompt(
                     .font(theme.kit.ty.small)
                     .color(theme.colors.text_muted)
                     .selectable(true)
-                    .wrap()
+                    .wrap_anywhere()
             };
 
             panel_card(col(), theme)
@@ -299,7 +299,7 @@ pub(super) fn render_supervisor_section(
                 .font(theme.kit.ty.ui)
                 .color(theme.colors.text)
                 .selectable(true)
-                .wrap()
+                .wrap_anywhere()
         };
         section = section.child(reply_el);
     }
@@ -431,7 +431,7 @@ pub(super) fn render_turn_state_footer(
                             .font(theme.kit.ty.small)
                             .color(theme.colors.run_failed)
                             .selectable(true)
-                            .wrap()
+                            .wrap_anywhere()
                             .w_full()
                     }))
                     .build(&theme.kit)
