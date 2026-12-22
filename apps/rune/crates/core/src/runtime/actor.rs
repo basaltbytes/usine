@@ -16,7 +16,7 @@ use crate::commands::{
     ServerSnapshot, TaskKey, TaskValidator,
 };
 use crate::config::{
-    DesktopPaths, LaunchOptions, PersistedConfig, lane_fold_key, resolve_instance_dir,
+    ConfigError, DesktopPaths, LaunchOptions, PersistedConfig, lane_fold_key, resolve_instance_dir,
 };
 use crate::keychain::SecretStore;
 use crate::runtime::ActorStartConfig;
@@ -327,6 +327,7 @@ pub(crate) async fn run_actor(
         folded_lanes: actor.persisted.folded_lanes.clone(),
         folded_sidebar: actor.persisted.folded_sidebar.clone(),
     });
+    actor.load_keymap();
     actor.start_updater();
 
     if !actor.boot_loop(0, &mut cmd_rx).await {
@@ -615,6 +616,7 @@ impl RuntimeActor {
             AppCommand::SetSidebarFolded { key, folded } => {
                 self.persist_sidebar_folded(key.clone(), *folded);
             }
+            AppCommand::ReloadKeymap => self.load_keymap(),
             AppCommand::OpenTask {
                 repository, number, ..
             } => {
@@ -685,6 +687,25 @@ impl RuntimeActor {
             }
             _ => {}
         }
+    }
+
+    /// Reads the operator's key bindings from the file, which they edit while the app runs.
+    pub(super) fn load_keymap(&self) {
+        let path = &self.paths.config_file;
+        let keymap = match PersistedConfig::load(path) {
+            Ok(config) => {
+                info!(path = %path.display(), "Read keymap");
+                Ok(config.keymap)
+            }
+            Err(error) => {
+                warn!(path = %path.display(), %error, "Failed to read keymap");
+                Err(match error {
+                    ConfigError::Json { source, .. } => source.to_string(),
+                    error => error.to_string(),
+                })
+            }
+        };
+        self.sink.emit(BackendEvent::KeymapLoaded(keymap));
     }
 
     fn persist_sidebar_folded(&mut self, key: String, folded: bool) {

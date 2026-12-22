@@ -140,6 +140,7 @@ impl RuntimeActor {
             AppCommand::SetSidebarFolded { key, folded } => {
                 self.persist_sidebar_folded(key, folded);
             }
+            AppCommand::ReloadKeymap => self.load_keymap(),
             AppCommand::WindowVisible(visible) => {
                 self.refreshes.hidden = !visible;
                 if !visible && let Some((slot, _)) = self.refreshes.hover.take() {

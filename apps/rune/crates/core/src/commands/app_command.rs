@@ -128,6 +128,8 @@ pub enum AppCommand {
         key: String,
         folded: bool,
     },
+    /// Reads the operator's key bindings from `config.json` again.
+    ReloadKeymap,
     OpenLoops,
     FetchFlowProject {
         project: String,

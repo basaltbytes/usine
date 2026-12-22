@@ -8,6 +8,7 @@ use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use thiserror::Error;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
@@ -372,6 +373,9 @@ pub struct PersistedConfig {
     pub active_connection_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_channel: Option<UpdateChannel>,
+    /// The operator's key bindings, as written in the file. The app reads them and never edits them.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub keymap: Value,
 }
 
 impl PersistedConfig {
@@ -414,8 +418,15 @@ impl PersistedConfig {
     }
 
     /// Persists configuration atomically using a temporary sibling file and rename.
+    ///
+    /// The operator edits `keymap` in the file while the app runs, so the file's own value stays.
+    /// Fails when the file holds invalid JSON, which can be an edit to correct.
     pub fn save(&self, path: &Path) -> Result<(), ConfigError> {
-        let bytes = serde_json::to_vec_pretty(self).map_err(|source| ConfigError::Json {
+        let mut config = self.clone();
+        if path.exists() {
+            config.keymap = Self::load(path)?.keymap;
+        }
+        let bytes = serde_json::to_vec_pretty(&config).map_err(|source| ConfigError::Json {
             path: path.to_path_buf(),
             source,
         })?;
