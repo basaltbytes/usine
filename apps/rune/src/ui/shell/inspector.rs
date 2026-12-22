@@ -14,9 +14,9 @@ use crate::ui::palette::page;
 const WIDTH: f32 = 320.0;
 const MIN_WIDTH: f32 = 260.0;
 const MAX_WIDTH: f32 = 420.0;
-/// The page keeps this much before the inspector narrows, and the inspector never goes below
-/// `SQUEEZED_WIDTH`. Together they fit beside the widest sidebar in the smallest window.
-const PAGE_MIN_WIDTH: f32 = 444.0;
+/// The page keeps this much before the inspector narrows, and gives way once the inspector is at
+/// `SQUEEZED_WIDTH`.
+const PAGE_MIN_WIDTH: f32 = 464.0;
 const SQUEEZED_WIDTH: f32 = 176.0;
 const GRIP: f32 = 6.0;
 const STEP: f32 = 8.0;
@@ -29,8 +29,8 @@ const TOGGLE: Chord = Chord::new(ChordKey::Char('i'))
 #[derive(Clone, Copy, Debug)]
 pub struct Inspector {
     pane: PaneState,
-    /// The most the pane can take beside the page. Unbounded until the first layout.
-    room: f32,
+    /// The width that the page and the pane share. Unbounded until the first layout.
+    available: f32,
     grip: Grip<DragStart>,
 }
 
@@ -45,7 +45,7 @@ impl Default for Inspector {
     fn default() -> Self {
         Self {
             pane: PaneState::new(WIDTH).range(MIN_WIDTH, MAX_WIDTH),
-            room: f32::INFINITY,
+            available: f32::INFINITY,
             grip: Grip::Idle,
         }
     }
@@ -66,21 +66,35 @@ impl Inspector {
 
     /// The width on screen, which is less than the pane's own width in a narrow window.
     fn width(&self) -> f32 {
-        self.pane.width().min(self.room)
+        self.pane.width().min(self.room())
+    }
+
+    /// The most the pane can take beside the page.
+    fn room(&self) -> f32 {
+        (self.available - PAGE_MIN_WIDTH).max(SQUEEZED_WIDTH)
+    }
+
+    fn page_min_width(&self) -> f32 {
+        (self.available - SQUEEZED_WIDTH).clamp(0.0, PAGE_MIN_WIDTH)
+    }
+
+    /// The width of the page beside the pane.
+    pub(crate) fn page_width(&self) -> f32 {
+        self.available - if self.is_open() { self.width() } else { 0.0 }
     }
 
     fn range(&self) -> (f32, f32) {
         (
-            self.pane.min_width().min(self.room),
-            self.pane.max_width().min(self.room),
+            self.pane.min_width().min(self.room()),
+            self.pane.max_width().min(self.room()),
         )
     }
 
-    /// Fits the pane beside the page in `available` points. Returns whether its edge moved.
+    /// Fits the pane beside the page in `available` points. Returns whether that width changed.
     fn fit(&mut self, available: f32) -> bool {
-        let before = (self.width(), self.range());
-        self.room = (available - PAGE_MIN_WIDTH).max(SQUEEZED_WIDTH);
-        (self.width(), self.range()) != before
+        let changed = self.available != available;
+        self.available = available;
+        changed
     }
 
     /// Returns whether the edge moved. A width that the window already limits stays as it was.
@@ -232,7 +246,12 @@ pub(crate) fn beside(state: &AppState, page: El, content: El, theme: &UsineTheme
                 tx.live_only();
             }
         })
-        .child(page.h_full().grow(1.0).min_w(PAGE_MIN_WIDTH).motion(spring))
+        .child(
+            page.h_full()
+                .grow(1.0)
+                .min_w(inspector.page_min_width())
+                .motion(spring),
+        )
         .child(slot);
     if !inspector.grip.is_held() {
         return frame;

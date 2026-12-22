@@ -44,6 +44,12 @@ impl EntityEditorConfig {
     pub(super) fn safe_id(&self) -> String {
         sanitize_key_segment(&format!("{}-{}", self.kind, self.identifier))
     }
+
+    /// Where the entity is in an exported configuration.
+    pub(super) fn path(&self) -> String {
+        let key = || format!("{}:{}", self.kind, self.identifier);
+        self.file_path.clone().unwrap_or_else(key)
+    }
 }
 
 /// Returns the first field-level validation message in `state.entity_editor.write_error` whose
@@ -435,7 +441,7 @@ pub fn entity_editor_shell(
                     .grow(1.0)
                     .shrink()
                     .min_w(220.0)
-                    .child(change_note_input(state, config, theme)),
+                    .child(change_note_input(state, config, &theme.kit)),
             )
             .child(
                 row()

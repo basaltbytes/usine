@@ -2,7 +2,7 @@
 //! properties are in the inspector.
 
 use rune::{El, ScrollSpec, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, CodeEditor, ControlSize, ScrollBar};
+use rune_kit::{Button, ButtonVariant, CodeEditor, ControlSize, Kit, ScrollBar};
 
 use super::draft::{self, DraftCheck};
 use super::parts::{
@@ -18,6 +18,8 @@ use crate::ui::palette::page::{self, PageButton};
 use crate::ui::shell::inspector;
 
 const IDENTITY_HEIGHT: f32 = 20.0;
+/// The most that a header takes beside its path, with the shortcut in the Save button.
+const HEADER_CONTROLS_WIDTH: f32 = 370.0;
 
 /// What an entity's page adds to the frame that [`entity_document`] draws.
 pub(crate) struct EntityDocument {
@@ -70,10 +72,16 @@ pub(crate) fn entity_document(
     let savable = editable && ed.dirty && !ed.confirm_delete;
     let save = savable.then(|| save_action(state, &config, on_save));
 
+    let path = config.path();
+    let file_name = path.rsplit(['/', '›']).next().unwrap_or(&path).trim();
+    let (file_name_width, _) =
+        rune::text::measure(&format!("…{file_name}"), &[], theme.mono_table(), None);
+    // The file name is the last thing in the header to give up space.
+    let shortcut = state.inspector.page_width() >= HEADER_CONTROLS_WIDTH + file_name_width;
     let mut trailing = Vec::new();
     trailing.extend(
         save.as_ref()
-            .map(|save| save_button(state, &config, save, theme)),
+            .map(|save| save_button(state, &config, save, shortcut, theme)),
     );
     trailing.extend(control.filter(|_| !source));
     if editable && config.allow_text_toggle {
@@ -96,8 +104,14 @@ pub(crate) fn entity_document(
     }
 
     // The change note and Discard stay in reach when the inspector is closed.
-    let change = savable.then(|| change_footer(state, &config, theme));
-    let (page_footer, inspector_footer) = if state.inspector.is_open() {
+    let in_inspector = state.inspector.is_open();
+    let mut kit = theme.kit.clone();
+    if !in_inspector {
+        // The page is the canvas, so the field takes the panel fill to stand out.
+        kit.c.bg_base = theme.colors.panel;
+    }
+    let change = savable.then(|| change_footer(state, &config, &kit));
+    let (page_footer, inspector_footer) = if in_inspector {
         (None, change)
     } else {
         (change, None)
@@ -168,10 +182,6 @@ fn header(
     theme: &UsineTheme,
 ) -> El {
     let ed = &state.entity_editor;
-    let path = config
-        .file_path
-        .clone()
-        .unwrap_or_else(|| format!("{}:{}", config.kind, config.identifier));
     // An item that doesn't fit wraps to a line below the clip, so the last ones drop out whole.
     let mut lead = row()
         .key("document-identity")
@@ -184,7 +194,7 @@ fn header(
         .min_w(0.0)
         .clip_soft(0.0)
         .child(identity_item(
-            text(path)
+            text(config.path())
                 .key("document-path")
                 .role("heading")
                 .font(theme.mono_table())
@@ -269,19 +279,23 @@ fn save_button(
     state: &AppState,
     config: &EntityEditorConfig,
     save: &SaveAction,
+    shortcut: bool,
     theme: &UsineTheme,
 ) -> El {
     let saving = state.entity_editor.saving;
     let save = save.clone();
-    Button::new(if saving { "Saving…" } else { "Save" })
+    let mut button = Button::new(if saving { "Saving…" } else { "Save" })
         .variant(ButtonVariant::Contrast)
-        .control_size(ControlSize::Regular)
-        .trailing(
+        .control_size(ControlSize::Regular);
+    if shortcut {
+        button = button.trailing(
             text("⌘↵")
                 .font(theme.kit.ty.small)
                 .color(theme.colors.ink_on_accent.alpha(0.6))
                 .a11y_hidden(),
-        )
+        );
+    }
+    button
         .page_action("Save changes", !saving, move |s| save(s))
         .build(&theme.kit)
         .key(format!("entity-save-{}", config.safe_id()))
@@ -409,7 +423,7 @@ fn delete_section(state: &AppState, config: &EntityEditorConfig, theme: &UsineTh
     Some(inspector::untitled_section(row().child(button)))
 }
 
-fn change_footer(state: &AppState, config: &EntityEditorConfig, theme: &UsineTheme) -> El {
+fn change_footer(state: &AppState, config: &EntityEditorConfig, kit: &Kit) -> El {
     row()
         .w_full()
         .gap(8.0)
@@ -418,7 +432,7 @@ fn change_footer(state: &AppState, config: &EntityEditorConfig, theme: &UsineThe
             el().grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .child(change_note_input(state, config, theme)),
+                .child(change_note_input(state, config, kit)),
         )
         .child(
             Button::new("Discard")
@@ -426,7 +440,7 @@ fn change_footer(state: &AppState, config: &EntityEditorConfig, theme: &UsineThe
                 .control_size(ControlSize::Regular)
                 .disabled(state.entity_editor.saving)
                 .on_press(|s: &mut AppState| discard_entity_draft(s, true))
-                .build(&theme.kit)
+                .build(kit)
                 .key(format!("entity-discard-{}", config.safe_id())),
         )
 }
