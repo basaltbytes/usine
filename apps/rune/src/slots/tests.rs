@@ -204,3 +204,23 @@ fn an_entry_that_a_script_replaced_comes_back_in_its_place() {
     refresh(&mut rt);
     assert_eq!(status_bar(&rt), DEFAULT);
 }
+
+/// Catches a list that hides the entries which a later version or a script adds, although the
+/// operator asked for all the others.
+#[test]
+fn three_dots_in_a_list_stand_for_every_entry_it_does_not_name() {
+    let (mut rt, _rx) = mount("sidebar");
+    arrange(
+        &mut rt,
+        json!({ "status_bar": ["slots", "...", "connection"] }),
+    );
+    let entry = Entry::new("acme.builds", |_: &AppState| StatusItem::new("3 builds"));
+    rt.state.slots.status_bar.register(entry);
+    refresh(&mut rt);
+    let all = ["slots", "running", "needs-you", "acme.builds", "connection"];
+    assert_eq!(status_bar(&rt), all);
+    assert_eq!(rt.state.toast_count(), 0);
+
+    arrange(&mut rt, json!({ "status_bar": ["slots", "connection"] }));
+    assert_eq!(status_bar(&rt), ["slots", "connection"]);
+}

@@ -70,6 +70,9 @@ impl<T> Registered for Entry<T> {
     }
 }
 
+/// Stands in the operator's list for every entry that the list doesn't name.
+const REST: &str = "...";
+
 /// The entries of one place, and how the operator arranged them.
 pub struct Slot<T> {
     entries: Registry<Entry<T>>,
@@ -124,13 +127,22 @@ impl<T> Slot<T> {
         let Some(ids) = &self.layout else {
             return entries;
         };
-        ids.iter().filter_map(|id| self.entries.get(id)).collect()
+        let mut arranged = Vec::new();
+        for id in ids {
+            if id == REST {
+                let rest = entries.iter().filter(|e| !ids.iter().any(|id| *id == e.id));
+                arranged.extend(rest);
+            } else {
+                arranged.extend(self.entries.get(id));
+            }
+        }
+        arranged
     }
 
     /// Whether the slot has an entry `id` that the operator did not leave out. The entry can
     /// still be hidden for now.
     pub(crate) fn lists(&self, id: &str) -> bool {
-        let listed = |ids: &Vec<String>| ids.iter().any(|listed| listed == id);
+        let listed = |ids: &Vec<String>| ids.iter().any(|listed| listed == id || listed == REST);
         self.entries.get(id).is_some() && self.layout.as_ref().is_none_or(listed)
     }
 }

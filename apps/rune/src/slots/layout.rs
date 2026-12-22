@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde_json::{Map, Value};
 
-use super::Slot;
+use super::{REST, Slot};
 use crate::registry::Owner;
 
 /// A part of the operator's layout that has no effect.
@@ -54,7 +54,8 @@ impl<T> AnySlot for Slot<T> {
 
     fn unknown(&self) -> Vec<&str> {
         let ids = self.layout.iter().flatten().map(String::as_str);
-        ids.filter(|id| self.entries.get(id).is_none()).collect()
+        ids.filter(|id| *id != REST && self.entries.get(id).is_none())
+            .collect()
     }
 
     fn remove_owner(&mut self, owner: &Owner) {
