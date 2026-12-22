@@ -269,6 +269,98 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
                 turn: "turn-2".to_owned(),
                 event: json!({
                     "_tag": "ToolStarted",
+                    "callId": "call-desk",
+                    "tool": "bash",
+                    "input": { "command": "usine loops inspect core/review --project acme-core-platform" }
+                }),
+            },
+            ConversationEventEntry {
+                conversation: "conv-1".to_owned(),
+                sequence: 8,
+                turn: "turn-2".to_owned(),
+                event: json!({
+                    "_tag": "ToolFinished",
+                    "callId": "call-desk",
+                    "tool": "bash",
+                    "output": "{}",
+                    "isError": false
+                }),
+            },
+            ConversationEventEntry {
+                conversation: "conv-1".to_owned(),
+                sequence: 9,
+                turn: "turn-2".to_owned(),
+                event: json!({
+                    "_tag": "ToolStarted",
+                    "callId": "call-loops",
+                    "tool": "read",
+                    "input": { "path": "loops/core/review-pull-requests-before-merge.md" }
+                }),
+            },
+            ConversationEventEntry {
+                conversation: "conv-1".to_owned(),
+                sequence: 10,
+                turn: "turn-2".to_owned(),
+                event: json!({
+                    "_tag": "ToolFinished",
+                    "callId": "call-loops",
+                    "tool": "read",
+                    "output": "{}",
+                    "isError": false
+                }),
+            },
+            ConversationEventEntry {
+                conversation: "conv-1".to_owned(),
+                sequence: 11,
+                turn: "turn-2".to_owned(),
+                event: json!({
+                    "_tag": "ToolStarted",
+                    "callId": "call-log-1",
+                    "tool": "read_run",
+                    "input": { "run": "0123456789abcdef" }
+                }),
+            },
+            ConversationEventEntry {
+                conversation: "conv-1".to_owned(),
+                sequence: 12,
+                turn: "turn-2".to_owned(),
+                event: json!({
+                    "_tag": "ToolFinished",
+                    "callId": "call-log-1",
+                    "tool": "read_run",
+                    "output": "Run not found",
+                    "isError": true
+                }),
+            },
+            ConversationEventEntry {
+                conversation: "conv-1".to_owned(),
+                sequence: 13,
+                turn: "turn-2".to_owned(),
+                event: json!({
+                    "_tag": "ToolStarted",
+                    "callId": "call-log-2",
+                    "tool": "read_run",
+                    "input": { "run": "fedcba9876543210" }
+                }),
+            },
+            ConversationEventEntry {
+                conversation: "conv-1".to_owned(),
+                sequence: 14,
+                turn: "turn-2".to_owned(),
+                event: json!({
+                    "_tag": "ToolFinished",
+                    "callId": "call-log-2",
+                    "tool": "read_run",
+                    "output": "Run not found",
+                    "isError": true
+                }),
+            },
+            ConversationEventEntry {
+                conversation: "conv-1".to_owned(),
+                sequence: 15,
+                turn: "turn-2".to_owned(),
+                event: json!({
+                    "_tag": "ToolStarted",
                     "callId": "call-reset",
                     "tool": "reset_cycle_budget",
                     "input": { "askId": "ask-budget-9", "repository": "acme/core" }

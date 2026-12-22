@@ -6,10 +6,9 @@ use usine_rune_core::transcript::{ToolCallEntry, burst_span, burst_summary, call
 
 use crate::state::{AppState, DisclosureState, duration_label_web};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::usine_mark_running_el;
+use crate::ui::components::{Pill, usine_mark_running_el};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::transcript::tool::{DisclosureScope, tool_row_el};
-use rune_kit::Callout;
 
 /// Renders a collapsible tool burst containing one or more consecutive tool calls, shared by
 /// Run transcripts (`DisclosureScope::Run`) and supervisor Conversations (`DisclosureScope::Conversation`).
@@ -87,7 +86,6 @@ fn burst_el(
         .py(6.0)
         .gap(6.0)
         .center_y()
-        .flex_wrap()
         .radius(theme.kit.radius.sm)
         .fill(if selected_here && !open {
             theme.colors.run_failed.alpha(0.10)
@@ -109,28 +107,16 @@ fn burst_el(
                 },
                 12.0,
             )
-            .color(theme.colors.text_muted),
+            .color(theme.colors.text_muted)
+            .shrink_by(0.0),
         )
         .child(
             text(summary)
                 .font(theme.kit.ty.small_medium)
                 .color(theme.colors.text_secondary)
-                .wrap()
-                .shrink(),
+                .truncate(),
         )
-        .child(
-            row()
-                .h(18.0)
-                .px(6.0)
-                .center_y()
-                .radius(999.0)
-                .fill(theme.colors.surface)
-                .child(
-                    text(count_label)
-                        .font(theme.tabular_sm())
-                        .color(theme.colors.text_muted),
-                ),
-        );
+        .child(Pill::new(count_label).compact().build(theme));
 
     if let Some(ms) = span {
         summary_row = summary_row
@@ -142,7 +128,9 @@ fn burst_el(
             .child(
                 text(duration_label_web(ms))
                     .font(theme.mono_sm())
-                    .color(theme.colors.text_faint),
+                    .color(theme.colors.text_faint)
+                    .nowrap()
+                    .shrink_by(0.0),
             );
     }
 
@@ -167,7 +155,9 @@ fn burst_el(
                 .child(
                     text(verb)
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_active),
+                        .color(theme.colors.run_active)
+                        .nowrap()
+                        .shrink_by(0.0),
                 );
             if !pres.subject.is_empty() {
                 active_line = active_line.child(
@@ -190,6 +180,7 @@ fn burst_el(
                         .align(Align::End)
                         .font(theme.mono_sm())
                         .color(theme.colors.text_faint)
+                        .shrink_by(0.0)
                         .live_text(&handle),
                 );
             }
@@ -197,7 +188,9 @@ fn burst_el(
                 active_line = active_line.child(
                     text(format!("+{} more", running - 1))
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint),
+                        .color(theme.colors.text_faint)
+                        .nowrap()
+                        .shrink_by(0.0),
                 );
             }
             summary_row = summary_row.child(active_line);
@@ -206,11 +199,13 @@ fn burst_el(
                 row()
                     .gap(4.0)
                     .center_y()
+                    .shrink_by(0.0)
                     .child(usine_mark_running_el(12.0, theme))
                     .child(
                         text(format!("{running} running"))
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.run_active),
+                            .color(theme.colors.run_active)
+                            .nowrap(),
                     ),
             );
         }
@@ -218,13 +213,10 @@ fn burst_el(
 
     if failed > 0 {
         summary_row = summary_row.child(
-            Callout::danger()
-                .hide_icon()
-                .title(format!("{failed} failed"))
-                .build(&theme.kit)
-                .w_fit()
-                .px(6.0)
-                .py(2.0),
+            Pill::new(format!("{failed} failed"))
+                .tone(theme.colors.run_failed)
+                .compact()
+                .build(theme),
         );
     }
 
@@ -273,4 +265,86 @@ fn burst_el(
     }
 
     block
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Cx, ElementInfo, Env, Runtime};
+    use serde_json::json;
+    use usine_rune_core::transcript::{ToolStart, ToolState};
+
+    use super::*;
+    use crate::ui::components::PillSize;
+
+    fn call(index: u64, failed: bool) -> ToolCallEntry {
+        let at = "2026-12-08T21:20:00Z".to_owned();
+        let output = json!("");
+        ToolCallEntry {
+            key: format!("call-{index}"),
+            attempt_id: "attempt-1".to_owned(),
+            sequence: index,
+            latest_sequence: index,
+            received_at: at.clone(),
+            name: "bash".to_owned(),
+            start: Some(ToolStart {
+                received_at: at.clone(),
+                input: json!({ "command": "usine loops inspect core/review --project acme-core" }),
+            }),
+            state: if failed {
+                ToolState::Error {
+                    received_at: at,
+                    output,
+                }
+            } else {
+                ToolState::Finished {
+                    received_at: at,
+                    output,
+                }
+            },
+        }
+    }
+
+    /// Catches the "2 failed" pill breaking onto two lines beside a long summary.
+    #[test]
+    fn narrow_tool_group_cuts_its_summary_and_keeps_its_pills_on_one_line() {
+        fn view(state: &AppState, _: &mut Cx<AppState>) -> El {
+            let calls = [call(1, false), call(2, true), call(3, true)];
+            let scope = DisclosureScope::Conversation;
+            col().w(260.0).child(tool_burst_el(
+                "b",
+                &calls,
+                None,
+                scope,
+                state,
+                &UsineTheme::mocha(),
+            ))
+        }
+        let state = AppState::new("/tmp/usine-burst-test".into(), None);
+        let mut rt = Runtime::new(state, view, (400.0, 200.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let elements = rt.elements();
+        let row = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("burst-toggle-b"))
+            .expect("summary row");
+        for label in ["3 calls", "2 failed"] {
+            let text = elements
+                .iter()
+                .find(|e| e.text.as_deref() == Some(label))
+                .expect(label);
+            let pill: &ElementInfo = &elements[text.parent.expect("pill")];
+            assert_eq!(pill.rect[3], PillSize::Compact.height(), "{label}");
+            assert_eq!(text.rect[3], 16.0, "{label} wrapped");
+            assert!(
+                pill.rect[2] >= text.rect[2] + 14.0,
+                "{label} {:?}",
+                pill.rect
+            );
+            assert!(
+                pill.rect[0] + pill.rect[2] <= row.rect[0] + row.rect[2],
+                "{label} leaves the row"
+            );
+        }
+        assert_eq!(row.rect[3], 30.0, "the row is more than one line high");
+    }
 }
