@@ -10,6 +10,7 @@ mod dock_badge;
 mod events;
 mod formatting;
 mod operations;
+mod operator_config;
 mod preview;
 mod reader;
 mod recent;

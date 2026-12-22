@@ -479,7 +479,7 @@ impl AppState {
                     self.board_ui.fold_overrides.entry(key).or_insert(folded);
                 }
             }
-            BackendEvent::KeymapLoaded(keymap) => self.apply_keymap(keymap, tx),
+            BackendEvent::OperatorConfigLoaded(config) => self.apply_operator_config(config, tx),
             BackendEvent::ConversationEventsLoaded {
                 conversation_id,
                 events,

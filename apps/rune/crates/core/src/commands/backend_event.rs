@@ -310,8 +310,8 @@ pub enum BackendEvent {
         folded_lanes: std::collections::BTreeMap<String, bool>,
         folded_sidebar: std::collections::BTreeSet<String>,
     },
-    /// The `keymap` value of `config.json`, or why the file could not be read.
-    KeymapLoaded(Result<serde_json::Value, String>),
+    /// The operator's own settings in `config.json`, or why the file could not be read.
+    OperatorConfigLoaded(Result<crate::config::OperatorConfig, String>),
     ConversationEventsLoaded {
         conversation_id: String,
         events: Vec<ConversationEventEntry>,

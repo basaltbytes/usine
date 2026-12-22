@@ -2,6 +2,7 @@ use rune::{Key, KeyEvent, Mods, PhysicalKeyCode, Runtime, TextEdit};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use usine_rune_core::commands::{AppCommand, BackendEvent};
+use usine_rune_core::config::OperatorConfig;
 
 use super::{Command, CommandCall, CommandId};
 use crate::state::{AppState, Route, scenes};
@@ -12,13 +13,21 @@ type Sent = mpsc::UnboundedReceiver<AppCommand>;
 /// Opens `scene` with a `keymap` read from `config.json`.
 fn open(scene: &str, keymap: Value) -> (Runtime<AppState>, Sent) {
     let (mut rt, mut sent) = build_scene_runtime(scene);
-    load(&mut rt, Ok(keymap));
+    load(
+        &mut rt,
+        Ok(OperatorConfig {
+            keymap,
+            ..Default::default()
+        }),
+    );
     while sent.try_recv().is_ok() {}
     (rt, sent)
 }
 
-fn load(rt: &mut Runtime<AppState>, keymap: Result<Value, String>) {
-    rt.update(|state, tx| state.apply_backend_event(BackendEvent::KeymapLoaded(keymap), tx));
+fn load(rt: &mut Runtime<AppState>, config: Result<OperatorConfig, String>) {
+    rt.update(|state, tx| {
+        state.apply_backend_event(BackendEvent::OperatorConfigLoaded(config), tx);
+    });
     frame(rt);
 }
 

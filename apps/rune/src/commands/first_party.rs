@@ -54,7 +54,7 @@ fn actions() -> Vec<Command> {
             .available(|s| shell::inspector::has_inspector(&s.route))
             .when(|_, _| true),
         Command::new(ids::CONFIG_RELOAD, "Reload config.json", |s, _| {
-            s.send(AppCommand::ReloadKeymap);
+            s.send(AppCommand::ReloadConfig);
         }),
         Command::new(ids::PALETTE_OPEN, "Jump", |s, _| palette::toggle(s))
             .unlisted()
