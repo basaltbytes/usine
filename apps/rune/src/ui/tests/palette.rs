@@ -178,11 +178,13 @@ fn refused_merge_explains_the_denial_without_opening_confirmation() {
 fn session_commands_target_the_live_attempt_on_the_page_and_transcript_drawer() {
     for scene in ["run", "run-drawer"] {
         let (mut rt, mut rx) = build_scene_runtime(scene);
+        let mut expected = vec!["Cancel run", "Pause session"];
         if scene == "run-drawer" {
-            assert_eq!(commands(&mut rt, ""), ["Cancel run"]);
+            assert_eq!(commands(&mut rt, ""), ["Cancel run", "Open Closed"]);
             rt.state.run_drawer.as_mut().unwrap().tab = RunDrawerTab::Transcript;
+            expected.push("Open Closed");
         }
-        assert_eq!(commands(&mut rt, ""), ["Cancel run", "Pause session"]);
+        assert_eq!(commands(&mut rt, ""), expected);
         rt.state.active_run.as_mut().unwrap().composer_input = TextEdit::new("Continue");
         run(&mut rt, "Send");
         assert!(matches!(rx.try_recv(), Ok(AppCommand::Intervene {
@@ -231,7 +233,11 @@ fn read_only_runs_never_offer_state_specific_actions() {
         run_again: deny(),
         intervene: deny(),
     };
-    for scene in ["run", "run-drawer"] {
+    // The board stays in reach beside the drawer.
+    for (scene, expected) in [
+        ("run", &["Run actions"][..]),
+        ("run-drawer", &["Run actions", "Open Closed"]),
+    ] {
         let (mut rt, _rx) = build_scene_runtime(scene);
         rt.state
             .active_run
@@ -242,7 +248,7 @@ fn read_only_runs_never_offer_state_specific_actions() {
             .unwrap()
             .run
             .can = can.clone();
-        assert_eq!(commands(&mut rt, ""), ["Run actions"], "{scene}");
+        assert_eq!(commands(&mut rt, ""), expected, "{scene}");
     }
     let (mut rt, _rx) = build_scene_runtime("task");
     newest_run(&mut rt).can = can;

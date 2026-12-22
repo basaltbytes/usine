@@ -91,6 +91,11 @@ impl CommandId {
         Self(Cow::Borrowed(id))
     }
 
+    /// The part before the first dot.
+    pub(crate) fn area(&self) -> &str {
+        self.0.split('.').next().unwrap_or_default()
+    }
+
     /// This command on one item of a list, such as the lane that a task moves to.
     pub fn on(self, target: impl Into<String>) -> CommandCall {
         CommandCall {
@@ -513,9 +518,19 @@ impl Commands {
         self.page.replace(commands);
     }
 
+    /// Adds the commands of a drawer that is open beside the page. See [`page::collect_drawer`].
+    pub(crate) fn add_drawer(&self, drawer: Vec<PageCommand>) {
+        page::cover(&mut self.page.borrow_mut(), drawer);
+    }
+
     /// What the palette lists before a search, in the order it shows it.
     pub(crate) fn entries(&self, state: &AppState) -> Vec<Entry> {
-        let mut entries: Vec<Entry> = self.page.borrow().iter().map(PageCommand::entry).collect();
+        let mut entries: Vec<Entry> = self
+            .page
+            .borrow()
+            .iter()
+            .filter_map(PageCommand::entry)
+            .collect();
         let listed: Vec<&Command> = self.registered.iter().filter(|c| c.listed).collect();
         let per_item = |command: &&Command| matches!(command.run, Run::On { .. });
         for group in listed.chunk_by(|a, b| per_item(a) && per_item(b)) {

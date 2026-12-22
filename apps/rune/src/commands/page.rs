@@ -10,29 +10,42 @@ use rune_kit::Button;
 use tracing::warn;
 use usine_rune_core::api::types::Can;
 
-use super::{CommandCall, Entry, Handler, Section};
+use super::{CommandCall, CommandId, Entry, Handler, Section, ids};
 use crate::state::AppState;
 
 pub(crate) struct PageCommand {
     /// `None` for a refusal that covers several commands.
     call: Option<CommandCall>,
     title: String,
-    /// The handler, or why the command is refused.
-    run: Result<Handler, String>,
+    offer: Offer,
     /// Belongs to a form or dialog over the page, and runs only while one is open.
     in_dialog: bool,
 }
 
+enum Offer {
+    Ready(Handler),
+    /// Why the command is refused.
+    Refused(String),
+}
+
 impl PageCommand {
-    pub(super) fn entry(&self) -> Entry {
-        Entry {
+    pub(super) fn entry(&self) -> Option<Entry> {
+        let (page, subtitle) = match &self.offer {
+            Offer::Ready(run) => (Some(run.clone()), String::new()),
+            Offer::Refused(reason) => (None, reason.clone()),
+        };
+        Some(Entry {
             call: self.call.clone(),
-            page: self.run.as_ref().ok().cloned(),
+            enabled: page.is_some(),
+            page,
             title: self.title.clone(),
-            subtitle: self.run.as_ref().err().cloned().unwrap_or_default(),
+            subtitle,
             section: Section::Page,
-            enabled: self.run.is_ok(),
-        }
+        })
+    }
+
+    fn is_for(&self, id: &CommandId) -> bool {
+        self.call.as_ref().is_some_and(|call| call.id == *id)
     }
 }
 
@@ -46,25 +59,53 @@ pub(super) fn handler(
     defaults_to_first: bool,
     dialog_open: bool,
 ) -> Option<Handler> {
-    let shown = || commands.iter().filter(|c| c.in_dialog == dialog_open);
-    let first = || {
-        let mut calls = shown()
-            .filter(|c| c.run.is_ok())
-            .filter_map(|c| c.call.as_ref());
-        calls.find(|item| item.id == call.id)
-    };
     let call = if defaults_to_first && call.target.is_none() {
-        first()?
+        first(commands, &call.id, dialog_open)?
     } else {
         call
     };
-    let mut named = shown().filter(|c| c.call.as_ref() == Some(call));
+    let shown = commands.iter().filter(|c| c.in_dialog == dialog_open);
+    let mut named = shown.filter(|c| c.call.as_ref() == Some(call));
     let command = named.next()?;
     if named.next().is_some() {
         warn!(command = %call, "Two controls supply this command; running neither");
         return None;
     }
-    command.run.as_ref().ok().cloned()
+    match &command.offer {
+        Offer::Ready(run) => Some(run.clone()),
+        Offer::Refused(_) => None,
+    }
+}
+
+/// The item that `id` acts on without a target.
+fn first<'a>(
+    commands: &'a [PageCommand],
+    id: &CommandId,
+    dialog_open: bool,
+) -> Option<&'a CommandCall> {
+    let items = || {
+        let shown = commands.iter().filter(|c| c.in_dialog == dialog_open);
+        shown.filter(|c| c.is_for(id))
+    };
+    let mut ready = items().filter(|c| matches!(c.offer, Offer::Ready(_)));
+    ready.next()?.call.as_ref()
+}
+
+/// Puts the commands of a drawer before those of the page beside it.
+///
+/// Of a command that both supply, the drawer's is the only one. The page keeps no command on a
+/// run or its session either: with a run open in the drawer, those mean that run, also while it
+/// doesn't offer them.
+pub(super) fn cover(page: &mut Vec<PageCommand>, drawer: Vec<PageCommand>) {
+    let run_areas = [ids::RUN_CANCEL, ids::SESSION_SEND];
+    page.retain(|command| {
+        // A refusal without a call covers the actions of a run.
+        command.call.as_ref().is_some_and(|call| {
+            let on_run = run_areas.iter().any(|id| id.area() == call.id.area());
+            !on_run && !drawer.iter().any(|c| c.is_for(&call.id))
+        })
+    });
+    page.splice(0..0, drawer);
 }
 
 type Collector = RefCell<Vec<PageCommand>>;
@@ -75,10 +116,30 @@ pub(crate) fn collect<T>(
     cx: &mut Cx<AppState>,
     build: impl FnOnce(&mut Cx<AppState>) -> T,
 ) -> T {
+    let (view, commands) = gather(cx, build);
+    state.commands.set_page(commands);
+    view
+}
+
+/// Runs `build` for the run drawer, after [`collect`] for the page. The page stays in reach
+/// beside the drawer, so its commands do too, except those that the drawer [`cover`]s.
+pub(crate) fn collect_drawer<T>(
+    state: &AppState,
+    cx: &mut Cx<AppState>,
+    build: impl FnOnce(&mut Cx<AppState>) -> T,
+) -> T {
+    let (view, commands) = gather(cx, build);
+    state.commands.add_drawer(commands);
+    view
+}
+
+fn gather<T>(
+    cx: &mut Cx<AppState>,
+    build: impl FnOnce(&mut Cx<AppState>) -> T,
+) -> (T, Vec<PageCommand>) {
     let commands: Provided<Collector> = Provided::new(RefCell::default());
     let view = cx.provide(&commands, build);
-    state.commands.set_page(commands.take());
-    view
+    (view, commands.take())
 }
 
 /// Whether the controls being built supply commands. Those of a panel over the page don't.
@@ -100,7 +161,7 @@ pub(crate) fn denied(call: impl Into<CommandCall>, title: impl Into<String>, can
         supply(PageCommand {
             call: Some(call.into()),
             title: title.into(),
-            run: Err(reason),
+            offer: Offer::Refused(reason),
             in_dialog: false,
         });
     }
@@ -111,7 +172,7 @@ pub(crate) fn refusal(title: &str, reason: String) {
     supply(PageCommand {
         call: None,
         title: title.to_owned(),
-        run: Err(reason),
+        offer: Offer::Refused(reason),
         in_dialog: false,
     });
 }
@@ -125,7 +186,7 @@ fn command_tx(
     supply(PageCommand {
         call: Some(call.into()),
         title: title.into(),
-        run: Ok(Rc::new(move |state, tx| {
+        offer: Offer::Ready(Rc::new(move |state, tx| {
             handler(state, tx);
             true
         })),

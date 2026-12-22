@@ -12,6 +12,7 @@ use crate::registry::Owner;
 use crate::state::{AppState, Route, scenes};
 use crate::ui::tests::{build_scene_runtime, shortcut};
 
+mod presses;
 mod scripts;
 
 type Sent = mpsc::UnboundedReceiver<AppCommand>;
