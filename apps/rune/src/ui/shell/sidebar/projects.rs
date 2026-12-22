@@ -28,7 +28,7 @@ pub(super) fn section(state: &AppState) -> El {
             .label("New project")
             .help("New project")
             .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                s.run_command(ids::NAV_NEW_PROJECT, tx);
+                s.run_command(ids::PROJECT_NEW, tx);
             })
             .build(&theme.kit)
             .key("nav-new-project")

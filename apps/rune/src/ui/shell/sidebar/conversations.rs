@@ -59,11 +59,7 @@ fn rows(state: &AppState, theme: &UsineTheme) -> Vec<El> {
         if has_unread(older) {
             more = more.trailing(unread_dot(theme)).description("Unread");
         }
-        rows.push(more.build(
-            "nav-more-conversations",
-            theme,
-            ids::SIDEBAR_MORE_CONVERSATIONS,
-        ));
+        rows.push(more.build("nav-more-conversations", theme, ids::CONVERSATION_SHOW_MORE));
     }
     rows
 }

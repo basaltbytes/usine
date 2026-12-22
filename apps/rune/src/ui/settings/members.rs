@@ -115,7 +115,7 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
 
     let trimmed = ui.add_login.text.trim();
     let permitted = page::permitted(
-        ids::MEMBER_ADD,
+        ids::MEMBER_NEW,
         "Add member",
         state.session_can.as_ref().map(|can| &can.add_member),
     );
@@ -144,7 +144,7 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular)
         .page_action(
-            ids::MEMBER_ADD,
+            ids::MEMBER_NEW,
             "Add member",
             can_submit,
             dispatch_add_member,

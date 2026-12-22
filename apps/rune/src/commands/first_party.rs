@@ -202,7 +202,7 @@ fn destinations() -> Vec<Command> {
             },
         ),
         destination(
-            ids::NAV_NEW_PROJECT,
+            ids::PROJECT_NEW,
             "New project",
             "",
             Route::NewProject,
@@ -289,11 +289,11 @@ fn row_commands() -> Vec<Command> {
             None => s.open_run_drawer(target.to_owned()),
         }),
         opens(ids::LOOP_OPEN, settings::agents::open_loop),
-        opens(ids::NAV_AGENT, |s, agent, tx| {
+        opens(ids::AGENT_OPEN, |s, agent, tx| {
             let agent = agent.to_owned();
             s.request_navigate_tx(Route::AgentDetail { agent }, tx);
         }),
-        opens(ids::NAV_WORKER, |s, worker, tx| {
+        opens(ids::WORKER_OPEN, |s, worker, tx| {
             let worker = worker.to_owned();
             s.request_navigate_tx(Route::WorkerDetail { worker }, tx);
         }),
@@ -320,7 +320,7 @@ fn row_commands() -> Vec<Command> {
         })
         .unlisted()
         .available(AppState::shows_conversations),
-        Command::new(ids::SIDEBAR_MORE_CONVERSATIONS, "Show more", |s, _| {
+        Command::new(ids::CONVERSATION_SHOW_MORE, "Show more", |s, _| {
             s.show_more_sidebar_conversations();
         })
         .unlisted()
@@ -367,7 +367,7 @@ fn loop_commands() -> Vec<Command> {
             .when(|s: &AppState, tx: &Tx| !s.palette_open && !tx.text_focused())
     };
     vec![
-        Command::new(ids::LOOPS_SAVE, "Save the Flow", |s, _| {
+        Command::new(ids::FLOW_SAVE, "Save the Flow", |s, _| {
             loops::save_flow_changes(s);
         })
         .section(Section::Page)
@@ -429,7 +429,7 @@ fn page_commands() -> Vec<Command> {
         (ids::PROVIDER_CONNECT, Required),
         (ids::PROVIDER_DISCONNECT, Required),
         (ids::REPOSITORY_NEW, None),
-        (ids::MEMBER_ADD, None),
+        (ids::MEMBER_NEW, None),
         (ids::UPGRADE_CHECK, None),
         (ids::UPGRADE_START, Required),
     ];

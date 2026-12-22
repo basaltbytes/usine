@@ -216,7 +216,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
                     .control_size(ControlSize::Regular)
                     .disabled(saving)
                     .on_press_tx(|s: &mut AppState, tx| {
-                        s.run_command(ids::LOOPS_SAVE, tx);
+                        s.run_command(ids::FLOW_SAVE, tx);
                     })
                     .build(&theme.kit)
                     .key("loops-save-btn")

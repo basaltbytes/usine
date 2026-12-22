@@ -1864,7 +1864,7 @@ fn full_mode_palette_lists_config_routes_and_searches_tasks_and_runs() {
         "palette-item-nav.project-settings:core",
         "palette-item-nav.project-access:core",
         "palette-item-nav.project-history:core",
-        "palette-item-nav.new-project",
+        "palette-item-project.new",
         "palette-item-nav.agents",
         "palette-item-nav.workers",
         "palette-item-nav.members",

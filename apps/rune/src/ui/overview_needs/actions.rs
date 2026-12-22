@@ -350,7 +350,7 @@ pub(super) fn build_active_need_actions(
                             if compact {
                                 s.notification_tray_open = false;
                             }
-                            s.run_command(ids::NAV_WORKER.on(target_worker.as_str()), tx);
+                            s.run_command(ids::WORKER_OPEN.on(target_worker.as_str()), tx);
                         })
                         .build(&theme.kit)
                         .key(format!("{prefix}-open-worker-{need_id}")),
@@ -371,7 +371,7 @@ pub(super) fn build_active_need_actions(
                             if compact {
                                 s.notification_tray_open = false;
                             }
-                            s.run_command(ids::NAV_WORKER.on(target_worker.as_str()), tx);
+                            s.run_command(ids::WORKER_OPEN.on(target_worker.as_str()), tx);
                         })
                         .build(&theme.kit)
                         .key(format!("{prefix}-open-worker-{need_id}")),

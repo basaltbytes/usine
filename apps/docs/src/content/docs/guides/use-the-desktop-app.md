@@ -313,17 +313,18 @@ These commands work on any page where they apply:
 | `config.reload` | Apply the `keymap` and `layout` in `config.json` | None |
 | `connections.open` | Open **Connections…** | None |
 | `nav.overview` | Open **Overview** | `mod+1` |
-| `nav.conversations`, `nav.setup`, `nav.new-project`, `nav.agents`, `nav.workers`, `nav.plugins`, `nav.members`, `nav.settings`, `nav.access`, `nav.history`, `nav.tokens` | Open a page of the instance | None |
+| `nav.conversations`, `nav.setup`, `nav.agents`, `nav.workers`, `nav.plugins`, `nav.members`, `nav.settings`, `nav.access`, `nav.history`, `nav.tokens` | Open a page of the instance | None |
 | `nav.board:<project>`, `nav.tasks:<project>`, `nav.loops:<project>`, `nav.project-settings:<project>`, `nav.project-access:<project>`, `nav.project-history:<project>` | Open a page of a project | None |
-| `nav.agent:<agent>`, `nav.worker:<worker>` | Open the page of an agent or worker | None |
+| `project.new` | Open **New project** | None |
+| `agent.open:<agent>`, `worker.open:<worker>` | Open the page of an agent or worker | None |
 | `task.open:<project>/<owner>/<repository>#<number>`, `run.open:<run ID>` | Open a task or run | None |
 | `loop.open:<loop>`, such as `loop.open:core/implement` | Open a loop on its project's **Loops** page | None |
 | `conversation.open:<conversation ID>` | Open a conversation | None |
 | `conversation.new-instance` | Start a conversation that belongs to no project | None |
-| `conversation.refresh`, `sidebar.more-conversations` | Reload the conversations in the sidebar, or list 20 more | None |
+| `conversation.refresh`, `conversation.show-more` | Reload the conversations in the sidebar, or list 20 more | None |
 | `history.open:agent/<agent>`, `history.open:worker/<worker>` | Open the history of an agent or worker | None |
 | `sidebar.fold:<group>`, `sidebar.unfold:<group>` | Fold or unfold a sidebar group: `running`, `conversations`, `projects`, `agents`, `workers`, or `project:<project>` | None |
-| `loops.save` | Save pending changes on **Loops** | `mod+s` |
+| `flow.save` | Save pending changes on **Loops** | `mod+s` |
 | `flow.zoom-in` | Zoom in on **Loops > Flow** | `+`, `=`, `mod++`, `mod+=` |
 | `flow.zoom-out` | Zoom out on **Loops > Flow** | `-`, `_`, `mod+-` |
 | `flow.fit` | Fit the flow in view | `0`, `mod+0` |
@@ -336,7 +337,7 @@ These commands work while the page or run drawer offers the action. For a comman
 | `editor.edit`, `editor.delete` | Edit or delete the open entity | None |
 | `task.move:<lane ID>` | Move the task to a lane | None |
 | `task.merge[:<pull request number>]` | Merge the task's pull request | None |
-| `run.approve`, `run.retry`, `run.retry-with-current-agent`, `run.edit-and-retry`, `run.again`, `run.edit-and-run-again`, `run.resolve`, `run.cancel`, `run.apply-ci-labels` | Act on the open run, or on the newest run of a task | None |
+| `run.approve`, `run.retry`, `run.retry-with-current-agent`, `run.edit-and-retry`, `run.run-again`, `run.edit-and-run-again`, `run.resolve`, `run.cancel`, `run.apply-ci-labels` | Act on the open run, or on the newest run of a task | None |
 | `run.pick-outcome:<outcome>` | Pick the outcome of a run | None |
 | `session.send`, `session.pause`, `session.release` | Message, pause, or release a live session | None |
 | `need.approve[:<entry ID>]`, `need.cancel[:<entry ID>]`, `need.reset-budget[:<entry ID>]` | Approve or cancel a run, or reset a cycle budget, in **Needs attention** | None |
@@ -345,7 +346,7 @@ These commands work while the page or run drawer offers the action. For a comman
 | `loop.pause:<loop>`, `loop.resume:<loop>` | Pause or resume a loop, such as `core/implement` | None |
 | `worker.preflight[:<worker>]`, `plugin.preflight[:<plugin>]` | Run a preflight | None |
 | `provider.connect:<target>/<provider>`, `provider.disconnect:<target>/<provider>` | Connect or disconnect a model provider | None |
-| `repository.new`, `member.add` | Register a repository or add a member | None |
+| `repository.new`, `member.new` | Register a repository or add a member | None |
 | `upgrade.check` | Check for a server upgrade | None |
 | `upgrade.start:idle`, `upgrade.start:now` | Upgrade the server when idle or now | None |
 
