@@ -891,10 +891,9 @@ async fn remote_browser_signin_handles_pkce_guards_loopback_noweb_sse_signout_an
     })
     .await;
     let keychain_key = format!("connection:{remote_id}");
-    assert_eq!(
-        store.get(&keychain_key).expect("get").as_deref(),
-        Some(token)
-    );
+    let item = store.get(&keychain_key).expect("get").expect("token");
+    let item: Value = serde_json::from_str(&item).expect("item");
+    assert_eq!(item, json!({ "origin": origin, "token": token }));
     for path in [
         "/api/auth/app/requests",
         "/api/auth/app/token",
@@ -1707,6 +1706,7 @@ async fn version_gate_blocks_incompatible_before_any_followup_and_allows_compati
 mod hand_edits;
 mod preferences;
 mod reconnect;
+mod tokens;
 
 #[tokio::test]
 async fn startup_401_on_stored_remote_token_clears_keychain_and_lands_signed_out() {

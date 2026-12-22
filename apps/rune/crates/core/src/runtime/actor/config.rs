@@ -96,6 +96,9 @@ impl RuntimeActor {
     /// Applies what a hand edit changed. Returns whether the operator's own settings are part of it.
     fn show_hand_edits(&mut self) -> bool {
         let edits = self.config.take_edits();
+        for left in &edits.left {
+            self.follow_left_connections(left);
+        }
         if edits.connections {
             self.relink_active_target();
             self.emit_connections_updated();

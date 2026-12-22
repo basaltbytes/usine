@@ -336,12 +336,9 @@ impl RuntimeActor {
             return BootOutcome::Failed;
         }
 
-        let keychain_key = connection_id
+        let saved_token = connection_id
             .filter(|_| cli_token.is_none())
-            .map(|id| format!("connection:{id}"));
-        let saved_token = keychain_key
-            .as_deref()
-            .and_then(|key| self.saved_remote_token(key));
+            .and_then(|id| self.saved_remote_token(&id, &origin));
         let from_keychain = saved_token.is_some();
         let preflight = match self
             .preflight_remote(&origin, saved_token, cli_token, cmd_rx)
@@ -428,10 +425,8 @@ impl RuntimeActor {
             }
             Err(ApiError::Http { status: 401, .. }) => {
                 warn!(origin = %origin, "Stored remote token rejected with HTTP 401; clearing");
-                if from_keychain && let Some(ref key) = keychain_key {
-                    if let Err(err) = self.delete_remote_keychain_token(key) {
-                        warn!(key = %key, error = %err, "Failed to delete rejected remote token");
-                    }
+                if from_keychain {
+                    self.forget_active_token();
                     self.emit_connections_updated();
                 }
                 self.emit_remote_signed_out(

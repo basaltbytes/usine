@@ -109,11 +109,11 @@ When you connect to a remote instance without a stored credential, select **Sign
 2. Sign in on the instance, review the request details, and select **Approve** (see [Authorize an app or the CLI](/guides/sign-in/#authorize-an-app-or-the-cli)).
 3. Your browser returns directly to the desktop app. When the desktop URL scheme is registered, the return uses `usine-desktop://auth`. When running an unbundled build without a registered scheme, the app listens on a temporary loopback HTTP address on `127.0.0.1` to receive the return.
 
-The instance issues a device token so the app can reconnect without opening your browser. The app saves a separate token for each connection in Keychain on macOS, Credential Manager on Windows, or Secret Service on Linux. If the app can't access the keychain, it shows a notice and keeps the token in memory until you quit. Sign in again the next time you open the app.
+The instance issues a device token so the app can reconnect without opening your browser. The app saves a separate token for each connection in Keychain on macOS, Credential Manager on Windows, or Secret Service on Linux. It sends a token only to the server that issued it, so you sign in again after you change the `origin` of a connection in `config.json`. If the app can't access the keychain, it shows a notice and keeps the token in memory until you quit. Sign in again the next time you open the app.
 
 ### Recognize a macOS Keychain prompt
 
-When Usine reconnects, macOS may ask for permission to read **Usine – Remote instance sign-in**. Earlier versions save the token under the label `dev.usine.desktop`. The app keeps using that entry and updates its label the next time you sign in through the browser.
+When Usine reconnects, macOS may ask for permission to read **Usine – Remote instance sign-in**. Earlier versions save the token under the label `dev.usine.desktop`. The app keeps using that entry. The first time it reads the entry, it adds the address of the instance to it and updates its label.
 
 This request covers only the device token for the remote instance shown in Usine. It doesn't give Usine access to your model provider credentials. If you recognize the connection, select **Allow** for this request or **Always Allow** for future requests from Usine for this item. If you don't recognize it, select **Deny** and check the instance URL in **Connections…**.
 
@@ -301,11 +301,11 @@ To apply your changes without restarting the app, open the command palette and r
 - Holding a shortcut runs its command once. Only the zoom commands repeat while you hold the key.
 - While a run drawer is open, shortcuts for the page beside it still work. The `run` and `session` commands act on the run in the drawer.
 
-If an entry has an unknown key or command ID, or a target that the command can't use, the app skips it, names it in an error message, and applies the others. If another value in the file is wrong, such as an unknown `update_channel`, the app names it in the same way, uses the default, and keeps your value in the file. One wrong connection or folded lane doesn't affect the other entries. If two connections have the same `id`, the app uses the first one.
+If an entry has an unknown key or command ID, or a target that the command can't use, the app skips it, names it in an error message, and applies the others. If another value in the file is wrong, such as an unknown `update_channel`, the app names it in the same way, uses the default, and keeps your value in the file. One wrong connection or folded lane doesn't affect the other entries. If two connections have the same `id`, the app uses the first one. If you change the `id` of a connection while the app runs, you stay signed in. An error message shows a wrong value only when it looks like a command, target, or entry ID.
 
 If the file isn't valid JSON, the app keeps the current shortcuts and layout, and an alert shows the error. Until you correct the file, the app saves nothing to it, and you can't add, rename, or remove a connection or switch the update channel. To clear the alert, correct the file and select **Reload** in the alert.
 
-The same alert shows when the app can't write the file, when another program has just emptied it, or when `connections` isn't a list and a connection waits to be saved. What you fold and the connection you select are saved once the problem is gone and you select **Reload**.
+The same alert shows when the app can't write the file, when another program has just emptied it, or when `connections` isn't a list and a connection waits to be saved. What you fold and the connection you select are saved once the problem is gone and you select **Reload**. If the file is still empty, **Reload** writes it again with the shortcuts and layout that the app last read.
 
 These commands work on any page where they apply:
 

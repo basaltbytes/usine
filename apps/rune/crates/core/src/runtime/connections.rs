@@ -1,4 +1,4 @@
-//! Multi-connection management, OS keychain token lifecycle, and remote session cleanup.
+//! Multi-connection management and remote session cleanup.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -12,7 +12,6 @@ use crate::config::{
     ConfigFile, LaunchOptions, PersistedConfig, SavedConnection, new_connection_id,
     normalize_origin, normalize_path,
 };
-use crate::keychain::SecretStoreError;
 use crate::runtime::actor::{BootOutcome, RuntimeActor};
 use crate::runtime::fetch::ActiveView;
 use crate::version_gate::{VersionGateState, version_header};
@@ -106,11 +105,11 @@ impl ActiveTarget {
     /// Points this target at its entry in `config` when that entry has another ID, or is new.
     /// Returns whether it did.
     fn relink(&mut self, config: &PersistedConfig) -> bool {
-        let id = self.connection_id();
-        if id.is_some_and(|id| config.connection_by_id(id).is_some()) {
-            return false;
-        }
         let (connection_id, found) = match self {
+            Self::Local {
+                connection_id: Some(id),
+                ..
+            } if config.connection_by_id(id).is_some() => return false,
             Self::Local {
                 connection_id,
                 instance_dir,
@@ -119,28 +118,19 @@ impl ActiveTarget {
                 connection_id,
                 origin,
                 ..
-            } => (connection_id, connection_to_origin(config, origin)),
+            } => {
+                let found = config.connection_to(origin, connection_id.as_deref());
+                let found = found.map(|conn| conn.id.clone());
+                (connection_id, found)
+            }
             Self::None => return false,
         };
-        let relinked = found.is_some();
+        let relinked = found.is_some() && found != *connection_id;
         if relinked {
             *connection_id = found;
         }
         relinked
     }
-
-    pub(super) fn keychain_key(&self) -> Option<String> {
-        self.connection_id().map(|id| format!("connection:{id}"))
-    }
-}
-
-pub(super) fn connection_to_origin(config: &PersistedConfig, normalized: &str) -> Option<String> {
-    let mut connections = config.connections.iter();
-    let found = connections.find(|conn| {
-        conn.origin()
-            .is_some_and(|origin| normalize_origin(origin) == normalized)
-    });
-    found.map(|conn| conn.id.clone())
 }
 
 fn connection_to_dir(config: &PersistedConfig, normalized: &Path) -> Option<String> {
@@ -160,7 +150,8 @@ pub(super) fn resolve_initial_target(
 ) -> ActiveTarget {
     if let Some(raw_origin) = &options.origin {
         let normalized = normalize_origin(raw_origin);
-        let existing_id = connection_to_origin(config.values(), &normalized);
+        let existing = config.values().connection_to(&normalized, None);
+        let existing_id = existing.map(|conn| conn.id.clone());
 
         match options.resolve_remote_token() {
             Ok(Some(token)) => {
@@ -298,21 +289,6 @@ impl RuntimeActor {
             .with_client_version(self.effective_client_version(origin)))
     }
 
-    pub(super) fn saved_remote_token(&mut self, key: &str) -> Option<String> {
-        if self.secret_store.status().is_available() {
-            self.snapshot.phase = ServerPhase::CheckingSavedSignIn;
-            self.emit_snapshot();
-        }
-        match self.read_remote_keychain_token(key) {
-            Ok(token) => token.filter(|token| !token.trim().is_empty()),
-            Err(err) => {
-                warn!(%key, error = %err, "Failed to read remote token from secret store");
-                self.emit_connections_updated();
-                None
-            }
-        }
-    }
-
     pub(super) fn build_local_client(
         &self,
         base_url: &str,
@@ -341,32 +317,8 @@ impl RuntimeActor {
             return;
         };
         info!(connection_id = %id, old_id = ?old, "config.json has the running connection under another ID");
-        if let Some((old, origin)) = old.zip(self.active_target.origin()) {
-            self.move_sign_in(&old, &id, origin);
-        }
         self.sink
             .emit(BackendEvent::RunningConnectionRelinked { id });
-    }
-
-    /// Moves the token for the server `origin` from connection `from` to `to`, unless `to` has its
-    /// own or `from` is still in the file.
-    pub(super) fn move_sign_in(&self, from: &str, to: &str, origin: &str) {
-        if from == to || self.config.has_remote_entry(from, origin) {
-            return;
-        }
-        let [old_key, key] = [from, to].map(|id| format!("connection:{id}"));
-        let moved = self.read_remote_keychain_token(&old_key).and_then(|token| {
-            let Some(token) = token else {
-                return Ok(());
-            };
-            if self.read_remote_keychain_token(&key)?.is_none() {
-                self.store_remote_keychain_token(&key, &token)?;
-            }
-            self.delete_remote_keychain_token(&old_key)
-        });
-        if let Err(err) = moved {
-            warn!(connection_id = %to, old_id = %from, error = %err, "Failed to move a sign-in to a new ID");
-        }
     }
 
     pub(super) fn active_remote_device_token_name(&self) -> Option<String> {
@@ -376,62 +328,6 @@ impl RuntimeActor {
             .connection_by_id(id)
             .and_then(SavedConnection::device_token_name)
             .map(ToOwned::to_owned)
-    }
-
-    /// Reads a remote credential from the secret store, re-emitting `ConnectionsUpdated` if the
-    /// keychain transitioned from available to unavailable during the lookup.
-    pub(super) fn read_remote_keychain_token(
-        &self,
-        key: &str,
-    ) -> Result<Option<String>, SecretStoreError> {
-        let was_available = self.secret_store.status().is_available();
-        let result = self.secret_store.get(key);
-        if was_available && !self.secret_store.status().is_available() {
-            self.emit_connections_updated();
-        }
-        result
-    }
-
-    /// Writes a remote credential to the secret store, re-emitting `ConnectionsUpdated` if the
-    /// keychain transitioned from available to unavailable during the write.
-    pub(super) fn store_remote_keychain_token(
-        &self,
-        key: &str,
-        secret: &str,
-    ) -> Result<(), SecretStoreError> {
-        let was_available = self.secret_store.status().is_available();
-        let result = self.secret_store.set(key, secret);
-        if was_available && !self.secret_store.status().is_available() {
-            self.emit_connections_updated();
-        }
-        result
-    }
-
-    /// Deletes a remote credential from the secret store, re-emitting `ConnectionsUpdated` if the
-    /// keychain transitioned from available to unavailable during the deletion.
-    pub(super) fn delete_remote_keychain_token(&self, key: &str) -> Result<(), SecretStoreError> {
-        let was_available = self.secret_store.status().is_available();
-        let result = self.secret_store.delete(key);
-        if was_available && !self.secret_store.status().is_available() {
-            self.emit_connections_updated();
-        }
-        result
-    }
-
-    pub(super) fn delete_active_remote_keychain_token(&self) {
-        if !self.active_target.is_remote() {
-            return;
-        }
-        let Some(key) = self.active_target.keychain_key() else {
-            return;
-        };
-        if let Err(err) = self.delete_remote_keychain_token(&key) {
-            warn!(
-                key = %key,
-                error = %err,
-                "Failed to delete remote token from secret store"
-            );
-        }
     }
 
     pub(super) fn prepare_for_connection_switch(&mut self) {
@@ -549,19 +445,8 @@ impl RuntimeActor {
             return false;
         }
 
-        let copy_remains = existing
-            .origin()
-            .is_some_and(|origin| self.config.has_remote_entry(id, origin));
-        if existing.is_remote() && !copy_remains {
-            let key = existing.keychain_key();
-            if let Err(err) = self.delete_remote_keychain_token(&key) {
-                warn!(
-                    connection_id = %id,
-                    key = %key,
-                    error = %err,
-                    "Failed to remove keychain token while deleting remote connection"
-                );
-            }
+        if let Some(origin) = existing.origin() {
+            self.forget_removed_token(id, origin);
         }
 
         if !was_active {
@@ -699,7 +584,7 @@ impl RuntimeActor {
             return;
         }
         warn!(message = %message, "Remote session unauthorized (HTTP 401); clearing stored token");
-        self.delete_active_remote_keychain_token();
+        self.forget_active_token();
         self.bump_gen();
         self.stop_sse_nowait();
         self.client = None;

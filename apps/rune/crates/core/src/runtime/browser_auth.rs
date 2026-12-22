@@ -19,7 +19,7 @@ use crate::auth_flow::{
 use crate::commands::{AppCommand, BackendEvent, BrowserAuthState};
 use crate::config::{new_connection_id, normalize_origin};
 use crate::runtime::actor::RuntimeActor;
-use crate::runtime::connections::{ActiveTarget, connection_to_origin};
+use crate::runtime::connections::ActiveTarget;
 use crate::runtime::fetch::InternalEvent;
 use crate::runtime::refresh::{RefreshSlot, SlotOptions};
 use crate::version_gate::{VersionGateState, evaluate_versions, version_header};
@@ -65,6 +65,7 @@ impl fmt::Debug for RedactedUrl {
 /// Active PKCE browser authorization request awaiting a return callback.
 pub(super) struct PendingBrowserAuth {
     pub connection_id: String,
+    pub saved_connection: bool,
     pub origin: String,
     pub request_id: String,
     pub pkce: PkcePair,
@@ -78,6 +79,8 @@ pub(super) struct PendingBrowserAuth {
 #[derive(Debug)]
 pub(crate) struct BrowserAuthPreparedEvent {
     pub connection_id: String,
+    /// Whether the sign-in is for a connection that `config.json` had when it started.
+    pub saved_connection: bool,
     pub origin: String,
     pub enrolling_first_member: bool,
     pub preflight_versions: Option<ApiVersions>,
@@ -104,6 +107,7 @@ pub(crate) enum BrowserAuthPreparedOutcome {
 #[derive(Debug)]
 pub(crate) struct BrowserAuthExchangedEvent {
     pub connection_id: String,
+    pub saved_connection: bool,
     pub origin: String,
     pub device_token_name: String,
     pub outcome: BrowserAuthExchangeOutcome,
@@ -174,6 +178,8 @@ impl RuntimeActor {
             }
         };
 
+        let saved = self.config.values().connection_to(&origin, None);
+        let saved_connection = saved.is_some();
         let seq = self.browser_auth_seq;
         let my_gen = self.current_gen();
         let already_verified = self.active_target.origin() == Some(origin.as_str())
@@ -223,6 +229,7 @@ impl RuntimeActor {
                                 seq,
                                 BrowserAuthPreparedEvent {
                                     connection_id,
+                                    saved_connection,
                                     origin,
                                     enrolling_first_member: false,
                                     preflight_versions,
@@ -247,6 +254,7 @@ impl RuntimeActor {
                             seq,
                             BrowserAuthPreparedEvent {
                                 connection_id,
+                                saved_connection,
                                 origin,
                                 enrolling_first_member: false,
                                 preflight_versions: None,
@@ -267,6 +275,7 @@ impl RuntimeActor {
                             seq,
                             BrowserAuthPreparedEvent {
                                 connection_id,
+                                saved_connection,
                                 origin: origin.clone(),
                                 enrolling_first_member: false,
                                 preflight_versions: None,
@@ -289,6 +298,7 @@ impl RuntimeActor {
                 seq,
                 BrowserAuthPreparedEvent {
                     connection_id,
+                    saved_connection,
                     origin,
                     enrolling_first_member: false,
                     preflight_versions,
@@ -340,6 +350,7 @@ impl RuntimeActor {
                 seq,
                 BrowserAuthPreparedEvent {
                     connection_id,
+                    saved_connection: false,
                     origin,
                     enrolling_first_member: true,
                     preflight_versions: None,
@@ -418,6 +429,7 @@ impl RuntimeActor {
 
                 self.pending_browser_auth = Some(PendingBrowserAuth {
                     connection_id: prepared.connection_id.clone(),
+                    saved_connection: prepared.saved_connection,
                     origin: prepared.origin.clone(),
                     request_id: request_id.clone(),
                     pkce,
@@ -567,6 +579,7 @@ impl RuntimeActor {
                             seq,
                             exchanged: Box::new(BrowserAuthExchangedEvent {
                                 connection_id,
+                                saved_connection: pending.saved_connection,
                                 origin,
                                 device_token_name,
                                 outcome,
@@ -634,27 +647,50 @@ impl RuntimeActor {
                 true
             }
             BrowserAuthExchangeOutcome::RemoteToken(token) => {
-                let conn_id = if self
-                    .config
-                    .values()
-                    .connection_by_id(&exchanged.connection_id)
-                    .is_some()
-                {
-                    exchanged.connection_id.clone()
-                } else {
-                    let origin = exchanged.origin.clone();
-                    let new_id = new_connection_id();
-                    self.keep_preference(move |config| {
-                        config.upsert_remote_connection_as(new_id.clone(), origin.clone(), None)
-                    })
+                let signed_in = exchanged.connection_id.clone();
+                let origin = exchanged.origin.clone();
+                let saved_connection = exchanged.saved_connection;
+                let new_id = new_connection_id();
+                let token_name = Some(exchanged.device_token_name);
+                // The file can have changed during the sign-in, so this reads it before it decides
+                // which connection the token belongs to.
+                let conn_id = self.keep_preference(move |config| {
+                    let found = config.connection_to(&origin, Some(&signed_in));
+                    let id = match found {
+                        Some(connection) => connection.id.clone(),
+                        None if saved_connection => return None,
+                        None => {
+                            let (new_id, origin) = (new_id.clone(), origin.clone());
+                            config.upsert_remote_connection_as(new_id, origin, None)
+                        }
+                    };
+                    config.set_remote_device_token_name(&id, token_name.clone());
+                    config.set_active_connection(&id);
+                    Some(id)
+                });
+                let Some(conn_id) = conn_id else {
+                    warn!(
+                        connection_id = %exchanged.connection_id,
+                        "Discarded a sign-in, because no connection has its server any more"
+                    );
+                    self.sink.emit(BackendEvent::BrowserAuthStateChanged(
+                        BrowserAuthState::Failed {
+                            connection_id: exchanged.connection_id,
+                            origin: exchanged.origin,
+                            message: "The sign-in wasn't saved, because no connection has this \
+                                      server any more."
+                                .to_owned(),
+                        },
+                    ));
+                    return true;
                 };
-                let keychain_key = format!("connection:{conn_id}");
-                if let Err(err) = self.store_remote_keychain_token(&keychain_key, token.as_str()) {
+                if let Err(err) = self.store_token(&conn_id, &exchanged.origin, token.as_str()) {
                     warn!(
                         connection_id = %conn_id,
                         error = %err,
                         "Failed to store remote device token in secret store"
                     );
+                    self.emit_connections_updated();
                     self.sink.emit(BackendEvent::BrowserAuthStateChanged(
                         BrowserAuthState::Failed {
                             connection_id: conn_id,
@@ -664,21 +700,6 @@ impl RuntimeActor {
                     ));
                     return true;
                 }
-
-                let stored_id = conn_id.clone();
-                let signed_in = conn_id;
-                let origin = normalize_origin(&exchanged.origin);
-                let token_name = Some(exchanged.device_token_name);
-                let conn_id = self.keep_preference(move |config| {
-                    // A file that could not be read until now can have the server under another ID.
-                    let listed = config.connection_by_id(&signed_in).is_some();
-                    let other = (!listed).then(|| connection_to_origin(config, &origin));
-                    let id = other.flatten().unwrap_or_else(|| signed_in.clone());
-                    config.set_remote_device_token_name(&id, token_name.clone());
-                    config.set_active_connection(&id);
-                    id
-                });
-                self.move_sign_in(&stored_id, &conn_id, &exchanged.origin);
                 self.options.origin = None;
                 self.options.token_file = None;
                 self.active_target = ActiveTarget::Remote {

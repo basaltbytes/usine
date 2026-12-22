@@ -12,6 +12,7 @@ mod reads;
 mod refresh;
 mod setup_flow;
 mod smoke;
+mod tokens;
 mod updates;
 #[cfg(test)]
 mod wave_b1_tests;

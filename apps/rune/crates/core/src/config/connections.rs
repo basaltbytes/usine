@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
+use url::{Origin, Url};
 use uuid::Uuid;
 
 use super::{PersistedConfig, display_origin_host, normalize_path};
@@ -40,6 +41,16 @@ pub struct SavedConnection {
 /// Normalizes a remote server origin URL by trimming whitespace and trailing slashes.
 pub fn normalize_origin(origin: &str) -> String {
     origin.trim().trim_end_matches('/').to_owned()
+}
+
+/// Returns whether two URLs name the same server: scheme, host, and port, where a missing port is
+/// the default one of the scheme. A text that is not such a URL names no server.
+pub(crate) fn same_origin(a: &str, b: &str) -> bool {
+    let origin = |raw: &str| {
+        let url = Url::parse(raw.trim()).ok()?;
+        Some(url.origin()).filter(Origin::is_tuple)
+    };
+    origin(a).is_some_and(|a| origin(b) == Some(a))
 }
 
 impl SavedConnection {
@@ -93,6 +104,11 @@ impl SavedConnection {
         }
     }
 
+    /// Returns whether this entry targets the remote server `origin`.
+    pub(crate) fn is_to(&self, origin: &str) -> bool {
+        self.origin().is_some_and(|own| same_origin(own, origin))
+    }
+
     /// Returns the local instance directory path, or `None` for remote connections.
     pub fn instance_dir(&self) -> Option<&Path> {
         match &self.kind {
@@ -109,11 +125,6 @@ impl SavedConnection {
             } => device_token_name.as_deref(),
             ConnectionKind::Local { .. } => None,
         }
-    }
-
-    /// Returns the OS keychain lookup key associated with this connection.
-    pub fn keychain_key(&self) -> String {
-        format!("connection:{}", self.id)
     }
 }
 
@@ -219,10 +230,8 @@ impl PersistedConfig {
         let now = Utc::now().timestamp();
         let cleaned_name = clean_name(name);
 
-        if let Some(existing) = self.connections.iter_mut().find(|conn| {
-            conn.origin()
-                .is_some_and(|existing_origin| normalize_origin(existing_origin) == normalized)
-        }) {
+        let mut connections = self.connections.iter_mut();
+        if let Some(existing) = connections.find(|conn| conn.is_to(&normalized)) {
             if let Some(custom_name) = cleaned_name {
                 existing.name = custom_name;
             }
@@ -338,6 +347,14 @@ impl PersistedConfig {
     /// Looks up a saved connection by `id`.
     pub fn connection_by_id(&self, id: &str) -> Option<&SavedConnection> {
         self.connections.iter().find(|conn| conn.id == id)
+    }
+
+    /// Returns a saved connection to the server `origin`: the one with `id` when it is one of them.
+    pub(crate) fn connection_to(&self, origin: &str, id: Option<&str>) -> Option<&SavedConnection> {
+        let to_origin = || self.connections.iter().filter(|conn| conn.is_to(origin));
+        to_origin()
+            .find(|conn| Some(conn.id.as_str()) == id)
+            .or_else(|| to_origin().next())
     }
 }
 
@@ -473,7 +490,6 @@ mod tests {
         assert!(remote.is_remote());
         assert_eq!(remote.origin(), Some("https://usine.example.com"));
         assert_eq!(remote.name, "usine.example.com");
-        assert_eq!(remote.keychain_key(), format!("connection:{remote_id}"));
 
         let dedup_remote_id = cfg.upsert_remote_connection(
             "https://usine.example.com///".to_owned(),
@@ -546,6 +562,31 @@ mod tests {
         assert!(loaded.remove_connection(&local_a_id).is_some());
         assert!(loaded.connections.is_empty());
         assert_eq!(loaded.active_connection_id, None);
+    }
+
+    /// Catches a token that goes to another server, or that is lost because the same server is
+    /// written in another way.
+    #[test]
+    fn an_origin_is_a_scheme_a_host_and_a_port() {
+        let origin = "https://usine.example.com";
+        for same in [
+            "https://usine.example.com/",
+            " HTTPS://Usine.Example.com:443/path?query ",
+        ] {
+            assert!(same_origin(origin, same), "{same}");
+        }
+        for other in [
+            "http://usine.example.com:443",
+            "https://usine.example.com:8443",
+            "https://usine.example.com.evil.example",
+            "https://usine.example.com@evil.example",
+            "usine.example.com",
+            "",
+        ] {
+            assert!(!same_origin(origin, other), "{other}");
+            assert!(!same_origin(other, origin), "{other}");
+        }
+        assert!(!same_origin("usine.example.com", "usine.example.com"));
     }
 
     #[test]

@@ -5,6 +5,7 @@ use std::fmt;
 use serde_json::{Map, Value};
 
 use super::{REST, Slot};
+use crate::commands::{is_id_like, json_type};
 use crate::registry::Owner;
 
 /// A part of the operator's layout that has no effect.
@@ -68,9 +69,13 @@ pub(super) fn unresolved<const N: usize>(
 ) -> Vec<SkippedEntry> {
     let mut skipped = Vec::new();
     for (name, slot) in slots {
-        skipped.extend(slot.unknown().into_iter().map(|id| SkippedEntry {
-            part: format!("{name} \"{id}\""),
-            reason: SkipReason::UnknownEntry,
+        skipped.extend(slot.unknown().into_iter().map(|id| {
+            let (part, reason) = if is_id_like(id) {
+                (format!("{name} \"{id}\""), SkipReason::UnknownEntry)
+            } else {
+                (format!("{name}, a string"), SkipReason::NotAnId)
+            };
+            SkippedEntry { part, reason }
         }));
     }
     skipped
@@ -109,8 +114,11 @@ pub(super) fn apply<const N: usize>(
         };
         let ids = list.map(|list| {
             let mut ids: Vec<String> = Vec::new();
-            for item in list {
-                let part = format!("{name} {item}");
+            for (index, item) in list.iter().enumerate() {
+                let part = match item.as_str() {
+                    Some(id) if id == REST || is_id_like(id) => format!("{name} \"{id}\""),
+                    _ => format!("{name}[{index}], {}", json_type(item)),
+                };
                 match item.as_str() {
                     None => skip(part, SkipReason::NotAnId),
                     Some(id) if ids.iter().any(|seen| seen == id) => {
