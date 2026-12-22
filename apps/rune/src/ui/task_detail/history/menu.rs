@@ -1,11 +1,12 @@
-use crate::commands::{CommandId, ids, page};
+use crate::commands::page::{self, PageControl};
+use crate::commands::{CommandId, ids};
 use crate::state::{AppState, Route, RunEditFormState, RunEditIntent, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::surface_card;
 use crate::ui::run::parts::short_prefix;
 use crate::ui::stall::retry_description;
-use rune::{Color, Cursor, El, TextEdit, col, el, row, text};
+use rune::{Color, Cursor, El, TextEdit, Tx, col, el, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Placement, Popover, Select,
     SelectAppearance, SelectOption, SelectState, TextArea,
@@ -336,7 +337,9 @@ fn step_menu_item(
                 .color(ink),
         );
     item = match command {
-        Some(command) => item.on_press_tx(page::action(command, label, on_press)),
+        Some(command) => item.page_press(command, label, move |s: &mut AppState, _: &mut Tx| {
+            on_press(s)
+        }),
         None => item.on_press(on_press),
     };
     if let Some(help) = tip {

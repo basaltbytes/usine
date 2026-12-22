@@ -5,12 +5,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::{Cx, Provided, Tx, provided};
-use rune_kit::Button;
+use rune::{Cursor, Cx, El, Provided, Tx, provided};
+use rune_kit::{Button, IconButton};
 use tracing::warn;
 use usine_rune_core::api::types::Can;
 
-use super::{CommandCall, CommandId, Entry, Handler, Section, ids};
+use super::{Accepts, CommandCall, CommandId, Entry, Handler, Section, ids};
 use crate::state::AppState;
 
 pub(crate) struct PageCommand {
@@ -79,19 +79,11 @@ impl PageCommand {
 
 /// The handler of the one command that `call` names. Two that share an ID and a target can't be
 /// told apart, so neither runs. A dialog holds back the page under it.
-///
-/// Without a target, a command that `defaults_to_first` acts on the first item that allows it.
 pub(super) fn handler(
     commands: &[PageCommand],
     call: &CommandCall,
-    defaults_to_first: bool,
     dialog_open: bool,
 ) -> Option<Handler> {
-    let call = if defaults_to_first && call.target.is_none() {
-        first(commands, &call.id, dialog_open)?
-    } else {
-        call
-    };
     let shown = commands.iter().filter(|c| c.in_dialog == dialog_open);
     let mut named = shown.filter(|c| c.call.as_ref() == Some(call));
     let command = named.next()?;
@@ -259,6 +251,33 @@ pub(crate) fn dialog_command(
     command_tx(call, title, true, move |s, _| handler(s));
 }
 
+/// The commands that cover one of a page, and what each accepts now.
+struct Covers(Vec<(CommandId, Accepts)>);
+
+/// Runs `build`, in which [`runs`] knows the commands that cover one of a page.
+pub(crate) fn with_covers<T>(
+    state: &AppState,
+    cx: &mut Cx<AppState>,
+    build: impl FnOnce(&mut Cx<AppState>) -> T,
+) -> T {
+    let covers = state.commands.covers(state);
+    // Memoized content builds again for each value provided, so provide none that is empty.
+    if covers.is_empty() {
+        return build(cx);
+    }
+    cx.provide(&Provided::new(Covers(covers)), build)
+}
+
+/// Whether a press on the control of `call` runs a command: the page's own, or the one that covers
+/// it, if that can run for this control now.
+pub(crate) fn runs(call: &CommandCall) -> bool {
+    provided::<Covers>().is_none_or(|covers| {
+        let mut covers = covers.0.iter();
+        let cover = covers.find(|(id, _)| *id == call.id);
+        cover.is_none_or(|(_, accepts)| accepts(call.target.as_deref()))
+    })
+}
+
 /// The handler for a press on the control of `call`. It runs the command that covers the page's
 /// own, if there is one, and `handler` otherwise.
 pub(crate) fn press<F: Fn(&mut AppState, &mut Tx) + Clone + 'static>(
@@ -273,28 +292,6 @@ pub(crate) fn press<F: Fn(&mut AppState, &mut Tx) + Clone + 'static>(
             handler(state, tx);
         }
     }
-}
-
-/// Supplies the command of a control, and returns the handler for the control's press.
-pub(crate) fn action_tx<F: Fn(&mut AppState, &mut Tx) + Clone + 'static>(
-    call: impl Into<CommandCall>,
-    title: impl Into<String>,
-    handler: F,
-) -> impl Fn(&mut AppState, &mut Tx) + Clone + 'static {
-    let call = call.into();
-    command_tx(call.clone(), title, false, handler.clone());
-    press(call, handler)
-}
-
-/// [`action_tx`] for a handler without a `Tx`.
-pub(crate) fn action<F: Fn(&mut AppState) + Clone + 'static>(
-    call: impl Into<CommandCall>,
-    title: impl Into<String>,
-    handler: F,
-) -> impl Fn(&mut AppState, &mut Tx) + Clone + 'static {
-    action_tx(call, title, move |state: &mut AppState, _: &mut Tx| {
-        handler(state);
-    })
 }
 
 /// Supplies a disabled command for a permission refusal. Older responses omit the capability.
@@ -323,9 +320,64 @@ pub(crate) fn takes(
     }
 }
 
+/// A control that runs a command of the page.
+pub(crate) trait PageControl: Sized {
+    fn on_command(self, run: impl Fn(&mut AppState, &mut Tx) + 'static) -> Self;
+
+    /// Shows that a press does nothing.
+    fn refused(self) -> Self;
+
+    /// Runs `handler` on a press, and supplies it as the command `call`. The control is disabled
+    /// unless a press [runs] something.
+    fn page_press(
+        self,
+        call: impl Into<CommandCall>,
+        title: impl Into<String>,
+        handler: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
+    ) -> Self {
+        let call = call.into();
+        command_tx(call.clone(), title, false, handler.clone());
+        if runs(&call) {
+            self.on_command(press(call, handler))
+        } else {
+            self.refused()
+        }
+    }
+}
+
+impl PageControl for Button {
+    fn on_command(self, run: impl Fn(&mut AppState, &mut Tx) + 'static) -> Self {
+        self.on_press_tx(run)
+    }
+
+    fn refused(self) -> Self {
+        self.disabled(true)
+    }
+}
+
+impl PageControl for IconButton {
+    fn on_command(self, run: impl Fn(&mut AppState, &mut Tx) + 'static) -> Self {
+        self.on_press_tx(run)
+    }
+
+    fn refused(self) -> Self {
+        self.disabled(true)
+    }
+}
+
+impl PageControl for El {
+    fn on_command(self, run: impl Fn(&mut AppState, &mut Tx) + 'static) -> Self {
+        self.on_press_tx(run)
+    }
+
+    fn refused(self) -> Self {
+        self.disabled(true).cursor(Cursor::Default)
+    }
+}
+
 pub(crate) trait PageButton {
-    /// Runs `handler` on a press, and supplies it as the command `call`. The button is disabled
-    /// unless the item takes the command.
+    /// [`PageControl::page_press`] for a button that is also disabled unless the item takes the
+    /// command.
     fn page_action(
         self,
         call: impl Into<CommandCall>,
@@ -346,7 +398,7 @@ impl PageButton for Button {
         match takes {
             Takes::Yes => {
                 let handler = Rc::new(handler);
-                self.on_press_tx(action(call, title, move |s: &mut AppState| handler(s)))
+                self.page_press(call, title, move |s: &mut AppState, _: &mut Tx| handler(s))
             }
             Takes::Held => {
                 held(call);

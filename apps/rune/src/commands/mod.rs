@@ -35,6 +35,8 @@ pub type Handler = Rc<dyn Fn(&mut AppState, &mut Tx) -> bool>;
 type Shared<T> = Rc<dyn Fn(&AppState) -> T>;
 type TargetHandler = Rc<dyn Fn(&mut AppState, &str, &mut Tx) -> bool>;
 type TargetForm = Rc<dyn Fn(&str) -> bool>;
+/// Whether a command runs for a target, or without one.
+type Accepts = Rc<dyn Fn(Option<&str>) -> bool>;
 type KeyContext = Rc<dyn Fn(&AppState, &Tx) -> bool>;
 
 /// What a command's handler can return: whether it did something, or nothing when it always does.
@@ -57,9 +59,11 @@ impl Outcome for bool {
 /// A command's name, in the form `area.verb`.
 ///
 /// A script puts its own name in place of the area, as in `acme.sync`, so that two scripts don't
-/// cover each other's commands. IDs of slot entries follow the same rule. To replace a command of
-/// the app, a script registers one with the app's ID. The app's control, key, and palette row then
-/// run it. When it takes a target, it gets the one of the control.
+/// cover each other's commands. IDs of slot entries follow the same rule.
+///
+/// To replace a command of the app, a script registers one with the app's ID. Each control, key,
+/// and palette row of the app's command then runs the script's with the target it has, which a
+/// command made with [`Command::new`] ignores.
 ///
 /// The name can't hold a colon, which starts the target in `config.json`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -516,50 +520,48 @@ impl Commands {
     /// The handler of `call`, or `None` when it can't run now.
     fn handler(&self, call: &CommandCall, state: &AppState) -> Option<Handler> {
         let command = self.get(&call.id)?;
-        if call.target.is_none()
-            && call.id.area() == ids::NEED_APPROVE.area()
-            && !matches!(command.run, Run::App(_))
-            && crate::ui::overview_needs::asks_to_confirm(state)
-        {
-            return None;
-        }
         let page = self.page.borrow();
-        let first = match (&command.run, &call.target) {
-            (Run::On { .. }, None)
-                if page_target(&self.registered, &call.id) == Some(PageTarget::Optional) =>
-            {
-                page::first(&page, &call.id, crate::ui::shell::dialog_open(state))
+        let dialog = crate::ui::shell::dialog_open(state);
+        let on_first = call.target.is_none()
+            && !matches!(command.run, Run::App(_))
+            && page_target(&self.registered, &call.id) == Some(PageTarget::Optional);
+        let call = if on_first {
+            let on_need = call.id.area() == ids::NEED_APPROVE.area();
+            if on_need && crate::ui::overview_needs::asks_to_confirm(state) {
+                return None;
             }
-            _ => None,
+            page::first(&page, &call.id, dialog)?
+        } else {
+            call
         };
-        let call = first.unwrap_or(call);
-        if (command.available)(state) != Availability::Available {
+        let accepts = command.accepts(names_page_item(&self.registered, call), state);
+        if !accepts(call.target.as_deref()) {
             return None;
         }
-        if let (Some(reads), Some(target)) = (&command.target_form, &call.target)
-            && !reads(target)
-        {
-            return None;
+        match &command.run {
+            Run::App(run) => Some(run.clone()),
+            Run::On { run, .. } => {
+                let (run, target) = (run.clone(), call.target.clone()?);
+                Some(Rc::new(move |s, tx| run(s, &target, tx)))
+            }
+            Run::Page(_) => page::handler(&page, call, dialog),
         }
-        match (&command.run, &call.target) {
-            (Run::App(run), None) => Some(run.clone()),
-            (Run::App(run), Some(_)) if names_page_item(&self.registered, call) => {
-                Some(run.clone())
-            }
-            (Run::On { targets, run }, Some(target)) => {
-                let accepts = targets
-                    .as_ref()
-                    .is_none_or(|list| list(state).iter().any(|item| item.id == *target));
-                let (run, target) = (run.clone(), target.clone());
-                accepts.then(|| -> Handler { Rc::new(move |s, tx| run(s, &target, tx)) })
-            }
-            (Run::Page(target), _) => {
-                let first = *target == PageTarget::Optional;
-                let dialog = crate::ui::shell::dialog_open(state);
-                page::handler(&page, call, first, dialog)
-            }
-            _ => None,
-        }
+    }
+
+    /// The commands that cover one of a page, and what each accepts now.
+    fn covers(&self, state: &AppState) -> Vec<(CommandId, Accepts)> {
+        let commands = self.registered.covering();
+        let covers = commands.filter(|command| {
+            !matches!(command.run, Run::Page(_))
+                && page_target(&self.registered, &command.id).is_some()
+        });
+        covers
+            .map(|command| {
+                let id = command.id.clone();
+                let targeted = names_page_item(&self.registered, &id.clone().into());
+                (id, command.accepts(targeted, state))
+            })
+            .collect()
     }
 
     /// Replaces the commands that the page supplied in the previous render.
@@ -630,13 +632,44 @@ fn page_target(commands: &Registry<Command>, id: &CommandId) -> Option<PageTarge
         })
 }
 
-/// Whether the target of `call` is one that the page's own command takes. A command without
-/// targets that covers it runs for any of them.
+/// Whether a command with the ID of `call` takes a target, also while another command covers it.
+/// A command without targets that covers one runs for any of them.
 fn names_page_item(commands: &Registry<Command>, call: &CommandCall) -> bool {
-    page_target(commands, &call.id).is_some_and(|target| target != PageTarget::None)
+    commands
+        .layers(&call.id.0)
+        .any(|command| match command.run {
+            Run::App(_) => false,
+            Run::On { .. } => true,
+            Run::Page(target) => target != PageTarget::None,
+        })
 }
 
 impl Command {
+    /// What the command accepts now. `covers_targets` tells whether it covers one that takes a
+    /// target.
+    fn accepts(&self, covers_targets: bool, state: &AppState) -> Accepts {
+        if (self.available)(state) != Availability::Available {
+            return Rc::new(|_| false);
+        }
+        let run: Accepts = match &self.run {
+            Run::App(_) => Rc::new(move |target| target.is_none() || covers_targets),
+            Run::On { targets, .. } => {
+                let items = targets.as_ref().map(|list| list(state));
+                Rc::new(move |target| {
+                    let listed = |items: &Vec<Target>| {
+                        items.iter().any(|item| Some(item.id.as_str()) == target)
+                    };
+                    target.is_some() && items.as_ref().is_none_or(listed)
+                })
+            }
+            Run::Page(_) => Rc::new(|_| true),
+        };
+        let Some(reads) = self.target_form.clone() else {
+            return run;
+        };
+        Rc::new(move |target| target.is_none_or(|target| reads(target)) && run(target))
+    }
+
     fn list(&self, state: &AppState, entries: &mut Vec<Entry>) {
         let (enabled, reason) = match (self.available)(state) {
             Availability::Available => (true, None),

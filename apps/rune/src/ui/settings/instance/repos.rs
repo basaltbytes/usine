@@ -2,12 +2,13 @@
 
 use std::collections::HashSet;
 
-use rune::{Cursor, El, ScrollSpec, TextEdit, col, icon, row, text};
+use rune::{Cursor, El, ScrollSpec, TextEdit, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar, TextInput};
 use usine_rune_core::api::types::RepositoryConfigView;
 use usine_rune_core::commands::AppCommand;
 
-use crate::commands::{ids, page};
+use crate::commands::ids;
+use crate::commands::page::{self, PageControl};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
@@ -108,7 +109,11 @@ pub(crate) fn repository_picker(state: &AppState, theme: &UsineTheme) -> (Option
         if picker_open || !enabled {
             button.on_press(toggle)
         } else {
-            button.on_press_tx(page::action(ids::REPOSITORY_NEW, "New repository", toggle))
+            button.page_press(
+                ids::REPOSITORY_NEW,
+                "New repository",
+                move |s: &mut AppState, _: &mut Tx| toggle(s),
+            )
         }
         .build(&theme.kit)
         .key("instance-new-repo-toggle")

@@ -546,7 +546,7 @@ fn build_planned_button(
     let mut btn = Button::new(action.label())
         .variant(variant)
         .control_size(target.action_size())
-        .disabled(busy)
+        .disabled(busy || !page::runs(&action.command().into()))
         .on_press_tx(planned_press(action, run, target));
     if matches!(action, PlannedAction::Approve) {
         btn = btn.icon(&icons::CHECK);
@@ -563,6 +563,7 @@ fn build_overflow_menu_item(
 ) -> El {
     let prefix = target.key_prefix();
     let key = format!("{prefix}-more-{}", action.key_slug());
+    let refused = busy || !page::runs(&action.command().into());
     let is_danger = matches!(action, PlannedAction::Cancel);
     let ink = if is_danger {
         theme.colors.run_failed
@@ -583,7 +584,7 @@ fn build_overflow_menu_item(
         .center_y()
         .radius(theme.kit.radius.sm)
         .hover(hover_bg)
-        .cursor(if busy {
+        .cursor(if refused {
             Cursor::Default
         } else {
             Cursor::Pointer
@@ -594,7 +595,7 @@ fn build_overflow_menu_item(
                 .color(ink),
         );
 
-    if !busy {
+    if !refused {
         item = item.on_press_tx(planned_press(action, run, target));
     }
     item

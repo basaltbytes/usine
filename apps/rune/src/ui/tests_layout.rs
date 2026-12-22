@@ -63,7 +63,7 @@ pub(crate) fn mount_scene(
 }
 
 /// The accessibility node of the element `key`.
-pub(super) fn accessibility_node(rt: &Runtime<AppState>, key: &str) -> Value {
+pub(crate) fn accessibility_node(rt: &Runtime<AppState>, key: &str) -> Value {
     fn find<'a>(node: &'a Value, key: &str) -> Option<&'a Value> {
         if node["key"] == key {
             return Some(node);

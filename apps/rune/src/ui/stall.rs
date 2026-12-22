@@ -8,7 +8,8 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
-use crate::commands::{ids, page};
+use crate::commands::ids;
+use crate::commands::page::{self, PageControl};
 use crate::state::{AppState, NeedAction, OperationCall, OperationStatus};
 use crate::theme::{UsineTheme, icons};
 
@@ -377,9 +378,7 @@ pub(crate) fn render_notice_action_button(
                     s.trigger_operation_action(action.clone(), tx);
                 };
                 btn = match command {
-                    Some((command, title)) => {
-                        btn.on_press_tx(page::action_tx(command, title, handler))
-                    }
+                    Some((command, title)) => btn.page_press(command, title, handler),
                     None => btn.on_press_tx(handler),
                 };
             } else if let Some((command, title)) = command {

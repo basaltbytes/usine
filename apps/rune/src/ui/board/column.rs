@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 
-use rune::{Cursor, El, IntersectionSpec, ScrollSpec, col, el, row, text};
+use rune::{Cursor, El, IntersectionSpec, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ScrollBar, Spinner,
 };
@@ -13,7 +13,8 @@ use usine_rune_core::api::types::{BoardLaneSource, BoardLaneView, LabelView, Pro
 use usine_rune_core::commands::{AppCommand, ServerPhase};
 use usine_rune_core::config::lane_fold_key;
 
-use crate::commands::{ids, page};
+use crate::commands::ids;
+use crate::commands::page::PageControl;
 use crate::state::{AppState, LanePage, TrackedBoardMove};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::board::card::{BoardCardParams, board_card, task_stall};
@@ -114,10 +115,10 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
                 .control_size(ControlSize::Small)
                 .label(fold_tip.clone())
                 .help(fold_tip.clone())
-                .on_press_tx(page::action(
+                .page_press(
                     ids::LANE_FOLD.on(lane.id()),
                     fold_tip,
-                    move |s: &mut AppState| {
+                    move |s: &mut AppState, _: &mut Tx| {
                         let key = lane_fold_key(&proj, &lid);
                         s.board_ui.fold_overrides.insert(key, true);
                         s.send(AppCommand::SetLaneFolded {
@@ -126,7 +127,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
                             folded: true,
                         });
                     },
-                ))
+                )
                 .build(&theme.kit)
                 .key(format!("lane-fold-btn-{}", lane.id())),
         );
@@ -338,10 +339,10 @@ fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
         .hover(theme.colors.surface.alpha(0.50))
         .cursor(Cursor::Pointer)
         .help(open_tip.clone())
-        .on_press_tx(page::action_tx(
+        .page_press(
             ids::LANE_UNFOLD.on(lane.id()),
             open_tip,
-            move |s: &mut AppState, tx: &mut rune::Tx| {
+            move |s: &mut AppState, tx: &mut Tx| {
                 let fold_key = lane_fold_key(&pid, &lid);
                 s.board_ui.fold_overrides.insert(fold_key, false);
                 tx.scroll_into_view(format!("lane-col-{lid}"));
@@ -351,7 +352,7 @@ fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
                     folded: false,
                 });
             },
-        ))
+        )
         .child(
             text(lane.total_count().to_string())
                 .font(theme.tabular_sm())

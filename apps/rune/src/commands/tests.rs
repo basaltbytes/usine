@@ -399,6 +399,7 @@ fn every_control_runs_the_command_that_a_key_would_run() {
         ("loops", "flow-zoom-out", "flow.zoom-out"),
         ("loops", "flow-zoom-fit", "flow.fit"),
     ];
+    let script = Owner::Script("acme".to_owned());
     for (scene, control, id) in controls {
         let (mut rt, mut sent) = open(scene, Value::Null);
         rt.state.server.url = Some("http://127.0.0.1:4000".to_owned());
@@ -406,11 +407,7 @@ fn every_control_runs_the_command_that_a_key_would_run() {
         let refresh = |state: &mut AppState| state.send(AppCommand::RefreshAll);
         rt.state
             .commands
-            .register(if control == "breadcrumb-run-task" {
-                Command::on_target(id, move |s, _, _| refresh(s))
-            } else {
-                Command::new(id, "", move |s, _| refresh(s))
-            });
+            .register_for(script.clone(), Command::new(id, "", move |s, _| refresh(s)));
         rt.invalidate();
         frame(&mut rt);
         let route = rt.state.route.clone();

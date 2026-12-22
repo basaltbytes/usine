@@ -6,8 +6,9 @@ use std::rc::Rc;
 use rune::Chord;
 
 use super::*;
-use crate::commands::Outcome;
+use crate::commands::{Outcome, Target};
 use crate::slots::{Entry, StatusItem};
+use crate::ui::tests_layout::accessibility_node;
 
 fn acme() -> Owner {
     Owner::Script("acme".to_owned())
@@ -242,6 +243,58 @@ fn a_script_that_replaces_a_page_command_runs_from_its_key_control_and_palette_r
     frame(&mut rt);
     rt.click("need-approve-review-2");
     assert!(approved(&mut sent), "the app's own again");
+}
+
+/// Catches a button that looks ready and does nothing, because the script's command that replaced
+/// its own can't run for it, and a script's command that did nothing and lets the app's run too.
+#[test]
+fn a_control_is_disabled_while_the_command_that_replaced_its_own_cannot_run() {
+    let approve = CommandId::new("need.approve");
+    let can_press = |rt: &Runtime<AppState>, key: &str| {
+        let states = &accessibility_node(rt, key)["states"];
+        !states
+            .as_array()
+            .is_some_and(|s| s.contains(&json!("disabled")))
+    };
+    let said = Said::default();
+    let (mut rt, mut sent) = super::presses::open_approvals();
+    let replace = |rt: &mut Runtime<AppState>, command: Command| {
+        rt.state.commands.register_for(acme(), command);
+        rt.invalidate();
+        frame(rt);
+    };
+    let key = "need-approve-review-2";
+    assert!(can_press(&rt, key));
+    replace(
+        &mut rt,
+        says(approve.clone(), "Approved", &said).available(|_| false),
+    );
+    assert!(!can_press(&rt, key), "unavailable");
+    let only_first = |_: &AppState| {
+        vec![Target {
+            id: "review-1".to_owned(),
+            title: "Review 1".to_owned(),
+        }]
+    };
+    let command = Command::on_target(approve.clone(), |_, _, _| ());
+    replace(&mut rt, command.targets(only_first));
+    assert!(can_press(&rt, "need-approve-review-1"));
+    assert!(!can_press(&rt, key), "not one of its targets");
+
+    replace(&mut rt, Command::new(approve, "Approve", |_, _| false));
+    assert!(can_press(&rt, key));
+    sent_commands(&mut sent);
+    rt.click(key);
+    assert!(sent_commands(&mut sent).is_empty(), "the script's only");
+
+    let (mut rt, _sent) = open("run", Value::Null);
+    let cancel = "run-page-action-cancel";
+    assert!(can_press(&rt, cancel));
+    replace(
+        &mut rt,
+        Command::on_target(CommandId::new("run.cancel"), |_, _, _| ()),
+    );
+    assert!(!can_press(&rt, cancel), "it names no target");
 }
 
 /// Catches a script that takes ⌘S from the Flow's Save because it replaces a command that the app

@@ -88,6 +88,12 @@ impl<T: Registered> Registry<T> {
         self.in_effect().map(|layer| &layer.entry)
     }
 
+    /// The entries in effect that cover another one.
+    pub fn covering(&self) -> impl Iterator<Item = &T> {
+        let covering = self.layers.iter().filter(|layers| layers.len() > 1);
+        covering.filter_map(|layers| layers.last().map(|layer| &layer.entry))
+    }
+
     /// The entries in effect, in the order they were registered themselves. One that covers an
     /// earlier entry doesn't take its place.
     pub fn by_registration(&self) -> impl Iterator<Item = &T> {

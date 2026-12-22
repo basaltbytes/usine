@@ -12,7 +12,8 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::AppCommand;
 
-use crate::commands::{ids, page};
+use crate::commands::ids;
+use crate::commands::page::{self, PageControl};
 use crate::state::{AppState, BoardMovePhase, Route, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
@@ -329,10 +330,10 @@ fn move_to_dropdown(
                     .radius(theme.kit.radius.sm)
                     .hover(theme.colors.surface_hover.alpha(0.75))
                     .cursor(Cursor::Pointer)
-                    .on_press_tx(page::action(
+                    .page_press(
                         ids::TASK_MOVE.on(lane_id),
                         format!("Move to {lane_name}"),
-                        move |s: &mut AppState| {
+                        move |s: &mut AppState, _: &mut Tx| {
                             if let Some(active) = s.active_task.as_mut() {
                                 active.move_menu_open = false;
                             }
@@ -398,7 +399,7 @@ fn move_to_dropdown(
                                 to_lane: to_lane.clone(),
                             });
                         },
-                    ))
+                    )
                     .child(
                         text(lane_name.clone())
                             .font(theme.kit.ty.ui)
