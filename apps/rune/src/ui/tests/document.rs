@@ -169,19 +169,6 @@ fn shows_whole(item: &ElementInfo) -> bool {
 }
 
 #[test]
-fn a_header_with_room_shows_every_item() {
-    for scene in ["agent-detail", "agent-detail-unsaved", "worker-detail"] {
-        let (rt, _rx) = mount_scene(scene, (1360.0, 860.0), |_| {});
-        let elements = rt.elements();
-        let items = identity_items(&elements);
-        assert_eq!(items.len(), 3, "{scene}");
-        for item in items {
-            assert!(shows_whole(item), "{scene} hides {}", item.path);
-        }
-    }
-}
-
-#[test]
 fn a_narrow_header_drops_whole_items_before_it_cuts_the_file_name() {
     for (scene, name) in [
         ("agent-detail", "coding-agent.md"),

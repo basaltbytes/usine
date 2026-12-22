@@ -1,4 +1,4 @@
-//! Desktop auto-updater sidebar indicator and Updates modal (`#1712`).
+//! Desktop auto-updater entry in the account menu and Updates modal (`#1712`).
 
 use chrono::{DateTime, Local};
 use rune::{El, Icon, Tx, col, icon, row, text};

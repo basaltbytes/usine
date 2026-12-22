@@ -284,7 +284,7 @@ pub(super) fn save_progress(
 /// The change note stored with the next revision.
 pub(super) fn change_note_input(state: &AppState, config: &EntityEditorConfig, kit: &Kit) -> El {
     TextInput::new(&state.entity_editor.commit_message)
-        .placeholder("Optional change note…")
+        .placeholder("Change note")
         .width(None)
         .read_only(state.entity_editor.saving)
         .on_edit(|s: &mut AppState| &mut s.entity_editor.commit_message)
