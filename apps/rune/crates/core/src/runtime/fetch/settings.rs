@@ -1,5 +1,8 @@
 use super::*;
 
+/// Changes listed beside an open entity.
+const RECENT_REVISIONS: u32 = 3;
+
 impl FetchCtx {
     pub async fn fetch_setup(&self) -> bool {
         self.emit(BackendEvent::SetupReading);
@@ -161,22 +164,26 @@ impl FetchCtx {
         let Some((key, head)) = loaded else { return };
         match self
             .client
-            .configuration_revisions(None, Some(&key.kind), Some(&key.identifier), None, Some(1))
+            .configuration_revisions(
+                None,
+                Some(&key.kind),
+                Some(&key.identifier),
+                None,
+                Some(RECENT_REVISIONS),
+            )
             .await
         {
             Ok(page) => {
-                if let Some(revision) = page.revisions.into_iter().next() {
-                    self.emit(BackendEvent::EntityRevisionLoaded(
-                        crate::commands::EntityRevision {
-                            key,
-                            head,
-                            revision,
-                        },
-                    ));
-                }
+                self.emit(BackendEvent::EntityRevisionsLoaded(
+                    crate::commands::EntityRevisions {
+                        key,
+                        head,
+                        revisions: page.revisions,
+                    },
+                ));
             }
             Err(err) => {
-                warn!(entity = %key.as_key_string(), error = %err, "Failed to fetch latest configuration revision")
+                warn!(entity = %key.as_key_string(), error = %err, "Failed to fetch recent configuration revisions")
             }
         }
     }

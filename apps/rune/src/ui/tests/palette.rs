@@ -480,13 +480,14 @@ fn refused_entity_replacement_keeps_the_worker_editor_read_only() {
         ..ConfigurationEntityCan::default()
     });
     assert_refused(&mut rt, "Edit", "Cannot edit workers.");
-    assert!(!rt.state.entity_editor.editing);
+    assert!(rt.find("entity-view-worker-eu-hetzner-1").is_none());
 }
 
 #[test]
 fn entity_editor_saves_the_loaded_revision_and_hides_save_while_pending() {
     let (mut rt, mut rx) = build_scene_runtime("agent-detail");
     assert!(commands(&mut rt, "").contains(&"Delete".to_owned()));
+    rt.state.entity_editor.dirty = true;
     run(&mut rt, "Save changes");
     assert!(
         matches!(rx.try_recv(), Ok(AppCommand::SaveConfigurationEntity {kind, identifier, replacement}) if replacement.expected == 18 && kind == "agent" && identifier == "coding-agent")
@@ -583,5 +584,18 @@ fn plugin_settings_switch_from_edit_to_save_and_keep_one_preflight_action() {
     run(&mut rt, "Save plugin settings");
     assert!(
         matches!(rx.try_recv(), Ok(AppCommand::SaveConfigurationEntity {kind, identifier, replacement}) if kind == "plugin" && identifier == "source-sync" && replacement.value == Some(json!({"poll_interval": 45})))
+    );
+}
+
+#[test]
+fn delete_from_the_palette_shows_the_confirmation_in_a_hidden_inspector() {
+    let (mut rt, _rx) = build_scene_runtime("agent-detail");
+    rt.state.inspector.toggle();
+    run(&mut rt, "Delete");
+    rt.settle_all();
+    assert!(rt.state.inspector.is_open());
+    assert!(
+        rt.find("entity-delete-confirm-agent-coding-agent")
+            .is_some()
     );
 }

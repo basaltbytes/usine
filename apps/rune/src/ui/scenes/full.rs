@@ -328,6 +328,7 @@ You own end-to-end feature implementation across `acme/core` and `acme/cli`.
         18,
         false,
     );
+    state.entity_editor.revisions = demo_revisions("agent", "coding-agent");
     state.statistics.agent_window = StatisticsWindow::Days30;
     state
         .statistics
@@ -354,13 +355,13 @@ pub(crate) fn scene_source(state: &mut AppState, lines: usize) {
 
 pub(crate) fn scene_changed_by(state: &mut AppState) {
     scene_project_settings(state);
-    state.entity_editor.latest_revision = Some(ConfigurationRevisionSummary {
+    state.entity_editor.revisions = vec![ConfigurationRevisionSummary {
         number: 18,
         actor: Some("Alex".into()),
         time: "2026-12-10T17:48:00Z".into(),
         message: None,
         entities: vec![ConfigurationEntityKey::new("project", "core")],
-    });
+    }];
 }
 
 pub(crate) fn scene_file_error(state: &mut AppState) {
@@ -387,6 +388,30 @@ pub(crate) fn scene_file_error(state: &mut AppState) {
             ..Default::default()
         });
     }
+}
+
+/// Agent detail with an edited persona, before the change is saved.
+pub(crate) fn scene_agent_unsaved(state: &mut AppState) {
+    scene_agent_detail(state);
+    let ed = &mut state.entity_editor;
+    ed.form_value["persona"] = json!("# Coding Agent\n\nShip small, reviewed changes.\n");
+    ed.dirty = true;
+}
+
+fn demo_revisions(kind: &str, identifier: &str) -> Vec<ConfigurationRevisionSummary> {
+    [
+        (18, Some("Alex"), "2026-12-10T17:48:00Z"),
+        (15, Some("grace"), "2026-12-07T09:12:00Z"),
+        (9, None, "2026-12-01T14:30:00Z"),
+    ]
+    .map(|(number, actor, time)| ConfigurationRevisionSummary {
+        number,
+        actor: actor.map(str::to_owned),
+        time: time.to_owned(),
+        message: None,
+        entities: vec![ConfigurationEntityKey::new(kind, identifier)],
+    })
+    .to_vec()
 }
 
 /// 5. Workers list showing Local, SSH/Hetzner, Cloudflare workers, live slots, preflight statuses, and 1 removed worker.
@@ -450,6 +475,10 @@ root: /var/lib/usine
         18,
         false,
     );
+    state.entity_editor.revisions = demo_revisions("worker", "eu-hetzner-1");
+    for entry in &mut state.desk.running {
+        entry.attempt.worker = "eu-hetzner-1".to_owned();
+    }
 }
 
 /// 7. Instance Settings with loaded `usine.yaml`, runtime status, unassigned repo, providers, and server upgrade available.

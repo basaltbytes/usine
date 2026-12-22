@@ -194,6 +194,33 @@ fn preflight_summary(worker: &WorkerConfigurationView) -> (PreflightSummaryState
     (PreflightSummaryState::Unchecked, None)
 }
 
+/// The worker's state in a word or two, with its color.
+pub(super) fn worker_status(
+    worker: &WorkerConfigurationView,
+    theme: &UsineTheme,
+) -> (&'static str, Color) {
+    let c = &theme.colors;
+    if worker.paused {
+        return ("Paused", c.warning);
+    }
+    if worker.slots.is_none() {
+        return ("Waiting for GitHub setup", c.text_muted);
+    }
+    if worker.provisioning.as_ref().is_some_and(|p| p.blocked) {
+        return ("Machine creation failed", c.run_failed);
+    }
+    if worker.preflight_running {
+        return ("Running preflight", c.run_active);
+    }
+    match preflight_summary(worker).0 {
+        PreflightSummaryState::Passed => ("Ready", c.run_succeeded),
+        PreflightSummaryState::Degraded => ("Preflight degraded", c.warning),
+        PreflightSummaryState::Deferred => ("Preflight deferred", c.info),
+        PreflightSummaryState::Failed => ("Preflight failed", c.run_failed),
+        PreflightSummaryState::Unchecked => ("Not checked", c.text_muted),
+    }
+}
+
 pub(super) fn creation_failure_title(pause: &ProvisioningPauseView) -> String {
     if pause.reason == "check" {
         return "Preflight failed on the first machine of the day".to_owned();
@@ -342,7 +369,7 @@ pub(super) fn run_preflight_button(
     let enabled = disabled_reason.is_none()
         && page::permitted(&title, worker.can.as_ref().map(|c| &c.run_preflight));
     let worker_name = worker.name.clone();
-    let mut wrap = col().gap(4.0).items_start().child(
+    let mut wrap = col().gap(4.0).items_end().child(
         Button::new(if running {
             "Running preflight…"
         } else {

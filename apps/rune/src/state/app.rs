@@ -1,3 +1,4 @@
+use crate::ui::shell::inspector::Inspector;
 use rune::{ImageCache, Pixels, TextEdit, Tx};
 use rune_kit::ToastStack;
 use rune_kit::diff::DiffState;
@@ -84,6 +85,7 @@ impl AppState {
             pending_incoming_urls: Vec::new(),
             sidebar: PaneState::new(262.0).range(188.0, 340.0),
             sidebar_ui: Default::default(),
+            inspector: Inspector::default(),
             route: Route::Overview,
             overview: None,
             desk: DeskView::default(),

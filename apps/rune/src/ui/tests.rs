@@ -1,6 +1,7 @@
 //! Headless layout, essential-mode invariant, keyboard shortcut, and command dispatch tests.
 
 mod access;
+mod document;
 mod palette;
 mod review;
 
@@ -64,7 +65,7 @@ fn build_scene_runtime(
 #[test]
 fn all_debug_scenes_layout_and_render_without_panicking() {
     let list = scenes();
-    assert_eq!(list.len(), 117, "expected all 117 registered debug scenes");
+    assert_eq!(list.len(), 118, "expected all 118 registered debug scenes");
 
     for (name, _) in list {
         let (rt, _rx) = build_scene_runtime(name);

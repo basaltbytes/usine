@@ -167,7 +167,8 @@ pub struct EntityEditorState {
     pub creating: bool,
     pub loading: bool,
     pub entity: Option<ConfigurationEntityView>,
-    pub latest_revision: Option<ConfigurationRevisionSummary>,
+    /// The latest changes to this entity, newest first.
+    pub revisions: Vec<ConfigurationRevisionSummary>,
     pub load_error: Option<String>,
     pub editing: bool,
     pub text_mode: bool,
@@ -211,7 +212,7 @@ impl Default for EntityEditorState {
             creating: false,
             loading: false,
             entity: None,
-            latest_revision: None,
+            revisions: Vec::new(),
             load_error: None,
             editing: false,
             text_mode: false,

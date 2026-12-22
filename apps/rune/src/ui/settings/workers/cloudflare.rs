@@ -1,6 +1,6 @@
 //! Cloudflare sandbox worker form cards and LLM provider env-var editor.
 
-use rune::{Cursor, El, TextEdit, col, row, text};
+use rune::{Cursor, TextEdit, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, TextInput};
 use serde_json::{Value, json};
 
@@ -12,10 +12,10 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{compact_empty_state, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    choice_pills, field_block, field_problem, settings_card, status_pill,
+    FormSection, choice_pills, field_block, field_problem, status_pill,
 };
 
-fn cloudflare_llm_providers_editor(state: &AppState, worker_name: &str, theme: &UsineTheme) -> El {
+fn llm_providers_section(state: &AppState, worker_name: &str, theme: &UsineTheme) -> FormSection {
     let ed = &state.entity_editor;
     let busy = ed.saving;
     let safe_w = sanitize_key_segment(worker_name);
@@ -215,26 +215,23 @@ fn cloudflare_llm_providers_editor(state: &AppState, worker_name: &str, theme: &
             ),
     );
 
-    settings_card(
+    FormSection::new(
         "LLM provider env vars",
-        None,
-        None,
-        field_block(
+        vec![field_block(
             "Configured providers",
             Some("Keys stay outside the attempt sandbox. Enter env var names only."),
             field_problem(state, "llm_providers"),
             rows,
             theme,
-        ),
-        theme,
+        )],
     )
 }
 
-pub(super) fn cloudflare_cards(
+pub(super) fn cloudflare_sections(
     state: &AppState,
     worker_name: &str,
     theme: &UsineTheme,
-) -> (El, El) {
+) -> [FormSection; 2] {
     let ed = &state.entity_editor;
     let busy = ed.saving;
     let safe_w = sanitize_key_segment(worker_name);
@@ -262,71 +259,69 @@ pub(super) fn cloudflare_cards(
         theme,
     );
 
-    let cf_card = settings_card(
+    let sandbox = FormSection::new(
         "Cloudflare sandbox",
-        None,
-        None,
-        col()
-            .w_full()
-            .gap(12.0)
-            .child(nested_text_field(
-                state,
-                worker_name,
-                &["worker_url"],
-                "worker_url",
-                "Worker URL",
-                "https://my-worker.workers.dev",
-                Some("HTTPS origin only, without a path or query string."),
-                false,
-                false,
-                theme,
-            ))
-            .child(nested_text_field(
-                state,
-                worker_name,
-                &["access_client_id_env"],
-                "access_client_id_env",
-                "Access client ID env var",
-                "CF_ACCESS_CLIENT_ID",
-                Some("Orchestrator environment variable containing the Cloudflare Access client ID."),
-                false,
-                false,
-                theme,
-            ))
-            .child(nested_text_field(
-                state,
-                worker_name,
-                &["access_client_secret_env"],
-                "access_client_secret_env",
-                "Access client secret env var",
-                "CF_ACCESS_CLIENT_SECRET",
-                Some("Orchestrator environment variable containing the Cloudflare Access client secret."),
-                false,
-                false,
-                theme,
-            ))
-            .child(nested_text_field(
-                state,
-                worker_name,
-                &["image"],
-                "image",
-                "Image",
-                "worker_image",
-                Some("Image name declared in the deployed Worker's containers[].images."),
-                false,
-                false,
-                theme,
-            ))
-            .child(field_block(
-                "Instance type",
-                None,
-                field_problem(state, "instance_type"),
-                itype_pills,
-                theme,
-            )),
-        theme,
+        vec![
+            col()
+                .w_full()
+                .gap(12.0)
+                .child(nested_text_field(
+                    state,
+                    worker_name,
+                    &["worker_url"],
+                    "worker_url",
+                    "Worker URL",
+                    "https://my-worker.workers.dev",
+                    Some("HTTPS origin only, without a path or query string."),
+                    false,
+                    false,
+                    theme,
+                ))
+                .child(nested_text_field(
+                    state,
+                    worker_name,
+                    &["access_client_id_env"],
+                    "access_client_id_env",
+                    "Access client ID env var",
+                    "CF_ACCESS_CLIENT_ID",
+                    None,
+                    false,
+                    false,
+                    theme,
+                ))
+                .child(nested_text_field(
+                    state,
+                    worker_name,
+                    &["access_client_secret_env"],
+                    "access_client_secret_env",
+                    "Access client secret env var",
+                    "CF_ACCESS_CLIENT_SECRET",
+                    None,
+                    false,
+                    false,
+                    theme,
+                ))
+                .child(nested_text_field(
+                    state,
+                    worker_name,
+                    &["image"],
+                    "image",
+                    "Image",
+                    "worker_image",
+                    Some("Image name declared in the deployed Worker's containers[].images."),
+                    false,
+                    false,
+                    theme,
+                ))
+                .child(field_block(
+                    "Instance type",
+                    None,
+                    field_problem(state, "instance_type"),
+                    itype_pills,
+                    theme,
+                )),
+        ],
     );
 
-    let llm_card = cloudflare_llm_providers_editor(state, worker_name, theme);
-    (cf_card, llm_card)
+    [sandbox, llm_providers_section(state, worker_name, theme)]
 }

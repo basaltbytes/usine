@@ -4,15 +4,16 @@ mod form;
 mod list;
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{brand_mark_el, compact_empty_state};
 use crate::ui::markdown::{plain_markdown_el, sanitize_key_segment};
 use crate::ui::settings::editor::{
-    EditorLayout, EntityEditorConfig, dispatch_entity_save, entity_editor_shell, fact_row,
-    field_divider, settings_card, settings_page, status_pill,
+    EntityDocument, EntityEditorConfig, dispatch_entity_save, document_editable, entity_document,
+    fact_row, status_pill,
 };
+use crate::ui::shell::inspector;
 use crate::ui::statistics;
-use form::agent_form_body;
+use form::{execution_section, persona_document, persona_preview_toggle};
 use rune::{Color, Cursor, El, col, icon, row, text};
 use rune_kit::Callout;
 use serde_json::{Map, Value, json};
@@ -244,170 +245,140 @@ fn loop_project_target(state: &AppState, loop_name: &str) -> Option<String> {
         })
 }
 
-fn agent_read_body(
+/// The stored value of a field, from the configuration everyone can read, or from the entity that
+/// only admins can.
+fn stored_field<'a>(
+    state: &'a AppState,
+    summary: Option<&'a AgentConfigSummary>,
+    read: fn(&AgentConfigSummary) -> &String,
+    key: &str,
+) -> &'a str {
+    summary
+        .map(|agent| read(agent).as_str())
+        .or_else(|| state.entity_editor.form_value.get(key)?.as_str())
+        .unwrap_or_default()
+}
+
+fn persona_reading(
     state: &AppState,
     agent_name: &str,
     summary: Option<&AgentConfigSummary>,
-    references: &[String],
     theme: &UsineTheme,
 ) -> El {
-    let safe_agent = sanitize_key_segment(agent_name);
-    let harness = summary
-        .map(|a| a.harness.as_str())
-        .or_else(|| {
-            state
-                .entity_editor
-                .form_value
-                .get("harness")
-                .and_then(Value::as_str)
-        })
-        .unwrap_or("");
-    let model = summary
-        .map(|a| a.model.as_str())
-        .or_else(|| {
-            state
-                .entity_editor
-                .form_value
-                .get("model")
-                .and_then(Value::as_str)
-        })
-        .unwrap_or("");
-    let effort = summary
-        .map(|a| a.effort.as_str())
-        .or_else(|| {
-            state
-                .entity_editor
-                .form_value
-                .get("effort")
-                .and_then(Value::as_str)
-        })
-        .unwrap_or("");
-    let persona = summary
-        .map(|a| a.persona.as_str())
-        .or_else(|| {
-            state
-                .entity_editor
-                .form_value
-                .get("persona")
-                .and_then(Value::as_str)
-        })
-        .unwrap_or("");
-
-    let facts_card = settings_card(
-        "Agent configuration",
-        None,
-        None,
-        col()
-            .w_full()
-            .gap(4.0)
-            .child(fact_row(
-                "Harness",
-                harness_badge_el(state, harness, theme),
-                theme,
-            ))
-            .child(field_divider(theme))
-            .child(fact_row(
-                "Model",
-                text(model.to_owned())
-                    .font(theme.mono_sm())
-                    .color(theme.colors.text)
-                    .truncate()
-                    .shrink()
-                    .min_w(0.0)
-                    .help(model.to_owned()),
-                theme,
-            ))
-            .child(field_divider(theme))
-            .child(fact_row(
-                "Effort",
-                status_pill(effort, effort_tone(effort, theme), theme),
-                theme,
-            ))
-            .child(field_divider(theme))
-            .child(fact_row(
-                "Loops",
-                loop_links_row(state, agent_name, references, theme),
-                theme,
-            )),
+    let persona = stored_field(state, summary, |a| &a.persona, "persona");
+    if persona.trim().is_empty() {
+        return compact_empty_state("No persona instructions.", theme);
+    }
+    plain_markdown_el(
+        persona,
+        &format!("agent-persona-ro-{}", sanitize_key_segment(agent_name)),
+        false,
+        false,
         theme,
-    );
-
-    let persona_body = if persona.trim().is_empty() {
-        compact_empty_state("No persona instructions.", theme)
-    } else {
-        plain_markdown_el(
-            persona,
-            &format!("agent-persona-ro-{safe_agent}"),
-            false,
-            false,
-            theme,
-        )
-    };
-
-    col()
-        .w_full()
-        .gap(16.0)
-        .child(facts_card)
-        .child(settings_card(
-            "Persona",
-            Some("Standing instructions sent to the agent with every task."),
-            None,
-            persona_body,
-            theme,
-        ))
+    )
 }
 
-fn loop_links_row(
+fn execution_facts(
+    state: &AppState,
+    summary: Option<&AgentConfigSummary>,
+    theme: &UsineTheme,
+) -> El {
+    let harness = stored_field(state, summary, |a| &a.harness, "harness");
+    let model = stored_field(state, summary, |a| &a.model, "model").to_owned();
+    let effort = stored_field(state, summary, |a| &a.effort, "effort");
+    let facts = col()
+        .w_full()
+        .gap(4.0)
+        .child(fact_row(
+            "Harness",
+            harness_badge_el(state, harness, theme),
+            theme,
+        ))
+        .child(fact_row(
+            "Model",
+            text(model.clone())
+                .font(theme.mono_sm())
+                .color(theme.colors.text)
+                .truncate()
+                .shrink()
+                .min_w(0.0)
+                .help(model),
+            theme,
+        ))
+        .child(fact_row(
+            "Reasoning effort",
+            status_pill(effort, effort_tone(effort, theme), theme),
+            theme,
+        ));
+    inspector::section("Model & execution", None, facts, theme)
+}
+
+/// The loops that reference the agent, named by project and loop.
+fn used_by_section(
     state: &AppState,
     agent_name: &str,
     references: &[String],
     theme: &UsineTheme,
-) -> El {
-    let safe_agent = sanitize_key_segment(agent_name);
+) -> Option<El> {
     if references.is_empty() {
-        return compact_empty_state("No loop uses this agent.", theme);
+        return None;
     }
+    let safe_agent = sanitize_key_segment(agent_name);
+    // The rows' hover fill extends past the section's text, so their icons line up with it.
+    let rows = col()
+        .mx(-8.0)
+        .children(references.iter().enumerate().map(|(idx, name)| {
+            loop_row(state, name, theme).key(format!("agent-ref-loop-{safe_agent}-{idx}"))
+        }));
+    Some(inspector::section("Used by", None, rows, theme))
+}
 
-    let mut chips = row().gap(6.0).flex_wrap().center_y();
-    for (idx, lp) in references.iter().enumerate() {
-        if let Some(proj) = loop_project_target(state, lp) {
-            let lp_name = lp.clone();
-            chips = chips.child(
-                row()
-                    .key(format!("agent-ref-loop-{safe_agent}-{idx}"))
-                    .role("link")
-                    .h(22.0)
-                    .px(8.0)
-                    .gap(4.0)
-                    .center_y()
-                    .radius(999.0)
-                    .fill(theme.colors.accent.alpha(0.12))
-                    .border(1.0, tone_border(theme.colors.accent))
-                    .cursor(Cursor::Pointer)
-                    .focusable(true)
-                    .hover_fill(theme.colors.accent.alpha(0.20))
-                    .on_press(move |s: &mut AppState| {
-                        s.selected_loop = Some(lp_name.clone());
-                        s.request_navigate(Route::Loops {
-                            project: proj.clone(),
-                        });
-                    })
-                    .child(
-                        icon(&icons::LOOPS, 11.0)
-                            .color(theme.colors.accent)
-                            .a11y_hidden(),
-                    )
-                    .child(
-                        text(lp.clone())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.accent),
-                    ),
-            );
-        } else {
-            chips = chips.child(status_pill(lp, theme.colors.text_secondary, theme));
+fn loop_row(state: &AppState, name: &str, theme: &UsineTheme) -> El {
+    let project = loop_project_target(state, name);
+    let label = match name.split_once('/') {
+        Some((id, short)) => {
+            let project = state
+                .configuration
+                .as_ref()
+                .and_then(|cfg| cfg.projects.iter().find(|p| p.id == id))
+                .map_or(id, |p| p.name.as_str());
+            format!("{project} / {short}")
         }
-    }
-    chips
+        None => name.to_owned(),
+    };
+    let line = row()
+        .w_full()
+        .h(28.0)
+        .px(8.0)
+        .gap(8.0)
+        .center_y()
+        .radius(theme.kit.radius.md)
+        .child(
+            icon(&icons::LOOPS, 16.0)
+                .color(theme.colors.text_muted)
+                .a11y_hidden(),
+        )
+        .child(
+            text(label.clone())
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.text_secondary)
+                .truncate()
+                .shrink()
+                .min_w(0.0),
+        );
+    let Some(project) = project else { return line };
+    let name = name.to_owned();
+    line.role("link")
+        .label(format!("Open loop {label}"))
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .hover_fill(theme.colors.hover_subtle)
+        .on_press(move |s: &mut AppState| {
+            s.selected_loop = Some(name.clone());
+            s.request_navigate(Route::Loops {
+                project: project.clone(),
+            });
+        })
 }
 
 /// Renders `Route::AgentDetail`.
@@ -429,7 +400,7 @@ pub fn detail_view(
         .and_then(|cfg| cfg.invalid_agents.iter().find(|a| a.name == agent));
     let references = agent_loop_references(state, agent);
 
-    let cfg = EntityEditorConfig {
+    let config = EntityEditorConfig {
         title: agent.to_owned(),
         subtitle: None,
         file_path: Some(format!("agents/{agent}.md")),
@@ -442,16 +413,13 @@ pub fn detail_view(
         references: references.clone(),
         allow_text_toggle: true,
     };
+    let editable = document_editable(state, &config);
 
-    let form_body = agent_form_body(state, agent, theme);
-    let read_body = agent_read_body(state, agent, summary, &references, theme);
-    let agent_for_save = agent.to_owned();
-
-    let mut navigation = Vec::new();
+    let mut notices = Vec::new();
     if let Some(inv) = invalid
         && summary.is_none()
     {
-        navigation.push(
+        notices.push(
             Callout::danger()
                 .role("alert")
                 .title(format!("Not loaded: {}", inv.file))
@@ -464,12 +432,44 @@ pub fn detail_view(
         );
     }
 
-    let editor = entity_editor_shell(
+    let compact = theme.compact();
+    let (persona, execution) = if editable {
+        (
+            Some(persona_document(state, agent, theme)),
+            execution_section(state, agent, &compact).inspect(&compact),
+        )
+    } else {
+        let loaded = !is_admin || state.entity_editor.entity.is_some();
+        (
+            loaded.then(|| persona_reading(state, agent, summary, theme)),
+            execution_facts(state, summary, theme),
+        )
+    };
+    let center = persona.map(|persona| {
+        let outcomes = state.shows_statistics().then(|| {
+            col()
+                .w_full()
+                .pt(20.0)
+                .child(statistics::agent_models_section(state, agent, theme))
+        });
+        col().w_full().child(persona).children(outcomes)
+    });
+
+    let agent_for_save = agent.to_owned();
+    entity_document(
         state,
-        &cfg,
-        EditorLayout::Page(navigation),
-        Some(read_body),
-        form_body,
+        EntityDocument {
+            config,
+            editable,
+            view_label: "Persona prompt",
+            control: editable.then(|| persona_preview_toggle(state, agent, theme)),
+            notices,
+            center,
+            form: vec![execution],
+            sections: used_by_section(state, agent, &references, theme)
+                .into_iter()
+                .collect(),
+        },
         move |s: &mut AppState| {
             let payload = build_agent_json(
                 &s.entity_editor.form_value,
@@ -479,37 +479,7 @@ pub fn detail_view(
             dispatch_entity_save(s, "agent", &agent_for_save, Some(payload), None);
         },
         theme,
-    );
-
-    let mut body = col()
-        .key(format!("agent-detail-content-{safe_agent}"))
-        .w_full()
-        .gap(20.0)
-        .child(editor);
-
-    if is_admin {
-        body = body.child(settings_card(
-            "Used by loops",
-            None,
-            Some(status_pill(
-                &if references.len() == 1 {
-                    "1 loop".to_owned()
-                } else {
-                    format!("{} loops", references.len())
-                },
-                theme.colors.text_muted,
-                theme,
-            )),
-            loop_links_row(state, agent, &references, theme),
-            theme,
-        ));
-    }
-
-    if state.shows_statistics() {
-        body = body.child(statistics::agent_models_section(state, agent, theme));
-    }
-
-    settings_page(&format!("agent-detail-scroll-{agent}"), body, theme)
+    )
 }
 
 #[cfg(test)]

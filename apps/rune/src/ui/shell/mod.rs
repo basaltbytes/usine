@@ -3,6 +3,7 @@
 
 mod breadcrumbs;
 mod dialogs;
+pub(crate) mod inspector;
 mod sidebar;
 mod status_bar;
 
@@ -229,6 +230,10 @@ fn dismiss_shell_dialog(state: &mut AppState) -> bool {
 pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if shell::is_sidebar_toggle(ev) {
         state.sidebar.toggle();
+        return true;
+    }
+
+    if inspector::handle_key(state, ev, tx) {
         return true;
     }
 
