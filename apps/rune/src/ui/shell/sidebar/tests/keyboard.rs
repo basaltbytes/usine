@@ -1,4 +1,5 @@
 use rune::accesskit::Action;
+use rune::render::KIND_RECT;
 
 use super::*;
 
@@ -39,12 +40,28 @@ fn the_keyboard_opens_a_sidebar_row_and_folds_a_section() {
             project: "core".to_owned()
         }
     );
-    press(&mut rt, Key::Home);
-    while focused(&rt).as_deref() != Some("section-header") {
-        press(&mut rt, Key::Down);
-    }
+    focus(&mut rt, "section-header");
     press(&mut rt, Key::Enter);
     assert!(rt.find("nav-run-run-31").is_none());
+}
+
+#[test]
+fn the_row_with_the_keyboard_draws_a_ring() {
+    let (mut rt, _rx) = mount("sidebar");
+    let ringed = |rt: &mut Runtime<AppState>, key: &str| {
+        let mut elements = rt.elements().into_iter();
+        let row = elements.find(|e| e.key.as_deref() == Some(key));
+        let path = row.expect(key).path;
+        let paint = rt.paint_subtree_at_scale(&path, 1.0).expect("painted");
+        let mut rects = paint.instances.iter();
+        rects.any(|i| i.params[1] == KIND_RECT && i.params[0] == 2.0)
+    };
+    for key in ["nav-tasks-core", "section-header"] {
+        focus(&mut rt, "nav-overview");
+        assert!(!ringed(&mut rt, key), "{key}");
+        focus(&mut rt, key);
+        assert!(ringed(&mut rt, key), "{key}");
+    }
 }
 
 #[test]

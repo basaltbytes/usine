@@ -35,6 +35,7 @@ pub(super) struct TreeRow {
     description: Option<String>,
     help: Option<String>,
     selected: bool,
+    quiet: bool,
     depth: u8,
 }
 
@@ -49,6 +50,7 @@ impl TreeRow {
             description: None,
             help: None,
             selected: false,
+            quiet: false,
             depth: 0,
         }
     }
@@ -101,6 +103,13 @@ impl TreeRow {
         self
     }
 
+    /// Marks an entry that the server could not read.
+    pub(super) fn not_loaded(self, theme: &UsineTheme) -> Self {
+        let label = "Not loaded";
+        self.trailing(detail(label, theme).color(theme.colors.run_failed))
+            .description(label)
+    }
+
     pub(super) fn help(mut self, help: impl Into<String>) -> Self {
         self.help = Some(help.into());
         self
@@ -108,6 +117,13 @@ impl TreeRow {
 
     pub(super) fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    /// Sets a row that acts on its list apart from the entries of the list: muted, with a blank
+    /// where they have an icon.
+    pub(super) fn quiet(mut self) -> Self {
+        self.quiet = true;
         self
     }
 
@@ -120,6 +136,8 @@ impl TreeRow {
         let k = &theme.kit;
         let (ink, glyph_ink, font) = if self.selected {
             (theme.colors.text, theme.colors.text, k.ty.ui_medium)
+        } else if self.quiet {
+            (theme.colors.text_muted, theme.colors.text_muted, k.ty.ui)
         } else {
             (
                 theme.colors.text_secondary,
@@ -127,10 +145,11 @@ impl TreeRow {
                 k.ty.ui,
             )
         };
-        let mark = self.mark.map(|mark| mark.shrink_by(0.0)).or_else(|| {
-            self.glyph
-                .map(|glyph| icon(glyph, 16.0).color(glyph_ink).shrink_by(0.0))
+        let glyph = self.glyph.map(|glyph| match self.quiet {
+            true => el().size(16.0, 16.0),
+            false => icon(glyph, 16.0).color(glyph_ink),
         });
+        let mark = self.mark.or(glyph).map(|mark| mark.shrink_by(0.0));
         let mut line = row()
             .key(key)
             .label(self.label.clone())
@@ -143,6 +162,8 @@ impl TreeRow {
             .radius(k.radius.md)
             .hover_motion(Anim::INSTANT, Anim::INSTANT)
             .focusable(true)
+            // Rune draws no ring of its own inside a list, whose edge would clip one around the row.
+            .focus_ring(2.0, -2.0, k.c.border_focus)
             .focus_selected(self.selected);
         if let Some(description) = self.description {
             line = line.description(description);
@@ -354,6 +375,7 @@ impl Section {
             .on_press(move |s: &mut AppState| s.set_sidebar_open(key, !open))
             .role("button")
             .focusable(true)
+            .focus_ring(2.0, -2.0, theme.kit.c.border_focus)
             .press_on_return()
             .expanded(open);
         let header = fold_keys(header, key.to_owned(), open);

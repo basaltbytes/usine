@@ -41,18 +41,10 @@ pub fn pending_thread_view(
     header_controls: Option<El>,
     theme: &UsineTheme,
 ) -> El {
-    let error = state.conversation_error(conversation_id).map(|error| {
-        crate::ui::components::read::conversation_error(
-            state,
-            conversation_id,
-            in_panel,
-            error,
-            theme,
-        )
-    });
-    let body = match error {
-        Some(error) if !in_panel => return error,
-        Some(error) => error,
+    let body = match state.conversation_error(conversation_id) {
+        Some(error) => {
+            crate::ui::components::read::conversation_error(conversation_id, in_panel, error, theme)
+        }
         None => loading_skeleton_panel("Loading conversation…", 4, theme),
     };
     let controls = in_panel.then(|| {

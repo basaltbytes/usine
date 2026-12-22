@@ -137,15 +137,19 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
             }
         });
     Popover::new("sidebar-account-popover")
+        .label("Account")
         .anchor_key(ROW)
         .placement(Placement::TopStart)
         .gutter(4.0)
         .width(state.sidebar.width() - 16.0)
         .padding(4.0)
         .open(true)
-        .on_close(dismiss)
         .child(menu.build())
         .mount(theme, overlays);
+    // A modal surface takes the keyboard as it opens, and gives it back to the row.
+    if let Some(surface) = overlays.pop() {
+        overlays.push(surface.modal(true, dismiss));
+    }
 }
 
 fn item(
@@ -162,7 +166,7 @@ fn item(
         .gap(8.0)
         .center_y()
         .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface)
+        .focus_highlight(theme.colors.surface)
         .cursor(Cursor::Pointer)
         .child(icon(glyph, 14.0).color(theme.colors.text_muted))
         .child(
@@ -184,33 +188,64 @@ fn dismiss(state: &mut AppState) {
 
 #[cfg(test)]
 mod tests {
-    use rune::{Key, KeyEvent};
+    use rune::render::KIND_RECT;
+    use rune::{Key, KeyEvent, Runtime};
 
     use super::ROW;
+    use crate::state::{AppState, Route};
     use crate::ui::tests_layout::mount_scene;
 
-    #[test]
-    fn escape_in_the_menu_returns_focus_to_the_account_row() {
+    fn press(rt: &mut Runtime<AppState>, key: Key) {
+        rt.key(KeyEvent::from(key));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+    }
+
+    fn focused(rt: &Runtime<AppState>) -> Option<String> {
+        rt.elements().into_iter().find(|e| e.focused)?.key
+    }
+
+    fn open_by_keyboard() -> Runtime<AppState> {
         let (mut rt, _rx) = mount_scene("sidebar", (1360.0, 860.0), |_| {});
         for _ in 0..200 {
-            rt.key(KeyEvent::from(Key::Tab));
-            rt.frame(1.0 / 60.0);
-            if rt
-                .elements()
-                .iter()
-                .any(|e| e.focused && e.key.as_deref() == Some(ROW))
-            {
+            press(&mut rt, Key::Tab);
+            if focused(&rt).as_deref() == Some(ROW) {
                 break;
             }
         }
-        for key in [Key::Text(" ".to_owned()), Key::Escape] {
-            let opens = key != Key::Escape;
-            rt.key(KeyEvent::from(key));
-            rt.settle_all();
-            rt.frame(1.0 / 60.0);
-            assert_eq!(rt.state.sidebar_ui.account_menu_open, opens);
-        }
-        let focused = rt.elements().into_iter().find(|e| e.focused);
-        assert_eq!(focused.and_then(|e| e.key).as_deref(), Some(ROW));
+        press(&mut rt, Key::Text(" ".to_owned()));
+        rt
+    }
+
+    #[test]
+    fn escape_in_the_menu_returns_focus_to_the_account_row() {
+        let mut rt = open_by_keyboard();
+        assert!(rt.find("sidebar-account-menu-item-tokens").is_some());
+        press(&mut rt, Key::Escape);
+        assert!(rt.find("sidebar-account-menu-item-tokens").is_none());
+        assert_eq!(focused(&rt).as_deref(), Some(ROW));
+    }
+
+    #[test]
+    fn the_keyboard_moves_a_visible_highlight_through_the_menu() {
+        let mut rt = open_by_keyboard();
+        let highlighted = |rt: &mut Runtime<AppState>| {
+            let items = rt.elements().into_iter().filter(|e| e.role == "menuitem");
+            let filled = items.filter(|item| {
+                let paint = rt.paint_subtree_at_scale(&item.path, 1.0);
+                let mut rects = paint.expect("painted").instances.into_iter();
+                rects.any(|i| {
+                    i.params[1] == KIND_RECT && i.fill[3] > 0.0 && i.rect[2] == item.rect[2]
+                })
+            });
+            filled.filter_map(|item| item.label).collect::<Vec<_>>()
+        };
+        assert_eq!(highlighted(&mut rt), ["Tokens"]);
+        press(&mut rt, Key::Down);
+        assert_eq!(highlighted(&mut rt), ["Connections…"]);
+        press(&mut rt, Key::Up);
+        press(&mut rt, Key::Enter);
+        assert_eq!(rt.state.route, Route::Tokens);
+        assert!(highlighted(&mut rt).is_empty());
     }
 }

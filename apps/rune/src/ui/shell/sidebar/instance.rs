@@ -97,9 +97,7 @@ fn agents(state: &AppState, theme: &UsineTheme) -> Vec<El> {
     }
     for agent in configuration.iter().flat_map(|c| &c.invalid_agents) {
         entities.push(entity_row(
-            TreeRow::new(agent.name.clone())
-                .trailing(detail("Not loaded", theme).color(theme.colors.run_failed))
-                .description("Not loaded"),
+            TreeRow::new(agent.name.clone()).not_loaded(theme),
             format!("nav-agent-{}", sanitize_key_segment(&agent.name)),
             current == Some(agent.name.as_str()),
             Route::AgentDetail {

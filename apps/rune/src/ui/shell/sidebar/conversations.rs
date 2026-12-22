@@ -124,7 +124,7 @@ impl<'a> Conversations<'a> {
             .collect();
         if older.iter().any(|entry| !is_open(&entry)) {
             let key = section.to_owned();
-            let more = place(TreeRow::new("Show more"));
+            let more = place(TreeRow::new("Show more")).quiet();
             let more = if has_unread(older) {
                 more.trailing(unread_dot(theme)).description("Unread")
             } else {
@@ -179,13 +179,17 @@ fn has_unread(entries: &[&ConversationListEntry]) -> bool {
 }
 
 fn retry_row(theme: &UsineTheme) -> El {
-    TreeRow::new("Retry").nested(0).icon(&icons::REFRESH).build(
-        "nav-conversations-retry".to_owned(),
-        theme,
-        |s: &mut AppState, _| {
-            s.conversation_ui.inbox_error = None;
-            s.conversation_ui.inbox_loading = true;
-            s.send(AppCommand::RefreshConversations);
-        },
-    )
+    TreeRow::new("Retry")
+        .nested(0)
+        .icon(&icons::REFRESH)
+        .not_loaded(theme)
+        .build(
+            "nav-conversations-retry".to_owned(),
+            theme,
+            |s: &mut AppState, _| {
+                s.conversation_ui.inbox_error = None;
+                s.conversation_ui.inbox_loading = true;
+                s.send(AppCommand::RefreshConversations);
+            },
+        )
 }

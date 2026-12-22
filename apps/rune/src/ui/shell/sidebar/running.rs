@@ -200,7 +200,7 @@ fn need_item(state: &AppState, need: &NeedView) -> Option<Item> {
     let project = need
         .projects()
         .into_iter()
-        .find(|id| state.project_by_id(id).is_some())
+        .find(|id| is_listed(state, id))
         .or_else(|| project_of(state, loop_name, repository.as_deref()));
     let reason = match need.tag() {
         "ApprovalNeed" => "Approval",
@@ -230,6 +230,13 @@ fn need_item(state: &AppState, need: &NeedView) -> Option<Item> {
     })
 }
 
+/// Returns whether the section can show the heading of `project`: one that was removed stays
+/// cached for a while.
+fn is_listed(state: &AppState, project: &str) -> bool {
+    let projects = state.ordered_projects();
+    projects.iter().any(|listed| listed.project_id() == project)
+}
+
 /// A loop's name starts with its project. The repository decides only when that project is gone.
 fn project_of(
     state: &AppState,
@@ -239,7 +246,7 @@ fn project_of(
     loop_name
         .and_then(|name| name.split_once('/'))
         .map(|(project, _)| project)
-        .filter(|project| state.project_by_id(project).is_some())
+        .filter(|project| is_listed(state, project))
         .map(ToOwned::to_owned)
         .or_else(|| state.project_for_repository(repository?))
 }

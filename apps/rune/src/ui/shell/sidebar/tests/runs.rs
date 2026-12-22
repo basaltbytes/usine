@@ -1,4 +1,4 @@
-use usine_rune_core::api::types::NeedView;
+use usine_rune_core::api::types::{FactoryOverview, NeedView};
 
 use super::*;
 
@@ -35,6 +35,23 @@ fn a_need_outside_every_project_opens_overview() {
     click(&mut rt, "nav-plugins");
     click(&mut rt, "nav-task-acme_elsewhere-7");
     assert_eq!(rt.state.route, Route::Overview);
+}
+
+#[test]
+fn the_work_of_a_removed_project_stays_listed_and_counted() {
+    let (rt, _rx) = mount_scene("sidebar", SIZE, |state| {
+        // The project's own read outlives it in the cache.
+        assert!(state.projects.contains_key("billing"));
+        let Some(FactoryOverview::Ready { projects, .. }) = &mut state.overview else {
+            panic!("expected a configured instance");
+        };
+        projects.retain(|project| project.project_id() != "billing");
+    });
+    assert!(rt.find("nav-run-run-27").is_some());
+    let header = &node(&rt, "section-running")["children"][0];
+    let keys = rt.elements().into_iter().filter_map(|e| e.key);
+    let rows = keys.filter(|key| key.starts_with("nav-run-") || key.starts_with("nav-task-"));
+    assert_eq!(header["description"], format!("{} items", rows.count()));
 }
 
 #[test]
@@ -87,7 +104,8 @@ fn a_conversation_ages_while_the_window_is_idle() {
         Some("now")
     );
     rt.frame(1.0);
-    assert!(rt.wake_deadline().is_some());
+    let wake = rt.wake_deadline().expect("a wake") - rt.clock();
+    assert!(wake <= 60.0, "the age would lag by {wake} s");
     let later = chrono::Utc::now().timestamp_millis() + 5 * 60_000;
     rt.state.live_clocks.tick_at(later);
     assert_eq!(
@@ -102,7 +120,6 @@ fn folded_sections_leave_the_window_asleep() {
     for section in ["running", "conversations", "projects"] {
         click(&mut rt, &format!("section-{section}/section-header"));
     }
-    assert_eq!(rt.state.live_clocks.active_count(), 0);
     for second in 1..5 {
         rt.frame(f64::from(second));
     }

@@ -83,37 +83,26 @@ pub fn task_error(
     )
 }
 
-/// Explains why a conversation can't be shown. The panel is narrower than a page and keeps its
-/// own header, so it shows only the notice.
-pub fn conversation_error(
-    state: &AppState,
-    id: &str,
-    in_panel: bool,
-    error: &ReadError,
-    theme: &UsineTheme,
-) -> El {
-    let (title, message, retries) = match error {
-        ReadError::NotFound => ("Conversation not found", id, false),
-        ReadError::Failed(message) => ("Could not load conversation", message.as_str(), true),
+/// Explains why a conversation can't be shown.
+pub fn conversation_error(id: &str, in_panel: bool, error: &ReadError, theme: &UsineTheme) -> El {
+    let notice = Callout::danger().role("alert");
+    let notice = match error {
+        ReadError::NotFound => notice.title("Conversation not found"),
+        ReadError::Failed(message) => {
+            let id = id.to_owned();
+            notice
+                .title("Could not load conversation")
+                .description(message.as_str())
+                .action(retry_with(
+                    "conversation-load-retry-btn",
+                    theme,
+                    move |state| state.open_conversation_thread(id.clone(), in_panel),
+                ))
+        }
     };
-    let id = id.to_owned();
-    let action = retries.then(|| {
-        retry_with("conversation-load-retry-btn", theme, move |state| {
-            state.open_conversation_thread(id.clone(), in_panel);
-        })
-    });
-    let key = "conversation-load-error-panel";
-    if !in_panel {
-        return error_page(state, key, title, message, action, theme);
-    }
-    let mut notice = Callout::danger()
-        .role("alert")
-        .title(title)
-        .description(message);
-    if let Some(action) = action {
-        notice = notice.action(action);
-    }
-    notice.build(&theme.kit).key(key)
+    notice
+        .build(&theme.kit)
+        .key("conversation-load-error-panel")
 }
 
 fn retry(key: &'static str, theme: &UsineTheme) -> El {
