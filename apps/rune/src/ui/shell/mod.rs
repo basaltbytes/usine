@@ -119,9 +119,11 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
     let main_body = page::collect(state, cx, |cx| main_content(state, theme, cx, overlays));
     let toolbar = build_toolbar(state, theme);
 
-    // Mount floating overlays in strict priority order:
-    // page overlays -> ConversationPanel -> RunDrawer -> Board overlays (card menu, cancel dialog,
-    // DraggedCard) -> NotificationTray -> CommandPalette -> modal dialogs -> ToastRegion.
+    // What floats stacks in this order, whatever opened it:
+    // 1. page popovers -> ConversationPanel -> RunDrawer and its popovers -> Board card menu and
+    //    DraggedCard -> NotificationTray -> CommandPalette -> account menu -> toasts, as mounted;
+    // 2. the sidebar while it floats over the page;
+    // 3. modal dialogs of a page, the drawer, or the shell, which `Dialog::mount` raises.
     conversations::mount_overlay(state, theme, overlays);
     if state.run_drawer.is_some() {
         page::collect_drawer(state, cx, |_| {

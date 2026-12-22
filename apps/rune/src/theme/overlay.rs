@@ -29,10 +29,15 @@ pub trait ThemedOverlay {
 }
 
 impl ThemedOverlay for Dialog {
+    /// Puts the dialog and its scrim over everything mounted before and after them, except a later
+    /// dialog: a page mounts its dialogs before the run drawer. A modal dialog takes the press
+    /// wherever it lies, so nothing may hide it. See the order in `ui::shell`.
     fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>) {
+        let mut layers = Vec::new();
         self.width(theme.layout.modal_md_w)
             .footer_fill(theme.colors.panel)
-            .build(&theme.overlay_kit(), overlays);
+            .build(&theme.overlay_kit(), &mut layers);
+        overlays.extend(layers.into_iter().map(El::raise));
     }
 }
 
