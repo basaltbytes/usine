@@ -257,7 +257,7 @@ If a read keeps failing for more than a minute, the header shows the latest erro
 
 ## Find page actions
 
-Press **Command+K** on macOS or **Ctrl+K** on Windows and Linux to open the command palette. **On this page** lists actions for the current page or open run drawer above the navigation shortcuts. Type to filter the list, use the arrow keys to select an action, and press **Enter**. Press **Esc** to close the palette. A command that has a [keyboard shortcut](#change-keyboard-shortcuts) shows it at the end of its row.
+Press **Command+K** on macOS or **Ctrl+K** on Windows and Linux to open the command palette. **On this page** lists actions for the current page and the open run drawer above the navigation shortcuts. Type to filter the list, use the arrow keys to select an action, and press **Enter**. Press **Esc** to close the palette. A command that has a [keyboard shortcut](#change-keyboard-shortcuts) shows it at the end of its row.
 
 For example, on a task, search for **Move to** and select a lane. While a move saves, **Move to** is unavailable for other tasks in the project. On the **Result** tab, you can also run actions from the newest run in **History**. On **Overview**, search for the title of a notice to find its actions. The palette keeps the same confirmation steps as the page. If a permission blocks an action, the disabled entry shows the reason.
 
@@ -298,8 +298,10 @@ To apply your changes without restarting the app, open the command palette and r
 - A shortcut you set no longer runs its default command. The command keeps its other shortcuts.
 - To remove a shortcut, set it to `null`.
 - A shortcut without `mod`, `ctrl`, `alt`, or `cmd` does nothing while you type in a field.
+- Holding a shortcut runs its command once. Only the zoom commands repeat while you hold the key.
+- While a run drawer is open, shortcuts for the page beside it still work. The `run` and `session` commands act on the run in the drawer.
 
-If an entry has an unknown key or command ID, the app skips it, names it in an error message, and applies the others. If the file isn't valid JSON, the app keeps the current shortcuts and doesn't save other preferences until you correct the file.
+If an entry has an unknown key or command ID, or a target that the command can't use, the app skips it, names it in an error message, and applies the others. If the file isn't valid JSON, the app keeps the current shortcuts and doesn't save other preferences until you correct the file.
 
 These commands work on any page where they apply:
 
@@ -328,7 +330,7 @@ These commands work on any page where they apply:
 | `flow.zoom-out` | Zoom out on **Loops > Flow** | `-`, `_`, `mod+-` |
 | `flow.fit` | Fit the flow in view | `0`, `mod+0` |
 
-These commands work while the page or run drawer offers the action. For a command in the form `command:<target>`, name the item to act on. Where the target is in brackets, you can leave it out to act on the first item on the page that allows the action.
+These commands work while the page or run drawer offers the action. For a command in the form `command:<target>`, name the item to act on. Where the target is in brackets, you can leave it out to act on the first item on the page that allows the action. The palette shows such a shortcut on the row of that item. While an item on the page is still busy with one of these commands or asks you to confirm it, the shortcut without a target does nothing, so a second press can't act on the next item.
 
 | Command ID | Action | Default shortcut |
 | --- | --- | --- |
@@ -364,7 +366,9 @@ To choose what these parts of the window show and in which order, add a `layout`
 }
 ```
 
-A list is exact: an entry that you leave out doesn't show. In this example, the status bar doesn't show worker slots. If you leave out a key, that part of the window shows every entry in the default order.
+A list is exact: an entry that you leave out doesn't show. In this example, the status bar doesn't show worker slots. An exact list also hides entries that a later version of the app adds, and nothing tells you about them. If you leave out a key, that part of the window shows every entry in the default order.
+
+To place some entries and keep the others, add `"..."` to the list. It stands for every entry that the list doesn't name, in the default order, including entries that a later version adds. For example, `["needs-you", "..."]` moves the entries that need you to the start of the status bar.
 
 To apply your changes without restarting the app, open the command palette and run **Reload config.json**.
 
