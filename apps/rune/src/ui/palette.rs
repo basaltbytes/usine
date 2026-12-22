@@ -1,48 +1,52 @@
 //! Command palette for page actions, navigation, cached task and run search, and global actions.
 
-pub(crate) mod page;
-
 use crate::ui::components::read::DetailPrefetch;
-use page::PageCommands;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use rune::{Chord, ChordKey, ChordMod, El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
+use rune::{Chord, ChordKey, El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{ScrollBar, TextInput, scrim};
-use usine_rune_core::api::types::{FactoryOverview, OperatorView, repository_project_slug};
-use usine_rune_core::commands::AppCommand;
+use usine_rune_core::api::types::{FactoryOverview, repository_project_slug};
 
+use crate::commands::{CommandCall, Entry, Section, ids, task_route, task_target};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{compact_empty_state, key_legend, keycaps, overlay_surface};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
-use crate::ui::shell::REFRESH_SHORTCUT;
 
-const SIDEBAR_SHORTCUT: Chord = Chord::new(ChordKey::Char('b'))
-    .with(ChordMod::Shift)
-    .with(ChordMod::Primary);
 const MAX_DYNAMIC_TASK_RESULTS: usize = 12;
 const MAX_DYNAMIC_RUN_RESULTS: usize = 12;
 
-#[derive(Clone)]
-enum PaletteAction {
-    Page(page::Handler),
-    Denied,
-    Navigate(Route),
-    OpenRun(String),
-    RefreshAll,
-    ToggleSidebar,
+/// Opens the palette in place of what floats over the page, or closes it.
+pub(crate) fn toggle(state: &mut AppState) {
+    state.palette_open = !state.palette_open;
+    if !state.palette_open {
+        return;
+    }
+    state.sidebar_ui.account_menu_open = false;
+    state.connections_modal_open = false;
+    state.updates_modal_open = false;
+    state.sign_out_confirm_open = false;
+    state.notification_tray_open = false;
+    state.tray_confirm_cancel = None;
+    state.close_conversation_panel();
+    state.tasks_pool_popover = None;
+    state.board_ui.open_menu_item = None;
+    state.board_ui.open_menu_sub = None;
+    if let Some(rs) = state.active_run.as_mut() {
+        rs.resume_popover_session = None;
+    }
+    if let Some(ts) = state.active_task.as_mut() {
+        ts.move_menu_open = false;
+        ts.step_menu_run = None;
+        ts.walkthrough.picker_open = false;
+    }
+    state.palette_query = rune::TextEdit::default();
+    state.palette_query.focused = true;
+    state.palette_index = 0;
 }
 
-#[derive(Clone)]
-struct PaletteEntry {
-    id: String,
-    title: String,
-    subtitle: String,
-    action: PaletteAction,
-}
-
-fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx, items: &[PaletteEntry]) -> bool {
+fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx, items: &[Entry]) -> bool {
     match ev.key {
         Key::Escape => {
             state.palette_open = false;
@@ -70,14 +74,38 @@ fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx, items: &[Palette
     }
 }
 
-fn submit(state: &mut AppState, items: &[PaletteEntry], tx: &mut Tx) {
-    if let Some(item) = items.get(state.palette_index.min(items.len().saturating_sub(1))) {
-        execute_palette_action(state, item.action.clone(), tx);
+fn submit(state: &mut AppState, items: &[Entry], tx: &mut Tx) {
+    let index = state.palette_index.min(items.len().saturating_sub(1));
+    if let Some(item) = items.get(index).filter(|item| item.enabled)
+        && let Some(call) = item.call.clone()
+    {
+        run(state, call, tx);
     }
 }
 
-pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) -> El {
-    let entries = Rc::new(palette_entries(state, page));
+fn run(state: &mut AppState, call: CommandCall, tx: &mut Tx) {
+    state.palette_open = false;
+    state.run_command(call, tx);
+}
+
+/// Loads the task or run of a search result while the pointer rests on it.
+fn prefetch(row: El, call: &CommandCall) -> El {
+    let Some(target) = &call.target else {
+        return row;
+    };
+    if call.id == ids::RUN_OPEN {
+        return row.prefetch_run(target);
+    }
+    match task_route(target).filter(|_| call.id == ids::TASK_OPEN) {
+        Some(Route::TaskDetail {
+            repository, number, ..
+        }) => row.prefetch_task(&repository, number),
+        _ => row,
+    }
+}
+
+pub(crate) fn overlay(state: &AppState, theme: &UsineTheme) -> El {
+    let entries = Rc::new(palette_entries(state));
     let keys = entries.clone();
     let submit_items = entries.clone();
     let selected_idx = state.palette_index.min(entries.len().saturating_sub(1));
@@ -102,14 +130,8 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
     } else {
         let mut previous_group = None;
         for (idx, item) in entries.iter().enumerate() {
-            let disabled = matches!(item.action, PaletteAction::Denied);
-            let group = match item.action {
-                PaletteAction::Page(_) | PaletteAction::Denied => "On this page",
-                PaletteAction::RefreshAll | PaletteAction::ToggleSidebar => "Actions",
-                PaletteAction::OpenRun(_) => "Runs",
-                PaletteAction::Navigate(Route::TaskDetail { .. }) => "Tasks",
-                PaletteAction::Navigate(_) => "Destinations",
-            };
+            let disabled = !item.enabled;
+            let group = item.section.title();
             if previous_group != Some(group) {
                 list = list.child(
                     row().px(8.0).py(6.0).child(
@@ -121,9 +143,8 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
                 previous_group = Some(group);
             }
             let is_sel = idx == selected_idx;
-            let action = item.action.clone();
             let mut row_el = row()
-                .key(format!("palette-item-{}", item.id))
+                .key(row_key(item))
                 .w_full()
                 .px(8.0)
                 .py(8.0)
@@ -165,29 +186,19 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
                                 .w_full()
                         })),
                 );
-            let shortcut = match item.action {
-                PaletteAction::RefreshAll => Some(REFRESH_SHORTCUT),
-                PaletteAction::ToggleSidebar => Some(SIDEBAR_SHORTCUT),
-                _ => None,
-            };
-            if let Some(chord) = shortcut {
+            let chord = item
+                .call
+                .clone()
+                .and_then(|call| state.commands.chord(call));
+            if let Some(chord) = chord {
                 row_el = row_el
                     .shortcut_hint(chord.label())
                     .child(keycaps(chord, theme));
             }
-            if !disabled {
-                row_el = match &item.action {
-                    PaletteAction::OpenRun(id) => row_el.prefetch_run(id),
-                    PaletteAction::Navigate(Route::TaskDetail {
-                        repository, number, ..
-                    }) => row_el.prefetch_task(repository, *number),
-                    _ => row_el,
-                };
-                row_el = row_el.hover(theme.colors.surface).on_press_tx(
-                    move |s: &mut AppState, tx: &mut Tx| {
-                        execute_palette_action(s, action.clone(), tx);
-                    },
-                );
+            if let Some(call) = item.call.clone().filter(|_| !disabled) {
+                row_el = prefetch(row_el, &call)
+                    .hover(theme.colors.surface)
+                    .on_press_tx(move |s: &mut AppState, tx| run(s, call.clone(), tx));
             }
             list = list.child(
                 col()
@@ -264,189 +275,33 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
         )
 }
 
-fn palette_entries(state: &AppState, page: PageCommands) -> Vec<PaletteEntry> {
-    let mut all = page.entries();
-    all.push(PaletteEntry {
-        id: "overview".to_owned(),
-        title: "Overview".to_owned(),
-        subtitle: "Attention, active runs, and workers".to_owned(),
-        action: PaletteAction::Navigate(Route::Overview),
-    });
-
-    if state.shows_conversations() {
-        all.push(PaletteEntry {
-            id: "conversations".to_owned(),
-            title: "Conversations".to_owned(),
-            subtitle: "Supervisor threads".to_owned(),
-            action: PaletteAction::Navigate(Route::Conversations),
-        });
+fn row_key(item: &Entry) -> String {
+    let id = match &item.call {
+        Some(call) => call.to_string(),
+        None => item.title.clone(),
+    };
+    if item.section == Section::Page {
+        format!("palette-item-page-{id}")
+    } else {
+        format!("palette-item-{id}")
     }
-
-    if state.overview.as_ref().is_some_and(|o| o.is_needs_setup()) {
-        all.push(PaletteEntry {
-            id: "setup".to_owned(),
-            title: "Setup".to_owned(),
-            subtitle: "GitHub identity and providers".to_owned(),
-            action: PaletteAction::Navigate(Route::Setup),
-        });
-    }
-
-    for project in state.ordered_projects() {
-        let pid = project.project_id().into_owned();
-        let name = project.display_name().to_owned();
-        all.push(PaletteEntry {
-            id: format!("board-{pid}"),
-            title: format!("{name} · Board"),
-            subtitle: "Lanes and tasks".to_owned(),
-            action: PaletteAction::Navigate(Route::Board {
-                project: pid.clone(),
-            }),
-        });
-        all.push(PaletteEntry {
-            id: format!("tasks-{pid}"),
-            title: format!("{name} · Tasks"),
-            subtitle: "Tasks, runs, and usage".to_owned(),
-            action: PaletteAction::Navigate(Route::Tasks {
-                project: pid.clone(),
-            }),
-        });
-        all.push(PaletteEntry {
-            id: format!("loops-{pid}"),
-            title: format!("{name} · Loops"),
-            subtitle: "Triggers and pause state".to_owned(),
-            action: PaletteAction::Navigate(Route::Loops {
-                project: pid.clone(),
-            }),
-        });
-        if state.shows_view(OperatorView::ProjectConfiguration) {
-            all.push(PaletteEntry {
-                id: format!("project-settings-{pid}"),
-                title: format!("{name} · Settings"),
-                subtitle: "Repositories and labels".to_owned(),
-                action: PaletteAction::Navigate(Route::ProjectSettings {
-                    project: pid.clone(),
-                }),
-            });
-            all.push(PaletteEntry {
-                id: format!("project-access-{pid}"),
-                title: format!("{name} · Access"),
-                subtitle: "Role bindings and grants".to_owned(),
-                action: PaletteAction::Navigate(Route::ProjectAccess {
-                    project: pid.clone(),
-                }),
-            });
-            if state.is_admin() || state.can("maintain", Some(&pid)) {
-                all.push(PaletteEntry {
-                    id: format!("project-history-{pid}"),
-                    title: format!("{name} · History"),
-                    subtitle: "Configuration revisions".to_owned(),
-                    action: PaletteAction::Navigate(Route::ProjectHistory { project: pid }),
-                });
-            }
-        }
-    }
-
-    if !state.in_setup() {
-        if state.shows_view(OperatorView::Configuration) && state.is_admin() {
-            all.push(PaletteEntry {
-                id: "new-project".to_owned(),
-                title: "New project".to_owned(),
-                subtitle: String::new(),
-                action: PaletteAction::Navigate(Route::NewProject),
-            });
-            all.push(PaletteEntry {
-                id: "instance-agents".to_owned(),
-                title: "Instance · Agents".to_owned(),
-                subtitle: "Models and personas".to_owned(),
-                action: PaletteAction::Navigate(Route::Agents),
-            });
-            all.push(PaletteEntry {
-                id: "instance-workers".to_owned(),
-                title: "Instance · Workers".to_owned(),
-                subtitle: "Pools and preflight".to_owned(),
-                action: PaletteAction::Navigate(Route::Workers),
-            });
-            all.push(PaletteEntry {
-                id: "instance-plugins".to_owned(),
-                title: "Instance · Plugins".to_owned(),
-                subtitle: "Installed plugins".to_owned(),
-                action: PaletteAction::Navigate(Route::Plugins),
-            });
-        }
-        if state.shows_view(OperatorView::Members) && state.is_admin() {
-            all.push(PaletteEntry {
-                id: "instance-members".to_owned(),
-                title: "Instance · Members".to_owned(),
-                subtitle: "Members and GitHub logins".to_owned(),
-                action: PaletteAction::Navigate(Route::Members),
-            });
-        }
-        if state.shows_view(OperatorView::Configuration) {
-            if state.is_admin() {
-                all.push(PaletteEntry {
-                    id: "instance-settings".to_owned(),
-                    title: "Instance · Settings".to_owned(),
-                    subtitle: "Providers, repositories, and upgrades".to_owned(),
-                    action: PaletteAction::Navigate(Route::InstanceSettings),
-                });
-            }
-            all.push(PaletteEntry {
-                id: "instance-access".to_owned(),
-                title: "Instance · Access".to_owned(),
-                subtitle: "Role bindings and grants".to_owned(),
-                action: PaletteAction::Navigate(Route::InstanceAccess),
-            });
-            if state.is_admin() {
-                all.push(PaletteEntry {
-                    id: "instance-history".to_owned(),
-                    title: "Instance · History".to_owned(),
-                    subtitle: "Configuration revisions".to_owned(),
-                    action: PaletteAction::Navigate(Route::InstanceHistory),
-                });
-            }
-        }
-        if state.shows_view(OperatorView::Tokens) {
-            all.push(PaletteEntry {
-                id: "tokens".to_owned(),
-                title: "Tokens".to_owned(),
-                subtitle: "API access tokens".to_owned(),
-                action: PaletteAction::Navigate(Route::Tokens),
-            });
-        }
-    }
-
-    all.push(PaletteEntry {
-        id: "refresh".to_owned(),
-        title: "Refresh all".to_owned(),
-        subtitle: String::new(),
-        action: PaletteAction::RefreshAll,
-    });
-    all.push(PaletteEntry {
-        id: "toggle-sidebar".to_owned(),
-        title: "Toggle sidebar".to_owned(),
-        subtitle: String::new(),
-        action: PaletteAction::ToggleSidebar,
-    });
-
-    let q = state.palette_query.text.trim().to_ascii_lowercase();
-    if q.is_empty() {
-        return all;
-    }
-
-    let mut matched: Vec<PaletteEntry> = all
-        .into_iter()
-        .filter(|e| {
-            e.title.to_ascii_lowercase().contains(&q)
-                || e.subtitle.to_ascii_lowercase().contains(&q)
-        })
-        .collect();
-
-    append_matching_tasks(state, &q, &mut matched);
-    append_matching_runs(state, &q, &mut matched);
-    matched
 }
 
-fn append_matching_tasks(state: &AppState, q: &str, out: &mut Vec<PaletteEntry>) {
+fn palette_entries(state: &AppState) -> Vec<Entry> {
+    let mut entries = state.commands.entries(state);
+    let q = state.palette_query.text.trim().to_ascii_lowercase();
+    if q.is_empty() {
+        return entries;
+    }
+    entries.retain(|e| {
+        e.title.to_ascii_lowercase().contains(&q) || e.subtitle.to_ascii_lowercase().contains(&q)
+    });
+    append_matching_tasks(state, &q, &mut entries);
+    append_matching_runs(state, &q, &mut entries);
+    entries
+}
+
+fn append_matching_tasks(state: &AppState, q: &str, out: &mut Vec<Entry>) {
     let mut seen: HashSet<(String, u64)> = HashSet::new();
     let mut added = 0usize;
     let q_num = q.strip_prefix('#').unwrap_or(q);
@@ -470,15 +325,12 @@ fn append_matching_tasks(state: &AppState, q: &str, out: &mut Vec<PaletteEntry>)
         }
         seen.insert(dedup_key);
         added += 1;
-        out.push(PaletteEntry {
-            id: format!("task-{repository}-{number}"),
+        out.push(Entry {
+            call: Some(task_target(project_id, repository, number)),
             title: format!("#{number} {title}"),
             subtitle: format!("Task · {repository}"),
-            action: PaletteAction::Navigate(Route::TaskDetail {
-                project: project_id.to_owned(),
-                repository: repository.to_owned(),
-                number,
-            }),
+            section: Section::Tasks,
+            enabled: true,
         });
     };
 
@@ -526,7 +378,7 @@ fn append_matching_tasks(state: &AppState, q: &str, out: &mut Vec<PaletteEntry>)
     }
 }
 
-fn append_matching_runs(state: &AppState, q: &str, out: &mut Vec<PaletteEntry>) {
+fn append_matching_runs(state: &AppState, q: &str, out: &mut Vec<Entry>) {
     let mut seen: HashSet<String> = HashSet::new();
     let mut added = 0usize;
 
@@ -543,15 +395,16 @@ fn append_matching_runs(state: &AppState, q: &str, out: &mut Vec<PaletteEntry>) 
         }
         seen.insert(run_id.to_owned());
         added += 1;
-        out.push(PaletteEntry {
-            id: format!("run-{run_id}"),
+        out.push(Entry {
+            call: Some(ids::RUN_OPEN.on(run_id)),
             title: format!(
                 "Run {} · {}",
                 short_prefix(run_id, 8),
                 short_loop_name(loop_name)
             ),
             subtitle: format!("{repository} · {item_key}"),
-            action: PaletteAction::OpenRun(run_id.to_owned()),
+            section: Section::Runs,
+            enabled: true,
         });
     };
 
@@ -583,16 +436,4 @@ fn append_matching_runs(state: &AppState, q: &str, out: &mut Vec<PaletteEntry>) 
             }
         }
     }
-}
-
-fn execute_palette_action(state: &mut AppState, action: PaletteAction, tx: &mut Tx) {
-    match action {
-        PaletteAction::Denied => return,
-        PaletteAction::Page(run) => run(state, tx),
-        PaletteAction::Navigate(route) => state.request_navigate_tx(route, tx),
-        PaletteAction::OpenRun(run_id) => state.open_run_drawer(run_id),
-        PaletteAction::RefreshAll => state.send(AppCommand::RefreshAll),
-        PaletteAction::ToggleSidebar => state.sidebar.toggle(),
-    }
-    state.palette_open = false;
 }

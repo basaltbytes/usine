@@ -1,16 +1,16 @@
 //! The inspector: a pane on the right of a page for the properties of what the page shows.
 
 use rune::{
-    Chord, ChordKey, ChordMod, Color, Cursor, Curve, Drag, Easing, El, KeyEvent, Phase, ScrollSpec,
-    Spring, Transition, Tx, col, el, row, text,
+    Color, Cursor, Curve, Drag, Easing, El, Phase, ScrollSpec, Spring, Transition, Tx, col, el,
+    row, text,
 };
 use rune_kit::shell::PaneState;
 use rune_kit::{ControlSize, Grip, IconButton, IconButtonVariant, ScrollBar};
 
+use crate::commands::ids;
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::with_shortcut_help;
-use crate::ui::palette::page;
 
 const WIDTH: f32 = 320.0;
 const MIN_WIDTH: f32 = 260.0;
@@ -21,10 +21,6 @@ const PAGE_MIN_WIDTH: f32 = 464.0;
 const SQUEEZED_WIDTH: f32 = 176.0;
 const GRIP: f32 = 6.0;
 const STEP: f32 = 8.0;
-
-const TOGGLE: Chord = Chord::new(ChordKey::Char('i'))
-    .with(ChordMod::Alt)
-    .with(ChordMod::Primary);
 
 /// The inspector's width and whether it shows. Every page with an inspector shares it.
 #[derive(Clone, Copy, Debug)]
@@ -145,40 +141,37 @@ impl Inspector {
     }
 }
 
-fn has_inspector(route: &Route) -> bool {
+pub(crate) fn has_inspector(route: &Route) -> bool {
     matches!(
         route,
         Route::AgentDetail { .. } | Route::WorkerDetail { .. }
     )
 }
 
-pub(super) fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let toggles = has_inspector(&state.route) && TOGGLE.matches_tx(ev, tx);
-    if toggles {
-        state.inspector.toggle();
+pub(crate) fn toggle_label(state: &AppState) -> &'static str {
+    if state.inspector.is_open() {
+        "Hide inspector"
+    } else {
+        "Show inspector"
     }
-    toggles
 }
 
 /// The button that shows or hides the inspector.
 pub(crate) fn toggle_button(state: &AppState, theme: &UsineTheme) -> El {
     let open = state.inspector.is_open();
-    let label = if open {
-        "Hide inspector"
-    } else {
-        "Show inspector"
-    };
-    let toggle = page::action(label, |s: &mut AppState| s.inspector.toggle());
+    let label = toggle_label(state);
     let button = IconButton::new(&icons::INSPECTOR)
         .variant(IconButtonVariant::GhostMuted)
         .control_size(ControlSize::Regular)
         .pressed(open)
         .label(label)
         .help(label)
-        .on_press(toggle)
+        .on_press_tx(|s: &mut AppState, tx| {
+            s.run_command(ids::INSPECTOR_TOGGLE, tx);
+        })
         .build(&theme.kit)
         .key("inspector-toggle");
-    with_shortcut_help(button, TOGGLE)
+    with_shortcut_help(button, state.commands.chord(ids::INSPECTOR_TOGGLE))
 }
 
 /// Lays out `page` with `content` in the inspector on its right.

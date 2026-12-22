@@ -1,5 +1,8 @@
 //! Keyboard shortcut hints, drawn as one cap per key.
 
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+
 use rune::{Chord, Color, El, HelpKey, HelpLook, Icon, KeyPlatform, icon, row, text};
 
 use crate::theme::{UsineTheme, icons};
@@ -63,10 +66,32 @@ pub fn keycaps_width(chord: Chord, theme: &UsineTheme) -> f32 {
 }
 
 /// Shows `chord` after the tooltip of `control`, and tells assistive technology about it.
-pub fn with_shortcut_help(control: El, chord: Chord) -> El {
-    control
-        .help_keys(labels(chord))
-        .shortcut_hint(chord.label())
+pub fn with_shortcut_help(control: El, chord: Option<Chord>) -> El {
+    match chord {
+        Some(chord) => control
+            .help_keys(labels(chord))
+            .shortcut_hint(chord.label()),
+        None => control,
+    }
+}
+
+/// The label of `chord` for a control of the kit that takes static text, or `""` without one.
+pub fn static_label(chord: Option<Chord>) -> &'static str {
+    thread_local! {
+        // One entry for each chord that the control had since the app started.
+        static LABELS: RefCell<BTreeSet<&'static str>> = const { RefCell::new(BTreeSet::new()) };
+    }
+    let Some(label) = chord.map(|chord| chord.label()) else {
+        return "";
+    };
+    LABELS.with_borrow_mut(|labels| {
+        if let Some(known) = labels.get(label.as_str()) {
+            return *known;
+        }
+        let label: &'static str = Box::leak(label.into_boxed_str());
+        labels.insert(label);
+        label
+    })
 }
 
 /// The system tooltip with the caps of [`keycaps`].

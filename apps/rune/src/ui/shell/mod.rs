@@ -14,33 +14,31 @@ use std::time::Duration;
 
 use crate::ui::components::Callout;
 use rune::{
-    Align, Chord, ChordKey, ChordMod, Cursor, Curve, Cx, Easing, El, Key, KeyEvent, Side, Spring,
-    Tx, col, el, icon, row, text,
+    Align, Cursor, Curve, Cx, Easing, El, Key, KeyEvent, Side, Spring, Tx, col, el, icon, row, text,
 };
-use rune_kit::shell::{self, PaneMotion, SidebarPeek, SidebarToggle, SplitView, Toolbar};
+use rune_kit::shell::{PaneMotion, SidebarPeek, SidebarToggle, SplitView, Toolbar};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, root};
-use usine_rune_core::commands::{AppCommand, ServerPhase};
+use usine_rune_core::commands::ServerPhase;
 
+use crate::commands::{Press, dispatch, ids, page};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::palette::page::PageCommands;
 use crate::ui::{
     board, boot,
     components::{
-        keycaps, open_external_url, toast_stack_overlay, tooltip_look, with_shortcut_help,
+        keycaps, open_external_url, static_label, toast_stack_overlay, tooltip_look,
+        with_shortcut_help,
     },
     connections, conversations, first_launch, loops, notification_tray, overview, overview_needs,
     palette, run, settings, setup, task_detail, tasks, updates,
 };
-
-const PALETTE_SHORTCUT: Chord = Chord::new(ChordKey::Char('k')).with(ChordMod::Primary);
-pub(crate) const REFRESH_SHORTCUT: Chord = Chord::new(ChordKey::Char('r')).with(ChordMod::Primary);
 
 /// Main Rune view entry point for `usine-rune`.
 pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     cx.keyboard_focus_only();
     cx.help_look(tooltip_look(&state.theme));
     state.live_clocks.begin_frame();
+    state.commands.set_page(Vec::new());
     let mut overlays = Vec::new();
     let body = shell_body(state, cx, &mut overlays);
     let bar_height = if shows_shell(state) {
@@ -110,13 +108,11 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
         return status_bar::under(state, split);
     }
 
-    let (main_body, mut commands) = if state.palette_open && state.run_drawer.is_none() {
-        PageCommands::collect(cx, |cx| main_content(state, theme, cx, overlays))
+    // An open run drawer supplies its own commands in place of the page's.
+    let main_body = if state.run_drawer.is_none() {
+        page::collect(state, cx, |cx| main_content(state, theme, cx, overlays))
     } else {
-        (
-            main_content(state, theme, cx, overlays),
-            PageCommands::default(),
-        )
+        main_content(state, theme, cx, overlays)
     };
     let toolbar = build_toolbar(state, theme);
 
@@ -124,19 +120,17 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
     // page overlays -> ConversationPanel -> RunDrawer -> Board overlays (card menu, cancel dialog,
     // DraggedCard) -> NotificationTray -> CommandPalette -> modal dialogs -> ToastRegion.
     conversations::mount_overlay(state, theme, overlays);
-    if state.palette_open && state.run_drawer.is_some() {
-        let (_, drawer_commands) =
-            PageCommands::collect(cx, |_| run::drawer::mount_overlay(state, theme, overlays));
-        commands = drawer_commands;
-    } else {
-        run::drawer::mount_overlay(state, theme, overlays);
+    if state.run_drawer.is_some() {
+        page::collect(state, cx, |_| {
+            run::drawer::mount_overlay(state, theme, overlays);
+        });
     }
     if let Route::Board { project } = &state.route {
         board::mount_overlays(state, project, theme, overlays);
     }
     notification_tray::mount_overlay(state, theme, overlays);
     if state.palette_open {
-        overlays.push(palette::overlay(state, theme, commands));
+        overlays.push(palette::overlay(state, theme));
     }
     mount_shell_dialogs(state, overlays);
     overview_needs::mount_details(state, theme, overlays);
@@ -178,6 +172,7 @@ fn split_view(
         .sidebar_padding(8.0, 8.0)
         .sidebar_toggle(
             SidebarToggle::new()
+                .shortcut(static_label(state.commands.chord(ids::SIDEBAR_TOGGLE)))
                 .size(ControlSize::Large)
                 .past_lights(14.0)
                 .edge(14.0)
@@ -218,7 +213,7 @@ fn split_view(
 
 /// Returns whether a dialog covers the page, or a popover on it holds a form. Leaving the page
 /// would close either without asking.
-fn dialog_open(state: &AppState) -> bool {
+pub(crate) fn dialog_open(state: &AppState) -> bool {
     state.connections_modal_open
         || state.updates_modal_open
         || state.sign_out_confirm_open
@@ -226,7 +221,7 @@ fn dialog_open(state: &AppState) -> bool {
 }
 
 /// Returns whether one of the dialogs and forms that the palette does not replace is open.
-fn dialog_blocks_palette(state: &AppState) -> bool {
+pub(crate) fn dialog_blocks_palette(state: &AppState) -> bool {
     state.entity_editor.leave_guard.is_some()
         || state.loops_ui.leave_guard.is_some()
         || state.pending_operation_confirm.is_some()
@@ -263,51 +258,18 @@ fn dismiss_shell_dialog(state: &mut AppState) -> bool {
     false
 }
 
-/// Global keyboard shortcut handler for `usine-rune`.
+/// Window-wide key handler: shortcuts, then the keys of what is on screen, then plain keys, which
+/// a list or a canvas can hold back.
 pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if shell::is_sidebar_toggle(ev) {
-        state.sidebar_ui.account_menu_open = false;
-        state.sidebar.toggle();
-        return true;
-    }
+    dispatch(state, ev, tx, Press::Shortcut)
+        || handle_view_key(state, ev, tx)
+        || dispatch(state, ev, tx, Press::Plain)
+}
 
-    if inspector::handle_key(state, ev, tx) {
-        return true;
-    }
-
+/// Escape closes the topmost surface. Lists and the Flow canvas take their own keys.
+fn handle_view_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !state.can_read_overview() {
         return ev.key == Key::Escape && dismiss_shell_dialog(state);
-    }
-
-    if ev.is_command('k') {
-        if !state.palette_open && dialog_blocks_palette(state) {
-            return false;
-        }
-        state.palette_open = !state.palette_open;
-        if state.palette_open {
-            state.sidebar_ui.account_menu_open = false;
-            state.connections_modal_open = false;
-            state.updates_modal_open = false;
-            state.sign_out_confirm_open = false;
-            state.notification_tray_open = false;
-            state.tray_confirm_cancel = None;
-            state.close_conversation_panel();
-            state.tasks_pool_popover = None;
-            state.board_ui.open_menu_item = None;
-            state.board_ui.open_menu_sub = None;
-            if let Some(rs) = state.active_run.as_mut() {
-                rs.resume_popover_session = None;
-            }
-            if let Some(ts) = state.active_task.as_mut() {
-                ts.move_menu_open = false;
-                ts.step_menu_run = None;
-                ts.walkthrough.picker_open = false;
-            }
-            state.palette_query = rune::TextEdit::default();
-            state.palette_query.focused = true;
-            state.palette_index = 0;
-        }
-        return true;
     }
 
     if state.palette_open {
@@ -453,24 +415,6 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
     if ev.key == Key::Escape && state.lane_move_open.is_some() {
         state.lane_move_open = None;
-        return true;
-    }
-
-    if ev.is_command('r') && !ev.mods.shift {
-        state.send(AppCommand::RefreshAll);
-        return true;
-    }
-
-    if dialog_open(state) {
-        return false;
-    }
-
-    if conversations::handle_shortcut(state, ev, tx) {
-        return true;
-    }
-
-    if ev.is_command('1') {
-        state.request_navigate_tx(Route::Overview, tx);
         return true;
     }
 
@@ -633,34 +577,21 @@ fn page_container(state: &AppState) -> El {
 fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
     let lead = breadcrumbs::build_breadcrumbs(state, theme);
 
-    let palette_btn = Button::new("Jump")
+    let mut palette_btn = Button::new("Jump")
         .icon(&icons::SEARCH)
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Regular)
-        .trailing(keycaps(PALETTE_SHORTCUT, theme))
-        .on_press(|s: &mut AppState| {
-            s.notification_tray_open = false;
-            s.tray_confirm_cancel = None;
-            s.close_conversation_panel();
-            s.tasks_pool_popover = None;
-            s.board_ui.open_menu_item = None;
-            s.board_ui.open_menu_sub = None;
-            if let Some(rs) = s.active_run.as_mut() {
-                rs.resume_popover_session = None;
-            }
-            if let Some(ts) = s.active_task.as_mut() {
-                ts.move_menu_open = false;
-                ts.step_menu_run = None;
-                ts.walkthrough.picker_open = false;
-            }
-            s.palette_open = true;
-            s.palette_query = rune::TextEdit::default();
-            s.palette_query.focused = true;
-            s.palette_index = 0;
-        })
-        .build(&theme.kit)
-        .shortcut_hint(PALETTE_SHORTCUT.label())
-        .key("toolbar-palette");
+        .on_press_tx(|s: &mut AppState, tx| {
+            s.run_command(ids::PALETTE_OPEN, tx);
+        });
+    let chord = state.commands.chord(ids::PALETTE_OPEN);
+    if let Some(chord) = chord {
+        palette_btn = palette_btn.trailing(keycaps(chord, theme));
+    }
+    let mut palette_btn = palette_btn.build(&theme.kit).key("toolbar-palette");
+    if let Some(chord) = chord {
+        palette_btn = palette_btn.shortcut_hint(chord.label());
+    }
 
     let mut tb = Toolbar::new().leading(lead).trailing(palette_btn);
 
@@ -713,10 +644,15 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
         .control_size(ControlSize::Regular)
         .label("Refresh")
         .help("Refresh factory state")
-        .on_press(|s: &mut AppState| s.send(AppCommand::RefreshAll))
+        .on_press_tx(|s: &mut AppState, tx| {
+            s.run_command(ids::VIEW_REFRESH, tx);
+        })
         .build(&theme.kit)
         .key("toolbar-refresh");
-    tb = tb.trailing(with_shortcut_help(refresh_btn, REFRESH_SHORTCUT));
+    tb = tb.trailing(with_shortcut_help(
+        refresh_btn,
+        state.commands.chord(ids::VIEW_REFRESH),
+    ));
 
     if let Some(url) = state.server.url.clone() {
         let open_browser = IconButton::new(&icons::EXTERNAL)

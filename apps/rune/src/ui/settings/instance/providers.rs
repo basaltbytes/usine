@@ -7,6 +7,8 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::AppCommand;
 
+use crate::commands::ids;
+use crate::commands::page::PageButton;
 use crate::state::{AppState, full_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
@@ -14,7 +16,6 @@ use crate::ui::components::{
     usine_mark_running_el,
 };
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::palette::page::PageButton;
 use crate::ui::settings::editor::{settings_card, status_pill};
 
 pub(super) fn provider_connections_card(state: &AppState, theme: &UsineTheme) -> El {
@@ -217,6 +218,7 @@ fn provider_entry_row(
                 })
                 .control_size(ControlSize::Small)
                 .page_action(
+                    ids::PROVIDER_CONNECT.on(format!("{target_id}/{}", entry.provider)),
                     format!("{label} · {} ({target_id})", entry.label),
                     !waiting,
                     move |s: &mut AppState| {
@@ -239,6 +241,7 @@ fn provider_entry_row(
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
                 .page_action(
+                    ids::PROVIDER_DISCONNECT.on(format!("{target_id}/{}", entry.provider)),
                     format!("Disconnect · {} ({target_id})", entry.label),
                     !waiting,
                     move |s: &mut AppState| {

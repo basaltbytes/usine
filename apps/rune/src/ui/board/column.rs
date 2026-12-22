@@ -13,12 +13,12 @@ use usine_rune_core::api::types::{BoardLaneSource, BoardLaneView, LabelView, Pro
 use usine_rune_core::commands::{AppCommand, ServerPhase};
 use usine_rune_core::config::lane_fold_key;
 
+use crate::commands::{ids, page};
 use crate::state::{AppState, LanePage, TrackedBoardMove};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::board::card::{BoardCardParams, board_card, task_stall};
 use crate::ui::board::flow::{LaneFlow, flow_arrow};
 use crate::ui::components::{Pill, compact_empty_state, panel_card, project_label_chip};
-use crate::ui::palette::page;
 
 /// Fixed logical width of an expanded Kanban column. Four of them and a folded rail fit a 1440 pt
 /// window beside the sidebar.
@@ -114,15 +114,19 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
                 .control_size(ControlSize::Small)
                 .label(fold_tip.clone())
                 .help(fold_tip.clone())
-                .on_press(page::action(fold_tip, move |s: &mut AppState| {
-                    let key = lane_fold_key(&proj, &lid);
-                    s.board_ui.fold_overrides.insert(key, true);
-                    s.send(AppCommand::SetLaneFolded {
-                        project: proj.clone(),
-                        lane_id: lid.clone(),
-                        folded: true,
-                    });
-                }))
+                .on_press(page::action(
+                    ids::LANE_FOLD.on(lane.id()),
+                    fold_tip,
+                    move |s: &mut AppState| {
+                        let key = lane_fold_key(&proj, &lid);
+                        s.board_ui.fold_overrides.insert(key, true);
+                        s.send(AppCommand::SetLaneFolded {
+                            project: proj.clone(),
+                            lane_id: lid.clone(),
+                            folded: true,
+                        });
+                    },
+                ))
                 .build(&theme.kit)
                 .key(format!("lane-fold-btn-{}", lane.id())),
         );
@@ -335,6 +339,7 @@ fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
         .cursor(Cursor::Pointer)
         .help(open_tip.clone())
         .on_press_tx(page::action_tx(
+            ids::LANE_UNFOLD.on(lane.id()),
             open_tip,
             move |s: &mut AppState, tx: &mut rune::Tx| {
                 let fold_key = lane_fold_key(&pid, &lid);

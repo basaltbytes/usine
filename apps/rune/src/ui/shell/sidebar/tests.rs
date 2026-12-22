@@ -7,7 +7,9 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::FactoryOverview;
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 
+use crate::commands::ids;
 use crate::state::{AppState, Route};
+use crate::ui::tests::shortcut;
 use crate::ui::tests_layout::{accessibility_node as node, mount_scene};
 
 const SIZE: (f32, f32) = (1360.0, 1400.0);
@@ -30,7 +32,7 @@ fn y(rt: &Runtime<AppState>, key: &str) -> f32 {
 }
 
 fn command(rt: &mut Runtime<AppState>, key: char) {
-    rt.key(KeyEvent::from(Key::Command(key)));
+    rt.key(shortcut(key));
     rt.settle_all();
     rt.frame(1.0 / 60.0);
 }
@@ -257,7 +259,7 @@ fn the_account_menu_closes_on_a_press_elsewhere_and_opens_tokens() {
 
     // Without its row, or under the palette, the menu would float over the page.
     for key in ['b', 'k'] {
-        let mut toggle = KeyEvent::from(Key::Command(key));
+        let mut toggle = shortcut(key);
         toggle.mods.shift = key == 'b';
         click(&mut rt, "sidebar-account");
         assert!(rt.find("sidebar-account-menu-item-tokens").is_some());
@@ -296,10 +298,8 @@ fn a_screen_reader_hears_a_row_and_its_shortcut_as_one_item() {
     let (rt, _rx) = mount("sidebar");
     let row = node(&rt, "nav-new-conversation");
     assert_eq!(row["name"], "New conversation");
-    assert_eq!(
-        row["shortcut"],
-        crate::ui::conversations::NEW_SHORTCUT.label()
-    );
+    let chord = rt.state.commands.chord(ids::CONVERSATION_NEW);
+    assert_eq!(row["shortcut"], chord.expect("bound by default").label());
     assert!(row["children"].as_array().is_none_or(Vec::is_empty));
 }
 
@@ -310,7 +310,7 @@ fn command_n_starts_a_conversation_in_the_project_on_screen() {
         rt.state.navigate(Route::Board {
             project: project.to_owned(),
         });
-        rt.key(KeyEvent::from(Key::Command('n')));
+        rt.key(shortcut('n'));
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.route, Route::Conversations);
         assert_eq!(

@@ -39,7 +39,8 @@ pub use forms::{dialog_footer, fact_row, field_block, field_divider, field_row};
 pub use gate::{gate_card, gate_header, gate_screen, gate_target_row};
 pub use header::page_heading;
 pub use keycap::{
-    key_legend, keycaps, keycaps_on_accent, keycaps_width, tooltip_look, with_shortcut_help,
+    key_legend, keycaps, keycaps_on_accent, keycaps_width, static_label, tooltip_look,
+    with_shortcut_help,
 };
 pub use labels::{described_label_chip, github_label_chip, label_pill, project_label_chip};
 pub use page::{page_frame, page_header, page_scroll, section_heading};

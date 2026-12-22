@@ -7,10 +7,11 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButto
 use usine_rune_core::api::types::{PullRequestMergeCheckView, TaskItemView, TaskView};
 use usine_rune_core::commands::AppCommand;
 
+use crate::commands::ids;
+use crate::commands::page::{self, PageButton};
 use crate::state::{AppState, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{Pill, mono_chip};
-use crate::ui::palette::page::{self, PageButton};
 use crate::ui::run::parts::short_prefix;
 
 const MERGE_BRANCH_DELETED_NOTE: &str =
@@ -171,6 +172,7 @@ fn pr_merge_control(
                 .control_size(ControlSize::Regular)
                 .help(tip)
                 .page_action(
+                    ids::TASK_MERGE.on(pr_num.to_string()),
                     format!("Merge #{pr_num}"),
                     task_state.merging_pr.is_none(),
                     move |s: &mut AppState| {
@@ -201,7 +203,11 @@ fn pr_merge_control(
                     .as_deref()
                     .is_some_and(|r| r.code == "access.denied") =>
         {
-            page::denied(format!("Merge #{pr_num}"), &c.can.merge);
+            page::denied(
+                ids::TASK_MERGE.on(pr_num.to_string()),
+                format!("Merge #{pr_num}"),
+                &c.can.merge,
+            );
             None
         }
         Some(c) => {

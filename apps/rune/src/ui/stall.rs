@@ -8,9 +8,9 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
+use crate::commands::{ids, page};
 use crate::state::{AppState, NeedAction, OperationCall, OperationStatus};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::palette::page;
 
 /// Controls sizing and key namespace for a rendered [`stall_action_button`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -302,7 +302,11 @@ pub fn stall_action_button(
 
 pub(crate) enum NoticeContext<'a> {
     Standalone,
-    Need(&'a str),
+    /// An entry that needs attention: its ID and title.
+    Need {
+        id: &'a str,
+        title: &'a str,
+    },
     Pending,
 }
 
@@ -362,8 +366,9 @@ pub(crate) fn render_notice_action_button(
                     .unwrap_or_else(|| "Action is not permitted".to_owned())
             });
             let command = match context {
-                NoticeContext::Need(title) if !status.busy() && page::collecting() => {
-                    Some(format!("{label} · {title}"))
+                NoticeContext::Need { id, title } if !status.busy() && page::collecting() => {
+                    let command = ids::NEED_OPERATE.on(format!("{operation}/{id}"));
+                    Some((command, format!("{label} · {title}")))
                 }
                 _ => None,
             };
@@ -372,11 +377,11 @@ pub(crate) fn render_notice_action_button(
                     s.trigger_operation_action(action.clone(), tx);
                 };
                 btn = btn.on_press_tx(match command {
-                    Some(title) => page::action_tx(title, handler),
+                    Some((command, title)) => page::action_tx(command, title, handler),
                     None => handler,
                 });
-            } else if let Some(title) = command {
-                page::denied(title, can);
+            } else if let Some((command, title)) = command {
+                page::denied(command, title, can);
             }
             let reason = match status {
                 OperationStatus::Failed(message) => Some(message.to_owned()),

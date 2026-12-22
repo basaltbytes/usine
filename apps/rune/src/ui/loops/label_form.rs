@@ -10,11 +10,11 @@ use usine_rune_core::flow::{
     short_name, usage_loops,
 };
 
+use crate::commands::{before_fields, ids, page};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons, rgb};
 use crate::ui::components::Pill;
 use crate::ui::loops::state::{FlowSceneData, LabelFormState, save_flow_changes};
-use crate::ui::settings::editor::SAVE_SHORTCUT;
 
 /// Mounts the `LabelForm` popover into `overlays` when a label is open for editing/creation.
 pub fn mount_label_form(
@@ -315,17 +315,12 @@ fn label_edit_form_body(state: &AppState, scene: &FlowSceneData, theme: &UsineTh
             ),
     );
 
-    content
-        .child(footer)
-        .on_key_preview(move |s: &mut AppState, event, tx| {
-            if !SAVE_SHORTCUT.matches_tx(event, tx) {
-                return false;
-            }
-            if !s.loops_ui.saving && apply_label_form_submit(s, &names) {
-                save_flow_changes(s);
-            }
-            true
-        })
+    page::dialog_command(ids::EDITOR_SAVE, "Save changes", move |s: &mut AppState| {
+        if !s.loops_ui.saving && apply_label_form_submit(s, &names) {
+            save_flow_changes(s);
+        }
+    });
+    before_fields(content.child(footer), ids::EDITOR_SAVE)
 }
 
 fn label_fields(state: &AppState, form: &LabelFormState, theme: &UsineTheme) -> El {

@@ -63,7 +63,11 @@ fn test_config() -> EntityEditorConfig {
     }
 }
 
-fn editor_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
+fn editor_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
+    crate::commands::page::collect(state, cx, |_| editor(state))
+}
+
+fn editor(state: &AppState) -> El {
     let theme = &state.theme;
     let cfg = test_config();
     let form = col().key("mock-form-body").child(

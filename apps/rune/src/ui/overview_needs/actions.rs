@@ -1,22 +1,25 @@
 use super::*;
+use crate::commands::ids;
+use crate::commands::page::{self, PageButton};
 use crate::state::ConversationPanelView;
 use crate::ui::components::read::DetailPrefetch;
-use crate::ui::palette::page::{self, PageButton};
 use crate::ui::stall::NoticeContext;
 use usine_rune_core::api::types::{Action, Can};
 use usine_rune_core::commands::InterveneKind;
 
 /// A dedicated button replaces the matching notice operation and honors both permission checks.
+/// `command` is the ID and title of the entry, for a button that supplies its command.
 pub(super) fn primary_action_button(
     need: &NeedView,
     status: NeedStatus<'_>,
     operations: &mut Vec<Action>,
-    page_title: Option<&str>,
+    command: Option<(&str, &str)>,
     theme: &UsineTheme,
 ) -> Option<El> {
-    let (action, name, permission, label, icon) = match need.tag() {
+    let (action, id, name, permission, label, icon) = match need.tag() {
         "ApprovalNeed" => (
             NeedAction::Approve(need.run_id()?.to_owned()),
+            ids::NEED_APPROVE,
             "usine.approve",
             need.can_entry("approve"),
             "Approve",
@@ -24,6 +27,7 @@ pub(super) fn primary_action_button(
         ),
         "CycleBudgetNeed" => (
             NeedAction::Reset(need.ask_id()?.to_owned()),
+            ids::NEED_RESET_BUDGET,
             "usine.reset_cycle_budget",
             need.can_entry("resetCycleBudget"),
             "Reset cycle budget",
@@ -31,7 +35,7 @@ pub(super) fn primary_action_button(
         ),
         _ => return None,
     };
-    let mut command = None;
+    let mut page_command = None;
     let mut permission = permission.unwrap_or_else(Can::denied);
     operations.retain(|action| {
         if let Action::Operation {
@@ -42,7 +46,8 @@ pub(super) fn primary_action_button(
         } = action
             && operation == name
         {
-            command = page_title.map(|title| format!("{label} · {title}"));
+            page_command =
+                command.map(|(need, title)| (id.clone().on(need), format!("{label} · {title}")));
             if !can.allowed && (permission.allowed || permission.reason.is_none()) {
                 permission = can.clone();
             }
@@ -60,9 +65,9 @@ pub(super) fn primary_action_button(
     .control_size(ControlSize::Small);
     let enabled = !status.busy() && permission.allowed;
     let handler = move |s: &mut AppState| s.start_need_action(action.clone());
-    button = if let Some(title) = command {
-        page::denied(&title, &permission);
-        button.page_action(title, enabled, handler)
+    button = if let Some((command, title)) = page_command {
+        page::denied(command.clone(), &title, &permission);
+        button.page_action(command, title, enabled, handler)
     } else if enabled {
         button.on_press(handler)
     } else {
@@ -112,7 +117,7 @@ pub(super) fn build_active_need_actions(
     let status = state.need_status(need);
     let pending = status.pending();
     let busy = status.busy();
-    let page_title = (!busy && page::collecting()).then_some(title);
+    let command = (!busy && page::collecting()).then_some((need_id.as_str(), title));
     let button = |label: &str| Button::new(label.to_owned()).disabled(busy);
 
     if let Some((run, attempt, target)) = need.background_wait_target() {
@@ -199,15 +204,20 @@ pub(super) fn build_active_need_actions(
             }
 
             if let Some(approve) =
-                primary_action_button(need, status, &mut notice_actions, page_title, theme)
+                primary_action_button(need, status, &mut notice_actions, command, theme)
             {
                 actions = actions.child(approve.key(format!("{prefix}-approve-{need_id}")));
             }
             if let Some(run_id) = need.run_id() {
                 let nid_cancel = need_id.clone();
                 let cancel_title = format!("Cancel run · {title}");
-                let can_cancel =
-                    !busy && page::permitted(&cancel_title, need.can_entry("cancel").as_ref());
+                let cancel = ids::NEED_CANCEL.on(&need_id);
+                let can_cancel = !busy
+                    && page::permitted(
+                        cancel.clone(),
+                        &cancel_title,
+                        need.can_entry("cancel").as_ref(),
+                    );
                 actions = actions
                     .child(
                         open_run_button(Button::new("Open run"), run_id, busy, theme)
@@ -221,7 +231,7 @@ pub(super) fn build_active_need_actions(
                         )
                         .variant(ButtonVariant::GhostMuted)
                         .control_size(ControlSize::Small)
-                        .page_action(cancel_title, can_cancel, move |s: &mut AppState| {
+                        .page_action(cancel, cancel_title, can_cancel, move |s: &mut AppState| {
                             if compact {
                                 s.tray_confirm_cancel = Some(nid_cancel.clone());
                             } else {
@@ -235,7 +245,7 @@ pub(super) fn build_active_need_actions(
         }
         "CycleBudgetNeed" => {
             if let Some(reset) =
-                primary_action_button(need, status, &mut notice_actions, page_title, theme)
+                primary_action_button(need, status, &mut notice_actions, command, theme)
             {
                 actions = actions.child(reset.key(format!("{prefix}-reset-budget-{need_id}")));
             }
@@ -456,7 +466,10 @@ pub(super) fn build_active_need_actions(
             if busy {
                 NoticeContext::Pending
             } else {
-                NoticeContext::Need(title)
+                NoticeContext::Need {
+                    id: &need_id,
+                    title,
+                }
             },
             theme,
         ) {

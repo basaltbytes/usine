@@ -8,10 +8,11 @@ use usine_rune_core::api::types::{AgentSessionView, InterventionTarget};
 use usine_rune_core::commands::{AppCommand, InterveneKind};
 use usine_rune_core::transcript::{ReaderDocument, SessionStatus, TranscriptSession};
 
+use crate::commands::ids;
+use crate::commands::page::PageButton;
 use crate::state::{AppState, OutlineSelection, RunState};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{key_legend, tone_pill};
-use crate::ui::palette::page::PageButton;
 use crate::ui::run::parts::inline_error_el;
 use crate::ui::transcript::session_display_name;
 
@@ -160,6 +161,7 @@ pub fn session_composer_view(
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Small)
         .page_action(
+            ids::SESSION_SEND,
             send_label,
             !sending && !draft_empty,
             move |s: &mut AppState| {
@@ -183,15 +185,20 @@ pub fn session_composer_view(
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
                 .help("Pause the running session")
-                .page_action("Pause session", !sending, move |s: &mut AppState| {
-                    dispatch_control_action(
-                        s,
-                        &rid_int,
-                        &aid_int,
-                        target_int.clone(),
-                        InterveneKind::Interrupt,
-                    );
-                })
+                .page_action(
+                    ids::SESSION_PAUSE,
+                    "Pause session",
+                    !sending,
+                    move |s: &mut AppState| {
+                        dispatch_control_action(
+                            s,
+                            &rid_int,
+                            &aid_int,
+                            target_int.clone(),
+                            InterveneKind::Interrupt,
+                        );
+                    },
+                )
                 .build(&theme.kit)
                 .key("session-composer-interrupt"),
         );
@@ -215,6 +222,7 @@ pub fn session_composer_view(
                 .control_size(ControlSize::Small)
                 .help(release_help)
                 .page_action(
+                    ids::SESSION_RELEASE,
                     if is_child {
                         "Release child"
                     } else {

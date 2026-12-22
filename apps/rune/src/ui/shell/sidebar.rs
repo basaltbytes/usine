@@ -16,6 +16,7 @@ use rune_kit::shell::Sidebar;
 
 use self::row::{TreeRow, detail};
 use self::running::Running;
+use crate::commands::ids;
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{count_pill, usine_mark_el};
@@ -125,7 +126,7 @@ fn quick_rows(state: &AppState, theme: &UsineTheme) -> Vec<El> {
         rows.push(
             TreeRow::new("New conversation")
                 .icon(&icons::PLUS)
-                .shortcut(crate::ui::conversations::NEW_SHORTCUT)
+                .shortcut(state.commands.chord(ids::CONVERSATION_NEW))
                 .selected(composing)
                 .build(
                     "nav-new-conversation".to_owned(),

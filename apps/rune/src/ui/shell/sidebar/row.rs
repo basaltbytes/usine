@@ -101,8 +101,8 @@ impl TreeRow {
     }
 
     /// Shows the keys that do what pressing the row does, after the trailing detail.
-    pub(super) fn shortcut(mut self, shortcut: Chord) -> Self {
-        self.shortcut = Some(shortcut);
+    pub(super) fn shortcut(mut self, shortcut: Option<Chord>) -> Self {
+        self.shortcut = shortcut;
         self
     }
 

@@ -12,13 +12,13 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::AppCommand;
 
+use crate::commands::{ids, page};
 use crate::state::{AppState, BoardMovePhase, Route, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
     Pill, external_pill, item_mark_el, item_mark_width, open_external_url, page_header, panel_card,
     project_label_chip, section_heading, status_badge,
 };
-use crate::ui::palette::page;
 use crate::ui::run::parts::short_prefix;
 use crate::ui::task_detail::merge;
 use crate::ui::tasks::{repository_filter_strip, select_repository};
@@ -198,8 +198,12 @@ pub fn view(
         && page::collecting()
         && let Some(can) = placed_card.and_then(|card| card.can.as_ref())
     {
-        for (_, name) in &writable_targets {
-            page::denied(format!("Move to {name}"), &can.move_lane);
+        for (id, name) in &writable_targets {
+            page::denied(
+                ids::TASK_MOVE.on(id),
+                format!("Move to {name}"),
+                &can.move_lane,
+            );
         }
     }
     if can_move && card_allows_move {
@@ -326,6 +330,7 @@ fn move_to_dropdown(
                     .hover(theme.colors.surface_hover.alpha(0.75))
                     .cursor(Cursor::Pointer)
                     .on_press(page::action(
+                        ids::TASK_MOVE.on(lane_id),
                         format!("Move to {lane_name}"),
                         move |s: &mut AppState| {
                             if let Some(active) = s.active_task.as_mut() {
@@ -403,20 +408,22 @@ fn move_to_dropdown(
             );
         }
 
-        Popover::new("task-move-to-popover")
-            .anchor_key(trigger_key)
-            .placement(Placement::BottomEnd)
-            .gutter(4.0)
-            .padding(4.0)
-            .min_width(176.0)
-            .open(open)
-            .on_close(|s: &mut AppState| {
-                if let Some(active) = s.active_task.as_mut() {
-                    active.move_menu_open = false;
-                }
-            })
-            .child(list)
-            .mount(theme, overlays);
+        if open {
+            Popover::new("task-move-to-popover")
+                .anchor_key(trigger_key)
+                .placement(Placement::BottomEnd)
+                .gutter(4.0)
+                .padding(4.0)
+                .min_width(176.0)
+                .open(true)
+                .on_close(|s: &mut AppState| {
+                    if let Some(active) = s.active_task.as_mut() {
+                        active.move_menu_open = false;
+                    }
+                })
+                .child(list)
+                .mount(theme, overlays);
+        }
     }
 
     Button::new("Move to")

@@ -210,7 +210,7 @@ fn run_refusal_explains_missing_access_and_blocks_enter_and_click() {
         "Run actions",
         "You need the operate permission on core to call operator.cancel.",
     );
-    rt.click("palette-item-page-0");
+    rt.click("palette-item-page-Run actions");
     assert!(rt.state.palette_open);
     assert!(!rt.state.run_drawer.as_ref().unwrap().confirm_cancel);
     assert!(rx.try_recv().is_err());

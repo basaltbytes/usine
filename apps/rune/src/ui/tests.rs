@@ -43,7 +43,18 @@ fn collect_visible_text(rt: &Runtime<AppState>) -> Vec<String> {
     out
 }
 
-fn build_scene_runtime(
+/// Command and a character, as the window delivers it (Ctrl off macOS).
+pub(crate) fn shortcut(c: char) -> KeyEvent {
+    KeyEvent {
+        key: Key::Command(c),
+        mods: Mods {
+            cmd: true,
+            ..Mods::default()
+        },
+    }
+}
+
+pub(crate) fn build_scene_runtime(
     scene_name: &str,
 ) -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
     let (tx, rx) = mpsc::unbounded_channel();
@@ -1841,26 +1852,26 @@ fn full_mode_palette_lists_config_routes_and_searches_tasks_and_runs() {
     rt.frame(1.0 / 60.0);
 
     // Essential mode palette omits full-mode destinations.
-    assert!(rt.find("palette-item-instance-agents").is_none());
-    assert!(rt.find("palette-item-tokens").is_none());
-    assert!(rt.find("palette-item-project-settings-core").is_none());
+    assert!(rt.find("palette-item-nav.agents").is_none());
+    assert!(rt.find("palette-item-nav.tokens").is_none());
+    assert!(rt.find("palette-item-nav.project-settings:core").is_none());
 
     // Full mode unlocks every instance & project config destination.
     set_web_pages(&mut rt.state, "all");
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     for id in [
-        "palette-item-project-settings-core",
-        "palette-item-project-access-core",
-        "palette-item-project-history-core",
-        "palette-item-new-project",
-        "palette-item-instance-agents",
-        "palette-item-instance-workers",
-        "palette-item-instance-members",
-        "palette-item-instance-settings",
-        "palette-item-instance-access",
-        "palette-item-instance-history",
-        "palette-item-tokens",
+        "palette-item-nav.project-settings:core",
+        "palette-item-nav.project-access:core",
+        "palette-item-nav.project-history:core",
+        "palette-item-nav.new-project",
+        "palette-item-nav.agents",
+        "palette-item-nav.workers",
+        "palette-item-nav.members",
+        "palette-item-nav.settings",
+        "palette-item-nav.access",
+        "palette-item-nav.history",
+        "palette-item-nav.tokens",
     ] {
         assert!(
             rt.find(id).is_some(),
@@ -1872,7 +1883,7 @@ fn full_mode_palette_lists_config_routes_and_searches_tasks_and_runs() {
     rt.state.palette_query = TextEdit::new("#142".to_owned());
     rt.invalidate();
     rt.frame(1.0 / 60.0);
-    let Some((tx_pt, ty_pt)) = rt.find("palette-item-task-acme/core-142") else {
+    let Some((tx_pt, ty_pt)) = rt.find("palette-item-task.open:core/acme/core#142") else {
         panic!("palette query `#142` must surface task #142");
     };
     rt.pointer_down(tx_pt, ty_pt);
@@ -1894,7 +1905,7 @@ fn full_mode_palette_lists_config_routes_and_searches_tasks_and_runs() {
     rt.state.palette_query = TextEdit::new(run_id.clone());
     rt.invalidate();
     rt.frame(1.0 / 60.0);
-    let run_key = format!("palette-item-run-{run_id}");
+    let run_key = format!("palette-item-run.open:{run_id}");
     let Some((rx_pt, ry_pt)) = rt.find(&run_key) else {
         panic!("palette query `{run_id}` must surface run `{run_key}`");
     };

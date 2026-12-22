@@ -9,6 +9,8 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::AppCommand;
 
+use crate::commands::ids;
+use crate::commands::page::{self, PageButton};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
@@ -16,7 +18,6 @@ use crate::ui::components::{
     loading_skeleton_panel, standard_card,
 };
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::palette::page::{self, PageButton};
 use crate::ui::settings::editor::{
     field_block, settings_card, settings_page, settings_page_header, status_pill,
     two_step_danger_button,
@@ -114,6 +115,7 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
 
     let trimmed = ui.add_login.text.trim();
     let permitted = page::permitted(
+        ids::MEMBER_ADD,
         "Add member",
         state.session_can.as_ref().map(|can| &can.add_member),
     );
@@ -141,7 +143,12 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
         .icon(&icons::PLUS)
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular)
-        .page_action("Add member", can_submit, dispatch_add_member)
+        .page_action(
+            ids::MEMBER_ADD,
+            "Add member",
+            can_submit,
+            dispatch_add_member,
+        )
         .build(&theme.kit)
         .key("members-add-submit");
 

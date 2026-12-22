@@ -151,6 +151,7 @@ impl AppState {
             tasks_filter: TextEdit::default(),
             tasks_repository_filter: HashMap::new(),
             tasks_pool_popover: None,
+            commands: Default::default(),
             palette_open: false,
             palette_query: TextEdit::default(),
             palette_index: 0,

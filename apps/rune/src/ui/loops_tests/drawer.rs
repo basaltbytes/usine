@@ -621,7 +621,7 @@ fn page_shortcuts_work_once_an_outcome_form_is_out_of_sight() {
         click_in_drawer(&mut rt, "drawer-add-outcome-btn");
         assert!(rt.find("outcome-form").is_some(), "{name}");
         let press_overview = |rt: &mut Runtime<AppState>| {
-            rt.key(KeyEvent::from(Key::Command('1')));
+            rt.key(crate::ui::tests::shortcut('1'));
             rt.frame(1.0 / 60.0);
         };
         press_overview(&mut rt);

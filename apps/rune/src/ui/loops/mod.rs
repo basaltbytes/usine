@@ -20,16 +20,18 @@ use usine_rune_core::api::types::{LoopCan, LoopFileView, QuarantinedLoopView};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{EntitySaveStatus, project_loops, project_quarantined, short_name};
 
+use crate::commands::ids;
+use crate::commands::page::{self, PageButton};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{Callout, empty_state, page_frame, page_header};
 use crate::ui::loops::state::{
     DrawerOverlay, FlowSceneData, discard_flow_changes, open_new_loop_modal, request_view_mode,
-    save_flow_changes,
 };
-use crate::ui::palette::page::{self, PageButton};
 
+pub(crate) use actions::{can_save, fit_active_project, flow_in_view};
 pub use actions::{handle_key, handle_key_up};
+pub(crate) use state::save_flow_changes;
 pub use state::{
     DrawerEditorMode, LabelFormState, LoopsUiState, LoopsViewMode, PendingLeave,
     open_label_popover, open_loop_drawer,
@@ -56,7 +58,7 @@ fn outcome_form_shown(state: &AppState) -> bool {
 }
 
 /// Returns whether the source of one loop takes the place of the loops.
-fn shows_source(state: &AppState) -> bool {
+pub(crate) fn shows_source(state: &AppState) -> bool {
     state.entity_editor.kind == "loop"
 }
 
@@ -110,7 +112,14 @@ pub fn view(
 fn pause_resume_button(name: &str, paused: bool, can: Option<&LoopCan>, theme: &UsineTheme) -> El {
     let label = if paused { "Resume" } else { "Pause" };
     let title = format!("{label} {}", short_name(name));
+    let id = if paused {
+        ids::LOOP_RESUME
+    } else {
+        ids::LOOP_PAUSE
+    };
+    let command = id.on(name);
     let enabled = page::permitted(
+        command.clone(),
         &title,
         can.map(|c| if paused { &c.unpause } else { &c.pause }),
     );
@@ -123,7 +132,7 @@ fn pause_resume_button(name: &str, paused: bool, can: Option<&LoopCan>, theme: &
             ButtonVariant::Neutral
         })
         .control_size(ControlSize::Small)
-        .page_action(title, enabled, move |s| {
+        .page_action(command, title, enabled, move |s| {
             if paused {
                 state::open_preview_modal(s, &name, true);
             } else {
@@ -205,7 +214,10 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
                     .icon(&icons::CHECK)
                     .variant(ButtonVariant::Contrast)
                     .control_size(ControlSize::Regular)
-                    .page_action("Save the Flow", !saving, save_flow_changes)
+                    .disabled(saving)
+                    .on_press_tx(|s: &mut AppState, tx| {
+                        s.run_command(ids::LOOPS_SAVE, tx);
+                    })
                     .build(&theme.kit)
                     .key("loops-save-btn")
                     .motion(rune::Spring::NONE),

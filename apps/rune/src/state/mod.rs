@@ -47,6 +47,7 @@ use usine_rune_core::keychain::KeychainStatus;
 use usine_rune_core::updater::UpdaterSnapshot;
 use usine_rune_core::version_gate::VersionGateState;
 
+use crate::commands::Commands;
 use crate::ui::shell::inspector::Inspector;
 
 use crate::theme::UsineTheme;
@@ -221,6 +222,7 @@ pub struct AppState {
     pub tasks_filter: TextEdit,
     pub tasks_repository_filter: HashMap<String, String>,
     pub tasks_pool_popover: Option<String>,
+    pub commands: Commands,
     pub palette_open: bool,
     pub palette_query: TextEdit,
     pub palette_index: usize,

@@ -459,7 +459,7 @@ fn losing_overview_access_limits_the_shell_to_tokens_and_connections() {
     ] {
         assert!(rt.find(hidden).is_none(), "{hidden}");
     }
-    rt.key(KeyEvent::from(Key::Command('k')));
+    rt.key(super::shortcut('k'));
     rt.frame(1.0 / 60.0);
     assert!(!rt.state.palette_open);
     assert!(rt.find("nav-tokens").is_some());

@@ -1,22 +1,23 @@
 //! A configuration entity as a document: its content fills the middle of the page, and its
 //! properties are in the inspector.
 
-use rune::{El, ScrollSpec, col, el, row, text};
+use rune::{Chord, El, ScrollSpec, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, CodeEditor, ControlSize, Kit, ScrollBar};
 
+use super::EntityEditorConfig;
 use super::draft::{self, DraftCheck};
 use super::parts::{
     SaveAction, change_note_input, delete_confirmation, load_error_notice, problem_notices,
     revision_byline, save_action, save_progress,
 };
 use super::shell::{discard_entity_draft, source_language};
-use super::{EntityEditorConfig, SAVE_SHORTCUT};
+use crate::commands::page::{self, PageButton};
+use crate::commands::{before_fields, ids};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     choice_pills, keycaps_on_accent, keycaps_width, loading_skeleton_row, tone_pill,
 };
-use crate::ui::palette::page::{self, PageButton};
 use crate::ui::shell::inspector;
 
 const IDENTITY_HEIGHT: f32 = 20.0;
@@ -48,7 +49,7 @@ pub(crate) fn document_editable(state: &AppState, config: &EntityEditorConfig) -
                 .can
                 .as_ref()
                 .map(|can| &can.replace_configuration_entity);
-            page::permitted("Edit", replace)
+            page::permitted(ids::EDITOR_EDIT, "Edit", replace)
         })
 }
 
@@ -79,8 +80,10 @@ pub(crate) fn entity_document(
     let (file_name_width, _) =
         rune::text::measure(&format!("…{file_name}"), &[], theme.mono_table(), None);
     // The file name is the last thing in the header to give up space.
-    let shortcut = state.inspector.page_width()
-        >= HEADER_CONTROLS_WIDTH + keycaps_width(SAVE_SHORTCUT, theme) + file_name_width;
+    let shortcut = state.commands.chord(ids::EDITOR_SAVE).filter(|chord| {
+        state.inspector.page_width()
+            >= HEADER_CONTROLS_WIDTH + keycaps_width(*chord, theme) + file_name_width
+    });
     let mut trailing = Vec::new();
     trailing.extend(
         save.as_ref()
@@ -166,15 +169,10 @@ pub(crate) fn entity_document(
     );
 
     let frame = inspector::beside(state, page, content, theme);
-    match save.filter(|_| !ed.saving) {
-        Some(save) => frame.on_key_preview(move |s: &mut AppState, event, tx| {
-            let submits = SAVE_SHORTCUT.matches_tx(event, tx);
-            if submits {
-                save(s);
-            }
-            submits
-        }),
-        None => frame,
+    if savable && !ed.saving {
+        before_fields(frame, ids::EDITOR_SAVE)
+    } else {
+        frame
     }
 }
 
@@ -268,7 +266,7 @@ fn save_button(
     state: &AppState,
     config: &EntityEditorConfig,
     save: &SaveAction,
-    shortcut: bool,
+    shortcut: Option<Chord>,
     theme: &UsineTheme,
 ) -> El {
     let saving = state.entity_editor.saving;
@@ -276,14 +274,17 @@ fn save_button(
     let mut button = Button::new(if saving { "Saving…" } else { "Save" })
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular);
-    if shortcut {
-        button = button.trailing(keycaps_on_accent(SAVE_SHORTCUT, theme));
+    if let Some(chord) = shortcut {
+        button = button.trailing(keycaps_on_accent(chord, theme));
     }
-    button
-        .page_action("Save changes", !saving, move |s| save(s))
+    let button = button
+        .page_action(ids::EDITOR_SAVE, "Save changes", !saving, move |s| save(s))
         .build(&theme.kit)
-        .shortcut_hint(SAVE_SHORTCUT.label())
-        .key(format!("entity-save-{}", config.safe_id()))
+        .key(format!("entity-save-{}", config.safe_id()));
+    match state.commands.chord(ids::EDITOR_SAVE) {
+        Some(chord) => button.shortcut_hint(chord.label()),
+        None => button,
+    }
 }
 
 fn view_switch(
@@ -393,12 +394,13 @@ fn delete_section(state: &AppState, config: &EntityEditorConfig, theme: &UsineTh
         .can
         .as_ref()
         .map(|can| &can.delete_configuration_entity);
-    let enabled = !ed.saving && !ed.deleting && page::permitted("Delete", delete);
+    let enabled =
+        !ed.saving && !ed.deleting && page::permitted(ids::EDITOR_DELETE, "Delete", delete);
     let button = Button::new(format!("Delete {}", config.kind))
         .icon(&icons::TRASH)
         .variant(ButtonVariant::Danger)
         .control_size(ControlSize::Regular)
-        .page_action("Delete", enabled, |s: &mut AppState| {
+        .page_action(ids::EDITOR_DELETE, "Delete", enabled, |s: &mut AppState| {
             s.entity_editor.confirm_delete = true;
             s.entity_editor.write_error = None;
             s.inspector.open();

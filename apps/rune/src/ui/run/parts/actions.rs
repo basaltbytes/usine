@@ -10,9 +10,10 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
+use crate::commands::page::{self, PageButton};
+use crate::commands::{CommandId, ids};
 use crate::state::{AppState, RunEditFormState, RunEditIntent};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::palette::page::{self, PageButton};
 
 use super::{RUN_AGAIN_BLOCKED_NOTE, RunTarget, harness_label_for, inline_error_el};
 
@@ -60,6 +61,19 @@ impl PlannedAction {
                 question: false, ..
             } => "Mark resolved",
             Self::Cancel => "Cancel run",
+        }
+    }
+
+    fn command(&self) -> CommandId {
+        match self {
+            Self::Approve => ids::RUN_APPROVE,
+            Self::Retry => ids::RUN_RETRY,
+            Self::RetryCurrentAgent => ids::RUN_RETRY_WITH_CURRENT_AGENT,
+            Self::EditRetry => ids::RUN_EDIT_AND_RETRY,
+            Self::RunAgain => ids::RUN_AGAIN,
+            Self::EditRunAgain => ids::RUN_EDIT_AND_RUN_AGAIN,
+            Self::Resolve { .. } => ids::RUN_RESOLVE,
+            Self::Cancel => ids::RUN_CANCEL,
         }
     }
 
@@ -269,7 +283,11 @@ pub fn contextual_actions_el(
             page::refusal("Run actions", reason.clone());
         }
         for action in plan.primary.iter().chain(&plan.secondary).chain(&plan.more) {
-            page::register_action(action.label(), planned_handler(action, run, target));
+            page::command(
+                action.command(),
+                action.label(),
+                planned_handler(action, run, target),
+            );
         }
     }
     let more_open = target.actions_more_open(state);
@@ -348,7 +366,7 @@ pub fn contextual_actions_el(
                     .variant(ButtonVariant::Neutral)
                     .control_size(target.action_size())
                     .help("After CI on the same head passes, apply the labels that the CI wait records and mark the failure resolved")
-                    .page_action("Apply CI labels", !busy, move |s: &mut AppState| {
+                    .page_action(ids::RUN_APPLY_CI_LABELS, "Apply CI labels", !busy, move |s: &mut AppState| {
                         target.begin_action(s, "Applying CI labels…");
                         s.send(AppCommand::RunAction {
                             run_id: rid.clone(),
@@ -448,7 +466,7 @@ pub fn contextual_actions_el(
                     .help(format!(
                         "Apply the label changes of outcome {outcome}, record it, and close the run as succeeded"
                     ))
-                    .page_action(format!("Pick {outcome}"), !busy, move |s: &mut AppState| {
+                    .page_action(ids::RUN_PICK_OUTCOME.on(outcome), format!("Pick {outcome}"), !busy, move |s: &mut AppState| {
                         target.begin_action(s, "Applying the outcome…");
                         s.send(AppCommand::RunAction {
                             run_id: rid.clone(),

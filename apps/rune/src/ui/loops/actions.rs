@@ -10,7 +10,7 @@ use usine_rune_core::flow::{
     label_slot, plan_flow_saves,
 };
 
-use crate::state::AppState;
+use crate::state::{AppState, Route};
 use crate::ui::loops::state::{
     ApprovalMode, DRAWER_WIDTH, DrawerEditorMode, LabelFormState, LoopsUiState, LoopsViewMode,
     NewLoopModalState, PendingLeave, PreviewModalState, REVEAL_MARGIN, ZOOM_MAX, ZOOM_MIN,
@@ -177,7 +177,15 @@ impl LoopsUiState {
         self.set_camera(next_pan, target_zoom);
     }
 
-    pub fn zoom_center(&mut self, factor: f32) {
+    pub fn zoom_in(&mut self) {
+        self.zoom_center(ZOOM_STEP);
+    }
+
+    pub fn zoom_out(&mut self) {
+        self.zoom_center(1.0 / ZOOM_STEP);
+    }
+
+    fn zoom_center(&mut self, factor: f32) {
         let avail_w = self.available_width(self.drawer_loop.is_some());
         let anchor = [avail_w * 0.5, (self.viewport_size[1] * 0.5).max(80.0)];
         self.zoom_at(self.zoom * factor, anchor);
@@ -535,7 +543,7 @@ pub fn request_view_mode(state: &mut AppState, mode: LoopsViewMode) {
 }
 
 // ---------------------------------------------------------------------------
-// Loops-scoped keyboard shortcuts (Escape cascade, Cmd/Ctrl+S, zoom/fit, Space)
+// Loops-scoped keys (Escape cascade, Space) and when the Loops commands can run
 // ---------------------------------------------------------------------------
 
 /// Loops-scoped keyboard handler called from `shell::on_key` while on `Route::Loops`.
@@ -543,67 +551,42 @@ pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if state.entity_editor.kind == "loop" {
         return false;
     }
-    if ev.is_command('s') && state.loops_ui.has_unsaved_changes() {
-        save_flow_changes(state);
-        return true;
-    }
-
     if ev.key == Key::Escape {
         return handle_escape_cascade(state);
     }
 
-    if tx.text_focused()
-        || state.loops_ui.view_mode != LoopsViewMode::Flow
-        || state.loops_ui.leave_guard.is_some()
-        || state.loops_ui.preview.is_some()
-        || state.loops_ui.new_loop.is_some()
-        || state.loops_ui.open_label.is_some()
-        || state.loops_ui.open_moment.is_some()
-        || state.loops_ui.writing_sheet_open
-    {
-        return false;
+    let pans = matches!(&ev.key, Key::Text(s) if s == " ")
+        && !ev.mods.alt
+        && !ev.mods.cmd
+        && !ev.mods.ctrl
+        && !tx.text_focused()
+        && flow_in_view(state);
+    if pans {
+        state.loops_ui.space_held = true;
     }
+    pans
+}
 
-    let plain_mods = !ev.mods.alt && !ev.mods.cmd && !ev.mods.ctrl;
-    match &ev.key {
-        Key::Text(s) if (s == "+" || s == "=") && !ev.mods.alt => {
-            state.loops_ui.zoom_center(ZOOM_STEP);
-            tx.live_only();
-            true
-        }
-        Key::Command('+' | '=') => {
-            state.loops_ui.zoom_center(ZOOM_STEP);
-            tx.live_only();
-            true
-        }
-        Key::Text(s) if (s == "-" || s == "_") && !ev.mods.alt => {
-            state.loops_ui.zoom_center(1.0 / ZOOM_STEP);
-            tx.live_only();
-            true
-        }
-        Key::Command('-') => {
-            state.loops_ui.zoom_center(1.0 / ZOOM_STEP);
-            tx.live_only();
-            true
-        }
-        Key::Text(s) if s == "0" && plain_mods => {
-            fit_active_project(state);
-            tx.live_only();
-            true
-        }
-        Key::Command('0') => {
-            fit_active_project(state);
-            tx.live_only();
-            true
-        }
-        Key::Text(s) if s == " " && plain_mods => {
-            if !state.loops_ui.space_held {
-                state.loops_ui.space_held = true;
-            }
-            true
-        }
-        _ => false,
-    }
+/// Whether the Flow canvas is on screen with nothing over it.
+pub(crate) fn flow_in_view(state: &AppState) -> bool {
+    let ui = &state.loops_ui;
+    matches!(state.route, Route::Loops { .. })
+        && state.can_read_overview()
+        && !super::shows_source(state)
+        && ui.view_mode == LoopsViewMode::Flow
+        && ui.leave_guard.is_none()
+        && ui.preview.is_none()
+        && ui.new_loop.is_none()
+        && ui.open_label.is_none()
+        && ui.open_moment.is_none()
+        && !ui.writing_sheet_open
+}
+
+pub(crate) fn can_save(state: &AppState) -> bool {
+    matches!(state.route, Route::Loops { .. })
+        && state.can_read_overview()
+        && state.loops_ui.has_unsaved_changes()
+        && !state.loops_ui.saving
 }
 
 /// Releases the Space-pan shield when the Space key comes up.
@@ -680,7 +663,7 @@ fn handle_escape_cascade(state: &mut AppState) -> bool {
     false
 }
 
-fn fit_active_project(state: &mut AppState) {
+pub(crate) fn fit_active_project(state: &mut AppState) {
     let Some(project) = state.loops_ui.project.clone() else {
         return;
     };
