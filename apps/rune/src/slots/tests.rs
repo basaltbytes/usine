@@ -7,6 +7,7 @@ use usine_rune_core::config::OperatorConfig;
 
 use super::{Entry, StatusItem};
 use crate::commands::ids;
+use crate::registry::Owner;
 use crate::state::{AppState, Route};
 use crate::ui::tests_layout::mount_scene;
 
@@ -160,7 +161,10 @@ fn an_entry_registered_later_takes_its_place_runs_its_command_and_leaves_again()
     rt.click("status-acme.builds");
     assert_eq!(rt.state.route, Route::Plugins);
 
-    rt.state.slots.status_bar.unregister("acme.builds");
+    rt.state
+        .slots
+        .status_bar
+        .unregister(&Owner::App, "acme.builds");
     refresh(&mut rt);
     assert_eq!(status_bar(&rt), ["running"]);
 }
@@ -181,4 +185,42 @@ fn the_project_of_the_open_run_is_highlighted_when_the_layout_hides_running() {
     assert_eq!(selected(&rt), ["nav-run-run-142"]);
     arrange(&mut rt, json!({ "sidebar": ["projects"] }));
     assert_eq!(selected(&rt), ["nav-project-core"]);
+}
+
+/// Catches an entry of the app that is gone until a restart once a script that replaced it
+/// unloads, or that comes back in another place.
+#[test]
+fn an_entry_that_a_script_replaced_comes_back_in_its_place() {
+    let (mut rt, _rx) = mount("sidebar");
+    let acme = Owner::Script("acme".to_owned());
+    let entry = Entry::new("running", |_: &AppState| StatusItem::new("Acme")).at(1);
+    rt.state.slots.status_bar.register_for(acme.clone(), entry);
+    refresh(&mut rt);
+    assert_eq!(
+        status_bar(&rt),
+        ["running", "connection", "needs-you", "slots"]
+    );
+    rt.state.remove_owner(&acme);
+    refresh(&mut rt);
+    assert_eq!(status_bar(&rt), DEFAULT);
+}
+
+/// Catches a list that hides the entries which a later version or a script adds, although the
+/// operator asked for all the others.
+#[test]
+fn three_dots_in_a_list_stand_for_every_entry_it_does_not_name() {
+    let (mut rt, _rx) = mount("sidebar");
+    arrange(
+        &mut rt,
+        json!({ "status_bar": ["slots", "...", "connection"] }),
+    );
+    let entry = Entry::new("acme.builds", |_: &AppState| StatusItem::new("3 builds"));
+    rt.state.slots.status_bar.register(entry);
+    refresh(&mut rt);
+    let all = ["slots", "running", "needs-you", "acme.builds", "connection"];
+    assert_eq!(status_bar(&rt), all);
+    assert_eq!(rt.state.toast_count(), 0);
+
+    arrange(&mut rt, json!({ "status_bar": ["slots", "connection"] }));
+    assert_eq!(status_bar(&rt), ["slots", "connection"]);
 }

@@ -280,14 +280,16 @@ fn row_commands() -> Vec<Command> {
             if let Some(route) = task_route(target) {
                 s.request_navigate_tx(route, tx);
             }
-        }),
+        })
+        .target_form(|target| task_route(target).is_some()),
         opens(ids::RUN_OPEN, |s, target, _| match target.split_once('/') {
             Some((project, run)) => {
                 let project = (!project.is_empty()).then(|| project.to_owned());
                 s.open_project_run(run.to_owned(), project);
             }
             None => s.open_run_drawer(target.to_owned()),
-        }),
+        })
+        .target_form(|target| !target.ends_with('/')),
         opens(ids::LOOP_OPEN, settings::agents::open_loop),
         opens(ids::NAV_AGENT, |s, agent, tx| {
             let agent = agent.to_owned();
@@ -301,6 +303,10 @@ fn row_commands() -> Vec<Command> {
             if let Some((kind, identifier)) = entity.split_once('/') {
                 s.open_entity_history(Route::InstanceHistory, kind, identifier);
             }
+        })
+        .target_form(|target| {
+            let entity = target.split_once('/');
+            entity.is_some_and(|(kind, name)| !kind.is_empty() && !name.is_empty())
         }),
         opens(ids::CONVERSATION_OPEN, |s, id, tx| {
             s.show_conversation(id.to_owned(), tx);
@@ -375,11 +381,13 @@ fn loop_commands() -> Vec<Command> {
         .available(loops::can_save)
         .when(|s, _| !s.palette_open && !loops::shows_source(s)),
         flow(ids::FLOW_ZOOM_IN, "Zoom in", |s| s.loops_ui.zoom_in())
+            .repeats()
             .chord(key('+'))
             .chord(key('='))
             .chord(primary('+'))
             .chord(primary('=')),
         flow(ids::FLOW_ZOOM_OUT, "Zoom out", |s| s.loops_ui.zoom_out())
+            .repeats()
             .chord(key('-'))
             .chord(key('_'))
             .chord(primary('-')),

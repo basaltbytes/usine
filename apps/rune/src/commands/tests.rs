@@ -8,8 +8,12 @@ use usine_rune_core::commands::{AppCommand, BackendEvent};
 use usine_rune_core::config::OperatorConfig;
 
 use super::{Command, CommandCall, CommandId};
+use crate::registry::Owner;
 use crate::state::{AppState, Route, scenes};
 use crate::ui::tests::{build_scene_runtime, shortcut};
+
+mod presses;
+mod scripts;
 
 type Sent = mpsc::UnboundedReceiver<AppCommand>;
 
@@ -44,12 +48,17 @@ fn press(rt: &mut Runtime<AppState>, ev: KeyEvent) {
     frame(rt);
 }
 
+fn sent_commands(sent: &mut Sent) -> Vec<AppCommand> {
+    std::iter::from_fn(|| sent.try_recv().ok()).collect()
+}
+
 fn letter(key: &str) -> KeyEvent {
     KeyEvent::from(Key::Text(key.to_owned()))
 }
 
 fn refreshed(sent: &mut Sent) -> bool {
-    std::iter::from_fn(|| sent.try_recv().ok()).any(|cmd| matches!(cmd, AppCommand::RefreshAll))
+    let mut sent = sent_commands(sent).into_iter();
+    sent.any(|cmd| matches!(cmd, AppCommand::RefreshAll))
 }
 
 fn shortcut_of(rt: &Runtime<AppState>, key: &str) -> Value {
@@ -101,16 +110,27 @@ fn a_bad_entry_is_named_once_and_the_other_entries_still_work() {
         "mod+k": "palette.opne",
         "mod+u": 3,
         "mod+m": "task.move",
+        "mod+r": "run.open:",
+        "mod+1": "task.open:foo",
         "mod+j": "view.refresh",
     });
     let (mut rt, mut sent) = open("overview", keymap);
     assert_eq!(rt.state.toast_count(), 1);
-    for skipped in ["mod+hyperspace", "palette.opne", "mod+u", "task.move"] {
+    for skipped in [
+        "mod+hyperspace",
+        "palette.opne",
+        "mod+u",
+        "task.move",
+        "no target after run.open:",
+        "task.open can't use the target \"foo\"",
+    ] {
         assert!(rt.state.has_error_toast(skipped), "{skipped}");
     }
     assert!(!rt.state.has_error_toast("mod+j"));
     press(&mut rt, shortcut('j'));
     assert!(refreshed(&mut sent));
+    press(&mut rt, shortcut('r'));
+    assert!(refreshed(&mut sent), "the default of a skipped entry");
     press(&mut rt, shortcut('k'));
     assert!(rt.state.palette_open);
 }
@@ -222,7 +242,7 @@ fn a_digit_chord_works_where_digits_need_shift() {
 #[test]
 fn a_command_registered_later_gets_its_keys_and_palette_row_and_loses_them_again() {
     let (mut rt, mut sent) = open("overview", json!({ "mod+j": "acme.sync" }));
-    let sync = CommandId::from("acme.sync".to_owned());
+    let sync = CommandId::new("acme.sync");
     let command = Command::new(sync.clone(), "Sync Acme", |state, _| {
         state.send(AppCommand::RefreshAll);
     });
@@ -233,7 +253,7 @@ fn a_command_registered_later_gets_its_keys_and_palette_row_and_loses_them_again
     assert!(rt.find("palette-item-acme.sync").is_some());
     press(&mut rt, KeyEvent::from(Key::Escape));
 
-    rt.state.commands.unregister(&sync);
+    rt.state.commands.unregister(&Owner::App, &sync);
     press(&mut rt, shortcut('j'));
     assert!(!refreshed(&mut sent));
     press(&mut rt, shortcut('k'));
@@ -328,10 +348,9 @@ fn every_command_that_the_palette_lists_can_be_bound() {
         let entries = rt.state.commands.entries(&rt.state);
         let calls: Vec<CommandCall> = entries.into_iter().filter_map(|entry| entry.call).collect();
         for call in calls {
-            let skipped = rt
-                .state
-                .commands
-                .set_keymap(&json!({ "f9": call.to_string() }));
+            let commands = &mut rt.state.commands;
+            let mut skipped = commands.set_keymap(&json!({ "f9": call.to_string() }));
+            skipped.extend(commands.unresolved());
             assert!(skipped.is_empty(), "{scene}: {skipped:?}");
         }
     }

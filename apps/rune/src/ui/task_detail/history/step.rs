@@ -376,10 +376,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                             if let Some(active) = s.active_task.as_mut() {
                                 active.step_confirm_cancel = None;
                             }
-                            s.send(AppCommand::RunAction {
-                                run_id: rid_confirm.clone(),
-                                action: RunActionKind::Cancel,
-                            });
+                            s.start_run_action(&rid_confirm, RunActionKind::Cancel, "Canceling…");
                         })
                         .build(&theme.kit)
                         .key(format!("task-step-confirm-cancel-btn-{}", run.id)),

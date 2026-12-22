@@ -7,6 +7,8 @@ use tracing::warn;
 use usine_rune_core::config::OperatorConfig;
 
 use super::AppState;
+use crate::commands::SkippedBinding;
+use crate::slots::SkippedEntry;
 
 impl AppState {
     /// Applies `config`, and names the entries that it left out in one toast. While the file can't
@@ -26,10 +28,45 @@ impl AppState {
         self.config_error = None;
         let keymap = self.commands.set_keymap(&config.keymap);
         let layout = self.slots.set_layout(&config.layout);
+        // The app's own commands and entries are all registered by now. A host that loads
+        // scripts after this passes these to `notify_skipped`, and calls
+        // `report_unknown_ids` once the scripts have registered theirs.
+        self.report(&config.skipped, keymap, layout, tx);
+    }
+
+    /// Names the entries of `config.json` that don't fit any command or slot entry registered by
+    /// now, in one notice. A script host calls this after it loaded the scripts. The log also
+    /// names the key bindings of the app and the scripts that have no effect.
+    pub fn report_unknown_ids(&mut self, tx: &mut Tx) {
+        self.report(&[], Vec::new(), Vec::new(), tx);
+    }
+
+    fn report(
+        &mut self,
+        file: &[String],
+        mut keymap: Vec<SkippedBinding>,
+        mut layout: Vec<SkippedEntry>,
+        tx: &mut Tx,
+    ) {
+        for binding in self.commands.unresolved_in_code() {
+            warn!(%binding, "Key binding from code has no effect");
+        }
+        keymap.extend(self.commands.unresolved());
+        layout.extend(self.slots.unresolved());
+        self.notify_skipped(file, &keymap, &layout, tx);
+    }
+
+    fn notify_skipped(
+        &mut self,
+        file: &[String],
+        keymap: &[SkippedBinding],
+        layout: &[SkippedEntry],
+        tx: &mut Tx,
+    ) {
         let notices = [
-            skipped("config.json", &config.skipped),
-            skipped("the config.json keymap", &keymap),
-            skipped("the config.json layout", &layout),
+            skipped("config.json", file),
+            skipped("the config.json keymap", keymap),
+            skipped("the config.json layout", layout),
         ];
         let notices: Vec<String> = notices.into_iter().flatten().collect();
         if notices.is_empty() {

@@ -8,15 +8,18 @@ use crate::state::AppState;
 
 impl AppState {
     /// Runs a command, for example `state.run_command(ids::PALETTE_OPEN, tx)`. Returns whether it
-    /// was available.
+    /// was available and did something.
     pub fn run_command(&mut self, call: impl Into<CommandCall>, tx: &mut Tx) -> bool {
         let call = call.into();
         let Some(run) = self.commands.handler(&call, self) else {
             debug!(command = %call, "Command unavailable");
             return false;
         };
-        run(self, tx);
-        true
+        let acted = run(self, tx);
+        if !acted {
+            debug!(command = %call, "Command did nothing");
+        }
+        acted
     }
 
     /// Runs a row of the palette. A page's row keeps the handler of its own control.
@@ -25,7 +28,9 @@ impl AppState {
             return;
         }
         match (&entry.page, &entry.call) {
-            (Some(run), _) => run(self, tx),
+            (Some(run), _) => {
+                run(self, tx);
+            }
             (None, Some(call)) => {
                 self.run_command(call.clone(), tx);
             }
@@ -43,7 +48,10 @@ pub(crate) enum Press {
     Plain,
 }
 
-/// Runs the command bound to `ev`. Returns whether it ran.
+/// Runs the command bound to `ev`. Returns whether it took the key.
+///
+/// While a key is held, its repeats run only a command that [repeats](super::Command::repeats).
+/// The repeats of a press that ran another command are taken and do nothing.
 pub(crate) fn dispatch(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx, press: Press) -> bool {
     let Some((chord, call)) = state.commands.resolve(ev, tx) else {
         return false;
@@ -53,11 +61,14 @@ pub(crate) fn dispatch(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx, press: 
         return false;
     }
     let call = call.clone();
-    let active = state
-        .commands
-        .get(&call.id)
-        .is_some_and(|command| (command.when)(state, tx));
-    active && state.run_command(call, tx)
+    let command = state.commands.get(&call.id);
+    let active = command.is_some_and(|command| (command.when)(state, tx));
+    if tx.key_repeat() && !command.is_some_and(|command| command.repeats) {
+        return state.commands.ran == Some(chord);
+    }
+    let ran = active && state.run_command(call, tx);
+    state.commands.ran = ran.then_some(chord);
+    ran
 }
 
 /// Lets the chord of `id` through before a text field inside `el` takes it, as a text area takes

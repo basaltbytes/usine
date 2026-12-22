@@ -117,12 +117,7 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
         return status_bar::under(state, split);
     }
 
-    // An open run drawer supplies its own commands in place of the page's.
-    let main_body = if state.run_drawer.is_none() {
-        page::collect(state, cx, |cx| main_content(state, theme, cx, overlays))
-    } else {
-        main_content(state, theme, cx, overlays)
-    };
+    let main_body = page::collect(state, cx, |cx| main_content(state, theme, cx, overlays));
     let toolbar = build_toolbar(state, theme);
 
     // Mount floating overlays in strict priority order:
@@ -130,7 +125,7 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
     // DraggedCard) -> NotificationTray -> CommandPalette -> modal dialogs -> ToastRegion.
     conversations::mount_overlay(state, theme, overlays);
     if state.run_drawer.is_some() {
-        page::collect(state, cx, |_| {
+        page::collect_drawer(state, cx, |_| {
             run::drawer::mount_overlay(state, theme, overlays);
         });
     }

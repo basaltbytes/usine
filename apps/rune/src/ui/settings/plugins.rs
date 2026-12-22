@@ -261,6 +261,9 @@ fn run_preflight_button(
     let title = format!("Run preflight · {}", plugin.name);
     let busy = state.plugin_preflight_busy.contains(&plugin.name);
     let command = ids::PLUGIN_PREFLIGHT.on(&plugin.name);
+    if busy {
+        page::busy(command.clone());
+    }
     let enabled =
         !busy && page::permitted(command.clone(), &title, Some(&plugin.can.run_preflight));
     let name = plugin.name.clone();

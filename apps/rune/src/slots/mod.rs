@@ -1,8 +1,9 @@
 //! Slots: the named places of the window that show a list of registered entries.
 //!
-//! The app registers its own entries with [`Slot::register`] when it starts. Another source of
-//! entries uses the same call at any time. The operator orders and hides entries by ID in the
-//! `layout` object of `config.json`.
+//! The app registers its own entries with [`Slot::register`] when it starts. A script uses
+//! [`Slot::register_for`] at any time, and [`AppState::remove_owner`] takes back all it
+//! registered. The operator orders and hides entries by ID in the `layout` object of
+//! `config.json`.
 
 mod content;
 mod layout;
@@ -10,6 +11,7 @@ mod layout;
 mod tests;
 
 pub use content::{InspectorSection, Mark, StatusItem, Tone};
+use layout::AnySlot;
 pub use layout::SkippedEntry;
 
 use std::borrow::Cow;
@@ -17,6 +19,7 @@ use std::borrow::Cow;
 use rune::El;
 use serde_json::Value;
 
+use crate::registry::{Owner, Registered, Registry};
 use crate::state::AppState;
 use crate::ui::{overview, settings, shell};
 
@@ -24,7 +27,8 @@ type Read<T> = Box<dyn Fn(&AppState) -> T>;
 
 /// One piece of a slot, under an ID that is unique within the slot.
 ///
-/// Operators write these IDs in `config.json`, so a rename breaks their layout.
+/// Operators write these IDs in `config.json`, so a rename breaks their layout. A script starts
+/// its IDs with its own name, as in `acme.builds`.
 pub struct Entry<T> {
     id: Cow<'static, str>,
     position: u16,
@@ -60,10 +64,18 @@ impl<T> Entry<T> {
     }
 }
 
+impl<T> Registered for Entry<T> {
+    fn id(&self) -> &str {
+        &self.id
+    }
+}
+
+/// Stands in the operator's list for every entry that the list doesn't name.
+const REST: &str = "...";
+
 /// The entries of one place, and how the operator arranged them.
 pub struct Slot<T> {
-    /// In default order.
-    entries: Vec<Entry<T>>,
+    entries: Registry<Entry<T>>,
     /// Kept whole, so that an entry takes its place when it is registered.
     layout: Option<Vec<String>>,
 }
@@ -71,7 +83,7 @@ pub struct Slot<T> {
 impl<T> Slot<T> {
     fn with(entries: Vec<Entry<T>>) -> Self {
         let mut slot = Self {
-            entries: Vec::new(),
+            entries: Registry::default(),
             layout: None,
         };
         for entry in entries {
@@ -80,19 +92,22 @@ impl<T> Slot<T> {
         slot
     }
 
-    /// Adds an entry, or replaces the one with the same ID. Of two entries at the same position,
-    /// the one registered first shows first.
+    /// Adds an entry of the app. See [`Self::register_for`].
     pub fn register(&mut self, entry: Entry<T>) {
-        match self.entries.iter_mut().find(|e| e.id == entry.id) {
-            Some(existing) => *existing = entry,
-            None => self.entries.push(entry),
-        }
-        self.entries.sort_by_key(|entry| entry.position);
+        self.register_for(Owner::App, entry);
     }
 
-    /// Removes an entry. It takes its place in the operator's layout again once it is back.
-    pub fn unregister(&mut self, id: &str) {
-        self.entries.retain(|entry| entry.id != id);
+    /// Adds an entry of `owner`. It covers another owner's entry with the same ID until its own
+    /// owner removes it. Of two entries at the same position, the one registered first shows
+    /// first.
+    pub fn register_for(&mut self, owner: Owner, entry: Entry<T>) {
+        self.entries.register(owner, entry);
+    }
+
+    /// Removes an entry of `owner`, and puts back the one it covered. An entry takes its place in
+    /// the operator's layout again once it is back.
+    pub fn unregister(&mut self, owner: &Owner, id: &str) {
+        self.entries.unregister(owner, id);
     }
 
     /// The ID and content of each entry to draw, in order.
@@ -100,25 +115,35 @@ impl<T> Slot<T> {
         &'a self,
         state: &'a AppState,
     ) -> impl Iterator<Item = (&'a str, T)> + 'a {
-        let arranged: Vec<&Entry<T>> = match &self.layout {
-            Some(ids) => ids.iter().filter_map(|id| self.get(id)).collect(),
-            None => self.entries.iter().collect(),
-        };
-        arranged
+        self.arranged()
             .into_iter()
             .filter(|entry| (entry.visible)(state))
             .map(|entry| (entry.id.as_ref(), (entry.content)(state)))
     }
 
+    fn arranged(&self) -> Vec<&Entry<T>> {
+        let mut entries: Vec<&Entry<T>> = self.entries.iter().collect();
+        entries.sort_by_key(|entry| entry.position);
+        let Some(ids) = &self.layout else {
+            return entries;
+        };
+        let mut arranged = Vec::new();
+        for id in ids {
+            if id == REST {
+                let rest = entries.iter().filter(|e| !ids.iter().any(|id| *id == e.id));
+                arranged.extend(rest);
+            } else {
+                arranged.extend(self.entries.get(id));
+            }
+        }
+        arranged
+    }
+
     /// Whether the slot has an entry `id` that the operator did not leave out. The entry can
     /// still be hidden for now.
     pub(crate) fn lists(&self, id: &str) -> bool {
-        let listed = |ids: &Vec<String>| ids.iter().any(|listed| listed == id);
-        self.get(id).is_some() && self.layout.as_ref().is_none_or(listed)
-    }
-
-    fn get(&self, id: &str) -> Option<&Entry<T>> {
-        self.entries.iter().find(|entry| entry.id == id)
+        let listed = |ids: &Vec<String>| ids.iter().any(|listed| listed == id || listed == REST);
+        self.entries.get(id).is_some() && self.layout.as_ref().is_none_or(listed)
     }
 }
 
@@ -150,17 +175,33 @@ impl Default for Slots {
 }
 
 impl Slots {
-    /// Applies the `layout` object of `config.json`. Returns the parts that it left out.
+    /// Each slot under its name in `config.json`.
+    fn named(&mut self) -> [(&'static str, &mut dyn AnySlot); 5] {
+        [
+            ("sidebar", &mut self.sidebar),
+            ("status_bar", &mut self.status_bar),
+            ("inspector.agent", &mut self.agent_inspector),
+            ("inspector.worker", &mut self.worker_inspector),
+            ("overview", &mut self.overview),
+        ]
+    }
+
+    /// Applies the `layout` object of `config.json`. Returns the parts that no entry could make
+    /// valid. [`Self::unresolved`] names the others that have no effect.
     pub fn set_layout(&mut self, config: &Value) -> Vec<SkippedEntry> {
-        layout::apply(
-            config,
-            [
-                ("sidebar", &mut self.sidebar),
-                ("status_bar", &mut self.status_bar),
-                ("inspector.agent", &mut self.agent_inspector),
-                ("inspector.worker", &mut self.worker_inspector),
-                ("overview", &mut self.overview),
-            ],
-        )
+        layout::apply(config, self.named())
+    }
+
+    /// The entries of the operator's layout that aren't registered now. Each takes its place once
+    /// it is.
+    pub fn unresolved(&mut self) -> Vec<SkippedEntry> {
+        layout::unresolved(self.named())
+    }
+
+    /// Removes the entries of `owner`. See [`AppState::remove_owner`].
+    pub(crate) fn remove_owner(&mut self, owner: &Owner) {
+        for (_, slot) in self.named() {
+            slot.remove_owner(owner);
+        }
     }
 }

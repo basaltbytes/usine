@@ -30,7 +30,9 @@ pub(super) fn step_menu_trigger_and_popover(
         .as_ref()
         .and_then(|task| task.runs.first())
         .is_some_and(|first| first.id == run.id);
+    let busy = state.run_busy(&run.id);
     let supplied = newest
+        && !busy
         && page::collecting()
         && task_state.step_confirm_cancel.as_deref() != Some(run.id.as_str())
         && !task_state
@@ -81,12 +83,13 @@ pub(super) fn step_menu_trigger_and_popover(
             .prefetch_run(&run.id),
         );
 
-        let has_actions = run.can.approve.allowed
-            || run.can.retry.allowed
-            || run.can.edit_and_retry.allowed
-            || run.can.run_again.allowed
-            || run.can.resolve_failure.allowed
-            || run.can.cancel.allowed;
+        let has_actions = !busy
+            && (run.can.approve.allowed
+                || run.can.retry.allowed
+                || run.can.edit_and_retry.allowed
+                || run.can.run_again.allowed
+                || run.can.resolve_failure.allowed
+                || run.can.cancel.allowed);
 
         if has_actions {
             menu = menu.child(
@@ -98,7 +101,7 @@ pub(super) fn step_menu_trigger_and_popover(
             );
         }
 
-        if run.can.approve.allowed {
+        if !busy && run.can.approve.allowed {
             let rid = run.id.clone();
             menu = menu.child(step_menu_item(
                 supplied.then_some(ids::RUN_APPROVE),
@@ -109,15 +112,12 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme,
                 move |s: &mut AppState| {
                     close_step_menu(s);
-                    s.send(AppCommand::RunAction {
-                        run_id: rid.clone(),
-                        action: RunActionKind::Approve,
-                    });
+                    s.start_run_action(&rid, RunActionKind::Approve, "Approving…");
                 },
             ));
         }
 
-        if run.can.retry.allowed {
+        if !busy && run.can.retry.allowed {
             let rid = run.id.clone();
             let tip = retry_description(&run.agent_brain, state);
             menu = menu.child(step_menu_item(
@@ -129,15 +129,12 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme,
                 move |s: &mut AppState| {
                     close_step_menu(s);
-                    s.send(AppCommand::RunAction {
-                        run_id: rid.clone(),
-                        action: RunActionKind::Retry,
-                    });
+                    s.start_run_action(&rid, RunActionKind::Retry, "Retrying…");
                 },
             ));
         }
 
-        if run.can.edit_and_retry.allowed {
+        if !busy && run.can.edit_and_retry.allowed {
             let rid_edit = run.id.clone();
             let agent = run.agent.clone();
             menu = menu.child(step_menu_item(
@@ -171,7 +168,7 @@ pub(super) fn step_menu_trigger_and_popover(
             ));
         }
 
-        if run.can.run_again.allowed {
+        if !busy && run.can.run_again.allowed {
             let rid = run.id.clone();
             menu = menu.child(step_menu_item(
                 supplied.then_some(ids::RUN_AGAIN),
@@ -182,6 +179,12 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme,
                 move |s: &mut AppState| {
                     close_step_menu(s);
+                    if s.run_busy(&rid) {
+                        return;
+                    }
+                    s.board_ui
+                        .pending_run_actions
+                        .insert(rid.clone(), "Opening a run…".to_owned());
                     s.run_again_unchanged(&rid, None);
                 },
             ));
@@ -219,7 +222,8 @@ pub(super) fn step_menu_trigger_and_popover(
             ));
         }
 
-        if run.can.resolve_failure.allowed
+        if !busy
+            && run.can.resolve_failure.allowed
             && let Some(latest) = run.attempts.last()
         {
             let is_question = latest
@@ -242,17 +246,15 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme,
                 move |s: &mut AppState| {
                     close_step_menu(s);
-                    s.send(AppCommand::RunAction {
-                        run_id: rid.clone(),
-                        action: RunActionKind::ResolveFailure {
-                            attempt_id: aid.clone(),
-                        },
-                    });
+                    let action = RunActionKind::ResolveFailure {
+                        attempt_id: aid.clone(),
+                    };
+                    s.start_run_action(&rid, action, "Marking resolved…");
                 },
             ));
         }
 
-        if run.can.cancel.allowed {
+        if !busy && run.can.cancel.allowed {
             let rid = run.id.clone();
             menu = menu.child(step_menu_item(
                 supplied.then_some(ids::RUN_CANCEL),
