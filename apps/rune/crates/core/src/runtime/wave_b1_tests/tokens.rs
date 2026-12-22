@@ -1,6 +1,5 @@
 //! Which server gets the token of a connection when `config.json` changes by hand.
 
-use super::hand_edits::running;
 use super::preferences::{App, full_config};
 use super::*;
 
@@ -38,6 +37,14 @@ impl App {
             ..LaunchOptions::default()
         };
         Self::launch_with(tmp, config, options)
+    }
+
+    /// Waits for the end of the launch, whose last event `readable` could otherwise take for its own.
+    async fn started(&self) {
+        let loaded = self.sink.wait_for(0, |event| {
+            matches!(event, BackendEvent::OperatorConfigLoaded(_)).then_some(())
+        });
+        loaded.await;
     }
 
     fn select(&self, id: &str) -> usize {
@@ -82,7 +89,7 @@ async fn a_token_without_its_server_is_never_sent() {
         let (x, sent_to_x) = server("secret").await;
         let tmp = TempDir::new().expect("temp dir");
         let app = App::open(&tmp, &config(&[("run", "http://127.0.0.1:2"), ("a", &x)]));
-        app.sink.wait_for(0, running).await;
+        app.started().await;
         app.store_item("a", item);
         app.signed_out(app.select("a")).await;
         assert_eq!(credentials(&sent_to_x), [""; 0]);
@@ -102,7 +109,7 @@ async fn reading_tokens_writes_nothing() {
     let run = ("run", "http://127.0.0.1:2");
     let tmp = TempDir::new().expect("temp dir");
     let app = App::open(&tmp, &config(&[run, ("a", &x), ("b", &y)]));
-    app.sink.wait_for(0, running).await;
+    app.started().await;
     app.store_item("a", "for x");
     app.store_token("b", &y, "for y");
     let written = app.store.writes();
@@ -178,7 +185,7 @@ async fn tokens_follow_the_ids_of_connections_that_do_not_run() {
     let [x, y, z] = [11, 12, 13].map(|port| format!("http://127.0.0.1:{port}"));
     let tmp = TempDir::new().expect("temp dir");
     let app = App::open(&tmp, &config(&[("run", &z), ("a", &x), ("b", &y)]));
-    app.sink.wait_for(0, running).await;
+    app.started().await;
     app.store_token("a", &x, "for x");
     app.store_token("b", &y, "for y");
     let tokens = |ids: [&str; 3]| ids.map(|id| app.token(id));
@@ -229,7 +236,7 @@ async fn a_token_rejected_after_a_new_id_is_deleted() {
     let tmp = TempDir::new().expect("temp dir");
     let idle = ("idle", "http://127.0.0.1:2");
     let app = App::open(&tmp, &config(&[idle, ("a", &origin)]));
-    app.sink.wait_for(0, running).await;
+    app.started().await;
     app.store_token("a", &origin, "rejected");
     let from = app.select("a");
     let reached = tokio::time::timeout(EVENT_WAIT, asked.notified()).await;
@@ -253,7 +260,7 @@ async fn a_session_follows_its_token_to_the_new_id() {
         &tmp,
         &config(&[("run", "http://127.0.0.1:2"), ("a", &x), ("c", &x)]),
     );
-    app.sink.wait_for(0, running).await;
+    app.started().await;
     app.store_token("a", &x, "mine");
     app.store_token("c", &x, "other");
     app.ready(app.select("a")).await;
@@ -276,7 +283,7 @@ async fn a_sign_in_that_cannot_be_stored_leaves_the_file_as_it_was() {
     let (x, _) = server("secret").await;
     let tmp = TempDir::new().expect("temp dir");
     let app = App::open(&tmp, &config(&[("run", "http://127.0.0.1:2"), ("a", &x)]));
-    app.sink.wait_for(0, running).await;
+    app.started().await;
     app.store.refuse("connection:a");
     app.browser_sign_in("a", || ()).await;
     let failed = app.sink.wait_for(0, |event| {
@@ -299,18 +306,17 @@ async fn a_token_that_cannot_be_moved_is_reported() {
     let [x, y, z] = [11, 12, 13].map(|port| format!("http://127.0.0.1:{port}"));
     let tmp = TempDir::new().expect("temp dir");
     let app = App::open(&tmp, &config(&[("run", &z), ("a", &x), ("b", &y)]));
-    app.sink.wait_for(0, running).await;
+    app.started().await;
     app.store_token("a", &x, "for x");
     app.store_token("b", &y, "for y");
     app.store.refuse("connection:a");
     let from = app.sink.len();
     app.edit(&config(&[("run", &z), ("a", &y), ("b", &x)]));
     app.readable(true).await;
-    let events = app.sink.snapshot().split_off(from);
-    let error = events.iter().find_map(|event| match event {
+    let error = app.sink.wait_for(from, |event| match event {
         BackendEvent::ActionFinished { error, .. } => error.clone(),
         _ => None,
     });
-    assert!(error.expect("error").contains("Sign in again"));
+    assert!(error.await.contains("Sign in again"));
     assert_eq!(app.token("b").as_deref(), Some("for x"));
 }
