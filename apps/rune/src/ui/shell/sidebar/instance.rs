@@ -1,9 +1,9 @@
-//! The Instance section: agents and workers as foldable groups, then the instance's pages.
+//! The Instance rows, always listed: agents and workers as foldable groups, then the instance's pages.
 
 use rune::{El, Icon};
 use usine_rune_core::api::types::OperatorView;
 
-use super::row::{Section, TreeRow, detail};
+use super::row::{TreeRow, detail, labelled_section};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::tone_dot;
@@ -21,57 +21,53 @@ pub(super) fn section(state: &AppState, theme: &UsineTheme) -> Option<El> {
     if state.in_setup() || !(shows_configuration || shows_members) {
         return None;
     }
-    Some(
-        Section::new("instance", "Instance").build(state, theme, || {
-            let mut rows = Vec::new();
-            if configures {
-                rows.extend(agents(state, theme));
-                rows.extend(workers(state, theme));
-                rows.push(page_row(
-                    "Plugins",
-                    &icons::PLUG,
-                    "nav-plugins",
-                    matches!(state.route, Route::Plugins | Route::PluginDetail { .. }),
-                    Route::Plugins,
-                    theme,
-                ));
-            }
-            if shows_members {
-                rows.push(page_row(
-                    "Members",
-                    &icons::USERS,
-                    "nav-members",
-                    state.route == Route::Members,
-                    Route::Members,
-                    theme,
-                ));
-            }
-            if shows_configuration {
-                rows.push(page_row(
-                    "Settings",
-                    &icons::GEAR,
-                    "nav-instance-settings",
-                    matches!(
-                        state.route,
-                        Route::InstanceSettings
-                            | Route::NewInstanceRule
-                            | Route::InstanceRule { .. }
-                            | Route::InstanceRepository { .. }
-                            | Route::InstanceAccess
-                            | Route::InstanceBinding { .. }
-                            | Route::InstanceHistory
-                    ),
-                    if state.is_admin() {
-                        Route::InstanceSettings
-                    } else {
-                        Route::InstanceAccess
-                    },
-                    theme,
-                ));
-            }
-            rows
-        }),
-    )
+    let mut rows = Vec::new();
+    if configures {
+        rows.extend(agents(state, theme));
+        rows.extend(workers(state, theme));
+        rows.push(page_row(
+            "Plugins",
+            &icons::PLUG,
+            "nav-plugins",
+            matches!(state.route, Route::Plugins | Route::PluginDetail { .. }),
+            Route::Plugins,
+            theme,
+        ));
+    }
+    if shows_members {
+        rows.push(page_row(
+            "Members",
+            &icons::USERS,
+            "nav-members",
+            state.route == Route::Members,
+            Route::Members,
+            theme,
+        ));
+    }
+    if shows_configuration {
+        rows.push(page_row(
+            "Settings",
+            &icons::GEAR,
+            "nav-instance-settings",
+            matches!(
+                state.route,
+                Route::InstanceSettings
+                    | Route::NewInstanceRule
+                    | Route::InstanceRule { .. }
+                    | Route::InstanceRepository { .. }
+                    | Route::InstanceAccess
+                    | Route::InstanceBinding { .. }
+                    | Route::InstanceHistory
+            ),
+            if state.is_admin() {
+                Route::InstanceSettings
+            } else {
+                Route::InstanceAccess
+            },
+            theme,
+        ));
+    }
+    Some(labelled_section("instance", "Instance", rows, theme))
 }
 
 fn agents(state: &AppState, theme: &UsineTheme) -> Vec<El> {

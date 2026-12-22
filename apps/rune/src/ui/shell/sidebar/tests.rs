@@ -93,6 +93,29 @@ fn a_conversation_shows_its_project_only_among_several() {
     assert_eq!(mark(&rt, "conv-1"), None);
 }
 
+/// Catches Instance rows that stay hidden because an earlier version saved their section as
+/// folded.
+#[test]
+fn a_saved_fold_of_instance_hides_nothing() {
+    let (mut rt, _rx) = mount("sidebar");
+    let saved = BackendEvent::PreferencesLoaded {
+        folded_lanes: Default::default(),
+        folded_sidebar: ["instance".to_owned()].into(),
+        reader: Default::default(),
+    };
+    rt.update(|state, tx| state.apply_backend_event(saved, tx));
+    refresh(&mut rt);
+    for key in [
+        "agents",
+        "workers",
+        "plugins",
+        "members",
+        "instance-settings",
+    ] {
+        assert!(rt.find(&format!("nav-{key}")).is_some(), "{key}");
+    }
+}
+
 #[test]
 fn the_highlight_follows_the_page_while_a_conversation_loads() {
     let (mut rt, _rx) = mount("conversations");
