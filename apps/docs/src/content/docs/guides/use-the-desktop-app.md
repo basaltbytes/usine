@@ -310,11 +310,19 @@ These commands work on any page where they apply:
 | `view.refresh` | Refresh all data | `mod+r` |
 | `sidebar.toggle` | Show or hide the sidebar | `mod+shift+b`, and `ctrl+cmd+s` on macOS |
 | `inspector.toggle` | Show or hide the inspector on an agent or worker page | `mod+alt+i` |
-| `config.reload` | Apply the `keymap` in `config.json` | None |
+| `config.reload` | Apply the `keymap` and `layout` in `config.json` | None |
+| `connections.open` | Open **Connections…** | None |
 | `nav.overview` | Open **Overview** | `mod+1` |
 | `nav.conversations`, `nav.setup`, `nav.new-project`, `nav.agents`, `nav.workers`, `nav.plugins`, `nav.members`, `nav.settings`, `nav.access`, `nav.history`, `nav.tokens` | Open a page of the instance | None |
 | `nav.board:<project>`, `nav.tasks:<project>`, `nav.loops:<project>`, `nav.project-settings:<project>`, `nav.project-access:<project>`, `nav.project-history:<project>` | Open a page of a project | None |
+| `nav.agent:<agent>`, `nav.worker:<worker>` | Open the page of an agent or worker | None |
 | `task.open:<project>/<owner>/<repository>#<number>`, `run.open:<run ID>` | Open a task or run | None |
+| `loop.open:<loop>`, such as `loop.open:core/implement` | Open a loop on its project's **Loops** page | None |
+| `conversation.open:<conversation ID>` | Open a conversation | None |
+| `conversation.new-instance` | Start a conversation that belongs to no project | None |
+| `conversation.refresh`, `sidebar.more-conversations` | Reload the conversations in the sidebar, or list 20 more | None |
+| `history.open:agent/<agent>`, `history.open:worker/<worker>` | Open the history of an agent or worker | None |
+| `sidebar.fold:<group>`, `sidebar.unfold:<group>` | Fold or unfold a sidebar group: `running`, `conversations`, `projects`, `agents`, `workers`, or `project:<project>` | None |
 | `loops.save` | Save pending changes on **Loops** | `mod+s` |
 | `flow.zoom-in` | Zoom in on **Loops > Flow** | `+`, `=`, `mod++`, `mod+=` |
 | `flow.zoom-out` | Zoom out on **Loops > Flow** | `-`, `_`, `mod+-` |
@@ -342,6 +350,37 @@ These commands work while the page or run drawer offers the action. For a comman
 | `upgrade.start:idle`, `upgrade.start:now` | Upgrade the server when idle or now | None |
 
 The shortcuts for sending a message, closing a dialog, moving in a list, and inserting a payload field don't change.
+
+## Arrange the sidebar, status bar, inspector, and Overview
+
+To choose what these parts of the window show and in which order, add a `layout` object to the same `config.json` file. Each key names a part of the window, and its value lists entry IDs in order:
+
+```json
+{
+  "layout": {
+    "status_bar": ["connection", "needs-you", "running"],
+    "sidebar": ["new-conversation", "overview", "conversations", "running", "projects", "instance"]
+  }
+}
+```
+
+A list is exact: an entry that you leave out doesn't show. In this example, the status bar doesn't show worker slots. If you leave out a key, that part of the window shows every entry in the default order.
+
+To apply your changes without restarting the app, open the command palette and run **Reload config.json**.
+
+This table lists the entries in their default order:
+
+| Key | Entry IDs |
+| --- | --- |
+| `sidebar` | `new-conversation`, `overview`, `setup`, `running`, `conversations`, `projects`, `instance` |
+| `status_bar` | `connection`, `running`, `needs-you`, `slots` |
+| `inspector.agent` | `execution`, `used-by`, `history`, `delete` |
+| `inspector.worker` | `settings`, `logins`, `history`, `delete` |
+| `overview` | `statistics`, `no-projects`, `needs-attention`, `running`, `stalled`, `recent-runs`, `workers` |
+
+Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, and `instance` shows only the pages that you can open.
+
+If a list has an unknown entry ID, the app skips it, names it in an error message, and applies the rest.
 
 ## Inspect a run
 
