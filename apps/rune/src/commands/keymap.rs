@@ -1,4 +1,5 @@
-//! Which chord runs which command: the commands' default chords, then the operator's own.
+//! Which chord runs which command: the operator's own bindings, then those that code sets, then
+//! the commands' default chords.
 
 use std::fmt;
 
@@ -6,8 +7,9 @@ use rune::{Chord, ChordKey, ChordMod, KeyEvent, KeyPlatform, Tx};
 use serde_json::Value;
 
 use super::{Command, CommandCall, PageTarget, Run};
+use crate::registry::{Owner, Registry};
 
-/// An entry of the operator's keymap that has no effect.
+/// A key binding that has no effect.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SkippedBinding {
     entry: String,
@@ -22,6 +24,16 @@ enum SkipReason {
     UnknownCommand(String),
     NeedsTarget(String),
     TakesNoTarget(String),
+    EmptyTarget(String),
+    Target {
+        id: String,
+        target: String,
+    },
+    /// Another command registered the same default chord first.
+    Taken {
+        id: String,
+        by: String,
+    },
 }
 
 impl fmt::Display for SkippedBinding {
@@ -34,31 +46,52 @@ impl fmt::Display for SkippedBinding {
             SkipReason::UnknownCommand(id) => write!(f, "\"{entry}\" (no command {id})"),
             SkipReason::NeedsTarget(id) => write!(f, "\"{entry}\" ({id} needs a target)"),
             SkipReason::TakesNoTarget(id) => write!(f, "\"{entry}\" ({id} takes no target)"),
+            SkipReason::EmptyTarget(id) => write!(f, "\"{entry}\" (no target after {id}:)"),
+            SkipReason::Target { id, target } => {
+                write!(f, "\"{entry}\" ({id} can't use the target \"{target}\")")
+            }
+            SkipReason::Taken { id, by } => write!(f, "\"{entry}\" (runs {by}, not {id})"),
         }
     }
 }
 
-struct Override {
+struct Binding {
+    /// As its author wrote it, or the label of a chord from code.
+    entry: String,
     chord: Chord,
     /// `None` unbinds the chord.
     call: Option<CommandCall>,
 }
 
+impl Binding {
+    fn skipped(&self, commands: &Registry<Command>) -> Option<SkippedBinding> {
+        let reason = check(self.call.as_ref()?, commands).err()?;
+        let entry = self.entry.clone();
+        Some(SkippedBinding { entry, reason })
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Keymap {
-    /// Kept whole, so that an entry starts to work when its command is registered.
-    overrides: Vec<Override>,
-    /// The operator's chords, then the default ones.
+    /// The operator's bindings, kept whole, so that an entry starts to work when its command is
+    /// registered.
+    operator: Vec<Binding>,
+    /// The bindings from code, kept whole too. A later one goes before an earlier one.
+    code: Vec<(Owner, Binding)>,
+    /// The bindings in effect: the operator's, those from code, then the default ones.
     bindings: Vec<(Chord, CommandCall)>,
+    /// The default chords that have no effect, though nothing overrides them.
+    skipped_defaults: Vec<SkippedBinding>,
 }
 
 impl Keymap {
+    /// Replaces the operator's bindings. Returns the entries that can never work.
     pub(super) fn configure(
         &mut self,
         config: &Value,
-        commands: &[Command],
+        commands: &Registry<Command>,
     ) -> Vec<SkippedBinding> {
-        self.overrides.clear();
+        self.operator.clear();
         let mut skipped = Vec::new();
         let mut skip = |entry: &str, reason| {
             skipped.push(SkippedBinding {
@@ -70,22 +103,10 @@ impl Keymap {
             Value::Null => {}
             Value::Object(entries) => {
                 for (entry, value) in entries {
-                    let Ok(chord) = entry.parse::<Chord>() else {
-                        skip(entry, SkipReason::Chord);
-                        continue;
-                    };
-                    let call = match value {
-                        Value::Null => None,
-                        Value::String(call) => Some(CommandCall::from(call.as_str())),
-                        _ => {
-                            skip(entry, SkipReason::Value);
-                            continue;
-                        }
-                    };
-                    if let Some(Err(reason)) = call.as_ref().map(|call| check(call, commands)) {
-                        skip(entry, reason);
+                    match parse(entry, value) {
+                        Ok(binding) => self.operator.push(binding),
+                        Err(reason) => skip(entry, reason),
                     }
-                    self.overrides.push(Override { chord, call });
                 }
             }
             _ => skip("keymap", SkipReason::NotAnObject),
@@ -94,31 +115,85 @@ impl Keymap {
         skipped
     }
 
-    pub(super) fn rebuild(&mut self, commands: &[Command]) {
+    pub(super) fn bind(&mut self, owner: Owner, chord: Chord, call: CommandCall) {
+        self.unbind(&owner, &chord);
+        let binding = Binding {
+            entry: chord.label(),
+            chord,
+            call: Some(call),
+        };
+        self.code.push((owner, binding));
+    }
+
+    pub(super) fn unbind(&mut self, owner: &Owner, chord: &Chord) {
+        self.code
+            .retain(|(other, binding)| other != owner || !same_keys(&binding.chord, chord));
+    }
+
+    pub(super) fn remove_owner(&mut self, owner: &Owner) {
+        self.code.retain(|(other, _)| other != owner);
+    }
+
+    pub(super) fn unresolved(&self, commands: &Registry<Command>) -> Vec<SkippedBinding> {
+        let operator = self.operator.iter();
+        operator.filter_map(|b| b.skipped(commands)).collect()
+    }
+
+    pub(super) fn unresolved_in_code(&self, commands: &Registry<Command>) -> Vec<SkippedBinding> {
+        let code = self.code.iter().filter_map(|(_, b)| b.skipped(commands));
+        code.chain(self.skipped_defaults.iter().cloned()).collect()
+    }
+
+    pub(super) fn rebuild(&mut self, commands: &Registry<Command>) {
         let mut taken: Vec<Chord> = Vec::new();
-        self.bindings.clear();
-        // Two spellings can name the same keys, such as mod+k and cmd+k on macOS. The last wins.
-        let mut own = Vec::new();
-        for Override { chord, call } in self.overrides.iter().rev() {
-            let valid = call
-                .as_ref()
-                .is_none_or(|call| check(call, commands).is_ok());
-            if !valid || taken.iter().any(|other| same_keys(chord, other)) {
-                continue;
-            }
-            taken.push(*chord);
-            own.extend(call.clone().map(|call| (*chord, call)));
-        }
-        own.reverse();
-        self.bindings = own;
-        for command in commands {
-            for chord in &command.chords {
-                if !taken.iter().any(|other| same_keys(chord, other)) {
-                    taken.push(*chord);
-                    self.bindings.push((*chord, command.id.clone().into()));
+        let mut layer = |bindings: &mut dyn DoubleEndedIterator<Item = &Binding>| {
+            let mut own = Vec::new();
+            // Two spellings can name the same keys, such as mod+k and cmd+k on macOS. The last wins.
+            for binding in bindings.rev() {
+                let valid = binding.skipped(commands).is_none();
+                if !valid || taken.iter().any(|other| same_keys(&binding.chord, other)) {
+                    continue;
                 }
+                taken.push(binding.chord);
+                own.extend(binding.call.clone().map(|call| (binding.chord, call)));
+            }
+            own.reverse();
+            own
+        };
+        self.bindings = layer(&mut self.operator.iter());
+        let code = layer(&mut self.code.iter().map(|(_, binding)| binding));
+        self.bindings.extend(code);
+
+        self.skipped_defaults.clear();
+        let mut defaults: Vec<(Chord, CommandCall)> = Vec::new();
+        for command in commands.iter() {
+            for (chord, target) in &command.chords {
+                if taken.iter().any(|other| same_keys(chord, other)) {
+                    continue;
+                }
+                let call = CommandCall {
+                    id: command.id.clone(),
+                    target: target.clone(),
+                };
+                let first = defaults.iter().find(|(other, _)| same_keys(chord, other));
+                let reason = match (check(&call, commands), first) {
+                    (Err(reason), _) => reason,
+                    (Ok(()), Some((_, by))) => SkipReason::Taken {
+                        id: call.to_string(),
+                        by: by.to_string(),
+                    },
+                    (Ok(()), None) => {
+                        defaults.push((*chord, call));
+                        continue;
+                    }
+                };
+                self.skipped_defaults.push(SkippedBinding {
+                    entry: chord.label(),
+                    reason,
+                });
             }
         }
+        self.bindings.extend(defaults);
     }
 
     pub(super) fn chord(&self, call: &CommandCall) -> Option<Chord> {
@@ -143,15 +218,48 @@ pub(super) fn is_plain(chord: &Chord) -> bool {
     mods.iter().all(|modifier| *modifier == ChordMod::Shift)
 }
 
-fn check(call: &CommandCall, commands: &[Command]) -> Result<(), SkipReason> {
+fn parse(entry: &str, value: &Value) -> Result<Binding, SkipReason> {
+    let chord = entry.parse::<Chord>().map_err(|_| SkipReason::Chord)?;
+    let call = match value {
+        Value::Null => None,
+        Value::String(call) => Some(CommandCall::from(call.as_str())),
+        _ => return Err(SkipReason::Value),
+    };
+    if let Some(call) = &call {
+        if call.id.0.is_empty() {
+            return Err(SkipReason::Value);
+        }
+        if call.target.as_deref() == Some("") {
+            return Err(SkipReason::EmptyTarget(call.id.to_string()));
+        }
+    }
+    Ok(Binding {
+        entry: entry.to_owned(),
+        chord,
+        call,
+    })
+}
+
+/// Whether `call` fits a registered command.
+fn check(call: &CommandCall, commands: &Registry<Command>) -> Result<(), SkipReason> {
     let id = call.id.to_string();
-    let Some(command) = commands.iter().find(|command| command.id == call.id) else {
+    let Some(command) = commands.get(&id) else {
         return Err(SkipReason::UnknownCommand(id));
     };
     match (&command.run, &call.target) {
         (Run::App(_) | Run::Page(PageTarget::None), Some(_)) => Err(SkipReason::TakesNoTarget(id)),
         (Run::On { .. } | Run::Page(PageTarget::Required), None) => {
             Err(SkipReason::NeedsTarget(id))
+        }
+        (_, Some(target)) if target.is_empty() => Err(SkipReason::EmptyTarget(id)),
+        (_, Some(target))
+            if command
+                .target_form
+                .as_ref()
+                .is_some_and(|reads| !reads(target)) =>
+        {
+            let target = target.clone();
+            Err(SkipReason::Target { id, target })
         }
         _ => Ok(()),
     }

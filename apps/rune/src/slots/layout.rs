@@ -5,6 +5,7 @@ use std::fmt;
 use serde_json::{Map, Value};
 
 use super::Slot;
+use crate::registry::Owner;
 
 /// A part of the operator's layout that has no effect.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,25 +40,46 @@ impl fmt::Display for SkippedEntry {
 }
 
 /// A slot, whatever its entries hold.
-pub(super) trait Arrange {
-    fn has(&self, id: &str) -> bool;
+pub(super) trait AnySlot {
     fn arrange(&mut self, layout: Option<Vec<String>>);
+    /// The IDs in the layout that no entry has.
+    fn unknown(&self) -> Vec<&str>;
+    fn remove_owner(&mut self, owner: &Owner);
 }
 
-impl<T> Arrange for Slot<T> {
-    fn has(&self, id: &str) -> bool {
-        self.get(id).is_some()
-    }
-
+impl<T> AnySlot for Slot<T> {
     fn arrange(&mut self, layout: Option<Vec<String>>) {
         self.layout = layout;
     }
+
+    fn unknown(&self) -> Vec<&str> {
+        let ids = self.layout.iter().flatten().map(String::as_str);
+        ids.filter(|id| self.entries.get(id).is_none()).collect()
+    }
+
+    fn remove_owner(&mut self, owner: &Owner) {
+        self.entries.remove_owner(owner);
+    }
+}
+
+pub(super) fn unresolved<const N: usize>(
+    slots: [(&str, &mut dyn AnySlot); N],
+) -> Vec<SkippedEntry> {
+    let mut skipped = Vec::new();
+    for (name, slot) in slots {
+        skipped.extend(slot.unknown().into_iter().map(|id| SkippedEntry {
+            part: format!("{name} \"{id}\""),
+            reason: SkipReason::UnknownEntry,
+        }));
+    }
+    skipped
 }
 
 /// Arranges each slot by its list in `config`. A slot without one keeps its default order.
+/// Returns the parts that can never work.
 pub(super) fn apply<const N: usize>(
     config: &Value,
-    mut slots: [(&str, &mut dyn Arrange); N],
+    mut slots: [(&str, &mut dyn AnySlot); N],
 ) -> Vec<SkippedEntry> {
     let mut skipped = Vec::new();
     let mut skip = |part: String, reason| skipped.push(SkippedEntry { part, reason });
@@ -93,12 +115,7 @@ pub(super) fn apply<const N: usize>(
                     Some(id) if ids.iter().any(|seen| seen == id) => {
                         skip(part, SkipReason::Repeated);
                     }
-                    Some(id) => {
-                        if !slot.has(id) {
-                            skip(part, SkipReason::UnknownEntry);
-                        }
-                        ids.push(id.to_owned());
-                    }
+                    Some(id) => ids.push(id.to_owned()),
                 }
             }
             ids

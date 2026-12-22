@@ -125,7 +125,10 @@ fn command_tx(
     supply(PageCommand {
         call: Some(call.into()),
         title: title.into(),
-        run: Ok(Rc::new(handler)),
+        run: Ok(Rc::new(move |state, tx| {
+            handler(state, tx);
+            true
+        })),
         in_dialog,
     });
 }

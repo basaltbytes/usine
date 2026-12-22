@@ -1,8 +1,8 @@
 //! Commands: what a key, the palette, or a control can run, each under a stable ID.
 //!
-//! The app registers its own commands with [`Commands::register`] when it starts. Another source
-//! of commands uses the same call at any time. A page supplies the commands of its controls while
-//! it renders: see [`page`].
+//! The app registers its own commands with [`Commands::register`] when it starts. A script uses
+//! [`Commands::register_for`] at any time, and [`AppState::remove_owner`] takes back all it
+//! registered. A page supplies the commands of its controls while it renders: see [`page`].
 
 mod dispatch;
 mod first_party;
@@ -25,21 +25,69 @@ use std::rc::Rc;
 use rune::{Chord, KeyEvent, Tx};
 use serde_json::Value;
 
+use crate::registry::{Owner, Registered, Registry};
 use crate::state::AppState;
 use keymap::Keymap;
 use page::PageCommand;
 
-pub type Handler = Rc<dyn Fn(&mut AppState, &mut Tx)>;
+/// Returns whether it did something. When it didn't, its key goes on to what has focus.
+pub type Handler = Rc<dyn Fn(&mut AppState, &mut Tx) -> bool>;
 type Shared<T> = Rc<dyn Fn(&AppState) -> T>;
-type TargetHandler = Rc<dyn Fn(&mut AppState, &str, &mut Tx)>;
+type TargetHandler = Rc<dyn Fn(&mut AppState, &str, &mut Tx) -> bool>;
+type TargetForm = Rc<dyn Fn(&str) -> bool>;
 type KeyContext = Rc<dyn Fn(&AppState, &Tx) -> bool>;
 
+/// What a command's handler can return: whether it did something, or nothing when it always does.
+pub trait Outcome {
+    fn acted(self) -> bool;
+}
+
+impl Outcome for () {
+    fn acted(self) -> bool {
+        true
+    }
+}
+
+impl Outcome for bool {
+    fn acted(self) -> bool {
+        self
+    }
+}
+
 /// A command's name, in the form `area.verb`.
+///
+/// A script puts its own name in place of the area, as in `acme.sync`, so that two scripts don't
+/// cover each other's commands. IDs of slot entries follow the same rule. To replace a command of
+/// the app, a script registers one with the app's ID.
+///
+/// The name can't hold a colon, which starts the target in `config.json`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CommandId(Cow<'static, str>);
 
+/// A command ID that is empty or holds a colon.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InvalidCommandId(String);
+
+impl fmt::Display for InvalidCommandId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "invalid command ID \"{}\": use a name without a colon",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for InvalidCommandId {}
+
 impl CommandId {
+    /// The ID of a constant. Use `CommandId::try_from` for a name that is read at run time.
+    ///
+    /// # Panics
+    ///
+    /// When the name is empty or holds a colon. In a constant, that is a compile error.
     pub const fn new(id: &'static str) -> Self {
+        assert!(is_command_id(id), "a command ID is a name without a colon");
         Self(Cow::Borrowed(id))
     }
 
@@ -52,9 +100,27 @@ impl CommandId {
     }
 }
 
-impl From<String> for CommandId {
-    fn from(id: String) -> Self {
-        Self(Cow::Owned(id))
+const fn is_command_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b':' {
+            return false;
+        }
+        i += 1;
+    }
+    !bytes.is_empty()
+}
+
+impl TryFrom<String> for CommandId {
+    type Error = InvalidCommandId;
+
+    fn try_from(id: String) -> Result<Self, InvalidCommandId> {
+        if is_command_id(&id) {
+            Ok(Self(Cow::Owned(id)))
+        } else {
+            Err(InvalidCommandId(id))
+        }
     }
 }
 
@@ -77,11 +143,16 @@ impl From<CommandId> for CommandCall {
     }
 }
 
+/// Reads the form that `config.json` uses. The keymap reports an empty ID or target.
 impl From<&str> for CommandCall {
     fn from(call: &str) -> Self {
-        match call.split_once(':') {
-            Some((id, target)) => CommandId::from(id.to_owned()).on(target),
-            None => CommandId::from(call.to_owned()).into(),
+        let (id, target) = match call.split_once(':') {
+            Some((id, target)) => (id, Some(target.to_owned())),
+            None => (call, None),
+        };
+        Self {
+            id: CommandId(Cow::Owned(id.to_owned())),
+            target,
         }
     }
 }
@@ -173,7 +244,9 @@ pub struct Command {
     subtitle: Cow<'static, str>,
     section: Section,
     listed: bool,
-    chords: Vec<Chord>,
+    /// Each default chord, and the target it names.
+    chords: Vec<(Chord, Option<String>)>,
+    target_form: Option<TargetForm>,
     available: Shared<Availability>,
     when: KeyContext,
     run: Run,
@@ -188,26 +261,31 @@ impl Command {
             section: Section::Actions,
             listed: true,
             chords: Vec::new(),
+            target_form: None,
             available: Rc::new(|_| Availability::Available),
             when: Rc::new(|state, _| !state.palette_open),
             run,
         }
     }
 
-    pub fn new(
+    pub fn new<R: Outcome>(
         id: CommandId,
         title: impl Into<Cow<'static, str>>,
-        run: impl Fn(&mut AppState, &mut Tx) + 'static,
+        run: impl Fn(&mut AppState, &mut Tx) -> R + 'static,
     ) -> Self {
-        Self::from_run(id, title.into(), Run::App(Rc::new(run)))
+        let run: Handler = Rc::new(move |state, tx| run(state, tx).acted());
+        Self::from_run(id, title.into(), Run::App(run))
     }
 
     /// A command that acts on the target its caller names. The palette lists it once for each
     /// item of [`Self::targets`].
-    pub fn on_target(id: CommandId, run: impl Fn(&mut AppState, &str, &mut Tx) + 'static) -> Self {
+    pub fn on_target<R: Outcome>(
+        id: CommandId,
+        run: impl Fn(&mut AppState, &str, &mut Tx) -> R + 'static,
+    ) -> Self {
         let run = Run::On {
             targets: None,
-            run: Rc::new(run),
+            run: Rc::new(move |state, target, tx| run(state, target, tx).acted()),
         };
         Self::from_run(id, Cow::Borrowed(""), run)
     }
@@ -223,6 +301,13 @@ impl Command {
         if let Run::On { targets, .. } = &mut self.run {
             *targets = Some(Rc::new(list));
         }
+        self
+    }
+
+    /// Tells a target the command can read from a malformed one. The command doesn't run on the
+    /// latter, and a key bound to it in `config.json` is reported when the file loads.
+    pub fn target_form(mut self, reads: impl Fn(&str) -> bool + 'static) -> Self {
+        self.target_form = Some(Rc::new(reads));
         self
     }
 
@@ -248,9 +333,16 @@ impl Command {
         self
     }
 
-    /// Adds a default chord. Hints show the first one.
+    /// Adds a default chord. Hints show the first one. On a command that needs a target, use
+    /// [`Self::chord_on`]: this chord is skipped, and stays free for other commands.
     pub fn chord(mut self, chord: Chord) -> Self {
-        self.chords.push(chord);
+        self.chords.push((chord, None));
+        self
+    }
+
+    /// Adds a default chord that runs the command on `target`.
+    pub fn chord_on(mut self, chord: Chord, target: impl Into<String>) -> Self {
+        self.chords.push((chord, Some(target.into())));
         self
     }
 
@@ -270,6 +362,12 @@ impl Command {
     }
 }
 
+impl Registered for Command {
+    fn id(&self) -> &str {
+        &self.id.0
+    }
+}
+
 /// One row that the palette can show.
 pub(crate) struct Entry {
     /// `None` for a refusal that covers several commands.
@@ -284,7 +382,7 @@ pub(crate) struct Entry {
 
 /// The registered commands, the keys that run them, and the commands of the page on screen.
 pub struct Commands {
-    registered: Vec<Command>,
+    registered: Registry<Command>,
     keymap: Keymap,
     page: RefCell<Vec<PageCommand>>,
 }
@@ -293,7 +391,7 @@ impl Default for Commands {
     /// The app's own commands with their default keys.
     fn default() -> Self {
         let mut commands = Self {
-            registered: Vec::new(),
+            registered: Registry::default(),
             keymap: Keymap::default(),
             page: RefCell::default(),
         };
@@ -305,26 +403,66 @@ impl Default for Commands {
 }
 
 impl Commands {
-    /// Adds a command, or replaces the one with the same ID. Of two commands with the same
-    /// default chord, the one registered first keeps it.
+    /// Adds a command of the app. See [`Self::register_for`].
     pub fn register(&mut self, command: Command) {
-        match self.registered.iter_mut().find(|c| c.id == command.id) {
-            Some(existing) => *existing = command,
-            None => self.registered.push(command),
-        }
+        self.register_for(Owner::App, command);
+    }
+
+    /// Adds a command of `owner`. It covers another owner's command with the same ID, along with
+    /// that command's default chords, until its own owner removes it.
+    ///
+    /// Of two commands with the same default chord, the one registered first keeps it.
+    /// [`Self::unresolved_in_code`] names the other.
+    pub fn register_for(&mut self, owner: Owner, command: Command) {
+        self.registered.register(owner, command);
         self.keymap.rebuild(&self.registered);
     }
 
-    /// Removes a command. Keys bound to it in `config.json` work again once it is back.
-    pub fn unregister(&mut self, id: &CommandId) {
-        self.registered.retain(|command| command.id != *id);
+    /// Removes a command of `owner`, and puts back the one it covered. Keys bound to it work
+    /// again once it is back.
+    pub fn unregister(&mut self, owner: &Owner, id: &CommandId) {
+        self.registered.unregister(owner, &id.0);
         self.keymap.rebuild(&self.registered);
     }
 
-    /// Applies the `keymap` object of `config.json` over the default chords. Returns the entries
-    /// that it left out.
+    /// Removes the commands and key bindings of `owner`. See [`AppState::remove_owner`].
+    pub(crate) fn remove_owner(&mut self, owner: &Owner) {
+        self.registered.remove_owner(owner);
+        self.keymap.remove_owner(owner);
+        self.keymap.rebuild(&self.registered);
+    }
+
+    /// Binds a chord to a command from code. The binding goes before the default chords and an
+    /// earlier binding of the same chord, and after the operator's own `keymap`. It can name a
+    /// command that is registered later.
+    pub fn bind(&mut self, owner: Owner, chord: Chord, call: impl Into<CommandCall>) {
+        self.keymap.bind(owner, chord, call.into());
+        self.keymap.rebuild(&self.registered);
+    }
+
+    /// Removes a binding of `owner`, and puts back what the chord ran before it.
+    pub fn unbind(&mut self, owner: &Owner, chord: &Chord) {
+        self.keymap.unbind(owner, chord);
+        self.keymap.rebuild(&self.registered);
+    }
+
+    /// Applies the `keymap` object of `config.json` over the default chords and the bindings from
+    /// code. Returns the entries that no command could make valid. [`Self::unresolved`] names the
+    /// others that have no effect.
     pub fn set_keymap(&mut self, config: &Value) -> Vec<SkippedBinding> {
         self.keymap.configure(config, &self.registered)
+    }
+
+    /// The operator's bindings that don't fit the commands registered now. Each starts to work
+    /// when a command that fits it is registered.
+    pub fn unresolved(&self) -> Vec<SkippedBinding> {
+        self.keymap.unresolved(&self.registered)
+    }
+
+    /// The bindings from code and the default chords that have no effect, and that the operator
+    /// didn't override.
+    pub fn unresolved_in_code(&self) -> Vec<SkippedBinding> {
+        self.keymap.unresolved_in_code(&self.registered)
     }
 
     /// The chord to show for a command, or `None` when no key runs it.
@@ -338,13 +476,18 @@ impl Commands {
     }
 
     fn get(&self, id: &CommandId) -> Option<&Command> {
-        self.registered.iter().find(|command| command.id == *id)
+        self.registered.get(&id.0)
     }
 
     /// The handler of `call`, or `None` when it can't run now.
     fn handler(&self, call: &CommandCall, state: &AppState) -> Option<Handler> {
         let command = self.get(&call.id)?;
         if (command.available)(state) != Availability::Available {
+            return None;
+        }
+        if let (Some(reads), Some(target)) = (&command.target_form, &call.target)
+            && !reads(target)
+        {
             return None;
         }
         match (&command.run, &call.target) {
