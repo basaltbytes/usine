@@ -123,6 +123,16 @@ pub(super) fn folded(state: &mut AppState) {
     };
 }
 
+/// The sidebar, status bar, and Overview in an operator's own arrangement.
+pub(super) fn arranged(state: &mut AppState) {
+    tree(state);
+    state.slots.set_layout(&json!({
+        "sidebar": ["overview", "projects", "running", "instance"],
+        "status_bar": ["slots", "needs-you", "connection"],
+        "overview": ["running", "needs-attention", "workers"],
+    }));
+}
+
 pub(super) fn account_menu(state: &mut AppState) {
     tree(state);
     state.sidebar_ui.account_menu_open = true;

@@ -127,6 +127,7 @@ static SCENES: &[SceneEntry] = &[
     ("conversations-new", sidebar::new_conversation),
     ("sidebar", sidebar::tree),
     ("sidebar-folded", sidebar::folded),
+    ("sidebar-arranged", sidebar::arranged),
     ("sidebar-account-menu", sidebar::account_menu),
     ("setup", scene_setup),
     ("setup-supervisor-ready", setup::supervisor_ready),

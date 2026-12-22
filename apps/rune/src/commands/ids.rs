@@ -17,6 +17,13 @@ ids! {
     VIEW_REFRESH = "view.refresh";
     CONFIG_RELOAD = "config.reload";
     CONVERSATION_NEW = "conversation.new";
+    CONVERSATION_NEW_INSTANCE = "conversation.new-instance";
+    CONVERSATION_OPEN = "conversation.open";
+    CONVERSATION_REFRESH = "conversation.refresh";
+    CONNECTIONS_OPEN = "connections.open";
+    SIDEBAR_FOLD = "sidebar.fold";
+    SIDEBAR_UNFOLD = "sidebar.unfold";
+    SIDEBAR_MORE_CONVERSATIONS = "sidebar.more-conversations";
 
     NAV_OVERVIEW = "nav.overview";
     NAV_CONVERSATIONS = "nav.conversations";
@@ -36,8 +43,12 @@ ids! {
     NAV_ACCESS = "nav.access";
     NAV_HISTORY = "nav.history";
     NAV_TOKENS = "nav.tokens";
+    NAV_AGENT = "nav.agent";
+    NAV_WORKER = "nav.worker";
+    HISTORY_OPEN = "history.open";
     TASK_OPEN = "task.open";
     RUN_OPEN = "run.open";
+    LOOP_OPEN = "loop.open";
 
     LOOPS_SAVE = "loops.save";
     FLOW_ZOOM_IN = "flow.zoom-in";

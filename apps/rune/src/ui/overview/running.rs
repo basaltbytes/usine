@@ -1,4 +1,5 @@
-use super::{OriginLookup, approval_reason, clickable_task_cell, inline_pill};
+use super::{OriginLookup, approval_reason, clickable_task_cell, inline_pill, now};
+use crate::commands::ids;
 use crate::state::{AppState, clock_label, full_time_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
@@ -8,7 +9,7 @@ use crate::ui::components::{
 use crate::ui::live_clock::{LiveClockKind, duration_placeholder};
 use crate::ui::run::parts::{run_who_el, short_loop_name, upgrade_wait_line};
 use chrono::{DateTime, Utc};
-use rune::{Align, Cursor, El, col, row, text};
+use rune::{Align, Cursor, El, Tx, col, row, text};
 use std::time::Duration;
 use usine_rune_core::api::types::{RunningAttemptView, RunningWarning, WorkerDeskView};
 
@@ -26,14 +27,9 @@ fn nothing_running_copy(workers: &[WorkerDeskView]) -> String {
     }
 }
 
-pub(super) fn running_section(
-    state: &AppState,
-    lookup: &OriginLookup<'_>,
-    running: &[RunningAttemptView],
-    workers: &[WorkerDeskView],
-    now: DateTime<Utc>,
-    theme: &UsineTheme,
-) -> El {
+pub(super) fn running_section(state: &AppState, theme: &UsineTheme) -> El {
+    let running = &state.desk.running;
+    let workers = &state.desk.workers;
     let mut section = col()
         .key("section-running")
         .w_full()
@@ -56,6 +52,8 @@ pub(super) fn running_section(
         );
     }
 
+    let lookup = &OriginLookup::build(state);
+    let now = now(state);
     let rows = running
         .iter()
         .map(|entry| render_running_row(entry, state, lookup, now, theme));
@@ -267,7 +265,9 @@ fn render_running_row(
             .hover(theme.colors.surface.alpha(0.65))
             .cursor(Cursor::Pointer)
             .prefetch_run(&rid)
-            .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone())),
+            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                s.run_command(ids::RUN_OPEN.on(rid.as_str()), tx);
+            }),
         [item_col, loop_col, elapsed_col, activity_col],
     )
 }

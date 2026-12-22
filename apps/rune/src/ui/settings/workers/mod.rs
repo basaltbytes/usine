@@ -4,6 +4,7 @@ mod cloudflare;
 mod form;
 mod form_fields;
 mod helpers;
+mod inspector;
 mod list;
 mod live;
 mod providers;
@@ -17,17 +18,16 @@ mod tests;
 use rune::El;
 use usine_rune_core::commands::ConfigurationWriteError;
 
-use self::form::worker_form_sections;
 use self::helpers::workers_snapshot;
-use self::live::{logins_section, worker_live_view};
-use self::summary::worker_facts_section;
-use crate::state::{AppState, Route};
+use self::live::worker_live_view;
+use crate::state::AppState;
 use crate::theme::UsineTheme;
 use crate::ui::settings::editor::{
-    EntityDocument, EntityEditorConfig, dispatch_entity_save, document_editable, entity_document,
+    EntityDocument, dispatch_entity_save, document_editable, entity_document,
 };
 
 pub(crate) use self::helpers::PreflightSummaryState;
+pub(crate) use self::inspector::entries as inspector_entries;
 pub use self::list::list_view;
 pub(crate) use self::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};
 pub(crate) use self::status::{Preflight, WorkerStatus};
@@ -41,34 +41,8 @@ pub fn detail_view(
 ) -> El {
     let (workers, _) = workers_snapshot(state);
     let live_worker = workers.iter().find(|w| w.name == worker);
-    let is_admin = state.is_admin();
-
-    let config = EntityEditorConfig {
-        title: worker.to_owned(),
-        subtitle: None,
-        file_path: Some(format!("usine.yaml › workers › {worker}")),
-        kind: "worker".to_owned(),
-        identifier: worker.to_owned(),
-        can_edit: is_admin,
-        can_delete: is_admin,
-        direct_edit: true,
-        history_route: is_admin.then_some(Route::InstanceHistory),
-        references: Vec::new(),
-        allow_text_toggle: true,
-    };
+    let config = inspector::config(state, worker);
     let editable = document_editable(state, &config);
-    let form = if editable {
-        let inspector_theme = theme.with_small_field_labels();
-        worker_form_sections(state, worker, live_worker, &inspector_theme)
-            .into_iter()
-            .map(|section| section.inspect(&inspector_theme))
-            .collect()
-    } else {
-        live_worker
-            .map(|w| worker_facts_section(w, theme))
-            .into_iter()
-            .collect()
-    };
 
     let worker_for_save = worker.to_owned();
     entity_document(
@@ -80,11 +54,7 @@ pub fn detail_view(
             control: None,
             notices: Vec::new(),
             center: Some(worker_live_view(state, worker, live_worker, theme)),
-            form,
-            sections: live_worker
-                .and_then(|w| logins_section(state, w, theme))
-                .into_iter()
-                .collect(),
+            inspector: &state.slots.worker_inspector,
         },
         move |s: &mut AppState| {
             let problems =

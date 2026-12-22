@@ -38,7 +38,7 @@ const INTERACTIVE_ROLES: &[&str] = &[
     "menu-item",
 ];
 
-pub(super) fn mount_scene(
+pub(crate) fn mount_scene(
     scene_name: &str,
     size: (f32, f32),
     mutate: impl FnOnce(&mut AppState),

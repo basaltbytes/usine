@@ -6,7 +6,7 @@ use usine_rune_core::commands::AppCommand;
 
 use super::{Command, CommandCall, CommandId, PageTarget, Section, Target, ids};
 use crate::state::{AppState, Route};
-use crate::ui::{loops, palette, shell};
+use crate::ui::{connections, loops, palette, settings, shell};
 
 const fn key(c: char) -> Chord {
     Chord::new(ChordKey::Char(c))
@@ -19,6 +19,7 @@ const fn primary(c: char) -> Chord {
 pub(super) fn commands() -> Vec<Command> {
     let mut commands = destinations();
     commands.extend(actions());
+    commands.extend(row_commands());
     commands.extend(loop_commands());
     commands.extend(page_commands());
     commands
@@ -40,7 +41,8 @@ fn actions() -> Vec<Command> {
             s.compose_conversation(tx);
         })
         .chord(primary('n'))
-        .available(|s| leaves_page(s) && s.shows_conversations() && s.can_start_conversation()),
+        .available(starts_conversations)
+        .when(no_surface_over_page),
         Command::new(ids::VIEW_REFRESH, "Refresh all", |s, _| {
             s.send(AppCommand::RefreshAll);
         })
@@ -56,6 +58,10 @@ fn actions() -> Vec<Command> {
         Command::new(ids::CONFIG_RELOAD, "Reload config.json", |s, _| {
             s.send(AppCommand::ReloadConfig);
         }),
+        Command::new(ids::CONNECTIONS_OPEN, "Connections…", |s, _| {
+            connections::open_connections_modal(s);
+        })
+        .unlisted(),
         Command::new(ids::PALETTE_OPEN, "Jump", |s, _| palette::toggle(s))
             .unlisted()
             .chord(primary('k'))
@@ -66,9 +72,14 @@ fn actions() -> Vec<Command> {
     ]
 }
 
-/// Whether the operator can go to another page. A dialog would close without asking.
-fn leaves_page(state: &AppState) -> bool {
-    state.can_read_overview() && !shell::dialog_open(state)
+fn starts_conversations(state: &AppState) -> bool {
+    state.can_read_overview() && state.shows_conversations() && state.can_start_conversation()
+}
+
+/// Whether a key can open another page. It would close a dialog or form without asking. A press
+/// on a control beside the form is deliberate, so commands stay available to it.
+fn no_surface_over_page(state: &AppState, _tx: &Tx) -> bool {
+    !state.palette_open && !shell::dialog_open(state)
 }
 
 fn destination(
@@ -83,7 +94,8 @@ fn destination(
     })
     .subtitle(subtitle)
     .section(Section::Destinations)
-    .available(move |s| leaves_page(s) && shows(s))
+    .available(move |s| s.can_read_overview() && shows(s))
+    .when(no_surface_over_page)
 }
 
 fn project_page(
@@ -98,7 +110,8 @@ fn project_page(
     })
     .subtitle(subtitle)
     .section(Section::Destinations)
-    .available(leaves_page)
+    .available(AppState::can_read_overview)
+    .when(no_surface_over_page)
     .targets(move |s| {
         let projects = s.ordered_projects().into_iter().map(|project| Target {
             id: project.project_id().into_owned(),
@@ -142,7 +155,7 @@ fn destinations() -> Vec<Command> {
             "Setup",
             "GitHub identity and providers",
             Route::Setup,
-            |s| s.overview.as_ref().is_some_and(|o| o.is_needs_setup()),
+            |s| s.in_setup() || s.route == Route::Setup,
         ),
         project_page(
             ids::NAV_BOARD,
@@ -251,16 +264,80 @@ fn destinations() -> Vec<Command> {
             Route::Tokens,
             |s| !s.in_setup() && s.shows_view(OperatorView::Tokens),
         ),
-        // The palette finds tasks and runs by searching, so these list no targets.
-        Command::on_target(ids::TASK_OPEN, |s, target, tx| {
+    ]
+}
+
+/// Commands on one row of a list. They name no targets, so the palette leaves them out: it finds
+/// tasks and runs by searching.
+fn row_commands() -> Vec<Command> {
+    let opens = |id, run: fn(&mut AppState, &str, &mut Tx)| {
+        Command::on_target(id, run)
+            .available(AppState::can_read_overview)
+            .when(no_surface_over_page)
+    };
+    vec![
+        opens(ids::TASK_OPEN, |s, target, tx| {
             if let Some(route) = task_route(target) {
                 s.request_navigate_tx(route, tx);
             }
+        }),
+        opens(ids::RUN_OPEN, |s, target, _| match target.split_once('/') {
+            Some((project, run)) => {
+                let project = (!project.is_empty()).then(|| project.to_owned());
+                s.open_project_run(run.to_owned(), project);
+            }
+            None => s.open_run_drawer(target.to_owned()),
+        }),
+        opens(ids::LOOP_OPEN, settings::agents::open_loop),
+        opens(ids::NAV_AGENT, |s, agent, tx| {
+            let agent = agent.to_owned();
+            s.request_navigate_tx(Route::AgentDetail { agent }, tx);
+        }),
+        opens(ids::NAV_WORKER, |s, worker, tx| {
+            let worker = worker.to_owned();
+            s.request_navigate_tx(Route::WorkerDetail { worker }, tx);
+        }),
+        opens(ids::HISTORY_OPEN, |s, entity, _| {
+            if let Some((kind, identifier)) = entity.split_once('/') {
+                s.open_entity_history(Route::InstanceHistory, kind, identifier);
+            }
+        }),
+        opens(ids::CONVERSATION_OPEN, |s, id, tx| {
+            s.show_conversation(id.to_owned(), tx);
+        }),
+        Command::new(
+            ids::CONVERSATION_NEW_INSTANCE,
+            "New conversation",
+            AppState::compose_instance_conversation,
+        )
+        .unlisted()
+        .available(starts_conversations)
+        .when(no_surface_over_page),
+        Command::new(ids::CONVERSATION_REFRESH, "Retry", |s, _| {
+            s.conversation_ui.inbox_error = None;
+            s.conversation_ui.inbox_loading = true;
+            s.send(AppCommand::RefreshConversations);
         })
-        .available(leaves_page),
-        Command::on_target(ids::RUN_OPEN, |s, run, _| s.open_run_drawer(run.to_owned()))
-            .available(leaves_page),
+        .unlisted()
+        .available(AppState::shows_conversations),
+        Command::new(ids::SIDEBAR_MORE_CONVERSATIONS, "Show more", |s, _| {
+            s.show_more_sidebar_conversations();
+        })
+        .unlisted()
+        .available(AppState::shows_conversations),
+        Command::on_target(ids::SIDEBAR_FOLD, |s, key, _| {
+            s.set_sidebar_open(key, false);
+        }),
+        Command::on_target(ids::SIDEBAR_UNFOLD, |s, key, _| {
+            s.set_sidebar_open(key, true);
+        }),
     ]
+}
+
+/// Names a run for [`ids::RUN_OPEN`] with its own project, as `core/4f2a`. Without a known
+/// project, the target starts with the slash.
+pub(crate) fn run_target(project: Option<&str>, run: &str) -> CommandCall {
+    ids::RUN_OPEN.on(format!("{}/{run}", project.unwrap_or_default()))
 }
 
 /// Names a task for [`ids::TASK_OPEN`], as `core/acme/app#142`.
@@ -271,7 +348,10 @@ pub(crate) fn task_target(project: &str, repository: &str, number: u64) -> Comma
 /// Reads the target that [`task_target`] writes.
 pub(crate) fn task_route(target: &str) -> Option<Route> {
     let (item, number) = target.rsplit_once('#')?;
-    let (project, repository) = item.split_once('/')?;
+    // The repository is the last two parts: a task of no known project goes by its repository
+    // in place of the project, which then holds a slash too.
+    let (start, _) = item.rmatch_indices('/').nth(1)?;
+    let (project, repository) = (&item[..start], &item[start + 1..]);
     Some(Route::TaskDetail {
         project: project.to_owned(),
         repository: repository.to_owned(),

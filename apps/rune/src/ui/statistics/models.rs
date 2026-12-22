@@ -1,10 +1,11 @@
 //! Per-agent model comparison table and comparative summary shared by Overview Statistics and
 //! `Route::AgentDetail`.
 
-use rune::{Cursor, El, col, el, memo, row, text};
+use rune::{Cursor, El, Tx, col, el, memo, row, text};
 use usine_rune_core::api::types::{AgentModelsView, ModelOutcomeView, OperatorView};
 
-use crate::state::{AppState, Route, format_cost, format_tokens};
+use crate::commands::ids;
+use crate::state::{AppState, format_cost, format_tokens};
 use crate::theme::UsineTheme;
 use crate::ui::components::{
     Column, brand_mark_el, compact_empty_state, data_table, standard_card,
@@ -344,10 +345,8 @@ pub(crate) fn overview_agent_models_card(
                 .cursor(Cursor::Pointer)
                 .focusable(true)
                 .hover_fill(theme.colors.accent.alpha(0.12))
-                .on_press(move |s: &mut AppState| {
-                    s.request_navigate(Route::AgentDetail {
-                        agent: target_agent.clone(),
-                    });
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    s.run_command(ids::NAV_AGENT.on(target_agent.as_str()), tx);
                 })
                 .child(
                     text(entry.agent.clone())

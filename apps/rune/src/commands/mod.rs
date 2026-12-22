@@ -14,7 +14,7 @@ pub(crate) mod page;
 mod tests;
 
 pub(crate) use dispatch::{Press, before_fields, dispatch};
-pub(crate) use first_party::{task_route, task_target};
+pub(crate) use first_party::{run_target, task_route, task_target};
 pub use keymap::SkippedBinding;
 
 use std::borrow::Cow;

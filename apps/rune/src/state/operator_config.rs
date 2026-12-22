@@ -1,4 +1,4 @@
-//! Applies what the operator writes in `config.json` by hand: the key bindings.
+//! Applies what the operator writes in `config.json` by hand: key bindings and layout.
 
 use std::fmt::Display;
 
@@ -10,7 +10,7 @@ use super::AppState;
 
 impl AppState {
     /// Applies `config`, and names the entries that it left out in one notice. An unreadable file
-    /// leaves the keys as they are.
+    /// leaves the keys and the layout as they are.
     pub(super) fn apply_operator_config(
         &mut self,
         config: Result<OperatorConfig, String>,
@@ -19,10 +19,13 @@ impl AppState {
         let notice = match config {
             Ok(config) => {
                 let keymap = self.commands.set_keymap(&config.keymap);
-                let Some(notice) = skipped("keymap", &keymap) else {
+                let layout = self.slots.set_layout(&config.layout);
+                let notices = [skipped("keymap", &keymap), skipped("layout", &layout)];
+                let notices: Vec<String> = notices.into_iter().flatten().collect();
+                if notices.is_empty() {
                     return;
-                };
-                notice
+                }
+                notices.join(" ")
             }
             Err(error) => format!("Can't read config.json: {error}."),
         };

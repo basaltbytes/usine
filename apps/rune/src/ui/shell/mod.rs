@@ -5,8 +5,8 @@ mod access;
 mod breadcrumbs;
 mod dialogs;
 pub(crate) mod inspector;
-mod sidebar;
-mod status_bar;
+pub(crate) mod sidebar;
+pub(crate) mod status_bar;
 
 pub(crate) use status_bar::HEIGHT as STATUS_BAR_HEIGHT;
 

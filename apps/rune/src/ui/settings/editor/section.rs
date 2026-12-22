@@ -3,8 +3,8 @@
 use rune::{El, col, text};
 
 use super::{field_divider, settings_card};
+use crate::slots::InspectorSection;
 use crate::theme::UsineTheme;
-use crate::ui::shell::inspector;
 
 pub(crate) struct FormSection {
     title: &'static str,
@@ -70,7 +70,7 @@ impl FormSection {
         settings_card(self.title, note, self.action, body, theme)
     }
 
-    pub fn inspect(self, theme: &UsineTheme) -> El {
+    pub fn inspect(self, theme: &UsineTheme) -> InspectorSection {
         let constraint = self.constraint.map(|constraint| {
             text(constraint)
                 .font(theme.kit.ty.small)
@@ -82,6 +82,8 @@ impl FormSection {
             .gap(12.0)
             .children(constraint)
             .children(self.groups);
-        inspector::section(self.title, self.action, body, theme)
+        InspectorSection::new(body)
+            .title(self.title)
+            .action(self.action)
     }
 }

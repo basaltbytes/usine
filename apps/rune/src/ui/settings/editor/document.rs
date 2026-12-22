@@ -1,7 +1,7 @@
 //! A configuration entity as a document: its content fills the middle of the page, and its
 //! properties are in the inspector.
 
-use rune::{Chord, El, ScrollSpec, col, el, row, text};
+use rune::{Chord, El, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, CodeEditor, ControlSize, Kit, ScrollBar};
 
 use super::EntityEditorConfig;
@@ -13,6 +13,7 @@ use super::parts::{
 use super::shell::{discard_entity_draft, source_language};
 use crate::commands::page::{self, PageButton};
 use crate::commands::{before_fields, ids};
+use crate::slots::{Entry, InspectorSection, Slot};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
@@ -25,7 +26,7 @@ const IDENTITY_HEIGHT: f32 = 20.0;
 const HEADER_CONTROLS_WIDTH: f32 = 350.0;
 
 /// What an entity's page adds to the frame that [`entity_document`] draws.
-pub(crate) struct EntityDocument {
+pub(crate) struct EntityDocument<'a> {
     pub config: EntityEditorConfig,
     /// Whether the open entity can be changed: see [`document_editable`].
     pub editable: bool,
@@ -36,9 +37,7 @@ pub(crate) struct EntityDocument {
     pub notices: Vec<El>,
     /// `None` while the entity loads.
     pub center: Option<El>,
-    /// Sections that edit the entity. The source replaces them while it is open.
-    pub form: Vec<El>,
-    pub sections: Vec<El>,
+    pub inspector: &'a Slot<Vec<InspectorSection>>,
 }
 
 /// Whether the open entity is loaded and the signed-in user can replace it.
@@ -53,9 +52,45 @@ pub(crate) fn document_editable(state: &AppState, config: &EntityEditorConfig) -
         })
 }
 
+/// Like [`document_editable`], without supplying the page's Edit command.
+pub(crate) fn can_replace_open(state: &AppState, config: &EntityEditorConfig) -> bool {
+    config.can_edit
+        && state.entity_editor.entity.as_ref().is_some_and(|entity| {
+            let can = entity.can.as_ref();
+            can.is_none_or(|can| can.replace_configuration_entity.allowed)
+        })
+}
+
+/// Whether the page shows the entity's source. The source and the form hold separate drafts, so
+/// the inspector then leaves the form out.
+pub(crate) fn shows_source(state: &AppState, config: &EntityEditorConfig) -> bool {
+    state.entity_editor.text_mode && can_replace_open(state, config)
+}
+
+/// The inspector entries that the pages of every entity share. `open` describes the entity of
+/// the page on screen.
+pub(crate) fn entity_entries(
+    open: fn(&AppState) -> Option<EntityEditorConfig>,
+) -> [Entry<Vec<InspectorSection>>; 2] {
+    let entry = move |id, build: fn(&AppState, &EntityEditorConfig) -> InspectorSection| {
+        Entry::new(id, move |state: &AppState| {
+            let config = open(state);
+            config.iter().map(|config| build(state, config)).collect()
+        })
+    };
+    [
+        entry("history", history_section)
+            .at(90)
+            .visible(move |s| open(s).is_some_and(|config| config.history_route.is_some())),
+        entry("delete", delete_section).at(100).visible(move |s| {
+            s.entity_editor.entity.is_some() && open(s).is_some_and(|config| config.can_delete)
+        }),
+    ]
+}
+
 pub(crate) fn entity_document(
     state: &AppState,
-    document: EntityDocument,
+    document: EntityDocument<'_>,
     on_save: impl Fn(&mut AppState) + 'static,
     theme: &UsineTheme,
 ) -> El {
@@ -66,8 +101,7 @@ pub(crate) fn entity_document(
         control,
         notices,
         center,
-        form,
-        sections,
+        inspector: entries,
     } = document;
     let ed = &state.entity_editor;
     let safe_id = config.safe_id();
@@ -156,14 +190,9 @@ pub(crate) fn entity_document(
             inspector::footer_bar("document-footer", footer, theme)
         }));
 
-    // The source and the form hold separate drafts, so only one of them takes edits at a time.
-    let mut properties = if source { Vec::new() } else { form };
-    properties.extend(sections);
-    properties.extend(history_section(state, &config, theme));
-    properties.extend(delete_section(state, &config, theme));
     let content = inspector::sections(
         &format!("inspector-scroll-{safe_id}"),
-        properties,
+        entries.contents(state).flat_map(|(_, sections)| sections),
         inspector_footer,
         theme,
     );
@@ -333,14 +362,10 @@ fn source_editor(state: &AppState, config: &EntityEditorConfig, theme: &UsineThe
         .key(format!("entity-source-textarea-{}", config.safe_id()))
 }
 
-fn history_section(
-    state: &AppState,
-    config: &EntityEditorConfig,
-    theme: &UsineTheme,
-) -> Option<El> {
-    let route = config.history_route.clone()?;
+fn history_section(state: &AppState, config: &EntityEditorConfig) -> InspectorSection {
+    let theme = &state.theme;
     let safe_id = config.safe_id();
-    let (kind, identifier) = (config.kind.clone(), config.identifier.clone());
+    let history = ids::HISTORY_OPEN.on(format!("{}/{}", config.kind, config.identifier));
     let rows = state
         .entity_editor
         .revisions
@@ -372,28 +397,24 @@ fn history_section(
                 .icon(&icons::HISTORY)
                 .variant(ButtonVariant::Outline)
                 .control_size(ControlSize::Small)
-                .on_press(move |s: &mut AppState| {
-                    s.open_entity_history(route.clone(), &kind, &identifier);
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    s.run_command(history.clone(), tx);
                 })
                 .build(&theme.kit)
                 .key(format!("entity-view-history-{safe_id}")),
         ),
     );
-    Some(inspector::section("History", None, body, theme))
+    InspectorSection::new(body).title("History")
 }
 
-fn delete_section(state: &AppState, config: &EntityEditorConfig, theme: &UsineTheme) -> Option<El> {
+fn delete_section(state: &AppState, config: &EntityEditorConfig) -> InspectorSection {
+    let theme = &state.theme;
     let ed = &state.entity_editor;
-    let entity = ed.entity.as_ref().filter(|_| config.can_delete)?;
     if ed.confirm_delete {
-        return Some(inspector::untitled_section(delete_confirmation(
-            state, config, theme,
-        )));
+        return InspectorSection::new(delete_confirmation(state, config, theme));
     }
-    let delete = entity
-        .can
-        .as_ref()
-        .map(|can| &can.delete_configuration_entity);
+    let can = ed.entity.as_ref().and_then(|entity| entity.can.as_ref());
+    let delete = can.map(|can| &can.delete_configuration_entity);
     let enabled =
         !ed.saving && !ed.deleting && page::permitted(ids::EDITOR_DELETE, "Delete", delete);
     let button = Button::new(format!("Delete {}", config.kind))
@@ -407,7 +428,7 @@ fn delete_section(state: &AppState, config: &EntityEditorConfig, theme: &UsineTh
         })
         .build(&theme.kit)
         .key(format!("entity-delete-arm-{}", config.safe_id()));
-    Some(inspector::untitled_section(row().child(button)))
+    InspectorSection::new(row().child(button))
 }
 
 fn change_footer(state: &AppState, config: &EntityEditorConfig, kit: &Kit) -> El {

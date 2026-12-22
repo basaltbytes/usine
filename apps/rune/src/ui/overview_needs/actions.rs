@@ -4,6 +4,7 @@ use crate::commands::page::{self, PageButton};
 use crate::state::ConversationPanelView;
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::stall::NoticeContext;
+use rune::Tx;
 use usine_rune_core::api::types::{Action, Can};
 use usine_rune_core::commands::InterveneKind;
 
@@ -90,7 +91,9 @@ pub(super) fn open_run_button(button: Button, run_id: &str, busy: bool, theme: &
     }
     let id = run_id.to_owned();
     button
-        .on_press(move |s: &mut AppState| s.open_run_drawer(id.clone()))
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            s.run_command(ids::RUN_OPEN.on(id.as_str()), tx);
+        })
         .build(&theme.kit)
         .prefetch_run(run_id)
 }
@@ -343,13 +346,11 @@ pub(super) fn build_active_need_actions(
                     button("Open worker")
                         .variant(ButtonVariant::Neutral)
                         .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| {
+                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                             if compact {
                                 s.notification_tray_open = false;
                             }
-                            s.request_navigate(Route::WorkerDetail {
-                                worker: target_worker.clone(),
-                            });
+                            s.run_command(ids::NAV_WORKER.on(target_worker.as_str()), tx);
                         })
                         .build(&theme.kit)
                         .key(format!("{prefix}-open-worker-{need_id}")),
@@ -366,13 +367,11 @@ pub(super) fn build_active_need_actions(
                     button("Open worker")
                         .variant(ButtonVariant::Neutral)
                         .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| {
+                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                             if compact {
                                 s.notification_tray_open = false;
                             }
-                            s.request_navigate(Route::WorkerDetail {
-                                worker: target_worker.clone(),
-                            });
+                            s.run_command(ids::NAV_WORKER.on(target_worker.as_str()), tx);
                         })
                         .build(&theme.kit)
                         .key(format!("{prefix}-open-worker-{need_id}")),

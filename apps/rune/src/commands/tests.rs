@@ -238,6 +238,24 @@ fn a_command_registered_later_gets_its_keys_and_palette_row_and_loses_them_again
     assert!(rt.find("palette-item-acme.sync").is_none());
 }
 
+/// Catches a task that opens under the wrong repository when Overview knows no project for it.
+#[test]
+fn a_task_without_a_known_project_opens_in_its_repository() {
+    let (mut rt, _sent) = open("overview", Value::Null);
+    for (project, repository) in [("core", "acme/app"), ("acme/app", "acme/app")] {
+        let task = super::task_target(project, repository, 7);
+        rt.update(|state, tx| {
+            assert!(state.run_command(task, tx));
+        });
+        let expected = Route::TaskDetail {
+            project: project.to_owned(),
+            repository: repository.to_owned(),
+            number: 7,
+        };
+        assert_eq!(rt.state.route, expected);
+    }
+}
+
 /// Catches a page action whose ID no key can name, because the registry doesn't declare it.
 #[test]
 fn every_command_that_the_palette_lists_can_be_bound() {

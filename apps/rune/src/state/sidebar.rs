@@ -9,7 +9,9 @@ use usine_rune_core::commands::AppCommand;
 use super::refresh::shows_configuration;
 use super::{AppState, ConversationTarget, Destination, Route};
 
-/// Fold key of the Conversations section.
+/// Fold key of the Running section, and its ID in the sidebar's slot.
+pub const RUNNING: &str = "running";
+/// Fold key of the Conversations section, and its ID in the sidebar's slot.
 pub const CONVERSATIONS: &str = "conversations";
 /// Conversations that the section lists before its "Show more" row.
 const CONVERSATIONS_SHOWN: usize = 5;
@@ -53,6 +55,7 @@ impl AppState {
         self.sidebar.is_open()
             && self.can_read_overview()
             && !self.in_setup()
+            && self.slots.sidebar.lists(key)
             && self.sidebar_open(key)
     }
 
@@ -60,7 +63,7 @@ impl AppState {
     /// operator shows its reason instead.
     pub(super) fn sidebar_shows_attempt(&self) -> bool {
         let needs = self.overview.as_ref().map_or(&[][..], |o| o.needs_you());
-        self.shows_sidebar_section("running")
+        self.shows_sidebar_section(RUNNING)
             && self.desk.running.iter().any(|entry| {
                 !needs
                     .iter()
