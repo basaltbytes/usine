@@ -167,6 +167,8 @@ fn item(key: &'static str, label: String, theme: &UsineTheme) -> El {
         .hover(theme.colors.hover_strong)
         .cursor(Cursor::Pointer)
         .focusable(true)
+        // The bar is barely taller than the item, so a ring around it would be cut.
+        .focus_ring(2.0, -2.0, theme.kit.c.border_focus)
 }
 
 fn figures(label: String, color: Color, theme: &UsineTheme) -> El {
