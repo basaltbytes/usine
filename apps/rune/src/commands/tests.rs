@@ -120,7 +120,6 @@ fn a_bad_entry_is_named_once_and_the_other_entries_still_work() {
 fn an_unreadable_file_leaves_the_keys_as_they_are() {
     let (mut rt, mut sent) = open("overview", json!({ "mod+j": "view.refresh" }));
     load(&mut rt, Err("expected `,` at line 4".to_owned()));
-    assert!(rt.state.has_error_toast("line 4"));
     press(&mut rt, shortcut('j'));
     assert!(refreshed(&mut sent));
 }

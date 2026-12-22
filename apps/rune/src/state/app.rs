@@ -157,6 +157,7 @@ impl AppState {
             palette_query: TextEdit::default(),
             palette_index: 0,
             error_banner: None,
+            config_error: None,
             toast_stack: ToastStack::default(),
             last_clock: 0.0,
             toast_wake_dirty: false,

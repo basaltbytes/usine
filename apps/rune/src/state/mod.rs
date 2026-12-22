@@ -230,6 +230,8 @@ pub struct AppState {
     pub palette_query: TextEdit,
     pub palette_index: usize,
     pub error_banner: Option<String>,
+    /// Why changes are not being saved to `config.json`.
+    pub config_error: Option<String>,
     pub toast_stack: ToastStack<ToastPayload>,
     pub last_clock: f64,
     pub toast_wake_dirty: bool,

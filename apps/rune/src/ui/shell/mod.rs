@@ -18,7 +18,7 @@ use rune::{
 };
 use rune_kit::shell::{PaneMotion, SidebarPeek, SidebarToggle, SplitView, Toolbar};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, root};
-use usine_rune_core::commands::ServerPhase;
+use usine_rune_core::commands::{AppCommand, ServerPhase};
 
 use crate::commands::{Press, dispatch, ids, page};
 use crate::state::{AppState, Route};
@@ -40,10 +40,19 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     state.live_clocks.begin_frame();
     state.commands.set_page(Vec::new());
     let mut overlays = Vec::new();
-    let body = shell_body(state, cx, &mut overlays);
+    let mut body = shell_body(state, cx, &mut overlays);
     let bar_height = if shows_shell(state) {
         STATUS_BAR_HEIGHT
     } else {
+        if let Some(notice) = config_notice(state) {
+            body = col()
+                .w_full()
+                .h_full()
+                .fill(state.theme.colors.sunken)
+                .child(el().w_full().h(36.0).window_drag())
+                .child(notice)
+                .child(body.grow(1.0).shrink().min_h(0.0));
+        }
         0.0
     };
     if let Some(toasts) = toast_stack_overlay(state, bar_height + 20.0, &state.theme) {
@@ -552,6 +561,27 @@ fn main_content(
     container.child(page)
 }
 
+/// Stays for as long as the app can't save to `config.json`.
+fn config_notice(state: &AppState) -> Option<El> {
+    let error = state.config_error.as_ref()?;
+    // The start screens have no palette to run the command from.
+    let reload = Button::new("Reload")
+        .control_size(ControlSize::Small)
+        .on_press(|state: &mut AppState| state.send(AppCommand::ReloadConfig))
+        .build(&state.theme.kit)
+        .key("config-notice-reload");
+    Some(
+        col().w_full().px(24.0).pt(12.0).child(
+            Callout::danger()
+                .role("alert")
+                .description(format!("Changes aren't saved because {error}."))
+                .trailing(reload)
+                .build(&state.theme.kit)
+                .key("config-notice"),
+        ),
+    )
+}
+
 fn page_container(state: &AppState) -> El {
     let theme = &state.theme;
     let mut container = col()
@@ -567,6 +597,9 @@ fn page_container(state: &AppState) -> El {
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .border_layout();
 
+    if let Some(notice) = config_notice(state) {
+        container = container.child(notice);
+    }
     if let Some(banner) = connections::version_compatibility_banner(state, theme) {
         container = container.child(banner);
     }

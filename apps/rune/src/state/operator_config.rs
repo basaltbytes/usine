@@ -9,37 +9,87 @@ use usine_rune_core::config::OperatorConfig;
 use super::AppState;
 
 impl AppState {
-    /// Applies `config`, and names the entries that it left out in one notice. An unreadable file
-    /// leaves the keys and the layout as they are.
+    /// Applies `config`, and names the entries that it left out in one toast. While the file can't
+    /// be read or written, the keys and the layout stay as they are and the window says why.
     pub(super) fn apply_operator_config(
         &mut self,
         config: Result<OperatorConfig, String>,
         tx: &mut Tx,
     ) {
-        let notice = match config {
-            Ok(config) => {
-                let keymap = self.commands.set_keymap(&config.keymap);
-                let layout = self.slots.set_layout(&config.layout);
-                let notices = [skipped("keymap", &keymap), skipped("layout", &layout)];
-                let notices: Vec<String> = notices.into_iter().flatten().collect();
-                if notices.is_empty() {
-                    return;
-                }
-                notices.join(" ")
+        let config = match config {
+            Ok(config) => config,
+            Err(error) => {
+                self.config_error = Some(error);
+                return;
             }
-            Err(error) => format!("Can't read config.json: {error}."),
         };
+        self.config_error = None;
+        let keymap = self.commands.set_keymap(&config.keymap);
+        let layout = self.slots.set_layout(&config.layout);
+        let notices = [
+            skipped("config.json", &config.skipped),
+            skipped("the config.json keymap", &keymap),
+            skipped("the config.json layout", &layout),
+        ];
+        let notices: Vec<String> = notices.into_iter().flatten().collect();
+        if notices.is_empty() {
+            return;
+        }
+        let notice = notices.join(" ");
         warn!(%notice, "Operator config not fully applied");
         self.push_toast_tx(notice, true, tx);
     }
 }
 
-fn skipped(object: &str, entries: &[impl Display]) -> Option<String> {
+fn skipped(place: &str, entries: &[impl Display]) -> Option<String> {
     let entries: Vec<String> = entries.iter().map(ToString::to_string).collect();
-    (!entries.is_empty()).then(|| {
-        format!(
-            "Skipped in the config.json {object}: {}.",
-            entries.join(", ")
-        )
-    })
+    (!entries.is_empty()).then(|| format!("Skipped in {place}: {}.", entries.join(", ")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::tests::build_scene_runtime;
+    use rune::Runtime;
+    use usine_rune_core::commands::{AppCommand, BackendEvent};
+
+    /// Catches changes that look saved while `config.json` can't be read: a notice that goes away
+    /// on its own or with the instance's own errors, that the start screens leave out or give no
+    /// way to clear, or that outlives the problem.
+    #[test]
+    fn the_window_says_that_changes_are_not_saved_until_the_file_loads() {
+        for scene in ["overview", "first-launch"] {
+            let (mut rt, mut sent) = build_scene_runtime(scene);
+            let apply = |rt: &mut Runtime<AppState>, event| {
+                rt.update(|state, tx| state.apply_backend_event(event, tx));
+                rt.settle_all();
+                rt.frame(60.0);
+                rt.find("config-notice").is_some()
+            };
+            let error = "config.json can't be read: trailing comma at line 3 column 5";
+            let unreadable = BackendEvent::OperatorConfigLoaded(Err(error.to_owned()));
+            assert!(apply(&mut rt, unreadable), "{scene}");
+            assert!(apply(&mut rt, BackendEvent::ErrorBanner(None)), "{scene}");
+
+            while sent.try_recv().is_ok() {}
+            rt.click("config-notice-reload");
+            assert!(matches!(sent.try_recv(), Ok(AppCommand::ReloadConfig)));
+            let loaded = BackendEvent::OperatorConfigLoaded(Ok(OperatorConfig::default()));
+            assert!(!apply(&mut rt, loaded), "{scene}");
+        }
+    }
+
+    /// Catches a wrong value that falls back to its default without a word.
+    #[test]
+    fn a_value_that_the_app_cannot_read_is_named() {
+        let (mut rt, _sent) = build_scene_runtime("overview");
+        let config = OperatorConfig {
+            skipped: vec!["update_channel (unknown variant `beta`)".to_owned()],
+            ..OperatorConfig::default()
+        };
+        rt.update(|state, tx| {
+            state.apply_backend_event(BackendEvent::OperatorConfigLoaded(Ok(config)), tx);
+        });
+        assert!(rt.state.has_error_toast("update_channel"));
+    }
 }
