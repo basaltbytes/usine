@@ -58,7 +58,8 @@ impl Outcome for bool {
 ///
 /// A script puts its own name in place of the area, as in `acme.sync`, so that two scripts don't
 /// cover each other's commands. IDs of slot entries follow the same rule. To replace a command of
-/// the app, a script registers one with the app's ID.
+/// the app, a script registers one with the app's ID. The app's control, key, and palette row then
+/// run it. When it takes a target, it gets the one of the control.
 ///
 /// The name can't hold a colon, which starts the target in `config.json`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -501,9 +502,30 @@ impl Commands {
         self.registered.get(&id.0)
     }
 
+    /// The registered command that covers the page's own under `id`.
+    pub(crate) fn cover_of_page(&self, id: &CommandId) -> Option<&Command> {
+        let command = self.get(id)?;
+        (!matches!(command.run, Run::Page(_))).then_some(command)
+    }
+
+    /// Whether `call` can run now.
+    pub(crate) fn can_run(&self, call: &CommandCall, state: &AppState) -> bool {
+        self.handler(call, state).is_some()
+    }
+
     /// The handler of `call`, or `None` when it can't run now.
     fn handler(&self, call: &CommandCall, state: &AppState) -> Option<Handler> {
         let command = self.get(&call.id)?;
+        let page = self.page.borrow();
+        let first = match (&command.run, &call.target) {
+            (Run::On { .. }, None)
+                if page_target(&self.registered, &call.id) == Some(PageTarget::Optional) =>
+            {
+                page::first(&page, &call.id, crate::ui::shell::dialog_open(state))
+            }
+            _ => None,
+        };
+        let call = first.unwrap_or(call);
         if (command.available)(state) != Availability::Available {
             return None;
         }
@@ -514,6 +536,9 @@ impl Commands {
         }
         match (&command.run, &call.target) {
             (Run::App(run), None) => Some(run.clone()),
+            (Run::App(run), Some(_)) if names_page_item(&self.registered, call) => {
+                Some(run.clone())
+            }
             (Run::On { targets, run }, Some(target)) => {
                 let accepts = targets
                     .as_ref()
@@ -524,7 +549,7 @@ impl Commands {
             (Run::Page(target), _) => {
                 let first = *target == PageTarget::Optional;
                 let dialog = crate::ui::shell::dialog_open(state);
-                page::handler(&self.page.borrow(), call, first, dialog)
+                page::handler(&page, call, first, dialog)
             }
             _ => None,
         }
@@ -540,13 +565,37 @@ impl Commands {
         page::cover(&mut self.page.borrow_mut(), drawer);
     }
 
+    /// The palette's row for a command of the page. A command that covers it and lists rows of its
+    /// own, or that isn't listed, leaves none.
+    fn page_entry(&self, command: &PageCommand, state: &AppState) -> Option<Entry> {
+        let mut entry = command.entry()?;
+        let cover = entry.call.as_ref().and_then(|c| self.cover_of_page(&c.id));
+        let Some(cover) = cover else {
+            return Some(entry);
+        };
+        if !cover.listed || !matches!(cover.run, Run::On { targets: None, .. }) {
+            return None;
+        }
+        entry.page = None;
+        if !entry.enabled {
+            return Some(entry);
+        }
+        if let Availability::Unavailable(reason) = (cover.available)(state) {
+            entry.enabled = false;
+            entry.subtitle = reason?;
+            return Some(entry);
+        }
+        let runs = entry.call.as_ref().is_some_and(|c| self.can_run(c, state));
+        runs.then_some(entry)
+    }
+
     /// What the palette lists before a search, in the order it shows it.
     pub(crate) fn entries(&self, state: &AppState) -> Vec<Entry> {
         let mut entries: Vec<Entry> = self
             .page
             .borrow()
             .iter()
-            .filter_map(PageCommand::entry)
+            .filter_map(|command| self.page_entry(command, state))
             .collect();
         let listed: Vec<&Command> = self.registered.iter().filter(|c| c.listed).collect();
         let per_item = |command: &&Command| matches!(command.run, Run::On { .. });
@@ -562,6 +611,22 @@ impl Commands {
         entries.sort_by_key(|entry| entry.section);
         entries
     }
+}
+
+/// How a page declares the target of its command `id`, also while another command covers it.
+fn page_target(commands: &Registry<Command>, id: &CommandId) -> Option<PageTarget> {
+    commands
+        .layers(&id.0)
+        .find_map(|command| match command.run {
+            Run::Page(target) => Some(target),
+            _ => None,
+        })
+}
+
+/// Whether the target of `call` is one that the page's own command takes. A command without
+/// targets that covers it runs for any of them.
+fn names_page_item(commands: &Registry<Command>, call: &CommandCall) -> bool {
+    page_target(commands, &call.id).is_some_and(|target| target != PageTarget::None)
 }
 
 impl Command {

@@ -88,7 +88,7 @@ pub(crate) fn repository_picker(state: &AppState, theme: &UsineTheme) -> (Option
                 .map(|can| &can.create_entity.repository),
         );
     let header_action = {
-        Button::new(if picker_open {
+        let button = Button::new(if picker_open {
             "Close"
         } else {
             "New repository"
@@ -104,12 +104,12 @@ pub(crate) fn repository_picker(state: &AppState, theme: &UsineTheme) -> (Option
             ButtonVariant::Outline
         })
         .control_size(ControlSize::Small)
-        .disabled(!enabled)
-        .on_press(if picker_open || !enabled {
-            toggle
+        .disabled(!enabled);
+        if picker_open || !enabled {
+            button.on_press(toggle)
         } else {
-            page::action(ids::REPOSITORY_NEW, "New repository", toggle)
-        })
+            button.on_press_tx(page::action(ids::REPOSITORY_NEW, "New repository", toggle))
+        }
         .build(&theme.kit)
         .key("instance-new-repo-toggle")
     };

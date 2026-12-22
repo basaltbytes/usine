@@ -182,6 +182,68 @@ fn a_command_that_did_nothing_leaves_its_key() {
     assert!(!takes(false));
 }
 
+/// Catches a script that replaces a command of a page for its key only: the button and the palette
+/// would still do what the app does.
+#[test]
+fn a_script_that_replaces_a_page_command_runs_from_its_key_control_and_palette_row() {
+    let approve = CommandId::new("need.approve");
+    let rows = |rt: &Runtime<AppState>| {
+        let entries = rt.state.commands.entries(&rt.state).into_iter();
+        let approvals = entries.filter(|entry| {
+            let call = entry.call.as_ref();
+            call.is_some_and(|call| call.id == CommandId::new("need.approve"))
+        });
+        approvals.collect::<Vec<_>>()
+    };
+    let approved = |sent: &mut Sent| {
+        let mut sent = sent_commands(sent).into_iter();
+        sent.any(|cmd| matches!(cmd, AppCommand::RunAction { .. }))
+    };
+
+    // With the target of the control.
+    let said = Said::default();
+    let (mut rt, mut sent) = super::presses::open_approvals();
+    let heard = said.clone();
+    let command = Command::on_target(approve.clone(), move |_, target, _| {
+        heard.borrow_mut().push(target.to_owned());
+    });
+    rt.state.commands.register_for(acme(), command);
+    rt.invalidate();
+    frame(&mut rt);
+    assert_eq!(hears(&mut rt, 'e', &said), ["review-1"], "key");
+    rt.click("need-approve-review-2");
+    assert_eq!(said.take(), ["review-2"], "control");
+    let listed = rows(&rt);
+    assert_eq!(listed.len(), 3);
+    rt.update(|state, tx| state.run_entry(&listed[2], tx));
+    assert_eq!(said.take(), ["review-3"], "palette");
+    assert!(!approved(&mut sent));
+
+    // Without one, also when the operator's key names it.
+    let command = says(approve, "Approved elsewhere", &said);
+    rt.state.commands.register_for(acme(), command);
+    let keymap = json!({ "mod+e": "need.approve", "mod+j": "need.approve:review-1" });
+    assert_eq!(rt.state.commands.set_keymap(&keymap), []);
+    assert_eq!(rt.state.commands.unresolved(), []);
+    rt.invalidate();
+    frame(&mut rt);
+    assert_eq!(hears(&mut rt, 'e', &said), ["Approved elsewhere"], "key");
+    assert_eq!(hears(&mut rt, 'j', &said), ["Approved elsewhere"], "target");
+    rt.click("need-approve-review-2");
+    assert_eq!(said.take(), ["Approved elsewhere"], "control");
+    let listed = rows(&rt);
+    assert_eq!(listed.len(), 1);
+    rt.update(|state, tx| state.run_entry(&listed[0], tx));
+    assert_eq!(said.take(), ["Approved elsewhere"], "palette");
+    assert!(!approved(&mut sent));
+
+    rt.state.remove_owner(&acme());
+    rt.invalidate();
+    frame(&mut rt);
+    rt.click("need-approve-review-2");
+    assert!(approved(&mut sent), "the app's own again");
+}
+
 /// Catches a script that takes ⌘S from the Flow's Save because it replaces a command that the app
 /// registered before it.
 #[test]

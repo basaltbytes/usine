@@ -107,7 +107,7 @@ pub(super) fn handler(
 
 /// The item that `id` acts on without a target. While one item is [held](Takes::Held) there is
 /// none: the operator who presses a key twice doesn't mean the next item.
-fn first<'a>(
+pub(super) fn first<'a>(
     commands: &'a [PageCommand],
     id: &CommandId,
     dialog_open: bool,
@@ -259,14 +259,31 @@ pub(crate) fn dialog_command(
     command_tx(call, title, true, move |s, _| handler(s));
 }
 
+/// The handler for a press on the control of `call`. It runs the command that covers the page's
+/// own, if there is one, and `handler` otherwise.
+pub(crate) fn press<F: Fn(&mut AppState, &mut Tx) + Clone + 'static>(
+    call: impl Into<CommandCall>,
+    handler: F,
+) -> impl Fn(&mut AppState, &mut Tx) + Clone + 'static {
+    let call = call.into();
+    move |state: &mut AppState, tx: &mut Tx| {
+        if state.commands.cover_of_page(&call.id).is_some() {
+            state.run_command(call.clone(), tx);
+        } else {
+            handler(state, tx);
+        }
+    }
+}
+
 /// Supplies the command of a control, and returns the handler for the control's press.
 pub(crate) fn action_tx<F: Fn(&mut AppState, &mut Tx) + Clone + 'static>(
     call: impl Into<CommandCall>,
     title: impl Into<String>,
     handler: F,
-) -> F {
-    command_tx(call, title, false, handler.clone());
-    handler
+) -> impl Fn(&mut AppState, &mut Tx) + Clone + 'static {
+    let call = call.into();
+    command_tx(call.clone(), title, false, handler.clone());
+    press(call, handler)
 }
 
 /// [`action_tx`] for a handler without a `Tx`.
@@ -274,9 +291,10 @@ pub(crate) fn action<F: Fn(&mut AppState) + Clone + 'static>(
     call: impl Into<CommandCall>,
     title: impl Into<String>,
     handler: F,
-) -> F {
-    command(call, title, handler.clone());
-    handler
+) -> impl Fn(&mut AppState, &mut Tx) + Clone + 'static {
+    action_tx(call, title, move |state: &mut AppState, _: &mut Tx| {
+        handler(state);
+    })
 }
 
 /// Supplies a disabled command for a permission refusal. Older responses omit the capability.
@@ -328,7 +346,7 @@ impl PageButton for Button {
         match takes {
             Takes::Yes => {
                 let handler = Rc::new(handler);
-                self.on_press(action(call, title, move |s: &mut AppState| handler(s)))
+                self.on_press_tx(action(call, title, move |s: &mut AppState| handler(s)))
             }
             Takes::Held => {
                 held(call);

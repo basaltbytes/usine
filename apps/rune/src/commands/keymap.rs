@@ -6,7 +6,7 @@ use std::fmt;
 use rune::{Chord, ChordKey, ChordMod, KeyEvent, KeyPlatform, Tx};
 use serde_json::Value;
 
-use super::{Command, CommandCall, PageTarget, Run};
+use super::{Command, CommandCall, PageTarget, Run, names_page_item, page_target};
 use crate::registry::{Owner, Registry};
 
 /// A key binding that has no effect.
@@ -247,7 +247,13 @@ fn check(call: &CommandCall, commands: &Registry<Command>) -> Result<(), SkipRea
         return Err(SkipReason::UnknownCommand(id));
     };
     match (&command.run, &call.target) {
+        (Run::App(_), Some(target)) if !target.is_empty() && names_page_item(commands, call) => {
+            Ok(())
+        }
         (Run::App(_) | Run::Page(PageTarget::None), Some(_)) => Err(SkipReason::TakesNoTarget(id)),
+        (Run::On { .. }, None) if page_target(commands, &call.id) == Some(PageTarget::Optional) => {
+            Ok(())
+        }
         (Run::On { .. } | Run::Page(PageTarget::Required), None) => {
             Err(SkipReason::NeedsTarget(id))
         }

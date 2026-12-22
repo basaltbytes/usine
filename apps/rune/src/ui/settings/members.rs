@@ -2,7 +2,7 @@
 //! member enrollment, member role binding chips, and two-step member removal.
 
 use chrono::{Local, TimeZone, Utc};
-use rune::{Cursor, El, col, icon, row, text};
+use rune::{Cursor, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use usine_rune_core::api::types::{
     GitHubIdentityView, MemberView, PermissionScope, RoleBindingView,
@@ -122,6 +122,9 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
     let valid = !trimmed.is_empty() && trimmed.chars().count() <= 39;
     let takes = Takes::unless(ui.adding, permitted && valid);
 
+    let submit = page::press(ids::MEMBER_NEW, |s: &mut AppState, _: &mut Tx| {
+        dispatch_add_member(s);
+    });
     let input = TextInput::new(&ui.add_login)
         .placeholder("GitHub login (e.g. octocat)")
         .width(None)
@@ -131,9 +134,9 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
         .on_change(|s: &mut AppState, _| {
             s.members_ui.add_error = None;
         })
-        .on_submit(move |s: &mut AppState, _| {
+        .on_submit(move |s: &mut AppState, tx: &mut Tx| {
             if permitted {
-                dispatch_add_member(s);
+                submit(s, tx);
             }
         })
         .build(&theme.kit)

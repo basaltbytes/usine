@@ -114,7 +114,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
                 .control_size(ControlSize::Small)
                 .label(fold_tip.clone())
                 .help(fold_tip.clone())
-                .on_press(page::action(
+                .on_press_tx(page::action(
                     ids::LANE_FOLD.on(lane.id()),
                     fold_tip,
                     move |s: &mut AppState| {

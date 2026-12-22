@@ -366,7 +366,7 @@ pub(crate) fn render_notice_action_button(
                     .unwrap_or_else(|| "Action is not permitted".to_owned())
             });
             let command = match context {
-                NoticeContext::Need { id, title } if !status.busy() && page::collecting() => {
+                NoticeContext::Need { id, title } if !status.busy() => {
                     let command = ids::NEED_OPERATE.on(call.command_target(id));
                     Some((command, format!("{label} · {title}")))
                 }
@@ -376,10 +376,12 @@ pub(crate) fn render_notice_action_button(
                 let handler = move |s: &mut AppState, tx: &mut Tx| {
                     s.trigger_operation_action(action.clone(), tx);
                 };
-                btn = btn.on_press_tx(match command {
-                    Some((command, title)) => page::action_tx(command, title, handler),
-                    None => handler,
-                });
+                btn = match command {
+                    Some((command, title)) => {
+                        btn.on_press_tx(page::action_tx(command, title, handler))
+                    }
+                    None => btn.on_press_tx(handler),
+                };
             } else if let Some((command, title)) = command {
                 page::denied(command, title, can);
             }

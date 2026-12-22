@@ -2,14 +2,14 @@
 //! `InterveneKind::OperatorMessage` with an explicit `Parent` or `Child` target, plus
 //! `Interrupt` and `Release` session controls.
 
-use rune::{Chord, ChordKey, ChordMod, El, col, row, text};
+use rune::{Chord, ChordKey, ChordMod, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextArea};
 use usine_rune_core::api::types::{AgentSessionView, InterventionTarget};
 use usine_rune_core::commands::{AppCommand, InterveneKind};
 use usine_rune_core::transcript::{ReaderDocument, SessionStatus, TranscriptSession};
 
 use crate::commands::ids;
-use crate::commands::page::{PageButton, Takes};
+use crate::commands::page::{self, PageButton, Takes};
 use crate::state::{AppState, OutlineSelection, RunState};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{key_legend, tone_pill};
@@ -149,9 +149,12 @@ pub fn session_composer_view(
                 rs.composer_error = None;
             }
         })
-        .on_submit(move |s: &mut AppState, _| {
-            submit_operator_message(s, &rid_submit, &aid_submit, target_submit.clone());
-        })
+        .on_submit(page::press(
+            ids::SESSION_SEND,
+            move |s: &mut AppState, _: &mut Tx| {
+                submit_operator_message(s, &rid_submit, &aid_submit, target_submit.clone());
+            },
+        ))
         .build(&theme.kit)
         .key("session-composer-input");
 

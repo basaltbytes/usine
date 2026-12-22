@@ -335,10 +335,10 @@ fn step_menu_item(
                 .font(theme.kit.ty.small_medium)
                 .color(ink),
         );
-    item = item.on_press(match command {
-        Some(command) => page::action(command, label, on_press),
-        None => on_press,
-    });
+    item = match command {
+        Some(command) => item.on_press_tx(page::action(command, label, on_press)),
+        None => item.on_press(on_press),
+    };
     if let Some(help) = tip {
         item = item.help(help);
     }

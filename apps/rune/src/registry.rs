@@ -96,6 +96,12 @@ impl<T: Registered> Registry<T> {
         layers.into_iter().map(|layer| &layer.entry)
     }
 
+    /// Every entry with this ID, the covered ones too.
+    pub fn layers(&self, id: &str) -> impl Iterator<Item = &T> {
+        let layers = self.layers.iter().flatten();
+        layers.map(|l| &l.entry).filter(move |e| e.id() == id)
+    }
+
     pub fn get(&self, id: &str) -> Option<&T> {
         self.iter().find(|entry| entry.id() == id)
     }

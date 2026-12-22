@@ -1,6 +1,6 @@
 //! Contextual Run actions (`ActionPlan`, `PlannedAction`, primary/secondary/overflow bar).
 
-use rune::{Cursor, El, TextEdit, col, row, text};
+use rune::{Cursor, El, TextEdit, Tx, col, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Placement, Popover,
     SelectState,
@@ -547,7 +547,7 @@ fn build_planned_button(
         .variant(variant)
         .control_size(target.action_size())
         .disabled(busy)
-        .on_press(planned_handler(action, run, target));
+        .on_press_tx(planned_press(action, run, target));
     if matches!(action, PlannedAction::Approve) {
         btn = btn.icon(&icons::CHECK);
     }
@@ -595,16 +595,27 @@ fn build_overflow_menu_item(
         );
 
     if !busy {
-        item = item.on_press(planned_handler(action, run, target));
+        item = item.on_press_tx(planned_press(action, run, target));
     }
     item
+}
+
+fn planned_press(
+    action: &PlannedAction,
+    run: &RunView,
+    target: RunTarget,
+) -> impl Fn(&mut AppState, &mut Tx) + Clone + use<> {
+    let handler = planned_handler(action, run, target);
+    page::press(action.command(), move |s: &mut AppState, _: &mut Tx| {
+        handler(s);
+    })
 }
 
 fn planned_handler(
     action: &PlannedAction,
     run: &RunView,
     target: RunTarget,
-) -> impl Fn(&mut AppState) + use<> {
+) -> impl Fn(&mut AppState) + Clone + use<> {
     let action = action.clone();
     let id = run.id.clone();
     let task = run.task.clone();

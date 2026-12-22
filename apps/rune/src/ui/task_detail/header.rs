@@ -329,7 +329,7 @@ fn move_to_dropdown(
                     .radius(theme.kit.radius.sm)
                     .hover(theme.colors.surface_hover.alpha(0.75))
                     .cursor(Cursor::Pointer)
-                    .on_press(page::action(
+                    .on_press_tx(page::action(
                         ids::TASK_MOVE.on(lane_id),
                         format!("Move to {lane_name}"),
                         move |s: &mut AppState| {
