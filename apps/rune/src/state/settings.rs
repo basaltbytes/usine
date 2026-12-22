@@ -17,7 +17,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError, ServerSnapshot};
 
-use super::{AppState, Route};
+use super::{AppState, ConversationTarget, Route};
 
 /// Active breakdown tab inside Overview Run Statistics.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -147,6 +147,7 @@ pub enum PendingConnectionSwitch {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PendingEditorLeave {
     Route(Route),
+    Conversation(ConversationTarget),
     ConnectionSwitch(PendingConnectionSwitch),
 }
 

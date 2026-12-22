@@ -444,12 +444,9 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                 .shrink()
         }
         Route::Conversations => {
-            let title = if state.creating_conversation {
-                Some("New conversation")
-            } else {
-                state
-                    .page_conversation()
-                    .and_then(|id| conversation_title(state, id))
+            let title = match state.page_conversation() {
+                Some(id) => conversation_title(state, id),
+                None => Some("New conversation"),
             };
             if title.is_some() {
                 lead = lead

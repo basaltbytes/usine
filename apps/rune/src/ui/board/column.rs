@@ -20,8 +20,9 @@ use crate::ui::board::flow::{LaneFlow, flow_arrow};
 use crate::ui::components::{compact_empty_state, panel_card, project_label_chip};
 use crate::ui::palette::page;
 
-/// Fixed logical width of an expanded Kanban column (`w-68` = 272px).
-pub const COLUMN_WIDTH: f32 = 272.0;
+/// Fixed logical width of an expanded Kanban column. Four of them and a folded rail fit a 1440 pt
+/// window beside the sidebar.
+pub const COLUMN_WIDTH: f32 = 266.0;
 /// Fixed logical width of a folded vertical lane rail (`w-10` = 40px).
 pub const RAIL_WIDTH: f32 = 40.0;
 

@@ -83,11 +83,52 @@ pub fn task_error(
     )
 }
 
+/// Explains why a conversation can't be shown. The panel is narrower than a page and keeps its
+/// own header, so it shows only the notice.
+pub fn conversation_error(
+    state: &AppState,
+    id: &str,
+    in_panel: bool,
+    error: &ReadError,
+    theme: &UsineTheme,
+) -> El {
+    let (title, message, retries) = match error {
+        ReadError::NotFound => ("Conversation not found", id, false),
+        ReadError::Failed(message) => ("Could not load conversation", message.as_str(), true),
+    };
+    let id = id.to_owned();
+    let action = retries.then(|| {
+        retry_with("conversation-load-retry-btn", theme, move |state| {
+            state.open_conversation_thread(id.clone(), in_panel);
+        })
+    });
+    let key = "conversation-load-error-panel";
+    if !in_panel {
+        return error_page(state, key, title, message, action, theme);
+    }
+    let mut notice = Callout::danger()
+        .role("alert")
+        .title(title)
+        .description(message);
+    if let Some(action) = action {
+        notice = notice.action(action);
+    }
+    notice.build(&theme.kit).key(key)
+}
+
 fn retry(key: &'static str, theme: &UsineTheme) -> El {
+    retry_with(key, theme, |state| state.navigate(state.route.clone()))
+}
+
+fn retry_with(
+    key: &'static str,
+    theme: &UsineTheme,
+    on_press: impl Fn(&mut AppState) + 'static,
+) -> El {
     Button::new("Retry")
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular)
-        .on_press(|state: &mut AppState| state.navigate(state.route.clone()))
+        .on_press(on_press)
         .build(&theme.kit)
         .key(key)
 }

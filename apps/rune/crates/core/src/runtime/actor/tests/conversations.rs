@@ -1,5 +1,6 @@
 use super::*;
 use crate::api::client::tests::{MockResponse, spawn_mock_http};
+use crate::commands::ReadError;
 use serde_json::json;
 use std::time::Duration;
 
@@ -66,7 +67,7 @@ async fn conversation_panel_creation_preserves_active_view_and_guards_stale_fetc
             InternalEvent::ConversationFetched {
                 generation: gen0,
                 conversation_id: "conv-a".to_owned(),
-                detail: Some(Box::new(make_conv("conv-a"))),
+                detail: Ok(Box::new(make_conv("conv-a"))),
                 events: Some((Vec::new(), 99)),
             },
             &mut cmd_rx,
@@ -81,7 +82,7 @@ async fn conversation_panel_creation_preserves_active_view_and_guards_stale_fetc
             InternalEvent::ConversationFetched {
                 generation: gen0,
                 conversation_id: "conv-b".to_owned(),
-                detail: Some(Box::new(make_conv("conv-b"))),
+                detail: Ok(Box::new(make_conv("conv-b"))),
                 events: Some((Vec::new(), 42)),
             },
             &mut cmd_rx,
@@ -264,5 +265,56 @@ async fn conversation_refresh_and_mark_read_load_the_server_unread_count() {
         })
         .await
         .expect("conversation list and unread count");
+    }
+}
+
+#[tokio::test]
+async fn failed_conversation_reads_reach_the_page_and_the_inbox() {
+    let (url, _) = spawn_mock_http(|req| match req.target.as_str() {
+        "/api/conversations/gone" => MockResponse::json(
+            404,
+            &json!({"code": "conversation.not_found", "message": "Conversation gone"}),
+        ),
+        _ => MockResponse::json(503, &json!({"message": "Service unavailable"})),
+    })
+    .await;
+    let (tx, mut events) = mpsc::unbounded_channel();
+    let (mut actor, mut internal) = test_actor(Arc::new(EventChannel(tx)));
+    let (_cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
+    let client = Some(Arc::new(UsineClient::new_remote(url, "device").unwrap()));
+    // The last round has no server at all.
+    for (id, missing) in [("gone", true), ("busy", false), ("offline", false)] {
+        actor.client = if id == "offline" {
+            None
+        } else {
+            client.clone()
+        };
+        for command in [
+            AppCommand::SelectConversation(id.into()),
+            AppCommand::RefreshConversations,
+        ] {
+            actor.handle_command(command, &mut cmd_rx).await;
+        }
+        tokio::time::timeout(Duration::from_secs(6), async {
+            let (mut thread, mut inbox) = (false, false);
+            while !thread || !inbox {
+                tokio::select! {
+                    Some(event) = internal.recv() => {
+                        actor.handle_internal(event, &mut cmd_rx).await;
+                    }
+                    Some(event) = events.recv() => match event {
+                        BackendEvent::ConversationLoadFailed { conversation_id, error } => {
+                            assert_eq!(conversation_id, id);
+                            assert_eq!(matches!(error, ReadError::NotFound), missing, "{id}");
+                            thread = true;
+                        }
+                        BackendEvent::ConversationsLoadFailed(_) => inbox = true,
+                        _ => {}
+                    }
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{id}: both failures"));
     }
 }

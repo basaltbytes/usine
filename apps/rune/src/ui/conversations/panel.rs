@@ -26,23 +26,22 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
 
     let controls = panel_window_controls(theme);
 
-    let body = match &state.conversation_panel.view {
-        ConversationPanelView::Inbox => inbox::inbox_list_pane(state, Some(controls), theme),
-        ConversationPanelView::New => {
-            composer::new_conversation_view(state, true, Some(controls), theme)
-        }
-        ConversationPanelView::Thread(cid) => {
-            if let Some(conv) = state
-                .active_conversation
-                .as_ref()
-                .filter(|c| c.conversation.id == *cid)
-            {
-                thread::thread_view(state, conv, true, Some(controls), theme)
-            } else {
-                thread::loading_thread_view(cid, true, Some(controls), theme)
+    let body =
+        match &state.conversation_panel.view {
+            ConversationPanelView::Inbox => inbox::inbox_list_pane(state, Some(controls), theme),
+            ConversationPanelView::New => {
+                composer::new_conversation_view(state, true, Some(controls), theme)
             }
-        }
-    };
+            ConversationPanelView::Thread(cid) => {
+                if let Some(conv) = state.active_conversation.as_ref().filter(|c| {
+                    c.conversation.id == *cid && state.conversation_error(cid).is_none()
+                }) {
+                    thread::thread_view(state, conv, true, Some(controls), theme)
+                } else {
+                    thread::pending_thread_view(state, cid, true, Some(controls), theme)
+                }
+            }
+        };
 
     let card = overlay_surface(col(), theme)
         .key("conv-panel")

@@ -48,9 +48,13 @@ impl RuntimeActor {
                 events,
             } if generation == current => {
                 if self.active_view.conversation_id.as_deref() == Some(conversation_id.as_str()) {
-                    if let Some(view) = detail {
-                        self.sink.emit(BackendEvent::ConversationLoaded(*view));
-                    }
+                    self.sink.emit(match detail {
+                        Ok(view) => BackendEvent::ConversationLoaded(*view),
+                        Err(error) => BackendEvent::ConversationLoadFailed {
+                            conversation_id: conversation_id.clone(),
+                            error,
+                        },
+                    });
                     if let Some((evs, next)) = events {
                         self.active_view.conversation_next_event =
                             self.active_view.conversation_next_event.max(next);

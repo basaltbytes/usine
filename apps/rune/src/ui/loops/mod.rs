@@ -646,6 +646,7 @@ pub fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: 
                     s.loops_ui.leave_guard = None;
                     match pending.clone() {
                         PendingLeave::Route(route) => s.navigate(route),
+                        PendingLeave::Conversation(target) => s.open_conversation(target),
                         PendingLeave::LoopSource(id) => source::open(s, &id),
                         PendingLeave::ViewMode(mode) => {
                             s.loops_ui.view_mode = mode;

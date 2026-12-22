@@ -1,7 +1,6 @@
 //! The Running section: items that wait for the operator, then the attempts in flight.
 
 use rune::{Align, El, text};
-use serde_json::Value;
 use usine_rune_core::api::types::{BoardItemLink, FailureView, NeedView, RunningAttemptView};
 
 use super::row::{Section, TreeRow, detail, sub_label};
@@ -144,18 +143,18 @@ fn item_row(item: &Item, state: &AppState, theme: &UsineTheme) -> El {
     };
     let target = item.target.clone();
     let project = item.project.clone();
-    let row = row.build(key, theme, move |s, tx| match &target {
-        Target::Run(id) => s.open_run_drawer(id.clone()),
-        Target::Task { repository, number } => {
-            if let Some(project) = project.clone() {
-                let route = Route::TaskDetail {
-                    project,
-                    repository: repository.clone(),
-                    number: *number,
-                };
-                s.request_navigate_tx(route, tx);
-            }
+    let row = row.build(key, theme, move |s, tx| match (&target, &project) {
+        (Target::Run(id), project) => s.open_project_run(id.clone(), project.clone()),
+        (Target::Task { repository, number }, Some(project)) => {
+            let route = Route::TaskDetail {
+                project: project.clone(),
+                repository: repository.clone(),
+                number: *number,
+            };
+            s.request_navigate_tx(route, tx);
         }
+        // Only a project has task pages. Overview lists every need.
+        (Target::Task { .. }, None) => s.request_navigate_tx(Route::Overview, tx),
     });
     match &item.target {
         Target::Run(id) => row.prefetch_run(id),
@@ -180,21 +179,17 @@ fn attempt_item(state: &AppState, entry: &RunningAttemptView) -> Item {
 
 /// Returns `None` for a need about the instance, such as a failing worker: Overview lists it.
 fn need_item(state: &AppState, need: &NeedView) -> Option<Item> {
-    let ask = need.raw.get("ask");
     let run = need.run_id().and_then(|id| state.run_summary(id));
-    let item_key = ask
-        .and_then(|ask| ask.get("itemKey"))
-        .and_then(Value::as_str)
-        .or_else(|| need.item_label())
+    let item_key = need
+        .item_key()
         .or_else(|| run.map(|run| run.item_key.as_str()));
     let target = match need.run_id() {
         Some(id) => Target::Run(id.to_owned()),
         None => {
-            ask?;
-            let (repository, number) = item_key?.rsplit_once('#')?;
+            let (repository, number) = need.ask_item()?;
             Target::Task {
                 repository: repository.to_owned(),
-                number: number.parse().ok()?,
+                number,
             }
         }
     };

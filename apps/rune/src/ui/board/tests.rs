@@ -34,7 +34,7 @@ fn build_board_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppComma
         .expect("board scene should exist");
     setup_fn(&mut state);
 
-    let mut rt = Runtime::new(state, view, (1480.0, 900.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(state, view, (1440.0, 900.0), Env::new(true, 1.0));
     rt.on_key = Some(on_key);
     rt.frame(0.0);
     rt.settle_all();

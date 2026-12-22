@@ -1,3 +1,7 @@
+mod conversations;
+mod keyboard;
+mod runs;
+
 use rune::{Key, KeyEvent, Runtime};
 use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::commands::{AppCommand, BackendEvent};
@@ -22,6 +26,32 @@ fn click(rt: &mut Runtime<AppState>, key: &str) {
 
 fn y(rt: &Runtime<AppState>, key: &str) -> f32 {
     rt.find(key).unwrap_or_else(|| panic!("missing {key}")).1
+}
+
+fn command(rt: &mut Runtime<AppState>, key: char) {
+    rt.key(KeyEvent::from(Key::Command(key)));
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+}
+
+fn refresh(rt: &mut Runtime<AppState>) {
+    rt.invalidate();
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+}
+
+/// The accessibility node of the element `key`.
+fn node(rt: &Runtime<AppState>, key: &str) -> serde_json::Value {
+    fn find(node: &serde_json::Value, key: &str) -> Option<serde_json::Value> {
+        if node["key"] == key {
+            return Some(node.clone());
+        }
+        node["children"]
+            .as_array()?
+            .iter()
+            .find_map(|child| find(child, key))
+    }
+    find(&rt.accessibility_json(), key).unwrap_or_else(|| panic!("missing {key}"))
 }
 
 /// Keys of the highlighted sidebar rows.
@@ -191,6 +221,20 @@ fn the_account_menu_closes_on_escape_and_opens_tokens() {
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     assert!(rt.find("sidebar-account-menu-item-tokens").is_none());
+
+    // Without its row, or under the palette, the menu would float over the page.
+    for key in ['b', 'k'] {
+        let mut toggle = KeyEvent::from(Key::Command(key));
+        toggle.mods.shift = key == 'b';
+        click(&mut rt, "sidebar-account");
+        assert!(rt.find("sidebar-account-menu-item-tokens").is_some());
+        for open in [false, true] {
+            rt.key(toggle.clone());
+            refresh(&mut rt);
+            let menu = rt.find("sidebar-account-menu-item-tokens");
+            assert!(menu.is_none(), "{key}, toggled back: {open}");
+        }
+    }
 
     click(&mut rt, "sidebar-account");
     click(&mut rt, "sidebar-account-menu-item-tokens");

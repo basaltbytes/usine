@@ -1,6 +1,6 @@
 //! Rows, section headers, and labels of the sidebar tree.
 
-use rune::{Anim, El, Icon, Tx, col, el, icon, row, text};
+use rune::{Anim, El, Icon, Key, KeyEvent, Tx, col, el, icon, row, text};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
@@ -17,14 +17,18 @@ enum Chevron {
     None,
     /// Keeps the row's icon in line with the icons of foldable rows.
     Blank,
-    Fold(El),
+    Fold {
+        key: String,
+        open: bool,
+        /// Whether pressing the row itself opens a page, so that only the chevron folds it.
+        button: bool,
+    },
 }
 
 /// One row of the tree: chevron, mark, label, then trailing detail.
 pub(super) struct TreeRow {
     label: String,
     chevron: Chevron,
-    expanded: Option<bool>,
     mark: Option<El>,
     glyph: Option<&'static Icon>,
     trailing: Option<El>,
@@ -39,7 +43,6 @@ impl TreeRow {
         Self {
             label: label.into(),
             chevron: Chevron::None,
-            expanded: None,
             mark: None,
             glyph: None,
             trailing: None,
@@ -57,28 +60,23 @@ impl TreeRow {
         self
     }
 
-    /// Shows whether the group under this row is open. Pressing the row folds it.
-    pub(super) fn fold(mut self, open: bool, theme: &UsineTheme) -> Self {
-        self.chevron = Chevron::Fold(chevron(open, theme));
-        self.expanded = Some(open);
+    /// Shows whether the group under this row, saved as `key`, is open. Pressing the row folds it.
+    pub(super) fn fold(mut self, key: impl Into<String>, open: bool) -> Self {
+        self.chevron = Chevron::Fold {
+            key: key.into(),
+            open,
+            button: false,
+        };
         self
     }
 
-    /// Like [`Self::fold`], for a row that opens a page: only the chevron folds it.
-    pub(super) fn fold_with_chevron(
-        mut self,
-        fold_key: &'static str,
-        open: bool,
-        theme: &UsineTheme,
-    ) -> Self {
-        let verb = if open { "Fold" } else { "Unfold" };
-        let button = chevron(open, theme)
-            .key(format!("nav-fold-{fold_key}"))
-            .label(format!("{verb} {}", self.label))
-            .on_press(move |s: &mut AppState| s.set_sidebar_open(fold_key, !open))
-            .focusable(false);
-        self.chevron = Chevron::Fold(button);
-        self.expanded = Some(open);
+    /// Like [`Self::fold`], for a row that opens a page: the chevron folds it.
+    pub(super) fn fold_with_chevron(mut self, key: impl Into<String>, open: bool) -> Self {
+        self.chevron = Chevron::Fold {
+            key: key.into(),
+            open,
+            button: true,
+        };
         self
     }
 
@@ -133,12 +131,6 @@ impl TreeRow {
             self.glyph
                 .map(|glyph| icon(glyph, 16.0).color(glyph_ink).shrink_by(0.0))
         });
-        let chevron = match self.chevron {
-            Chevron::None => None,
-            Chevron::Blank => Some(chevron_slot()),
-            Chevron::Fold(chevron) => Some(chevron),
-        };
-
         let mut line = row()
             .key(key)
             .label(self.label.clone())
@@ -150,6 +142,7 @@ impl TreeRow {
             .center_y()
             .radius(k.radius.md)
             .hover_motion(Anim::INSTANT, Anim::INSTANT)
+            .focusable(true)
             .focus_selected(self.selected);
         if let Some(description) = self.description {
             line = line.description(description);
@@ -157,9 +150,34 @@ impl TreeRow {
         if let Some(help) = self.help {
             line = line.help(help);
         }
-        if let Some(open) = self.expanded {
-            line = line.expanded(open);
-        }
+        let chevron = match self.chevron {
+            Chevron::None => None,
+            Chevron::Blank => Some(chevron_slot()),
+            Chevron::Fold { key, open, button } => {
+                line = fold_keys(line, key.clone(), open);
+                if button {
+                    // Assistive technology presses an expanded row to collapse it. This one
+                    // would open its page, so the chevron carries the state.
+                    let label = format!("{} {}", if open { "Fold" } else { "Unfold" }, self.label);
+                    let action = key.clone();
+                    line = line.a11y_action("fold", label.clone(), move |s: &mut AppState, _| {
+                        s.set_sidebar_open(&action, !open);
+                    });
+                    Some(
+                        chevron(open, theme)
+                            .key(format!("nav-fold-{key}"))
+                            .label(label)
+                            .on_press(move |s: &mut AppState| s.set_sidebar_open(&key, !open))
+                            .role("button")
+                            .expanded(open)
+                            .focusable(false),
+                    )
+                } else {
+                    line = line.expanded(open);
+                    Some(chevron(open, theme))
+                }
+            }
+        };
         line = k.interactive(line);
         if self.selected {
             line = line.fill(k.c.pressed);
@@ -207,6 +225,27 @@ fn chevron(open: bool, theme: &UsineTheme) -> El {
     )
 }
 
+/// Folds an open group on Left and unfolds a closed one on Right, as a file tree does.
+fn fold_keys(row: El, key: String, open: bool) -> El {
+    row.on_key(move |s: &mut AppState, ev: &KeyEvent, _| {
+        let folds = ev.key == if open { Key::Left } else { Key::Right };
+        let plain = !(ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo || ev.mods.shift);
+        if folds && plain {
+            s.set_sidebar_open(&key, !open);
+        }
+        folds && plain
+    })
+}
+
+/// Marks an unread conversation, or a folded group that hides one.
+pub(super) fn unread_dot(theme: &UsineTheme) -> El {
+    el().size(7.0, 7.0)
+        .radius(999.0)
+        .shrink_by(0.0)
+        .fill(theme.colors.accent)
+        .a11y_hidden()
+}
+
 /// Faint text at the end of a row: an age, a count, a harness.
 pub(super) fn detail(label: impl Into<String>, theme: &UsineTheme) -> El {
     text(label.into())
@@ -241,6 +280,7 @@ pub(super) struct Section {
     title: &'static str,
     count: Option<usize>,
     action: Option<El>,
+    unread: bool,
 }
 
 impl Section {
@@ -250,6 +290,7 @@ impl Section {
             title,
             count: None,
             action: None,
+            unread: false,
         }
     }
 
@@ -264,6 +305,12 @@ impl Section {
         self
     }
 
+    /// Whether a row of the section is unread. The header shows it while the section is folded.
+    pub(super) fn unread(mut self, unread: bool) -> Self {
+        self.unread = unread;
+        self
+    }
+
     /// Builds the header, and the rows only while the section is open.
     pub(super) fn build(
         self,
@@ -273,10 +320,16 @@ impl Section {
     ) -> El {
         let key = self.key;
         let open = state.sidebar_open(key);
+        let unread = self.unread && !open;
+        let description = if unread {
+            "Unread".to_owned()
+        } else {
+            self.count.map(|n| format!("{n} items")).unwrap_or_default()
+        };
         let header = row()
             .key("section-header")
             .label(self.title)
-            .description(self.count.map(|n| format!("{n} items")).unwrap_or_default())
+            .description(description)
             .w_full()
             .h(ROW_HEIGHT)
             .px(PADDING_X)
@@ -295,11 +348,15 @@ impl Section {
                 ),
             )
             .children(self.count.map(|n| detail(n.to_string(), theme)))
+            .children(unread.then(|| unread_dot(theme)))
             .child(el().grow(1.0))
             .children(self.action.map(|action| action.group_opacity(0.0, 1.0)))
             .on_press(move |s: &mut AppState| s.set_sidebar_open(key, !open))
             .role("button")
+            .focusable(true)
+            .press_on_return()
             .expanded(open);
+        let header = fold_keys(header, key.to_owned(), open);
 
         let section = col()
             .key(format!("section-{key}"))

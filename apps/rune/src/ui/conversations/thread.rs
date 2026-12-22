@@ -33,13 +33,28 @@ use crate::ui::markdown::{sanitize_key_segment, usine_markdown_el};
 use crate::ui::transcript::burst::conversation_burst_el;
 use crate::ui::transcript::tool::DisclosureScope;
 
-/// Loading placeholder rendered while fetching an individual conversation thread.
-pub fn loading_thread_view(
+/// Rendered until a conversation loads: its placeholder, or why the read failed.
+pub fn pending_thread_view(
+    state: &AppState,
     conversation_id: &str,
     in_panel: bool,
     header_controls: Option<El>,
     theme: &UsineTheme,
 ) -> El {
+    let error = state.conversation_error(conversation_id).map(|error| {
+        crate::ui::components::read::conversation_error(
+            state,
+            conversation_id,
+            in_panel,
+            error,
+            theme,
+        )
+    });
+    let body = match error {
+        Some(error) if !in_panel => return error,
+        Some(error) => error,
+        None => loading_skeleton_panel("Loading conversation…", 4, theme),
+    };
     let controls = in_panel.then(|| {
         row()
             .w_full()
@@ -67,7 +82,7 @@ pub fn loading_thread_view(
                 super::page_column(theme).py(theme.layout.page_pad_y)
             }
             .children(controls)
-            .child(loading_skeleton_panel("Loading conversation…", 4, theme)),
+            .child(body),
         )
 }
 

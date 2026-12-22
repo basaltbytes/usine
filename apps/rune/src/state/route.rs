@@ -6,7 +6,8 @@ use rune::Tx;
 use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::{AppCommand, ConfigSection, TaskKey};
 
-use super::{AppState, HistoryUiState, PendingEditorLeave, RunDrawerState};
+use super::{AppState, ConversationTarget, HistoryUiState, PendingEditorLeave, RunDrawerState};
+use crate::ui::loops::PendingLeave;
 
 /// Active screen inside the desktop shell.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -175,26 +176,40 @@ impl AppState {
     /// Navigates to `route`, opening the Loops or Entity Editor `LeaveGuard` confirmation when
     /// leaving a screen with unsaved edits.
     pub fn request_navigate(&mut self, route: Route) {
-        if matches!(self.route, Route::Loops { .. })
-            && self.route != route
-            && self.loops_ui.has_unsaved_changes()
-        {
-            self.palette_open = false;
-            self.notification_tray_open = false;
-            self.tray_confirm_cancel = None;
-            self.loops_ui.leave_guard = Some(crate::ui::loops::PendingLeave::Route(route));
-            return;
+        if !self.guard_leave(&route, None) {
+            self.navigate(route);
         }
-        if self.entity_editor.has_unsaved_changes() {
-            self.palette_open = false;
-            self.notification_tray_open = false;
-            self.tray_confirm_cancel = None;
-            if self.route != route {
-                self.entity_editor.leave_guard = Some(PendingEditorLeave::Route(route));
-            }
-            return;
+    }
+
+    /// Returns whether unsaved edits hold the navigation to `route` back. The guard then opens
+    /// `route`, or the conversation when there is one, once the operator discards the edits.
+    pub(super) fn guard_leave(
+        &mut self,
+        route: &Route,
+        conversation: Option<&ConversationTarget>,
+    ) -> bool {
+        let leaves = self.route != *route;
+        let loops = matches!(self.route, Route::Loops { .. })
+            && leaves
+            && self.loops_ui.has_unsaved_changes();
+        if !loops && !self.entity_editor.has_unsaved_changes() {
+            return false;
         }
-        self.navigate(route);
+        self.palette_open = false;
+        self.notification_tray_open = false;
+        self.tray_confirm_cancel = None;
+        if loops {
+            self.loops_ui.leave_guard = Some(match conversation {
+                Some(target) => PendingLeave::Conversation(target.clone()),
+                None => PendingLeave::Route(route.clone()),
+            });
+        } else if leaves {
+            self.entity_editor.leave_guard = Some(match conversation {
+                Some(target) => PendingEditorLeave::Conversation(target.clone()),
+                None => PendingEditorLeave::Route(route.clone()),
+            });
+        }
+        true
     }
 
     /// Like [`Self::request_navigate`], requesting an instant commit (`tx.instant()`) whenever the
@@ -211,6 +226,12 @@ impl AppState {
     /// active page. When already on `Route::RunDetail`, navigates directly to the requested run
     /// page so the underlying full-page view is never stranded on a loading screen.
     pub fn open_run_drawer(&mut self, run_id: String) {
+        let project = self.route.active_project().map(ToOwned::to_owned);
+        self.open_project_run(run_id, project);
+    }
+
+    /// Like [`Self::open_run_drawer`], for a run whose project can differ from the page's.
+    pub fn open_project_run(&mut self, run_id: String, project: Option<String>) {
         self.close_conversation_panel();
         self.notification_tray_open = false;
         self.tray_confirm_cancel = None;
@@ -219,7 +240,6 @@ impl AppState {
         self.board_ui.open_menu_sub = None;
 
         if matches!(self.route, Route::RunDetail { .. }) {
-            let project = self.route.active_project().map(ToOwned::to_owned);
             self.navigate(Route::RunDetail { project, run_id });
             return;
         }
@@ -317,7 +337,6 @@ impl AppState {
         {
             self.save_active_composer_draft();
             self.conversation_ui.selected_conversation_id = None;
-            self.conversation_ui.thread_loading = None;
         }
         if !self.can_access_route(&route) {
             self.entity_editor.reset();
@@ -517,6 +536,12 @@ impl AppState {
             }
             Route::AgentDetail { agent } => {
                 self.entity_editor.open_for("agent", agent.clone(), false);
+                // The form can't show an agent whose file doesn't parse.
+                self.entity_editor.text_mode = self
+                    .configuration
+                    .iter()
+                    .flat_map(|c| &c.invalid_agents)
+                    .any(|invalid| invalid.name == *agent);
                 self.send(AppCommand::EnterConfigSection {
                     section: ConfigSection::Configuration,
                 });

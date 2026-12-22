@@ -210,6 +210,17 @@ fn split_view(
     )
 }
 
+/// Returns whether a dialog covers the page.
+fn shell_dialog_open(state: &AppState) -> bool {
+    state.entity_editor.leave_guard.is_some()
+        || state.loops_ui.leave_guard.is_some()
+        || state.connections_modal_open
+        || state.updates_modal_open
+        || state.sign_out_confirm_open
+        || state.pending_operation_confirm.is_some()
+        || state.need_details_id.is_some()
+}
+
 fn dismiss_shell_dialog(state: &mut AppState) -> bool {
     if std::mem::take(&mut state.sidebar_ui.account_menu_open) {
         return true;
@@ -240,6 +251,7 @@ fn dismiss_shell_dialog(state: &mut AppState) -> bool {
 /// Global keyboard shortcut handler for `usine-rune`.
 pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if shell::is_sidebar_toggle(ev) {
+        state.sidebar_ui.account_menu_open = false;
         state.sidebar.toggle();
         return true;
     }
@@ -255,6 +267,7 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.is_command('k') {
         state.palette_open = !state.palette_open;
         if state.palette_open {
+            state.sidebar_ui.account_menu_open = false;
             state.connections_modal_open = false;
             state.updates_modal_open = false;
             state.sign_out_confirm_open = false;
@@ -430,7 +443,7 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
 
-    if conversations::handle_shortcut(state, ev, tx) {
+    if !shell_dialog_open(state) && conversations::handle_shortcut(state, ev, tx) {
         return true;
     }
 

@@ -7,7 +7,7 @@ use usine_rune_core::api::types::{
     ConversationEventEntry, ConversationListEntry, ConversationStatusView, ConversationView,
     ProjectView, TurnEventPayload,
 };
-use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
+use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin, ReadError};
 use usine_rune_core::conversations::PendingMessage;
 
 use super::{AppState, DisclosureState, Route};
@@ -54,7 +54,8 @@ pub struct ConversationUiState {
     pub inbox_loading: bool,
     pub inbox_loaded: bool,
     pub inbox_error: Option<String>,
-    pub thread_loading: Option<String>,
+    /// The failed read of the conversation on screen, by conversation.
+    pub thread_error: Option<(String, ReadError)>,
     pub creating_pending: Option<PendingMessage>,
     /// Optimistic unsent reply per conversation while POST is in flight.
     pub posting_pending: HashMap<String, PendingMessage>,
@@ -91,7 +92,7 @@ impl Default for ConversationUiState {
             inbox_loading: false,
             inbox_loaded: false,
             inbox_error: None,
-            thread_loading: None,
+            thread_error: None,
             creating_pending: None,
             posting_pending: HashMap::new(),
             posted_messages: HashMap::new(),
@@ -259,7 +260,6 @@ impl AppState {
         self.new_conversation_input.focused = false;
         if self.route != Route::Conversations {
             self.conversation_ui.selected_conversation_id = None;
-            self.conversation_ui.thread_loading = None;
         }
     }
 
@@ -285,7 +285,6 @@ impl AppState {
                 if self.route != Route::Conversations {
                     self.save_active_composer_draft();
                     self.conversation_ui.selected_conversation_id = None;
-                    self.conversation_ui.thread_loading = None;
                 }
             }
         }
@@ -296,7 +295,6 @@ impl AppState {
         if self.route != Route::Conversations {
             self.save_active_composer_draft();
             self.conversation_ui.selected_conversation_id = None;
-            self.conversation_ui.thread_loading = None;
         }
         self.conversation_panel.open = false;
         self.conversation_ui.confirm_cancel_turn = None;
@@ -330,13 +328,13 @@ impl AppState {
             self.composer_input = TextEdit::new(restored_draft);
         }
         self.conversation_ui.selected_conversation_id = Some(conversation_id.clone());
+        self.conversation_ui.thread_error = None;
 
         let already_loaded = self
             .active_conversation
             .as_ref()
             .is_some_and(|c| c.conversation.id == conversation_id);
         if !already_loaded {
-            self.conversation_ui.thread_loading = Some(conversation_id.clone());
             self.conversation_ui.at_bottom = true;
             self.conversation_ui.unread_updates = 0;
         } else if let Some(active) = self.active_conversation.clone() {
@@ -347,27 +345,30 @@ impl AppState {
     }
 
     /// Switches to the "New conversation" composer in either the slide-over panel or the full page.
+    /// An unsent draft keeps its text, files, and scope.
     pub fn start_new_conversation_view(&mut self, in_panel: bool) {
         self.save_active_composer_draft();
-        self.conversation_ui.new_error = None;
-        self.conversation_ui.selected_scope = None;
         self.conversation_ui.confirm_cancel_turn = None;
-        if self.conversation_ui.creating_pending.is_none() {
+        let files = &self.conversation_ui.new_files;
+        let has_draft = !self.new_conversation_input.text.trim().is_empty()
+            || !files.files.is_empty()
+            || files.reading.is_some();
+        if !has_draft {
+            self.conversation_ui.new_error = None;
+            self.conversation_ui.selected_scope = None;
             self.conversation_ui.new_files = Default::default();
+            self.new_conversation_input = TextEdit::default();
         }
-        self.new_conversation_input = TextEdit::default();
         self.new_conversation_input.focused = true;
         if in_panel {
             self.conversation_panel.open = true;
             self.conversation_panel.view = ConversationPanelView::New;
             if self.route != Route::Conversations {
                 self.conversation_ui.selected_conversation_id = None;
-                self.conversation_ui.thread_loading = None;
             }
         } else {
             self.creating_conversation = true;
             self.conversation_ui.selected_conversation_id = None;
-            self.conversation_ui.thread_loading = None;
         }
     }
 
@@ -476,13 +477,37 @@ impl AppState {
         }
     }
 
+    /// Keeps the rows of an earlier read: a refresh that fails says nothing about them.
+    pub(super) fn on_conversations_load_failed(&mut self, error: String) {
+        self.conversation_ui.inbox_loading = false;
+        if !self.conversation_ui.inbox_loaded {
+            self.conversation_ui.inbox_error = Some(error);
+        }
+    }
+
+    pub(super) fn on_conversation_load_failed(&mut self, id: String, error: ReadError) {
+        if self.conversation_ui.selected_conversation_id.as_deref() == Some(id.as_str()) {
+            self.conversation_ui.thread_error = Some((id, error));
+        }
+    }
+
+    /// Returns the failure to show instead of the conversation: one that is gone, or one that
+    /// never loaded.
+    pub fn conversation_error(&self, id: &str) -> Option<&ReadError> {
+        let (failed, error) = self.conversation_ui.thread_error.as_ref()?;
+        let loaded = self
+            .active_conversation
+            .as_ref()
+            .is_some_and(|active| active.conversation.id == id);
+        (failed == id && (matches!(error, ReadError::NotFound) || !loaded)).then_some(error)
+    }
+
     pub(super) fn on_conversation_loaded(&mut self, conv: ConversationView) {
         let cid = conv.conversation.id.clone();
 
-        if self.conversation_ui.thread_loading.as_deref() == Some(cid.as_str()) {
-            self.conversation_ui.thread_loading = None;
-        }
-
+        self.conversation_ui
+            .thread_error
+            .take_if(|(failed, _)| *failed == cid);
         self.conversation_ui.reconcile_post(&conv);
 
         for req in &conv.requests {
@@ -600,7 +625,6 @@ impl AppState {
         self.conversation_ui.usage_open = None;
         self.conversation_ui.previews.clear();
         self.conversation_ui.selected_conversation_id = Some(cid.to_owned());
-        self.conversation_ui.thread_loading = None;
         self.conversation_ui.at_bottom = true;
         self.conversation_ui.unread_updates = 0;
         self.conversation_ui.send_errors.remove(cid);

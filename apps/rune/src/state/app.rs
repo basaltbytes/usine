@@ -25,7 +25,7 @@ use super::{
     OwnerAvatarEntry, Route, StatisticsUiState, TokensUiState, UpgradeUiState, WorkersUiState,
 };
 use crate::theme::UsineTheme;
-use crate::ui::live_clock::LiveClockStore;
+use crate::ui::live_clock::{AGE_CADENCE, LiveClockKind, LiveClockStore};
 
 impl AppState {
     pub fn new(instance_dir: PathBuf, cmd_tx: Option<UnboundedSender<AppCommand>>) -> Self {
@@ -280,6 +280,7 @@ impl AppState {
         self.tray_dismissed_expanded = false;
         self.live_clocks.clear();
         self.sidebar_ui.account_menu_open = false;
+        self.sidebar_ui.added.clear();
     }
 
     /// Returns the currently active saved connection entry, if any.
@@ -405,9 +406,11 @@ impl AppState {
             consider(Duration::from_secs(15));
         }
 
-        // The sidebar's Running section shows every attempt on every page.
-        if !self.desk.running.is_empty() {
-            consider(Duration::from_secs(30));
+        if self.sidebar_shows_attempt() {
+            consider(LiveClockKind::BoardElapsed.cadence());
+        }
+        if self.sidebar_shows_conversation() {
+            consider(AGE_CADENCE);
         }
 
         match &self.route {

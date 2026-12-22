@@ -10,7 +10,6 @@ use usine_rune_core::conversations::PendingMessage;
 use super::attachments::with_files;
 use crate::state::{AppState, Composer};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::empty_state;
 use crate::ui::conversations::{handle_key as handle_conv_key, scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
 
@@ -109,8 +108,6 @@ pub fn new_conversation_view(
     let mut projects = state.conversation_projects().peekable();
     let creating = state.conversation_ui.creating_pending.is_some();
 
-    // The page also shows this view while no conversation is open.
-    let nothing_open = !in_panel && !state.creating_conversation;
     let header = if in_panel {
         let back = IconButton::new(&icons::ARROW_LEFT)
             .variant(IconButtonVariant::GhostMuted)
@@ -123,8 +120,6 @@ pub fn new_conversation_view(
             .build(&theme.kit)
             .key("panel-new-back");
         super::panel_header("New conversation", Some(back), None, header_controls, theme)
-    } else if nothing_open {
-        super::page_title("Conversations", None, theme)
     } else {
         super::page_title("New conversation", None, theme)
     };
@@ -191,19 +186,7 @@ pub fn new_conversation_view(
     } else {
         super::page_column(theme).pb(16.0)
     };
-    let mut body_inner = body_inner
-        .gap(16.0)
-        .children(nothing_open.then(|| {
-            empty_state(
-                &icons::CONVERSATIONS,
-                "No conversation open",
-                "",
-                None,
-                theme,
-            )
-        }))
-        .children(scope_section)
-        .child(notice);
+    let mut body_inner = body_inner.gap(16.0).children(scope_section).child(notice);
 
     if let Some(pending) = &state.conversation_ui.creating_pending {
         body_inner = body_inner.child(optimistic_unsent_bubble(pending, theme));
