@@ -61,8 +61,7 @@ pub(super) fn view(state: &AppState, project: &str, theme: &UsineTheme) -> El {
     .disabled(ed.saving || ed.deleting)
     .on_press(|s: &mut AppState| {
         if s.entity_editor.dirty {
-            s.entity_editor.leave_guard =
-                Some(crate::state::PendingEditorLeave::Route(s.route.clone()));
+            s.entity_editor.leave_guard = Some(crate::state::Destination::Route(s.route.clone()));
         } else {
             s.entity_editor.reset();
         }

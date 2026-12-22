@@ -143,9 +143,6 @@ pub enum PendingConnectionSwitch {
     },
 }
 
-/// What the editor opens once the operator discards the unsaved changes.
-pub type PendingEditorLeave = Destination;
-
 /// Active step in the create-entity wizard (`Name` probe -> `Form` edit).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CreateEntityStep {
@@ -197,7 +194,7 @@ pub struct EntityEditorState {
     pub create_head: Option<u64>,
     pub create_project_scope: Option<String>,
     pub create_member_prefill: Option<String>,
-    pub leave_guard: Option<PendingEditorLeave>,
+    pub leave_guard: Option<Destination>,
 }
 
 impl Default for EntityEditorState {

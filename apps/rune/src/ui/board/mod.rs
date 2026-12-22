@@ -1,5 +1,5 @@
 //! Full 1:1 Kanban Board matching `apps/web/src/features/projects/board.page.tsx`:
-//! themed canvas, transparent 272px columns, panel cards, optimistic drag-and-drop
+//! themed canvas, transparent columns, panel cards, optimistic drag-and-drop
 //! with `Live<[f32; 2]>` overlay, inline foldable `LaneRail`, vector `FlowArrow`, `CardMenu`
 //! popover + Cancel confirmation dialog, and `UncardedRuns` table.
 

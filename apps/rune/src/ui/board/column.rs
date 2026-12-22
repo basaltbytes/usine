@@ -1,4 +1,4 @@
-//! Kanban board columns: transparent 272px `BoardColumn`, `LaneSources`, inline 40px folded
+//! Kanban board columns: transparent `BoardColumn`, `LaneSources`, inline 40px folded
 //! `LaneRail`, paginated history, and `on_layout_tx` drop rect tracking
 //! matching `apps/web/src/features/projects/components/column.tsx`.
 
@@ -40,7 +40,7 @@ pub struct BoardColumnParams<'a> {
     pub theme: &'a UsineTheme,
 }
 
-/// Renders either an inline folded 40px `LaneRail` or an expanded transparent 272px `BoardColumn`.
+/// Renders either an inline folded 40px `LaneRail` or an expanded transparent `BoardColumn`.
 pub fn board_column(params: BoardColumnParams<'_>) -> El {
     let BoardColumnParams {
         state,
