@@ -5,45 +5,48 @@ use crate::runtime::RuntimeHandle;
 use crate::version_gate::UpdateChannel;
 
 /// The app running on a `config.json` that the test edits by hand.
-struct App {
-    handle: RuntimeHandle,
-    sink: Arc<EventRecorder>,
-    file: PathBuf,
+pub(super) struct App {
+    pub(super) handle: RuntimeHandle,
+    pub(super) sink: Arc<EventRecorder>,
+    pub(super) store: Arc<MemorySecretStore>,
+    pub(super) file: PathBuf,
 }
 
 impl App {
-    fn launch(tmp: &TempDir, config: &str) -> Self {
+    pub(super) fn launch(tmp: &TempDir, config: &str) -> Self {
+        Self::launch_with(tmp, config, LaunchOptions::default())
+    }
+
+    pub(super) fn launch_with(tmp: &TempDir, config: &str, options: LaunchOptions) -> Self {
         let paths = temp_paths(tmp);
         let file = paths.config_file.clone();
         std::fs::create_dir_all(&paths.config_dir).expect("create config dir");
         std::fs::write(&file, config).expect("write config");
-        Self::start(paths, file)
+        Self::start(paths, file, options)
     }
 
-    fn start(paths: DesktopPaths, file: PathBuf) -> Self {
+    fn start(paths: DesktopPaths, file: PathBuf, options: LaunchOptions) -> Self {
         let sink = Arc::new(EventRecorder::new());
-        let mut cfg = ActorStartConfig::new(
-            LaunchOptions::default(),
-            sink.clone(),
-            Arc::new(MemorySecretStore::persistent()),
-        );
+        let store = Arc::new(MemorySecretStore::persistent());
+        let mut cfg = ActorStartConfig::new(options, sink.clone(), store.clone());
         cfg.paths_override = Some(paths);
         cfg.headless = true;
         Self {
             handle: start_runtime_with_config(cfg),
             sink,
+            store,
             file,
         }
     }
 
     /// Replaces the file at once, so that the app never reads half an edit.
-    fn edit(&self, config: &str) {
+    pub(super) fn edit(&self, config: &str) {
         let edited = self.file.with_extension("edited");
         std::fs::write(&edited, config).expect("write edit");
         std::fs::rename(&edited, &self.file).expect("replace config");
     }
 
-    fn fold(&self, key: &str) {
+    pub(super) fn fold(&self, key: &str) {
         self.handle.send(AppCommand::SetSidebarFolded {
             key: key.to_owned(),
             folded: true,
@@ -51,7 +54,7 @@ impl App {
     }
 
     /// Whether the last read of the file worked, which decides if the app shows its notice.
-    async fn readable(&self, expected: bool) {
+    pub(super) async fn readable(&self, expected: bool) {
         let from = self.sink.len();
         self.handle.send(AppCommand::ReloadConfig);
         self.sink
@@ -65,7 +68,7 @@ impl App {
     }
 
     /// Lets the app finish what it was sent, and returns what `config.json` then holds.
-    fn quit(self) -> Value {
+    pub(super) fn quit(self) -> Value {
         self.handle.shutdown_and_wait();
         let text = std::fs::read_to_string(&self.file).expect("read config");
         serde_json::from_str(&text).expect("valid config")
@@ -73,7 +76,7 @@ impl App {
 }
 
 /// Two connections that nothing answers, the second one in use, and the other saved preferences.
-fn full_config() -> Value {
+pub(super) fn full_config() -> Value {
     json!({
         "connections": [
             { "id": "a", "name": "Staging", "kind": "remote", "origin": "http://127.0.0.1:1" },
@@ -314,7 +317,7 @@ async fn a_linked_file_stays_a_link_and_keeps_its_mode() {
     std::fs::create_dir_all(&paths.config_dir).expect("create config dir");
     symlink(&target, &file).expect("link config");
 
-    let app = App::start(paths, file.clone());
+    let app = App::start(paths, file.clone(), LaunchOptions::default());
     app.fold("agents");
     app.quit();
     let link = std::fs::symlink_metadata(&file).expect("link metadata");
