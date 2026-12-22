@@ -1024,3 +1024,67 @@ async fn task_review_notices_find_a_new_thread_then_refresh_only_that_thread_on_
     finish_reads(&mut actor, &mut internal).await;
     assert_eq!(responses(), ["review", "review"]);
 }
+
+#[tokio::test(start_paused = true)]
+async fn switching_or_closing_tasks_stops_review_lookups_on_conversation_changes() {
+    use crate::api::types::ConversationAnchorPayload;
+
+    let (url, _) = spawn_mock_http(|request| match request.target.as_str() {
+        path if path.starts_with("/api/conversations?anchor=") => {
+            MockResponse::json(200, &json!({"conversations": []}))
+        }
+        "/api/views/tasks/acme/core/143" => MockResponse::json(
+            200,
+            &json!({
+                "repository": "acme/core", "number": 143, "title": "Handle retries",
+                "current": "acme/core#143", "lane": {"id": "ready", "name": "Ready"}
+            }),
+        ),
+        _ => MockResponse::json(200, &json!({})),
+    })
+    .await;
+    let (tx, mut events) = mpsc::unbounded_channel();
+    let (mut actor, mut internal) = test_actor(Arc::new(EventChannel(tx)));
+    let mut next_review = || {
+        std::iter::from_fn(|| events.try_recv().ok()).find_map(|event| match event {
+            BackendEvent::TaskReviewLoaded { request, result } => Some((request, result)),
+            _ => None,
+        })
+    };
+    actor.client = Some(Arc::new(UsineClient::new_remote(url, "device").unwrap()));
+    actor.active_view.enter_task(TaskKey {
+        repository: "acme/core".into(),
+        number: 142,
+    });
+    let mut commands = mpsc::unbounded_channel().1;
+    let switch = AppCommand::OpenTask {
+        repository: "acme/core".into(),
+        number: 143,
+        validator: None,
+    };
+    for (request, number, leave) in [(1, 142, switch), (2, 143, AppCommand::CloseTask)] {
+        actor
+            .handle_command(
+                AppCommand::LoadTaskReview {
+                    request,
+                    project: "core".into(),
+                    anchor: ConversationAnchorPayload::task_review("acme/core", number),
+                    conversation_id: None,
+                },
+                &mut commands,
+            )
+            .await;
+        finish_reads(&mut actor, &mut internal).await;
+        assert!(matches!(next_review(), Some((id, Ok(None))) if id == request));
+
+        actor.handle_command(leave, &mut commands).await;
+        finish_reads(&mut actor, &mut internal).await;
+        tokio::time::advance(Duration::from_secs(1)).await;
+        actor.handle_change_notice(notice(request, "conversation", "unrelated"));
+        finish_reads(&mut actor, &mut internal).await;
+        assert!(
+            next_review().is_none(),
+            "refetched the review for task {number}"
+        );
+    }
+}

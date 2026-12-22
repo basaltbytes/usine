@@ -436,10 +436,19 @@ fn an_interrupted_send_restores_the_question_and_ignores_late_success() {
     rt.key(Key::Text("Why?".into()).into());
     settle(&mut rt);
     click(&mut rt, "review-send");
-    let AppCommand::CreateConversation { origin, body, .. } = rx.try_recv().unwrap() else {
+    let AppCommand::CreateConversation {
+        origin: origin @ ConversationCreateOrigin::TaskReview(request),
+        body,
+        ..
+    } = rx.try_recv().unwrap()
+    else {
         panic!("expected first question")
     };
+    click(&mut rt, "df0.o115/gutter/plus");
     let task = rt.state.active_task.as_mut().unwrap();
+    assert_eq!(task.review.sending(), Some(request));
+    let quote = task.review.selection().unwrap().unwrap();
+    assert_eq!(quote.message("Why?"), body);
     assert!(!task.cancel_question());
     rt.update(|s, tx| {
         let ready = s.server.clone();
