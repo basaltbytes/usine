@@ -136,6 +136,7 @@ static SCENES: &[SceneEntry] = &[
     ("project-settings", scene_project_settings),
     ("agents", scene_agents),
     ("agent-detail", scene_agent_detail),
+    ("agent-detail-unsaved", full::scene_agent_unsaved),
     ("editor-9", |s| full::scene_source(s, 9)),
     ("editor-99", |s| full::scene_source(s, 99)),
     ("editor-1000", |s| full::scene_source(s, 1000)),

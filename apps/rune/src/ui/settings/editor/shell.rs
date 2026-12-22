@@ -1,23 +1,19 @@
 //! Configuration entity editor shell, save dispatch, mode switching, and draft management.
 
-use std::rc::Rc;
-
-use rune::{El, TextEdit, col, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, CodeEditor, ControlSize, TextInput};
+use rune::{El, TextEdit, col, row};
+use rune_kit::{Button, ButtonVariant, CodeEditor, ControlSize};
 use serde_json::Value;
-use usine_rune_core::api::types::{ConfigurationReplacement, ConfigurationWrite};
+use usine_rune_core::api::types::ConfigurationReplacement;
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 
-use super::diagnostics::render_quarantine_banner;
-use super::text::save_step_label;
-use super::{
-    EditorLayout, field_block, generate_save_token, render_write_error_banner, settings_card,
-    status_pill,
+use super::parts::{
+    change_note_input, delete_confirmation, load_error_notice, problem_notices, revision_byline,
+    save_action, save_progress,
 };
+use super::{EditorLayout, generate_save_token, settings_card, status_pill};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{loading_skeleton_panel, standard_card, usine_mark_running_el};
-use crate::ui::live_clock::LiveClockKind;
+use crate::ui::components::{loading_skeleton_panel, standard_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::palette::page::{self, PageButton};
 
@@ -42,6 +38,12 @@ pub struct EntityEditorConfig {
     pub history_route: Option<Route>,
     pub references: Vec<String>,
     pub allow_text_toggle: bool,
+}
+
+impl EntityEditorConfig {
+    pub(super) fn safe_id(&self) -> String {
+        sanitize_key_segment(&format!("{}-{}", self.kind, self.identifier))
+    }
 }
 
 /// Returns the first field-level validation message in `state.entity_editor.write_error` whose
@@ -133,7 +135,7 @@ pub(super) fn reload_entity_from_latest(state: &mut AppState, kind: &str, identi
     }
 }
 
-fn discard_entity_draft(state: &mut AppState, direct_edit: bool) {
+pub(super) fn discard_entity_draft(state: &mut AppState, direct_edit: bool) {
     state.entity_editor.reset_check();
     if let Some(entity) = state.entity_editor.entity.clone() {
         state.entity_editor.source_input = TextEdit::new(entity.text);
@@ -172,7 +174,7 @@ pub fn entity_editor_shell(
     theme: &UsineTheme,
 ) -> El {
     let ed = &state.entity_editor;
-    let safe_id = sanitize_key_segment(&format!("{}-{}", config.kind, config.identifier));
+    let safe_id = config.safe_id();
 
     // 1. Loading & fatal load-error states (when editing an existing entity).
     // When read-only (`!config.can_edit`) and a `read_body` derived from `state.configuration`
@@ -199,8 +201,6 @@ pub fn entity_editor_shell(
                 ));
         }
         if let Some(err) = &ed.load_error {
-            let retry_kind = config.kind.clone();
-            let retry_id = config.identifier.clone();
             return col()
                 .key(format!("entity-editor-shell-{safe_id}"))
                 .w_full()
@@ -213,40 +213,7 @@ pub fn entity_editor_shell(
                     None,
                     theme,
                 ))
-                .child(
-                    col()
-                        .w_full()
-                        .gap(12.0)
-                        .child(
-                            Callout::danger()
-                                .role("alert")
-                                .title(format!(
-                                    "Could not load {} {}",
-                                    config.kind, config.identifier
-                                ))
-                                .description(err.clone())
-                                .build(&theme.kit)
-                                .key(format!("entity-load-error-{safe_id}")),
-                        )
-                        .child(
-                            row().child(
-                                Button::new("Retry")
-                                    .icon(&icons::REFRESH)
-                                    .variant(ButtonVariant::Outline)
-                                    .control_size(ControlSize::Regular)
-                                    .on_press(move |s: &mut AppState| {
-                                        s.entity_editor.loading = true;
-                                        s.entity_editor.load_error = None;
-                                        s.send(AppCommand::LoadConfigurationEntity {
-                                            kind: retry_kind.clone(),
-                                            identifier: retry_id.clone(),
-                                        });
-                                    })
-                                    .build(&theme.kit)
-                                    .key(format!("entity-load-retry-{safe_id}")),
-                            ),
-                        ),
-                );
+                .child(load_error_notice(config, err, theme));
         }
     }
 
@@ -262,36 +229,14 @@ pub fn entity_editor_shell(
     {
         let kind = config.kind.clone();
         let identifier = config.identifier.clone();
-        if let Some(revision) = &ed.latest_revision {
-            let actor = revision.actor.as_deref().unwrap_or("Local operator");
-            let clock = state.live_clocks.bind(
+        if let Some(revision) = ed.revisions.first() {
+            actions = actions.child(revision_byline(
+                state,
+                revision,
+                "Changed by ",
                 format!("entity-changed-{safe_id}"),
-                &revision.time,
-                LiveClockKind::AgoSeconds,
-                state.deterministic_now_ms,
-            );
-            actions = actions.child(
-                row()
-                    .gap(4.0)
-                    .center_y()
-                    .shrink()
-                    .min_w(0.0)
-                    .help(revision.time.clone())
-                    .child(
-                        text(format!("Changed by {actor} ·"))
-                            .font(theme.kit.ty.small)
-                            .color(theme.colors.text_muted)
-                            .truncate()
-                            .shrink()
-                            .min_w(0.0),
-                    )
-                    .child(
-                        text(LiveClockKind::AgoSeconds.placeholder())
-                            .font(theme.kit.ty.small)
-                            .color(theme.colors.text_muted)
-                            .live_text(&clock),
-                    ),
-            );
+                theme,
+            ));
         }
         actions = actions.child(
             Button::new("View history")
@@ -407,120 +352,12 @@ pub fn entity_editor_shell(
         .gap(20.0)
         .child(header_block);
 
-    // 3. Quarantine banner if present.
-    if let Some(quarantine) = ed.entity.as_ref().and_then(|e| e.quarantine.as_ref()) {
-        root = root.child(render_quarantine_banner(quarantine, theme));
-    }
-
-    // 4. Write error & conflict diagnostics.
-    if let Some(err) = &ed.write_error {
-        root = root.child(render_write_error_banner(
-            state,
-            &config.kind,
-            &config.identifier,
-            err,
-            theme,
-        ));
-    }
-
-    if show_editor {
-        for problem in &ed.draft_problems {
-            let path = problem.path_strings().join(".");
-            let message = if path.is_empty() {
-                problem.message.clone()
-            } else {
-                format!("{path} · {}", problem.message)
-            };
-            root = root.child(text(message).wrap().color(theme.colors.run_failed));
-        }
-        if let Some(err) = &ed.draft_error {
-            root = root.child(
-                Callout::danger()
-                    .title("Could not check draft")
-                    .description(err.clone())
-                    .build(&theme.kit),
-            );
-        }
-    }
+    // 3. Quarantine, write errors, conflicts, and draft problems.
+    root = root.children(problem_notices(state, config, show_editor, theme));
 
     // 5. Inline Delete confirmation card.
     if ed.confirm_delete && !ed.creating {
-        let refs_text = if config.references.is_empty() {
-            "No loops or projects reference this entity.".to_owned()
-        } else {
-            format!("Referenced by: {}.", config.references.join(", "))
-        };
-        let del_kind = config.kind.clone();
-        let del_id = config.identifier.clone();
-        let expected = ed.entity.as_ref().map_or(0, |e| e.number);
-
-        let delete_card = Callout::danger()
-            .role("alert")
-            .icon(&icons::TRASH)
-            .title(format!("Delete {}?", config.identifier))
-            .description(refs_text)
-            .child(field_block(
-                "Message (optional)",
-                None,
-                None,
-                TextInput::new(&ed.delete_message)
-                    .placeholder("Why is this entity being deleted?")
-                    .width(None)
-                    .read_only(ed.deleting)
-                    .on_edit(|s: &mut AppState| &mut s.entity_editor.delete_message)
-                    .build(&theme.kit)
-                    .key(format!("entity-delete-message-{safe_id}")),
-                theme,
-            ))
-            .child(
-                row()
-                    .gap(8.0)
-                    .center_y()
-                    .child(
-                        Button::new("Keep")
-                            .variant(ButtonVariant::Ghost)
-                            .control_size(ControlSize::Regular)
-                            .disabled(ed.deleting)
-                            .on_press(|s: &mut AppState| {
-                                s.entity_editor.confirm_delete = false;
-                            })
-                            .build(&theme.kit)
-                            .key(format!("entity-delete-keep-{safe_id}")),
-                    )
-                    .child(
-                        Button::new(if ed.deleting {
-                            "Deleting…"
-                        } else {
-                            "Confirm delete"
-                        })
-                        .variant(ButtonVariant::Danger)
-                        .control_size(ControlSize::Regular)
-                        .disabled(ed.deleting)
-                        .on_press(move |s: &mut AppState| {
-                            let message = {
-                                let trimmed = s.entity_editor.delete_message.text.trim();
-                                (!trimmed.is_empty()).then(|| trimmed.to_owned())
-                            };
-                            let save = generate_save_token();
-                            s.entity_editor.deleting = true;
-                            s.entity_editor.write_error = None;
-                            s.send(AppCommand::DeleteConfigurationEntity {
-                                kind: del_kind.clone(),
-                                identifier: del_id.clone(),
-                                write: ConfigurationWrite {
-                                    expected,
-                                    message,
-                                    save: Some(save),
-                                },
-                            });
-                        })
-                        .build(&theme.kit)
-                        .key(format!("entity-delete-confirm-{safe_id}")),
-                    ),
-            )
-            .build(&theme.kit)
-            .key(format!("entity-delete-confirm-card-{safe_id}"));
-        root = root.child(delete_card);
+        root = root.child(delete_confirmation(state, config, theme));
     }
 
     // 6. Main body: source editor in text_mode, structured form_body when editing, or read_body.
@@ -570,17 +407,7 @@ pub fn entity_editor_shell(
             "Save changes"
         };
         let enabled = !ed.saving && (ed.creating || page::permitted(save_title, replace));
-        let save_kind = config.kind.clone();
-        let save_id = config.identifier.clone();
-        let text_mode = ed.text_mode;
-        let save = Rc::new(move |s: &mut AppState| {
-            if text_mode {
-                let raw = s.entity_editor.source_input.text.clone();
-                dispatch_entity_save(s, &save_kind, &save_id, None, Some(raw));
-            } else {
-                on_save(s);
-            }
-        });
+        let save = save_action(state, config, on_save);
         if enabled {
             let submit = save.clone();
             root = root.on_key_preview(move |s: &mut AppState, event, tx| {
@@ -595,24 +422,7 @@ pub fn entity_editor_shell(
         let mut footer = standard_card(theme).key(format!("entity-save-bar-{safe_id}"));
 
         if ed.saving {
-            let progress_text = ed
-                .save_progress
-                .as_deref()
-                .map(save_step_label)
-                .unwrap_or_else(|| "Saving configuration…".to_owned());
-            footer = footer.child(
-                row()
-                    .key(format!("entity-save-progress-{safe_id}"))
-                    .role("status")
-                    .gap(8.0)
-                    .center_y()
-                    .child(usine_mark_running_el(14.0, theme))
-                    .child(
-                        text(progress_text)
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.text_secondary),
-                    ),
-            );
+            footer = footer.child(save_progress(state, config, theme));
         }
 
         let controls_row = row()
@@ -621,15 +431,11 @@ pub fn entity_editor_shell(
             .center_y()
             .flex_wrap()
             .child(
-                col().grow(1.0).shrink().min_w(220.0).child(
-                    TextInput::new(&ed.commit_message)
-                        .placeholder("Optional change note…")
-                        .width(None)
-                        .read_only(ed.saving)
-                        .on_edit(|s: &mut AppState| &mut s.entity_editor.commit_message)
-                        .build(&theme.kit)
-                        .key(format!("entity-commit-message-{safe_id}")),
-                ),
+                col()
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(220.0)
+                    .child(change_note_input(state, config, theme)),
             )
             .child(
                 row()

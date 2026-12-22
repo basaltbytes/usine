@@ -16,16 +16,16 @@ mod tests;
 use rune::El;
 use usine_rune_core::commands::ConfigurationWriteError;
 
-use self::form::worker_form_body;
-use self::helpers::{worker_kind_label, workers_snapshot};
-use self::live::worker_read_body;
+use self::form::worker_form_sections;
+use self::helpers::workers_snapshot;
+use self::live::{logins_section, worker_live_view};
+use self::summary::worker_facts_section;
 use crate::state::{AppState, Route};
 use crate::theme::UsineTheme;
 use crate::ui::settings::editor::{
-    EditorLayout, EntityEditorConfig, dispatch_entity_save, entity_editor_shell, settings_page,
+    EntityDocument, EntityEditorConfig, dispatch_entity_save, document_editable, entity_document,
 };
 
-pub(crate) use self::helpers::worker_location_summary;
 pub use self::list::list_view;
 pub(crate) use self::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};
 
@@ -40,38 +40,49 @@ pub fn detail_view(
     let live_worker = workers.iter().find(|w| w.name == worker);
     let is_admin = state.is_admin();
 
-    let subtitle = live_worker.map(|w| {
-        format!(
-            "{} worker · {}",
-            worker_kind_label(&w.kind),
-            worker_location_summary(w)
-        )
-    });
-
-    let cfg = EntityEditorConfig {
+    let config = EntityEditorConfig {
         title: worker.to_owned(),
-        subtitle,
-        file_path: None,
+        subtitle: None,
+        file_path: Some(format!("usine.yaml › workers › {worker}")),
         kind: "worker".to_owned(),
         identifier: worker.to_owned(),
         can_edit: is_admin,
         can_delete: is_admin,
-        direct_edit: false,
+        direct_edit: true,
         history_route: is_admin.then_some(Route::InstanceHistory),
         references: Vec::new(),
         allow_text_toggle: true,
     };
+    let editable = document_editable(state, &config);
+    let form = if editable {
+        let compact = theme.compact();
+        worker_form_sections(state, worker, live_worker, &compact)
+            .into_iter()
+            .map(|section| section.inspect(&compact))
+            .collect()
+    } else {
+        live_worker
+            .map(|w| worker_facts_section(w, theme))
+            .into_iter()
+            .collect()
+    };
 
-    let read_body = worker_read_body(state, worker, live_worker, theme);
-    let form_body = worker_form_body(state, worker, live_worker, theme);
     let worker_for_save = worker.to_owned();
-
-    let shell = entity_editor_shell(
+    entity_document(
         state,
-        &cfg,
-        EditorLayout::Page(vec![]),
-        Some(read_body),
-        form_body,
+        EntityDocument {
+            config,
+            editable,
+            view_label: "Live",
+            control: None,
+            notices: Vec::new(),
+            center: Some(worker_live_view(state, worker, live_worker, theme)),
+            form,
+            sections: live_worker
+                .and_then(|w| logins_section(state, w, theme))
+                .into_iter()
+                .collect(),
+        },
         move |s: &mut AppState| {
             let problems =
                 validate_worker_numeric_fields(&s.entity_editor.form_value, &worker_for_save);
@@ -90,7 +101,5 @@ pub fn detail_view(
             dispatch_entity_save(s, "worker", &worker_for_save, Some(payload), None);
         },
         theme,
-    );
-
-    settings_page(&format!("worker-detail-scroll-{worker}"), shell, theme)
+    )
 }

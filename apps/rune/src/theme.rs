@@ -212,6 +212,9 @@ pub struct ThemeLayout {
     pub card_pad: f32,
     pub card_gap: f32,
     pub reader_max_w: f32,
+    pub document_max_w: f32,
+    /// Small secondary labels above form fields, for narrow panes.
+    pub compact_fields: bool,
     pub gate_card_w: f32,
     pub modal_md_w: f32,
 }
@@ -225,6 +228,8 @@ impl Default for ThemeLayout {
             card_pad: 16.0,
             card_gap: 12.0,
             reader_max_w: 860.0,
+            document_max_w: 760.0,
+            compact_fields: false,
             gate_card_w: 520.0,
             modal_md_w: 520.0,
         }
@@ -383,6 +388,23 @@ impl UsineTheme {
     pub fn scroll_bar(&self) -> ScrollBarStyle {
         // Rune rounds the thumb to half its widest dimension on hover.
         ScrollBarStyle::from_kit(&self.kit).hover_width(self.kit.radius.xs * 2.0)
+    }
+
+    /// The same theme with form fields sized for the inspector.
+    pub fn compact(&self) -> Self {
+        let mut theme = self.clone();
+        theme.layout.compact_fields = true;
+        theme
+    }
+
+    /// The kit for a text area that is the page itself: larger text and no inset.
+    pub fn document_kit(&self) -> Kit {
+        let mut kit = self.kit.clone();
+        kit.metrics.text_area = Some(TextAreaMetrics {
+            style: self.document_text(),
+            padding: 0.0,
+        });
+        kit
     }
 
     pub fn segmented_kit(&self) -> Kit {

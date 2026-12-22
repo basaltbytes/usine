@@ -50,6 +50,8 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
         .gap(12.0)
         .child(
             col()
+                .shrink()
+                .min_w(0.0)
                 .gap(2.0)
                 .child(
                     row()
@@ -65,7 +67,8 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
                 .child(
                     text("Merged tasks grouped by the model of this agent's first attempt.")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_muted),
+                        .color(theme.colors.text_muted)
+                        .wrap(),
                 ),
         )
         .child(toggle);

@@ -36,6 +36,19 @@ fn gate_key(scene: &str) -> Option<&'static str> {
     }
 }
 
+/// Agent and worker pages have a slim header with the file path instead of a page title.
+fn is_document(scene: &str) -> bool {
+    matches!(
+        scene,
+        "agent-detail"
+            | "agent-detail-unsaved"
+            | "worker-detail"
+            | "editor-9"
+            | "editor-99"
+            | "editor-1000"
+    )
+}
+
 #[test]
 fn editor_gutter_numbers_the_last_line_and_widens_with_more_digits() {
     let mut previous_width = 0.0;
@@ -87,7 +100,7 @@ fn page_titles_actions_and_content_align_at_both_widths() {
     let heading = UsineTheme::mocha().heading_xl();
     for size in SIZES {
         for &(scene, _) in scenes() {
-            if gate_key(scene).is_some() {
+            if gate_key(scene).is_some() || is_document(scene) {
                 continue;
             }
             let (rt, _rx) = mount_scene(scene, size, |_| {});
@@ -789,6 +802,7 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
         ty.small,
         ty.small_medium,
         theme.body(),
+        theme.document_text(),
         ty.body_medium,
         ty.mono,
         theme.mono_sm(),

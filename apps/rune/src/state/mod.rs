@@ -44,6 +44,8 @@ use usine_rune_core::keychain::KeychainStatus;
 use usine_rune_core::updater::UpdaterSnapshot;
 use usine_rune_core::version_gate::VersionGateState;
 
+use crate::ui::shell::inspector::Inspector;
+
 use crate::theme::UsineTheme;
 use crate::ui::live_clock::LiveClockStore;
 
@@ -144,6 +146,7 @@ pub struct AppState {
     pub last_opened_setup_url: Option<String>,
     pending_incoming_urls: Vec<String>,
     pub sidebar: PaneState,
+    pub inspector: Inspector,
     pub route: Route,
     pub overview: Option<FactoryOverview>,
     pub desk: DeskView,

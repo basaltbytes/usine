@@ -234,7 +234,7 @@ fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: 
 pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El {
     if state.entity_editor.create_kind.as_deref() == Some("worker") {
         let id = state.entity_editor.identifier.clone();
-        let form_body = worker_form_body(state, &id, None, theme);
+        let form_body = worker_form_body(state, &id, theme);
         let panel = create_entity_panel(
             state,
             EditorLayout::Page(vec![]),

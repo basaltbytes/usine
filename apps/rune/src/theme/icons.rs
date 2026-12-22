@@ -465,6 +465,13 @@ pub static HISTORY: Icon = Icon {
     body: r#"<path d="M3.1 6.5A5.25 5.25 0 1 1 3.75 11.2M2.5 3.5V6.75H5.75M8 5.25V8.25L10.25 9.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
+/// Window with a pane on its right edge, for showing and hiding the inspector.
+pub static INSPECTOR: Icon = Icon {
+    name: "usine-inspector",
+    view: 16.0,
+    body: r#"<rect x="2" y="3" width="12" height="10" rx="1.75" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M10 3V13" stroke="currentColor" stroke-width="1.2" fill="none"/>"#,
+};
+
 /// Bar chart glyph for Overview and Agent statistics.
 pub static CHART: Icon = Icon {
     name: "usine-chart",

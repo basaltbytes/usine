@@ -10,6 +10,10 @@ impl UsineTheme {
         TextStyle::new(16.0, 600.0).lh(24.0).tracking(-0.1)
     }
 
+    pub fn document_text(&self) -> TextStyle {
+        TextStyle::new(14.0, 400.0).lh(22.0)
+    }
+
     pub fn body(&self) -> TextStyle {
         self.kit.ty.body
     }
