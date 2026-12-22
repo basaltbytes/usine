@@ -225,7 +225,8 @@ pub struct Target {
 pub(crate) enum PageTarget {
     /// The command acts on the page itself.
     None,
-    /// Without a target, the command acts on the first item that allows it.
+    /// Without a target, the command acts on the first item that allows it, and on none while the
+    /// page reports one of them [`page::busy`].
     Optional,
     Required,
 }
@@ -251,6 +252,7 @@ pub struct Command {
     listed: bool,
     /// Each default chord, and the target it names.
     chords: Vec<(Chord, Option<String>)>,
+    repeats: bool,
     target_form: Option<TargetForm>,
     available: Shared<Availability>,
     when: KeyContext,
@@ -266,6 +268,7 @@ impl Command {
             section: Section::Actions,
             listed: true,
             chords: Vec::new(),
+            repeats: false,
             target_form: None,
             available: Rc::new(|_| Availability::Available),
             when: Rc::new(|state, _| !state.palette_open),
@@ -351,6 +354,12 @@ impl Command {
         self
     }
 
+    /// Runs the command again and again while its key is held. By default, a press runs it once.
+    pub fn repeats(mut self) -> Self {
+        self.repeats = true;
+        self
+    }
+
     /// Limits when the command can run, whatever runs it.
     pub fn available<A: Into<Availability>>(
         mut self,
@@ -390,6 +399,8 @@ pub struct Commands {
     registered: Registry<Command>,
     keymap: Keymap,
     page: RefCell<Vec<PageCommand>>,
+    /// The chord whose latest press ran a command. Its repeats belong to that press.
+    ran: Option<Chord>,
 }
 
 impl Default for Commands {
@@ -399,6 +410,7 @@ impl Default for Commands {
             registered: Registry::default(),
             keymap: Keymap::default(),
             page: RefCell::default(),
+            ran: None,
         };
         for command in first_party::commands() {
             commands.register(command);
@@ -470,9 +482,14 @@ impl Commands {
         self.keymap.unresolved_in_code(&self.registered)
     }
 
-    /// The chord to show for a command, or `None` when no key runs it.
+    /// The chord to show for a command, or `None` when no key runs it. A chord bound without a
+    /// target shows on the item of the page that it acts on.
     pub fn chord(&self, call: impl Into<CommandCall>) -> Option<Chord> {
-        self.keymap.chord(&call.into())
+        let call = call.into();
+        self.keymap.chord(&call).or_else(|| {
+            let chord = self.keymap.chord(&call.id.clone().into())?;
+            page::is_first(&self.page.borrow(), &call).then_some(chord)
+        })
     }
 
     /// The command that `ev` runs, and the chord that matched.

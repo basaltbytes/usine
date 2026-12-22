@@ -26,6 +26,8 @@ enum Offer {
     Ready(Handler),
     /// Why the command is refused.
     Refused(String),
+    /// The item is still busy with an earlier command.
+    Busy,
 }
 
 impl PageCommand {
@@ -33,6 +35,7 @@ impl PageCommand {
         let (page, subtitle) = match &self.offer {
             Offer::Ready(run) => (Some(run.clone()), String::new()),
             Offer::Refused(reason) => (None, reason.clone()),
+            Offer::Busy => return None,
         };
         Some(Entry {
             call: self.call.clone(),
@@ -73,11 +76,12 @@ pub(super) fn handler(
     }
     match &command.offer {
         Offer::Ready(run) => Some(run.clone()),
-        Offer::Refused(_) => None,
+        Offer::Refused(_) | Offer::Busy => None,
     }
 }
 
-/// The item that `id` acts on without a target.
+/// The item that `id` acts on without a target. While one item is [`busy`] there is none: the
+/// operator who presses a key twice doesn't mean the next item.
 fn first<'a>(
     commands: &'a [PageCommand],
     id: &CommandId,
@@ -87,8 +91,16 @@ fn first<'a>(
         let shown = commands.iter().filter(|c| c.in_dialog == dialog_open);
         shown.filter(|c| c.is_for(id))
     };
+    if items().any(|c| matches!(c.offer, Offer::Busy)) {
+        return None;
+    }
     let mut ready = items().filter(|c| matches!(c.offer, Offer::Ready(_)));
     ready.next()?.call.as_ref()
+}
+
+/// Whether the command of `call` acts on this item when it has no target.
+pub(super) fn is_first(commands: &[PageCommand], call: &CommandCall) -> bool {
+    call.target.is_some() && first(commands, &call.id, false) == Some(call)
 }
 
 /// Puts the commands of a drawer before those of the page beside it.
@@ -165,6 +177,17 @@ pub(crate) fn denied(call: impl Into<CommandCall>, title: impl Into<String>, can
             in_dialog: false,
         });
     }
+}
+
+/// Tells that the item of `call` is still busy with an earlier command, or asks about it. Until it
+/// is done, the command doesn't run without a target.
+pub(crate) fn busy(call: impl Into<CommandCall>) {
+    supply(PageCommand {
+        call: Some(call.into()),
+        title: String::new(),
+        offer: Offer::Busy,
+        in_dialog: false,
+    });
 }
 
 /// Lists one refusal for a group of commands.

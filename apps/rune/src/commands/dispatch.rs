@@ -49,6 +49,9 @@ pub(crate) enum Press {
 }
 
 /// Runs the command bound to `ev`. Returns whether it took the key.
+///
+/// While a key is held, its repeats run only a command that [repeats](super::Command::repeats).
+/// The repeats of a press that ran another command are taken and do nothing.
 pub(crate) fn dispatch(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx, press: Press) -> bool {
     let Some((chord, call)) = state.commands.resolve(ev, tx) else {
         return false;
@@ -60,7 +63,12 @@ pub(crate) fn dispatch(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx, press: 
     let call = call.clone();
     let command = state.commands.get(&call.id);
     let active = command.is_some_and(|command| (command.when)(state, tx));
-    active && state.run_command(call, tx)
+    if tx.key_repeat() && !command.is_some_and(|command| command.repeats) {
+        return state.commands.ran == Some(chord);
+    }
+    let ran = active && state.run_command(call, tx);
+    state.commands.ran = ran.then_some(chord);
+    ran
 }
 
 /// Lets the chord of `id` through before a text field inside `el` takes it, as a text area takes

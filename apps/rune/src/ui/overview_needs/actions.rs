@@ -167,6 +167,10 @@ pub(super) fn build_active_need_actions(
             } else {
                 state.overview_confirm_cancel.as_deref() == Some(need_id.as_str())
             };
+            if busy || confirming {
+                page::busy(ids::NEED_APPROVE.on(&need_id));
+                page::busy(ids::NEED_CANCEL.on(&need_id));
+            }
             if !busy
                 && confirming
                 && let Some(run_id) = need.run_id()
@@ -247,6 +251,9 @@ pub(super) fn build_active_need_actions(
             }
         }
         "CycleBudgetNeed" => {
+            if busy {
+                page::busy(ids::NEED_RESET_BUDGET.on(&need_id));
+            }
             if let Some(reset) =
                 primary_action_button(need, status, &mut notice_actions, command, theme)
             {

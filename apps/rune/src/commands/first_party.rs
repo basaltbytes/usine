@@ -381,11 +381,13 @@ fn loop_commands() -> Vec<Command> {
         .available(loops::can_save)
         .when(|s, _| !s.palette_open && !loops::shows_source(s)),
         flow(ids::FLOW_ZOOM_IN, "Zoom in", |s| s.loops_ui.zoom_in())
+            .repeats()
             .chord(key('+'))
             .chord(key('='))
             .chord(primary('+'))
             .chord(primary('=')),
         flow(ids::FLOW_ZOOM_OUT, "Zoom out", |s| s.loops_ui.zoom_out())
+            .repeats()
             .chord(key('-'))
             .chord(key('_'))
             .chord(primary('-')),

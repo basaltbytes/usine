@@ -319,6 +319,9 @@ pub(super) fn run_preflight_button(
 
     let title = format!("Run preflight · {}", worker.name);
     let command = ids::WORKER_PREFLIGHT.on(&worker.name);
+    if running {
+        page::busy(command.clone());
+    }
     let enabled = disabled_reason.is_none()
         && page::permitted(
             command.clone(),
