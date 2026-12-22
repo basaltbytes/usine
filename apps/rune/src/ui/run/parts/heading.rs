@@ -1,7 +1,6 @@
 //! Task heading resolution, Run verdict, Run who (harness/agent/model), and live Duration.
 
 use rune::{Cursor, El, Tx, icon, row, text};
-use rune_kit::Callout;
 use serde_json::Value;
 use usine_rune_core::api::types::{
     AgentBrain, AttemptOutcomeView, FactoryOverview, ItemRef, PersonalTokenNotice, RunDetailView,
@@ -10,7 +9,7 @@ use usine_rune_core::api::types::{
 
 use crate::state::{AppState, duration_label_web};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{brand_mark_el, open_external_url, state_dot};
+use crate::ui::components::{Callout, brand_mark_el, open_external_url, state_dot};
 use crate::ui::live_clock::duration_placeholder;
 
 use super::harness_label_for;

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use chrono::{Local, TimeZone, Utc};
 use rune::{Color, El, FileDialogOptions, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use usine_rune_core::commands::{AppCommand, BrowserAuthState, TokenView};
 use usine_rune_core::config::{SavedConnection, normalize_origin};
@@ -16,8 +16,8 @@ use usine_rune_core::version_gate::{CLIENT_VERSION, VersionGateState};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    gate_card, gate_header, gate_screen, gate_target_row, nested_standard_card, open_external_url,
-    panel_card, surface_card, usine_mark_running_el,
+    Callout, gate_card, gate_header, gate_screen, gate_target_row, nested_standard_card,
+    open_external_url, panel_card, surface_card, usine_mark_running_el,
 };
 
 use manager::device_token_card;

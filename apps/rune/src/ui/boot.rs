@@ -5,12 +5,14 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use rune::{El, GrowthSpec, ScrollSpec, Tx, col, el, icon, memo, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
+use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use usine_rune_core::commands::{AppCommand, LogStream, ServerPhase};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{gate_card, gate_header, gate_screen, gate_target_row, surface_card};
+use crate::ui::components::{
+    Callout, gate_card, gate_header, gate_screen, gate_target_row, surface_card,
+};
 use crate::ui::connections;
 
 /// Dedicated screen shown after the operator signs out so no stale private data or connecting

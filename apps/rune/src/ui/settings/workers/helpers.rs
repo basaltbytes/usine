@@ -353,7 +353,7 @@ pub(super) fn run_preflight_button(
                 .role("alert")
                 .font(theme.kit.ty.small)
                 .color(theme.colors.run_failed)
-                .wrap(),
+                .wrap_anywhere(),
         );
     }
     wrap

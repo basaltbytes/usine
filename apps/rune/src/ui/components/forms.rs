@@ -33,7 +33,7 @@ pub fn field_block(
                 .role("alert")
                 .font(theme.kit.ty.small_medium)
                 .color(theme.colors.run_failed)
-                .wrap(),
+                .wrap_anywhere(),
         );
     }
     if let Some(h) = hint

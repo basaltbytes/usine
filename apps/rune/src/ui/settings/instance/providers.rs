@@ -1,7 +1,7 @@
 //! Dynamic provider connections card (credential targets, OAuth/device logins, API keys).
 
 use rune::{El, TextEdit, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use usine_rune_core::api::types::{
     ProviderEntryView, ProviderLoginView, ProviderStatusView, ProviderTargetView,
 };
@@ -10,7 +10,7 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, full_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    brand_mark_el, empty_state, nested_standard_card, open_external_url, surface_card,
+    Callout, brand_mark_el, empty_state, nested_standard_card, open_external_url, surface_card,
     usine_mark_running_el,
 };
 use crate::ui::markdown::sanitize_key_segment;

@@ -25,9 +25,10 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{LogLine, LogStream, ServerPhase, ServerSnapshot};
 
 use self::detail::{
-    scene_conversations, scene_loops, scene_loops_drawer, scene_loops_label_edit, scene_loops_list,
-    scene_notification_tray, scene_run, scene_run_drawer, scene_run_tools, scene_setup, scene_task,
-    scene_task_files, scene_task_palette, scene_task_walkthrough, scene_walkthrough_tables,
+    scene_conversation_turn_failed, scene_conversations, scene_loops, scene_loops_drawer,
+    scene_loops_label_edit, scene_loops_list, scene_notification_tray, scene_run, scene_run_drawer,
+    scene_run_tools, scene_setup, scene_task, scene_task_files, scene_task_palette,
+    scene_task_walkthrough, scene_walkthrough_tables,
 };
 use self::full::{
     scene_access, scene_agent_detail, scene_agents, scene_history, scene_instance_settings,
@@ -117,6 +118,7 @@ static SCENES: &[SceneEntry] = &[
     ("loops-label-edit", scene_loops_label_edit),
     ("loops-list", scene_loops_list),
     ("conversations", scene_conversations),
+    ("conversations-turn-failed", scene_conversation_turn_failed),
     ("conversations-empty", reads::conversations_empty),
     (
         "conversations-read-only",

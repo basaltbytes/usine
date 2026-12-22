@@ -2,14 +2,14 @@
 //! supervisor brain, and OpenTelemetry tracing.
 
 use rune::{El, TextEdit, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextArea, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, TextArea, TextInput};
 use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::ConfigurationCapabilitiesView;
 
 use super::serialize::{string_field_from_value, value_at};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::compact_empty_state;
+use crate::ui::components::{Callout, compact_empty_state};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     choice_pills, ensure_nested_object, field_block, field_divider, field_problem, field_row,

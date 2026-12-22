@@ -1,6 +1,7 @@
 //! Shared theme-driven desktop components.
 mod badges;
 mod brand;
+mod callout;
 mod cards;
 pub(crate) mod code_lines;
 mod controls;
@@ -25,6 +26,7 @@ pub use brand::{
     brand_mark_el, repository_mark_el, repository_mark_with_pixels, usine_mark_badge,
     usine_mark_el, usine_mark_running_el,
 };
+pub use callout::Callout;
 pub use cards::{
     compact_empty_state, empty_state, inset_header_corners, loading_skeleton_panel,
     loading_skeleton_row, nested_standard_card, overlay_surface, panel_card, standard_card,

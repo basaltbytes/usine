@@ -2,9 +2,7 @@
 
 use chrono::{DateTime, Local};
 use rune::{El, Icon, Tx, col, icon, row, text};
-use rune_kit::{
-    Badge, BadgeVariant, Button, ButtonVariant, Callout, ControlSize, Dialog, Progress,
-};
+use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Dialog, Progress};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::updater::{InstallSource, UpdaterStatus};
 use usine_rune_core::version_gate::{ChannelMismatchHint, UpdateChannel};
@@ -12,7 +10,7 @@ use usine_rune_core::version_gate::{ChannelMismatchHint, UpdateChannel};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
-    open_external_url, panel_card, standard_card, surface_card, usine_mark_el,
+    Callout, open_external_url, panel_card, standard_card, surface_card, usine_mark_el,
 };
 
 /// Opens the Desktop updates dialog and closes mutually-exclusive overlays.
@@ -459,7 +457,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
                             text(cmd_owned)
                                 .font(k.ty.mono)
                                 .color(theme.colors.text)
-                                .wrap()
+                                .wrap_anywhere()
                                 .w_full(),
                         ),
                 );
@@ -572,7 +570,7 @@ fn status_action_card(
                     text(message)
                         .font(theme.kit.ty.ui)
                         .color(theme.colors.text)
-                        .wrap()
+                        .wrap_anywhere()
                         .shrink()
                         .min_w(0.0),
                 ),

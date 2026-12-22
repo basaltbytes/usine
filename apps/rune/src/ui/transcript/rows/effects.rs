@@ -425,7 +425,7 @@ pub fn effect_applied_row_el(p: EffectAppliedRowParams<'_>) -> El {
                     rich(line, spans)
                         .font(theme.kit.ty.small)
                         .color(theme.colors.text_muted)
-                        .wrap()
+                        .wrap_anywhere()
                         .grow(1.0)
                         .shrink()
                         .min_w(0.0),
@@ -505,7 +505,7 @@ pub fn tool_action_row_el(p: ToolActionRowParams<'_>) -> El {
             text(format!(" · {err}"))
                 .font(theme.kit.ty.small)
                 .color(theme.colors.run_failed)
-                .wrap()
+                .wrap_anywhere()
                 .shrink()
                 .min_w(0.0),
         );
@@ -632,6 +632,7 @@ pub fn ending_row_el(
                 fail_box = fail_box.child(
                     Markdown::new(&msg)
                         .style(crate::ui::markdown::markdown_style(theme, false))
+                        .wrap_anywhere(true)
                         .scroll_wide(true)
                         .selectable(true)
                         .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| {

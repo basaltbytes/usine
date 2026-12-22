@@ -1,7 +1,7 @@
 use rune::{Cursor, El, Key, TextEdit, Tx, col, icon, row, text};
 use rune_kit::{
-    Badge, BadgeVariant, Button, ButtonVariant, Callout, ControlSize, Dialog, IconButton,
-    IconButtonVariant, TextInput,
+    Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant,
+    TextInput,
 };
 use usine_rune_core::api::client::validate_remote_base_url;
 use usine_rune_core::commands::{AppCommand, TokenView};
@@ -9,7 +9,7 @@ use usine_rune_core::config::SavedConnection;
 
 use crate::state::{AppState, PendingConnectionSwitch};
 use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
-use crate::ui::components::{compact_empty_state, standard_card};
+use crate::ui::components::{Callout, compact_empty_state, standard_card};
 
 use super::{
     base_row, format_token_expiry, is_remote_connection, keychain_notice_callout, labeled_input,

@@ -326,7 +326,7 @@ fn persona_problem(state: &AppState, theme: &UsineTheme) -> Option<El> {
             .role("alert")
             .font(theme.kit.ty.small_medium)
             .color(theme.colors.run_failed)
-            .wrap()
+            .wrap_anywhere()
     })
 }
 

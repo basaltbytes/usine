@@ -9,7 +9,7 @@ mod models;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    compact_empty_state, loading_skeleton_panel, panel_card, standard_card,
+    Callout, compact_empty_state, loading_skeleton_panel, panel_card, standard_card,
 };
 use crate::ui::settings::editor::status_pill;
 use crate::ui::statistics::charts::tasks_done_chart;
@@ -20,7 +20,7 @@ use metrics::{
     kpi_first_time_right_card, kpi_tasks_done_card, kpi_tokens_per_task_card, time_per_task_card,
 };
 use rune::{El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, SegmentedControl};
+use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
 use usine_rune_core::api::types::{StatisticsView, StatisticsWindow, UntimedTasksView};
 use usine_rune_core::commands::AppCommand;
 

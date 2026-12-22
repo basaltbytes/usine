@@ -2,11 +2,11 @@ use super::{RunFailure, retry_description, run_line_since, run_line_time_title};
 use crate::state::{AppState, BoardMovePhase, elapsed_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
-use crate::ui::components::{open_external_url, usine_mark_running_el};
+use crate::ui::components::{Callout, open_external_url, usine_mark_running_el};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::stall::{self, StallActionAppearance};
 use rune::{Cursor, El, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{BoardTaskView, RunSummaryView, StalledItemView};
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 

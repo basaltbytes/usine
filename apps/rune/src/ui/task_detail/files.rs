@@ -2,7 +2,7 @@
 //! (`Whole pull request` vs individual attempt commit ranges), and virtualized `DiffView`.
 
 use rune::{Cursor, El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{
     FileChangesScope, TaskAttemptChangesView, TaskItemView, TaskView,
 };
@@ -10,7 +10,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, PrCompareChoice, TaskState};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{empty_state, item_mark_el};
+use crate::ui::components::{Callout, empty_state, item_mark_el};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
 use crate::ui::task_detail::diff;
 

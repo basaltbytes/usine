@@ -396,7 +396,7 @@ pub(crate) fn render_notice_action_button(
                                 .role("alert")
                                 .font(theme.kit.ty.small)
                                 .color(theme.colors.run_failed)
-                                .wrap()
+                                .wrap_anywhere()
                                 .shrink()
                                 .min_w(0.0),
                         ),

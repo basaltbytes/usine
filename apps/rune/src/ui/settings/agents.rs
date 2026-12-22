@@ -5,7 +5,7 @@ mod list;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{brand_mark_el, compact_empty_state};
+use crate::ui::components::{Callout, brand_mark_el, compact_empty_state};
 use crate::ui::markdown::{plain_markdown_el, sanitize_key_segment};
 use crate::ui::settings::editor::{
     EntityDocument, EntityEditorConfig, dispatch_entity_save, document_editable, entity_document,
@@ -15,7 +15,6 @@ use crate::ui::shell::inspector;
 use crate::ui::statistics;
 use form::{execution_section, persona_document, persona_preview_toggle};
 use rune::{Color, Cursor, El, col, icon, row, text};
-use rune_kit::Callout;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use usine_rune_core::api::types::{AgentConfigSummary, ConfigurationCapabilitiesView};

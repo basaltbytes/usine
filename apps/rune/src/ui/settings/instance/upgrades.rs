@@ -1,14 +1,14 @@
 //! Admin-only server release inspection, compare URL formatting, and upgrade scheduling card.
 
 use rune::{El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{UpgradeOutcomeView, UpgradeView};
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    loading_skeleton_panel, open_external_url, surface_card, usine_mark_running_el,
+    Callout, loading_skeleton_panel, open_external_url, surface_card, usine_mark_running_el,
 };
 use crate::ui::palette::page::{self, PageButton};
 use crate::ui::settings::editor::{fact_row, field_divider, settings_card, status_pill};

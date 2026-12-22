@@ -12,11 +12,12 @@ pub(crate) use status_bar::HEIGHT as STATUS_BAR_HEIGHT;
 
 use std::time::Duration;
 
+use crate::ui::components::Callout;
 use rune::{
     Align, Cursor, Curve, Cx, Easing, El, Key, KeyEvent, Side, Spring, Tx, col, el, icon, row, text,
 };
 use rune_kit::shell::{self, PaneMotion, SidebarPeek, SidebarToggle, SplitView, Toolbar};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, root};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, root};
 use usine_rune_core::commands::{AppCommand, ServerPhase};
 
 use crate::state::{AppState, Route};

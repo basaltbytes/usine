@@ -15,8 +15,9 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 
+use crate::ui::components::Callout;
 use rune::{El, ScrollSpec, col, el, row, text};
-use rune_kit::{Callout, ControlSize, IconButton, IconButtonVariant, ScrollBar};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::api::types::{
     BoardLaneView, BoardTaskView, FactoryOverview, LabelView, LoopView, ProjectView,
     order_board_lanes,

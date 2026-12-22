@@ -1,10 +1,11 @@
 use super::WalkthroughStrings;
 use crate::state::{AppState, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::Callout;
 use crate::ui::run::parts::short_prefix;
 use crate::ui::task_detail::outputs;
 use rune::{Color, Cursor, El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Placement, Popover};
+use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover};
 use usine_rune_core::api::types::{TaskOutputView, TaskView};
 use usine_rune_core::walkthrough::{WalkthroughErrorCard, diff_size_from_raw};
 

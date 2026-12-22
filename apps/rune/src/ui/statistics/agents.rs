@@ -1,11 +1,11 @@
 use super::window_switch;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{compact_empty_state, loading_skeleton_row, standard_card};
+use crate::ui::components::{Callout, compact_empty_state, loading_skeleton_row, standard_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::statistics::models::model_comparison_table;
 use rune::{El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::commands::AppCommand;
 
 // ---------------------------------------------------------------------------
