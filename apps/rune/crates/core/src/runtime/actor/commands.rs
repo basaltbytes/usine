@@ -99,6 +99,7 @@ impl RuntimeActor {
             AppCommand::RefreshConversations => {
                 self.dispatch_refresh_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
                 self.refresh_conversations();
+                self.report_conversations_offline();
             }
             AppCommand::LoadFoldedLane {
                 project,
@@ -366,12 +367,9 @@ impl RuntimeActor {
                 self.navigate_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
                 self.navigate_slot(RefreshSlot::Conversations, SlotOptions::default());
                 self.navigate_slot(RefreshSlot::UnreadConversations, SlotOptions::default());
+                self.report_conversations_offline();
             }
-            AppCommand::SelectConversation(id) => {
-                self.active_view.conversation_id = Some(id);
-                self.active_view.conversation_next_event = 0;
-                self.dispatch_refresh_slot(RefreshSlot::ActiveConversation, SlotOptions::default());
-            }
+            AppCommand::SelectConversation(id) => self.select_conversation(id),
             AppCommand::LoadOwnerAvatar { owner } => {
                 self.spawn_owner_avatar_fetch(owner);
             }

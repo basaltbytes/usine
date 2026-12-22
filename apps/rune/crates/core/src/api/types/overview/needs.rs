@@ -194,6 +194,23 @@ impl NeedView {
             .and_then(Value::as_str)
     }
 
+    /// Returns the key of the item that the need asks about, or its label, which is the raw key
+    /// when the source is unavailable.
+    pub fn item_key(&self) -> Option<&str> {
+        self.raw
+            .get("ask")
+            .and_then(|v| v.get("itemKey"))
+            .and_then(Value::as_str)
+            .or_else(|| self.item_label())
+    }
+
+    /// Returns the repository and number of the item that the need asks about.
+    pub fn ask_item(&self) -> Option<(&str, u64)> {
+        self.raw.get("ask")?;
+        let (repository, number) = self.item_key()?.rsplit_once('#')?;
+        Some((repository, number.parse().ok()?))
+    }
+
     pub fn worker_name(&self) -> Option<&str> {
         self.str_field("worker")
     }

@@ -19,6 +19,9 @@ pub const LIVE_CLOCK_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_434C);
 /// Keyed Rune timer token dedicated to [`rune_kit::ToastStack`] auto-dismissal.
 pub const TOAST_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_5453);
 
+/// Wake interval for an age in hours or days.
+pub const AGE_CADENCE: Duration = Duration::from_secs(15 * 60);
+
 /// Formatting style and update cadence for a live ticking clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiveClockKind {
@@ -291,6 +294,35 @@ impl LiveClockStore {
         fallback_now_ms: Option<i64>,
     ) -> LiveText {
         self.bind_full(key, since_iso, kind, 0, "", "", None, fallback_now_ms)
+    }
+
+    /// Binds (or reuses) a `LiveClockKind::BoardElapsed` handle for the age of settled work: it
+    /// ticks each minute during the first hour, then at [`AGE_CADENCE`].
+    pub fn bind_age(
+        &self,
+        key: impl Into<String>,
+        since_iso: &str,
+        fallback_now_ms: Option<i64>,
+    ) -> LiveText {
+        let now_ms = fallback_now_ms.unwrap_or_else(|| Utc::now().timestamp_millis());
+        let recent = DateTime::parse_from_rfc3339(since_iso)
+            .is_ok_and(|since| now_ms - since.timestamp_millis() < 3_600_000);
+        let cadence = if recent {
+            Duration::from_secs(60)
+        } else {
+            AGE_CADENCE
+        };
+        let kind = LiveClockKind::BoardElapsed;
+        self.bind_full(
+            key,
+            since_iso,
+            kind,
+            0,
+            "",
+            "",
+            Some(cadence),
+            fallback_now_ms,
+        )
     }
 
     /// Binds (or reuses) a `LiveClockKind::RunDuration` handle with an accumulated `base_ms`

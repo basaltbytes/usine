@@ -1,16 +1,21 @@
 //! The Projects section: each project's pages, then its own conversations.
 
-use rune::{El, Icon, Tx, text};
+use rune::{El, Icon, Tx, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::{OperatorView, ProjectView};
 
-use super::conversations;
-use super::row::{Section, TreeRow};
+use super::conversations::Conversations;
+use super::row::{Section, TreeRow, unread_dot};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::repository_mark_with_pixels;
 
-pub(super) fn section(state: &AppState, run_listed: bool, theme: &UsineTheme) -> Option<El> {
+pub(super) fn section(
+    state: &AppState,
+    conversations: &Conversations,
+    run_listed: bool,
+    theme: &UsineTheme,
+) -> Option<El> {
     let projects = state.ordered_projects();
     let can_create =
         !state.in_setup() && state.shows_view(OperatorView::Configuration) && state.is_admin();
@@ -32,10 +37,13 @@ pub(super) fn section(state: &AppState, run_listed: bool, theme: &UsineTheme) ->
     Some(
         Section::new("projects", "Projects")
             .action(new_project)
+            .unread(conversations.unread_in_projects())
             .build(state, theme, || {
                 projects
                     .iter()
-                    .flat_map(|project| project_rows(state, project, run_listed, theme))
+                    .flat_map(|project| {
+                        project_rows(state, project, conversations, run_listed, theme)
+                    })
                     .collect()
             }),
     )
@@ -44,25 +52,20 @@ pub(super) fn section(state: &AppState, run_listed: bool, theme: &UsineTheme) ->
 fn project_rows(
     state: &AppState,
     project: &ProjectView,
+    conversations: &Conversations,
     run_listed: bool,
     theme: &UsineTheme,
 ) -> Vec<El> {
     let pid = project.project_id().into_owned();
     let fold_key = format!("project:{pid}");
     let open = state.sidebar_open(&fold_key);
-    let current = state.route.active_project() == Some(pid.as_str())
-        || state.page_conversation().is_some_and(|id| {
-            state.conversations.iter().any(|entry| {
-                entry.conversation.id == id
-                    && entry.conversation.project_scope() == Some(pid.as_str())
-            })
-        });
+    let current = state.route.active_project() == Some(pid.as_str()) || conversations.opens(&pid);
     // A run listed in the Running section is highlighted there.
     let on_run = matches!(state.route, Route::RunDetail { .. });
     let selected = current && if on_run { !run_listed } else { !open };
 
     let mut head = TreeRow::new(project.display_name())
-        .fold(open, theme)
+        .fold(fold_key.clone(), open)
         .mark(repository_mark_with_pixels(
             &project.repository,
             16.0,
@@ -71,22 +74,31 @@ fn project_rows(
         ))
         .selected(selected);
     let needs = state.project_needs_count(&pid);
-    if needs > 0 {
+    let count = (needs > 0).then(|| {
+        text(needs.to_string())
+            .font(theme.tabular_sm())
+            .color(theme.colors.needs_you)
+            .a11y_hidden()
+    });
+    let unread = (!open && conversations.unread_in(&pid)).then(|| unread_dot(theme));
+    let description = [
+        count.is_some().then(|| format!("{needs} need attention")),
+        unread.is_some().then(|| "Unread".to_owned()),
+    ];
+    let description: Vec<String> = description.into_iter().flatten().collect();
+    if !description.is_empty() {
+        let marks = row().gap(6.0).center_y().shrink_by(0.0);
         head = head
-            .trailing(
-                text(needs.to_string())
-                    .font(theme.tabular_sm())
-                    .color(theme.colors.needs_you)
-                    .a11y_hidden(),
-            )
-            .description(format!("{needs} need attention"));
+            .trailing(marks.children(unread).children(count))
+            .description(description.join(", "));
     }
     if project.repositories.len() > 1 {
         head = head.help(format!("{} repositories", project.repositories.len()));
     }
+    let toggle = fold_key.clone();
     let mut rows = vec![
         head.build(format!("nav-project-{pid}"), theme, move |s, _| {
-            s.set_sidebar_open(&fold_key, !open);
+            s.set_sidebar_open(&toggle, !open);
         }),
     ];
     if !open {
@@ -147,9 +159,7 @@ fn project_rows(
             theme,
         ));
     }
-    if state.shows_conversations() {
-        rows.extend(conversations::rows(state, Some(&pid), theme));
-    }
+    rows.extend(conversations.project_rows(state, &pid, &fold_key, theme));
     rows
 }
 

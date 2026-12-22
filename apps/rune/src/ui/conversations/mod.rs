@@ -88,10 +88,10 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
     match state
         .active_conversation
         .as_ref()
-        .filter(|conv| conv.conversation.id == id)
+        .filter(|conv| conv.conversation.id == id && state.conversation_error(id).is_none())
     {
         Some(conv) => thread::thread_view(state, conv, false, None, theme),
-        None => thread::loading_thread_view(id, false, None, theme),
+        None => thread::pending_thread_view(state, id, false, None, theme),
     }
 }
 

@@ -95,28 +95,17 @@ fn agents(state: &AppState, theme: &UsineTheme) -> Vec<El> {
         ));
     }
     for agent in configuration.iter().flat_map(|c| &c.invalid_agents) {
-        let name = agent.name.clone();
-        entities.push(
-            TreeRow::new(name.clone())
-                .nested(1)
+        entities.push(entity_row(
+            TreeRow::new(agent.name.clone())
                 .trailing(detail("Not loaded", theme).color(theme.colors.run_failed))
-                .description("Not loaded")
-                .selected(current == Some(name.as_str()))
-                .build(
-                    format!("nav-agent-{}", sanitize_key_segment(&name)),
-                    theme,
-                    move |s, tx| {
-                        let route = Route::AgentDetail {
-                            agent: name.clone(),
-                        };
-                        s.request_navigate_tx(route.clone(), tx);
-                        // The form can't show an agent whose file doesn't parse.
-                        if s.route == route {
-                            s.entity_editor.text_mode = true;
-                        }
-                    },
-                ),
-        );
+                .description("Not loaded"),
+            format!("nav-agent-{}", sanitize_key_segment(&agent.name)),
+            current == Some(agent.name.as_str()),
+            Route::AgentDetail {
+                agent: agent.name.clone(),
+            },
+            theme,
+        ));
     }
     group(
         state,
@@ -225,7 +214,7 @@ fn group(
     let count = entities.len().to_string();
     let head = TreeRow::new(label)
         .icon(glyph)
-        .fold_with_chevron(fold_key, open, theme)
+        .fold_with_chevron(fold_key, open)
         .selected(on_list || (entity_open && !open))
         .trailing(detail(count.clone(), theme))
         .description(count)

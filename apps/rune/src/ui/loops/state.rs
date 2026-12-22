@@ -65,6 +65,7 @@ pub enum ApprovalMode {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PendingLeave {
     Route(Route),
+    Conversation(crate::state::ConversationTarget),
     LoopSource(String),
     ViewMode(LoopsViewMode),
     ConnectionSwitch(crate::state::PendingConnectionSwitch),

@@ -416,7 +416,14 @@ impl AppState {
                 self.review_sent(request, result.map(|()| None))
             }
             BackendEvent::ConversationsLoaded(list) => self.on_conversations_loaded(list),
+            BackendEvent::ConversationsLoadFailed(error) => {
+                self.on_conversations_load_failed(error);
+            }
             BackendEvent::ConversationLoaded(conv) => self.on_conversation_loaded(conv),
+            BackendEvent::ConversationLoadFailed {
+                conversation_id,
+                error,
+            } => self.on_conversation_load_failed(conversation_id, error),
             BackendEvent::ConversationCreated {
                 conversation,
                 origin,

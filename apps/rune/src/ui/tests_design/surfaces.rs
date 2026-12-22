@@ -77,7 +77,6 @@ fn empty_loading_and_failed_reads_show_distinct_states() {
         for (scene, owner, key) in [
             ("board-empty", "board-page", "empty-state"),
             ("tasks-empty", "tasks-page-content", "empty-state"),
-            ("conversations-empty", "conv-new-view", "empty-state"),
             ("task-loading", "task-detail-scroll", "loading-skeleton"),
             ("run-drawer-loading", "run-drawer", "loading-skeleton"),
         ] {
