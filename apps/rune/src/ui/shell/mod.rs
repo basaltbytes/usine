@@ -13,7 +13,8 @@ pub(crate) use status_bar::HEIGHT as STATUS_BAR_HEIGHT;
 use std::time::Duration;
 
 use rune::{
-    Align, Cursor, Curve, Cx, Easing, El, Key, KeyEvent, Side, Spring, Tx, col, el, icon, row, text,
+    Align, Chord, ChordKey, ChordMod, Cursor, Curve, Cx, Easing, El, Key, KeyEvent, Side, Spring,
+    Tx, col, el, icon, row, text,
 };
 use rune_kit::shell::{self, PaneMotion, SidebarPeek, SidebarToggle, SplitView, Toolbar};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, root};
@@ -24,14 +25,20 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::palette::page::PageCommands;
 use crate::ui::{
     board, boot,
-    components::{keycap, open_external_url, toast_stack_overlay},
+    components::{
+        keycaps, open_external_url, toast_stack_overlay, tooltip_look, with_shortcut_help,
+    },
     connections, conversations, first_launch, loops, notification_tray, overview, overview_needs,
     palette, run, settings, setup, task_detail, tasks, updates,
 };
 
+const PALETTE_SHORTCUT: Chord = Chord::new(ChordKey::Char('k')).with(ChordMod::Primary);
+pub(crate) const REFRESH_SHORTCUT: Chord = Chord::new(ChordKey::Char('r')).with(ChordMod::Primary);
+
 /// Main Rune view entry point for `usine-rune`.
 pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     cx.keyboard_focus_only();
+    cx.help_look(tooltip_look(&state.theme));
     state.live_clocks.begin_frame();
     let mut overlays = Vec::new();
     let body = shell_body(state, cx, &mut overlays);
@@ -629,7 +636,7 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
         .icon(&icons::SEARCH)
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Regular)
-        .trailing(keycap("⌘K", theme))
+        .trailing(keycaps(PALETTE_SHORTCUT, theme))
         .on_press(|s: &mut AppState| {
             s.notification_tray_open = false;
             s.tray_confirm_cancel = None;
@@ -651,6 +658,7 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
             s.palette_index = 0;
         })
         .build(&theme.kit)
+        .shortcut_hint(PALETTE_SHORTCUT.label())
         .key("toolbar-palette");
 
     let mut tb = Toolbar::new().leading(lead).trailing(palette_btn);
@@ -704,11 +712,10 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
         .control_size(ControlSize::Regular)
         .label("Refresh")
         .help("Refresh factory state")
-        .shortcut("⌘R")
         .on_press(|s: &mut AppState| s.send(AppCommand::RefreshAll))
         .build(&theme.kit)
         .key("toolbar-refresh");
-    tb = tb.trailing(refresh_btn);
+    tb = tb.trailing(with_shortcut_help(refresh_btn, REFRESH_SHORTCUT));
 
     if let Some(url) = state.server.url.clone() {
         let open_browser = IconButton::new(&icons::EXTERNAL)

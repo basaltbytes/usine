@@ -2,7 +2,7 @@
 //! `InterveneKind::OperatorMessage` with an explicit `Parent` or `Child` target, plus
 //! `Interrupt` and `Release` session controls.
 
-use rune::{El, col, row, text};
+use rune::{Chord, ChordKey, ChordMod, El, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextArea};
 use usine_rune_core::api::types::{AgentSessionView, InterventionTarget};
 use usine_rune_core::commands::{AppCommand, InterveneKind};
@@ -10,7 +10,7 @@ use usine_rune_core::transcript::{ReaderDocument, SessionStatus, TranscriptSessi
 
 use crate::state::{AppState, OutlineSelection, RunState};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::tone_pill;
+use crate::ui::components::{key_legend, tone_pill};
 use crate::ui::palette::page::PageButton;
 use crate::ui::run::parts::inline_error_el;
 use crate::ui::transcript::session_display_name;
@@ -270,7 +270,7 @@ pub fn session_composer_view(
                 })),
         )
         .child(input)
-        .child(shortcut_hint(theme))
+        .child(message_keys(theme))
         .child(controls)
         .child(
             text(hold_notice)
@@ -341,9 +341,17 @@ fn dispatch_control_action(
     });
 }
 
-pub(crate) fn shortcut_hint(theme: &UsineTheme) -> El {
-    text("Enter to send, Shift+Enter for a new line")
-        .font(theme.kit.ty.small)
-        .color(theme.colors.text_faint)
-        .wrap()
+/// The keys that a message field takes.
+pub(crate) fn message_keys(theme: &UsineTheme) -> El {
+    let enter = Chord::new(ChordKey::Enter);
+    row()
+        .gap(12.0)
+        .center_y()
+        .flex_wrap()
+        .child(key_legend(&[enter], "Send", theme))
+        .child(key_legend(
+            &[enter.with(ChordMod::Shift)],
+            "New line",
+            theme,
+        ))
 }

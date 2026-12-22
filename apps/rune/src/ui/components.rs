@@ -7,6 +7,7 @@ mod controls;
 mod forms;
 mod gate;
 mod header;
+mod keycap;
 mod labels;
 mod link_routing;
 mod page;
@@ -17,8 +18,8 @@ mod tabs;
 mod toasts;
 
 pub use badges::{
-    count_pill, item_mark_el, item_mark_width, item_state_icon, keycap, mono_chip, slot_bars,
-    state_dot, status_badge, tone_dot, tone_pill, worker_pill,
+    count_pill, item_mark_el, item_mark_width, item_state_icon, mono_chip, slot_bars, state_dot,
+    status_badge, tone_dot, tone_pill, worker_pill,
 };
 #[cfg(test)]
 pub(crate) use brand::cached_brand_mark_shape;
@@ -35,6 +36,9 @@ pub use controls::{choice_pills, toggle_switch, two_step_danger_button};
 pub use forms::{dialog_footer, fact_row, field_block, field_divider, field_row};
 pub use gate::{gate_card, gate_header, gate_screen, gate_target_row};
 pub use header::page_heading;
+pub use keycap::{
+    key_legend, keycaps, keycaps_on_accent, keycaps_width, tooltip_look, with_shortcut_help,
+};
 pub use labels::{described_label_chip, github_label_chip, label_pill, project_label_chip};
 pub use page::{page_frame, page_header, page_scroll, section_heading};
 pub use pill::{

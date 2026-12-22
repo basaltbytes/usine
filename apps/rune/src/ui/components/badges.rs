@@ -1,4 +1,4 @@
-//! Status indicators, keycaps, GitHub item marks, and the named uses of [`Pill`].
+//! Status indicators, GitHub item marks, and the named uses of [`Pill`].
 
 use rune::{Color, Cursor, El, Icon, Tx, el, icon, row, text};
 
@@ -182,20 +182,4 @@ pub fn worker_pill(worker: &str, theme: &UsineTheme) -> El {
         )
         .ink(theme.colors.info)
         .build(theme)
-}
-
-/// Subtle keyboard shortcut badge.
-pub fn keycap(label: &str, theme: &UsineTheme) -> El {
-    row()
-        .h(20.0)
-        .px(6.0)
-        .center()
-        .radius(theme.kit.radius.xs)
-        .fill(theme.colors.surface)
-        .border(1.0, theme.colors.border_subtle)
-        .child(
-            text(label.to_owned())
-                .font(theme.mono_sm())
-                .color(theme.colors.text_muted),
-        )
 }

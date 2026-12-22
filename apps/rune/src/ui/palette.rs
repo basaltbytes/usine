@@ -7,16 +7,20 @@ use page::PageCommands;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
+use rune::{Chord, ChordKey, ChordMod, El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{ScrollBar, TextInput, scrim};
 use usine_rune_core::api::types::{FactoryOverview, OperatorView, repository_project_slug};
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{compact_empty_state, keycap, overlay_surface};
+use crate::ui::components::{compact_empty_state, key_legend, keycaps, overlay_surface};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
+use crate::ui::shell::REFRESH_SHORTCUT;
 
+const SIDEBAR_SHORTCUT: Chord = Chord::new(ChordKey::Char('b'))
+    .with(ChordMod::Shift)
+    .with(ChordMod::Primary);
 const MAX_DYNAMIC_TASK_RESULTS: usize = 12;
 const MAX_DYNAMIC_RUN_RESULTS: usize = 12;
 
@@ -162,12 +166,14 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
                         })),
                 );
             let shortcut = match item.action {
-                PaletteAction::RefreshAll => Some("⌘R"),
-                PaletteAction::ToggleSidebar => Some("⇧⌘B"),
+                PaletteAction::RefreshAll => Some(REFRESH_SHORTCUT),
+                PaletteAction::ToggleSidebar => Some(SIDEBAR_SHORTCUT),
                 _ => None,
             };
-            if let Some(keys) = shortcut {
-                row_el = row_el.child(keycap(keys, theme));
+            if let Some(chord) = shortcut {
+                row_el = row_el
+                    .shortcut_hint(chord.label())
+                    .child(keycaps(chord, theme));
             }
             if !disabled {
                 row_el = match &item.action {
@@ -231,24 +237,13 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
                 .center_y()
                 .fill(theme.colors.panel)
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-                .child(keycap("↑↓", theme))
-                .child(
-                    text("Navigate")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text_muted),
-                )
-                .child(keycap("↵", theme))
-                .child(
-                    text("Select")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text_muted),
-                )
-                .child(keycap("Esc", theme))
-                .child(
-                    text("Close")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text_muted),
-                ),
+                .child(key_legend(
+                    &[Chord::new(ChordKey::Up), Chord::new(ChordKey::Down)],
+                    "Navigate",
+                    theme,
+                ))
+                .child(key_legend(&[Chord::new(ChordKey::Enter)], "Select", theme))
+                .child(key_legend(&[Chord::new(ChordKey::Escape)], "Close", theme)),
         );
 
     el().key("command-palette-layer")

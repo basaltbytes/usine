@@ -408,6 +408,27 @@ pub static ARROW_DOWN: Icon = Icon {
     body: r#"<path d="M8 3.25V12.5M4.25 8.75L8 12.5L11.75 8.75" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
+/// Return key glyph for keyboard shortcut hints.
+pub static KEY_RETURN: Icon = Icon {
+    name: "usine-key-return",
+    view: 16.0,
+    body: r#"<path d="M14 2.75V7.75A2 2 0 0 1 12 9.75H2.5M6.25 6L2.5 9.75L6.25 13.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
+/// Up arrow key glyph for keyboard shortcut hints.
+pub static KEY_UP: Icon = Icon {
+    name: "usine-key-up",
+    view: 16.0,
+    body: r#"<path d="M8 13.75V2.25M3.5 6.75L8 2.25L12.5 6.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
+/// Down arrow key glyph for keyboard shortcut hints.
+pub static KEY_DOWN: Icon = Icon {
+    name: "usine-key-down",
+    view: 16.0,
+    body: r#"<path d="M8 2.25V13.75M3.5 9.25L8 13.75L12.5 9.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
 /// Solid square stop glyph for cancelling a running supervisor turn.
 pub static STOP_SQUARE: Icon = Icon {
     name: "usine-stop-square",
