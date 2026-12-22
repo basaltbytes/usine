@@ -650,25 +650,15 @@ impl RuntimeActor {
                 let signed_in = exchanged.connection_id.clone();
                 let origin = exchanged.origin.clone();
                 let saved_connection = exchanged.saved_connection;
-                let new_id = new_connection_id();
-                let token_name = Some(exchanged.device_token_name);
                 // The file can have changed during the sign-in, so this reads it before it decides
                 // which connection the token belongs to.
-                let conn_id = self.keep_preference(move |config| {
+                let found = self.keep_preference(move |config| {
                     let found = config.connection_to(&origin, Some(&signed_in));
-                    let id = match found {
-                        Some(connection) => connection.id.clone(),
-                        None if saved_connection => return None,
-                        None => {
-                            let (new_id, origin) = (new_id.clone(), origin.clone());
-                            config.upsert_remote_connection_as(new_id, origin, None)
-                        }
-                    };
-                    config.set_remote_device_token_name(&id, token_name.clone());
-                    config.set_active_connection(&id);
-                    Some(id)
+                    found.map(|connection| connection.id.clone())
                 });
-                let Some(conn_id) = conn_id else {
+                let known_id = found.as_ref().unwrap_or(&exchanged.connection_id).clone();
+                let new_id = || (!saved_connection).then(new_connection_id);
+                let Some(conn_id) = found.or_else(new_id) else {
                     warn!(
                         connection_id = %exchanged.connection_id,
                         "Discarded a sign-in, because no connection has its server any more"
@@ -693,13 +683,27 @@ impl RuntimeActor {
                     self.emit_connections_updated();
                     self.sink.emit(BackendEvent::BrowserAuthStateChanged(
                         BrowserAuthState::Failed {
-                            connection_id: conn_id,
+                            connection_id: known_id,
                             origin: exchanged.origin,
                             message: err.to_string(),
                         },
                     ));
                     return true;
                 }
+                let (id, origin) = (conn_id.clone(), exchanged.origin.clone());
+                let token_name = Some(exchanged.device_token_name);
+                self.keep_preference(move |config| {
+                    let found = config.connection_to(&origin, Some(&id));
+                    let id = match found {
+                        Some(connection) => connection.id.clone(),
+                        None if saved_connection => return,
+                        None => {
+                            config.upsert_remote_connection_as(id.clone(), origin.clone(), None)
+                        }
+                    };
+                    config.set_remote_device_token_name(&id, token_name.clone());
+                    config.set_active_connection(&id);
+                });
                 self.options.origin = None;
                 self.options.token_file = None;
                 self.active_target = ActiveTarget::Remote {

@@ -270,6 +270,28 @@ async fn a_session_follows_its_token_to_the_new_id() {
     assert_eq!(app.token("c").as_deref(), Some("other"));
 }
 
+/// Catches a sign-in that reports a failure, and still makes the next launch open its connection.
+#[tokio::test]
+async fn a_sign_in_that_cannot_be_stored_leaves_the_file_as_it_was() {
+    let (x, _) = server("secret").await;
+    let tmp = TempDir::new().expect("temp dir");
+    let app = App::open(&tmp, &config(&[("run", "http://127.0.0.1:2"), ("a", &x)]));
+    app.sink.wait_for(0, running).await;
+    app.store.refuse("connection:a");
+    app.browser_sign_in("a", || ()).await;
+    let failed = app.sink.wait_for(0, |event| {
+        matches!(
+            event,
+            BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Failed { .. })
+        )
+        .then_some(())
+    });
+    failed.await;
+    let file = app.quit();
+    assert_eq!(file["active_connection_id"], "run");
+    assert_eq!(file["connections"][1].get("device_token_name"), None);
+}
+
 /// Catches a sign-in that is lost without a message, because two connections change places and the
 /// keychain takes only the first token.
 #[tokio::test]
