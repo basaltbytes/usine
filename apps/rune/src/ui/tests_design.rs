@@ -338,6 +338,22 @@ fn overlaps(parent: &ElementInfo, child: &ElementInfo, side: usize) -> bool {
         && a[axis + 2].min(b[axis + 2]) - a[axis].max(b[axis]) >= parent.rect[axis + 2] / 2.0
 }
 
+/// `el` with the part of its rect that its scroll viewports show, or `None` when they show none.
+fn scrolled_into_view(elements: &[ElementInfo], el: &ElementInfo) -> Option<ElementInfo> {
+    let [mut left, mut top, mut right, mut bottom] = edges(el.rect);
+    for viewport in ancestors(elements, el).map(|i| &elements[i]) {
+        if viewport.scroll_axes.contains(&true) {
+            let [x, y, end, foot] = edges(viewport.rect);
+            (left, top) = (left.max(x), top.max(y));
+            (right, bottom) = (right.min(end), bottom.min(foot));
+        }
+    }
+    (right > left && bottom > top).then(|| ElementInfo {
+        rect: [left, top, right - left, bottom - top],
+        ..el.clone()
+    })
+}
+
 #[test]
 fn scene_borders_stay_visible_and_use_theme_colors() {
     for size in SIZES {
@@ -346,7 +362,7 @@ fn scene_borders_stay_visible_and_use_theme_colors() {
             let elements = rt.elements();
             let context = format!("{name} {size:?}");
             check_colors(&mut rt, &elements, &context);
-            let mut covered = BTreeMap::<usize, [Option<&ElementInfo>; 4]>::new();
+            let mut covered = BTreeMap::<usize, [Option<ElementInfo>; 4]>::new();
             for el in &elements {
                 if el.key.as_deref() == Some("page-header")
                     && !ancestors(&elements, el).any(|i| elements[i].scroll_axes[1])
@@ -365,26 +381,23 @@ fn scene_borders_stay_visible_and_use_theme_colors() {
                 if el.fill.a <= 0.0 {
                     continue;
                 }
-                // Content inside a scroll viewport is clipped by it, so its position along the
-                // scrolled axis can coincide with the page edge without covering the divider.
-                let mut scrolled = [false; 2];
-                for index in ancestors(&elements, el) {
+                let Some(el) = scrolled_into_view(&elements, el) else {
+                    continue;
+                };
+                for index in ancestors(&elements, &el) {
                     let parent = &elements[index];
                     if parent.key.as_deref() == Some("page-container") {
                         assert!(
-                            (scrolled[0] || el.rect[0] != parent.rect[0])
-                                && (scrolled[1] || el.rect[1] != parent.rect[1]),
+                            el.rect[0] != parent.rect[0] && el.rect[1] != parent.rect[1],
                             "{context} {} covers a shell divider",
                             el.path
                         );
                     }
-                    scrolled[0] |= parent.scroll_axes[0];
-                    scrolled[1] |= parent.scroll_axes[1];
                     if parent.border_color.is_some() && el.fill.a >= 0.1 {
-                        check_top_corners(&mut rt, parent, el, &context);
+                        check_top_corners(&mut rt, parent, &el, &context);
                         for side in 0..4 {
-                            if !scrolled[side % 2] && overlaps(parent, el, side) {
-                                covered.entry(index).or_default()[side] = Some(el);
+                            if overlaps(parent, &el, side) {
+                                covered.entry(index).or_default()[side] = Some(el.clone());
                             }
                         }
                     }
@@ -463,7 +476,7 @@ fn drawn_edges(rt: &Runtime<AppState>, el: &ElementInfo) -> [bool; 4] {
 fn check_edges(
     rt: &mut Runtime<AppState>,
     parent: &ElementInfo,
-    children: [Option<&ElementInfo>; 4],
+    children: [Option<ElementInfo>; 4],
     context: &str,
 ) {
     let drawn = drawn_edges(rt, parent);
