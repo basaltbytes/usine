@@ -82,8 +82,8 @@ fn submit(state: &mut AppState, items: &[Entry], tx: &mut Tx) {
 }
 
 fn run(state: &mut AppState, item: &Entry, tx: &mut Tx) {
-    state.palette_open = false;
     state.run_entry(item, tx);
+    state.palette_open = false;
 }
 
 /// Loads the task or run of a search result while the pointer rests on it.

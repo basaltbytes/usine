@@ -15,6 +15,9 @@ macro_rules! ids {
 
 ids! {
     PALETTE_OPEN = "palette.open";
+    SUPERVISOR_TOGGLE = "supervisor.toggle";
+    TRAY_TOGGLE = "tray.toggle";
+    BROWSER_OPEN = "browser.open";
     SIDEBAR_TOGGLE = "sidebar.toggle";
     INSPECTOR_TOGGLE = "inspector.toggle";
     VIEW_REFRESH = "view.refresh";
@@ -25,6 +28,8 @@ ids! {
     CONVERSATION_REFRESH = "conversation.refresh";
     CONVERSATION_SHOW_MORE = "conversation.show-more";
     CONNECTIONS_OPEN = "connections.open";
+    UPDATES_OPEN = "updates.open";
+    ACCOUNT_SIGN_OUT = "account.sign-out";
     SIDEBAR_FOLD = "sidebar.fold";
     SIDEBAR_UNFOLD = "sidebar.unfold";
 
@@ -79,6 +84,11 @@ ids! {
     NEED_APPROVE = "need.approve";
     NEED_CANCEL = "need.cancel";
     NEED_RESET_BUDGET = "need.reset-budget";
+    NEED_DISMISS = "need.dismiss";
+    NEED_RETRY = "need.retry";
+    NEED_PICK_OUTCOME = "need.pick-outcome";
+    NEED_APPLY_CI_LABELS = "need.apply-ci-labels";
+    NEED_DISCARD_LEFTOVERS = "need.discard-leftovers";
     NEED_OPERATE = "need.operate";
     LANE_FOLD = "lane.fold";
     LANE_UNFOLD = "lane.unfold";

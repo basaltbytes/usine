@@ -326,7 +326,7 @@ fn clickable_task_cell(
         .min_w(0.0)
         .prefetch_task(&repo, number)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            if s.run_command(command.clone(), tx) {
+            if s.follow_link(command.clone(), tx) {
                 s.supply_task_preview(&repo, number, preview.clone());
             }
         })

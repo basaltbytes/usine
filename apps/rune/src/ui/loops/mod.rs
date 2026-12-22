@@ -29,7 +29,7 @@ use crate::ui::loops::state::{
     DrawerOverlay, FlowSceneData, discard_flow_changes, open_new_loop_modal, request_view_mode,
 };
 
-pub(crate) use actions::{can_save, fit_active_project, flow_in_view};
+pub(crate) use actions::{can_save, covers_flow, fit_active_project, shows_flow};
 pub use actions::{handle_key, handle_key_up};
 pub(crate) use state::save_flow_changes;
 pub use state::{

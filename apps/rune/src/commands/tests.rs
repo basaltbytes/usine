@@ -337,3 +337,235 @@ fn every_command_that_the_palette_lists_can_be_bound() {
         }
     }
 }
+
+/// Catches a control that acts by itself, so that its key and a command that takes its place do
+/// something else.
+#[test]
+fn every_control_runs_the_command_that_a_key_would_run() {
+    let controls = [
+        ("sidebar", "toolbar-palette", "palette.open"),
+        ("sidebar", "toolbar-conversations", "supervisor.toggle"),
+        ("sidebar", "toolbar-notifications", "tray.toggle"),
+        ("sidebar", "toolbar-open-browser", "browser.open"),
+        (
+            "sidebar-account-menu",
+            "sidebar-account-menu-item-tokens",
+            "nav.tokens",
+        ),
+        (
+            "sidebar-account-menu",
+            "sidebar-account-menu-item-connections",
+            "connections.open",
+        ),
+        (
+            "sidebar-account-menu",
+            "sidebar-account-menu-item-updates",
+            "updates.open",
+        ),
+        (
+            "sidebar-account-menu",
+            "sidebar-account-menu-item-sign-out",
+            "account.sign-out",
+        ),
+        ("no-project-access", "nav-tokens", "nav.tokens"),
+        ("no-project-access", "no-access-tokens", "nav.tokens"),
+        (
+            "notification-tray",
+            "notification-tray-view-all",
+            "nav.overview",
+        ),
+        ("setup-banner", "finish-setup", "nav.setup"),
+        ("run", "breadcrumb-run-task", "task.open"),
+        ("loops", "flow-zoom-in", "flow.zoom-in"),
+        ("loops", "flow-zoom-out", "flow.zoom-out"),
+        ("loops", "flow-zoom-fit", "flow.fit"),
+    ];
+    for (scene, control, id) in controls {
+        let (mut rt, mut sent) = open(scene, Value::Null);
+        rt.state.server.url = Some("http://127.0.0.1:4000".to_owned());
+        let id = CommandId::from(id.to_owned());
+        let refresh = |state: &mut AppState| state.send(AppCommand::RefreshAll);
+        rt.state
+            .commands
+            .register(if control == "breadcrumb-run-task" {
+                Command::on_target(id, move |s, _, _| refresh(s))
+            } else {
+                Command::new(id, "", move |s, _| refresh(s))
+            });
+        rt.invalidate();
+        frame(&mut rt);
+        let route = rt.state.route.clone();
+        rt.click(control);
+        assert!(refreshed(&mut sent), "{scene}: {control}");
+        assert_eq!(rt.state.route, route, "{scene}: {control}");
+    }
+}
+
+/// Catches a dismissal that only a pointer can reach: triage by one key.
+#[test]
+fn a_bound_key_dismisses_the_first_entry_that_allows_it() {
+    let dismissed = |sent: &mut Sent| {
+        let mut sent = std::iter::from_fn(|| sent.try_recv().ok());
+        sent.find_map(|cmd| match cmd {
+            AppCommand::DismissNeed { id, revision } => Some((id, revision)),
+            _ => None,
+        })
+    };
+    let entries = |rt: &mut Runtime<AppState>| {
+        let need = |id: &str, allowed: bool| {
+            NeedView::from_raw(json!({
+                "_tag": "RunFailureNeed", "id": id, "runId": id,
+                "attention": { "id": id, "revision": "7" },
+                "can": { "dismissNeed": { "allowed": allowed } },
+            }))
+        };
+        let Some(FactoryOverview::Ready { needs_you, .. }) = &mut rt.state.overview else {
+            panic!("overview")
+        };
+        *needs_you = vec![need("kept", false), need("stale", true)];
+        rt.invalidate();
+        frame(rt);
+    };
+    let (mut rt, mut sent) = open("overview", json!({ "e": "need.dismiss" }));
+    entries(&mut rt);
+    press(&mut rt, letter("e"));
+    let by_key = dismissed(&mut sent);
+    assert_eq!(by_key, Some(("stale".to_owned(), "7".to_owned())));
+
+    let (mut rt, mut sent) = open("overview", Value::Null);
+    entries(&mut rt);
+    rt.click("need-dismiss-stale");
+    assert_eq!(dismissed(&mut sent), by_key);
+}
+
+/// Catches a command that signs out at once, and one that asks over the sign-in screen.
+#[test]
+fn signing_out_by_key_asks_first() {
+    let (mut rt, mut sent) = open("sidebar", json!({ "mod+u": "account.sign-out" }));
+    press(&mut rt, shortcut('u'));
+    assert!(rt.find("sign-out-confirm-btn").is_some());
+    let signed_out = |sent: &mut Sent| {
+        let mut sent = std::iter::from_fn(|| sent.try_recv().ok());
+        sent.any(|cmd| matches!(cmd, AppCommand::SignOut { .. }))
+    };
+    assert!(!signed_out(&mut sent));
+    press(&mut rt, KeyEvent::from(Key::Escape));
+
+    rt.state.signed_out = true;
+    rt.invalidate();
+    frame(&mut rt);
+    press(&mut rt, shortcut('u'));
+    assert!(!rt.state.sign_out_confirm_open);
+}
+
+/// Catches a key that is dead for a member who can only manage their tokens.
+#[test]
+fn a_key_opens_tokens_without_access_to_a_project() {
+    let (mut rt, _sent) = open("no-project-access", json!({ "mod+u": "nav.tokens" }));
+    press(&mut rt, shortcut('u'));
+    assert_eq!(rt.state.route, Route::Tokens);
+}
+
+/// Catches a link that goes dead because the palette leaves its page out: the pages of a project
+/// that Overview doesn't list, and the instance's pages during setup.
+#[test]
+fn a_page_links_to_its_neighbours_where_overview_lists_none() {
+    let (mut rt, _sent) = open("board", Value::Null);
+    let board = Route::Board {
+        project: "acme/app".to_owned(),
+    };
+    rt.update(|state, _| {
+        state.navigate(Route::Tasks {
+            project: "acme/app".to_owned(),
+        });
+    });
+    frame(&mut rt);
+    let crumb = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.role == "button" && e.path.contains("breadcrumbs-"));
+    rt.click(&crumb.expect("project").path);
+    assert_eq!(rt.state.route, board);
+
+    let (mut rt, _sent) = open("setup-banner", Value::Null);
+    let upgrade = json!({ "_tag": "UpgradeDrainNeed", "id": "upgrade" });
+    let Some(FactoryOverview::NeedsSetup {
+        needs_you,
+        web_pages,
+        ..
+    }) = &mut rt.state.overview
+    else {
+        panic!("setup")
+    };
+    *web_pages = "all".to_owned();
+    needs_you.push(NeedView::from_raw(upgrade));
+    rt.invalidate();
+    frame(&mut rt);
+    rt.click("need-open-settings-upgrade");
+    assert_eq!(rt.state.route, Route::InstanceSettings);
+    rt.update(|state, tx| {
+        state.navigate(Route::WorkerDetail {
+            worker: "local".to_owned(),
+        });
+        assert!(state.run_command("nav.workers", tx));
+    });
+    assert_eq!(rt.state.route, Route::Workers);
+}
+
+/// Catches a zoom that builds the page again on each press, and a palette that then stays open
+/// after it ran one.
+#[test]
+fn a_zoom_moves_only_the_camera_and_still_closes_the_palette() {
+    let (mut rt, _sent) = open("loops", Value::Null);
+    rt.check_live_only(false);
+    let zoom = rt.state.loops_ui.zoom;
+    let commits = rt.stats.commits;
+    rt.key(letter("-"));
+    rt.frame(1.0 / 60.0);
+    assert!(rt.state.loops_ui.zoom < zoom);
+    assert_eq!(rt.stats.commits, commits);
+
+    press(&mut rt, shortcut('k'));
+    rt.state.palette_query = TextEdit::new("Zoom in");
+    rt.state.palette_query.focused = true;
+    rt.invalidate();
+    frame(&mut rt);
+    press(&mut rt, KeyEvent::from(Key::Enter));
+    assert_eq!(rt.state.loops_ui.zoom, zoom);
+    assert!(rt.find("command-palette-panel").is_none());
+}
+
+/// Catches a link in a page that swaps the pages at once, and a key that fades between them.
+#[test]
+fn a_link_in_a_page_fades_and_a_key_swaps_at_once() {
+    let (mut rt, _sent) = open("needs-attention", json!({ "mod+u": "worker.open:local" }));
+    let Some(FactoryOverview::Ready {
+        needs_you,
+        web_pages,
+        ..
+    }) = &mut rt.state.overview
+    else {
+        panic!("overview")
+    };
+    *web_pages = "all".to_owned();
+    *needs_you = vec![NeedView::from_raw(json!({
+        "_tag": "WorkerPausedNeed", "id": "paused", "worker": "local",
+    }))];
+    rt.invalidate();
+    frame(&mut rt);
+    let mut fades = |by_key: bool| {
+        rt.update(|state, _| state.navigate(Route::Overview));
+        frame(&mut rt);
+        if by_key {
+            rt.key(shortcut('u'));
+        } else {
+            rt.click("need-open-worker-paused");
+        }
+        rt.frame(1.0 / 60.0);
+        assert!(matches!(rt.state.route, Route::WorkerDetail { .. }));
+        let mut elements = rt.elements().into_iter();
+        elements.any(|e| e.exiting && e.path.contains("overview-content"))
+    };
+    assert!(fades(false));
+    assert!(!fades(true));
+}

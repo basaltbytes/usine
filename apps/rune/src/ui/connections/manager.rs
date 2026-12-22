@@ -6,13 +6,14 @@ use usine_rune_core::api::client::validate_remote_base_url;
 use usine_rune_core::commands::{AppCommand, TokenView};
 use usine_rune_core::config::SavedConnection;
 
+use crate::commands::ids;
 use crate::state::{AppState, PendingConnectionSwitch};
 use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
 use crate::ui::components::{Callout, compact_empty_state, standard_card, tone_pill};
 
 use super::{
-    base_row, format_token_expiry, is_remote_connection, keychain_notice_callout, labeled_input,
-    pick_instance_folder,
+    base_row, format_token_expiry, keychain_notice_callout, labeled_input, pick_instance_folder,
+    signs_out,
 };
 
 /// Mounts the Connections manager modal dialog whenever `state.connections_modal_open` is `true`.
@@ -25,18 +26,17 @@ pub fn mount_connections_modal(state: &AppState, theme: &UsineTheme, overlays: &
     if let Some(notice) = keychain_notice_callout("connections-no-keychain-notice", state, theme) {
         body = body.child(notice);
     }
-    if is_remote_connection(state)
-        && !state.signed_out
+    if signs_out(state)
         && let Some(tok) = &state.current_device_token
     {
         let sign_out_btn = Button::new("Sign out")
             .icon(&icons::SIGN_OUT)
             .variant(ButtonVariant::Danger)
             .control_size(ControlSize::Small)
-            .on_press(|s: &mut AppState| {
+            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
                 s.connections_modal_open = false;
                 s.renaming_connection_id = None;
-                s.sign_out_confirm_open = true;
+                s.run_command(ids::ACCOUNT_SIGN_OUT, tx);
             })
             .build(&theme.kit)
             .key("connections-active-token-sign-out");

@@ -384,7 +384,12 @@ fn dedicated_approval_replaces_the_notice_operation_and_locks_the_need_while_pen
     }))];
     assert_eq!(
         commands(&mut rt, "Review"),
-        ["Approve · Review", "Cancel run · Review", "Deploy · Review"]
+        [
+            "Approve · Review",
+            "Cancel run · Review",
+            "Deploy · Review",
+            "Dismiss · Review"
+        ]
     );
     run(&mut rt, "Approve · Review");
     assert!(

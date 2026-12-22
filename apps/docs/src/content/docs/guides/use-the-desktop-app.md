@@ -311,7 +311,12 @@ These commands work on any page where they apply:
 | `sidebar.toggle` | Show or hide the sidebar | `mod+shift+b`, and `ctrl+cmd+s` on macOS |
 | `inspector.toggle` | Show or hide the inspector on an agent or worker page | `mod+alt+i` |
 | `config.reload` | Apply the `keymap` and `layout` in `config.json` | None |
+| `supervisor.toggle` | Show or hide the panel to ask the supervisor | None |
+| `tray.toggle` | Show or hide the **Needs attention** list in the toolbar | None |
+| `browser.open` | Open the web interface in your browser | None |
 | `connections.open` | Open **Connections…** | None |
+| `updates.open` | Open **Updates…** | None |
+| `account.sign-out` | Sign out, after a confirmation | None |
 | `nav.overview` | Open **Overview** | `mod+1` |
 | `nav.conversations`, `nav.setup`, `nav.agents`, `nav.workers`, `nav.plugins`, `nav.members`, `nav.settings`, `nav.access`, `nav.history`, `nav.tokens` | Open a page of the instance | None |
 | `nav.board:<project>`, `nav.tasks:<project>`, `nav.loops:<project>`, `nav.project-settings:<project>`, `nav.project-access:<project>`, `nav.project-history:<project>` | Open a page of a project | None |
@@ -341,6 +346,9 @@ These commands work while the page or run drawer offers the action. For a comman
 | `run.pick-outcome:<outcome>` | Pick the outcome of a run | None |
 | `session.send`, `session.pause`, `session.release` | Message, pause, or release a live session | None |
 | `need.approve[:<entry ID>]`, `need.cancel[:<entry ID>]`, `need.reset-budget[:<entry ID>]` | Approve or cancel a run, or reset a cycle budget, in **Needs attention** | None |
+| `need.dismiss[:<entry ID>]`, `need.retry[:<entry ID>]`, `need.apply-ci-labels[:<entry ID>]` | Dismiss an entry, retry its run, or apply the CI labels of its run | None |
+| `need.pick-outcome:<outcome>/<entry ID>` | Pick the outcome of the run of an entry | None |
+| `need.discard-leftovers:<entry ID>` | Discard what an unconfigured worker left behind, without a confirmation | None |
 | `need.operate:<operation>/<entry ID>?<parameters>` | Run another action of a **Needs attention** entry. Write the parameters in alphabetical order, as in `usine.pick_outcome/need-9?outcome=ship&runId=run-9`. If the action names a repository, end with `@<owner>/<repository>` as another parameter | None |
 | `lane.fold:<lane ID>`, `lane.unfold:<lane ID>` | Fold or open a lane on **Board** | None |
 | `loop.pause:<loop>`, `loop.resume:<loop>` | Pause or resume a loop, such as `core/implement` | None |

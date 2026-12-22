@@ -90,7 +90,7 @@ pub(super) fn stalled_section(state: &AppState, theme: &UsineTheme) -> El {
                     let on_run = run_id.is_some();
                     let repo = repo.clone();
                     move |s: &mut AppState, tx: &mut Tx| {
-                        if s.run_command(command.clone(), tx) && !on_run {
+                        if s.follow_link(command.clone(), tx) && !on_run {
                             s.supply_task_preview(&repo, origin_num, preview.clone());
                         }
                     }

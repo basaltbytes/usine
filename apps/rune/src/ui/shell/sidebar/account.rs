@@ -5,9 +5,10 @@ use rune_kit::headless::{Menu, MenuItem};
 use rune_kit::{Placement, Popover};
 use usine_rune_core::api::types::OperatorView;
 
+use crate::commands::ids;
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::shell::instance_name;
+use crate::ui::shell::{instance_name, shows_shell};
 use crate::ui::{connections, updates};
 
 const ROW: &str = "sidebar-account";
@@ -92,19 +93,31 @@ fn menu(state: &AppState) -> Menu {
         .open(state.sidebar_ui.account_menu_open)
 }
 
+pub(crate) fn lists_tokens(state: &AppState) -> bool {
+    !state.in_setup() && state.shows_view(OperatorView::Tokens)
+}
+
+fn lists_sign_out(state: &AppState) -> bool {
+    !state.in_setup()
+        && (lists_tokens(state)
+            || state.server.remote_origin.is_some()
+            || state.server.member_login.is_some())
+}
+
+/// Whether the account menu or the Connections dialog offers to sign out.
+pub(crate) fn can_sign_out(state: &AppState) -> bool {
+    let menu = shows_shell(state) && state.can_read_overview() && lists_sign_out(state);
+    menu || connections::signs_out(state)
+}
+
 /// Mounts the account menu while it is open.
 pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
     if !state.sidebar_ui.account_menu_open || !state.can_read_overview() {
         return;
     }
-    let shows_tokens = !state.in_setup() && state.shows_view(OperatorView::Tokens);
-    let signs_out = !state.in_setup()
-        && (shows_tokens
-            || state.server.remote_origin.is_some()
-            || state.server.member_login.is_some());
     let update = updates::menu_entry(state, theme);
     let mut items = Vec::new();
-    if shows_tokens {
+    if lists_tokens(state) {
         items.push(item("tokens", "Tokens", &icons::KEY, None, theme));
     }
     items.push(item(
@@ -121,7 +134,7 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         update.notice.or(update.version),
         theme,
     ));
-    if signs_out {
+    if lists_sign_out(state) {
         items.push(item("sign-out", "Sign out", &icons::SIGN_OUT, None, theme));
     }
     let menu = menu(state)
@@ -129,13 +142,14 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         .items(items)
         .on_choose_tx(|s: &mut AppState, _, action, tx: &mut Tx| {
             dismiss(s);
-            match action {
-                "tokens" => s.request_navigate_tx(Route::Tokens, tx),
-                "connections" => connections::open_connections_modal(s),
-                "updates" => updates::open_updates_modal(s),
-                "sign-out" => s.sign_out_confirm_open = true,
-                _ => {}
-            }
+            let command = match action {
+                "tokens" => ids::NAV_TOKENS,
+                "connections" => ids::CONNECTIONS_OPEN,
+                "updates" => ids::UPDATES_OPEN,
+                "sign-out" => ids::ACCOUNT_SIGN_OUT,
+                _ => return,
+            };
+            s.run_command(command, tx);
         });
     Popover::new("sidebar-account-popover")
         .label("Account")

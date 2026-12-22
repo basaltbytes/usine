@@ -14,7 +14,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{FailureView, NeedView, OperatorView};
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
-use crate::state::{AppState, NeedAction, NeedStatus, Route};
+use crate::state::{AppState, NeedAction, NeedStatus};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, panel_card, section_heading};
 use crate::ui::live_clock::LiveClockKind;

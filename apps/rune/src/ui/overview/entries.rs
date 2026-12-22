@@ -52,7 +52,7 @@ fn no_projects(state: &AppState) -> El {
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular)
         .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-            s.run_command(ids::PROJECT_NEW, tx);
+            s.follow_link(ids::PROJECT_NEW, tx);
         })
         .build(&theme.kit)
         .key("overview-new-project-btn");

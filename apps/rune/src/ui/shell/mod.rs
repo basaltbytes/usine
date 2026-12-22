@@ -8,6 +8,7 @@ pub(crate) mod inspector;
 pub(crate) mod sidebar;
 pub(crate) mod status_bar;
 
+pub(crate) use sidebar::{can_sign_out, lists_tokens};
 pub(crate) use status_bar::HEIGHT as STATUS_BAR_HEIGHT;
 
 use std::time::Duration;
@@ -25,10 +26,7 @@ use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::{
     board, boot,
-    components::{
-        keycaps, open_external_url, static_label, toast_stack_overlay, tooltip_look,
-        with_shortcut_help,
-    },
+    components::{keycaps, static_label, toast_stack_overlay, tooltip_look, with_shortcut_help},
     connections, conversations, first_launch, loops, notification_tray, overview, overview_needs,
     palette, run, settings, setup, task_detail, tasks, updates,
 };
@@ -66,7 +64,7 @@ fn instance_name(state: &AppState) -> String {
 }
 
 /// Whether the window holds the shell, not the version gate or a boot or sign-in screen.
-fn shows_shell(state: &AppState) -> bool {
+pub(crate) fn shows_shell(state: &AppState) -> bool {
     !state.version_gate.blocks_connection()
         && !state.signed_out
         && (state.server.phase == ServerPhase::Ready || state.overview.is_some())
@@ -527,7 +525,7 @@ fn main_content(
                     Button::new("Finish setup")
                         .control_size(ControlSize::Small)
                         .on_press_tx(|state: &mut AppState, tx| {
-                            state.request_navigate_tx(Route::Setup, tx)
+                            state.run_command(ids::NAV_SETUP, tx);
                         })
                         .build(&theme.kit)
                         .key("finish-setup"),
@@ -620,7 +618,9 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
             .cursor(Cursor::Pointer)
             .label(label.clone())
             .help(label)
-            .on_press(|s: &mut AppState| s.toggle_conversation_panel())
+            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                s.run_command(ids::SUPERVISOR_TOGGLE, tx);
+            })
             .child(icon(&icons::CONVERSATIONS, 15.0).color(if active {
                 theme.colors.text
             } else {
@@ -634,7 +634,10 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
                 theme,
             ));
         }
-        tb = tb.trailing(conv_btn);
+        tb = tb.trailing(with_shortcut_help(
+            conv_btn,
+            state.commands.chord(ids::SUPERVISOR_TOGGLE),
+        ));
     }
 
     tb = tb.trailing(notification_tray::bell_button(state, theme));
@@ -654,16 +657,21 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
         state.commands.chord(ids::VIEW_REFRESH),
     ));
 
-    if let Some(url) = state.server.url.clone() {
+    if state.server.url.is_some() {
         let open_browser = IconButton::new(&icons::EXTERNAL)
             .variant(IconButtonVariant::GhostMuted)
             .control_size(ControlSize::Regular)
             .label("Open in browser")
             .help("Open web interface in browser")
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
+            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                s.run_command(ids::BROWSER_OPEN, tx);
+            })
             .build(&theme.kit)
             .key("toolbar-open-browser");
-        tb = tb.trailing(open_browser);
+        tb = tb.trailing(with_shortcut_help(
+            open_browser,
+            state.commands.chord(ids::BROWSER_OPEN),
+        ));
     }
 
     tb

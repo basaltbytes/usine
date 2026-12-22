@@ -3,6 +3,7 @@ use usine_rune_core::commands::AppCommand;
 
 use super::{build_loops_runtime, click_key};
 use crate::state::{AppState, Route};
+use crate::ui::tests::shortcut;
 
 #[test]
 fn clicking_loop_header_opens_drawer_and_close_or_escape_dismisses_it() {
@@ -634,10 +635,10 @@ fn page_shortcuts_work_once_an_outcome_form_is_out_of_sight() {
     }
 }
 
-/// Catches a sidebar and a status bar that go dead beside an open form: only keys wait for it.
+/// Catches a control that goes dead beside an open form: only keys wait for it.
 #[test]
-fn a_press_leaves_the_page_beside_an_open_outcome_form() {
-    for control in ["status-running", "nav-overview"] {
+fn a_press_works_beside_an_open_outcome_form() {
+    for control in ["status-running", "nav-overview", "toolbar-palette"] {
         let (mut rt, _rx) = build_loops_runtime("loops");
         crate::ui::loops::state::open_loop_drawer(&mut rt.state, "core/review");
         rt.invalidate();
@@ -645,8 +646,15 @@ fn a_press_leaves_the_page_beside_an_open_outcome_form() {
         rt.frame(1.0 / 60.0);
         click_in_drawer(&mut rt, "drawer-add-outcome-btn");
         assert!(crate::ui::loops::form_open(&rt.state));
+        rt.key(shortcut('k'));
+        rt.key(shortcut('1'));
+        assert!(!rt.state.palette_open && rt.state.route != Route::Overview);
         click_key(&mut rt, control);
-        assert_eq!(rt.state.route, Route::Overview, "{control}");
+        if control == "toolbar-palette" {
+            assert!(rt.state.palette_open);
+        } else {
+            assert_eq!(rt.state.route, Route::Overview, "{control}");
+        }
     }
 }
 

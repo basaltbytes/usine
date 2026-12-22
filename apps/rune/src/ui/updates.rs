@@ -7,6 +7,7 @@ use usine_rune_core::commands::AppCommand;
 use usine_rune_core::updater::{InstallSource, UpdaterStatus};
 use usine_rune_core::version_gate::{ChannelMismatchHint, UpdateChannel};
 
+use crate::commands::ids;
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
@@ -16,6 +17,7 @@ use crate::ui::components::{
 
 /// Opens the Desktop updates dialog and closes mutually-exclusive overlays.
 pub fn open_updates_modal(state: &mut AppState) {
+    state.sidebar_ui.account_menu_open = false;
     state.connections_modal_open = false;
     state.add_remote_error = None;
     state.renaming_connection_id = None;
@@ -62,7 +64,9 @@ pub(crate) fn version_gate_update_action(
                 .icon(glyph)
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Regular)
-                .on_press(open_updates_modal)
+                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                    s.run_command(ids::UPDATES_OPEN, tx);
+                })
                 .build(&theme.kit)
                 .key("version-gate-open-updates-btn"),
         );
