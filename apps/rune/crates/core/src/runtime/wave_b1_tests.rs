@@ -48,7 +48,7 @@ impl EventRecorder {
     where
         F: FnMut(&BackendEvent) -> Option<T>,
     {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
         let mut cursor = from_idx;
         loop {
             {

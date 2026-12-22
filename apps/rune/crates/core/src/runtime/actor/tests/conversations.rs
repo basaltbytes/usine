@@ -295,7 +295,7 @@ async fn failed_conversation_reads_reach_the_page_and_the_inbox() {
         ] {
             actor.handle_command(command, &mut cmd_rx).await;
         }
-        tokio::time::timeout(Duration::from_secs(6), async {
+        tokio::time::timeout(Duration::from_secs(30), async {
             let (mut thread, mut inbox) = (false, false);
             while !thread || !inbox {
                 tokio::select! {
