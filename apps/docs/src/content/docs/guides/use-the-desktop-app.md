@@ -92,7 +92,7 @@ cargo run --manifest-path apps/rune/Cargo.toml --release -- \
 
 ## Manage connections
 
-Select **Connections…** in the sidebar footer to switch between saved local folders and remote instances, add connections, or remove old entries.
+Select your account at the bottom of the sidebar and choose **Connections…**, or select the instance name in the status bar. From there, switch between saved local folders and remote instances, add connections, or remove old entries.
 
 - **Local folders**: Select **Add local folder…** in **Connections…** and choose a directory. If `usine.yaml` is absent, the app writes a starter `usine.yaml`, creates `agents/` and `.gitignore`, and starts `@usine/server` on loopback. Switching connections or quitting the app stops the managed local server cleanly.
 - **Remote instances**: Enter an `https://` origin URL (or a loopback `http://` URL with an explicit port) and an optional display name, then select **Add & connect**.
@@ -119,7 +119,7 @@ This request covers only the device token for the remote instance shown in Usine
 
 ### Sign out
 
-Select **Sign out** in the sidebar footer (or next to the active device token in **Connections…**):
+Select your account at the bottom of the sidebar and choose **Sign out** (or select **Sign out** next to the active device token in **Connections…**):
 
 - **Sign out & revoke token** revokes the device token on the remote server, deletes it from the OS keychain, and returns to the sign-in screen.
 - **Disconnect locally** deletes the stored token from the OS keychain and closes the local session while leaving the token active on the server.
@@ -149,6 +149,35 @@ A token without the `workflow` scope can still sign in, but GitHub rejects pushe
 Under **Model connections**, sign in to providers or save API keys for your worker targets.
 
 Once GitHub setup is ready, you can turn on **Enable supervisor** under **Supervisor setup**. Choose a harness, enter a model, select an effort level, and save. Before activation, the status above the form says **Checked when usine opens**. Select **Activate factory** to finish setup. When the runtime is running, the status shows **Ready** or **Not ready** and any reason the server gives. You can also configure the supervisor later in instance settings.
+
+## Navigate the app
+
+The sidebar lists the connected instance as a tree:
+
+- **New conversation** starts a conversation with the supervisor. Press **Command+N** on macOS or **Ctrl+N** on Windows and Linux. On a project page, the new conversation belongs to that project.
+- **Overview** shows the number of entries that need attention.
+- **Running** lists work in progress and work that waits for you, grouped by project. Select an entry to open its run or task.
+- **Conversations** lists the five most recent conversations and the open one, across all projects. Select **Show more** to list 20 more. A dot marks a conversation with unread messages. If the instance has several projects, a project's mark identifies its conversations.
+- **Projects** lists **Board**, **Tasks**, **Loops**, and **Settings** for each project.
+- **Instance** lists **Agents**, **Workers**, **Plugins**, **Members**, and **Settings**. Each agent shows its harness, and each worker shows its status and slots. Select **Agents** or **Workers** to open the full list.
+
+Select the arrow beside a heading, project, **Agents**, or **Workers** to fold or unfold it. With the keyboard, press **Tab** to reach a row, **Left arrow** to fold it, and **Right arrow** to unfold it. The app saves what you folded in `usine-rune/config.json`.
+
+Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Updates…**, or **Sign out**.
+
+### Read the status bar
+
+The bar at the bottom of the window shows the state of the instance. Select an entry to open the related page:
+
+- **Live** or **Idle** and the instance name open **Connections…**. **Idle** means the app is connected without live updates.
+- The number of running runs and the number of entries that need you open **Overview**.
+- The worker slots in use open **Workers**.
+
+While the instance is connected, the app's icon in the macOS Dock or on the Windows taskbar shows the number of entries that need you.
+
+### Edit an agent or worker beside its settings
+
+An agent page shows the prompt in the middle of the window. A worker page shows the worker's status, machines, and last preflight. The settings appear in the inspector on the right. Drag the inspector's edge to resize it. To hide or show it, select the inspector button in the page header, or press **Option+Command+I** on macOS or **Ctrl+Alt+I** on Windows and Linux.
 
 ## Visible pages and essential mode
 
@@ -313,7 +342,7 @@ Hover over a board title, repository, loop, or worker name to read the full text
 
 ## Message the supervisor
 
-Open **Conversations** to start a thread or reply to a message. To ask about a specific run, open the run drawer and use **Message the supervisor about this run**. Press **Enter** to send or **Shift+Enter** to start a new line. Your message stays visible while the thread refreshes.
+Select **New conversation** in the sidebar to start a thread, or select a conversation under **Conversations** to reply. The conversation uses the full width of the window. To ask about a specific run, open the run drawer and use **Message the supervisor about this run**. Press **Enter** to send or **Shift+Enter** to start a new line. Your message stays visible while the thread refreshes.
 
 The scope picker lists only the projects and instance where you can post. Posting requires **operate** access to the selected scope. If you lack access, the app shows a read-only notice in place of the message box and attachment controls.
 
@@ -351,7 +380,7 @@ Packaged desktop builds check for updates automatically in the background:
 - **Stable**: checks every 4 hours
 - **Next**: checks every 15 minutes
 
-Select **Updates…** in the sidebar footer to view your installed version and active channel, check for updates manually, switch channels, or apply a staged update.
+Select your account at the bottom of the sidebar and choose **Updates…** to view your installed version and active channel, check for updates manually, switch channels, or apply a staged update.
 
 The app checks the download size and SHA-256 digest against the channel manifest. On macOS, it verifies the Apple Developer ID signature, Team ID, bundle identifier `dev.usine.desktop`, Hardened Runtime, and notarization. On Linux, it checks the Ed25519 signature. On Windows, it extracts the ZIP and checks the Authenticode signature and publisher of `usine-rune.exe`. Select **Restart to update** to launch the verified version.
 
@@ -362,7 +391,7 @@ The desktop app publishes two release channels, each paired 1:1 with the matchin
 - **Stable** tracks stable `@usine/server` releases (`latest`).
 - **Next** tracks prerelease `@usine/server` snapshots (`next`). After CI passes on `main`, changes to the desktop app, runtime bundling, macOS, Linux, or Windows packaging, or API contract trigger a new Next build. Maintainers can also publish a Next build manually.
 
-To switch channels, open **Updates…** in the sidebar footer, select **Stable** or **Next**, and confirm the switch. Your channel preference is saved in `usine-rune/config.json`.
+To switch channels, open **Updates…** from the account menu at the bottom of the sidebar, select **Stable** or **Next**, and confirm the switch. Your channel preference is saved in `usine-rune/config.json`.
 
 The updater follows the active channel's current manifest rather than SemVer version ordering, so switching back from **Next** to **Stable** installs the current stable release cleanly.
 

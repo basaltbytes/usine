@@ -1,0 +1,5 @@
+---
+"@usine/server": patch
+---
+
+The desktop app's sidebar is a foldable tree: running work, conversations, each project's pages, and the instance's agents and workers. A conversation opens at full width. Agent and worker pages show their settings in an inspector on the right. A status bar shows the connection, running runs, entries that need you, and worker slots, and the Dock or taskbar icon shows how many entries need you. Long paths and hashes wrap inside alerts and messages.
