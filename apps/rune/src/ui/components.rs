@@ -1,23 +1,26 @@
 //! Shared theme-driven desktop components.
 mod badges;
 mod brand;
+mod callout;
 mod cards;
 pub(crate) mod code_lines;
 mod controls;
 mod forms;
 mod gate;
 mod header;
+mod keycap;
 mod labels;
 mod link_routing;
 mod page;
+mod pill;
 pub(crate) mod read;
 mod table;
 mod tabs;
 mod toasts;
 
 pub use badges::{
-    compact_pill, count_pill, item_mark_el, item_mark_width, item_state_icon, keycap, metric_pill,
-    mono_chip, state_dot, status_badge, tone_dot, tone_pill,
+    count_pill, item_mark_el, item_mark_width, item_state_icon, mono_chip, slot_bars, state_dot,
+    status_badge, tone_dot, tone_pill, worker_pill,
 };
 #[cfg(test)]
 pub(crate) use brand::cached_brand_mark_shape;
@@ -25,6 +28,7 @@ pub use brand::{
     brand_mark_el, repository_mark_el, repository_mark_with_pixels, usine_mark_badge,
     usine_mark_el, usine_mark_running_el,
 };
+pub use callout::Callout;
 pub use cards::{
     compact_empty_state, empty_state, inset_header_corners, loading_skeleton_panel,
     loading_skeleton_row, nested_standard_card, overlay_surface, panel_card, standard_card,
@@ -34,13 +38,18 @@ pub use controls::{choice_pills, toggle_switch, two_step_danger_button};
 pub use forms::{dialog_footer, fact_row, field_block, field_divider, field_row};
 pub use gate::{gate_card, gate_header, gate_screen, gate_target_row};
 pub use header::page_heading;
-pub use labels::{
-    described_label_chip, github_label_chip, github_label_chip_with_max_w, project_label_chip,
+pub use keycap::{
+    key_legend, keycaps, keycaps_on_accent, keycaps_width, tooltip_look, with_shortcut_help,
 };
+pub use labels::{described_label_chip, github_label_chip, label_pill, project_label_chip};
 pub use page::{page_frame, page_header, page_scroll, section_heading};
+pub use pill::{
+    INSPECTOR_PILL_MAX_W, PILL_GAP, Pill, PillSize, dot_mark, external_pill, floating_pill,
+    jump_pill, state_mark,
+};
 pub(crate) use table::{Column, DataTable, data_table};
 pub(crate) use tabs::{page_tab, page_tabs};
-pub use toasts::toast_stack_overlay;
+pub use toasts::mount_toasts;
 
 pub(crate) use link_routing::{is_http_or_https_url, is_root_relative_link};
 pub use link_routing::{open_external_url, open_markdown_link, resolve_in_app_route};

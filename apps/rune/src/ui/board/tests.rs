@@ -885,3 +885,22 @@ fn failure_note_stall_note_ci_handoff_and_dynamic_harness_label_work() {
     );
     assert!(desc.contains("Custom Runner · model-x"));
 }
+
+#[test]
+fn four_lanes_and_the_folded_rail_fit_a_1440_pt_window() {
+    let (rt, _rx) = build_board_runtime();
+    let elements = rt.elements();
+    let right = |key: &str| {
+        let el = keyed(&elements, key);
+        el.rect[0] + el.rect[2]
+    };
+    // An overflowing strip fades its edge, which hides the rail's border.
+    let strip = right("board-scroll-x");
+    assert!(right("board-columns-row") <= strip);
+    let rail = elements.iter().find(|el| {
+        let key = el.key.as_deref();
+        key.is_some_and(|key| key.starts_with("lane-rail-"))
+    });
+    let rail = rail.expect("folded rail");
+    assert!(rail.rect[0] + rail.rect[2] < strip, "{:?}", rail.rect);
+}

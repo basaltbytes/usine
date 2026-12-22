@@ -5,7 +5,7 @@
 //! also offer `"Allow always"` / `"Allow always in {scope}"`.
 
 use rune::{Color, Cursor, El, ScrollSpec, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
+use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{OperatorView, PermissionRequestView, RequestStateView};
 use usine_rune_core::commands::{AppCommand, PermissionAnswer};
 use usine_rune_core::conversations::requests::request_presentation;
@@ -17,7 +17,7 @@ use usine_rune_core::conversations::{
 use crate::state::{AppState, DisclosureState};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    compact_empty_state, open_external_url, standard_card, usine_mark_running_el,
+    Callout, compact_empty_state, open_external_url, standard_card, usine_mark_running_el,
 };
 use crate::ui::conversations::{scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
@@ -450,7 +450,7 @@ fn request_footer(
                                         .font(theme.kit.ty.small)
                                         .color(theme.colors.run_failed)
                                         .selectable(true)
-                                        .wrap()
+                                        .wrap_anywhere()
                                         .w_full(),
                                 )
                                 .scroll_bar_styled(theme.scroll_bar()),

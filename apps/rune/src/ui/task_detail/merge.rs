@@ -1,16 +1,17 @@
 //! Auto-checked per-PR `Merge` controls and head-pinned confirmation modal matching
 //! `apps/web/src/features/tasks/components/merge.tsx`.
 
+use crate::ui::components::Callout;
 use rune::{El, col, row, text};
-use rune_kit::{
-    Button, ButtonVariant, Callout, ControlSize, Dialog, IconButton, IconButtonVariant,
-};
+use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::{PullRequestMergeCheckView, TaskItemView, TaskView};
 use usine_rune_core::commands::AppCommand;
 
+use crate::commands::ids;
+use crate::commands::page::{self, PageButton, Takes};
 use crate::state::{AppState, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::palette::page::{self, PageButton};
+use crate::ui::components::{Pill, mono_chip};
 use crate::ui::run::parts::short_prefix;
 
 const MERGE_BRANCH_DELETED_NOTE: &str =
@@ -76,6 +77,7 @@ fn pr_merge_control(
 ) -> Option<El> {
     let pr_num = pr.number;
     if task_state.merging_pr == Some(pr_num) {
+        page::held(ids::TASK_MERGE.on(pr_num.to_string()));
         return Some(
             row()
                 .key(format!("task-merging-{pr_num}"))
@@ -171,8 +173,9 @@ fn pr_merge_control(
                 .control_size(ControlSize::Regular)
                 .help(tip)
                 .page_action(
+                    ids::TASK_MERGE.on(pr_num.to_string()),
                     format!("Merge #{pr_num}"),
-                    task_state.merging_pr.is_none(),
+                    Takes::unless(task_state.merging_pr.is_some(), true),
                     move |s: &mut AppState| {
                         if let Some(active) = s.active_task.as_mut() {
                             active.merge_error = None;
@@ -201,7 +204,11 @@ fn pr_merge_control(
                     .as_deref()
                     .is_some_and(|r| r.code == "access.denied") =>
         {
-            page::denied(format!("Merge #{pr_num}"), &c.can.merge);
+            page::denied(
+                ids::TASK_MERGE.on(pr_num.to_string()),
+                format!("Merge #{pr_num}"),
+                &c.can.merge,
+            );
             None
         }
         Some(c) => {
@@ -288,33 +295,8 @@ fn mount_merge_confirm_dialog(
                         .font(theme.kit.ty.small)
                         .color(theme.colors.text_muted),
                 )
-                .child(
-                    row()
-                        .h(22.0)
-                        .px(8.0)
-                        .gap(4.0)
-                        .center_y()
-                        .radius(theme.kit.radius.xs)
-                        .fill(theme.colors.surface)
-                        .child(
-                            text(short_head)
-                                .font(theme.mono_sm())
-                                .color(theme.colors.accent),
-                        ),
-                )
-                .child(
-                    row()
-                        .h(22.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(theme.kit.radius.xs)
-                        .fill(theme.colors.surface)
-                        .child(
-                            text(method.to_owned())
-                                .font(theme.mono_sm())
-                                .color(theme.colors.text_secondary),
-                        ),
-                ),
+                .child(Pill::code(short_head).ink(theme.colors.accent).build(theme))
+                .child(mono_chip(method, theme)),
         )
         .child(
             text(MERGE_BRANCH_DELETED_NOTE)

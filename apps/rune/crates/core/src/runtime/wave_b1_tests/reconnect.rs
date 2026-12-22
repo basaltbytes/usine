@@ -25,8 +25,9 @@ fn launch(config: PersistedConfig, options: LaunchOptions, token: Option<&str>) 
     let store = Arc::new(MemorySecretStore::persistent());
     if let Some(token) = token {
         for connection in &config.connections {
+            let item = token_item(connection.origin().unwrap(), token);
             store
-                .set(&format!("connection:{}", connection.id), token)
+                .set(&format!("connection:{}", connection.id), &item)
                 .unwrap();
         }
     }
@@ -283,13 +284,8 @@ async fn cli_token_wins_over_the_saved_token_for_the_same_origin() {
         .find(|req| req.target == "/api/auth/session")
         .unwrap();
     assert_eq!(session.headers["authorization"], "Bearer cli");
-    assert_eq!(
-        app.store
-            .get(&format!("connection:{id}"))
-            .unwrap()
-            .as_deref(),
-        Some("saved")
-    );
+    let item = app.store.get(&format!("connection:{id}")).unwrap();
+    assert!(item.unwrap().contains("saved"));
 }
 
 #[tokio::test]
@@ -387,13 +383,8 @@ async fn incompatible_version_takes_priority_over_rejected_saved_session() {
         })
         .await;
     app.handle.shutdown_and_wait();
-    assert_eq!(
-        app.store
-            .get(&format!("connection:{id}"))
-            .unwrap()
-            .as_deref(),
-        Some("saved")
-    );
+    let item = app.store.get(&format!("connection:{id}")).unwrap();
+    assert!(item.unwrap().contains("saved"));
     assert!(!app.sink.snapshot().iter().any(|event| matches!(
         event,
         BackendEvent::SignedOut { .. } | BackendEvent::SessionLoaded(_)

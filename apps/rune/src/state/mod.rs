@@ -5,9 +5,12 @@ mod attachments;
 mod attention;
 mod board;
 mod conversations;
+mod destination;
+mod dock_badge;
 mod events;
 mod formatting;
 mod operations;
+mod operator_config;
 mod preview;
 mod reader;
 mod recent;
@@ -16,6 +19,7 @@ pub(crate) mod review;
 mod route;
 mod run;
 mod settings;
+mod sidebar;
 mod task;
 mod toasts_notify;
 
@@ -44,8 +48,13 @@ use usine_rune_core::keychain::KeychainStatus;
 use usine_rune_core::updater::UpdaterSnapshot;
 use usine_rune_core::version_gate::VersionGateState;
 
+use crate::commands::Commands;
+use crate::slots::Slots;
+use crate::ui::shell::inspector::Inspector;
+
 use crate::theme::UsineTheme;
 use crate::ui::live_clock::LiveClockStore;
+use crate::ui::overview::OriginCache;
 
 pub use crate::ui::scenes::scenes;
 pub use attachments::{Composer, DraftFiles};
@@ -56,6 +65,7 @@ pub use board::{
     TrackedBoardMove,
 };
 pub use conversations::{ConversationPanelState, ConversationPanelView, ConversationUiState};
+pub use destination::{ConversationTarget, Destination};
 pub use formatting::{
     clock_label, clock_seconds_label, day_time_label, duration_label_web, elapsed_label,
     format_cost, format_duration_ms, format_tokens, full_time_label, machine_provider_label,
@@ -70,9 +80,10 @@ pub use run::{
 };
 pub use settings::{
     AccessUiState, ConfigCatalogState, CreateEntityStep, EntityEditorState, HistoryUiState,
-    MembersUiState, PendingConnectionSwitch, PendingEditorLeave, StatisticsBreakdownTab,
-    StatisticsUiState, TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
+    MembersUiState, PendingConnectionSwitch, StatisticsBreakdownTab, StatisticsUiState,
+    TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
 };
+pub use sidebar::{CONVERSATIONS, RUNNING, SidebarUiState};
 pub use task::{
     BlobLoadCache, CachedFileDiff, PrCompareChoice, PrFilesCache, RunTextCache, StepOutputCache,
     TaskState, TaskTab, WalkthroughDiffMode, WalkthroughReviewCache, WalkthroughUiState,
@@ -144,6 +155,8 @@ pub struct AppState {
     pub last_opened_setup_url: Option<String>,
     pending_incoming_urls: Vec<String>,
     pub sidebar: PaneState,
+    pub sidebar_ui: SidebarUiState,
+    pub inspector: Inspector,
     pub route: Route,
     pub overview: Option<FactoryOverview>,
     pub desk: DeskView,
@@ -212,10 +225,14 @@ pub struct AppState {
     pub tasks_filter: TextEdit,
     pub tasks_repository_filter: HashMap<String, String>,
     pub tasks_pool_popover: Option<String>,
+    pub commands: Commands,
+    pub slots: Slots,
     pub palette_open: bool,
     pub palette_query: TextEdit,
     pub palette_index: usize,
     pub error_banner: Option<String>,
+    /// Why changes are not being saved to `config.json`.
+    pub config_error: Option<String>,
     pub toast_stack: ToastStack<ToastPayload>,
     pub last_clock: f64,
     pub toast_wake_dirty: bool,
@@ -226,9 +243,11 @@ pub struct AppState {
     pub frame_remembered: bool,
     pub is_scene_fixture: bool,
     desk_loaded: bool,
+    dock_badge: dock_badge::DockBadge,
     pub dismissed_expanded: bool,
     pub tray_dismissed_expanded: bool,
     pub live_clocks: LiveClockStore,
+    pub(crate) overview_origins: OriginCache,
     pub deterministic_now_ms: Option<i64>,
     pub(crate) empty_diff_state: DiffState,
 }

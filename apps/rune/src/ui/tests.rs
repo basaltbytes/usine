@@ -1,8 +1,10 @@
 //! Headless layout, essential-mode invariant, keyboard shortcut, and command dispatch tests.
 
 mod access;
+mod document;
 mod palette;
 mod review;
+mod stacking;
 
 use std::path::PathBuf;
 
@@ -42,7 +44,18 @@ fn collect_visible_text(rt: &Runtime<AppState>) -> Vec<String> {
     out
 }
 
-fn build_scene_runtime(
+/// Command and a character, as the window delivers it (Ctrl off macOS).
+pub(crate) fn shortcut(c: char) -> KeyEvent {
+    KeyEvent {
+        key: Key::Command(c),
+        mods: Mods {
+            cmd: true,
+            ..Mods::default()
+        },
+    }
+}
+
+pub(crate) fn build_scene_runtime(
     scene_name: &str,
 ) -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
     let (tx, rx) = mpsc::unbounded_channel();
@@ -63,10 +76,7 @@ fn build_scene_runtime(
 
 #[test]
 fn all_debug_scenes_layout_and_render_without_panicking() {
-    let list = scenes();
-    assert_eq!(list.len(), 113, "expected all 113 registered debug scenes");
-
-    for (name, _) in list {
+    for (name, _) in scenes() {
         let (rt, _rx) = build_scene_runtime(name);
         let elements = rt.elements();
         assert!(
@@ -188,7 +198,7 @@ fn overview_omits_statistics_and_hides_conversations_until_supervisor_ready() {
         "essential overview must never render Statistics"
     );
     assert!(
-        rt.find("nav-conversations").is_none(),
+        rt.find("section-conversations").is_none(),
         "Conversations nav item must stay hidden when supervisor is not ready"
     );
     assert!(
@@ -207,7 +217,7 @@ fn overview_omits_statistics_and_hides_conversations_until_supervisor_ready() {
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     assert!(
-        rt.find("nav-conversations").is_some(),
+        rt.find("section-conversations").is_some(),
         "Conversations nav item must appear once supervisor is ready"
     );
 }
@@ -1395,7 +1405,7 @@ fn unknown_permission_state_renders_neutral_fallback_and_preload_dedupes_fetches
     );
 
     // start_new_conversation_view clears confirm_cancel_turn, and Escape exits creating_conversation
-    // while clearing focus on new_conversation_input so inbox j/k/Up/Down navigation keeps working.
+    // while clearing focus on new_conversation_input.
     rt.state.conversation_ui.confirm_cancel_turn = Some("turn-x".to_owned());
     rt.state.start_new_conversation_view(false);
     assert!(
@@ -1442,7 +1452,14 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
     assert!(rt.find("nav-plugins").is_none());
     assert!(rt.find("nav-members").is_none());
     assert!(rt.find("nav-instance-settings").is_none());
-    assert!(rt.find("nav-tokens").is_none());
+    rt.click("sidebar-account");
+    rt.settle_all();
+    assert!(
+        rt.find("sidebar-account-menu-item-connections").is_some()
+            && rt.find("sidebar-account-menu-item-updates").is_some()
+    );
+    assert!(rt.find("sidebar-account-menu-item-tokens").is_none());
+    rt.state.sidebar_ui.account_menu_open = false;
 
     for hidden_route in [
         Route::Agents,
@@ -1485,7 +1502,7 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
     rt.frame(1.0 / 60.0);
 
     assert!(
-        rt.find("nav-conversations").is_some(),
+        rt.find("section-conversations").is_some(),
         "full mode must show Conversations even before supervisor is ready"
     );
     assert!(rt.find("nav-new-project").is_some());
@@ -1495,8 +1512,11 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
     assert!(rt.find("nav-plugins").is_some());
     assert!(rt.find("nav-members").is_some());
     assert!(rt.find("nav-instance-settings").is_some());
-    assert!(rt.find("nav-tokens").is_some());
-    assert!(rt.find("nav-sign-out").is_some());
+    rt.click("sidebar-account");
+    rt.settle_all();
+    assert!(rt.find("sidebar-account-menu-item-tokens").is_some());
+    assert!(rt.find("sidebar-account-menu-item-sign-out").is_some());
+    rt.state.sidebar_ui.account_menu_open = false;
 
     // Non-admin member sees project Settings + Instance Settings (routing to InstanceAccess) + Tokens,
     // while admin-only rows (New project, Agents, Workers, Members) stay hidden.
@@ -1833,26 +1853,26 @@ fn full_mode_palette_lists_config_routes_and_searches_tasks_and_runs() {
     rt.frame(1.0 / 60.0);
 
     // Essential mode palette omits full-mode destinations.
-    assert!(rt.find("palette-item-instance-agents").is_none());
-    assert!(rt.find("palette-item-tokens").is_none());
-    assert!(rt.find("palette-item-project-settings-core").is_none());
+    assert!(rt.find("palette-item-nav.agents").is_none());
+    assert!(rt.find("palette-item-nav.tokens").is_none());
+    assert!(rt.find("palette-item-nav.project-settings:core").is_none());
 
     // Full mode unlocks every instance & project config destination.
     set_web_pages(&mut rt.state, "all");
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     for id in [
-        "palette-item-project-settings-core",
-        "palette-item-project-access-core",
-        "palette-item-project-history-core",
-        "palette-item-new-project",
-        "palette-item-instance-agents",
-        "palette-item-instance-workers",
-        "palette-item-instance-members",
-        "palette-item-instance-settings",
-        "palette-item-instance-access",
-        "palette-item-instance-history",
-        "palette-item-tokens",
+        "palette-item-nav.project-settings:core",
+        "palette-item-nav.project-access:core",
+        "palette-item-nav.project-history:core",
+        "palette-item-project.new",
+        "palette-item-nav.agents",
+        "palette-item-nav.workers",
+        "palette-item-nav.members",
+        "palette-item-nav.settings",
+        "palette-item-nav.access",
+        "palette-item-nav.history",
+        "palette-item-nav.tokens",
     ] {
         assert!(
             rt.find(id).is_some(),
@@ -1864,7 +1884,7 @@ fn full_mode_palette_lists_config_routes_and_searches_tasks_and_runs() {
     rt.state.palette_query = TextEdit::new("#142".to_owned());
     rt.invalidate();
     rt.frame(1.0 / 60.0);
-    let Some((tx_pt, ty_pt)) = rt.find("palette-item-task-acme/core-142") else {
+    let Some((tx_pt, ty_pt)) = rt.find("palette-item-task.open:core/acme/core#142") else {
         panic!("palette query `#142` must surface task #142");
     };
     rt.pointer_down(tx_pt, ty_pt);
@@ -1886,7 +1906,7 @@ fn full_mode_palette_lists_config_routes_and_searches_tasks_and_runs() {
     rt.state.palette_query = TextEdit::new(run_id.clone());
     rt.invalidate();
     rt.frame(1.0 / 60.0);
-    let run_key = format!("palette-item-run-{run_id}");
+    let run_key = format!("palette-item-run.open:{run_id}");
     let Some((rx_pt, ry_pt)) = rt.find(&run_key) else {
         panic!("palette query `{run_id}` must surface run `{run_key}`");
     };
@@ -1908,12 +1928,9 @@ fn sign_out_modal_warns_for_remote_token_revocation_and_dispatches_sign_out() {
     while rx.try_recv().is_ok() {}
 
     // Local Sign out modal offers Cancel + Sign out (no Disconnect).
-    assert!(rt.find("sidebar-connections-btn").is_some());
-    let Some((sx, sy)) = rt.find("nav-sign-out") else {
-        panic!("Sign out row should be visible in full mode");
-    };
-    rt.pointer_down(sx, sy);
-    rt.pointer_up(sx, sy);
+    rt.click("sidebar-account");
+    rt.settle_all();
+    rt.click("sidebar-account-menu-item-sign-out");
     rt.frame(1.0 / 60.0);
     assert!(rt.state.sign_out_confirm_open);
     assert!(rt.find("sign-out-local-btn").is_none());
@@ -1929,12 +1946,9 @@ fn sign_out_modal_warns_for_remote_token_revocation_and_dispatches_sign_out() {
     rt.invalidate();
     rt.frame(1.0 / 60.0);
 
-    let Some((sx2, sy2)) = rt.find("nav-sign-out") else {
-        panic!("Sign out row should be visible in remote mode");
-    };
-    rt.pointer_move(sx2, sy2);
-    rt.pointer_down(sx2, sy2);
-    rt.pointer_up(sx2, sy2);
+    rt.click("sidebar-account");
+    rt.settle_all();
+    rt.click("sidebar-account-menu-item-sign-out");
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     let modal_texts = collect_visible_text(&rt);

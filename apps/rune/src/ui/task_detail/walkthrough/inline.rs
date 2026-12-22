@@ -5,7 +5,8 @@
 use rune::{Color, El, Span, TextStyle, col, rich, row, text};
 use usine_rune_core::walkthrough::{Inline, MdNode};
 
-use crate::theme::{UsineTheme, tone_border};
+use crate::theme::UsineTheme;
+use crate::ui::components::tone_pill;
 
 #[derive(Clone, Copy, Default)]
 struct ActiveStyle {
@@ -127,20 +128,9 @@ fn push_inline_into_rich(
     }
 }
 
-/// Renders a single standalone tag pill (used for field badges/tags, method chips, and i18n langs).
+/// Renders a field badge, a tag, or a method chip.
 pub fn tag_pill(label: &str, theme: &UsineTheme) -> El {
-    row()
-        .h(19.0)
-        .px(6.0)
-        .center_y()
-        .radius(999.0)
-        .fill(theme.colors.accent.alpha(0.14))
-        .border(1.0, tone_border(theme.colors.accent))
-        .child(
-            text(label.to_owned())
-                .font(theme.mono_sm())
-                .color(theme.colors.accent),
-        )
+    tone_pill(label, theme.colors.accent, theme)
 }
 
 /// Renders a slice of [`Inline`] nodes with explicit font and base text color.

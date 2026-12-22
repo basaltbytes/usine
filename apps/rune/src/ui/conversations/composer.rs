@@ -1,8 +1,9 @@
 //! New-conversation setup view, shared `PanelFooter` gating, and thread follow-up composer.
 
+use crate::ui::components::Callout;
 use chrono::Utc;
 use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, icon, row, text};
-use rune_kit::{Callout, ControlSize, IconButton, IconButtonVariant, ScrollBar, TextArea};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, ScrollBar, TextArea};
 use usine_rune_core::api::types::{ConversationView, draft_text};
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 use usine_rune_core::conversations::PendingMessage;
@@ -10,6 +11,7 @@ use usine_rune_core::conversations::PendingMessage;
 use super::attachments::with_files;
 use crate::state::{AppState, Composer};
 use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::Pill;
 use crate::ui::conversations::{handle_key as handle_conv_key, scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
 
@@ -32,6 +34,7 @@ fn panel_footer_el(
     state: &AppState,
     read_only_reason: Option<&str>,
     composer_child: El,
+    in_panel: bool,
     theme: &UsineTheme,
 ) -> Option<El> {
     let status = state.conversation_status.as_ref();
@@ -48,16 +51,31 @@ fn panel_footer_el(
         composer_child
     };
 
-    Some(
-        col()
-            .w_full()
-            .shrink_by(0.0)
+    let footer = col()
+        .w_full()
+        .shrink_by(0.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
+    Some(if in_panel {
+        footer
             .px(16.0)
             .py(12.0)
             .fill(theme.colors.panel)
-            .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-            .child(col().w_full().max_w(760.0).self_center().child(inner)),
-    )
+            .child(inner)
+    } else {
+        footer
+            .pt(10.0)
+            .pb(14.0)
+            .child(super::page_column(theme).child(inner))
+    })
+}
+
+/// The page's composer sits on the canvas, so its field takes the panel fill to stand out.
+fn composer_kit(in_panel: bool, theme: &UsineTheme) -> Kit {
+    let mut kit = theme.kit.clone();
+    if !in_panel {
+        kit.c.bg_base = theme.colors.panel;
+    }
+    kit
 }
 
 fn access_notice_text(state: &AppState) -> String {
@@ -92,8 +110,8 @@ pub fn new_conversation_view(
     let mut projects = state.conversation_projects().peekable();
     let creating = state.conversation_ui.creating_pending.is_some();
 
-    let back = in_panel.then(|| {
-        IconButton::new(&icons::ARROW_LEFT)
+    let header = if in_panel {
+        let back = IconButton::new(&icons::ARROW_LEFT)
             .variant(IconButtonVariant::GhostMuted)
             .control_size(ControlSize::Small)
             .label("Back to conversations")
@@ -102,16 +120,11 @@ pub fn new_conversation_view(
                 s.return_panel_to_inbox();
             })
             .build(&theme.kit)
-            .key("panel-new-back")
-    });
-    let header = super::pane_header(
-        "New conversation",
-        back,
-        None,
-        header_controls,
-        in_panel,
-        theme,
-    );
+            .key("panel-new-back");
+        super::panel_header("New conversation", Some(back), None, header_controls, theme)
+    } else {
+        super::page_title("New conversation", None, theme)
+    };
 
     let mut scope_pills = row().w_full().gap(6.0).flex_wrap().center_y();
 
@@ -170,20 +183,22 @@ pub fn new_conversation_view(
                 .min_w(0.0),
         );
 
-    let mut body_inner = col()
-        .w_full()
-        .max_w(760.0)
-        .self_center()
-        .px(16.0)
-        .py(16.0)
-        .gap(16.0)
-        .children(scope_section)
-        .child(notice);
+    let body_inner = if in_panel {
+        col().w_full().padding(16.0)
+    } else {
+        super::page_column(theme).pb(16.0)
+    };
+    let mut body_inner = body_inner.gap(16.0).children(scope_section).child(notice);
 
     if let Some(pending) = &state.conversation_ui.creating_pending {
         body_inner = body_inner.child(optimistic_unsent_bubble(pending, theme));
     }
 
+    let (fixed_header, page_header) = if in_panel {
+        (Some(header), None)
+    } else {
+        (None, Some(header))
+    };
     let body_scroll = col()
         .key(if in_panel {
             "panel-new-conv-scroll"
@@ -195,6 +210,7 @@ pub fn new_conversation_view(
         .shrink()
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: true })
+        .children(page_header)
         .child(body_inner)
         .scroll_bar_styled(theme.scroll_bar());
 
@@ -228,7 +244,7 @@ pub fn new_conversation_view(
         })
         .on_submit(move |s: &mut AppState, _| submit_new_conversation(s, in_panel))
         .trailing(send_btn)
-        .build(&theme.kit)
+        .build(&composer_kit(in_panel, theme))
         .key(if in_panel {
             "panel-new-conv-input"
         } else {
@@ -248,7 +264,7 @@ pub fn new_conversation_view(
     }
     composer_col = composer_col
         .child(with_files(textarea, Composer::New, files, creating, theme))
-        .child(crate::ui::transcript::composer::shortcut_hint(theme));
+        .child(crate::ui::transcript::composer::message_keys(theme));
 
     let mut root = col()
         .key(if in_panel {
@@ -261,7 +277,7 @@ pub fn new_conversation_view(
         .min_w(0.0)
         .h_full()
         .min_h(0.0)
-        .child(header)
+        .children(fixed_header)
         .child(body_scroll);
 
     let reason = if state.server.member_login.is_none() {
@@ -271,7 +287,7 @@ pub fn new_conversation_view(
     } else {
         read_only_reason(state, selected_scope.as_deref())
     };
-    if let Some(footer) = panel_footer_el(state, reason.as_deref(), composer_col, theme) {
+    if let Some(footer) = panel_footer_el(state, reason.as_deref(), composer_col, in_panel, theme) {
         root = root.child(footer);
     }
 
@@ -290,44 +306,14 @@ fn scope_pill_el(
         Some(pid) => format!("conv-scope-{}", sanitize_key_segment(pid)),
         None => "conv-scope-instance".to_owned(),
     };
-    let fill = if active {
-        theme.colors.accent.alpha(0.18)
-    } else {
-        theme.colors.surface.alpha(0.35)
-    };
-    let border = if active {
-        tone_border(theme.colors.accent)
-    } else {
-        theme.colors.border_input
-    };
-    let mut pill = row()
-        .key(key)
-        .h(28.0)
-        .px(8.0)
-        .gap(6.0)
-        .center_y()
-        .radius(999.0)
-        .fill(fill)
-        .border(1.0, border)
-        .child(scope_mark_el(state, project.as_deref(), 14.0, theme))
-        .child(
-            text(label)
-                .font(if active {
-                    theme.kit.ty.small_medium
-                } else {
-                    theme.kit.ty.small
-                })
-                .color(if active {
-                    theme.colors.text
-                } else {
-                    theme.colors.text_secondary
-                }),
-        );
+    let mut pill = Pill::choice(label, active, theme)
+        .lead(scope_mark_el(state, project.as_deref(), 14.0, theme))
+        .build(theme)
+        .key(key);
 
     if !disabled {
         let choice = project;
         pill = pill
-            .hover(theme.colors.surface.alpha(0.75))
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut AppState| {
                 s.conversation_ui.selected_scope = Some(choice.clone());
@@ -429,7 +415,7 @@ pub fn thread_composer_footer(
         })
         .on_submit(move |s: &mut AppState, _| submit_thread_message(s, &cid_submit))
         .trailing(action_btn)
-        .build(&theme.kit)
+        .build(&composer_kit(in_panel, theme))
         .key(if in_panel {
             "panel-conv-composer-input"
         } else {
@@ -472,13 +458,13 @@ pub fn thread_composer_footer(
             posting_in_flight,
             theme,
         ))
-        .child(crate::ui::transcript::composer::shortcut_hint(theme));
+        .child(crate::ui::transcript::composer::message_keys(theme));
 
     if let Some(meter) = usage.and_then(|usage| super::usage::context_meter(usage, theme)) {
         composer_col = composer_col.child(meter);
     }
     let reason = read_only_reason(state, conv.conversation.project_scope());
-    panel_footer_el(state, reason.as_deref(), composer_col, theme)
+    panel_footer_el(state, reason.as_deref(), composer_col, in_panel, theme)
 }
 
 pub(crate) fn read_only_reason(state: &AppState, project: Option<&str>) -> Option<String> {

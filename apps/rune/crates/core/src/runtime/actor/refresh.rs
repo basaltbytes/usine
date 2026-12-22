@@ -234,6 +234,26 @@ impl RuntimeActor {
         self.refresh_conversations();
     }
 
+    pub(super) fn report_conversations_offline(&self) {
+        if self.client.is_none() {
+            self.sink.emit(BackendEvent::ConversationsLoadFailed(
+                "Local server is not running".to_owned(),
+            ));
+        }
+    }
+
+    pub(super) fn select_conversation(&mut self, id: String) {
+        if self.client.is_none() {
+            self.sink.emit(BackendEvent::ConversationLoadFailed {
+                conversation_id: id.clone(),
+                error: crate::commands::ReadError::Failed("Local server is not running".to_owned()),
+            });
+        }
+        self.active_view.conversation_id = Some(id);
+        self.active_view.conversation_next_event = 0;
+        self.dispatch_refresh_slot(RefreshSlot::ActiveConversation, SlotOptions::default());
+    }
+
     pub(super) fn refresh_conversations(&mut self) {
         self.dispatch_refresh_slot(RefreshSlot::Conversations, SlotOptions::default());
         self.dispatch_refresh_slot(RefreshSlot::UnreadConversations, SlotOptions::default());
@@ -451,7 +471,7 @@ impl RuntimeActor {
                 }
                 RefreshSlot::ActiveConversation => {
                     if let Some((cid, conv_after)) = active_conv {
-                        ctx.fetch_conversation(&cid, conv_after).await;
+                        success = ctx.fetch_conversation(&cid, conv_after).await;
                     }
                 }
                 RefreshSlot::Setup => {

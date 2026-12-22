@@ -1,15 +1,14 @@
-//! Worker operational read summary card: slot occupancy, core facts, provisioner, container, and gateway facts.
+//! Read-only worker facts: core settings, provisioner, container, and gateway.
 
-use rune::{Color, El, col, el, icon, row, text};
-use rune_kit::Callout;
+use rune::{Color, col, text};
 use serde_json::Value;
 use usine_rune_core::api::types::{ContainerLimitsView, ContainerView, WorkerConfigurationView};
 
-use super::helpers::{prov_bool, prov_str, provisioner_tag, slot_cells_el, worker_kind_label};
+use super::helpers::{prov_bool, prov_str, provisioner_tag, worker_kind_label};
+use crate::slots::InspectorSection;
 use crate::state::machine_provider_label;
-use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::surface_card;
-use crate::ui::settings::editor::{fact_row, field_divider, settings_card, status_pill};
+use crate::theme::UsineTheme;
+use crate::ui::settings::editor::{fact_row, field_divider, status_pill};
 
 fn format_container_limits_summary(
     container: &ContainerView,
@@ -65,113 +64,11 @@ fn format_container_limits_summary(
     (shown, derived_note)
 }
 
-pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
-    let mut header_badges = row().gap(6.0).center_y().child(status_pill(
-        worker_kind_label(&worker.kind),
-        theme.colors.accent,
-        theme,
-    ));
-    if worker.paused {
-        header_badges = header_badges.child(status_pill("Paused", theme.colors.warning, theme));
-    }
-
-    let mut body = col().w_full().gap(12.0);
-
-    if worker.kind == "exe.dev" {
-        body = body.child(
-            Callout::warning()
-                .title("Unsupported legacy worker kind")
-                .description("This version of usine does not run exe.dev workers. Edit this worker to change its kind, or delete it.")
-                .build(&theme.kit)
-                .key("worker-legacy-exedev-notice"),
-        );
-    }
-
-    if worker.paused {
-        body = body.child(
-            row()
-                .w_full()
-                .px(12.0)
-                .py(8.0)
-                .gap(8.0)
-                .center_y()
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.warning.alpha(0.09))
-                .border(1.0, tone_border(theme.colors.warning))
-                .child(icon(&icons::PAUSE, 14.0).color(theme.colors.warning))
-                .child(
-                    text(
-                        "This worker takes no new attempts while paused. Running attempts finish.",
-                    )
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.warning)
-                    .wrap(),
-                ),
-        );
-    }
-
-    // Slot occupancy section
-    let slots_block = if let Some(slots) = worker.slots.as_ref() {
-        let ratio = if slots.capacity == 0 {
-            0.0_f32
-        } else {
-            (slots.leased as f32 / slots.capacity as f32).clamp(0.0, 1.0)
-        };
-        let slot_noun = if slots.capacity == 1 { "slot" } else { "slots" };
-        surface_card(col(), theme)
-            .w_full()
-            .gap(8.0)
-            .padding(12.0)
-            .child(
-                row()
-                    .w_full()
-                    .justify_between()
-                    .center_y()
-                    .flex_wrap()
-                    .gap(8.0)
-                    .child(
-                        row()
-                            .gap(12.0)
-                            .center_y()
-                            .child(slot_cells_el(slots, theme))
-                            .child(
-                                text(format!(
-                                    "{} of {} {slot_noun} in use",
-                                    slots.leased, slots.capacity
-                                ))
-                                .font(theme.tabular_sm())
-                                .color(theme.colors.text),
-                            ),
-                    )
-                    .child(
-                        text(format!("{}% occupied", (ratio * 100.0).round() as u64))
-                            .font(theme.tabular_xs())
-                            .color(theme.colors.text_muted),
-                    ),
-            )
-            .child(
-                row()
-                    .w_full()
-                    .h(6.0)
-                    .radius(999.0)
-                    .fill(theme.colors.surface)
-                    .clip_soft(0.0)
-                    .child(el().h(6.0).grow(ratio.max(0.0001)).fill(if ratio > 0.0 {
-                        theme.colors.run_active
-                    } else {
-                        Color::TRANSPARENT
-                    }))
-                    .child(el().h(6.0).grow((1.0 - ratio).max(0.0001))),
-            )
-    } else {
-        surface_card(row(), theme).w_full().px(12.0).py(8.0).child(
-            text("No attempts run until GitHub setup is complete.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted),
-        )
-    };
-    body = body.child(slots_block);
-
+/// The stored connection settings, for people who can't edit them.
+pub(super) fn worker_facts_section(
+    worker: &WorkerConfigurationView,
+    theme: &UsineTheme,
+) -> InspectorSection {
     // Core & SSH facts
     let mut facts = col()
         .w_full()
@@ -186,16 +83,9 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
         .child(field_divider(theme))
         .child(fact_row(
             "Max concurrent attempts",
-            text(if worker.provisioner.is_some() {
-                format!(
-                    "{} at the same time (one machine each)",
-                    worker.max_concurrent_attempts
-                )
-            } else {
-                format!("{} at the same time", worker.max_concurrent_attempts)
-            })
-            .font(theme.tabular_sm())
-            .color(theme.colors.text),
+            text(worker.max_concurrent_attempts.to_string())
+                .font(theme.tabular_sm())
+                .color(theme.colors.text),
             theme,
         ));
 
@@ -272,54 +162,42 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
                 if let Some(st) = prov_str(prov, "serverType", "server_type") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Server type",
-                        text(st.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(st.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
                 if let Some(loc) = prov_str(prov, "location", "location") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Location",
-                        text(loc.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(loc.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
                 if let Some(img) = prov_str(prov, "image", "image") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Image",
-                        text(img.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(img.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
                 if let Some(ssh_key) = prov_str(prov, "sshKey", "ssh_key") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "SSH key",
-                        text(ssh_key.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(ssh_key.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
                 if let Some(net) = prov_str(prov, "network", "network") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Network",
-                        text(net.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(net.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
                 if let Some(fw) = prov_str(prov, "firewall", "firewall") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Firewall",
-                        text(fw.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(fw.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
@@ -328,27 +206,21 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
                 if let Some(snap) = prov_str(prov, "snapshot", "snapshot") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Snapshot",
-                        text(snap.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(snap.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
                 if let Some(reg) = prov_str(prov, "region", "region") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Region",
-                        text(reg.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(reg.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
                 if let Some(sz) = prov_str(prov, "size", "size") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Size",
-                        text(sz.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(sz.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
@@ -368,18 +240,14 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
                 if let Some(sz) = prov_str(prov, "size", "size") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Size",
-                        text(sz.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(sz.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
                 if let Some(snap) = prov_str(prov, "snapshot", "snapshot") {
                     facts = facts.child(field_divider(theme)).child(fact_row(
                         "Snapshot",
-                        text(snap.to_owned())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                        mono_fact(snap.to_owned(), theme.colors.text),
                         theme,
                     ));
                 }
@@ -390,9 +258,10 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
         if let Some(token_env) = prov_str(prov, "tokenEnv", "token_env") {
             facts = facts.child(field_divider(theme)).child(fact_row(
                 "API token variable",
-                text(format!("Read from {token_env}"))
-                    .font(theme.mono_sm())
-                    .color(theme.colors.text_secondary),
+                mono_fact(
+                    format!("Read from {token_env}"),
+                    theme.colors.text_secondary,
+                ),
                 theme,
             ));
         }
@@ -439,14 +308,19 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
         ));
         let mut limits_col = col().gap(2.0).items_end();
         if let Some(s) = shown_limits {
-            limits_col =
-                limits_col.child(text(s).font(theme.tabular_sm()).color(theme.colors.text));
+            limits_col = limits_col.child(
+                text(s)
+                    .font(theme.tabular_sm())
+                    .color(theme.colors.text)
+                    .wrap(),
+            );
         }
         if let Some(d) = derived_note {
             limits_col = limits_col.child(
                 text(d)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.text_faint),
+                    .color(theme.colors.text_faint)
+                    .wrap(),
             );
         }
         facts = facts.child(field_divider(theme)).child(fact_row(
@@ -492,13 +366,5 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
         }
     }
 
-    body = body.child(facts);
-
-    settings_card(
-        "Worker status & configuration",
-        None,
-        Some(header_badges),
-        body,
-        theme,
-    )
+    InspectorSection::new(facts).title("Connection")
 }

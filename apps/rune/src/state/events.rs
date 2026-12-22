@@ -312,6 +312,7 @@ impl AppState {
             }
             BackendEvent::AgentsLoaded(agents) => {
                 self.agents = agents;
+                self.load_sidebar_configuration();
             }
             BackendEvent::FlowProjectLoaded {
                 project,
@@ -415,7 +416,14 @@ impl AppState {
                 self.review_sent(request, result.map(|()| None))
             }
             BackendEvent::ConversationsLoaded(list) => self.on_conversations_loaded(list),
+            BackendEvent::ConversationsLoadFailed(error) => {
+                self.on_conversations_load_failed(error);
+            }
             BackendEvent::ConversationLoaded(conv) => self.on_conversation_loaded(conv),
+            BackendEvent::ConversationLoadFailed {
+                conversation_id,
+                error,
+            } => self.on_conversation_load_failed(conversation_id, error),
             BackendEvent::ConversationCreated {
                 conversation,
                 origin,
@@ -462,13 +470,14 @@ impl AppState {
             }
             BackendEvent::PreferencesLoaded {
                 folded_lanes,
+                folded_sidebar,
                 reader,
             } => {
+                self.sidebar_ui.folded = folded_sidebar;
                 self.reader_memory = reader;
-                for (key, folded) in folded_lanes {
-                    self.board_ui.fold_overrides.entry(key).or_insert(folded);
-                }
+                self.board_ui.fold_overrides = folded_lanes.into_iter().collect();
             }
+            BackendEvent::OperatorConfigLoaded(config) => self.apply_operator_config(config, tx),
             BackendEvent::ConversationEventsLoaded {
                 conversation_id,
                 events,
@@ -504,6 +513,9 @@ impl AppState {
                 self.session_loaded = true;
                 self.signed_out = false;
                 self.server.member_login = session.member.map(|member| member.login);
+                if self.configuration.is_none() {
+                    self.load_sidebar_configuration();
+                }
             }
             BackendEvent::StatisticsLoaded { window, result } => {
                 let matches_overview = window == self.statistics.window;
@@ -555,7 +567,7 @@ impl AppState {
                 identifier,
                 result,
             } => self.on_configuration_entity_loaded(kind, identifier, result),
-            BackendEvent::EntityRevisionLoaded(change) => self.on_entity_revision(change),
+            BackendEvent::EntityRevisionsLoaded(change) => self.on_entity_revisions(change),
             BackendEvent::ConfigurationDraftChecked { request, result } => {
                 crate::ui::settings::editor::apply_draft(self, request, result);
             }
@@ -644,6 +656,10 @@ impl AppState {
                 if let Some(err) = error {
                     self.push_toast(format!("Sign out: {err}"), true);
                 }
+            }
+            // The target is the same, so the page and the drafts stay.
+            BackendEvent::RunningConnectionRelinked { id } => {
+                self.running_connection_id = Some(id);
             }
             BackendEvent::ConnectionsUpdated {
                 connections,
@@ -742,6 +758,7 @@ impl AppState {
             self.anchor_unclocked_toasts(tx.clock());
             crate::ui::live_clock::sync_toast_wake(self, tx);
         }
+        self.sync_dock_badge();
         self.sync_refresh_wake(tx);
         arm_wake_if_needed(self, tx);
     }

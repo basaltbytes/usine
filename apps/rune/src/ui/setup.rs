@@ -8,7 +8,7 @@ mod providers;
 mod recovery;
 
 use rune::{El, Icon, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use serde_json::Value;
 use usine_rune_core::api::types::SetupStateView;
 use usine_rune_core::commands::{AppCommand, BrowserAuthState, SetupManifestState};
@@ -16,8 +16,8 @@ use usine_rune_core::commands::{AppCommand, BrowserAuthState, SetupManifestState
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    loading_skeleton_panel, nested_standard_card, open_external_url, page_heading, page_scroll,
-    standard_card, status_badge, surface_card,
+    Callout, loading_skeleton_panel, nested_standard_card, open_external_url, page_heading,
+    page_scroll, standard_card, status_badge, surface_card,
 };
 
 use providers::providers_section;
@@ -297,7 +297,7 @@ fn labeled_input(
             text(msg.to_owned())
                 .font(theme.kit.ty.small)
                 .color(color)
-                .wrap()
+                .wrap_anywhere()
                 .w_full(),
         );
     }

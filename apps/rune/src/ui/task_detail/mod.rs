@@ -26,6 +26,7 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     compact_empty_state, empty_state, item_mark_el, loading_skeleton_panel, open_external_url,
     page_frame, page_scroll, page_tab, page_tabs, section_heading, standard_card, status_badge,
+    tone_pill,
 };
 use crate::ui::run::parts::short_prefix;
 
@@ -152,7 +153,7 @@ pub fn view(
     let mut content = col().key("task-detail-content");
     if let Some(ReadError::Failed(error)) = &task_state.load_error {
         content = content.child(
-            rune_kit::Callout::danger()
+            crate::ui::components::Callout::danger()
                 .role("alert")
                 .title("Could not refresh the task")
                 .description(error.clone())
@@ -538,19 +539,11 @@ fn task_result_card(
     }
 
     if pr.conflicting {
-        meta = meta.child(
-            row()
-                .h(20.0)
-                .px(6.0)
-                .center_y()
-                .radius(999.0)
-                .fill(theme.colors.run_failed.alpha(0.14))
-                .child(
-                    text("Conflicts with base")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_failed),
-                ),
-        );
+        meta = meta.child(tone_pill(
+            "Conflicts with base",
+            theme.colors.run_failed,
+            theme,
+        ));
     }
 
     header = header.child(meta);

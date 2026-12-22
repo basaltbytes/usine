@@ -1,7 +1,9 @@
-use rune::{Key, KeyEvent, Mods};
+use rune::{Key, KeyEvent, Mods, Runtime};
 use usine_rune_core::commands::AppCommand;
 
 use super::{build_loops_runtime, click_key};
+use crate::state::{AppState, Route};
+use crate::ui::tests::shortcut;
 
 #[test]
 fn clicking_loop_header_opens_drawer_and_close_or_escape_dismisses_it() {
@@ -543,6 +545,10 @@ fn repository_selector_copies_a_field_without_changing_the_loop() {
     rt.state.loops_ui.drawer_sections_open = [false, false, false, true];
     rt.invalidate();
     rt.frame(0.1);
+    // The button sits below the fold of the drawer.
+    let (x, y) = rt.find("flow-loop-drawer").expect("loop drawer");
+    rt.wheel(x, y, -120.0);
+    rt.frame(0.1);
     rt.click("drawer-selector-fields-btn");
     let (x, y) = rt.find("drawer-selector-fields-btn").expect("field button");
     rt.wheel(x, y, -300.0);
@@ -571,4 +577,110 @@ fn prompt_picker_inserts_a_nested_field_as_a_template_expression() {
     assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|command| matches!(command,
         AppCommand::CheckLoopDraft { value: Some(value), .. } if value["body"] == "{{ item.labels.nodes[0].name }}"
     )));
+}
+
+fn click_in_drawer(rt: &mut Runtime<AppState>, key: &str) {
+    rt.update(|_, tx| tx.scroll_center_in_instant("loop-drawer-scroll", key));
+    rt.frame(1.0 / 60.0);
+    click_key(rt, key);
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+}
+
+#[test]
+fn page_shortcuts_work_once_an_outcome_form_is_out_of_sight() {
+    type Hide = fn(&mut Runtime<AppState>);
+    let hides: [(&str, Hide); 6] = [
+        ("YAML", |rt| click_key(rt, "drawer-mode-seg/segment1")),
+        ("the list", |rt| click_key(rt, "loops-view-switch/segment1")),
+        ("the list, after a discard", |rt| {
+            click_in_drawer(rt, "drawer-trig-without-rm-blocked");
+            click_key(rt, "loops-view-switch/segment1");
+            click_key(rt, "leave-guard-discard-btn");
+        }),
+        ("Edit as text", |rt| {
+            click_key(rt, "drawer-actions-btn");
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            click_key(rt, "drawer-actions-menu-item-edit");
+        }),
+        ("a folded section", |rt| {
+            click_in_drawer(rt, "drawer-section-toggle-2")
+        }),
+        ("a deleted loop", |rt| {
+            rt.state.loops_ui.handle_loop_deleted("core", "core/review");
+            rt.invalidate();
+            rt.frame(1.0 / 60.0);
+        }),
+    ];
+    for (name, hide) in hides {
+        let (mut rt, _rx) = build_loops_runtime("loops");
+        crate::ui::loops::state::open_loop_drawer(&mut rt.state, "core/review");
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        click_in_drawer(&mut rt, "drawer-add-outcome-btn");
+        assert!(rt.find("outcome-form").is_some(), "{name}");
+        let press_overview = |rt: &mut Runtime<AppState>| {
+            rt.key(crate::ui::tests::shortcut('1'));
+            rt.frame(1.0 / 60.0);
+        };
+        press_overview(&mut rt);
+        assert_ne!(rt.state.route, Route::Overview, "{name}");
+        hide(&mut rt);
+        rt.settle_all();
+        assert!(rt.find("outcome-form").is_none(), "{name}");
+        press_overview(&mut rt);
+        assert_eq!(rt.state.route, Route::Overview, "{name}");
+    }
+}
+
+/// Catches a control that goes dead beside an open form: only keys wait for it.
+#[test]
+fn a_press_works_beside_an_open_outcome_form() {
+    for control in ["status-running", "nav-overview", "toolbar-palette"] {
+        let (mut rt, _rx) = build_loops_runtime("loops");
+        crate::ui::loops::state::open_loop_drawer(&mut rt.state, "core/review");
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        click_in_drawer(&mut rt, "drawer-add-outcome-btn");
+        assert!(crate::ui::loops::form_open(&rt.state));
+        rt.key(shortcut('k'));
+        rt.key(shortcut('1'));
+        assert!(!rt.state.palette_open && rt.state.route != Route::Overview);
+        click_key(&mut rt, control);
+        if control == "toolbar-palette" {
+            assert!(rt.state.palette_open);
+        } else {
+            assert_eq!(rt.state.route, Route::Overview, "{control}");
+        }
+    }
+}
+
+#[test]
+fn a_half_typed_outcome_comes_back_from_the_yaml_and_the_list() {
+    for control in ["drawer-mode-seg", "loops-view-switch"] {
+        let (mut rt, _rx) = build_loops_runtime("loops");
+        crate::ui::loops::state::open_loop_drawer(&mut rt.state, "core/review");
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        click_in_drawer(&mut rt, "drawer-add-outcome-btn");
+        click_in_drawer(&mut rt, "outcome-form-name");
+        rt.paste("half-typed");
+        rt.frame(1.0 / 60.0);
+        for segment in ["segment1", "segment0"] {
+            click_key(&mut rt, &format!("{control}/{segment}"));
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            let shown = rt.find("outcome-form").is_some();
+            assert_eq!(shown, segment == "segment0", "{control}");
+        }
+        let elements = rt.elements();
+        let typed = elements
+            .iter()
+            .any(|e| e.text.as_deref() == Some("half-typed"));
+        assert!(typed, "{control}");
+    }
 }

@@ -1,5 +1,5 @@
 //! Full 1:1 Kanban Board matching `apps/web/src/features/projects/board.page.tsx`:
-//! themed canvas, transparent 272px columns, panel cards, optimistic drag-and-drop
+//! themed canvas, transparent columns, panel cards, optimistic drag-and-drop
 //! with `Live<[f32; 2]>` overlay, inline foldable `LaneRail`, vector `FlowArrow`, `CardMenu`
 //! popover + Cancel confirmation dialog, and `UncardedRuns` table.
 
@@ -15,20 +15,22 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 
-use rune::{El, ScrollSpec, col, el, row, text};
-use rune_kit::{Callout, ControlSize, IconButton, IconButtonVariant, ScrollBar};
+use crate::ui::components::Callout;
+use rune::{El, ScrollSpec, col, row, text};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::api::types::{
     BoardLaneView, BoardTaskView, FactoryOverview, LabelView, LoopView, ProjectView,
     order_board_lanes,
 };
 use usine_rune_core::commands::AppCommand;
 
-use crate::state::{AppState, BoardMovePhase, TrackedBoardMove};
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::state::{AppState, BoardMovePhase, Route, TrackedBoardMove};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::board::card::task_stall;
 use crate::ui::board::column::{BoardColumnParams, board_column};
 use crate::ui::components::{
     empty_state, loading_skeleton_panel, page_frame, page_header, repository_mark_with_pixels,
+    status_badge,
 };
 
 /// Renders the project's Kanban Board and mounts any active board overlays (card menu, cancel
@@ -139,9 +141,10 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
     let mut columns_row = row()
         .key("board-columns-row")
         .h_full()
-        .px(24.0)
+        .pl(24.0)
+        .pr(8.0)
         .pb(16.0)
-        .gap(12.0)
+        .gap(10.0)
         .items_stretch();
 
     if lanes.is_empty() {
@@ -215,6 +218,16 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
     page
 }
 
+/// Returns whether [`mount_overlays`] shows a dialog.
+pub fn dialog_open(state: &AppState) -> bool {
+    let Route::Board { project } = &state.route else {
+        return false;
+    };
+    state.project_by_id(project).is_some_and(|project| {
+        state.board_ui.confirm_cancel.is_some() || issue::open_draft(state, project).is_some()
+    })
+}
+
 /// Mounts active Board overlays (card `⋯` menu, cancel confirmation dialog, floating `DraggedCard`)
 /// above the non-modal `RunDrawer` so interactive board menus, dialogs, and drags stay on top.
 pub fn mount_overlays(
@@ -277,9 +290,7 @@ pub fn mount_overlays(
         );
     }
 
-    if !read_only && issue::allowed(project) {
-        issue::mount_dialog(state, project, theme, overlays);
-    }
+    issue::mount_dialog(state, project, theme, overlays);
 
     if let Some(confirm) = &state.board_ui.confirm_cancel {
         menu::mount_cancel_dialog(confirm, theme, overlays);
@@ -333,28 +344,8 @@ fn board_header(
     );
 
     if project.status == "needs-you" {
-        meta = meta.child(
-            row()
-                .key("board-needs-attention-badge")
-                .h(22.0)
-                .px(8.0)
-                .gap(6.0)
-                .center_y()
-                .radius(999.0)
-                .fill(theme.colors.needs_you.alpha(0.13))
-                .border(1.0, tone_border(theme.colors.needs_you))
-                .child(
-                    el().size(6.0, 6.0)
-                        .radius(999.0)
-                        .fill(theme.colors.needs_you)
-                        .a11y_hidden(),
-                )
-                .child(
-                    text("Needs attention")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.needs_you),
-                ),
-        );
+        meta =
+            meta.child(status_badge("needs-you", None, theme).key("board-needs-attention-badge"));
     }
 
     let actions = (!state.in_setup() && issue::allowed(project))

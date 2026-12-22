@@ -5,6 +5,7 @@
 mod actions;
 mod details;
 
+pub(crate) use actions::asks_to_confirm;
 pub(super) use details::mount_details;
 use details::{need_heading, reading_actions};
 
@@ -14,7 +15,9 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{FailureView, NeedView, OperatorView};
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
-use crate::state::{AppState, NeedAction, NeedStatus, Route};
+use crate::commands::ids;
+use crate::commands::page::{self, PageButton};
+use crate::state::{AppState, NeedAction, NeedStatus};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, panel_card, section_heading};
 use crate::ui::live_clock::LiveClockKind;
@@ -160,15 +163,20 @@ pub(super) fn need_groups(
     groups
 }
 
+/// What the keys and commands of an entry name it by.
+fn need_key(need: &NeedView) -> String {
+    if need.id().is_empty() {
+        need.attention_id()
+    } else {
+        need.id().to_owned()
+    }
+}
+
 /// Renders one active attention item, either as a full Overview card (`compact == false`) or a
 /// dense `NotificationTray` list row (`compact == true`).
 pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: &UsineTheme) -> El {
     let prefix = if compact { "tray-need" } else { "need" };
-    let need_id = if need.id().is_empty() {
-        need.attention_id()
-    } else {
-        need.id().to_owned()
-    };
+    let need_id = need_key(need);
     let (title, detail_line) = resolve_need_copy(need, state);
     let meta = need_meta_row(need, state, theme);
     let actions = build_active_need_actions(need, state, prefix, &title, compact, theme);
@@ -278,11 +286,7 @@ pub(super) fn render_dismissed_card(
     prefix: &str,
     theme: &UsineTheme,
 ) -> El {
-    let key_id = if need.id().is_empty() {
-        need.attention_id()
-    } else {
-        need.id().to_owned()
-    };
+    let key_id = need_key(need);
     let attention_id = need.attention_id();
     let revision = need.attention_revision();
     let can_undo = need.can_undo_dismiss();
@@ -297,25 +301,22 @@ pub(super) fn render_dismissed_card(
                 .key(format!("{prefix}-dismissed-open-run-{key_id}")),
         );
     }
+    let undo = ids::NEED_UNDO_DISMISS.on(&key_id);
+    let undo_title = format!("Undo · {title}");
+    let takes = page::takes(undo.clone(), &undo_title, status.busy(), Some(&can_undo));
+    let undo_run = need.run_id().map(str::to_owned);
     let mut undo_btn = Button::new(status.pending().map_or("Undo", NeedAction::label))
         .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Small)
-        .disabled(status.busy() || !can_undo.allowed);
+        .page_action(undo, undo_title, takes, move |s| {
+            s.start_need_action(NeedAction::Undo {
+                id: attention_id.clone(),
+                revision: revision.clone(),
+                run_id: undo_run.clone(),
+            });
+        });
     if let Some(reason) = can_undo.reason_plain() {
         undo_btn = undo_btn.help(reason);
-    }
-    if can_undo.allowed {
-        undo_btn = undo_btn.on_press({
-            let id = attention_id.clone();
-            let run_id = need.run_id().map(str::to_owned);
-            move |s: &mut AppState| {
-                s.start_need_action(NeedAction::Undo {
-                    id: id.clone(),
-                    revision: revision.clone(),
-                    run_id: run_id.clone(),
-                });
-            }
-        });
     }
     actions = actions.child(
         undo_btn

@@ -143,6 +143,7 @@ pub fn choice_pills(
             .key(opt_key)
             .role("radio")
             .label(label.clone())
+            .checked(active)
             .h(24.0)
             .px(8.0)
             .center()
@@ -159,7 +160,7 @@ pub fn choice_pills(
                     } else {
                         theme.colors.text_muted
                     })
-                    .single_line(),
+                    .nowrap(),
             );
 
         if active {

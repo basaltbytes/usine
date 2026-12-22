@@ -1,5 +1,5 @@
 use rune::{El, TextEdit, col, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 
 use usine_rune_core::api::types::{
     ProviderEntryView, ProviderLoginView, ProviderStatusView, ProviderTargetView,
@@ -9,7 +9,7 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    empty_state, nested_standard_card, section_heading, standard_card, status_badge,
+    Callout, empty_state, nested_standard_card, section_heading, standard_card, status_badge,
 };
 
 use super::{
@@ -184,7 +184,7 @@ fn provider_entry_card(
             text(err.clone())
                 .font(theme.kit.ty.small)
                 .color(theme.colors.run_failed)
-                .wrap()
+                .wrap_anywhere()
                 .w_full(),
         );
     }

@@ -2,17 +2,17 @@
 //! editor scaffold (structured form + YAML/Markdown/JSON text mode, conflict resolution,
 //! validation diagnostics, preflight/restart notices, delete confirmation, and 2-step create).
 
-use rune::{Chord, ChordKey, ChordMod};
 use serde_json::{Map, Value};
-
-pub(crate) const SAVE_SHORTCUT: Chord = Chord::new(ChordKey::Enter).with(ChordMod::Primary);
 
 mod create;
 mod diagnostics;
 mod diff;
+mod document;
 mod draft;
 pub(crate) use draft::{DraftCheck, apply_draft, poll_draft};
+mod parts;
 mod primitives;
+mod section;
 mod shell;
 mod text;
 
@@ -24,10 +24,15 @@ pub use self::diagnostics::render_write_error_banner;
 pub use self::diff::{
     DiffLine, DiffLineKind, compute_line_diff, format_revision_value, unified_diff_view,
 };
+pub(crate) use self::document::{
+    EntityDocument, can_replace_open, document_editable, entity_document, entity_entries,
+    shows_source,
+};
 pub use self::primitives::{
     EditorLayout, choice_pills, fact_row, field_block, field_divider, field_row, settings_card,
     settings_page, settings_page_header, status_pill, toggle_switch, two_step_danger_button,
 };
+pub(crate) use self::section::FormSection;
 pub use self::shell::{
     EntityEditorConfig, dispatch_entity_save, entity_editor_shell, field_problem,
 };

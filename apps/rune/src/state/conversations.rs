@@ -7,10 +7,10 @@ use usine_rune_core::api::types::{
     ConversationEventEntry, ConversationListEntry, ConversationStatusView, ConversationView,
     ProjectView, TurnEventPayload,
 };
-use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
+use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin, ReadError};
 use usine_rune_core::conversations::PendingMessage;
 
-use super::{AppState, DisclosureState, Route};
+use super::{AppState, ConversationTarget, Destination, DisclosureState, Route};
 
 /// Active screen inside the slide-over `ConversationPanel`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,7 +54,8 @@ pub struct ConversationUiState {
     pub inbox_loading: bool,
     pub inbox_loaded: bool,
     pub inbox_error: Option<String>,
-    pub thread_loading: Option<String>,
+    /// The failed read of the conversation on screen, by conversation.
+    pub thread_error: Option<(String, ReadError)>,
     pub creating_pending: Option<PendingMessage>,
     /// Optimistic unsent reply per conversation while POST is in flight.
     pub posting_pending: HashMap<String, PendingMessage>,
@@ -91,7 +92,7 @@ impl Default for ConversationUiState {
             inbox_loading: false,
             inbox_loaded: false,
             inbox_error: None,
-            thread_loading: None,
+            thread_error: None,
             creating_pending: None,
             posting_pending: HashMap::new(),
             posted_messages: HashMap::new(),
@@ -259,7 +260,6 @@ impl AppState {
         self.new_conversation_input.focused = false;
         if self.route != Route::Conversations {
             self.conversation_ui.selected_conversation_id = None;
-            self.conversation_ui.thread_loading = None;
         }
     }
 
@@ -285,7 +285,6 @@ impl AppState {
                 if self.route != Route::Conversations {
                     self.save_active_composer_draft();
                     self.conversation_ui.selected_conversation_id = None;
-                    self.conversation_ui.thread_loading = None;
                 }
             }
         }
@@ -296,7 +295,6 @@ impl AppState {
         if self.route != Route::Conversations {
             self.save_active_composer_draft();
             self.conversation_ui.selected_conversation_id = None;
-            self.conversation_ui.thread_loading = None;
         }
         self.conversation_panel.open = false;
         self.conversation_ui.confirm_cancel_turn = None;
@@ -330,13 +328,13 @@ impl AppState {
             self.composer_input = TextEdit::new(restored_draft);
         }
         self.conversation_ui.selected_conversation_id = Some(conversation_id.clone());
+        self.conversation_ui.thread_error = None;
 
         let already_loaded = self
             .active_conversation
             .as_ref()
             .is_some_and(|c| c.conversation.id == conversation_id);
         if !already_loaded {
-            self.conversation_ui.thread_loading = Some(conversation_id.clone());
             self.conversation_ui.at_bottom = true;
             self.conversation_ui.unread_updates = 0;
         } else if let Some(active) = self.active_conversation.clone() {
@@ -346,57 +344,69 @@ impl AppState {
         self.send(AppCommand::SelectConversation(conversation_id));
     }
 
+    /// Selects the conversation that loaded last when the page would show none.
+    pub fn resume_conversation(&mut self) {
+        if !self.creating_conversation
+            && self.conversation_ui.selected_conversation_id.is_none()
+            && let Some(active) = &self.active_conversation
+        {
+            self.select_conversation_thread(active.conversation.id.clone());
+        }
+    }
+
+    /// Returns whether a new conversation is written or on its way: a message that fails to send
+    /// comes back as the draft.
+    fn has_new_conversation_draft(&self) -> bool {
+        let files = &self.conversation_ui.new_files;
+        self.conversation_ui.creating_pending.is_some()
+            || !self.new_conversation_input.text.trim().is_empty()
+            || !files.files.is_empty()
+            || files.reading.is_some()
+    }
+
+    /// Fixes the scope of a draft that took it from the page on screen, before the page changes.
+    pub(super) fn keep_draft_scope(&mut self) {
+        if self.conversation_ui.selected_scope.is_none() && self.has_new_conversation_draft() {
+            self.conversation_ui.selected_scope = Some(self.default_new_conversation_scope());
+        }
+    }
+
     /// Switches to the "New conversation" composer in either the slide-over panel or the full page.
+    /// An unsent draft keeps its text, files, and scope.
     pub fn start_new_conversation_view(&mut self, in_panel: bool) {
         self.save_active_composer_draft();
-        self.conversation_ui.new_error = None;
-        self.conversation_ui.selected_scope = None;
         self.conversation_ui.confirm_cancel_turn = None;
-        if self.conversation_ui.creating_pending.is_none() {
+        if !self.has_new_conversation_draft() {
+            self.conversation_ui.new_error = None;
+            self.conversation_ui.selected_scope = None;
             self.conversation_ui.new_files = Default::default();
+            self.new_conversation_input = TextEdit::default();
         }
-        self.new_conversation_input = TextEdit::default();
         self.new_conversation_input.focused = true;
         if in_panel {
             self.conversation_panel.open = true;
             self.conversation_panel.view = ConversationPanelView::New;
             if self.route != Route::Conversations {
                 self.conversation_ui.selected_conversation_id = None;
-                self.conversation_ui.thread_loading = None;
             }
         } else {
             self.creating_conversation = true;
             self.conversation_ui.selected_conversation_id = None;
-            self.conversation_ui.thread_loading = None;
         }
     }
 
-    /// Pops the slide-over `ConversationPanel` out onto the full `Route::Conversations` page,
-    /// preserving the active thread or new-conversation view.
+    /// Opens the page on what the slide-over `ConversationPanel` shows.
     pub fn pop_out_conversation_panel(&mut self) {
-        let current_view = self.conversation_panel.view.clone();
-        self.conversation_panel.open = false;
-        match current_view {
-            ConversationPanelView::New => {
-                self.creating_conversation = true;
-                self.conversation_ui.selected_conversation_id = None;
+        let destination = match &self.conversation_panel.view {
+            ConversationPanelView::New => Destination::Conversation(ConversationTarget::New {
+                scope: Some(self.default_new_conversation_scope()),
+            }),
+            ConversationPanelView::Thread(id) => {
+                Destination::Conversation(ConversationTarget::Existing(id.clone()))
             }
-            ConversationPanelView::Thread(cid) => {
-                self.creating_conversation = false;
-                self.conversation_ui.selected_conversation_id = Some(cid.clone());
-                let matches_active = self
-                    .active_conversation
-                    .as_ref()
-                    .is_some_and(|c| c.conversation.id == cid);
-                if !matches_active {
-                    self.select_conversation_thread(cid);
-                }
-            }
-            ConversationPanelView::Inbox => {
-                self.creating_conversation = false;
-            }
-        }
-        self.request_navigate(Route::Conversations);
+            ConversationPanelView::Inbox => Destination::Route(Route::Conversations),
+        };
+        self.request_destination(destination);
     }
 
     pub fn conversation_projects(&self) -> impl Iterator<Item = &ProjectView> {
@@ -476,13 +486,37 @@ impl AppState {
         }
     }
 
+    /// Keeps the rows of an earlier read: a refresh that fails says nothing about them.
+    pub(super) fn on_conversations_load_failed(&mut self, error: String) {
+        self.conversation_ui.inbox_loading = false;
+        if !self.conversation_ui.inbox_loaded {
+            self.conversation_ui.inbox_error = Some(error);
+        }
+    }
+
+    pub(super) fn on_conversation_load_failed(&mut self, id: String, error: ReadError) {
+        if self.conversation_ui.selected_conversation_id.as_deref() == Some(id.as_str()) {
+            self.conversation_ui.thread_error = Some((id, error));
+        }
+    }
+
+    /// Returns the failure to show instead of the conversation: one that is gone, or one that
+    /// never loaded.
+    pub fn conversation_error(&self, id: &str) -> Option<&ReadError> {
+        let (failed, error) = self.conversation_ui.thread_error.as_ref()?;
+        let loaded = self
+            .active_conversation
+            .as_ref()
+            .is_some_and(|active| active.conversation.id == id);
+        (failed == id && (matches!(error, ReadError::NotFound) || !loaded)).then_some(error)
+    }
+
     pub(super) fn on_conversation_loaded(&mut self, conv: ConversationView) {
         let cid = conv.conversation.id.clone();
 
-        if self.conversation_ui.thread_loading.as_deref() == Some(cid.as_str()) {
-            self.conversation_ui.thread_loading = None;
-        }
-
+        self.conversation_ui
+            .thread_error
+            .take_if(|(failed, _)| *failed == cid);
         self.conversation_ui.reconcile_post(&conv);
 
         for req in &conv.requests {
@@ -564,13 +598,15 @@ impl AppState {
                     drawer.action_error = None;
                 }
                 self.close_run_drawer();
-                self.conversation_panel.open = false;
+                let created = ConversationTarget::Existing(cid.clone());
+                if self.guard_leave(&Destination::Conversation(created)) {
+                    return;
+                }
+                if self.route != Route::Conversations {
+                    self.enter(Route::Conversations);
+                }
                 self.creating_conversation = false;
                 self.activate_created_conversation(conversation, &cid);
-                if self.route != Route::Conversations {
-                    self.route = Route::Conversations;
-                    self.send(AppCommand::OpenConversations);
-                }
             }
             ConversationCreateOrigin::Panel => {
                 self.conversation_ui.creating_pending = None;
@@ -581,6 +617,10 @@ impl AppState {
                 if self.conversation_panel.open {
                     self.activate_created_conversation(conversation, &cid);
                     self.conversation_panel.view = ConversationPanelView::Thread(cid);
+                } else if self.route == Route::Conversations && self.creating_conversation {
+                    // The composer moved from the panel to the page while the message was on its way.
+                    self.creating_conversation = false;
+                    self.activate_created_conversation(conversation, &cid);
                 }
             }
             ConversationCreateOrigin::Page => {
@@ -600,7 +640,6 @@ impl AppState {
         self.conversation_ui.usage_open = None;
         self.conversation_ui.previews.clear();
         self.conversation_ui.selected_conversation_id = Some(cid.to_owned());
-        self.conversation_ui.thread_loading = None;
         self.conversation_ui.at_bottom = true;
         self.conversation_ui.unread_updates = 0;
         self.conversation_ui.send_errors.remove(cid);

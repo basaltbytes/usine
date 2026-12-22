@@ -1,41 +1,28 @@
-//! Conversations inbox list pane shared by `Route::Conversations` and the slide-over `ConversationPanel`.
+//! Conversations inbox list of the slide-over `ConversationPanel`.
 
 use rune::{Color, Cursor, El, ScrollSpec, col, el, row, text};
-use rune_kit::{
-    Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, ScrollBar,
-};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::api::types::{ConversationListEntry, TurnStateView};
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, ConversationPanelView, elapsed_label, full_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{empty_state, loading_skeleton_row, state_dot, usine_mark_running_el};
+use crate::ui::components::{
+    Callout, empty_state, loading_skeleton_row, state_dot, tone_pill, usine_mark_running_el,
+};
 use crate::ui::conversations::composer::setup_required_card;
 use crate::ui::conversations::{scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
 
-/// Stable DOM key for an inbox row (distinct between full page and slide-over panel).
-pub fn inbox_row_key(conversation_id: &str, in_panel: bool) -> String {
-    let prefix = if in_panel {
-        "panel-conv-row"
-    } else {
-        "conv-thread"
-    };
-    format!("{prefix}-{}", sanitize_key_segment(conversation_id))
+/// Stable DOM key for an inbox row.
+pub fn inbox_row_key(conversation_id: &str) -> String {
+    format!("panel-conv-row-{}", sanitize_key_segment(conversation_id))
 }
 
-/// Renders the Conversations inbox list pane (full-page left column or slide-over panel root).
-pub fn inbox_list_pane(
-    state: &AppState,
-    in_panel: bool,
-    header_controls: Option<El>,
-    theme: &UsineTheme,
-) -> El {
+/// Renders the Conversations inbox list pane (the slide-over panel root).
+pub fn inbox_list_pane(state: &AppState, header_controls: Option<El>, theme: &UsineTheme) -> El {
     let unread = state.unread_conversations_count();
-    let can_start = state
-        .conversation_status
-        .as_ref()
-        .is_none_or(|st| st.state != "setup-required" && st.refusal.is_none());
+    let can_start = state.can_start_conversation();
 
     let new_btn = can_start.then(|| {
         IconButton::new(&icons::PLUS)
@@ -43,34 +30,14 @@ pub fn inbox_list_pane(
             .control_size(ControlSize::Regular)
             .help("New conversation")
             .label("New conversation")
-            .on_press(move |s: &mut AppState| s.start_new_conversation_view(in_panel))
+            .on_press(|s: &mut AppState| s.start_new_conversation_view(true))
             .build(&theme.kit)
-            .key(if in_panel {
-                "panel-conv-new-btn"
-            } else {
-                "conv-new-btn"
-            })
+            .key("panel-conv-new-btn")
     });
 
     let unread_pill = (unread > 0).then(|| {
-        row()
-            .w_fit()
-            .key(if in_panel {
-                "panel-conv-unread-pill"
-            } else {
-                "conv-unread-pill"
-            })
-            .h(20.0)
-            .px(6.0)
-            .center_y()
-            .radius(999.0)
-            .fill(theme.colors.accent.alpha(0.14))
-            .border(1.0, tone_border(theme.colors.accent))
-            .child(
-                text(format!("{unread} unread"))
-                    .font(theme.tabular_sm())
-                    .color(theme.colors.accent),
-            )
+        tone_pill(&format!("{unread} unread"), theme.colors.accent, theme)
+            .key("panel-conv-unread-pill")
     });
 
     let mut actions_group = row().gap(6.0).center_y().shrink_by(0.0);
@@ -81,27 +48,17 @@ pub fn inbox_list_pane(
         actions_group = actions_group.child(ctrl);
     }
 
-    let header = super::pane_header(
+    let header = super::panel_header(
         "Conversations",
         None,
         unread_pill,
         Some(actions_group),
-        in_panel,
         theme,
     );
 
-    let active_id = if in_panel {
-        match &state.conversation_panel.view {
-            ConversationPanelView::Thread(id) => Some(id.as_str()),
-            _ => None,
-        }
-    } else if !state.creating_conversation {
-        state
-            .active_conversation
-            .as_ref()
-            .map(|c| c.conversation.id.as_str())
-    } else {
-        None
+    let active_id = match &state.conversation_panel.view {
+        ConversationPanelView::Thread(id) => Some(id.as_str()),
+        _ => None,
     };
 
     let mut list = col().w_full().padding(8.0).gap(4.0);
@@ -160,13 +117,9 @@ pub fn inbox_list_pane(
                         .icon(&icons::PLUS)
                         .variant(ButtonVariant::Contrast)
                         .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| s.start_new_conversation_view(in_panel))
+                        .on_press(|s: &mut AppState| s.start_new_conversation_view(true))
                         .build(&theme.kit)
-                        .key(if in_panel {
-                            "panel-conv-empty-new"
-                        } else {
-                            "conv-list-empty-new"
-                        })
+                        .key("panel-conv-empty-new")
                 }),
                 theme,
             )),
@@ -175,18 +128,12 @@ pub fn inbox_list_pane(
         for (idx, entry) in state.conversations.iter().enumerate() {
             let selected = active_id == Some(entry.conversation.id.as_str());
             let kb_focused = state.conversation_ui.inbox_focused_index == Some(idx);
-            list = list.child(inbox_row(
-                state, entry, idx, selected, kb_focused, in_panel, theme,
-            ));
+            list = list.child(inbox_row(state, entry, idx, selected, kb_focused, theme));
         }
     }
 
     let scroll = col()
-        .key(if in_panel {
-            "panel-conv-list-scroll"
-        } else {
-            "conv-list-scroll"
-        })
+        .key("panel-conv-list-scroll")
         .w_full()
         .grow(1.0)
         .shrink()
@@ -197,28 +144,16 @@ pub fn inbox_list_pane(
         .child(list)
         .scroll_bar_styled(theme.scroll_bar());
 
-    let mut pane = col()
-        .key(if in_panel {
-            "panel-conv-list-pane"
-        } else {
-            "conv-list-pane"
-        })
+    col()
+        .key("panel-conv-list-pane")
         .h_full()
         .min_h(0.0)
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
         .child(header)
-        .child(scroll);
-
-    if in_panel {
-        pane = pane.w_full().grow(1.0).shrink().min_w(0.0);
-    } else {
-        pane = pane
-            .w(316.0)
-            .shrink_by(0.0)
-            .fill(theme.colors.panel)
-            .border_sides([0.0, 1.0, 0.0, 0.0], theme.colors.border_subtle);
-    }
-
-    pane
+        .child(scroll)
 }
 
 fn inbox_row(
@@ -227,7 +162,6 @@ fn inbox_row(
     idx: usize,
     selected: bool,
     kb_focused: bool,
-    in_panel: bool,
     theme: &UsineTheme,
 ) -> El {
     let cid = entry.conversation.id.clone();
@@ -324,7 +258,7 @@ fn inbox_row(
     };
 
     let mut row_el = row()
-        .key(inbox_row_key(&entry.conversation.id, in_panel))
+        .key(inbox_row_key(&entry.conversation.id))
         .w_full()
         .px(8.0)
         .py(8.0)
@@ -336,7 +270,7 @@ fn inbox_row(
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             s.conversation_ui.inbox_focused_index = Some(idx);
-            s.open_conversation_thread(cid.clone(), in_panel);
+            s.open_conversation_thread(cid.clone(), true);
         })
         .child(dot_slot)
         .child(

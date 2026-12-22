@@ -2,13 +2,16 @@
 //! resume, and jump straight into the Flow canvas or LoopDrawer editor.
 
 use rune::{El, ScrollSpec, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
+use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{LoopFileView, QuarantinedLoopView};
 use usine_rune_core::flow::{FlowStream, project_loops, project_quarantined, short_name};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{described_label_chip, empty_state, standard_card, status_badge};
+use crate::ui::components::{
+    Callout, Pill, described_label_chip, empty_state, label_pill, mono_chip, standard_card,
+    status_badge, tone_pill,
+};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{LoopsViewMode, open_loop_drawer, open_new_loop_modal};
 
@@ -114,69 +117,21 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
     }
     for skip in &lp.without {
         triggers = triggers.child(
-            row()
-                .h(20.0)
-                .px(6.0)
-                .shrink()
-                .min_w(0.0)
-                .max_w(260.0)
-                .center_y()
-                .radius(999.0)
-                .fill(theme.colors.surface)
-                .border(1.0, theme.colors.border_subtle)
-                .child(
-                    text(format!("− {skip}"))
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint)
-                        .truncate()
-                        .shrink()
-                        .min_w(0.0),
-                ),
+            label_pill(&format!("− {skip}"), None)
+                .outline()
+                .ink(theme.colors.text_muted)
+                .build(theme),
         );
     }
     if let Some(cond) = &lp.condition {
-        triggers = triggers.child(
-            row()
-                .h(20.0)
-                .px(6.0)
-                .shrink()
-                .min_w(0.0)
-                .max_w(260.0)
-                .center_y()
-                .radius(theme.kit.radius.xs)
-                .fill(theme.colors.canvas)
-                .border(1.0, theme.colors.border_subtle)
-                .help(cond.clone())
-                .child(
-                    text(cond.clone())
-                        .font(theme.mono_sm())
-                        .color(theme.colors.text_secondary)
-                        .truncate()
-                        .shrink()
-                        .min_w(0.0),
-                ),
-        );
+        triggers = triggers.child(mono_chip(cond.clone(), theme).help(cond.clone()));
     }
     if let Some(cron) = lp.effective_cron() {
         let tz = lp.effective_time_zone().unwrap_or("UTC");
         triggers = triggers.child(
-            row()
-                .h(20.0)
-                .px(6.0)
-                .shrink()
-                .min_w(0.0)
-                .max_w(260.0)
-                .center_y()
-                .radius(999.0)
-                .fill(theme.colors.surface)
-                .child(
-                    text(format!("{cron} ({tz})"))
-                        .font(theme.mono_sm())
-                        .color(theme.colors.info)
-                        .truncate()
-                        .shrink()
-                        .min_w(0.0),
-                ),
+            Pill::code(format!("{cron} ({tz})"))
+                .ink(theme.colors.info)
+                .build(theme),
         );
     }
 
@@ -307,20 +262,7 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
                         .min_w(0.0)
                         .help(q.name.clone()),
                 )
-                .child(
-                    row()
-                        .h(20.0)
-                        .px(6.0)
-                        .shrink_by(0.0)
-                        .center()
-                        .radius(999.0)
-                        .fill(theme.colors.run_failed.alpha(0.14))
-                        .child(
-                            text("Not loaded")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.run_failed),
-                        ),
-                ),
+                .child(tone_pill("Not loaded", theme.colors.run_failed, theme)),
         )
         .child(
             Button::new("Open loop")
@@ -336,7 +278,7 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
             text(q.error.display_message().to_owned())
                 .font(theme.kit.ty.small)
                 .color(theme.colors.run_failed)
-                .wrap(),
+                .wrap_anywhere(),
         )
         .build(&theme.kit)
         .key(format!("list-quarantined-{}", q.name))

@@ -1,11 +1,12 @@
 //! Topbar Attention Bell button and floating `NotificationTray` popover.
 
-use rune::{Color, Cursor, El, ScrollSpec, col, icon, row, text};
+use rune::{Color, Cursor, El, ScrollSpec, Tx, col, icon, row, text};
 use rune_kit::{Placement, Popover, ScrollBar};
 
-use crate::state::{AppState, Route};
+use crate::commands::ids;
+use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::compact_empty_state;
+use crate::ui::components::{compact_empty_state, with_shortcut_help};
 use crate::ui::overview_needs::{DismissedList, need_groups, render_dismissed_card};
 
 /// Renders the topbar Attention Bell button with a peach count badge when needs are present.
@@ -31,13 +32,8 @@ pub fn bell_button(state: &AppState, theme: &UsineTheme) -> El {
         })
         .hover(theme.colors.surface.alpha(0.75))
         .cursor(Cursor::Pointer)
-        .on_press(|s: &mut AppState| {
-            s.notification_tray_open = !s.notification_tray_open;
-            if s.notification_tray_open {
-                s.close_conversation_panel();
-            } else {
-                s.tray_confirm_cancel = None;
-            }
+        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            s.run_command(ids::TRAY_TOGGLE, tx);
         })
         .child(
             icon(&icons::BELL, 16.0)
@@ -55,7 +51,17 @@ pub fn bell_button(state: &AppState, theme: &UsineTheme) -> El {
                 .key("toolbar-notifications-badge"),
         );
     }
-    btn
+    with_shortcut_help(btn, state.commands.chord(ids::TRAY_TOGGLE))
+}
+
+/// Opens the tray in place of the conversation panel, or closes it.
+pub(crate) fn toggle(state: &mut AppState) {
+    state.notification_tray_open = !state.notification_tray_open;
+    if state.notification_tray_open {
+        state.close_conversation_panel();
+    } else {
+        state.tray_confirm_cancel = None;
+    }
 }
 
 /// Mounts the floating `NotificationTray` popover into `overlays` when open.
@@ -143,10 +149,10 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                 .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface.alpha(0.65))
                 .cursor(Cursor::Pointer)
-                .on_press(|s: &mut AppState| {
+                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
                     s.notification_tray_open = false;
                     s.tray_confirm_cancel = None;
-                    s.request_navigate(Route::Overview);
+                    s.follow_link(ids::NAV_OVERVIEW, tx);
                 })
                 .child(
                     text("View all on Overview")

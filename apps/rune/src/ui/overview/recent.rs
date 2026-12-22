@@ -1,4 +1,5 @@
-use super::{OriginLookup, approval_reason, clickable_task_cell};
+use super::{approval_reason, clickable_task_cell, now};
+use crate::commands::ids;
 use crate::state::{AppState, duration_label_web, full_time_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
@@ -8,10 +9,8 @@ use crate::ui::components::{
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::{run_verdict_el, short_loop_name};
 use chrono::{DateTime, Utc};
-use rune::{Align, Cursor, El, col, row, text};
-use usine_rune_core::api::types::{
-    AttemptOutcomeView, LastOutcomeView, RunSummaryView, run_verdict_view,
-};
+use rune::{Align, Cursor, El, Tx, col, row, text};
+use usine_rune_core::api::types::{AttemptOutcomeView, RunSummaryView, run_verdict_view};
 
 fn attempts_duration_ms(run: &RunSummaryView, now: DateTime<Utc>) -> Option<u64> {
     if run.attempts.is_empty() {
@@ -41,13 +40,8 @@ fn pull_request_number_from_url(url: &str) -> Option<u64> {
     digits.parse::<u64>().ok()
 }
 
-pub(super) fn recent_runs_section(
-    state: &AppState,
-    lookup: &OriginLookup<'_>,
-    outcomes: &[LastOutcomeView],
-    now: DateTime<Utc>,
-    theme: &UsineTheme,
-) -> El {
+pub(super) fn recent_runs_section(state: &AppState, theme: &UsineTheme) -> El {
+    let outcomes = &state.desk.last_outcomes;
     let section = col()
         .key("section-recent-runs")
         .w_full()
@@ -58,6 +52,8 @@ pub(super) fn recent_runs_section(
         return section.child(compact_empty_state("No recent runs", theme));
     }
 
+    let lookup = &state.overview_origins.get(state);
+    let now = now(state);
     let table = data_table(
         "overview-recent-runs",
         [
@@ -106,7 +102,9 @@ pub(super) fn recent_runs_section(
                 .hover(theme.colors.surface.alpha(0.65))
                 .cursor(Cursor::Pointer)
                 .prefetch_run(&rid)
-                .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone())),
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    s.run_command(ids::RUN_OPEN.on(rid.as_str()), tx);
+                }),
             [
                 col()
                     .pr(12.0)

@@ -90,14 +90,14 @@ fn render_block(block: &Block, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
                         text(label)
                             .font(ctx.theme.kit.ty.ui)
                             .color(ctx.theme.colors.accent)
-                            .wrap(),
+                            .wrap_anywhere(),
                     )
             } else {
                 text(label)
                     .key(block_key.to_owned())
                     .font(ctx.theme.kit.ty.ui)
                     .color(ctx.theme.colors.text_muted)
-                    .wrap()
+                    .wrap_anywhere()
             }
         }
         Block::Quote(inner) => col()

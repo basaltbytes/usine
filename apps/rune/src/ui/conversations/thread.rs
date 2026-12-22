@@ -7,7 +7,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, Tx, col, el, icon, memo, row, text};
+use rune::{Cursor, El, GrowthSpec, ScrollSpec, Tx, col, el, icon, memo, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::api::types::{
     ConversationView, OperatorView, RequestStateView, TurnStateView,
@@ -21,9 +21,9 @@ use usine_rune_core::references::ReferenceScope;
 use usine_rune_core::transcript::ToolState;
 
 use crate::state::{AppState, DisclosureState, day_time_label, full_time_label};
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    compact_empty_state, loading_skeleton_panel, state_dot, with_raised_shadow,
+    Pill, compact_empty_state, floating_pill, jump_pill, loading_skeleton_panel, state_dot,
 };
 use crate::ui::conversations::{
     composer, permission, scope_display_name, scope_mark_el, scope_repository,
@@ -33,13 +33,20 @@ use crate::ui::markdown::{sanitize_key_segment, usine_markdown_el};
 use crate::ui::transcript::burst::conversation_burst_el;
 use crate::ui::transcript::tool::DisclosureScope;
 
-/// Loading placeholder rendered while fetching an individual conversation thread.
-pub fn loading_thread_view(
+/// Rendered until a conversation loads: its placeholder, or why the read failed.
+pub fn pending_thread_view(
+    state: &AppState,
     conversation_id: &str,
     in_panel: bool,
     header_controls: Option<El>,
     theme: &UsineTheme,
 ) -> El {
+    let body = match state.conversation_error(conversation_id) {
+        Some(error) => {
+            crate::ui::components::read::conversation_error(conversation_id, in_panel, error, theme)
+        }
+        None => loading_skeleton_panel("Loading conversation…", 4, theme),
+    };
     let controls = in_panel.then(|| {
         row()
             .w_full()
@@ -60,10 +67,15 @@ pub fn loading_thread_view(
         .min_w(0.0)
         .h_full()
         .min_h(0.0)
-        .padding(16.0)
-        .gap(12.0)
-        .children(controls)
-        .child(loading_skeleton_panel("Loading conversation…", 4, theme))
+        .child(
+            if in_panel {
+                col().w_full().padding(16.0).gap(12.0)
+            } else {
+                super::page_column(theme).py(theme.layout.page_pad_y)
+            }
+            .children(controls)
+            .child(body),
+        )
 }
 
 /// Renders one loaded conversation thread (shared by `Route::Conversations` and `ConversationPanel`).
@@ -129,7 +141,7 @@ pub fn thread_view(
         col()
             .key(format!("{prefix}-conv-feed-{safe_cid}"))
             .w_full()
-            .max_w(760.0)
+            .max_w(theme.layout.conversation_max_w)
             .self_center()
             .px(24.0)
             .py(20.0)
@@ -160,7 +172,7 @@ pub fn thread_view(
         let mut feed_list = col()
             .key(format!("{prefix}-conv-feed-{safe_cid}"))
             .w_full()
-            .max_w(760.0)
+            .max_w(theme.layout.conversation_max_w)
             .self_center()
             .px(24.0)
             .py(20.0)
@@ -209,6 +221,12 @@ pub fn thread_view(
         )
     };
 
+    let (fixed_header, content) = if in_panel {
+        (Some(header), feed)
+    } else {
+        (None, col().w_full().child(header).child(feed.pt(6.0)))
+    };
+
     let scroll = col()
         .key(scroll_key.clone())
         .w_full()
@@ -227,7 +245,7 @@ pub fn thread_view(
             prev_at != s.conversation_ui.at_bottom
                 || prev_unread != s.conversation_ui.unread_updates
         })
-        .child(feed)
+        .child(content)
         .scroll_bar_styled(theme.scroll_bar());
 
     let mut scroll_wrap = col()
@@ -254,7 +272,7 @@ pub fn thread_view(
         .min_w(0.0)
         .h_full()
         .min_h(0.0)
-        .child(header)
+        .children(fixed_header)
         .child(scroll_wrap);
 
     if let Some(footer) = composer::thread_composer_footer(
@@ -281,20 +299,23 @@ fn thread_header(
 ) -> El {
     let project_scope = conv.conversation.project_scope();
     let scope_name = scope_display_name(state, project_scope);
+    let font = if in_panel {
+        theme.kit.ty.ui
+    } else {
+        theme.kit.ty.small
+    };
 
     let mut facts = row()
-        .gap(12.0)
+        .w_full()
+        .flex_wrap()
+        .gap(if in_panel { 12.0 } else { 10.0 })
         .center_y()
         .child(
             row()
                 .gap(4.0)
                 .center_y()
                 .child(scope_mark_el(state, project_scope, 14.0, theme))
-                .child(
-                    text(scope_name)
-                        .font(theme.kit.ty.ui)
-                        .color(theme.colors.text_muted),
-                ),
+                .child(text(scope_name).font(font).color(theme.colors.text_muted)),
         )
         .child(
             row()
@@ -307,7 +328,7 @@ fn thread_header(
                 )
                 .child(
                     text(conv.conversation.created_by.clone())
-                        .font(theme.kit.ty.ui)
+                        .font(font)
                         .color(theme.colors.text_muted),
                 ),
         )
@@ -327,30 +348,18 @@ fn thread_header(
         conv.conversation.anchor_reference(),
     ) {
         let short_ref = short_anchor_reference(reference);
-        let mut badge = row()
+        let mut badge =
+            Pill::new(format!("{kind} {short_ref}")).icon(&icons::LINK, theme.colors.text_muted);
+        if kind == "run" {
+            badge = badge.pressable();
+        }
+        let mut badge = badge
+            .build(theme)
             .key(format!("conv-anchor-{}", sanitize_key_segment(reference)))
-            .h(20.0)
-            .px(6.0)
-            .gap(4.0)
-            .center_y()
-            .radius(999.0)
-            .fill(theme.colors.surface.alpha(0.55))
-            .border(1.0, theme.colors.border_input)
-            .help(format!("{kind} {reference}"))
-            .child(
-                icon(&icons::LINK, 11.0)
-                    .color(theme.colors.text_muted)
-                    .a11y_hidden(),
-            )
-            .child(
-                text(format!("{kind} {short_ref}"))
-                    .font(theme.mono_sm())
-                    .color(theme.colors.text_secondary),
-            );
+            .help(format!("{kind} {reference}"));
         if kind == "run" {
             let run_id = reference.to_owned();
             badge = badge
-                .hover(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .prefetch_run(reference)
                 .on_press(move |s: &mut AppState| {
@@ -360,17 +369,18 @@ fn thread_header(
         facts = facts.child(badge);
     }
 
+    let title = &conv.conversation.title;
     if in_panel {
-        facts = facts.w_full().flex_wrap();
+        super::panel_header(
+            title,
+            Some(back_to_inbox_button(theme)),
+            Some(facts),
+            header_controls,
+            theme,
+        )
+    } else {
+        super::page_title(title, Some(facts), theme)
     }
-    super::pane_header(
-        &conv.conversation.title,
-        in_panel.then(|| back_to_inbox_button(theme)),
-        Some(facts),
-        header_controls,
-        in_panel,
-        theme,
-    )
     .key(format!(
         "{}-conv-header-{}",
         if in_panel { "panel" } else { "page" },
@@ -464,54 +474,19 @@ fn jump_to_latest_pill(
     in_panel: bool,
     theme: &UsineTheme,
 ) -> El {
-    let has_new = unread_updates > 0;
-    let label = if unread_updates == 1 {
-        "1 new update".to_owned()
-    } else if unread_updates > 1 {
-        format!("{unread_updates} new updates")
-    } else {
-        "Jump to latest".to_owned()
-    };
-
-    let (fill, border, hover, ink): (Color, Color, Color, Color) = if has_new {
-        (
-            theme.colors.accent.alpha(0.22),
-            tone_border(theme.colors.accent),
-            theme.colors.accent.alpha(0.32),
-            theme.colors.accent,
-        )
-    } else {
-        (
-            theme.colors.surface.alpha(0.92),
-            theme.colors.border_strong,
-            theme.colors.surface_hover,
-            theme.colors.text,
-        )
-    };
-
-    let pill = row()
+    let pill = jump_pill(unread_updates, theme)
         .key(if in_panel {
             "panel-conv-jump-latest"
         } else {
             "conv-jump-latest"
         })
-        .h(28.0)
-        .px(12.0)
-        .gap(6.0)
-        .center_y()
-        .radius(999.0)
-        .fill(fill)
-        .border(1.0, border)
-        .hover(hover)
         .wheel_passes_below()
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.conversation_ui.at_bottom = true;
             s.conversation_ui.unread_updates = 0;
             tx.scroll_to_bottom(&scroll_key);
-        })
-        .child(icon(&icons::ARROW_DOWN, 12.0).color(ink))
-        .child(text(label).font(theme.kit.ty.small_medium).color(ink));
+        });
 
     // Pinned over the bottom of the scroll viewport so it NEVER resizes the viewport.
     row()
@@ -522,10 +497,7 @@ fn jump_to_latest_pill(
         })
         .pin(Some(0.0), None, Some(0.0), Some(12.0))
         .justify_center()
-        .child(with_raised_shadow(
-            theme,
-            row().radius(999.0).fill(theme.colors.panel).child(pill),
-        ))
+        .child(floating_pill(pill, theme))
 }
 
 #[cfg(test)]

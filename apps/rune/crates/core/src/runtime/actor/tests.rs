@@ -408,8 +408,8 @@ fn test_actor(sink: Arc<dyn EventSink>) -> (RuntimeActor, mpsc::UnboundedReceive
 
     let actor = RuntimeActor {
         options: LaunchOptions::default(),
+        config: ConfigFile::open(paths.config_file.clone()),
         paths,
-        persisted: PersistedConfig::default(),
         secret_store: Arc::new(MemorySecretStore::persistent()),
         client_version: CLIENT_VERSION.to_owned(),
         client_contract: None,
@@ -504,8 +504,8 @@ async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_wor
 
     let mut actor = RuntimeActor {
         options: LaunchOptions::default(),
+        config: ConfigFile::open(paths.config_file.clone()),
         paths,
-        persisted: PersistedConfig::default(),
         secret_store: Arc::new(MemorySecretStore::persistent()),
         client_version: CLIENT_VERSION.to_owned(),
         client_contract: None,
@@ -774,8 +774,8 @@ async fn sign_out_error_preserves_client_and_providers_and_config_write_tracking
     );
     let mut actor = RuntimeActor {
         options,
+        config: ConfigFile::open(paths.config_file.clone()),
         paths,
-        persisted: PersistedConfig::default(),
         secret_store: Arc::new(MemorySecretStore::persistent()),
         client_version: CLIENT_VERSION.to_owned(),
         client_contract: None,

@@ -1,0 +1,310 @@
+//! Which chord runs which command: the operator's own bindings, then those that code sets, then
+//! the commands' default chords.
+
+use std::fmt;
+
+use rune::{Chord, ChordKey, ChordMod, KeyEvent, KeyPlatform, Tx};
+use serde_json::Value;
+use usine_rune_core::config::is_id_like;
+
+use super::{Command, CommandCall, PageTarget, Run, names_page_item, page_target};
+use crate::registry::{Owner, Registry};
+
+/// A key binding that has no effect.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SkippedBinding {
+    /// The entry in quotes, or its place in the file.
+    entry: String,
+    reason: SkipReason,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum SkipReason {
+    NotAnObject,
+    Chord,
+    /// Not a command ID. Holds the JSON type.
+    Value(&'static str),
+    UnknownCommand(String),
+    NeedsTarget(String),
+    TakesNoTarget(String),
+    EmptyTarget(String),
+    Target {
+        id: String,
+        target: String,
+    },
+    /// Another command registered the same default chord first.
+    Taken {
+        id: String,
+        by: String,
+    },
+}
+
+pub(crate) fn json_type(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "a boolean",
+        Value::Number(_) => "a number",
+        Value::String(_) => "a string",
+        Value::Array(_) => "a list",
+        Value::Object(_) => "an object",
+    }
+}
+
+impl fmt::Display for SkippedBinding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let entry = &self.entry;
+        match &self.reason {
+            SkipReason::NotAnObject => write!(f, "{entry} (not an object)"),
+            SkipReason::Chord => write!(f, "{entry} (unknown key)"),
+            SkipReason::Value(found) => write!(f, "{entry} ({found}, not a command ID)"),
+            SkipReason::UnknownCommand(id) => write!(f, "{entry} (no command {id})"),
+            SkipReason::NeedsTarget(id) => write!(f, "{entry} ({id} needs a target)"),
+            SkipReason::TakesNoTarget(id) => write!(f, "{entry} ({id} takes no target)"),
+            SkipReason::EmptyTarget(id) => write!(f, "{entry} (no target after {id}:)"),
+            SkipReason::Target { id, target } if !is_id_like(target) => {
+                write!(f, "{entry} ({id} can't use its target, a string)")
+            }
+            SkipReason::Target { id, target } => {
+                write!(f, "{entry} ({id} can't use the target \"{target}\")")
+            }
+            SkipReason::Taken { id, by } => write!(f, "{entry} (runs {by}, not {id})"),
+        }
+    }
+}
+
+struct Binding {
+    /// As its author wrote it, or the label of a chord from code.
+    entry: String,
+    chord: Chord,
+    /// `None` unbinds the chord.
+    call: Option<CommandCall>,
+}
+
+impl Binding {
+    fn skipped(&self, commands: &Registry<Command>) -> Option<SkippedBinding> {
+        let reason = check(self.call.as_ref()?, commands).err()?;
+        let entry = format!("\"{}\"", self.entry);
+        Some(SkippedBinding { entry, reason })
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Keymap {
+    /// The operator's bindings, kept whole, so that an entry starts to work when its command is
+    /// registered.
+    operator: Vec<Binding>,
+    /// The bindings from code, kept whole too. A later one goes before an earlier one.
+    code: Vec<(Owner, Binding)>,
+    /// The bindings in effect: the operator's, those from code, then the default ones.
+    bindings: Vec<(Chord, CommandCall)>,
+    /// The default chords that have no effect, though nothing overrides them.
+    skipped_defaults: Vec<SkippedBinding>,
+}
+
+impl Keymap {
+    /// Replaces the operator's bindings. Returns the entries that can never work.
+    pub(super) fn configure(
+        &mut self,
+        config: &Value,
+        commands: &Registry<Command>,
+    ) -> Vec<SkippedBinding> {
+        self.operator.clear();
+        let mut skipped = Vec::new();
+        let mut skip = |entry, reason| skipped.push(SkippedBinding { entry, reason });
+        match config {
+            Value::Null => {}
+            Value::Object(entries) => {
+                for (index, (entry, value)) in entries.iter().enumerate() {
+                    match parse(entry, value) {
+                        Ok(binding) => self.operator.push(binding),
+                        Err(SkipReason::Chord) if !is_id_like(entry) => {
+                            skip(format!("keymap[{index}], a string"), SkipReason::Chord);
+                        }
+                        Err(reason) => skip(format!("\"{entry}\""), reason),
+                    }
+                }
+            }
+            _ => skip("\"keymap\"".to_owned(), SkipReason::NotAnObject),
+        }
+        self.rebuild(commands);
+        skipped
+    }
+
+    pub(super) fn bind(&mut self, owner: Owner, chord: Chord, call: CommandCall) {
+        self.unbind(&owner, &chord);
+        let binding = Binding {
+            entry: chord.label(),
+            chord,
+            call: Some(call),
+        };
+        self.code.push((owner, binding));
+    }
+
+    pub(super) fn unbind(&mut self, owner: &Owner, chord: &Chord) {
+        self.code
+            .retain(|(other, binding)| other != owner || !same_keys(&binding.chord, chord));
+    }
+
+    pub(super) fn remove_owner(&mut self, owner: &Owner) {
+        self.code.retain(|(other, _)| other != owner);
+    }
+
+    pub(super) fn unresolved(&self, commands: &Registry<Command>) -> Vec<SkippedBinding> {
+        let operator = self.operator.iter();
+        operator.filter_map(|b| b.skipped(commands)).collect()
+    }
+
+    pub(super) fn unresolved_in_code(&self, commands: &Registry<Command>) -> Vec<SkippedBinding> {
+        let code = self.code.iter().filter_map(|(_, b)| b.skipped(commands));
+        code.chain(self.skipped_defaults.iter().cloned()).collect()
+    }
+
+    pub(super) fn rebuild(&mut self, commands: &Registry<Command>) {
+        let mut taken: Vec<Chord> = Vec::new();
+        let mut layer = |bindings: &mut dyn DoubleEndedIterator<Item = &Binding>| {
+            let mut own = Vec::new();
+            // Two spellings can name the same keys, such as mod+k and cmd+k on macOS. The last wins.
+            for binding in bindings.rev() {
+                let valid = binding.skipped(commands).is_none();
+                if !valid || taken.iter().any(|other| same_keys(&binding.chord, other)) {
+                    continue;
+                }
+                taken.push(binding.chord);
+                own.extend(binding.call.clone().map(|call| (binding.chord, call)));
+            }
+            own.reverse();
+            own
+        };
+        self.bindings = layer(&mut self.operator.iter());
+        let code = layer(&mut self.code.iter().map(|(_, binding)| binding));
+        self.bindings.extend(code);
+
+        self.skipped_defaults.clear();
+        let mut defaults: Vec<(Chord, CommandCall)> = Vec::new();
+        for command in commands.by_registration() {
+            for (chord, target) in &command.chords {
+                if taken.iter().any(|other| same_keys(chord, other)) {
+                    continue;
+                }
+                let call = CommandCall {
+                    id: command.id.clone(),
+                    target: target.clone(),
+                };
+                let first = defaults.iter().find(|(other, _)| same_keys(chord, other));
+                let reason = match (check(&call, commands), first) {
+                    (Err(reason), _) => reason,
+                    (Ok(()), Some((_, by))) => SkipReason::Taken {
+                        id: call.to_string(),
+                        by: by.to_string(),
+                    },
+                    (Ok(()), None) => {
+                        defaults.push((*chord, call));
+                        continue;
+                    }
+                };
+                self.skipped_defaults.push(SkippedBinding {
+                    entry: format!("\"{}\"", chord.label()),
+                    reason,
+                });
+            }
+        }
+        self.bindings.extend(defaults);
+    }
+
+    pub(super) fn chord(&self, call: &CommandCall) -> Option<Chord> {
+        let bound = self.bindings.iter().find(|(_, bound)| bound == call);
+        bound.map(|(chord, _)| *chord)
+    }
+
+    pub(super) fn resolve(&self, ev: &KeyEvent, tx: &Tx) -> Option<(Chord, &CommandCall)> {
+        let exact = |chord: &Chord| chord.matches_tx(ev, tx);
+        let shifted = |chord: &Chord| is_shifted_digit(chord, ev, tx);
+        self.bindings
+            .iter()
+            .find(|(chord, _)| exact(chord))
+            .or_else(|| self.bindings.iter().find(|(chord, _)| shifted(chord)))
+            .map(|(chord, call)| (*chord, call))
+    }
+}
+
+/// Whether a chord holds no modifier but Shift, so that a text field types it.
+pub(super) fn is_plain(chord: &Chord) -> bool {
+    let mods = chord.mods_on(KeyPlatform::current());
+    mods.iter().all(|modifier| *modifier == ChordMod::Shift)
+}
+
+fn parse(entry: &str, value: &Value) -> Result<Binding, SkipReason> {
+    let chord = entry.parse::<Chord>().map_err(|_| SkipReason::Chord)?;
+    let call = match value {
+        Value::Null => None,
+        Value::String(call) => Some(CommandCall::from(call.as_str())),
+        _ => return Err(SkipReason::Value(json_type(value))),
+    };
+    if let Some(call) = &call {
+        if call.id.0.is_empty() {
+            return Err(SkipReason::Value(json_type(value)));
+        }
+        if call.target.as_deref() == Some("") {
+            let id = call.id.to_string();
+            return Err(if is_id_like(&id) {
+                SkipReason::EmptyTarget(id)
+            } else {
+                SkipReason::Value(json_type(value))
+            });
+        }
+    }
+    Ok(Binding {
+        entry: entry.to_owned(),
+        chord,
+        call,
+    })
+}
+
+/// Whether `call` fits a registered command.
+fn check(call: &CommandCall, commands: &Registry<Command>) -> Result<(), SkipReason> {
+    let id = call.id.to_string();
+    let Some(command) = commands.get(&id) else {
+        let shown = is_id_like(&id) && call.target.as_deref().is_none_or(is_id_like);
+        return Err(if shown {
+            SkipReason::UnknownCommand(id)
+        } else {
+            SkipReason::Value("a string")
+        });
+    };
+    match (&command.run, &call.target) {
+        (Run::App(_), Some(target)) if !target.is_empty() && names_page_item(commands, call) => {
+            Ok(())
+        }
+        (Run::App(_) | Run::Page(PageTarget::None), Some(_)) => Err(SkipReason::TakesNoTarget(id)),
+        (Run::On { .. }, None) if page_target(commands, &call.id) == Some(PageTarget::Optional) => {
+            Ok(())
+        }
+        (Run::On { .. } | Run::Page(PageTarget::Required), None) => {
+            Err(SkipReason::NeedsTarget(id))
+        }
+        (_, Some(target)) if target.is_empty() => Err(SkipReason::EmptyTarget(id)),
+        (_, Some(target))
+            if command
+                .target_form
+                .as_ref()
+                .is_some_and(|reads| !reads(target)) =>
+        {
+            let target = target.clone();
+            Err(SkipReason::Target { id, target })
+        }
+        _ => Ok(()),
+    }
+}
+
+fn same_keys(a: &Chord, b: &Chord) -> bool {
+    a.same_keys(b, KeyPlatform::current())
+}
+
+/// Whether `ev` types the digit of `chord` with Shift, as the digit row of a French keyboard does.
+fn is_shifted_digit(chord: &Chord, ev: &KeyEvent, tx: &Tx) -> bool {
+    matches!(chord.key(), ChordKey::Char(c) if c.is_ascii_digit())
+        && ev.mods.shift
+        && !chord.has(ChordMod::Shift)
+        && tx.key_base().is_some_and(|base| !base.is_ascii_digit())
+        && chord.with(ChordMod::Shift).matches_tx(ev, tx)
+}

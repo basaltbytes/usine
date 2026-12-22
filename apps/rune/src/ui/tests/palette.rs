@@ -178,11 +178,13 @@ fn refused_merge_explains_the_denial_without_opening_confirmation() {
 fn session_commands_target_the_live_attempt_on_the_page_and_transcript_drawer() {
     for scene in ["run", "run-drawer"] {
         let (mut rt, mut rx) = build_scene_runtime(scene);
+        let mut expected = vec!["Cancel run", "Pause session"];
         if scene == "run-drawer" {
-            assert_eq!(commands(&mut rt, ""), ["Cancel run"]);
+            assert_eq!(commands(&mut rt, ""), ["Cancel run", "Open Closed"]);
             rt.state.run_drawer.as_mut().unwrap().tab = RunDrawerTab::Transcript;
+            expected.push("Open Closed");
         }
-        assert_eq!(commands(&mut rt, ""), ["Cancel run", "Pause session"]);
+        assert_eq!(commands(&mut rt, ""), expected);
         rt.state.active_run.as_mut().unwrap().composer_input = TextEdit::new("Continue");
         run(&mut rt, "Send");
         assert!(matches!(rx.try_recv(), Ok(AppCommand::Intervene {
@@ -210,7 +212,7 @@ fn run_refusal_explains_missing_access_and_blocks_enter_and_click() {
         "Run actions",
         "You need the operate permission on core to call operator.cancel.",
     );
-    rt.click("palette-item-page-0");
+    rt.click("palette-item-page-Run actions");
     assert!(rt.state.palette_open);
     assert!(!rt.state.run_drawer.as_ref().unwrap().confirm_cancel);
     assert!(rx.try_recv().is_err());
@@ -231,7 +233,11 @@ fn read_only_runs_never_offer_state_specific_actions() {
         run_again: deny(),
         intervene: deny(),
     };
-    for scene in ["run", "run-drawer"] {
+    // The board stays in reach beside the drawer.
+    for (scene, expected) in [
+        ("run", &["Run actions"][..]),
+        ("run-drawer", &["Run actions", "Open Closed"]),
+    ] {
         let (mut rt, _rx) = build_scene_runtime(scene);
         rt.state
             .active_run
@@ -242,7 +248,7 @@ fn read_only_runs_never_offer_state_specific_actions() {
             .unwrap()
             .run
             .can = can.clone();
-        assert_eq!(commands(&mut rt, ""), ["Run actions"], "{scene}");
+        assert_eq!(commands(&mut rt, ""), expected, "{scene}");
     }
     let (mut rt, _rx) = build_scene_runtime("task");
     newest_run(&mut rt).can = can;
@@ -289,6 +295,30 @@ fn overview_uses_the_selected_needs_operation_and_confirmation() {
         "first"
     );
     assert!(rx.try_recv().is_err());
+}
+
+/// Catches two choices of one operation that share a command ID, so that the second runs the first.
+#[test]
+fn each_choice_of_one_operation_sends_its_own_parameters() {
+    let (mut rt, mut rx) = build_scene_runtime("overview");
+    let Some(FactoryOverview::Ready { needs_you, .. }) = &mut rt.state.overview else {
+        panic!()
+    };
+    let pick = |label: &str, outcome: &str| {
+        json!({
+            "_tag": "Operation", "label": label, "operation": "usine.pick_outcome",
+            "parameters": {"runId": "run-9", "outcome": outcome}
+        })
+    };
+    needs_you.push(NeedView::from_raw(json!({
+        "_tag": "SourceFailureNeed", "id": "pick", "notice": {
+            "title": "Report", "actions": [pick("Ship", "ship"), pick("Rework", "rework")]
+        }
+    })));
+    run(&mut rt, "Rework · Report");
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::CallOperation { parameters, .. }) if parameters["outcome"] == "rework")
+    );
 }
 
 #[test]
@@ -360,7 +390,12 @@ fn dedicated_approval_replaces_the_notice_operation_and_locks_the_need_while_pen
     }))];
     assert_eq!(
         commands(&mut rt, "Review"),
-        ["Approve · Review", "Cancel run · Review", "Deploy · Review"]
+        [
+            "Approve · Review",
+            "Cancel run · Review",
+            "Deploy · Review",
+            "Dismiss · Review"
+        ]
     );
     run(&mut rt, "Approve · Review");
     assert!(
@@ -480,13 +515,14 @@ fn refused_entity_replacement_keeps_the_worker_editor_read_only() {
         ..ConfigurationEntityCan::default()
     });
     assert_refused(&mut rt, "Edit", "Cannot edit workers.");
-    assert!(!rt.state.entity_editor.editing);
+    assert!(rt.find("entity-view-worker-eu-hetzner-1").is_none());
 }
 
 #[test]
 fn entity_editor_saves_the_loaded_revision_and_hides_save_while_pending() {
     let (mut rt, mut rx) = build_scene_runtime("agent-detail");
     assert!(commands(&mut rt, "").contains(&"Delete".to_owned()));
+    rt.state.entity_editor.dirty = true;
     run(&mut rt, "Save changes");
     assert!(
         matches!(rx.try_recv(), Ok(AppCommand::SaveConfigurationEntity {kind, identifier, replacement}) if replacement.expected == 18 && kind == "agent" && identifier == "coding-agent")
@@ -583,5 +619,18 @@ fn plugin_settings_switch_from_edit_to_save_and_keep_one_preflight_action() {
     run(&mut rt, "Save plugin settings");
     assert!(
         matches!(rx.try_recv(), Ok(AppCommand::SaveConfigurationEntity {kind, identifier, replacement}) if kind == "plugin" && identifier == "source-sync" && replacement.value == Some(json!({"poll_interval": 45})))
+    );
+}
+
+#[test]
+fn delete_from_the_palette_shows_the_confirmation_in_a_hidden_inspector() {
+    let (mut rt, _rx) = build_scene_runtime("agent-detail");
+    rt.state.inspector.toggle();
+    run(&mut rt, "Delete");
+    rt.settle_all();
+    assert!(rt.state.inspector.is_open());
+    assert!(
+        rt.find("entity-delete-confirm-agent-coding-agent")
+            .is_some()
     );
 }

@@ -1,28 +1,33 @@
 //! Top-level application shell: themed `SplitView`, `Sidebar`, `Toolbar`,
 //! and global keyboard shortcuts.
 
+mod access;
 mod breadcrumbs;
 mod dialogs;
-mod sidebar;
+pub(crate) mod inspector;
+pub(crate) mod sidebar;
+mod sidebar_toggle;
+pub(crate) mod status_bar;
+
+pub(crate) use sidebar::{can_sign_out, lists_tokens};
+pub(crate) use status_bar::HEIGHT as STATUS_BAR_HEIGHT;
 
 use std::time::Duration;
 
+use crate::ui::components::Callout;
 use rune::{
     Align, Cursor, Curve, Cx, Easing, El, Key, KeyEvent, Side, Spring, Tx, col, el, icon, row, text,
 };
-use rune_kit::shell::{self, PaneMotion, SidebarPeek, SidebarToggle, SplitView, Toolbar};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, root};
-use usine_rune_core::api::types::OperatorView;
+use rune_kit::shell::{PaneMotion, SidebarPeek, SplitView, Toolbar};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, root};
 use usine_rune_core::commands::{AppCommand, ServerPhase};
 
+use crate::commands::{Press, dispatch, ids, page};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::palette::page::PageCommands;
 use crate::ui::{
     board, boot,
-    components::{
-        empty_state, keycap, open_external_url, page_header, page_scroll, toast_stack_overlay,
-    },
+    components::{keycaps, mount_toasts, tooltip_look, with_shortcut_help},
     connections, conversations, first_launch, loops, notification_tray, overview, overview_needs,
     palette, run, settings, setup, task_detail, tasks, updates,
 };
@@ -30,15 +35,47 @@ use crate::ui::{
 /// Main Rune view entry point for `usine-rune`.
 pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     cx.keyboard_focus_only();
+    cx.help_look(tooltip_look(&state.theme));
     state.live_clocks.begin_frame();
+    state.commands.set_page(Vec::new());
     let mut overlays = Vec::new();
-    let body = shell_body(state, cx, &mut overlays);
-    if let Some(toasts) = toast_stack_overlay(state, &state.theme) {
-        overlays.push(toasts);
-    }
+    let mut body = page::with_covers(state, cx, |cx| shell_body(state, cx, &mut overlays));
+    let bar_height = if shows_shell(state) {
+        STATUS_BAR_HEIGHT
+    } else {
+        if let Some(notice) = config_notice(state) {
+            body = col()
+                .w_full()
+                .h_full()
+                .fill(state.theme.colors.sunken)
+                .child(el().w_full().h(36.0).window_drag())
+                .child(notice)
+                .child(body.grow(1.0).shrink().min_h(0.0));
+        }
+        0.0
+    };
+    mount_toasts(state, cx.window_size().0, bar_height + 20.0, &mut overlays);
     let tree = root(body, overlays).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
     state.live_clocks.end_frame();
     tree
+}
+
+/// The address of the open remote instance, or the folder name of the local one.
+fn instance_name(state: &AppState) -> String {
+    state.server.remote_origin.clone().unwrap_or_else(|| {
+        let dir = &state.server.instance_dir;
+        dir.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| dir.display().to_string())
+    })
+}
+
+/// Whether the window holds the shell, not the version gate or a boot or sign-in screen.
+pub(crate) fn shows_shell(state: &AppState) -> bool {
+    !state.version_gate.blocks_connection()
+        && !state.signed_out
+        && (state.server.phase == ServerPhase::Ready || state.overview.is_some())
 }
 
 fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -> El {
@@ -48,7 +85,7 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
         return connections::version_gate_view(state, theme);
     }
 
-    if state.signed_out || (state.server.phase != ServerPhase::Ready && state.overview.is_none()) {
+    if !shows_shell(state) {
         let body = if state.signed_out {
             boot::signed_out_view(state, theme)
         } else if first_launch::is_first_launch(state) {
@@ -64,45 +101,40 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
         let page = if state.route == Route::Tokens {
             settings::tokens::view(state, theme, overlays)
         } else {
-            no_project_access(state, theme)
+            access::no_project_access(state, theme)
         };
         mount_shell_dialogs(state, overlays);
-        return split_view(
+        let split = split_view(
             state,
             cx,
             page_container(state).child(page),
             Toolbar::new(),
             false,
         );
+        return status_bar::under(state, split);
     }
 
-    let (main_body, mut commands) = if state.palette_open && state.run_drawer.is_none() {
-        PageCommands::collect(cx, |cx| main_content(state, theme, cx, overlays))
-    } else {
-        (
-            main_content(state, theme, cx, overlays),
-            PageCommands::default(),
-        )
-    };
+    let main_body = page::collect(state, cx, |cx| main_content(state, theme, cx, overlays));
     let toolbar = build_toolbar(state, theme);
 
-    // Mount floating overlays in strict priority order:
-    // page overlays -> ConversationPanel -> RunDrawer -> Board overlays (card menu, cancel dialog,
-    // DraggedCard) -> NotificationTray -> CommandPalette -> modal dialogs -> ToastRegion.
+    // What floats stacks in this order, whatever opened it:
+    // 1. page popovers -> ConversationPanel -> RunDrawer and its popovers -> Board card menu and
+    //    DraggedCard -> NotificationTray -> CommandPalette -> account menu -> toasts, as mounted;
+    // 2. the sidebar while it floats over the page;
+    // 3. modal dialogs of a page, the drawer, or the shell, which `Dialog::mount` raises. While one
+    //    is open, the toasts lie between the scrim and the panel of the top one, beside the panel.
     conversations::mount_overlay(state, theme, overlays);
-    if state.palette_open && state.run_drawer.is_some() {
-        let (_, drawer_commands) =
-            PageCommands::collect(cx, |_| run::drawer::mount_overlay(state, theme, overlays));
-        commands = drawer_commands;
-    } else {
-        run::drawer::mount_overlay(state, theme, overlays);
+    if state.run_drawer.is_some() {
+        page::collect_drawer(state, cx, |_| {
+            run::drawer::mount_overlay(state, theme, overlays);
+        });
     }
     if let Route::Board { project } = &state.route {
         board::mount_overlays(state, project, theme, overlays);
     }
     notification_tray::mount_overlay(state, theme, overlays);
     if state.palette_open {
-        overlays.push(palette::overlay(state, theme, commands));
+        overlays.push(palette::overlay(state, theme));
     }
     mount_shell_dialogs(state, overlays);
     overview_needs::mount_details(state, theme, overlays);
@@ -110,13 +142,17 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
 
     let unread_indicator = state.needs_you_total() > 0
         || (state.shows_conversations() && state.unread_conversations_count() > 0);
-    split_view(state, cx, main_body, toolbar, unread_indicator)
+    status_bar::under(
+        state,
+        split_view(state, cx, main_body, toolbar, unread_indicator),
+    )
 }
 
 fn mount_shell_dialogs(state: &AppState, overlays: &mut Vec<El>) {
     let theme = &state.theme;
     connections::mount_connections_modal(state, theme, overlays);
     updates::mount_updates_modal(state, theme, overlays);
+    sidebar::mount_account_menu(state, theme, overlays);
     dialogs::mount_sign_out_dialog(state, theme, overlays);
     dialogs::mount_entity_leave_guard_dialog(state, theme, overlays);
     loops::mount_leave_guard_dialog(state, theme, overlays);
@@ -131,27 +167,22 @@ fn split_view(
 ) -> El {
     let theme = &state.theme;
     let sb = sidebar::build_sidebar(state, theme);
+    let inset = cx.titlebar_inset();
+    let padding = 8.0;
+    let motion = PaneMotion::new()
+        .spring(Spring::new(0.28, 0.0))
+        .scale_with_width(480.0, 0.14, 0.28)
+        .fade_tail(0.14);
     let split = SplitView::new(main_body)
         .sidebar(&state.sidebar, |s: &mut AppState| &mut s.sidebar, sb)
         .toolbar(toolbar)
-        .titlebar_inset(cx.titlebar_inset())
+        .titlebar_inset(inset)
         .flat_main(true)
         .toolbar_in_panel()
-        .sidebar_padding(12.0, 8.0)
-        .sidebar_toggle(
-            SidebarToggle::new()
-                .size(ControlSize::Large)
-                .past_lights(14.0)
-                .edge(14.0)
-                .gap(4.0)
-                .in_header(),
-        )
-        .pane_motion(
-            PaneMotion::new()
-                .spring(Spring::new(0.28, 0.0))
-                .scale_with_width(480.0, 0.14, 0.28)
-                .fade_tail(0.14),
-        )
+        .sidebar_padding(padding, padding)
+        .sidebar_toggle(sidebar_toggle::space())
+        .hide_sidebar_toggle()
+        .pane_motion(motion)
         .sidebar_peek(
             SidebarPeek::new()
                 .edge(16.0, Duration::from_millis(40))
@@ -160,11 +191,11 @@ fn split_view(
                 .spring(Spring::new(0.18, 0.0)),
         )
         .reduced_motion(cx.is_reduced_motion())
-        .build(&theme.kit);
+        .build(&theme.kit)
+        .child(sidebar_toggle::button(state, inset, padding, motion));
     if !unread_indicator {
         return split;
     }
-    // SidebarToggle hardcodes its unread dot's radius.
     split.child(
         el().key("sidebar-toggle-unread")
             .anchored("sidebar-toggle", Side::Right, Align::Start, -5.0)
@@ -176,6 +207,29 @@ fn split_view(
             .inert()
             .a11y_hidden(),
     )
+}
+
+/// Returns whether a dialog covers the page, or a popover on it holds a form. Leaving the page
+/// would close either without asking.
+pub(crate) fn dialog_open(state: &AppState) -> bool {
+    state.connections_modal_open
+        || state.updates_modal_open
+        || state.sign_out_confirm_open
+        || dialog_blocks_palette(state)
+}
+
+/// Returns whether one of the dialogs and forms that the palette does not replace is open.
+pub(crate) fn dialog_blocks_palette(state: &AppState) -> bool {
+    state.entity_editor.leave_guard.is_some()
+        || state.loops_ui.leave_guard.is_some()
+        || state.pending_operation_confirm.is_some()
+        || state.need_details_id.is_some()
+        || board::dialog_open(state)
+        || loops::form_open(state)
+        || state
+            .active_task
+            .as_ref()
+            .is_some_and(|task| task.confirm_merge_pr.is_some())
 }
 
 fn dismiss_shell_dialog(state: &mut AppState) -> bool {
@@ -202,42 +256,18 @@ fn dismiss_shell_dialog(state: &mut AppState) -> bool {
     false
 }
 
-/// Global keyboard shortcut handler for `usine-rune`.
+/// Window-wide key handler: shortcuts, then the keys of what is on screen, then plain keys, which
+/// a list or a canvas can hold back.
 pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if shell::is_sidebar_toggle(ev) {
-        state.sidebar.toggle();
-        return true;
-    }
+    dispatch(state, ev, tx, Press::Shortcut)
+        || handle_view_key(state, ev, tx)
+        || dispatch(state, ev, tx, Press::Plain)
+}
 
+/// Escape closes the topmost surface. Lists and the Flow canvas take their own keys.
+fn handle_view_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !state.can_read_overview() {
         return ev.key == Key::Escape && dismiss_shell_dialog(state);
-    }
-
-    if ev.is_command('k') {
-        state.palette_open = !state.palette_open;
-        if state.palette_open {
-            state.connections_modal_open = false;
-            state.updates_modal_open = false;
-            state.sign_out_confirm_open = false;
-            state.notification_tray_open = false;
-            state.tray_confirm_cancel = None;
-            state.close_conversation_panel();
-            state.tasks_pool_popover = None;
-            state.board_ui.open_menu_item = None;
-            state.board_ui.open_menu_sub = None;
-            if let Some(rs) = state.active_run.as_mut() {
-                rs.resume_popover_session = None;
-            }
-            if let Some(ts) = state.active_task.as_mut() {
-                ts.move_menu_open = false;
-                ts.step_menu_run = None;
-                ts.walkthrough.picker_open = false;
-            }
-            state.palette_query = rune::TextEdit::default();
-            state.palette_query.focused = true;
-            state.palette_index = 0;
-        }
-        return true;
     }
 
     if state.palette_open {
@@ -386,16 +416,6 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
 
-    if ev.is_command('r') && !ev.mods.shift {
-        state.send(AppCommand::RefreshAll);
-        return true;
-    }
-
-    if ev.is_command('1') {
-        state.request_navigate_tx(Route::Overview, tx);
-        return true;
-    }
-
     false
 }
 
@@ -416,9 +436,9 @@ fn main_content(
     let page = if let Some(op_view) = state.route.operator_view()
         && !state.shows_view(op_view)
     {
-        page_not_shown_view(state, op_view, theme)
+        access::page_not_shown_view(state, op_view, theme)
     } else if !state.can_access_route(&state.route) {
-        access_restricted_view(theme)
+        access::access_restricted_view(theme)
     } else {
         match &state.route {
             Route::Overview => overview::view(state, theme),
@@ -505,7 +525,7 @@ fn main_content(
                     Button::new("Finish setup")
                         .control_size(ControlSize::Small)
                         .on_press_tx(|state: &mut AppState, tx| {
-                            state.request_navigate_tx(Route::Setup, tx)
+                            state.run_command(ids::NAV_SETUP, tx);
                         })
                         .build(&theme.kit)
                         .key("finish-setup"),
@@ -530,6 +550,27 @@ fn main_content(
     container.child(page)
 }
 
+/// Stays for as long as the app can't save to `config.json`.
+fn config_notice(state: &AppState) -> Option<El> {
+    let error = state.config_error.as_ref()?;
+    // The start screens have no palette to run the command from.
+    let reload = Button::new("Reload")
+        .control_size(ControlSize::Small)
+        .on_press(|state: &mut AppState| state.send(AppCommand::ReloadConfig))
+        .build(&state.theme.kit)
+        .key("config-notice-reload");
+    Some(
+        col().w_full().px(24.0).pt(12.0).child(
+            Callout::danger()
+                .role("alert")
+                .description(format!("Changes aren't saved because {error}."))
+                .trailing(reload)
+                .build(&state.theme.kit)
+                .key("config-notice"),
+        ),
+    )
+}
+
 fn page_container(state: &AppState) -> El {
     let theme = &state.theme;
     let mut container = col()
@@ -545,6 +586,9 @@ fn page_container(state: &AppState) -> El {
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .border_layout();
 
+    if let Some(notice) = config_notice(state) {
+        container = container.child(notice);
+    }
     if let Some(banner) = connections::version_compatibility_banner(state, theme) {
         container = container.child(banner);
     }
@@ -555,33 +599,21 @@ fn page_container(state: &AppState) -> El {
 fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
     let lead = breadcrumbs::build_breadcrumbs(state, theme);
 
-    let palette_btn = Button::new("Jump")
+    let mut palette_btn = Button::new("Jump")
         .icon(&icons::SEARCH)
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Regular)
-        .trailing(keycap("⌘K", theme))
-        .on_press(|s: &mut AppState| {
-            s.notification_tray_open = false;
-            s.tray_confirm_cancel = None;
-            s.close_conversation_panel();
-            s.tasks_pool_popover = None;
-            s.board_ui.open_menu_item = None;
-            s.board_ui.open_menu_sub = None;
-            if let Some(rs) = s.active_run.as_mut() {
-                rs.resume_popover_session = None;
-            }
-            if let Some(ts) = s.active_task.as_mut() {
-                ts.move_menu_open = false;
-                ts.step_menu_run = None;
-                ts.walkthrough.picker_open = false;
-            }
-            s.palette_open = true;
-            s.palette_query = rune::TextEdit::default();
-            s.palette_query.focused = true;
-            s.palette_index = 0;
-        })
-        .build(&theme.kit)
-        .key("toolbar-palette");
+        .on_press_tx(|s: &mut AppState, tx| {
+            s.run_command(ids::PALETTE_OPEN, tx);
+        });
+    let chord = state.commands.chord(ids::PALETTE_OPEN);
+    if let Some(chord) = chord {
+        palette_btn = palette_btn.trailing(keycaps(chord, theme));
+    }
+    let mut palette_btn = palette_btn.build(&theme.kit).key("toolbar-palette");
+    if let Some(chord) = chord {
+        palette_btn = palette_btn.shortcut_hint(chord.label());
+    }
 
     let mut tb = Toolbar::new().leading(lead).trailing(palette_btn);
 
@@ -610,7 +642,9 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
             .cursor(Cursor::Pointer)
             .label(label.clone())
             .help(label)
-            .on_press(|s: &mut AppState| s.toggle_conversation_panel())
+            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                s.run_command(ids::SUPERVISOR_TOGGLE, tx);
+            })
             .child(icon(&icons::CONVERSATIONS, 15.0).color(if active {
                 theme.colors.text
             } else {
@@ -624,7 +658,10 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
                 theme,
             ));
         }
-        tb = tb.trailing(conv_btn);
+        tb = tb.trailing(with_shortcut_help(
+            conv_btn,
+            state.commands.chord(ids::SUPERVISOR_TOGGLE),
+        ));
     }
 
     tb = tb.trailing(notification_tray::bell_button(state, theme));
@@ -634,119 +671,34 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
         .control_size(ControlSize::Regular)
         .label("Refresh")
         .help("Refresh factory state")
-        .shortcut("⌘R")
-        .on_press(|s: &mut AppState| s.send(AppCommand::RefreshAll))
+        .on_press_tx(|s: &mut AppState, tx| {
+            s.run_command(ids::VIEW_REFRESH, tx);
+        })
         .build(&theme.kit)
         .key("toolbar-refresh");
-    tb = tb.trailing(refresh_btn);
+    tb = tb.trailing(with_shortcut_help(
+        refresh_btn,
+        state.commands.chord(ids::VIEW_REFRESH),
+    ));
 
-    if let Some(url) = state.server.url.clone() {
+    if state.server.url.is_some() {
         let open_browser = IconButton::new(&icons::EXTERNAL)
             .variant(IconButtonVariant::GhostMuted)
             .control_size(ControlSize::Regular)
             .label("Open in browser")
             .help("Open web interface in browser")
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
+            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                s.run_command(ids::BROWSER_OPEN, tx);
+            })
             .build(&theme.kit)
             .key("toolbar-open-browser");
-        tb = tb.trailing(open_browser);
+        tb = tb.trailing(with_shortcut_help(
+            open_browser,
+            state.commands.chord(ids::BROWSER_OPEN),
+        ));
     }
 
     tb
-}
-
-fn page_not_shown_view(state: &AppState, view: OperatorView, theme: &UsineTheme) -> El {
-    let description = if view == OperatorView::Conversations && !state.is_supervisor_ready() {
-        "Conversations appear once the supervisor is ready."
-    } else {
-        "Hidden in essential mode. Show all pages in instance settings to open this view."
-    };
-
-    col()
-        .key("page-not-shown")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .padding(24.0)
-        .center()
-        .child(
-            col().w_full().max_w(520.0).child(empty_state(
-                &icons::SHIELD,
-                "Page not shown",
-                description,
-                Some(
-                    Button::new("Back to Overview")
-                        .variant(ButtonVariant::Contrast)
-                        .control_size(ControlSize::Regular)
-                        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                            s.request_navigate_tx(Route::Overview, tx)
-                        })
-                        .build(&theme.kit)
-                        .key("page-not-shown-overview-btn"),
-                ),
-                theme,
-            )),
-        )
-}
-
-fn no_project_access(state: &AppState, theme: &UsineTheme) -> El {
-    let description = text(
-        "Ask an instance admin to grant you a role. You can still manage your tokens or sign out.",
-    )
-    .font(theme.kit.ty.ui)
-    .color(theme.colors.text_muted)
-    .wrap()
-    .w_full();
-    let content = col()
-        .items_start()
-        .child(page_header(
-            state,
-            text("No project access"),
-            None,
-            Some(description),
-            None,
-            theme,
-        ))
-        .child(
-            Button::new("Tokens")
-                .variant(ButtonVariant::Contrast)
-                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                    s.request_navigate_tx(Route::Tokens, tx)
-                })
-                .build(&theme.kit)
-                .key("no-access-tokens"),
-        );
-    page_scroll("no-project-access", content, theme)
-}
-
-fn access_restricted_view(theme: &UsineTheme) -> El {
-    col()
-        .key("access-restricted")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .padding(24.0)
-        .center()
-        .child(
-            col().w_full().max_w(520.0).child(empty_state(
-                &icons::SHIELD,
-                "Access restricted",
-                "Your account does not have permission to open this page.",
-                Some(
-                    Button::new("Back to Overview")
-                        .variant(ButtonVariant::Contrast)
-                        .control_size(ControlSize::Regular)
-                        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                            s.request_navigate_tx(Route::Overview, tx)
-                        })
-                        .build(&theme.kit)
-                        .key("access-restricted-overview-btn"),
-                ),
-                theme,
-            )),
-        )
 }
 
 #[cfg(test)]

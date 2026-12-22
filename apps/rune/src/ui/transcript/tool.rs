@@ -5,13 +5,13 @@ mod panels;
 
 use crate::state::{AppState, DisclosureState};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{open_external_url, panel_card, usine_mark_running_el};
+use crate::ui::components::{Callout, open_external_url, panel_card, usine_mark_running_el};
 use crate::ui::live_clock::LiveClockKind;
 use chrono::DateTime;
 use panels::diff_panel_el;
 pub use panels::{build_ansi_rich_content, code_panel_el, render_ansi_terminal_el};
 use rune::{Align, Color, Cursor, El, Icon, Tx, col, icon, row, text};
-use rune_kit::{Callout, Markdown};
+use rune_kit::Markdown;
 use serde_json::Value;
 use usine_rune_core::transcript::{
     ToolCallEntry, ToolCategory, ToolPresentation, ToolSection, ToolState,

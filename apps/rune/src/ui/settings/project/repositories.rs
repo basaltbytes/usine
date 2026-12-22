@@ -1,7 +1,9 @@
 use super::{ensure_project_object, form_project_name, form_project_repositories};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{compact_empty_state, repository_mark_with_pixels, surface_card};
+use crate::ui::components::{
+    compact_empty_state, mono_chip, repository_mark_with_pixels, surface_card,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     fact_row, field_block, field_divider, field_problem, settings_card, status_pill,
@@ -161,22 +163,7 @@ pub(super) fn identity_and_repos_card(
     }
 
     body = body
-        .child(fact_row(
-            "Project ID",
-            row()
-                .h(22.0)
-                .px(8.0)
-                .center_y()
-                .radius(theme.kit.radius.xs)
-                .fill(theme.colors.surface)
-                .border(1.0, theme.colors.border_subtle)
-                .child(
-                    text(project_id.to_owned())
-                        .font(theme.mono_sm())
-                        .color(theme.colors.text),
-                ),
-            theme,
-        ))
+        .child(fact_row("Project ID", mono_chip(project_id, theme), theme))
         .child(field_divider(theme))
         .child(field_block(
             "Display name",

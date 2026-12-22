@@ -92,7 +92,7 @@ cargo run --manifest-path apps/rune/Cargo.toml --release -- \
 
 ## Manage connections
 
-Select **Connections…** in the sidebar footer to switch between saved local folders and remote instances, add connections, or remove old entries.
+Select your account at the bottom of the sidebar and choose **Connections…**, or select the instance name in the status bar. From there, switch between saved local folders and remote instances, add connections, or remove old entries.
 
 - **Local folders**: Select **Add local folder…** in **Connections…** and choose a directory. If `usine.yaml` is absent, the app writes a starter `usine.yaml`, creates `agents/` and `.gitignore`, and starts `@usine/server` on loopback. Switching connections or quitting the app stops the managed local server cleanly.
 - **Remote instances**: Enter an `https://` origin URL (or a loopback `http://` URL with an explicit port) and an optional display name, then select **Add & connect**.
@@ -109,17 +109,17 @@ When you connect to a remote instance without a stored credential, select **Sign
 2. Sign in on the instance, review the request details, and select **Approve** (see [Authorize an app or the CLI](/guides/sign-in/#authorize-an-app-or-the-cli)).
 3. Your browser returns directly to the desktop app. When the desktop URL scheme is registered, the return uses `usine-desktop://auth`. When running an unbundled build without a registered scheme, the app listens on a temporary loopback HTTP address on `127.0.0.1` to receive the return.
 
-The instance issues a device token so the app can reconnect without opening your browser. The app saves a separate token for each connection in Keychain on macOS, Credential Manager on Windows, or Secret Service on Linux. If the app can't access the keychain, it shows a notice and keeps the token in memory until you quit. Sign in again the next time you open the app.
+The instance issues a device token so the app can reconnect without opening your browser. The app saves a separate token for each connection in Keychain on macOS, Credential Manager on Windows, or Secret Service on Linux. It saves each token with the server that issued it and sends it only there, so you sign in again after you change the `origin` of a connection in `config.json`. The app doesn't use a token that a version before this one saved, so sign in once after you update. If the app can't access the keychain, it shows a notice and keeps the token in memory until you quit. Sign in again the next time you open the app.
 
 ### Recognize a macOS Keychain prompt
 
-When Usine reconnects, macOS may ask for permission to read **Usine – Remote instance sign-in**. Earlier versions save the token under the label `dev.usine.desktop`. The app keeps using that entry and updates its label the next time you sign in through the browser.
+When Usine reconnects, macOS may ask for permission to read **Usine – Remote instance sign-in**. An entry from an earlier version can have the label `dev.usine.desktop`. The app doesn't use the token in it, and your next sign-in to that connection replaces the token and updates the label.
 
 This request covers only the device token for the remote instance shown in Usine. It doesn't give Usine access to your model provider credentials. If you recognize the connection, select **Allow** for this request or **Always Allow** for future requests from Usine for this item. If you don't recognize it, select **Deny** and check the instance URL in **Connections…**.
 
 ### Sign out
 
-Select **Sign out** in the sidebar footer (or next to the active device token in **Connections…**):
+Select your account at the bottom of the sidebar and choose **Sign out** (or select **Sign out** next to the active device token in **Connections…**):
 
 - **Sign out & revoke token** revokes the device token on the remote server, deletes it from the OS keychain, and returns to the sign-in screen.
 - **Disconnect locally** deletes the stored token from the OS keychain and closes the local session while leaving the token active on the server.
@@ -149,6 +149,35 @@ A token without the `workflow` scope can still sign in, but GitHub rejects pushe
 Under **Model connections**, sign in to providers or save API keys for your worker targets.
 
 Once GitHub setup is ready, you can turn on **Enable supervisor** under **Supervisor setup**. Choose a harness, enter a model, select an effort level, and save. Before activation, the status above the form says **Checked when usine opens**. Select **Activate factory** to finish setup. When the runtime is running, the status shows **Ready** or **Not ready** and any reason the server gives. You can also configure the supervisor later in instance settings.
+
+## Navigate the app
+
+The sidebar lists the connected instance as a tree:
+
+- **New conversation** starts a conversation with the supervisor. Press **Command+N** on macOS or **Ctrl+N** on Windows and Linux. On a project page, the new conversation belongs to that project.
+- **Overview** shows the number of entries that need attention.
+- **Running** lists work in progress and work that waits for you, grouped by project. Select an entry to open its run or task.
+- **Conversations** lists the five most recent conversations and the open one, across all projects. Select **Show more** to list 20 more. A dot marks a conversation with unread messages. If the instance has several projects, a project's mark identifies its conversations.
+- **Projects** lists **Board**, **Tasks**, **Loops**, and **Settings** for each project.
+- **Instance** lists **Agents**, **Workers**, **Plugins**, **Members**, and **Settings**. Each agent shows its harness, and each worker shows its status and slots. Select **Agents** or **Workers** to open the full list.
+
+Select the arrow beside a heading, project, **Agents**, or **Workers** to fold or unfold it. With the keyboard, press **Tab** to reach a row, **Left arrow** to fold it, and **Right arrow** to unfold it. The app saves what you folded in `usine-rune/config.json`.
+
+Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Updates…**, or **Sign out**.
+
+### Read the status bar
+
+The bar at the bottom of the window shows the state of the instance. Select an entry to open the related page:
+
+- **Live** or **Idle** and the instance name open **Connections…**. **Idle** means the app is connected without live updates.
+- The number of running runs and the number of entries that need you open **Overview**.
+- The worker slots in use open **Workers**.
+
+While the instance is connected, the app's icon in the macOS Dock or on the Windows taskbar shows the number of entries that need you.
+
+### Edit an agent or worker beside its settings
+
+An agent page shows the prompt in the middle of the window. A worker page shows the worker's status, machines, and last preflight. The settings appear in the inspector on the right. Drag the inspector's edge to resize it. To hide or show it, select the inspector button in the page header, or press **Option+Command+I** on macOS or **Ctrl+Alt+I** on Windows and Linux.
 
 ## Visible pages and essential mode
 
@@ -228,7 +257,7 @@ If a read keeps failing for more than a minute, the header shows the latest erro
 
 ## Find page actions
 
-Press **Command+K** on macOS or **Ctrl+K** on Windows and Linux to open the command palette. **On this page** lists actions for the current page or open run drawer above the navigation shortcuts. Type to filter the list, use the arrow keys to select an action, and press **Enter**. Press **Esc** to close the palette.
+Press **Command+K** on macOS or **Ctrl+K** on Windows and Linux to open the command palette. **On this page** lists actions for the current page and the open run drawer above the navigation shortcuts. Type to filter the list, use the arrow keys to select an action, and press **Enter**. Press **Esc** to close the palette. A command that has a [keyboard shortcut](#change-keyboard-shortcuts) shows it at the end of its row.
 
 For example, on a task, search for **Move to** and select a lane. While a move saves, **Move to** is unavailable for other tasks in the project. On the **Result** tab, you can also run actions from the newest run in **History**. On **Overview**, search for the title of a notice to find its actions. The palette keeps the same confirmation steps as the page. If a permission blocks an action, the disabled entry shows the reason.
 
@@ -245,6 +274,131 @@ In project and instance settings, use the tabs below the heading to switch betwe
 On a task, select **Result**, **Files**, **Issue**, or **Walkthrough** when available. The underline marks the active tab on task and settings pages.
 
 Use the segmented controls to switch between **Flow** and **List** on **Loops**, choose a run drawer tab, or compare changes in **Unified** or **Split** view. In **History**, select a revision kind to filter the list. Scroll the control horizontally if the window is too narrow to show all kinds. In statistics, select **7d**, **30d**, or **all** to change the reporting period.
+
+## Change keyboard shortcuts
+
+To choose your own shortcuts, edit `usine-rune/config.json` under your platform's configuration directory. On macOS, the file is `~/Library/Application Support/usine-rune/config.json`. Add a `keymap` object that maps a shortcut to a command ID:
+
+```json
+{
+  "keymap": {
+    "mod+shift+p": "palette.open",
+    "mod+m": "task.move:ready",
+    "j": "view.refresh",
+    "mod+1": null
+  }
+}
+```
+
+To apply your changes without restarting the app, open the command palette and run **Reload config.json**. Tooltips, buttons, and the palette show the new shortcuts.
+
+- Write a shortcut as modifiers and one key, joined by `+`. Uppercase and lowercase are the same.
+- The modifiers are `mod`, `ctrl`, `alt`, `shift`, and `cmd`. `mod` is **Command** on macOS and **Ctrl** on Windows and Linux.
+- The key is a letter, a digit, a punctuation character, or a name: `enter`, `escape`, `space`, `tab`, `backspace`, `up`, `down`, `left`, `right`, or `f1` to `f24`.
+- A shortcut you set stops running its default command. That command keeps its other shortcuts.
+- To remove a shortcut, set it to `null`.
+- A shortcut without `mod`, `ctrl`, `alt`, or `cmd` does nothing while you type in a field.
+- Holding a shortcut runs its command once. Only the zoom commands repeat while you hold the key.
+- While a run drawer is open, shortcuts for the page beside it still work. The `run` and `session` commands act on the run in the drawer.
+
+If an entry has an unknown key or command ID, or a target that the command can't use, the app skips it, names it in an error message, and applies the others. If another value in the file is wrong, such as an unknown `update_channel`, the app names it in the same way, uses the default, and keeps your value in the file. One wrong connection or folded lane doesn't affect the other entries. If two connections have the same `id`, the app uses the first one. If you change the `id` of a connection while the app runs, you stay signed in. An error message shows a wrong key or value only when it looks like a chord or an ID. Otherwise, the message gives its place in the file.
+
+If the file isn't valid JSON, the app keeps the current shortcuts and layout, and an alert shows the error. Until you correct the file, the app saves nothing to it, and you can't add, rename, or remove a connection or switch the update channel. To clear the alert, correct the file and select **Reload** in the alert.
+
+The same alert shows when the app can't write the file, when another program has just emptied it, or when `connections` isn't a list and a connection waits to be saved. What you fold and the connection you select are saved once the problem is gone and you select **Reload**. If the file is still empty, **Reload** writes it again with the shortcuts and layout that the app last read.
+
+These commands work on any page where they apply:
+
+| Command ID | Action | Default shortcut |
+| --- | --- | --- |
+| `palette.open` | Open or close the command palette | `mod+k` |
+| `conversation.new` | Start a conversation | `mod+n` |
+| `view.refresh` | Refresh all data | `mod+r` |
+| `sidebar.toggle` | Show or hide the sidebar | `mod+shift+b`, and `ctrl+cmd+s` on macOS |
+| `inspector.toggle` | Show or hide the inspector on an agent or worker page | `mod+alt+i` |
+| `config.reload` | Apply the `keymap` and `layout` in `config.json` | None |
+| `supervisor.toggle` | Show or hide the panel to ask the supervisor | None |
+| `tray.toggle` | Show or hide the **Needs attention** list in the toolbar | None |
+| `browser.open` | Open the web interface in your browser | None |
+| `connections.open` | Open **Connections…** | None |
+| `updates.open` | Open **Updates…** | None |
+| `account.sign-out` | Sign out, after a confirmation | None |
+| `nav.overview` | Open **Overview** | `mod+1` |
+| `nav.conversations`, `nav.setup`, `nav.agents`, `nav.workers`, `nav.plugins`, `nav.members`, `nav.settings`, `nav.access`, `nav.history`, `nav.tokens` | Open a page of the instance | None |
+| `nav.board:<project>`, `nav.tasks:<project>`, `nav.loops:<project>`, `nav.project-settings:<project>`, `nav.project-access:<project>`, `nav.project-history:<project>` | Open a page of a project | None |
+| `project.new` | Open **New project** | None |
+| `agent.open:<agent>`, `worker.open:<worker>` | Open the page of an agent or worker | None |
+| `task.open:<project>/<owner>/<repository>#<number>`, `run.open:<run ID>` | Open a task or run | None |
+| `loop.open:<loop>`, such as `loop.open:core/implement` | Open a loop on its project's **Loops** page | None |
+| `conversation.open:<conversation ID>` | Open a conversation | None |
+| `conversation.new-instance` | Start a conversation that belongs to no project | None |
+| `conversation.refresh`, `conversation.show-more` | Reload the conversations in the sidebar, or list 20 more | None |
+| `history.open:agent/<agent>`, `history.open:worker/<worker>` | Open the history of an agent or worker | None |
+| `sidebar.fold:<group>`, `sidebar.unfold:<group>` | Fold or unfold a sidebar group: `running`, `conversations`, `projects`, `agents`, `workers`, or `project:<project>` | None |
+| `flow.save` | Save pending changes on **Loops** | `mod+s` |
+| `flow.zoom-in` | Zoom in on **Loops > Flow** | `+`, `=`, `mod++`, `mod+=` |
+| `flow.zoom-out` | Zoom out on **Loops > Flow** | `-`, `_`, `mod+-` |
+| `flow.fit` | Fit the flow in view | `0`, `mod+0` |
+
+These commands work while the page or run drawer offers the action. For a command in the form `command:<target>`, name the item to act on. Where the target is in brackets, you can leave it out to act on the first item on the page that allows the action. The palette shows such a shortcut on the row of that item. While an item on the page is still busy with one of these commands or asks you to confirm it, on the page or in the notification tray, the shortcut without a target does nothing, so a second press can't act on the next item.
+
+| Command ID | Action | Default shortcut |
+| --- | --- | --- |
+| `editor.save` | Save the open editor or label form | `mod+enter` |
+| `editor.edit`, `editor.delete` | Edit or delete the open entity | None |
+| `task.move:<lane ID>` | Move the task to a lane | None |
+| `task.merge[:<pull request number>]` | Merge the task's pull request | None |
+| `run.approve`, `run.retry`, `run.retry-with-current-agent`, `run.edit-and-retry`, `run.run-again`, `run.edit-and-run-again`, `run.resolve`, `run.cancel`, `run.apply-ci-labels` | Act on the open run, or on the newest run of a task | None |
+| `run.pick-outcome:<outcome>` | Pick the outcome of a run | None |
+| `session.send`, `session.pause`, `session.release` | Message, pause, or release a live session | None |
+| `need.approve[:<entry ID>]`, `need.cancel[:<entry ID>]`, `need.reset-budget[:<entry ID>]` | Approve or cancel a run, or reset a cycle budget, in **Needs attention** | None |
+| `need.dismiss[:<entry ID>]`, `need.retry[:<entry ID>]`, `need.apply-ci-labels[:<entry ID>]` | Dismiss an entry, retry its run, or apply the CI labels of its run | None |
+| `need.undo-dismiss[:<entry ID>]` | Bring back a dismissed entry. It works while Overview shows the entries under **Dismissed** | None |
+| `need.pick-outcome:<outcome>/<entry ID>` | Pick the outcome of the run of an entry | None |
+| `need.discard-leftovers:<entry ID>` | Discard what an unconfigured worker left behind, without a confirmation | None |
+| `need.operate:<operation>/<entry ID>?<parameters>` | Run another action of a **Needs attention** entry. Write the parameters in alphabetical order, as in `usine.pick_outcome/need-9?outcome=ship&runId=run-9`. If the action names a repository, end with `@<owner>/<repository>` as another parameter | None |
+| `lane.fold:<lane ID>`, `lane.unfold:<lane ID>` | Fold or open a lane on **Board** | None |
+| `loop.pause:<loop>`, `loop.resume:<loop>` | Pause or resume a loop, such as `core/implement` | None |
+| `worker.preflight[:<worker>]`, `plugin.preflight[:<plugin>]` | Run a preflight | None |
+| `provider.connect:<target>/<provider>`, `provider.disconnect:<target>/<provider>` | Connect or disconnect a model provider | None |
+| `repository.new`, `member.new` | Register a repository or add a member | None |
+| `upgrade.check` | Check for a server upgrade | None |
+| `upgrade.start:idle`, `upgrade.start:now` | Upgrade the server when idle or now | None |
+
+The shortcuts for sending a message, closing a dialog, moving in a list, and inserting a payload field don't change.
+
+## Arrange the sidebar, status bar, inspector, and Overview
+
+To choose what these parts of the window show and in which order, add a `layout` object to the same `config.json` file. Each key names a part of the window, and its value lists entry IDs in order:
+
+```json
+{
+  "layout": {
+    "status_bar": ["connection", "needs-you", "running"],
+    "sidebar": ["new-conversation", "overview", "conversations", "running", "projects", "instance"]
+  }
+}
+```
+
+A list is exact: an entry that you leave out doesn't show. In this example, the status bar doesn't show worker slots. An exact list also hides entries that a later version of the app adds, and nothing tells you about them. If you leave out a key, that part of the window shows every entry in the default order.
+
+To place some entries and keep the others, add `"..."` to the list. It stands for every entry that the list doesn't name, in the default order, including entries that a later version adds. For example, `["needs-you", "..."]` moves the entries that need you to the start of the status bar.
+
+To apply your changes without restarting the app, open the command palette and run **Reload config.json**.
+
+This table lists the entries in their default order:
+
+| Key | Entry IDs |
+| --- | --- |
+| `sidebar` | `new-conversation`, `overview`, `setup`, `running`, `conversations`, `projects`, `instance` |
+| `status_bar` | `connection`, `running`, `needs-you`, `slots` |
+| `inspector.agent` | `execution`, `used-by`, `history`, `delete` |
+| `inspector.worker` | `settings`, `logins`, `history`, `delete` |
+| `overview` | `statistics`, `no-projects`, `needs-attention`, `running`, `stalled`, `recent-runs`, `workers` |
+
+Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, and `instance` shows only the pages that you can open.
+
+If a list has an unknown entry ID, the app skips it, names it in an error message, and applies the rest.
 
 ## Inspect a run
 
@@ -313,7 +467,7 @@ Hover over a board title, repository, loop, or worker name to read the full text
 
 ## Message the supervisor
 
-Open **Conversations** to start a thread or reply to a message. To ask about a specific run, open the run drawer and use **Message the supervisor about this run**. Press **Enter** to send or **Shift+Enter** to start a new line. Your message stays visible while the thread refreshes.
+Select **New conversation** in the sidebar to start a thread, or select a conversation under **Conversations** to reply. The conversation uses the full width of the window. To ask about a specific run, open the run drawer and use **Message the supervisor about this run**. Press **Enter** to send or **Shift+Enter** to start a new line. Your message stays visible while the thread refreshes.
 
 The scope picker lists only the projects and instance where you can post. Posting requires **operate** access to the selected scope. If you lack access, the app shows a read-only notice in place of the message box and attachment controls.
 
@@ -351,7 +505,7 @@ Packaged desktop builds check for updates automatically in the background:
 - **Stable**: checks every 4 hours
 - **Next**: checks every 15 minutes
 
-Select **Updates…** in the sidebar footer to view your installed version and active channel, check for updates manually, switch channels, or apply a staged update.
+Select your account at the bottom of the sidebar and choose **Updates…** to view your installed version and active channel, check for updates manually, switch channels, or apply a staged update.
 
 The app checks the download size and SHA-256 digest against the channel manifest. On macOS, it verifies the Apple Developer ID signature, Team ID, bundle identifier `dev.usine.desktop`, Hardened Runtime, and notarization. On Linux, it checks the Ed25519 signature. On Windows, it extracts the ZIP and checks the Authenticode signature and publisher of `usine-rune.exe`. Select **Restart to update** to launch the verified version.
 
@@ -362,7 +516,7 @@ The desktop app publishes two release channels, each paired 1:1 with the matchin
 - **Stable** tracks stable `@usine/server` releases (`latest`).
 - **Next** tracks prerelease `@usine/server` snapshots (`next`). After CI passes on `main`, changes to the desktop app, runtime bundling, macOS, Linux, or Windows packaging, or API contract trigger a new Next build. Maintainers can also publish a Next build manually.
 
-To switch channels, open **Updates…** in the sidebar footer, select **Stable** or **Next**, and confirm the switch. Your channel preference is saved in `usine-rune/config.json`.
+To switch channels, open **Updates…** from the account menu at the bottom of the sidebar, select **Stable** or **Next**, and confirm the switch. Your channel preference is saved in `usine-rune/config.json`.
 
 The updater follows the active channel's current manifest rather than SemVer version ordering, so switching back from **Next** to **Stable** installs the current stable release cleanly.
 

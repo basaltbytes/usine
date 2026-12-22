@@ -93,6 +93,7 @@ fn conversation_thread_virtualizes_80_turns_and_preserves_scroll_anchor_with_zer
         tools: Some("read-only".to_owned()),
         refusal: None,
     });
+    state.conversation_ui.selected_conversation_id = Some("conv-long".to_owned());
     state.active_conversation = Some(ConversationView {
         conversation: ConversationRecord {
             id: "conv-long".to_owned(),
@@ -294,6 +295,7 @@ fn check_pending_turn(order: DeliveryOrder) {
         .conversation_ui
         .posting_pending
         .insert("conv-pending".to_owned(), pending.clone());
+    state.conversation_ui.selected_conversation_id = Some("conv-pending".to_owned());
     state.active_conversation = Some(ConversationView {
         conversation: ConversationRecord {
             id: "conv-pending".to_owned(),
@@ -536,7 +538,7 @@ fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_coun
         "Last turn +150",
         "Context window",
         "25%",
-        "Shift+Enter",
+        "New line",
     ] {
         assert!(labels.contains(expected), "missing {expected} in {labels}");
     }
@@ -584,19 +586,17 @@ fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_coun
     assert!(texts(&rt).contains("Cached input"));
     rt.update(|s, tx| s.apply_backend_event(BackendEvent::UnreadConversationsLoaded(9), tx));
     rt.frame(1.0 / 60.0);
-    assert!(texts(&rt).contains("9 unread"));
     let badges = rt
         .elements()
         .into_iter()
         .filter(|e| e.text.as_deref() == Some("9"))
         .count();
-    assert_eq!(
-        badges, 2,
-        "sidebar and toolbar should both show the server count"
-    );
+    assert_eq!(badges, 1, "the toolbar should show the server count");
     rt.update(|s, tx| s.apply_backend_event(BackendEvent::UnreadConversationsLoaded(0), tx));
     rt.frame(1.0 / 60.0);
-    assert!(rt.find("conv-unread-pill").is_none());
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    assert!(!rt.elements().iter().any(|e| e.text.as_deref() == Some("9")));
     assert_eq!(rt.paint_keep_mismatches(), 0);
 }
 

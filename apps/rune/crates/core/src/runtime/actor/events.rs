@@ -48,9 +48,13 @@ impl RuntimeActor {
                 events,
             } if generation == current => {
                 if self.active_view.conversation_id.as_deref() == Some(conversation_id.as_str()) {
-                    if let Some(view) = detail {
-                        self.sink.emit(BackendEvent::ConversationLoaded(*view));
-                    }
+                    self.sink.emit(match detail {
+                        Ok(view) => BackendEvent::ConversationLoaded(*view),
+                        Err(error) => BackendEvent::ConversationLoadFailed {
+                            conversation_id: conversation_id.clone(),
+                            error,
+                        },
+                    });
                     if let Some((evs, next)) = events {
                         self.active_view.conversation_next_event =
                             self.active_view.conversation_next_event.max(next);
@@ -192,9 +196,6 @@ impl RuntimeActor {
             InternalEvent::OwnerAvatarDone { owner_key } => {
                 self.in_flight_avatars.remove(&owner_key);
             }
-            InternalEvent::UpdateChannelPersisted(channel) => {
-                self.persisted.update_channel = Some(channel);
-            }
             InternalEvent::SignedOutComplete {
                 generation,
                 error,
@@ -202,7 +203,7 @@ impl RuntimeActor {
                 disconnected,
             } if generation == current => {
                 if disconnected {
-                    self.delete_active_remote_keychain_token();
+                    self.forget_active_token();
                     self.snapshot.member_login = None;
                     self.stop_sse_nowait();
                     self.clear_in_flight_review_saves();

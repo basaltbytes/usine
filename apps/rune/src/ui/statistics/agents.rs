@@ -1,11 +1,11 @@
 use super::window_switch;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{compact_empty_state, loading_skeleton_row, standard_card};
+use crate::ui::components::{Callout, compact_empty_state, loading_skeleton_row, standard_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::statistics::models::model_comparison_table;
 use rune::{El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::commands::AppCommand;
 
 // ---------------------------------------------------------------------------
@@ -50,6 +50,8 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
         .gap(12.0)
         .child(
             col()
+                .shrink()
+                .min_w(0.0)
                 .gap(2.0)
                 .child(
                     row()
@@ -65,7 +67,8 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
                 .child(
                     text("Merged tasks grouped by the model of this agent's first attempt.")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_muted),
+                        .color(theme.colors.text_muted)
+                        .wrap(),
                 ),
         )
         .child(toggle);

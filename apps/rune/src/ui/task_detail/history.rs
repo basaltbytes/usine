@@ -16,7 +16,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, TaskState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{empty_state, item_mark_el, open_external_url, section_heading};
+use crate::ui::components::{Pill, empty_state, item_mark_el, open_external_url, section_heading};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
 use step::render_step;
 
@@ -303,27 +303,15 @@ fn merges_rail(task: &TaskView, theme: &UsineTheme) -> El {
                                 .color(theme.colors.text_secondary),
                         )
                         .child(
-                            row()
-                                .gap(4.0)
-                                .center_y()
-                                .px(4.0)
-                                .py(2.0)
-                                .radius(theme.kit.radius.xs)
-                                .fill(theme.colors.surface)
-                                .hover(theme.colors.surface_hover)
+                            Pill::code(short_commit)
+                                .icon(&icons::GIT_COMMIT, theme.colors.text_muted)
+                                .pressable()
+                                .build(theme)
                                 .cursor(Cursor::Pointer)
                                 .help("View merge commit on GitHub")
                                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                                     open_external_url(s, &commit_url, tx);
-                                })
-                                .child(
-                                    icon(&icons::GIT_COMMIT, 12.0).color(theme.colors.text_muted),
-                                )
-                                .child(
-                                    text(short_commit)
-                                        .font(theme.mono_sm())
-                                        .color(theme.colors.text),
-                                ),
+                                }),
                         ),
                 )
                 .child(

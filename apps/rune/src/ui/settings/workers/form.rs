@@ -6,7 +6,7 @@ use rune_kit::TextInput;
 use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::WorkerConfigurationView;
 
-use super::cloudflare::cloudflare_cards;
+use super::cloudflare::cloudflare_sections;
 use super::form_fields::nested_text_field;
 use super::helpers::dynamic_all_provider_ids;
 use super::providers::ssh_provisioner_fields_section;
@@ -16,18 +16,34 @@ use super::serialize::{
 };
 use crate::state::AppState;
 use crate::theme::UsineTheme;
+use crate::ui::components::{INSPECTOR_PILL_MAX_W, Pill};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    choice_pills, fact_row, field_block, field_divider, field_problem, field_row, settings_card,
-    toggle_switch,
+    FormSection, choice_pills, fact_row, field_block, field_problem, field_row, toggle_switch,
 };
 
-pub(super) fn worker_form_body(
+/// The form for a new worker, which has no inspector yet.
+pub(super) fn worker_form_body(state: &AppState, worker_name: &str, theme: &UsineTheme) -> El {
+    col()
+        .key(format!(
+            "worker-form-body-{}",
+            sanitize_key_segment(worker_name)
+        ))
+        .w_full()
+        .gap(20.0)
+        .children(
+            worker_form_sections(state, worker_name, None, theme)
+                .into_iter()
+                .map(|section| section.card(theme)),
+        )
+}
+
+pub(super) fn worker_form_sections(
     state: &AppState,
     worker_name: &str,
     live_worker: Option<&WorkerConfigurationView>,
     theme: &UsineTheme,
-) -> El {
+) -> Vec<FormSection> {
     let ed = &state.entity_editor;
     let busy = ed.saving;
     let safe_w = sanitize_key_segment(worker_name);
@@ -67,78 +83,66 @@ pub(super) fn worker_form_body(
     );
 
     let w_pause = worker_name.to_owned();
-    let core_card = settings_card(
-        "Core worker settings",
-        Some(
-            "Concurrent attempts and Paused take effect immediately. Other changes require a restart.",
+    let mut core = Vec::new();
+    if ed.creating {
+        core.push(fact_row(
+            "Worker name",
+            text(worker_name.to_owned())
+                .font(theme.mono_sm())
+                .color(theme.colors.text),
+            theme,
+        ));
+    }
+    core.extend([
+        field_block(
+            "Kind",
+            None,
+            field_problem(state, "kind"),
+            kind_pills,
+            theme,
         ),
-        None,
-        col()
-            .w_full()
-            .gap(12.0)
-            .child(fact_row(
-                "Worker name",
-                text(worker_name.to_owned())
-                    .font(theme.mono_sm())
-                    .color(theme.colors.text),
+        nested_text_field(
+            state,
+            worker_name,
+            &["max_concurrent_attempts"],
+            "max_concurrent_attempts",
+            "Max concurrent attempts",
+            "1",
+            None,
+            true,
+            false,
+            theme,
+        ),
+        field_row(
+            "Paused",
+            None,
+            toggle_switch(
+                &format!("worker-paused-{safe_w}"),
+                paused,
+                busy,
+                move |s: &mut AppState| {
+                    let cur = s
+                        .entity_editor
+                        .form_value
+                        .get("paused")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let obj = ensure_worker_object(s, &w_pause);
+                    if cur {
+                        obj.remove("paused");
+                    } else {
+                        obj.insert("paused".to_owned(), Value::Bool(true));
+                    }
+                    s.entity_editor.changed();
+                },
                 theme,
-            ))
-            .child(field_divider(theme))
-            .child(field_block(
-                "Kind",
-                None,
-                field_problem(state, "kind"),
-                kind_pills,
-                theme,
-            ))
-            .child(field_divider(theme))
-            .child(nested_text_field(
-                state,
-                worker_name,
-                &["max_concurrent_attempts"],
-                "max_concurrent_attempts",
-                "Max concurrent attempts",
-                "1",
-                None,
-                true,
-                false,
-                theme,
-            ))
-            .child(field_divider(theme))
-            .child(field_row(
-                "Paused",
-                Some("Finish running attempts without starting new ones."),
-                toggle_switch(
-                    &format!("worker-paused-{safe_w}"),
-                    paused,
-                    busy,
-                    move |s: &mut AppState| {
-                        let cur = s
-                            .entity_editor
-                            .form_value
-                            .get("paused")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false);
-                        let obj = ensure_worker_object(s, &w_pause);
-                        if cur {
-                            obj.remove("paused");
-                        } else {
-                            obj.insert("paused".to_owned(), Value::Bool(true));
-                        }
-                        s.entity_editor.changed();
-                    },
-                    theme,
-                ),
-                theme,
-            )),
-        theme,
-    );
-
-    let mut form = col()
-        .key(format!("worker-form-body-{safe_w}"))
-        .w_full()
-        .gap(20.0)
-        .child(core_card);
+            ),
+            theme,
+        ),
+    ]);
+    let mut sections = vec![FormSection::new("Core worker settings", core).constraint(
+        "Concurrent attempts and Paused apply immediately. Other changes need a restart.",
+    )];
 
     if current_kind == "ssh" {
         let prov_mode = get_path_str(&ed.form_value, &["provisioner", "provider"]);
@@ -187,17 +191,14 @@ pub(super) fn worker_form_body(
             theme,
         );
 
-        let mut ssh_body = col()
-            .w_full()
-            .gap(12.0)
-            .child(field_block(
+        let mut ssh = vec![field_block(
                 "Machine provider",
-                Some("Run on a long-lived SSH machine or provision one machine per attempt."),
+                None,
                 field_problem(state, "provisioner"),
                 mode_pills,
                 theme,
-            ))
-            .child(field_divider(theme))
+            ),
+            col().w_full().gap(12.0)
             .child(nested_text_field(
                 state,
                 worker_name,
@@ -233,55 +234,50 @@ pub(super) fn worker_form_body(
                 true,
                 false,
                 theme,
-            ));
+            ))];
 
         if prov_mode.is_empty() {
-            ssh_body = ssh_body
-                .child(field_divider(theme))
-                .child(nested_text_field(
-                    state,
-                    worker_name,
-                    &["destination"],
-                    "destination",
-                    "SSH destination",
-                    "usine@worker.example.com",
-                    None,
-                    false,
-                    false,
-                    theme,
-                ))
-                .child(nested_text_field(
-                    state,
-                    worker_name,
-                    &["port"],
-                    "port",
-                    "SSH port (optional)",
-                    "22",
-                    None,
-                    true,
-                    false,
-                    theme,
-                ));
+            ssh.push(
+                col()
+                    .w_full()
+                    .gap(12.0)
+                    .child(nested_text_field(
+                        state,
+                        worker_name,
+                        &["destination"],
+                        "destination",
+                        "SSH destination",
+                        "usine@worker.example.com",
+                        None,
+                        false,
+                        false,
+                        theme,
+                    ))
+                    .child(nested_text_field(
+                        state,
+                        worker_name,
+                        &["port"],
+                        "port",
+                        "SSH port (optional)",
+                        "22",
+                        None,
+                        true,
+                        false,
+                        theme,
+                    )),
+            );
         } else {
-            ssh_body = ssh_body
-                .child(field_divider(theme))
-                .child(ssh_provisioner_fields_section(
-                    state,
-                    worker_name,
-                    &prov_mode,
-                    theme,
-                ));
+            ssh.push(ssh_provisioner_fields_section(
+                state,
+                worker_name,
+                &prov_mode,
+                theme,
+            ));
         }
 
-        form = form.child(settings_card(
-            "SSH machine & provisioner",
-            None,
-            None,
-            ssh_body,
-            theme,
-        ));
+        sections.push(FormSection::new("SSH machine & provisioner", ssh));
 
-        // Container overrides card
+        // Container overrides
         let applied = live_worker.and_then(|w| w.container_limits.as_ref());
         let cpu_hint = applied
             .map(|l| format!("Last preflight: {} CPUs", l.cpus))
@@ -293,66 +289,64 @@ pub(super) fn worker_form_body(
             .map(|l| format!("Last preflight: {} processes", l.pids))
             .unwrap_or_else(|| "Auto when blank".to_owned());
 
-        let container_card = settings_card(
+        sections.push(FormSection::new(
             "Container overrides (optional)",
-            None,
-            None,
-            col()
-                .w_full()
-                .gap(12.0)
-                .child(nested_text_field(
-                    state,
-                    worker_name,
-                    &["container", "image"],
-                    "container.image",
-                    "Container image",
-                    "Default release image",
-                    None,
-                    false,
-                    false,
-                    theme,
-                ))
-                .child(nested_text_field(
-                    state,
-                    worker_name,
-                    &["container", "cpus"],
-                    "container.cpus",
-                    "CPUs",
-                    "e.g. 2",
-                    Some(&cpu_hint),
-                    false,
-                    true,
-                    theme,
-                ))
-                .child(nested_text_field(
-                    state,
-                    worker_name,
-                    &["container", "memory_mib"],
-                    "container.memory_mib",
-                    "Memory (MiB)",
-                    "e.g. 4096",
-                    Some(&mem_hint),
-                    true,
-                    false,
-                    theme,
-                ))
-                .child(nested_text_field(
-                    state,
-                    worker_name,
-                    &["container", "pids"],
-                    "container.pids",
-                    "Process limit (PIDs)",
-                    "e.g. 1024",
-                    Some(&pids_hint),
-                    true,
-                    false,
-                    theme,
-                )),
-            theme,
-        );
-        form = form.child(container_card);
+            vec![
+                col()
+                    .w_full()
+                    .gap(12.0)
+                    .child(nested_text_field(
+                        state,
+                        worker_name,
+                        &["container", "image"],
+                        "container.image",
+                        "Container image",
+                        "Default release image",
+                        None,
+                        false,
+                        false,
+                        theme,
+                    ))
+                    .child(nested_text_field(
+                        state,
+                        worker_name,
+                        &["container", "cpus"],
+                        "container.cpus",
+                        "CPUs",
+                        "e.g. 2",
+                        Some(&cpu_hint),
+                        false,
+                        true,
+                        theme,
+                    ))
+                    .child(nested_text_field(
+                        state,
+                        worker_name,
+                        &["container", "memory_mib"],
+                        "container.memory_mib",
+                        "Memory (MiB)",
+                        "e.g. 4096",
+                        Some(&mem_hint),
+                        true,
+                        false,
+                        theme,
+                    ))
+                    .child(nested_text_field(
+                        state,
+                        worker_name,
+                        &["container", "pids"],
+                        "container.pids",
+                        "Process limit (PIDs)",
+                        "e.g. 1024",
+                        Some(&pids_hint),
+                        true,
+                        false,
+                        theme,
+                    )),
+            ],
+        ));
 
-        // Optional Gateway card
+        // Optional gateway
         let gw_enabled = ed.form_value.get("gateway").is_some_and(Value::is_object);
         let w_gw = worker_name.to_owned();
         let gw_toggle = toggle_switch(
@@ -380,7 +374,7 @@ pub(super) fn worker_form_body(
             theme,
         );
 
-        let gw_body = if gw_enabled {
+        let gateway = gw_enabled.then(|| {
             let gw_prov_key = "worker.gateway.llm_providers".to_owned();
             let current_gw_provs = get_path(&ed.form_value, &["gateway", "llm_providers"])
                 .and_then(Value::as_array)
@@ -442,19 +436,14 @@ pub(super) fn worker_form_body(
                     let w_add_gwp = worker_name.to_owned();
                     let k_sync = gw_prov_key.clone();
                     sug = sug.child(
-                        row()
+                        Pill::choice(format!("+ {id}"), false, theme)
+                            .max_w(INSPECTOR_PILL_MAX_W)
+                            .build(theme)
                             .key(format!("worker-gw-prov-sug-{safe_w}-{idx}"))
                             .role("button")
                             .label(format!("Add {id}"))
-                            .h(22.0)
-                            .px(8.0)
-                            .center_y()
-                            .radius(999.0)
-                            .fill(theme.colors.surface.alpha(0.55))
-                            .border(1.0, theme.colors.border_subtle)
                             .cursor(Cursor::Pointer)
                             .focusable(true)
-                            .hover_fill(theme.colors.accent.alpha(0.16))
                             .on_press(move |s: &mut AppState| {
                                 let mut cur: Vec<String> = get_path(
                                     &s.entity_editor.form_value,
@@ -484,12 +473,7 @@ pub(super) fn worker_form_body(
                                         .insert(k_sync.clone(), TextEdit::new(joined));
                                     s.entity_editor.changed();
                                 }
-                            })
-                            .child(
-                                text(format!("+ {id}"))
-                                    .font(theme.mono_sm())
-                                    .color(theme.colors.text_secondary),
-                            ),
+                            }),
                     );
                 }
                 gw_provs_control = gw_provs_control.child(sug);
@@ -541,7 +525,7 @@ pub(super) fn worker_form_body(
                     "gateway.admin_token_env",
                     "Admin token variable",
                     "USINE_GATEWAY_ADMIN_TOKEN",
-                    Some("Orchestrator environment variable containing the gateway admin token."),
+                    None,
                     false,
                     false,
                     theme,
@@ -553,23 +537,16 @@ pub(super) fn worker_form_body(
                     gw_provs_control,
                     theme,
                 ))
-        } else {
-            text("Disabled — attempts use direct credentials on the worker.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint)
-        };
-
-        form = form.child(settings_card(
-            "Credential gateway (optional)",
-            Some("Proxy GitHub and LLM credentials over a private network so secrets never enter attempts."),
-            Some(gw_toggle),
-            gw_body,
-            theme,
-        ));
+        });
+        sections.push(
+            FormSection::new("Credential gateway (optional)", gateway.into_iter().collect())
+                .empty_card("Disabled — attempts use direct credentials on the worker.")
+                .note("Proxy GitHub and LLM credentials over a private network so secrets never enter attempts.")
+                .action(gw_toggle),
+        );
     } else if current_kind == "cloudflare" {
-        let (cf_card, llm_card) = cloudflare_cards(state, worker_name, theme);
-        form = form.child(cf_card).child(llm_card);
+        sections.extend(cloudflare_sections(state, worker_name, theme));
     }
 
-    form
+    sections
 }

@@ -36,7 +36,7 @@ pub(super) fn ssh_provisioner_fields_section(
         "provisioner.token_env",
         "Provider token variable",
         "e.g. HETZNER_API_TOKEN",
-        Some("Orchestrator environment variable containing the provider API token."),
+        None,
         false,
         false,
         theme,
@@ -282,7 +282,7 @@ pub(super) fn ssh_provisioner_fields_section(
                 ))
                 .child(field_row(
                     "Isolated",
-                    Some("Run each boxd machine in an isolated sandbox."),
+                    None,
                     toggle_switch(
                         &format!("worker-boxd-isolated-{safe_w}"),
                         isolated,
@@ -321,7 +321,7 @@ pub(super) fn ssh_provisioner_fields_section(
         let w_tn = worker_name.to_owned();
         sec = sec.child(field_divider(theme)).child(field_row(
             "Join a tailnet",
-            Some("Attach provisioned machines to Tailscale for private gateway routing."),
+            None,
             toggle_switch(
                 &format!("worker-prov-tailnet-{safe_w}"),
                 tailnet_enabled,

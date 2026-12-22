@@ -63,7 +63,11 @@ fn test_config() -> EntityEditorConfig {
     }
 }
 
-fn editor_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
+fn editor_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
+    crate::commands::page::collect(state, cx, |_| editor(state))
+}
+
+fn editor(state: &AppState) -> El {
     let theme = &state.theme;
     let cfg = test_config();
     let form = col().key("mock-form-body").child(
@@ -649,7 +653,7 @@ fn invalid_yaml_stays_editable_and_late_diagnostics_do_not_replace_new_edits() {
 #[test]
 fn editor_shows_only_the_current_revision_author_across_saves_and_conflicts() {
     use usine_rune_core::api::types::ConfigurationRevisionSummary;
-    use usine_rune_core::commands::{BackendEvent, EntityRevision};
+    use usine_rune_core::commands::{BackendEvent, EntityRevisions};
 
     let (mut state, _) = make_state();
     state.deterministic_now_ms = Some(1_796_925_600_000);
@@ -664,16 +668,16 @@ fn editor_shows_only_the_current_revision_author_across_saves_and_conflicts() {
             .find(|text| text.starts_with("Changed by"))
     };
     let revision = |name: &str, head, number, actor: Option<&str>| {
-        BackendEvent::EntityRevisionLoaded(EntityRevision {
+        BackendEvent::EntityRevisionsLoaded(EntityRevisions {
             key: ConfigurationEntityKey::new("agent", name),
             head,
-            revision: ConfigurationRevisionSummary {
+            revisions: vec![ConfigurationRevisionSummary {
                 number,
                 actor: actor.map(str::to_owned),
                 time: "2026-12-10T17:48:00Z".into(),
                 message: None,
                 entities: vec![],
-            },
+            }],
         })
     };
     let entity = rt.state.entity_editor.entity.clone().expect("loaded agent");

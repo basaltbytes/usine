@@ -6,13 +6,13 @@
 use std::path::{Path, PathBuf};
 
 use rune::{El, Tx, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use usine_rune_core::commands::{AppCommand, ServerPhase};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    field_block, gate_card, gate_header, gate_screen, nested_standard_card,
+    Callout, field_block, gate_card, gate_header, gate_screen, nested_standard_card,
 };
 use crate::ui::connections::{pick_instance_folder, submit_add_remote};
 

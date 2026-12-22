@@ -1,92 +1,61 @@
 use super::inline_pill;
-use crate::state::{full_time_label, relative_time};
+use crate::state::{AppState, full_time_label, relative_time};
 use crate::theme::UsineTheme;
+use crate::ui::settings::workers::{Preflight, PreflightSummaryState, WorkerStatus};
 use rune::{El, el, row, text};
 use usine_rune_core::api::types::{PreflightCheckView, ProvisioningPauseView, WorkerDeskView};
 
-fn worker_status_color(worker: &WorkerDeskView, theme: &UsineTheme) -> rune::Color {
-    if matches!(worker.preflight, Some(PreflightCheckView::Failed { .. }))
-        || worker.provisioning.as_ref().is_some_and(|p| p.blocked)
-    {
-        return theme.colors.run_failed;
-    }
-    if worker.paused
-        || worker.upgrade_wait.is_some()
-        || matches!(
-            worker.preflight,
-            Some(PreflightCheckView::Degraded { .. } | PreflightCheckView::Deferred { .. })
-        )
-        || worker.provisioning.is_some()
-    {
-        return theme.colors.run_waiting;
-    }
-    theme.colors.run_succeeded
-}
-
-fn preflight_badge(preflight: Option<&PreflightCheckView>, theme: &UsineTheme) -> El {
-    match preflight {
-        None => text("No preflight yet")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.text_faint),
-        Some(PreflightCheckView::Passed { checked_at }) => {
-            let label = if checked_at.is_empty() {
-                "Preflight passed".to_owned()
-            } else {
-                format!("Preflight passed {}", relative_time(checked_at))
-            };
+fn preflight_badge(state: &AppState, worker: &WorkerDeskView, theme: &UsineTheme) -> El {
+    let preflight = Preflight::of(state, &worker.name);
+    let status = preflight.status();
+    let checked_at = preflight.checked_at.as_deref();
+    match status {
+        WorkerStatus::Preflight(PreflightSummaryState::Passed) => {
+            let label = checked_at.map_or_else(
+                || "Preflight passed".to_owned(),
+                |at| format!("Preflight passed {}", relative_time(at)),
+            );
             text(label)
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text_muted)
-                .help(full_time_label(checked_at))
+                .help(checked_at.map(full_time_label).unwrap_or_default())
         }
-        Some(PreflightCheckView::Degraded {
-            checked_at,
-            message,
-        }) => {
-            let tip = if message.is_empty() {
-                full_time_label(checked_at)
-            } else {
-                message.clone()
-            };
-            inline_pill("Preflight degraded", theme.colors.warning, Some(tip), theme)
-        }
-        Some(PreflightCheckView::Deferred {
-            checked_at,
-            message,
-        }) => {
-            let tip = if message.is_empty() {
-                full_time_label(checked_at)
-            } else {
-                message.clone()
-            };
-            inline_pill(
-                "Preflight deferred",
-                theme.colors.run_waiting,
-                Some(tip),
-                theme,
-            )
-        }
-        Some(PreflightCheckView::Failed {
-            checked_at,
-            capability,
-            message,
-        }) => {
-            let tip = match (capability.as_deref(), message.is_empty()) {
-                (Some(cap), false) => format!("{cap}: {message}"),
-                (Some(cap), true) => format!("Failed capability: {cap}"),
-                (None, false) => message.clone(),
-                (None, true) => full_time_label(checked_at),
-            };
-            inline_pill(
-                "Preflight failed",
-                theme.colors.run_failed,
-                Some(tip),
-                theme,
-            )
-        }
-        Some(PreflightCheckView::Unknown) => text("Preflight unknown")
+        WorkerStatus::Preflight(PreflightSummaryState::Unchecked) => text(status.label())
             .font(theme.kit.ty.small)
-            .color(theme.colors.text_faint),
+            .color(status.tone(theme)),
+        _ => {
+            let finding = worker.preflight.as_ref();
+            let tip = finding
+                .filter(|_| !preflight.running)
+                .and_then(|check| finding_line(check, preflight.result))
+                .or_else(|| checked_at.map(full_time_label));
+            inline_pill(&status.label(), status.tone(theme), tip, theme)
+        }
+    }
+}
+
+/// What `check` found, if it is the one behind `result`.
+fn finding_line(check: &PreflightCheckView, result: PreflightSummaryState) -> Option<String> {
+    let (capability, message) = match (check, result) {
+        (
+            PreflightCheckView::Failed {
+                capability,
+                message,
+                ..
+            },
+            PreflightSummaryState::Failed,
+        ) => (capability.as_deref(), message),
+        (PreflightCheckView::Degraded { message, .. }, PreflightSummaryState::Degraded)
+        | (PreflightCheckView::Deferred { message, .. }, PreflightSummaryState::Deferred) => {
+            (None, message)
+        }
+        _ => return None,
+    };
+    match (capability, message.is_empty()) {
+        (Some(cap), false) => Some(format!("{cap}: {message}")),
+        (Some(cap), true) => Some(format!("Failed capability: {cap}")),
+        (None, false) => Some(message.clone()),
+        (None, true) => None,
     }
 }
 
@@ -126,7 +95,7 @@ fn provisioning_notice(pause: &ProvisioningPauseView, theme: &UsineTheme) -> El 
 }
 
 /// Sleek horizontal workers footer strip — read-only, strictly omitting links to `/workers` or `/settings`.
-pub(super) fn workers_line(workers: &[WorkerDeskView], theme: &UsineTheme) -> El {
+pub(super) fn workers_line(state: &AppState, theme: &UsineTheme) -> El {
     let mut footer = row()
         .key("overview-workers-line")
         .w_full()
@@ -141,8 +110,8 @@ pub(super) fn workers_line(workers: &[WorkerDeskView], theme: &UsineTheme) -> El
                 .color(theme.colors.text),
         );
 
-    for worker in workers {
-        let dot_tone = worker_status_color(worker, theme);
+    for worker in &state.desk.workers {
+        let status = WorkerStatus::of(state, &worker.name);
         let slots = if worker.slots.capacity > 0 {
             format!("{}/{}", worker.slots.leased, worker.slots.capacity)
         } else {
@@ -157,7 +126,7 @@ pub(super) fn workers_line(workers: &[WorkerDeskView], theme: &UsineTheme) -> El
             .child(
                 el().size(6.5, 6.5)
                     .radius(999.0)
-                    .fill(dot_tone)
+                    .fill(status.tone(theme))
                     .a11y_hidden(),
             )
             .child(
@@ -172,17 +141,18 @@ pub(super) fn workers_line(workers: &[WorkerDeskView], theme: &UsineTheme) -> El
             );
 
         if worker.paused {
-            item = item.child(inline_pill("Paused", theme.colors.run_waiting, None, theme));
-        }
-        if let Some(uw) = &worker.upgrade_wait {
             item = item.child(inline_pill(
-                &format!("Upgrade → {}", uw.target),
-                theme.colors.run_waiting,
+                &status.label(),
+                status.tone(theme),
                 None,
                 theme,
             ));
         }
-        item = item.child(preflight_badge(worker.preflight.as_ref(), theme));
+        if let Some(uw) = &worker.upgrade_wait {
+            let wait = WorkerStatus::AwaitingUpgrade(uw);
+            item = item.child(inline_pill(&wait.label(), wait.tone(theme), None, theme));
+        }
+        item = item.child(preflight_badge(state, worker, theme));
         if let Some(prov) = &worker.provisioning {
             item = item.child(provisioning_notice(prov, theme));
         }

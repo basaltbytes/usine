@@ -5,6 +5,12 @@ use rune::{El, col, el, row, text};
 
 use crate::theme::UsineTheme;
 
+fn field_label(label: &str, theme: &UsineTheme) -> El {
+    text(label.to_owned())
+        .font(theme.field_label.font)
+        .color(theme.field_label.color)
+}
+
 /// Renders a vertical form field: medium label, control, optional inline error, and optional hint.
 pub fn field_block(
     label: &str,
@@ -16,11 +22,7 @@ pub fn field_block(
     let mut block = col()
         .w_full()
         .gap(6.0)
-        .child(
-            text(label.to_owned())
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text),
-        )
+        .child(field_label(label, theme))
         .child(control);
 
     if let Some(err) = error
@@ -31,7 +33,7 @@ pub fn field_block(
                 .role("alert")
                 .font(theme.kit.ty.small_medium)
                 .color(theme.colors.run_failed)
-                .wrap(),
+                .wrap_anywhere(),
         );
     }
     if let Some(h) = hint
@@ -49,15 +51,15 @@ pub fn field_block(
 
 /// Renders a horizontal settings row: label and optional hint on the left, control on the right.
 pub fn field_row(label: &str, hint: Option<&str>, control: El, theme: &UsineTheme) -> El {
-    let mut left = col().grow(1.0).shrink().min_w(180.0).gap(2.0).child(
-        text(label.to_owned())
-            .font(theme.kit.ty.ui_medium)
-            .color(theme.colors.text),
-    );
+    let mut left = col()
+        .shrink()
+        .min_w(0.0)
+        .gap(2.0)
+        .child(field_label(label, theme));
     if let Some(h) = hint
         && !h.trim().is_empty()
     {
-        left = left.child(
+        left = left.grow(1.0).min_w(180.0).child(
             text(h.to_owned())
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text_muted)
@@ -97,7 +99,7 @@ pub fn fact_row(label: &str, value: El, theme: &UsineTheme) -> El {
                 .min_w(0.0)
                 .justify_end()
                 .center_y()
-                .child(value),
+                .child(value.shrink().min_w(0.0)),
         )
 }
 

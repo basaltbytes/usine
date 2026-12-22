@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 
+use rune::render::KIND_GLYPH;
 use rune::{Cx, El, ElementInfo, Env, Runtime, ScrollSpec, col, el, text};
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -37,7 +38,7 @@ const INTERACTIVE_ROLES: &[&str] = &[
     "menu-item",
 ];
 
-pub(super) fn mount_scene(
+pub(crate) fn mount_scene(
     scene_name: &str,
     size: (f32, f32),
     mutate: impl FnOnce(&mut AppState),
@@ -59,6 +60,20 @@ pub(super) fn mount_scene(
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     (rt, rx)
+}
+
+/// The accessibility node of the element `key`.
+pub(crate) fn accessibility_node(rt: &Runtime<AppState>, key: &str) -> Value {
+    fn find<'a>(node: &'a Value, key: &str) -> Option<&'a Value> {
+        if node["key"] == key {
+            return Some(node);
+        }
+        let mut children = node["children"].as_array()?.iter();
+        children.find_map(|child| find(child, key))
+    }
+    let tree = rt.accessibility_json();
+    let node = find(&tree, key).unwrap_or_else(|| panic!("missing {key}"));
+    node.clone()
 }
 
 fn collect_unlabeled_interactive(node: &Value, path: &mut Vec<String>, out: &mut Vec<String>) {
@@ -171,6 +186,15 @@ fn owning_clipped_ancestor_y(elements: &[ElementInfo], mut idx: usize) -> Option
     None
 }
 
+/// From this window width, the document header has room for all of its items.
+const ROOMY_WIDTH: f32 = 1360.0;
+
+/// The document header wraps what doesn't fit below its clip, so that it drops out whole.
+fn dropped_from_document_header(elements: &[ElementInfo], el: &ElementInfo) -> bool {
+    std::iter::successors(el.parent, |&i| elements[i].parent)
+        .any(|i| elements[i].key.as_deref() == Some("document-identity"))
+}
+
 fn find_dialog_rect(rt: &Runtime<AppState>) -> [f32; 4] {
     rt.elements()
         .into_iter()
@@ -198,6 +222,9 @@ fn collect_layout_violations(elements: &[ElementInfo], vw: f32, vh: f32) -> Vec<
         // Skip elements scrolled completely outside a scroll viewport on its scrolling axis,
         // without masking elements clipped by fixed non-scrollable containers.
         if (el.visible[2] <= 0.0 && in_h_scroll) || (el.visible[3] <= 0.0 && in_v_scroll) {
+            continue;
+        }
+        if vw < ROOMY_WIDTH && el.visible[3] <= 0.0 && dropped_from_document_header(elements, el) {
             continue;
         }
 
@@ -433,12 +460,14 @@ fn stress_long_next_versions_in_updates_modal_sidebar_and_version_gate() {
             progress_rect[0] + progress_rect[2] <= dialog_rect[0] + dialog_rect[2] + 1.0,
             "downloading progress bar overflowed updates modal"
         );
-        let sb_rect = rt.presented("sidebar").expect("sidebar").0;
-        let sb_right = sb_rect[0] + sb_rect[2];
-        for sb_key in ["sidebar-brand", "sidebar-status", "sidebar-updates-btn"] {
+        for (sb_key, bounds) in [
+            ("sidebar-brand", "sidebar"),
+            ("sidebar-account", "sidebar-pane"),
+        ] {
+            let sb_rect = rt.presented(bounds).expect(bounds).0;
             let r = rt.presented(sb_key).expect(sb_key).0;
             assert!(
-                r[0] + r[2] <= sb_right + 1.5,
+                r[0] + r[2] <= sb_rect[0] + sb_rect[2] + 1.5,
                 "`{sb_key}` ({r:?}) overflowed min-width sidebar ({sb_rect:?})"
             );
         }
@@ -740,5 +769,54 @@ fn vertical_containment_catches_button_clipped_below_non_scrollable_dialog() {
     assert!(
         scroll_violations.is_empty(),
         "legitimately scrollable dialog content must not trigger vertical clipping violations; got: {scroll_violations:?}"
+    );
+}
+
+/// Catches a path, a hash, or a URL that runs past the edge of an alert.
+#[test]
+fn long_unbroken_text_stays_inside_alerts() {
+    let path = format!("/home/usine/{}.ext4", "c0cc57b9704af56f".repeat(12));
+    let banner = |state: &mut AppState| {
+        state.push_toast(path.clone(), true);
+        state.error_banner = Some(path.clone());
+    };
+    let (mut rt, _rx) = mount_scene("conversations-turn-failed", (900.0, 620.0), banner);
+    for key in ["turn-failed-turn-1", "shell-error-banner", "toast-"] {
+        let mut elements = rt.elements().into_iter();
+        let alert = elements
+            .find(|e| e.key.as_deref().is_some_and(|k| k.starts_with(key)))
+            .expect(key);
+        let paint = rt.paint_subtree_at_scale(&alert.path, 1.0).expect(key);
+        let glyphs = paint.instances.iter().filter(|i| i.params[1] == KIND_GLYPH);
+        let right = glyphs.map(|i| i.rect[0] + i.rect[2]).fold(0.0, f32::max);
+        assert!(right > 0.0, "{key} has no text");
+        assert!(right < alert.rect[2], "{key}: {right} of {}", alert.rect[2]);
+    }
+}
+
+/// Catches a path, a hash, or a URL that runs past the edge of a supervisor's reply.
+#[test]
+fn long_unbroken_text_stays_inside_a_reply() {
+    let path = format!("/home/usine/{}.ext4", "c0cc57b9704af56f".repeat(12));
+    let reply = |state: &mut AppState| {
+        let conversation = state.active_conversation.as_mut().expect("conversation");
+        conversation.messages[1].body = Value::String(format!("#139 could not mount {path}."));
+    };
+    let (mut rt, _rx) = mount_scene("conversations", (900.0, 620.0), reply);
+    let mut elements = rt.elements().into_iter();
+    let message = elements
+        .find(|e| e.key.as_deref().is_some_and(|k| k.ends_with("-sup-turn-1")))
+        .expect("reply");
+    let paint = rt
+        .paint_subtree_at_scale(&message.path, 1.0)
+        .expect("paint");
+    let glyphs = paint.instances.iter().filter(|i| i.params[1] == KIND_GLYPH);
+    let right = glyphs.map(|i| i.rect[0] + i.rect[2]).fold(0.0, f32::max);
+    assert!(right > 0.0, "the reply has no text");
+    // A line that breaks inside a word can end exactly at the edge.
+    assert!(
+        right <= message.rect[2] + 0.5,
+        "{right} of {}",
+        message.rect[2]
     );
 }

@@ -1,0 +1,240 @@
+//! The Instance rows, always listed: agents and workers as foldable groups, then the instance's pages.
+
+use rune::{El, Icon};
+use usine_rune_core::api::types::OperatorView;
+
+use super::row::{TreeRow, detail, labelled_section, set_open};
+use crate::commands::{CommandCall, CommandId, ids};
+use crate::state::{AppState, Route};
+use crate::theme::{UsineTheme, icons};
+use crate::ui::components::tone_dot;
+use crate::ui::markdown::sanitize_key_segment;
+use crate::ui::run::parts::harness_label_for;
+use crate::ui::settings::workers::WorkerStatus;
+
+const AGENTS: &str = "agents";
+const WORKERS: &str = "workers";
+
+fn shows_configuration(state: &AppState) -> bool {
+    state.shows_view(OperatorView::Configuration)
+}
+
+fn shows_members(state: &AppState) -> bool {
+    state.shows_view(OperatorView::Members) && state.is_admin()
+}
+
+pub(super) fn shows(state: &AppState) -> bool {
+    !state.in_setup() && (shows_configuration(state) || shows_members(state))
+}
+
+pub(super) fn section(state: &AppState) -> El {
+    let theme = &state.theme;
+    let mut rows = Vec::new();
+    if shows_configuration(state) && state.is_admin() {
+        rows.extend(agents(state, theme));
+        rows.extend(workers(state, theme));
+        rows.push(page_row(
+            "Plugins",
+            &icons::PLUG,
+            "nav-plugins",
+            matches!(state.route, Route::Plugins | Route::PluginDetail { .. }),
+            ids::NAV_PLUGINS,
+            theme,
+        ));
+    }
+    if shows_members(state) {
+        rows.push(page_row(
+            "Members",
+            &icons::USERS,
+            "nav-members",
+            state.route == Route::Members,
+            ids::NAV_MEMBERS,
+            theme,
+        ));
+    }
+    if shows_configuration(state) {
+        rows.push(page_row(
+            "Settings",
+            &icons::GEAR,
+            "nav-instance-settings",
+            matches!(
+                state.route,
+                Route::InstanceSettings
+                    | Route::NewInstanceRule
+                    | Route::InstanceRule { .. }
+                    | Route::InstanceRepository { .. }
+                    | Route::InstanceAccess
+                    | Route::InstanceBinding { .. }
+                    | Route::InstanceHistory
+            ),
+            if state.is_admin() {
+                ids::NAV_SETTINGS
+            } else {
+                ids::NAV_ACCESS
+            },
+            theme,
+        ));
+    }
+    labelled_section("instance", "Instance", rows, theme)
+}
+
+fn agents(state: &AppState, theme: &UsineTheme) -> Vec<El> {
+    let current = match &state.route {
+        Route::AgentDetail { agent } => Some(agent.as_str()),
+        _ => None,
+    };
+    let configuration = state.configuration.as_ref();
+    let mut entities: Vec<El> = Vec::new();
+    for agent in configuration.iter().flat_map(|c| &c.agents) {
+        let harness = harness_label_for(state, &agent.harness);
+        entities.push(entity_row(
+            TreeRow::new(agent.name.clone())
+                .trailing(detail(harness, theme))
+                .description(harness),
+            format!("nav-agent-{}", sanitize_key_segment(&agent.name)),
+            current == Some(agent.name.as_str()),
+            ids::AGENT_OPEN.on(agent.name.as_str()),
+            theme,
+        ));
+    }
+    for agent in configuration.iter().flat_map(|c| &c.invalid_agents) {
+        entities.push(entity_row(
+            TreeRow::new(agent.name.clone()).not_loaded(theme),
+            format!("nav-agent-{}", sanitize_key_segment(&agent.name)),
+            current == Some(agent.name.as_str()),
+            ids::AGENT_OPEN.on(agent.name.as_str()),
+            theme,
+        ));
+    }
+    group(
+        state,
+        AGENTS,
+        "Agents",
+        &icons::ROBOT,
+        Route::Agents,
+        ids::NAV_AGENTS,
+        current.is_some(),
+        entities,
+        theme,
+    )
+}
+
+fn workers(state: &AppState, theme: &UsineTheme) -> Vec<El> {
+    let current = match &state.route {
+        Route::WorkerDetail { worker } => Some(worker.as_str()),
+        _ => None,
+    };
+    let row = |name: &str, slots: Option<u64>| {
+        let status = WorkerStatus::of(state, name);
+        let (tone, status) = (status.tone(theme), status.label());
+        let mut row = TreeRow::new(name).mark(tone_dot(tone).help(status.clone()));
+        if let Some(slots) = slots {
+            let noun = if slots == 1 { "slot" } else { "slots" };
+            row = row
+                .trailing(detail(format!("{slots} {noun}"), theme))
+                .description(format!("{status}, {slots} {noun}"));
+        } else {
+            row = row.description(status);
+        }
+        entity_row(
+            row,
+            format!("nav-worker-{}", sanitize_key_segment(name)),
+            current == Some(name),
+            ids::WORKER_OPEN.on(name),
+            theme,
+        )
+    };
+    let live = &state.desk.workers;
+    // The desk also lists workers that lost their configuration and so have no page.
+    let entities = match &state.configuration {
+        Some(configuration) => configuration
+            .workers
+            .iter()
+            .map(|worker| {
+                let live = live.iter().find(|live| live.name == worker.name);
+                let slots = live
+                    .map(|live| &live.slots)
+                    .or(worker.slots.as_ref())
+                    .map(|slots| slots.capacity);
+                row(&worker.name, slots)
+            })
+            .collect(),
+        None => live
+            .iter()
+            .map(|live| row(&live.name, Some(live.slots.capacity)))
+            .collect(),
+    };
+    group(
+        state,
+        WORKERS,
+        "Workers",
+        &icons::SERVER,
+        Route::Workers,
+        ids::NAV_WORKERS,
+        current.is_some(),
+        entities,
+        theme,
+    )
+}
+
+/// A foldable group row and, while it is open, its entities. The row opens the list page.
+#[allow(clippy::too_many_arguments)]
+fn group(
+    state: &AppState,
+    fold_key: &'static str,
+    label: &str,
+    glyph: &'static Icon,
+    list: Route,
+    open_list: CommandId,
+    entity_open: bool,
+    entities: Vec<El>,
+    theme: &UsineTheme,
+) -> Vec<El> {
+    let open = state.sidebar_open(fold_key);
+    let on_list = state.route == list;
+    let count = entities.len().to_string();
+    let head = TreeRow::new(label)
+        .icon(glyph)
+        .fold_with_chevron(fold_key, open)
+        .selected(on_list || (entity_open && !open))
+        .trailing(detail(count.clone(), theme))
+        .description(count)
+        .build_with(format!("nav-{fold_key}"), theme, move |s, tx| {
+            if s.route == list {
+                set_open(s, fold_key, !open, tx);
+            } else {
+                set_open(s, fold_key, true, tx);
+                s.run_command(open_list.clone(), tx);
+            }
+        });
+    let mut rows = vec![head];
+    if open {
+        rows.extend(entities);
+    }
+    rows
+}
+
+fn entity_row(
+    row: TreeRow,
+    key: String,
+    selected: bool,
+    open: CommandCall,
+    theme: &UsineTheme,
+) -> El {
+    row.nested(1).selected(selected).build(key, theme, open)
+}
+
+fn page_row(
+    label: &str,
+    glyph: &'static Icon,
+    key: &str,
+    selected: bool,
+    open: CommandId,
+    theme: &UsineTheme,
+) -> El {
+    TreeRow::new(label)
+        .nested(0)
+        .icon(glyph)
+        .selected(selected)
+        .build(key, theme, open)
+}

@@ -258,7 +258,12 @@ pub enum BackendEvent {
     ConversationStatusLoaded(ConversationStatusView),
     UnreadConversationsLoaded(usize),
     ConversationsLoaded(Vec<ConversationListEntry>),
+    ConversationsLoadFailed(String),
     ConversationLoaded(ConversationView),
+    ConversationLoadFailed {
+        conversation_id: String,
+        error: ReadError,
+    },
     TaskReviewLoaded {
         request: u64,
         result: Result<Option<ConversationView>, String>,
@@ -303,7 +308,10 @@ pub enum BackendEvent {
     PreferencesLoaded {
         reader: crate::config::ReaderMemory,
         folded_lanes: std::collections::BTreeMap<String, bool>,
+        folded_sidebar: std::collections::BTreeSet<String>,
     },
+    /// The operator's own settings in `config.json`, or why the file could not be read.
+    OperatorConfigLoaded(Result<crate::config::OperatorConfig, String>),
     ConversationEventsLoaded {
         conversation_id: String,
         events: Vec<ConversationEventEntry>,
@@ -332,7 +340,7 @@ pub enum BackendEvent {
         identifier: String,
         result: Result<ConfigurationEntityView, String>,
     },
-    EntityRevisionLoaded(super::EntityRevision),
+    EntityRevisionsLoaded(super::EntityRevisions),
     ConfigurationDraftChecked {
         request: String,
         result: Result<crate::api::types::ConfigurationDraftView, String>,
@@ -421,6 +429,11 @@ pub enum BackendEvent {
     SignedOut {
         error: Option<String>,
         disconnected: bool,
+    },
+    /// `config.json` gives the running connection another ID, or its first one. The connection
+    /// itself goes on, so what the window shows stays valid.
+    RunningConnectionRelinked {
+        id: String,
     },
     ConnectionsUpdated {
         connections: Vec<SavedConnection>,

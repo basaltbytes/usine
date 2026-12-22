@@ -498,6 +498,7 @@ mod tests {
         serialize_binding_value,
     };
     use crate::state::{AppState, Route};
+    use crate::ui::tests_layout::accessibility_node;
 
     fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
         let mut out = Vec::new();
@@ -510,6 +511,13 @@ mod tests {
             }
         }
         out
+    }
+
+    fn is_checked(rt: &Runtime<AppState>, key: &str) -> bool {
+        let states = &accessibility_node(rt, key)["states"];
+        states
+            .as_array()
+            .is_some_and(|s| s.contains(&json!("checked")))
     }
 
     fn make_access_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
@@ -798,6 +806,9 @@ mod tests {
         let mut brt = Runtime::new(bstate, binding_host, (960.0, 900.0), Env::new(true, 1.0));
         brt.frame(0.0);
         brt.settle_all();
+
+        assert!(is_checked(&brt, "binding-member-choice-7"));
+        assert!(!is_checked(&brt, "binding-member-choice-42"));
 
         brt.click("binding-scope-project_core");
         brt.frame(1.0 / 60.0);

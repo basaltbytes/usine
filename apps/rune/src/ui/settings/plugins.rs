@@ -5,20 +5,21 @@ mod fields;
 
 use chrono::{DateTime, Local, Utc};
 use rune::{Color, El, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{
     PluginManifestView, PluginPreflightView, PluginView, plain_text,
 };
 use usine_rune_core::commands::AppCommand;
 
+use crate::commands::ids;
+use crate::commands::page::{self, PageButton};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    compact_empty_state, empty_state, inset_header_corners, loading_skeleton_panel, panel_card,
-    surface_card,
+    Callout, compact_empty_state, empty_state, inset_header_corners, loading_skeleton_panel,
+    panel_card, surface_card,
 };
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::palette::page::{self, PageButton};
 use crate::ui::settings::editor::{
     EditorLayout, EntityEditorConfig, create_entity_panel, entity_editor_shell, field_divider,
     settings_card, settings_page, settings_page_header, status_pill,
@@ -259,7 +260,13 @@ fn run_preflight_button(
 ) -> El {
     let title = format!("Run preflight · {}", plugin.name);
     let busy = state.plugin_preflight_busy.contains(&plugin.name);
-    let enabled = !busy && page::permitted(&title, Some(&plugin.can.run_preflight));
+    let command = ids::PLUGIN_PREFLIGHT.on(&plugin.name);
+    let takes = page::takes(
+        command.clone(),
+        &title,
+        busy,
+        Some(&plugin.can.run_preflight),
+    );
     let name = plugin.name.clone();
     let mut btn = Button::new(if busy {
         "Running preflight…"
@@ -269,7 +276,7 @@ fn run_preflight_button(
     .icon(&icons::REFRESH)
     .variant(ButtonVariant::Outline)
     .control_size(ControlSize::Regular)
-    .page_action(title, enabled, move |s: &mut AppState| {
+    .page_action(command, title, takes, move |s: &mut AppState| {
         if s.plugin_preflight_busy.insert(name.clone()) {
             s.send(AppCommand::RunPluginPreflight { name: name.clone() });
         }

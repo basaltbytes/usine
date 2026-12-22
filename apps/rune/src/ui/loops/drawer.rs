@@ -8,8 +8,8 @@ pub mod triggers;
 
 use rune::{Cursor, El, ScrollSpec, col, el, icon, row, text};
 use rune_kit::{
-    Button, ButtonVariant, Callout, CodeEditor, ControlSize, IconButton, IconButtonVariant,
-    ScrollBar, SegmentedControl,
+    Button, ButtonVariant, CodeEditor, ControlSize, IconButton, IconButtonVariant, ScrollBar,
+    SegmentedControl,
 };
 use serde_json::Value;
 use usine_rune_core::commands::AppCommand;
@@ -17,7 +17,7 @@ use usine_rune_core::flow::{EntitySaveStatus, FlowLoop, ProblemPlace, problem_pl
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{overlay_surface, status_badge};
+use crate::ui::components::{Callout, Pill, overlay_surface, status_badge};
 use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{
@@ -27,6 +27,30 @@ use crate::ui::loops::state::{
 use settings::settings_section;
 use task::{labels_section, task_section};
 use triggers::{field_problems, problems_list_el, triggers_section};
+
+/// The index of the "Label changes" section, which holds the form that adds an outcome.
+const LABELS: usize = 2;
+
+fn has_labels_section(state: &AppState, flow: &FlowLoop) -> bool {
+    flow.stream.is_item_stream()
+        || state
+            .capabilities
+            .stream(flow.stream.as_wire())
+            .is_some_and(|stream| stream.labels)
+}
+
+/// Returns whether the drawer shows the form that adds an outcome.
+pub(super) fn shows_outcome_form(state: &AppState) -> bool {
+    let ui = &state.loops_ui;
+    let open = ui.drawer_loop.as_deref();
+    ui.drawer_mode == DrawerEditorMode::Form
+        && ui.drawer_sections_open[LABELS]
+        && open
+            .and_then(|id| ui.effective_loop_pair(id))
+            .is_some_and(|(flow, ..)| {
+                has_labels_section(state, &flow) && task::adds_outcome(state, &flow)
+            })
+}
 
 /// Renders the docked `448 px` right-side `LoopDrawer` for `loop_id`, if loaded.
 pub fn loop_drawer(
@@ -132,7 +156,7 @@ pub fn loop_drawer(
         DrawerEditorMode::Form => {
             let s0 = state.loops_ui.drawer_sections_open[0];
             let s1 = state.loops_ui.drawer_sections_open[1];
-            let s2 = state.loops_ui.drawer_sections_open[2];
+            let s2 = state.loops_ui.drawer_sections_open[LABELS];
             let s3 = state.loops_ui.drawer_sections_open[3];
 
             body = body
@@ -150,22 +174,15 @@ pub fn loop_drawer(
                     task_section(state, &flow, &problems, theme, overlays),
                     theme,
                 ))
-                .children(
-                    (flow.stream.is_item_stream()
-                        || state
-                            .capabilities
-                            .stream(flow.stream.as_wire())
-                            .is_some_and(|stream| stream.labels))
-                    .then(|| {
-                        drawer_section(
-                            2,
-                            "Label changes",
-                            s2,
-                            labels_section(state, &flow, scene, &problems, theme),
-                            theme,
-                        )
-                    }),
-                )
+                .children(has_labels_section(state, &flow).then(|| {
+                    drawer_section(
+                        LABELS,
+                        "Label changes",
+                        s2,
+                        labels_section(state, &flow, scene, &problems, theme),
+                        theme,
+                    )
+                }))
                 .child(drawer_section(
                     3,
                     "More settings",
@@ -248,19 +265,9 @@ fn drawer_header(
                 .min_w(0.0),
         )
         .child(
-            row()
-                .h(20.0)
-                .px(6.0)
-                .gap(4.0)
-                .center_y()
-                .radius(theme.kit.radius.xs)
-                .fill(theme.colors.surface)
-                .child(icon(stream_icon(&flow.stream), 11.0).color(theme.colors.text_muted))
-                .child(
-                    text(stream_short_label(&flow.stream))
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text_muted),
-                ),
+            Pill::new(stream_short_label(&flow.stream))
+                .icon(stream_icon(&flow.stream), theme.colors.text_muted)
+                .build(theme),
         )
         .child(status_badge(
             if paused { "paused" } else { "live" },

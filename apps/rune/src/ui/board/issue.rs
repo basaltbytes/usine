@@ -4,7 +4,7 @@ use rune::{El, col, row, text};
 use rune_kit::{
     Button, ButtonVariant, Dialog, Select, SelectAppearance, SelectOption, TextArea, TextInput,
 };
-use usine_rune_core::api::types::{CreateIssuePayload, ProjectView};
+use usine_rune_core::api::types::{CreateIssuePayload, FactoryOverview, ProjectView};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::conversations::requests::NO_ISSUE_LANE;
 
@@ -37,18 +37,23 @@ pub(super) fn new_issue_button(project: &ProjectView, theme: &UsineTheme) -> El 
         .key("board-new-issue")
 }
 
+/// The draft whose dialog shows on the board of `project`.
+pub(super) fn open_draft<'a>(state: &'a AppState, project: &ProjectView) -> Option<&'a IssueDraft> {
+    let read_only = state
+        .overview
+        .as_ref()
+        .is_some_and(FactoryOverview::is_needs_setup);
+    let draft = state.board_ui.issue.as_ref()?;
+    (!read_only && allowed(project) && Some(&draft.project) == project.id.as_ref()).then_some(draft)
+}
+
 pub(super) fn mount_dialog(
     state: &AppState,
     project: &ProjectView,
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) {
-    let Some(draft) = state
-        .board_ui
-        .issue
-        .as_ref()
-        .filter(|d| Some(&d.project) == project.id.as_ref())
-    else {
+    let Some(draft) = open_draft(state, project) else {
         return;
     };
     let publishing = matches!(draft.phase, IssuePhase::Publishing);
@@ -153,7 +158,7 @@ pub(super) fn mount_dialog(
                 .role("alert")
                 .font(theme.kit.ty.small)
                 .color(theme.colors.run_failed)
-                .wrap(),
+                .wrap_anywhere(),
         );
     }
 

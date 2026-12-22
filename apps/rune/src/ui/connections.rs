@@ -7,17 +7,18 @@ use std::path::PathBuf;
 
 use chrono::{Local, TimeZone, Utc};
 use rune::{Color, El, FileDialogOptions, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use usine_rune_core::commands::{AppCommand, BrowserAuthState, TokenView};
 use usine_rune_core::config::{SavedConnection, normalize_origin};
 use usine_rune_core::version_gate::{CLIENT_VERSION, VersionGateState};
 
+use crate::commands::ids;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    gate_card, gate_header, gate_screen, gate_target_row, nested_standard_card, open_external_url,
-    panel_card, surface_card, usine_mark_running_el,
+    Callout, gate_card, gate_header, gate_screen, gate_target_row, nested_standard_card,
+    open_external_url, panel_card, surface_card, usine_mark_running_el,
 };
 
 use manager::device_token_card;
@@ -28,6 +29,11 @@ pub(crate) use manager::submit_add_remote;
 pub fn is_remote_connection(state: &AppState) -> bool {
     state.server.remote_origin.is_some()
         || active_saved_connection(state).is_some_and(SavedConnection::is_remote)
+}
+
+/// Whether the Connections dialog offers to sign this device out of the open instance.
+pub(crate) fn signs_out(state: &AppState) -> bool {
+    is_remote_connection(state) && !state.signed_out && state.current_device_token.is_some()
 }
 
 /// Formats an optional Unix-millisecond token expiry timestamp cleanly (`"No expiry"` when absent).
@@ -359,6 +365,14 @@ fn browser_auth_cancel_button(theme: &UsineTheme) -> El {
         .key("browser-auth-cancel-btn")
 }
 
+/// Opens the Connections dialog and closes the Updates dialog.
+pub(crate) fn open_connections_modal(state: &mut AppState) {
+    state.updates_modal_open = false;
+    state.add_remote_error = None;
+    state.renaming_connection_id = None;
+    state.connections_modal_open = true;
+}
+
 pub(crate) fn open_connections_button(
     key: &'static str,
     label: &'static str,
@@ -369,11 +383,8 @@ pub(crate) fn open_connections_button(
         .icon(&icons::SERVER)
         .variant(variant)
         .control_size(ControlSize::Regular)
-        .on_press(|s: &mut AppState| {
-            s.updates_modal_open = false;
-            s.add_remote_error = None;
-            s.renaming_connection_id = None;
-            s.connections_modal_open = true;
+        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            s.run_command(ids::CONNECTIONS_OPEN, tx);
         })
         .build(&theme.kit)
         .key(key)
@@ -941,8 +952,9 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 
-        assert!(rt.find("sidebar-connections-btn").is_some());
-        rt.click("sidebar-connections-btn");
+        rt.click("sidebar-account");
+        rt.settle_all();
+        rt.click("sidebar-account-menu-item-connections");
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 

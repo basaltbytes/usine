@@ -1,3 +1,5 @@
+mod status;
+
 use std::path::PathBuf;
 
 use rune::{Cx, El, Env, Runtime, col};
@@ -394,7 +396,7 @@ fn workers_list_renders_slots_preflight_button_and_removed_workers() {
 }
 
 #[test]
-fn worker_detail_renders_operational_read_view_machines_and_findings() {
+fn worker_page_shows_live_machines_and_findings_beside_the_form() {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let mut state = AppState::new(PathBuf::from("/tmp/usine-worker-detail-test"), Some(tx));
     state.route = Route::WorkerDetail {
@@ -517,7 +519,7 @@ fn worker_detail_renders_operational_read_view_machines_and_findings() {
     rt.settle_all();
 
     let texts = collect_texts(&rt);
-    assert!(texts.iter().any(|t| t.contains("1 of 2 slots in use")));
+    assert!(texts.iter().any(|t| t.contains("1/2 slots in use")));
     assert!(texts.iter().any(|t| t.contains("srv-52341896")));
     assert!(texts.iter().any(|t| t.contains("Server quota reached")));
     assert!(texts.iter().any(|t| t.contains("Harness Alpha")));

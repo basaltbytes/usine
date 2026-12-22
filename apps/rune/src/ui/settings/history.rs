@@ -3,7 +3,7 @@
 
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use rune::{Cursor, El, TextEdit, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, SegmentedControl, State, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl, State, TextInput};
 use usine_rune_core::api::types::{
     ConfigurationEntityKey, ConfigurationRevisionSummary, ConfigurationRevisionView,
     ConfigurationWrite,
@@ -13,7 +13,8 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, clock_label, full_time_label, relative_time};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    compact_empty_state, empty_state, loading_skeleton_panel, standard_card, usine_mark_running_el,
+    Callout, compact_empty_state, empty_state, loading_skeleton_panel, standard_card,
+    usine_mark_running_el,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -102,9 +103,7 @@ fn can_revert_revision(
 
 fn entity_pill(key: &ConfigurationEntityKey, theme: &UsineTheme) -> El {
     let label = format!("{}: {}", key.kind, key.identifier);
-    crate::ui::components::mono_chip(&label, theme)
-        .max_w(340.0)
-        .help(label)
+    crate::ui::components::mono_chip(&label, theme).help(label)
 }
 
 fn render_revision_detail_body(
@@ -399,21 +398,11 @@ fn render_revision_card(
                 .shrink_by(0.0)
                 .child(icon(chevron, 14.0).color(theme.colors.text_muted)),
         )
-        .child(
-            row()
-                .h(22.0)
-                .px(8.0)
-                .center_y()
-                .shrink_by(0.0)
-                .radius(theme.kit.radius.xs)
-                .fill(theme.colors.accent.alpha(0.14))
-                .border(1.0, tone_border(theme.colors.accent))
-                .child(
-                    text(format!("#{number}"))
-                        .font(theme.mono_sm())
-                        .color(theme.colors.accent),
-                ),
-        )
+        .child(status_pill(
+            &format!("#{number}"),
+            theme.colors.accent,
+            theme,
+        ))
         .child(
             col()
                 .grow(1.0)

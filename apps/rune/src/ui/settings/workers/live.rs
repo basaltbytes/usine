@@ -1,21 +1,26 @@
-//! Worker live machines table, preflight checks & findings card, and operational read body.
+//! What a worker is doing: status, slots, running attempts, machines, and preflight results.
 
 use crate::ui::components::read::DetailPrefetch;
-use rune::{Cursor, El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
-use usine_rune_core::api::types::{MachineView, PreflightCheckView, WorkerConfigurationView};
+use rune::{Cursor, El, col, el, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize};
+use usine_rune_core::api::types::{
+    MachineView, PreflightCheckView, RunningAttemptView, WorkerConfigurationView,
+};
 
 use super::helpers::{
     capability_label, check_checked_at, creation_failure_title, run_preflight_button,
 };
-use super::summary::worker_read_summary_card;
+use super::status::WorkerStatus;
+use crate::slots::InspectorSection;
 use crate::state::{AppState, Route, day_time_label, elapsed_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    Column, DataTable, brand_mark_el, compact_empty_state, data_table, empty_state,
+    Callout, Column, DataTable, Pill, brand_mark_el, compact_empty_state, data_table, empty_state,
+    loading_skeleton_row, slot_bars, usine_mark_running_el,
 };
+use crate::ui::live_clock::duration_placeholder;
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::editor::{settings_card, status_pill};
+use crate::ui::settings::editor::status_pill;
 
 fn machine_state_pill(state: &str, theme: &UsineTheme) -> El {
     let (label, tone) = match state {
@@ -29,69 +34,72 @@ fn machine_state_pill(state: &str, theme: &UsineTheme) -> El {
     status_pill(label, tone, theme)
 }
 
-fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
+fn machines_block(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
     let safe_name = sanitize_key_segment(&worker.name);
-    let mut body = col().w_full().gap(12.0);
+    let rows = worker
+        .machines
+        .iter()
+        .enumerate()
+        .map(|(idx, machine)| machine_row(&safe_name, idx, machine, theme));
+    block("Live machines", None, MACHINES.build(rows, theme), theme)
+}
 
-    if let Some(pause) = worker.provisioning.as_ref() {
-        let mut alert = Callout::danger()
-            .title(creation_failure_title(pause))
-            .description(pause.message.clone());
-        if pause.blocked {
-            alert = alert.trailing(status_pill(
-                "Backoff active",
-                theme.colors.run_failed,
-                theme,
-            ));
-        }
-        let fail_count = if pause.failures == 1 {
-            "Failed once".to_owned()
-        } else {
-            format!("Failed {} times in a row", pause.failures)
-        };
-        let retry_prefix = if pause.blocked {
-            "Next try"
-        } else {
-            "Pause ended"
-        };
-        alert = alert.child(
-            text(format!(
-                "{fail_count} · {retry_prefix} at {}",
-                day_time_label(&pause.retry_at)
-            ))
-            .font(theme.tabular_xs())
-            .color(theme.colors.text_muted),
-        );
-        body = body.child(
-            alert
-                .build(&theme.kit)
-                .key(format!("worker-prov-alert-{safe_name}")),
-        );
-    }
+/// A titled part of the live view.
+fn block(title: &str, action: Option<El>, body: El, theme: &UsineTheme) -> El {
+    col()
+        .w_full()
+        .gap(6.0)
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    text(title.to_owned())
+                        .role("heading")
+                        .font(theme.kit.ty.small_medium)
+                        .color(theme.colors.text_muted)
+                        .grow(1.0),
+                )
+                .children(action),
+        )
+        .child(body)
+}
 
-    if worker.machines.is_empty() {
-        body = body.child(compact_empty_state("No active machines.", theme));
-    } else {
-        let rows = worker
-            .machines
-            .iter()
-            .enumerate()
-            .map(|(idx, machine)| machine_row(&safe_name, idx, machine, theme));
-        let table = MACHINES.build(rows, theme);
-        body = body.child(table);
-    }
-
-    settings_card(
-        "Live machines",
-        None,
-        Some(status_pill(
-            &format!("{}", worker.machines.len()),
-            theme.colors.text_muted,
+fn creation_pause_alert(worker: &WorkerConfigurationView, theme: &UsineTheme) -> Option<El> {
+    let pause = worker.provisioning.as_ref()?;
+    let mut alert = Callout::danger()
+        .title(creation_failure_title(pause))
+        .description(pause.message.clone());
+    if pause.blocked {
+        alert = alert.trailing(status_pill(
+            "Backoff active",
+            theme.colors.run_failed,
             theme,
-        )),
-        body,
-        theme,
-    )
+        ));
+    }
+    let fail_count = if pause.failures == 1 {
+        "Failed once".to_owned()
+    } else {
+        format!("Failed {} times in a row", pause.failures)
+    };
+    let retry_prefix = if pause.blocked {
+        "Next try"
+    } else {
+        "Pause ended"
+    };
+    alert = alert.child(
+        text(format!(
+            "{fail_count} · {retry_prefix} at {}",
+            day_time_label(&pause.retry_at)
+        ))
+        .font(theme.tabular_xs())
+        .color(theme.colors.text_muted),
+    );
+    Some(alert.build(&theme.kit).key(format!(
+        "worker-prov-alert-{}",
+        sanitize_key_segment(&worker.name)
+    )))
 }
 
 const MACHINES: DataTable<5> = data_table(
@@ -121,28 +129,19 @@ fn machine_row(safe_worker: &str, idx: usize, machine: &MachineView, theme: &Usi
     let run_cell = if let Some(run_id) = machine.run_id.as_deref() {
         let short: String = run_id.chars().take(8).collect();
         let target_run = run_id.to_owned();
-        row()
+        Pill::new(format!("Run {short}"))
+            .tone(theme.colors.accent)
+            .pressable()
+            .build(theme)
             .key(format!("worker-machine-run-{safe_worker}-{idx}"))
             .role("button")
             .label(format!("Open run {short}"))
-            .h(22.0)
-            .px(8.0)
-            .center_y()
-            .radius(theme.kit.radius.xs)
-            .fill(theme.colors.accent.alpha(0.14))
-            .border(1.0, tone_border(theme.colors.accent))
             .cursor(Cursor::Pointer)
             .focusable(true)
-            .hover_fill(theme.colors.accent.alpha(0.22))
             .prefetch_run(run_id)
             .on_press(move |s: &mut AppState| {
                 s.open_run_drawer(target_run.clone());
             })
-            .child(
-                text(format!("Run {short}"))
-                    .font(theme.mono_sm())
-                    .color(theme.colors.accent),
-            )
     } else if let Some(att_id) = machine.attempt_id.as_deref() {
         let short: String = att_id.chars().take(8).collect();
         text(format!("Attempt {short}"))
@@ -207,49 +206,23 @@ fn preflight_check_message(check: &PreflightCheckView) -> Option<&str> {
     }
 }
 
-fn preflight_and_findings_card(
-    state: &AppState,
-    worker: &WorkerConfigurationView,
-    theme: &UsineTheme,
-) -> El {
+fn preflight_block(state: &AppState, worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
     let safe_name = sanitize_key_segment(&worker.name);
     let mut body = col().w_full().gap(12.0);
 
-    if worker.provisioner.is_some() {
-        body = body.child(
-            text("Harness checks run on the first machine, then on the next machine created after the configured interval since the last successful check.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted)
-                .wrap(),
-        );
-    }
-
-    let has_any = worker.prerequisites.is_some() || !worker.harnesses.is_empty();
-    if !has_any {
-        body = body.child(compact_empty_state(
-            "No preflight results recorded since the server started.",
-            theme,
-        ));
-    } else {
+    if worker.prerequisites.is_some() || !worker.harnesses.is_empty() {
         let table = data_table(
             "worker-preflight",
             [
-                Column::Flex("Check", 210.0),
+                Column::Flex("Check", 160.0),
                 Column::Left("Result", 160.0),
-                Column::Left("Checked", 108.0),
-                Column::Left("Detail", 216.0),
+                Column::Left("Checked", 104.0),
+                Column::Flex("Detail", 200.0),
             ],
         )
         .nested();
         let mut rows = Vec::new();
         if let Some(prereq) = worker.prerequisites.as_ref() {
-            let detail = if worker.provisioner.is_some() {
-                "Provider, gateway, and credentials"
-            } else if worker.kind == "ssh" {
-                "Machine, Git, memory, gateway, credentials, and Docker"
-            } else {
-                "Machine, Git, memory, gateway, and credentials"
-            };
             let checked = check_checked_at(prereq)
                 .map(day_time_label)
                 .unwrap_or_else(|| "—".to_owned());
@@ -261,19 +234,11 @@ fn preflight_and_findings_card(
                     .py(8.0)
                     .items_start(),
                 [
-                    col()
-                        .gap(2.0)
-                        .child(
-                            text("Worker prerequisites")
-                                .font(theme.body_sm())
-                                .color(theme.colors.text),
-                        )
-                        .child(
-                            text(detail)
-                                .font(theme.body_sm())
-                                .color(theme.colors.text_faint)
-                                .wrap(),
-                        ),
+                    row().child(
+                        text("Worker prerequisites")
+                            .font(theme.body_sm())
+                            .color(theme.colors.text),
+                    ),
                     row().child(preflight_check_pill(prereq, theme)),
                     row().child(
                         text(checked)
@@ -284,7 +249,9 @@ fn preflight_and_findings_card(
                         text(msg.to_owned())
                             .font(theme.body_sm())
                             .color(theme.colors.text_secondary)
-                            .wrap(),
+                            .wrap()
+                            .shrink()
+                            .min_w(0.0),
                     ),
                 ],
             );
@@ -325,11 +292,7 @@ fn preflight_and_findings_card(
                     .py(8.0)
                     .items_start(),
                 [
-                    col().gap(2.0).child(subj).child(
-                        text("Harness installed and authenticated")
-                            .font(theme.body_sm())
-                            .color(theme.colors.text_faint),
-                    ),
+                    subj,
                     row().child(preflight_check_pill(&hp.check, theme)),
                     row().child(
                         text(checked)
@@ -340,7 +303,9 @@ fn preflight_and_findings_card(
                         text(msg.to_owned())
                             .font(theme.body_sm())
                             .color(theme.colors.text_secondary)
-                            .wrap(),
+                            .wrap()
+                            .shrink()
+                            .min_w(0.0),
                     ),
                 ],
             );
@@ -377,59 +342,232 @@ fn preflight_and_findings_card(
                     .key(format!("worker-finding-{safe_name}-{idx}"))
                     .font(theme.kit.ty.small)
                     .color(theme.colors.text)
-                    .wrap(),
+                    .wrap_anywhere(),
             );
         }
         body = body.child(findings_card);
     }
 
-    settings_card(
-        "Preflight & findings",
-        Some(
-            "Runs at startup, on demand, and when a revision changes slots or adds a worker or agent brain.",
-        ),
-        Some(run_preflight_button(state, worker, "detail", theme)),
+    block(
+        "Last preflight",
+        Some(run_preflight_button(state, worker, "detail", theme).items_end()),
         body,
         theme,
     )
 }
 
-pub(super) fn worker_read_body(
+fn status_line(state: &AppState, worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
+    let status = WorkerStatus::of(state, &worker.name);
+    let mut line = row()
+        .key("worker-live-status")
+        .role("status")
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(
+            el().size(8.0, 8.0)
+                .radius(999.0)
+                .shrink_by(0.0)
+                .fill(status.tone(theme))
+                .a11y_hidden(),
+        )
+        .child(
+            text(status.label())
+                .font(theme.kit.ty.ui_medium)
+                .color(theme.colors.text),
+        )
+        .child(el().grow(1.0));
+    if let Some(slots) = worker.slots.as_ref() {
+        line = line
+            .children(slot_bars(slots.leased, slots.capacity, theme))
+            .child(
+                text(format!("{}/{} slots in use", slots.leased, slots.capacity))
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.text_muted)
+                    .shrink_by(0.0),
+            );
+    }
+    line
+}
+
+fn attempts_block(state: &AppState, worker_name: &str, theme: &UsineTheme) -> Option<El> {
+    let rows: Vec<El> = state
+        .desk
+        .running
+        .iter()
+        .filter(|entry| entry.attempt.worker == worker_name)
+        .map(|entry| attempt_row(state, entry, theme))
+        .collect();
+    if rows.is_empty() {
+        return None;
+    }
+    // The rows' hover fill extends past the column's text, so their marks line up with it.
+    let body = col().mx(-8.0).children(rows);
+    Some(block("Attempts on this worker", None, body, theme))
+}
+
+fn attempt_row(state: &AppState, entry: &RunningAttemptView, theme: &UsineTheme) -> El {
+    let run_id = entry.run.id.clone();
+    let title = entry.item.as_ref().map_or_else(
+        || format!("Run {}", run_id.chars().take(8).collect::<String>()),
+        |item| item.title.clone(),
+    );
+    let elapsed = state.live_clocks.bind_duration(
+        format!("worker-attempt-{run_id}"),
+        &entry.attempt.started_at,
+        0,
+        "",
+        "",
+        None,
+        state.deterministic_now_ms,
+    );
+    row()
+        .key(format!("worker-attempt-{}", sanitize_key_segment(&run_id)))
+        .role("button")
+        .label(format!("Open run: {title}"))
+        .w_full()
+        .h(34.0)
+        .px(8.0)
+        .gap(10.0)
+        .center_y()
+        .radius(theme.kit.radius.md)
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .hover_fill(theme.colors.hover_subtle)
+        .prefetch_run(&run_id)
+        .on_press(move |s: &mut AppState| s.open_run_drawer(run_id.clone()))
+        .child(usine_mark_running_el(12.0, theme))
+        .children(entry.item.as_ref().map(|item| {
+            text(format!("#{}", item.number))
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.text_muted)
+                .shrink_by(0.0)
+        }))
+        .child(
+            text(title)
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.text)
+                .truncate()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0),
+        )
+        .child(
+            text(entry.attempt.agent.clone())
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_faint)
+                .shrink_by(0.0),
+        )
+        .child(
+            text(duration_placeholder("", ""))
+                .font(theme.tabular_xs())
+                .color(theme.colors.text_muted)
+                .shrink_by(0.0)
+                .live_text(&elapsed),
+        )
+}
+
+/// Whether each harness on the worker is signed in, from the last preflight.
+pub(super) fn logins_section(
+    state: &AppState,
+    worker: &WorkerConfigurationView,
+    theme: &UsineTheme,
+) -> InspectorSection {
+    let rows = worker.harnesses.iter().map(|harness| {
+        let label = state
+            .capabilities
+            .harness(&harness.harness)
+            .map(|h| h.label.as_str())
+            .filter(|label| !label.trim().is_empty())
+            .unwrap_or(&harness.harness);
+        let (glyph, tone, status) = match &harness.check {
+            PreflightCheckView::Passed { .. } => {
+                (&icons::CHECK, theme.colors.run_succeeded, "Signed in")
+            }
+            PreflightCheckView::Degraded { .. } => {
+                (&icons::ALERT, theme.colors.warning, "Degraded")
+            }
+            PreflightCheckView::Deferred { .. } => (&icons::CLOCK, theme.colors.info, "Deferred"),
+            PreflightCheckView::Failed { .. } => (&icons::CLOSE, theme.colors.run_failed, "Failed"),
+            PreflightCheckView::Unknown => (&icons::QUESTION, theme.colors.text_muted, "Unknown"),
+        };
+        row()
+            .w_full()
+            .gap(8.0)
+            .center_y()
+            .child(icon(glyph, 16.0).color(tone).a11y_hidden())
+            .child(
+                text(label.to_owned())
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.text)
+                    .truncate()
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0),
+            )
+            .child(
+                text(status)
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.text_muted),
+            )
+    });
+    let body = col().w_full().gap(6.0).children(rows);
+    InspectorSection::new(body).title("Harness logins")
+}
+
+/// What the worker is doing now: status, slots, attempts, machines, and the last preflight.
+pub(super) fn worker_live_view(
     state: &AppState,
     worker_name: &str,
     worker: Option<&WorkerConfigurationView>,
     theme: &UsineTheme,
 ) -> El {
     let Some(w) = worker else {
-        return empty_state(
-            &icons::SERVER,
-            "Worker not found",
-            &format!("Instance > Workers has no worker \"{worker_name}\"."),
-            Some(
-                Button::new("See all workers")
-                    .variant(ButtonVariant::Outline)
-                    .control_size(ControlSize::Regular)
-                    .on_press(|s: &mut AppState| s.request_navigate(Route::Workers))
-                    .build(&theme.kit)
-                    .key("worker-missing-back"),
-            ),
-            theme,
-        );
+        return missing_worker(state, worker_name, theme);
     };
-
     let mut body = col()
-        .key(format!(
-            "worker-read-body-{}",
-            sanitize_key_segment(worker_name)
-        ))
+        .key(format!("worker-live-{}", sanitize_key_segment(worker_name)))
         .w_full()
-        .gap(16.0)
-        .child(worker_read_summary_card(w, theme));
+        .gap(18.0)
+        .child(status_line(state, w, theme));
 
-    if w.provisioner.is_some() || !w.machines.is_empty() {
-        body = body.child(machines_card(w, theme));
+    if w.kind == "exe.dev" {
+        body = body.child(
+            Callout::warning()
+                .title("Unsupported legacy worker kind")
+                .description("This version of usine does not run exe.dev workers. Edit this worker to change its kind, or delete it.")
+                .build(&theme.kit)
+                .key("worker-legacy-exedev-notice"),
+        );
     }
+    body = body
+        .children(creation_pause_alert(w, theme))
+        .children(attempts_block(state, worker_name, theme));
+    if !w.machines.is_empty() {
+        body = body.child(machines_block(w, theme));
+    }
+    body.child(preflight_block(state, w, theme))
+}
 
-    body = body.child(preflight_and_findings_card(state, w, theme));
-    body
+fn missing_worker(state: &AppState, worker_name: &str, theme: &UsineTheme) -> El {
+    if state.workers_ui.loading && state.workers_ui.data.is_none() {
+        return loading_skeleton_row(4, theme).key("loading-skeleton");
+    }
+    if state.entity_editor.entity.is_some() {
+        return compact_empty_state("No live state", theme);
+    }
+    empty_state(
+        &icons::SERVER,
+        "Worker not found",
+        &format!("Instance > Workers has no worker \"{worker_name}\"."),
+        Some(
+            Button::new("See all workers")
+                .variant(ButtonVariant::Outline)
+                .control_size(ControlSize::Regular)
+                .on_press(|s: &mut AppState| s.request_navigate(Route::Workers))
+                .build(&theme.kit)
+                .key("worker-missing-back"),
+        ),
+        theme,
+    )
 }

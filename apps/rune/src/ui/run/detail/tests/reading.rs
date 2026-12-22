@@ -268,6 +268,7 @@ fn a_new_attempt_does_not_replace_the_saved_attempt_until_the_reader_jumps_to_up
             BackendEvent::PreferencesLoaded {
                 reader,
                 folded_lanes: Default::default(),
+                folded_sidebar: Default::default(),
             },
             tx,
         );

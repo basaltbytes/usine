@@ -1,19 +1,20 @@
 //! Workers list view (`Route::Workers`), active worker table rows, and removed workers card.
 
 use rune::{Cursor, El, col, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{RemovedWorkerView, WorkerConfigurationView};
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 
 use super::form::worker_form_body;
 use super::helpers::{
-    creation_failure_title, preflight_summary_pill, run_preflight_button, slot_cells_el,
-    worker_kind_label, worker_location_summary, workers_snapshot,
+    creation_failure_title, preflight_summary_pill, run_preflight_button, worker_kind_label,
+    worker_location_summary, workers_snapshot,
 };
 use super::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};
+use super::status::WorkerStatus;
 use crate::state::{AppState, Route, day_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{Column, DataTable, data_table, empty_state};
+use crate::ui::components::{Callout, Column, DataTable, data_table, empty_state, slot_bars};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EditorLayout, create_entity_panel, dispatch_entity_save, field_divider, settings_card,
@@ -44,16 +45,29 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
             .shrink()
             .min_w(0.0),
     );
-    if worker.paused {
-        name_col =
-            name_col.child(status_pill("Paused", theme.colors.warning, theme).shrink_by(0.0));
+    let status = WorkerStatus::of(state, &worker.name);
+    let mut upgrade = None;
+    match status {
+        WorkerStatus::Paused => {
+            let pill = status_pill(&status.label(), status.tone(theme), theme);
+            name_col = name_col.child(pill.shrink_by(0.0));
+        }
+        WorkerStatus::AwaitingUpgrade(_) => {
+            upgrade = Some(
+                text(status.label())
+                    .font(theme.kit.ty.small)
+                    .color(status.tone(theme))
+                    .wrap(),
+            );
+        }
+        _ => {}
     }
 
     let slots_el = if let Some(slots) = worker.slots.as_ref() {
         row()
             .gap(8.0)
             .center_y()
-            .child(slot_cells_el(slots, theme))
+            .children(slot_bars(slots.leased, slots.capacity, theme))
             .child(
                 text(format!("{} / {}", slots.leased, slots.capacity))
                     .font(theme.body_sm())
@@ -66,7 +80,7 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
     };
 
     let cells = [
-        name_col,
+        col().gap(4.0).child(name_col).children(upgrade),
         row().child(status_pill(
             worker_kind_label(&worker.kind),
             theme.colors.text_secondary,
@@ -81,7 +95,7 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
         col()
             .py(8.0)
             .gap(6.0)
-            .child(preflight_summary_pill(worker, theme))
+            .child(preflight_summary_pill(state, &worker.name, theme))
             .child(run_preflight_button(state, worker, "list", theme)),
     ];
 
@@ -179,7 +193,7 @@ fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: 
                     .role("alert")
                     .font(theme.kit.ty.small)
                     .color(theme.colors.run_failed)
-                    .wrap(),
+                    .wrap_anywhere(),
             );
         }
 
@@ -234,7 +248,7 @@ fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: 
 pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El {
     if state.entity_editor.create_kind.as_deref() == Some("worker") {
         let id = state.entity_editor.identifier.clone();
-        let form_body = worker_form_body(state, &id, None, theme);
+        let form_body = worker_form_body(state, &id, theme);
         let panel = create_entity_panel(
             state,
             EditorLayout::Page(vec![]),

@@ -15,24 +15,52 @@ mod source;
 pub mod state;
 
 use rune::{Cx, El, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Dialog, SegmentedControl};
+use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, SegmentedControl};
 use usine_rune_core::api::types::{LoopCan, LoopFileView, QuarantinedLoopView};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{EntitySaveStatus, project_loops, project_quarantined, short_name};
 
+use crate::commands::ids;
+use crate::commands::page::{self, PageButton};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::{empty_state, page_frame, page_header};
+use crate::ui::components::{Callout, empty_state, page_frame, page_header};
 use crate::ui::loops::state::{
-    FlowSceneData, discard_flow_changes, open_new_loop_modal, request_view_mode, save_flow_changes,
+    DrawerOverlay, FlowSceneData, discard_flow_changes, open_new_loop_modal, request_view_mode,
 };
-use crate::ui::palette::page::{self, PageButton};
 
+pub(crate) use actions::{can_save, covers_flow, fit_active_project, shows_flow};
 pub use actions::{handle_key, handle_key_up};
+pub(crate) use state::save_flow_changes;
 pub use state::{
     DrawerEditorMode, LabelFormState, LoopsUiState, LoopsViewMode, PendingLeave,
     open_label_popover, open_loop_drawer,
 };
+
+/// Returns whether the page shows a dialog, or a form that the project's drafts don't hold yet.
+pub fn form_open(state: &AppState) -> bool {
+    let ui = &state.loops_ui;
+    if shows_source(state) {
+        return false;
+    }
+    ui.new_loop.is_some()
+        || ui.preview.is_some()
+        || ui.open_label.is_some()
+        || ui.drawer_overlay == Some(DrawerOverlay::ConfirmDelete)
+        || outcome_form_shown(state)
+}
+
+/// Returns whether the page shows the form of an outcome, in the drawer or in a popover.
+fn outcome_form_shown(state: &AppState) -> bool {
+    state.loops_ui.view_mode == LoopsViewMode::Flow
+        && !shows_source(state)
+        && (drawer::shows_outcome_form(state) || popovers::shows_outcome_form(state))
+}
+
+/// Returns whether the source of one loop takes the place of the loops.
+pub(crate) fn shows_source(state: &AppState) -> bool {
+    state.entity_editor.kind == "loop"
+}
 
 /// Main Loops screen entry point rendered inside the application shell.
 pub fn view(
@@ -42,7 +70,7 @@ pub fn view(
     cx: &mut Cx<AppState>,
     overlays: &mut Vec<El>,
 ) -> El {
-    if state.entity_editor.kind == "loop" {
+    if shows_source(state) {
         return source::view(state, project_id, theme);
     }
     let scene = state
@@ -84,8 +112,16 @@ pub fn view(
 fn pause_resume_button(name: &str, paused: bool, can: Option<&LoopCan>, theme: &UsineTheme) -> El {
     let label = if paused { "Resume" } else { "Pause" };
     let title = format!("{label} {}", short_name(name));
-    let enabled = page::permitted(
+    let id = if paused {
+        ids::LOOP_RESUME
+    } else {
+        ids::LOOP_PAUSE
+    };
+    let command = id.on(name);
+    let takes = page::takes(
+        command.clone(),
         &title,
+        false,
         can.map(|c| if paused { &c.unpause } else { &c.pause }),
     );
     let name = name.to_owned();
@@ -97,7 +133,7 @@ fn pause_resume_button(name: &str, paused: bool, can: Option<&LoopCan>, theme: &
             ButtonVariant::Neutral
         })
         .control_size(ControlSize::Small)
-        .page_action(title, enabled, move |s| {
+        .page_action(command, title, takes, move |s| {
             if paused {
                 state::open_preview_modal(s, &name, true);
             } else {
@@ -179,7 +215,10 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
                     .icon(&icons::CHECK)
                     .variant(ButtonVariant::Contrast)
                     .control_size(ControlSize::Regular)
-                    .page_action("Save the Flow", !saving, save_flow_changes)
+                    .disabled(saving)
+                    .on_press_tx(|s: &mut AppState, tx| {
+                        s.run_command(ids::FLOW_SAVE, tx);
+                    })
                     .build(&theme.kit)
                     .key("loops-save-btn")
                     .motion(rune::Spring::NONE),
@@ -266,7 +305,7 @@ fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme)
                             text(format!("Label {label_name} not saved. {reason}"))
                                 .font(theme.kit.ty.small)
                                 .color(theme.colors.run_failed)
-                                .wrap()
+                                .wrap_anywhere()
                                 .shrink(),
                         ),
                 )
@@ -326,7 +365,7 @@ fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme)
                             text(format!("Board lanes not saved. {reason}"))
                                 .font(theme.kit.ty.small)
                                 .color(theme.colors.run_failed)
-                                .wrap()
+                                .wrap_anywhere()
                                 .shrink(),
                         ),
                 )
@@ -587,10 +626,12 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
                         ),
                 )
                 .child(
-                    text(q.error.display_message().to_owned())
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.run_failed)
-                        .truncate(),
+                    row().w_full().child(
+                        text(q.error.display_message().to_owned())
+                            .font(theme.kit.ty.small)
+                            .color(theme.colors.run_failed)
+                            .truncate(),
+                    ),
                 )
                 .build(&theme.kit)
                 .key(format!("quarantined-strip-{}", q.name))
@@ -645,14 +686,11 @@ pub fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: 
                     discard_flow_changes(s);
                     s.loops_ui.leave_guard = None;
                     match pending.clone() {
-                        PendingLeave::Route(route) => s.navigate(route),
+                        PendingLeave::To(destination) => s.open_destination(destination),
                         PendingLeave::LoopSource(id) => source::open(s, &id),
                         PendingLeave::ViewMode(mode) => {
                             s.loops_ui.view_mode = mode;
                             s.loops_ui.live_hover.clear();
-                        }
-                        PendingLeave::ConnectionSwitch(switch) => {
-                            s.execute_connection_switch(switch);
                         }
                     }
                 })

@@ -2,21 +2,22 @@
 //! member enrollment, member role binding chips, and two-step member removal.
 
 use chrono::{Local, TimeZone, Utc};
-use rune::{Cursor, El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
+use rune::{Cursor, El, Tx, col, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use usine_rune_core::api::types::{
     GitHubIdentityView, MemberView, PermissionScope, RoleBindingView,
 };
 use usine_rune_core::commands::AppCommand;
 
+use crate::commands::ids;
+use crate::commands::page::{self, PageButton, Takes};
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Column, DataTable, compact_empty_state, data_table, empty_state, loading_skeleton_panel,
-    standard_card,
+    Callout, Column, DataTable, Pill, compact_empty_state, data_table, empty_state,
+    loading_skeleton_panel, standard_card,
 };
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::palette::page::{self, PageButton};
 use crate::ui::settings::editor::{
     field_block, settings_card, settings_page, settings_page_header, status_pill,
     two_step_danger_button,
@@ -114,12 +115,16 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
 
     let trimmed = ui.add_login.text.trim();
     let permitted = page::permitted(
+        ids::MEMBER_NEW,
         "Add member",
         state.session_can.as_ref().map(|can| &can.add_member),
     );
-    let can_submit =
-        permitted && !ui.adding && !trimmed.is_empty() && trimmed.chars().count() <= 39;
+    let valid = !trimmed.is_empty() && trimmed.chars().count() <= 39;
+    let takes = Takes::unless(ui.adding, permitted && valid);
 
+    let submit = page::press(ids::MEMBER_NEW, |s: &mut AppState, _: &mut Tx| {
+        dispatch_add_member(s);
+    });
     let input = TextInput::new(&ui.add_login)
         .placeholder("GitHub login (e.g. octocat)")
         .width(None)
@@ -129,9 +134,9 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
         .on_change(|s: &mut AppState, _| {
             s.members_ui.add_error = None;
         })
-        .on_submit(move |s: &mut AppState, _| {
+        .on_submit(move |s: &mut AppState, tx: &mut Tx| {
             if permitted {
-                dispatch_add_member(s);
+                submit(s, tx);
             }
         })
         .build(&theme.kit)
@@ -141,7 +146,7 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
         .icon(&icons::PLUS)
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular)
-        .page_action("Add member", can_submit, dispatch_add_member)
+        .page_action(ids::MEMBER_NEW, "Add member", takes, dispatch_add_member)
         .build(&theme.kit)
         .key("members-add-submit");
 
@@ -199,32 +204,17 @@ fn binding_chip(binding: &RoleBindingView, theme: &UsineTheme) -> El {
     };
     let safe_name = sanitize_key_segment(&binding.name);
     let label = format!("{} · {scope_text}", binding.role);
-    row()
+    Pill::new(label.clone())
+        .tone(tone)
+        .max_w(220.0)
+        .pressable()
+        .build(theme)
         .key(format!("member-binding-chip-{safe_name}"))
         .role("button")
-        .h(24.0)
-        .px(8.0)
-        .gap(4.0)
-        .shrink()
-        .min_w(0.0)
-        .max_w(220.0)
-        .center_y()
-        .radius(999.0)
-        .fill(tone.alpha(0.13))
-        .border(1.0, tone_border(tone))
-        .hover_fill(tone.alpha(0.22))
         .cursor(Cursor::Pointer)
         .focusable(true)
-        .help(label.clone())
+        .help(label)
         .on_press(move |s: &mut AppState| s.request_navigate(target_route.clone()))
-        .child(
-            text(label)
-                .font(theme.kit.ty.small_medium)
-                .color(tone)
-                .truncate()
-                .shrink()
-                .min_w(0.0),
-        )
 }
 
 const MEMBERS: DataTable<3> = data_table(

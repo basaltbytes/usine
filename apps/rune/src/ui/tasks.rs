@@ -22,9 +22,9 @@ use usine_rune_core::api::types::{
 use crate::state::{
     AppState, Route, duration_label_web, format_cost, format_tokens, full_time_label, relative_time,
 };
-use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
-    Column, DataTable, data_table, empty_state, item_mark_el, item_state_icon,
+    Column, DataTable, Pill, data_table, empty_state, item_mark_el, item_state_icon,
     loading_skeleton_panel, page_frame, page_header, page_scroll, repository_mark_with_pixels,
     state_dot, usine_mark_running_el,
 };
@@ -402,56 +402,19 @@ fn repo_filter_pill(
     theme: &UsineTheme,
     on_press: impl Fn(&mut AppState) + 'static,
 ) -> El {
-    let mut pill = row()
-        .key(format!("tasks-repo-pill-{}", repo_mark.unwrap_or("all")))
-        .h(26.0)
-        .px(8.0)
-        .gap(6.0)
-        .center_y()
-        .radius(999.0)
-        .fill(if active {
-            theme.colors.accent.alpha(0.16)
-        } else {
-            theme.colors.panel
-        })
-        .border(
-            1.0,
-            if active {
-                tone_border(theme.colors.accent)
-            } else {
-                theme.colors.border_subtle
-            },
-        )
-        .hover(if active {
-            theme.colors.accent.alpha(0.22)
-        } else {
-            theme.colors.surface
-        })
-        .cursor(Cursor::Pointer)
-        .on_press(on_press);
-
+    let mut pill = Pill::choice(repo_mark.unwrap_or("All"), active, theme);
     if let Some(repo) = repo_mark {
-        pill = pill.child(repository_mark_with_pixels(
+        pill = pill.lead(repository_mark_with_pixels(
             repo,
             14.0,
             state.owner_avatar_pixels(repo),
             theme,
         ));
     }
-
-    pill.child(
-        text(repo_mark.unwrap_or("All").to_owned())
-            .font(if active {
-                theme.kit.ty.small_medium
-            } else {
-                theme.kit.ty.small
-            })
-            .color(if active {
-                theme.colors.accent
-            } else {
-                theme.colors.text_secondary
-            }),
-    )
+    pill.build(theme)
+        .key(format!("tasks-repo-pill-{}", repo_mark.unwrap_or("all")))
+        .cursor(Cursor::Pointer)
+        .on_press(on_press)
 }
 
 fn totals_line(totals: &TaskTotals, theme: &UsineTheme) -> El {

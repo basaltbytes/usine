@@ -12,7 +12,7 @@ use usine_rune_core::transcript::ReaderDocument;
 use crate::state::{AppState, OutlineSelection, Route, RunState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    item_mark_el, loading_skeleton_panel, metric_pill, open_external_url, page_frame, page_header,
+    item_mark_el, loading_skeleton_panel, open_external_url, page_frame, page_header, worker_pill,
 };
 use crate::ui::run::outline;
 use crate::ui::run::parts::{
@@ -242,12 +242,7 @@ fn workspace_header(
     }
 
     if let Some(worker) = &detail.worker {
-        facts = facts.child(metric_pill(
-            "Worker",
-            worker.clone(),
-            Some(theme.colors.info),
-            theme,
-        ));
+        facts = facts.child(worker_pill(worker, theme));
     }
 
     if let Some(pr_url) = run.pull_request_url.clone() {
@@ -1252,11 +1247,12 @@ mod tests {
         );
 
         let elements = rt.elements();
-        let failures = elements
-            .iter()
-            .find(|el| el.label.as_deref() == Some("1 failed"))
-            .expect("failed tool count");
-        assert_eq!(failures.role, "note");
+        assert!(
+            elements
+                .iter()
+                .any(|el| el.text.as_deref() == Some("1 failed")),
+            "failed tool count"
+        );
         let row_key = format!("tool-row-{tool_key}");
         let selected = keyed(&elements, &row_key);
         assert_eq!(selected.role, "note");

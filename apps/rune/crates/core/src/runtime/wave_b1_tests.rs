@@ -23,6 +23,13 @@ use crate::version_gate::VersionGateState;
 // Test Event Sink & Mock HTTP/SSE Server Harness
 // ---------------------------------------------------------------------------
 
+/// How long a test waits for an event.
+const EVENT_WAIT: Duration = Duration::from_secs(30);
+
+/// How long the mock server keeps a stream open: past every wait, so that no reconnect can
+/// satisfy one.
+const SSE_HOLD: Duration = Duration::from_secs(300);
+
 struct EventRecorder {
     events: Mutex<Vec<BackendEvent>>,
     notify: Notify,
@@ -48,9 +55,11 @@ impl EventRecorder {
     where
         F: FnMut(&BackendEvent) -> Option<T>,
     {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+        let deadline = tokio::time::Instant::now() + EVENT_WAIT;
         let mut cursor = from_idx;
         loop {
+            // Created before the scan, so that it also hears an event that lands during the scan.
+            let emitted = self.notify.notified();
             {
                 let guard = self.events.lock().expect("lock");
                 while cursor < guard.len() {
@@ -66,7 +75,7 @@ impl EventRecorder {
                 "timed out waiting for expected BackendEvent; seen events: {:?}",
                 self.snapshot()
             );
-            drop(tokio::time::timeout(remaining, self.notify.notified()).await);
+            drop(tokio::time::timeout(remaining, emitted).await);
         }
     }
 }
@@ -149,7 +158,7 @@ where
                             return;
                         }
                         if keep_open {
-                            tokio::time::sleep(Duration::from_secs(30)).await;
+                            tokio::time::sleep(SSE_HOLD).await;
                         }
                     }
                 }
@@ -236,6 +245,11 @@ fn dir_contains_text(dir: &Path, needle: &str) -> bool {
         }
     }
     false
+}
+
+/// The keychain item of a connection that signed in to `origin`.
+fn token_item(origin: &str, token: &str) -> String {
+    json!({ "origin": origin, "token": token }).to_string()
 }
 
 fn default_remote_state(release: &str, token: &str) -> Arc<Mutex<RemoteServerState>> {
@@ -882,10 +896,9 @@ async fn remote_browser_signin_handles_pkce_guards_loopback_noweb_sse_signout_an
     })
     .await;
     let keychain_key = format!("connection:{remote_id}");
-    assert_eq!(
-        store.get(&keychain_key).expect("get").as_deref(),
-        Some(token)
-    );
+    let item = store.get(&keychain_key).expect("get").expect("token");
+    let item: Value = serde_json::from_str(&item).expect("item");
+    assert_eq!(item, json!({ "origin": origin, "token": token }));
     for path in [
         "/api/auth/app/requests",
         "/api/auth/app/token",
@@ -931,7 +944,7 @@ async fn remote_browser_signin_handles_pkce_guards_loopback_noweb_sse_signout_an
     // 4. Mid-session HTTP 401 deletes keychain token and lands signed out.
     state.lock().expect("lock").valid_token = Some("usine_tok_revoked_mid".to_owned());
     store
-        .set(&keychain_key, "usine_tok_revoked_mid")
+        .set(&keychain_key, &token_item(&origin, "usine_tok_revoked_mid"))
         .expect("seed token");
     let before_reconnect = sink.len();
     handle.send(AppCommand::SelectConnection {
@@ -1695,7 +1708,10 @@ async fn version_gate_blocks_incompatible_before_any_followup_and_allows_compati
     handle.shutdown_and_wait();
 }
 
+mod hand_edits;
+mod preferences;
 mod reconnect;
+mod tokens;
 
 #[tokio::test]
 async fn startup_401_on_stored_remote_token_clears_keychain_and_lands_signed_out() {
@@ -1707,12 +1723,13 @@ async fn startup_401_on_stored_remote_token_clears_keychain_and_lands_signed_out
     let tmp = TempDir::new().expect("temp dir 401");
     let paths = temp_paths(&tmp);
     let mut cfg_file = crate::config::PersistedConfig::default();
+    let stale = token_item(&origin, "revoked-stale-token");
     let conn_id = cfg_file.upsert_remote_connection(origin, Some("Stale Remote".to_owned()));
     cfg_file.save(&paths.config_file).expect("save config");
 
     let store = Arc::new(MemorySecretStore::persistent());
     let key = format!("connection:{conn_id}");
-    store.set(&key, "revoked-stale-token").expect("seed stale");
+    store.set(&key, &stale).expect("seed stale");
 
     let sink = Arc::new(EventRecorder::new());
     let mut cfg = ActorStartConfig::new(

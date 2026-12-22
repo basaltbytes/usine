@@ -157,6 +157,12 @@ pub static CHEVRON_DOWN: Icon = Icon {
     body: r#"<path d="M4.25 6L8 10L11.75 6" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
+pub static CHEVRON_UP_DOWN: Icon = Icon {
+    name: "usine-chevron-up-down",
+    view: 16.0,
+    body: r#"<path d="M5 6.5L8 3.5L11 6.5M5 9.5L8 12.5L11 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
 pub static PLUS: Icon = Icon {
     name: "usine-plus",
     view: 16.0,
@@ -402,6 +408,27 @@ pub static ARROW_DOWN: Icon = Icon {
     body: r#"<path d="M8 3.25V12.5M4.25 8.75L8 12.5L11.75 8.75" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
+/// Return key glyph for keyboard shortcut hints.
+pub static KEY_RETURN: Icon = Icon {
+    name: "usine-key-return",
+    view: 16.0,
+    body: r#"<path d="M14 2.75V7.75A2 2 0 0 1 12 9.75H2.5M6.25 6L2.5 9.75L6.25 13.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
+/// Up arrow key glyph for keyboard shortcut hints.
+pub static KEY_UP: Icon = Icon {
+    name: "usine-key-up",
+    view: 16.0,
+    body: r#"<path d="M8 13.75V2.25M3.5 6.75L8 2.25L12.5 6.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
+/// Down arrow key glyph for keyboard shortcut hints.
+pub static KEY_DOWN: Icon = Icon {
+    name: "usine-key-down",
+    view: 16.0,
+    body: r#"<path d="M8 2.25V13.75M3.5 9.25L8 13.75L12.5 9.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
 /// Solid square stop glyph for cancelling a running supervisor turn.
 pub static STOP_SQUARE: Icon = Icon {
     name: "usine-stop-square",
@@ -463,6 +490,13 @@ pub static HISTORY: Icon = Icon {
     name: "usine-history",
     view: 16.0,
     body: r#"<path d="M3.1 6.5A5.25 5.25 0 1 1 3.75 11.2M2.5 3.5V6.75H5.75M8 5.25V8.25L10.25 9.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
+/// Window with a pane on its right edge, for showing and hiding the inspector.
+pub static INSPECTOR: Icon = Icon {
+    name: "usine-inspector",
+    view: 16.0,
+    body: r#"<rect x="2" y="3" width="12" height="10" rx="1.75" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M10 3V13" stroke="currentColor" stroke-width="1.2" fill="none"/>"#,
 };
 
 /// Bar chart glyph for Overview and Agent statistics.

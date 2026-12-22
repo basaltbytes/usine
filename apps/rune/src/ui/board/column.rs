@@ -1,11 +1,11 @@
-//! Kanban board columns: transparent 272px `BoardColumn`, `LaneSources`, inline 40px folded
+//! Kanban board columns: transparent `BoardColumn`, `LaneSources`, inline 40px folded
 //! `LaneRail`, paginated history, and `on_layout_tx` drop rect tracking
 //! matching `apps/web/src/features/projects/components/column.tsx`.
 
 use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 
-use rune::{Cursor, El, IntersectionSpec, ScrollSpec, col, el, row, text};
+use rune::{Cursor, El, IntersectionSpec, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ScrollBar, Spinner,
 };
@@ -13,15 +13,17 @@ use usine_rune_core::api::types::{BoardLaneSource, BoardLaneView, LabelView, Pro
 use usine_rune_core::commands::{AppCommand, ServerPhase};
 use usine_rune_core::config::lane_fold_key;
 
+use crate::commands::ids;
+use crate::commands::page::PageControl;
 use crate::state::{AppState, LanePage, TrackedBoardMove};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::board::card::{BoardCardParams, board_card, task_stall};
 use crate::ui::board::flow::{LaneFlow, flow_arrow};
-use crate::ui::components::{compact_empty_state, panel_card, project_label_chip};
-use crate::ui::palette::page;
+use crate::ui::components::{Pill, compact_empty_state, panel_card, project_label_chip};
 
-/// Fixed logical width of an expanded Kanban column (`w-68` = 272px).
-pub const COLUMN_WIDTH: f32 = 272.0;
+/// Fixed logical width of an expanded Kanban column. Four of them and a folded rail fit a 1440 pt
+/// window beside the sidebar.
+pub const COLUMN_WIDTH: f32 = 266.0;
 /// Fixed logical width of a folded vertical lane rail (`w-10` = 40px).
 pub const RAIL_WIDTH: f32 = 40.0;
 
@@ -39,7 +41,7 @@ pub struct BoardColumnParams<'a> {
     pub theme: &'a UsineTheme,
 }
 
-/// Renders either an inline folded 40px `LaneRail` or an expanded transparent 272px `BoardColumn`.
+/// Renders either an inline folded 40px `LaneRail` or an expanded transparent `BoardColumn`.
 pub fn board_column(params: BoardColumnParams<'_>) -> El {
     let BoardColumnParams {
         state,
@@ -113,15 +115,19 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
                 .control_size(ControlSize::Small)
                 .label(fold_tip.clone())
                 .help(fold_tip.clone())
-                .on_press(page::action(fold_tip, move |s: &mut AppState| {
-                    let key = lane_fold_key(&proj, &lid);
-                    s.board_ui.fold_overrides.insert(key, true);
-                    s.send(AppCommand::SetLaneFolded {
-                        project: proj.clone(),
-                        lane_id: lid.clone(),
-                        folded: true,
-                    });
-                }))
+                .page_press(
+                    ids::LANE_FOLD.on(lane.id()),
+                    fold_tip,
+                    move |s: &mut AppState, _: &mut Tx| {
+                        let key = lane_fold_key(&proj, &lid);
+                        s.board_ui.fold_overrides.insert(key, true);
+                        s.send(AppCommand::SetLaneFolded {
+                            project: proj.clone(),
+                            lane_id: lid.clone(),
+                            folded: true,
+                        });
+                    },
+                )
                 .build(&theme.kit)
                 .key(format!("lane-fold-btn-{}", lane.id())),
         );
@@ -286,17 +292,10 @@ fn lane_sources(
             }
             BoardLaneSource::State { state } => {
                 list = list.child(
-                    row()
-                        .h(20.0)
-                        .px(6.0)
-                        .center_y()
-                        .radius(999.0)
-                        .border(1.0, theme.colors.border_input)
-                        .child(
-                            text(state.clone())
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.text_muted),
-                        ),
+                    Pill::new(state.clone())
+                        .outline()
+                        .ink(theme.colors.text_muted)
+                        .build(theme),
                 );
             }
             BoardLaneSource::Unknown(_) => {}
@@ -340,9 +339,10 @@ fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
         .hover(theme.colors.surface.alpha(0.50))
         .cursor(Cursor::Pointer)
         .help(open_tip.clone())
-        .on_press_tx(page::action_tx(
+        .page_press(
+            ids::LANE_UNFOLD.on(lane.id()),
             open_tip,
-            move |s: &mut AppState, tx: &mut rune::Tx| {
+            move |s: &mut AppState, tx: &mut Tx| {
                 let fold_key = lane_fold_key(&pid, &lid);
                 s.board_ui.fold_overrides.insert(fold_key, false);
                 tx.scroll_into_view(format!("lane-col-{lid}"));
@@ -352,7 +352,7 @@ fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
                     folded: false,
                 });
             },
-        ))
+        )
         .child(
             text(lane.total_count().to_string())
                 .font(theme.tabular_sm())

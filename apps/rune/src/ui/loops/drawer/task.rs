@@ -14,7 +14,7 @@ use usine_rune_core::flow::{
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::surface_card;
+use crate::ui::components::{Pill, surface_card};
 use crate::ui::loops::drawer::triggers::{field_problems, problems_list_el};
 use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
 use crate::ui::loops::nodes::{
@@ -287,6 +287,12 @@ pub fn task_section(
         .child(prompt_block)
 }
 
+/// Returns whether the "Label changes" section shows the form that adds an outcome to `flow`.
+pub(super) fn adds_outcome(state: &AppState, flow: &FlowLoop) -> bool {
+    let form = state.loops_ui.outcome_form.as_ref();
+    can_declare_outcomes(flow) && form.is_some_and(|form| form.editing_name.is_none())
+}
+
 /// Section 3: Label changes (`At start`, `Outcomes`, `CI`, `Stops`).
 pub fn labels_section(
     state: &AppState,
@@ -407,13 +413,8 @@ pub fn labels_section(
         }
     }
 
-    let adding_outcome = state
-        .loops_ui
-        .outcome_form
-        .as_ref()
-        .is_some_and(|f| f.editing_name.is_none());
     if can_declare_outcomes(flow) {
-        if adding_outcome {
+        if adds_outcome(state, flow) {
             sec = sec.child(outcome_form_el(state, flow, None, theme));
         } else {
             sec = sec.child(
@@ -526,19 +527,10 @@ fn drawer_moment_row(
         );
     if item_stream != flow.stream {
         lead = lead.child(
-            row()
-                .h(16.0)
-                .px(4.0)
-                .gap(2.0)
-                .center_y()
-                .radius(theme.kit.radius.xs)
-                .fill(theme.colors.surface)
-                .child(icon(stream_icon(&item_stream), 10.0).color(theme.colors.text_muted))
-                .child(
-                    text(stream_short_label(&item_stream))
-                        .font(theme.mono_sm())
-                        .color(theme.colors.text_muted),
-                ),
+            Pill::new(stream_short_label(&item_stream))
+                .icon(stream_icon(&item_stream), theme.colors.text_muted)
+                .compact()
+                .build(theme),
         );
     }
 

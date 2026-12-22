@@ -2,7 +2,7 @@
 
 mod streams;
 
-use rune::{Cursor, El, col, el, icon, row, text};
+use rune::{Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use serde_json::Value;
 use usine_rune_core::api::types::ConfigProblem;
@@ -13,7 +13,7 @@ use usine_rune_core::flow::{
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::surface_card;
+use crate::ui::components::{Pill, dot_mark, label_pill, surface_card};
 use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
 use crate::ui::loops::nodes::lifted_accent_color;
 use crate::ui::loops::state::{
@@ -43,7 +43,7 @@ pub fn problems_list_el(messages: &[String], theme: &UsineTheme) -> Option<El> {
                     text(msg.clone())
                         .font(theme.kit.ty.small)
                         .color(theme.colors.run_failed)
-                        .wrap()
+                        .wrap_anywhere()
                         .shrink(),
                 ),
         );
@@ -186,53 +186,28 @@ fn trigger_label_chips(
 
     let mut chips = row().w_full().gap(4.0).flex_wrap().center_y();
     for name in current {
-        let accent = all_labels
+        let color = all_labels
             .iter()
             .find(|l| same_label(&l.name, name))
-            .map(|l| lifted_accent_color(&l.accent_hex))
-            .unwrap_or(theme.colors.text_secondary);
-        let mut chip = row()
-            .key(format!("drawer-trig-{slug}-{name}"))
-            .h(22.0)
-            .pl(6.0)
-            .pr(if removable { 4.0 } else { 7.0 })
-            .gap(4.0)
-            .center_y()
-            .radius(999.0)
-            .fill(accent.alpha(0.12))
-            .border(1.0, theme.colors.border_strong)
-            .child(
-                text(name.clone())
-                    .font(theme.kit.ty.small_medium)
-                    .color(accent),
-            );
+            .map(|l| l.accent_hex.as_str());
+        let mut chip = label_pill(name, color);
         if removable {
             let loop_id = flow.id.clone();
             let name_c = name.clone();
-            chip = chip.child(
-                row()
-                    .key(format!("drawer-trig-{slug}-rm-{name}"))
-                    .role("button")
-                    .label(format!("Remove label {name}"))
-                    .size(16.0, 16.0)
-                    .center()
-                    .radius(theme.kit.radius.md)
-                    .hover(theme.colors.surface_hover)
-                    .cursor(Cursor::Pointer)
-                    .on_press(move |s: &mut AppState| {
-                        edit_loop_labels_and_check(
-                            s,
-                            &loop_id,
-                            label_edit(LabelSlot::Trigger(key), name_c.clone(), false),
-                        );
-                    })
-                    .child(
-                        icon(&icons::CLOSE, 10.0)
-                            .color(theme.colors.text_muted)
-                            .a11y_hidden(),
-                    ),
+            chip = chip.removable(
+                format!("drawer-trig-{slug}-rm-{name}"),
+                format!("Remove label {name}"),
+                move |s: &mut AppState| {
+                    edit_loop_labels_and_check(
+                        s,
+                        &loop_id,
+                        label_edit(LabelSlot::Trigger(key), name_c.clone(), false),
+                    );
+                },
+                theme,
             );
         }
+        let chip = chip.build(theme).key(format!("drawer-trig-{slug}-{name}"));
         chips = chips.child(chip);
     }
 
@@ -285,15 +260,10 @@ fn trigger_label_chips(
                 .map(|l| lifted_accent_color(&l.accent_hex))
                 .unwrap_or(theme.colors.text_secondary);
             pick_row = pick_row.child(
-                row()
+                Pill::choice(choice.clone(), false, theme)
+                    .lead(dot_mark(accent))
+                    .build(theme)
                     .key(format!("drawer-trig-{slug}-pick-{choice}"))
-                    .h(22.0)
-                    .px(6.0)
-                    .gap(4.0)
-                    .center_y()
-                    .radius(theme.kit.radius.sm)
-                    .fill(theme.colors.surface)
-                    .hover(theme.colors.surface_hover)
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
                         edit_loop_labels_and_check(
@@ -302,13 +272,7 @@ fn trigger_label_chips(
                             label_edit(LabelSlot::Trigger(key), choice_c.clone(), true),
                         );
                         s.loops_ui.trigger_add_picker = None;
-                    })
-                    .child(el().size(6.0, 6.0).radius(999.0).fill(accent))
-                    .child(
-                        text(choice.clone())
-                            .font(theme.kit.ty.small)
-                            .color(theme.colors.text),
-                    ),
+                    }),
             );
         }
         out = out.child(pick_row);

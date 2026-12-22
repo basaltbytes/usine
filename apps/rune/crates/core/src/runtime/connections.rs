@@ -1,7 +1,7 @@
-//! Multi-connection management, OS keychain token lifecycle, and remote session cleanup.
+//! Multi-connection management and remote session cleanup.
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tracing::{debug, info, warn};
 
@@ -9,9 +9,9 @@ use crate::api::client::{ApiError, UsineClient, validate_remote_base_url};
 use crate::api::types::{ApiVersions, InstanceTokenView};
 use crate::commands::{BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot};
 use crate::config::{
-    DesktopPaths, LaunchOptions, PersistedConfig, SavedConnection, normalize_origin, normalize_path,
+    ConfigFile, LaunchOptions, MovedConnection, PersistedConfig, SavedConnection,
+    new_connection_id, normalize_origin, normalize_path, same_origin,
 };
-use crate::keychain::SecretStoreError;
 use crate::runtime::actor::{BootOutcome, RuntimeActor};
 use crate::runtime::fetch::ActiveView;
 use crate::version_gate::{VersionGateState, version_header};
@@ -102,29 +102,68 @@ impl ActiveTarget {
         matches!(self, Self::Remote { .. })
     }
 
-    pub(super) fn keychain_key(&self) -> Option<String> {
-        self.connection_id().map(|id| format!("connection:{id}"))
+    /// Follows this connection to the ID that an edit gave it, where its token is too.
+    fn follow(&mut self, moved: &[MovedConnection]) {
+        if let Self::Remote {
+            connection_id: Some(id),
+            origin,
+            ..
+        } = self
+            && let Some(to) = moved
+                .iter()
+                .find(|conn| conn.id == *id && same_origin(&conn.origin, origin))
+        {
+            *id = to.to.clone();
+        }
+    }
+
+    /// Points this target at its entry in `config` when that entry has another ID, or is new.
+    fn relink(&mut self, config: &PersistedConfig) {
+        let (connection_id, found) = match self {
+            Self::Local {
+                connection_id: Some(id),
+                ..
+            } if config.connection_by_id(id).is_some() => return,
+            Self::Local {
+                connection_id,
+                instance_dir,
+            } => (connection_id, connection_to_dir(config, instance_dir)),
+            Self::Remote {
+                connection_id,
+                origin,
+                ..
+            } => {
+                let found = config.connection_to(origin, connection_id.as_deref());
+                let found = found.map(|conn| conn.id.clone());
+                (connection_id, found)
+            }
+            Self::None => return,
+        };
+        if found.is_some() {
+            *connection_id = found;
+        }
     }
 }
 
-/// Migrates legacy `config.json` state and resolves the initial connection target on startup.
+fn connection_to_dir(config: &PersistedConfig, normalized: &Path) -> Option<String> {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut connections = config.connections.iter();
+    let found = connections.find(|conn| {
+        conn.instance_dir()
+            .is_some_and(|dir| normalize_path(dir, &cwd) == normalized)
+    });
+    found.map(|conn| conn.id.clone())
+}
+
+/// Resolves the initial connection target on startup.
 pub(super) fn resolve_initial_target(
     options: &LaunchOptions,
-    persisted: &mut PersistedConfig,
-    paths: &DesktopPaths,
+    config: &mut ConfigFile,
 ) -> ActiveTarget {
-    persisted.ensure_migrated(&paths.default_instance_dir);
-
     if let Some(raw_origin) = &options.origin {
         let normalized = normalize_origin(raw_origin);
-        let existing_id = persisted
-            .connections
-            .iter()
-            .find(|conn| {
-                conn.origin()
-                    .is_some_and(|existing| normalize_origin(existing) == normalized)
-            })
-            .map(|conn| conn.id.clone());
+        let existing = config.values().connection_to(&normalized, None);
+        let existing_id = existing.map(|conn| conn.id.clone());
 
         match options.resolve_remote_token() {
             Ok(Some(token)) => {
@@ -153,19 +192,18 @@ pub(super) fn resolve_initial_target(
                     };
                 }
                 if let Ok(valid_origin) = validate_remote_base_url(&normalized) {
-                    let prev_active = persisted.active_connection_id.clone();
-                    let id = persisted.upsert_remote_connection(valid_origin.clone(), None);
-                    // Preserve user's saved active connection when launching with CLI `--origin`.
-                    if prev_active.is_some() {
-                        persisted.active_connection_id = prev_active;
-                    }
-                    if let Err(err) = persisted.save(&paths.config_file) {
-                        warn!(
-                            path = %paths.config_file.display(),
-                            error = %err,
-                            "Failed to persist CLI remote connection entry"
-                        );
-                    }
+                    let origin = valid_origin.clone();
+                    let new_id = new_connection_id();
+                    let id = config.keep(move |saved| {
+                        let prev_active = saved.active_connection_id.clone();
+                        let id =
+                            saved.upsert_remote_connection_as(new_id.clone(), origin.clone(), None);
+                        // Preserve user's saved active connection when launching with CLI `--origin`.
+                        if prev_active.is_some() {
+                            saved.active_connection_id = prev_active;
+                        }
+                        id
+                    });
                     return ActiveTarget::Remote {
                         connection_id: Some(id),
                         origin: valid_origin,
@@ -186,21 +224,15 @@ pub(super) fn resolve_initial_target(
     if let Some(dir) = &options.instance_dir {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let normalized = normalize_path(dir, &cwd);
-        let existing_id = persisted
-            .connections
-            .iter()
-            .find(|conn| {
-                conn.instance_dir()
-                    .is_some_and(|existing_dir| normalize_path(existing_dir, &cwd) == normalized)
-            })
-            .map(|conn| conn.id.clone());
+        let existing_id = connection_to_dir(config.values(), &normalized);
         return ActiveTarget::Local {
             connection_id: existing_id,
             instance_dir: normalized,
         };
     }
 
-    persisted
+    config
+        .values()
         .active_connection()
         .map_or(ActiveTarget::None, ActiveTarget::from_saved)
 }
@@ -269,21 +301,6 @@ impl RuntimeActor {
             .with_client_version(self.effective_client_version(origin)))
     }
 
-    pub(super) fn saved_remote_token(&mut self, key: &str) -> Option<String> {
-        if self.secret_store.status().is_available() {
-            self.snapshot.phase = ServerPhase::CheckingSavedSignIn;
-            self.emit_snapshot();
-        }
-        match self.read_remote_keychain_token(key) {
-            Ok(token) => token.filter(|token| !token.trim().is_empty()),
-            Err(err) => {
-                warn!(%key, error = %err, "Failed to read remote token from secret store");
-                self.emit_connections_updated();
-                None
-            }
-        }
-    }
-
     pub(super) fn build_local_client(
         &self,
         base_url: &str,
@@ -295,85 +312,37 @@ impl RuntimeActor {
 
     pub(super) fn emit_connections_updated(&self) {
         self.sink.emit(BackendEvent::ConnectionsUpdated {
-            connections: self.persisted.connections.clone(),
-            active_connection_id: self.persisted.active_connection_id.clone(),
+            connections: self.config.values().connections.clone(),
+            active_connection_id: self.config.values().active_connection_id.clone(),
             running_connection_id: self.active_target.connection_id().map(ToOwned::to_owned),
             keychain_status: self.secret_store.status(),
         });
     }
 
-    pub(super) fn save_persisted_config(&self) {
-        if let Err(err) = self.persisted.save(&self.paths.config_file) {
-            warn!(
-                path = %self.paths.config_file.display(),
-                error = %err,
-                "Failed to persist desktop configuration"
-            );
+    /// Follows the running connection to its entry in `config.json` after edits of the file, which
+    /// `moved` its connections to other IDs, oldest edit first.
+    pub(super) fn relink_active_target(&mut self, moved: &[Vec<MovedConnection>]) {
+        let old = self.active_target.connection_id().map(ToOwned::to_owned);
+        for moved in moved {
+            self.active_target.follow(moved);
         }
+        self.active_target.relink(self.config.values());
+        let new = self.active_target.connection_id().map(ToOwned::to_owned);
+        let Some(id) = new.filter(|id| old.as_ref() != Some(id)) else {
+            return;
+        };
+        info!(connection_id = %id, old_id = ?old, "config.json has the running connection under another ID");
+        self.sink
+            .emit(BackendEvent::RunningConnectionRelinked { id });
     }
 
     pub(super) fn active_remote_device_token_name(&self) -> Option<String> {
         let id = self.active_target.connection_id()?;
-        self.persisted
+        self.config
+            .values()
             .connection_by_id(id)
             .and_then(SavedConnection::device_token_name)
             .map(ToOwned::to_owned)
-    }
-
-    /// Reads a remote credential from the secret store, re-emitting `ConnectionsUpdated` if the
-    /// keychain transitioned from available to unavailable during the lookup.
-    pub(super) fn read_remote_keychain_token(
-        &self,
-        key: &str,
-    ) -> Result<Option<String>, SecretStoreError> {
-        let was_available = self.secret_store.status().is_available();
-        let result = self.secret_store.get(key);
-        if was_available && !self.secret_store.status().is_available() {
-            self.emit_connections_updated();
-        }
-        result
-    }
-
-    /// Writes a remote credential to the secret store, re-emitting `ConnectionsUpdated` if the
-    /// keychain transitioned from available to unavailable during the write.
-    pub(super) fn store_remote_keychain_token(
-        &self,
-        key: &str,
-        secret: &str,
-    ) -> Result<(), SecretStoreError> {
-        let was_available = self.secret_store.status().is_available();
-        let result = self.secret_store.set(key, secret);
-        if was_available && !self.secret_store.status().is_available() {
-            self.emit_connections_updated();
-        }
-        result
-    }
-
-    /// Deletes a remote credential from the secret store, re-emitting `ConnectionsUpdated` if the
-    /// keychain transitioned from available to unavailable during the deletion.
-    pub(super) fn delete_remote_keychain_token(&self, key: &str) -> Result<(), SecretStoreError> {
-        let was_available = self.secret_store.status().is_available();
-        let result = self.secret_store.delete(key);
-        if was_available && !self.secret_store.status().is_available() {
-            self.emit_connections_updated();
-        }
-        result
-    }
-
-    pub(super) fn delete_active_remote_keychain_token(&self) {
-        if !self.active_target.is_remote() {
-            return;
-        }
-        let Some(key) = self.active_target.keychain_key() else {
-            return;
-        };
-        if let Err(err) = self.delete_remote_keychain_token(&key) {
-            warn!(
-                key = %key,
-                error = %err,
-                "Failed to delete remote token from secret store"
-            );
-        }
     }
 
     pub(super) fn prepare_for_connection_switch(&mut self) {
@@ -399,10 +368,14 @@ impl RuntimeActor {
         instance_dir: PathBuf,
         name: Option<String>,
     ) -> bool {
-        let id = self.persisted.upsert_local_connection(instance_dir, name);
-        self.save_persisted_config();
+        let saved = self.save_action("Add connection", |config| {
+            config.upsert_local_connection(instance_dir.clone(), name.clone())
+        });
+        let Some(id) = saved else {
+            return false;
+        };
         self.prepare_for_connection_switch();
-        if let Some(conn) = self.persisted.connection_by_id(&id).cloned() {
+        if let Some(conn) = self.config.values().connection_by_id(&id).cloned() {
             if let Some(dir) = conn.instance_dir() {
                 self.instance_dir = dir.to_path_buf();
             }
@@ -427,10 +400,14 @@ impl RuntimeActor {
                 return false;
             }
         };
-        let id = self.persisted.upsert_remote_connection(normalized, name);
-        self.save_persisted_config();
+        let saved = self.save_action("Add connection", |config| {
+            config.upsert_remote_connection(normalized.clone(), name.clone())
+        });
+        let Some(id) = saved else {
+            return false;
+        };
         self.prepare_for_connection_switch();
-        if let Some(conn) = self.persisted.connection_by_id(&id).cloned() {
+        if let Some(conn) = self.config.values().connection_by_id(&id).cloned() {
             self.active_target = ActiveTarget::from_saved(&conn);
         }
         self.emit_connections_updated();
@@ -439,15 +416,15 @@ impl RuntimeActor {
     }
 
     pub(super) fn apply_select_connection(&mut self, id: &str) -> bool {
-        if !self.persisted.set_active_connection(id) {
+        let selected = id.to_owned();
+        if !self.keep_preference(move |config| config.set_active_connection(&selected)) {
             self.sink.emit(BackendEvent::ErrorBanner(Some(format!(
                 "Connection `{id}` not found."
             ))));
             return false;
         }
-        self.save_persisted_config();
         self.prepare_for_connection_switch();
-        if let Some(conn) = self.persisted.connection_by_id(id).cloned() {
+        if let Some(conn) = self.config.values().connection_by_id(id).cloned() {
             if let Some(dir) = conn.instance_dir() {
                 self.instance_dir = dir.to_path_buf();
             }
@@ -459,37 +436,33 @@ impl RuntimeActor {
     }
 
     pub(super) fn apply_rename_connection(&mut self, id: &str, name: String) {
-        if self.persisted.rename_connection(id, name) {
-            self.save_persisted_config();
-            self.emit_connections_updated();
-        } else {
-            self.sink.emit(BackendEvent::ErrorBanner(Some(
+        let renamed = self.save_action("Rename connection", |config| {
+            config.rename_connection(id, name.clone())
+        });
+        match renamed {
+            Some(true) => self.emit_connections_updated(),
+            Some(false) => self.sink.emit(BackendEvent::ErrorBanner(Some(
                 "Connection name must be non-empty.".to_owned(),
-            )));
+            ))),
+            None => {}
         }
     }
 
     pub(super) async fn apply_remove_connection(&mut self, id: &str) -> bool {
-        let Some(existing) = self.persisted.connection_by_id(id).cloned() else {
+        let Some(existing) = self.config.values().connection_by_id(id).cloned() else {
             return false;
         };
         let was_active = self.active_target.connection_id() == Some(id)
-            || self.persisted.active_connection_id.as_deref() == Some(id);
+            || self.config.values().active_connection_id.as_deref() == Some(id);
 
-        if existing.is_remote() {
-            let key = existing.keychain_key();
-            if let Err(err) = self.delete_remote_keychain_token(&key) {
-                warn!(
-                    connection_id = %id,
-                    key = %key,
-                    error = %err,
-                    "Failed to remove keychain token while deleting remote connection"
-                );
-            }
+        let removed = self.file_action("Remove connection", |file| file.remove_connection(id));
+        if removed.is_none() {
+            return false;
         }
 
-        let _ = self.persisted.remove_connection(id);
-        self.save_persisted_config();
+        if existing.is_remote() {
+            self.forget_removed_token(id);
+        }
 
         if !was_active {
             self.emit_connections_updated();
@@ -497,9 +470,19 @@ impl RuntimeActor {
         }
 
         self.prepare_for_connection_switch();
-        if let Some(next) = self.persisted.active_connection().cloned() {
+        if let Some(next) = self.config.values().active_connection().cloned() {
             if let Some(dir) = next.instance_dir() {
                 self.instance_dir = dir.to_path_buf();
+            }
+            if next.id == id {
+                // A copy with the same ID took its place. The window leaves the page of the
+                // removed connection only when the running ID changes.
+                self.sink.emit(BackendEvent::ConnectionsUpdated {
+                    connections: self.config.values().connections.clone(),
+                    active_connection_id: None,
+                    running_connection_id: None,
+                    keychain_status: self.secret_store.status(),
+                });
             }
             self.active_target = ActiveTarget::from_saved(&next);
             self.emit_connections_updated();
@@ -616,7 +599,7 @@ impl RuntimeActor {
             return;
         }
         warn!(message = %message, "Remote session unauthorized (HTTP 401); clearing stored token");
-        self.delete_active_remote_keychain_token();
+        self.forget_active_token();
         self.bump_gen();
         self.stop_sse_nowait();
         self.client = None;

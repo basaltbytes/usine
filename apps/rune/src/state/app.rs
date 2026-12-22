@@ -1,3 +1,4 @@
+use crate::ui::shell::inspector::Inspector;
 use rune::{ImageCache, Pixels, TextEdit, Tx};
 use rune_kit::ToastStack;
 use rune_kit::diff::DiffState;
@@ -24,7 +25,7 @@ use super::{
     OwnerAvatarEntry, Route, StatisticsUiState, TokensUiState, UpgradeUiState, WorkersUiState,
 };
 use crate::theme::UsineTheme;
-use crate::ui::live_clock::LiveClockStore;
+use crate::ui::live_clock::{AGE_CADENCE, LiveClockKind, LiveClockStore};
 
 impl AppState {
     pub fn new(instance_dir: PathBuf, cmd_tx: Option<UnboundedSender<AppCommand>>) -> Self {
@@ -82,7 +83,9 @@ impl AppState {
             last_opened_auth_url: None,
             last_opened_setup_url: None,
             pending_incoming_urls: Vec::new(),
-            sidebar: PaneState::new(244.0).range(188.0, 340.0),
+            sidebar: PaneState::new(262.0).range(188.0, 340.0),
+            sidebar_ui: Default::default(),
+            inspector: Inspector::default(),
             route: Route::Overview,
             overview: None,
             desk: DeskView::default(),
@@ -148,10 +151,13 @@ impl AppState {
             tasks_filter: TextEdit::default(),
             tasks_repository_filter: HashMap::new(),
             tasks_pool_popover: None,
+            commands: Default::default(),
+            slots: Default::default(),
             palette_open: false,
             palette_query: TextEdit::default(),
             palette_index: 0,
             error_banner: None,
+            config_error: None,
             toast_stack: ToastStack::default(),
             last_clock: 0.0,
             toast_wake_dirty: false,
@@ -162,9 +168,11 @@ impl AppState {
             frame_remembered: false,
             is_scene_fixture: false,
             desk_loaded: false,
+            dock_badge: Default::default(),
             dismissed_expanded: false,
             tray_dismissed_expanded: false,
             live_clocks: LiveClockStore::new(),
+            overview_origins: Default::default(),
             deterministic_now_ms: None,
             empty_diff_state: DiffState::default(),
         }
@@ -275,6 +283,8 @@ impl AppState {
         self.dismissed_expanded = false;
         self.tray_dismissed_expanded = false;
         self.live_clocks.clear();
+        self.sidebar_ui.account_menu_open = false;
+        self.sidebar_ui.added = 0;
     }
 
     /// Returns the currently active saved connection entry, if any.
@@ -394,18 +404,27 @@ impl AppState {
             consider(Duration::from_secs(1));
         }
 
-        if (self.route == Route::Overview || self.notification_tray_open)
+        let on_overview =
+            |section| self.route == Route::Overview && self.slots.overview.lists(section);
+        if (on_overview("needs-attention") || self.notification_tray_open)
             && !self.attention_first_seen.is_empty()
         {
             consider(Duration::from_secs(15));
         }
 
+        if self.sidebar_shows_attempt() {
+            consider(LiveClockKind::BoardElapsed.cadence());
+        }
+        if self.sidebar_shows_conversation() {
+            consider(AGE_CADENCE);
+        }
+
         match &self.route {
             Route::Overview => {
-                if !self.desk.running.is_empty() {
+                if on_overview("running") && !self.desk.running.is_empty() {
                     consider(Duration::from_secs(1));
                 }
-                if !self.desk.last_outcomes.is_empty()
+                if (on_overview("recent-runs") && !self.desk.last_outcomes.is_empty())
                     || self.desk.polls.iter().any(|p| p.polled_at.is_some())
                 {
                     consider(Duration::from_secs(15));

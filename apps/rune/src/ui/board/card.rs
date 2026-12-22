@@ -17,7 +17,8 @@ use crate::state::{AppState, BoardDragState, BoardMovePhase, Route, full_time_la
 use crate::theme::{UsineTheme, tone_border};
 use crate::ui::board::{commit_board_move, menu::card_menu_trigger};
 use crate::ui::components::{
-    item_mark_el, panel_card, project_label_chip, repository_mark_with_pixels, with_raised_shadow,
+    Pill, item_mark_el, panel_card, project_label_chip, repository_mark_with_pixels,
+    with_raised_shadow,
 };
 use crate::ui::stall;
 use status::{
@@ -640,7 +641,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
                 .key(format!("card-error-{}", item.item_key))
                 .font(theme.kit.ty.small)
                 .color(theme.colors.run_failed)
-                .wrap()
+                .wrap_anywhere()
                 .w_full(),
         );
     }
@@ -680,19 +681,9 @@ fn card_labels_row(
         let hidden = &labels[VISIBLE_LABELS..];
         let hidden_list = hidden.join(", ");
         wrap = wrap.child(
-            row()
-                .h(20.0)
-                .px(6.0)
-                .center_y()
-                .radius(999.0)
-                .fill(theme.colors.surface)
-                .border(1.0, theme.colors.border_subtle)
-                .help(hidden_list)
-                .child(
-                    text(format!("+{}", hidden.len()))
-                        .font(theme.tabular_sm())
-                        .color(theme.colors.text_muted),
-                ),
+            Pill::new(format!("+{}", hidden.len()))
+                .build(theme)
+                .help(hidden_list),
         );
     }
     wrap

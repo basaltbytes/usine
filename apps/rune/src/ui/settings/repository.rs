@@ -10,9 +10,10 @@ use usine_rune_core::api::types::{ConfigProjectView, LabelStateView, RepositoryC
 use usine_rune_core::flow::parse_hex_rgb;
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, rgb, tone_border};
+use crate::theme::{UsineTheme, rgb};
 use crate::ui::components::{
-    compact_empty_state, github_label_chip, repository_mark_with_pixels, surface_card,
+    Pill, compact_empty_state, github_label_chip, mono_chip, repository_mark_with_pixels,
+    surface_card,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -142,20 +143,7 @@ fn repository_identity_header(state: &AppState, repository: &str, theme: &UsineT
             state.owner_avatar_pixels(repository),
             theme,
         ))
-        .child(
-            row()
-                .h(24.0)
-                .px(8.0)
-                .center_y()
-                .radius(theme.kit.radius.xs)
-                .fill(theme.colors.surface)
-                .border(1.0, theme.colors.border_subtle)
-                .child(
-                    text(repository.to_owned())
-                        .font(theme.mono_sm())
-                        .color(theme.colors.text),
-                ),
-        )
+        .child(mono_chip(repository, theme))
 }
 
 fn repository_form_card(state: &AppState, repository: &str, theme: &UsineTheme) -> El {
@@ -337,24 +325,11 @@ fn label_status_pill(label: &LabelStateView, theme: &UsineTheme) -> El {
             None => ("Not polled yet", theme.colors.text_muted),
         }
     };
-    row()
-        .h(22.0)
-        .px(8.0)
-        .shrink()
-        .min_w(0.0)
-        .center_y()
-        .radius(999.0)
-        .fill(tone.alpha(0.14))
-        .border(1.0, tone_border(tone))
+    Pill::new(msg)
+        .tone(tone)
+        .max_w(260.0)
+        .build(theme)
         .help(msg.to_owned())
-        .child(
-            text(msg.to_owned())
-                .font(theme.kit.ty.small_medium)
-                .color(tone)
-                .truncate()
-                .shrink()
-                .min_w(0.0),
-        )
 }
 
 fn hex_swatch_el(hex_opt: Option<&str>, theme: &UsineTheme) -> El {
@@ -462,29 +437,20 @@ fn facts_and_labels_section(
             if let Some(target_proj) = loop_project_for_link(lp, fallback_proj_id) {
                 let lp_name = lp.clone();
                 list = list.child(
-                    row()
+                    Pill::new(lp.clone())
+                        .tone(theme.colors.accent)
+                        .pressable()
+                        .build(theme)
                         .key(format!("repo-fact-loop-{safe_repo}-{idx}"))
                         .role("link")
-                        .h(22.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(999.0)
-                        .fill(theme.colors.accent.alpha(0.12))
-                        .border(1.0, tone_border(theme.colors.accent))
                         .cursor(Cursor::Pointer)
                         .focusable(true)
-                        .hover_fill(theme.colors.accent.alpha(0.20))
                         .on_press(move |s: &mut AppState| {
                             s.selected_loop = Some(lp_name.clone());
                             s.request_navigate(Route::Loops {
                                 project: target_proj.clone(),
                             });
-                        })
-                        .child(
-                            text(lp.clone())
-                                .font(theme.mono_sm())
-                                .color(theme.colors.accent),
-                        ),
+                        }),
                 );
             } else {
                 list = list.child(status_pill(lp, theme.colors.text_secondary, theme));

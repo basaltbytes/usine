@@ -1,10 +1,11 @@
 //! Per-agent model comparison table and comparative summary shared by Overview Statistics and
 //! `Route::AgentDetail`.
 
-use rune::{Cursor, El, col, el, memo, row, text};
+use rune::{Cursor, El, Tx, col, el, memo, row, text};
 use usine_rune_core::api::types::{AgentModelsView, ModelOutcomeView, OperatorView};
 
-use crate::state::{AppState, Route, format_cost, format_tokens};
+use crate::commands::ids;
+use crate::state::{AppState, format_cost, format_tokens};
 use crate::theme::UsineTheme;
 use crate::ui::components::{
     Column, brand_mark_el, compact_empty_state, data_table, standard_card,
@@ -128,8 +129,8 @@ pub(crate) fn model_comparison_table(
         &safe_prefix,
         [
             Column::Flex("Harness / Model", 210.0),
-            Column::Right("Tasks", 74.0),
-            Column::Right("First-time right", 132.0),
+            Column::Right("Tasks", 96.0),
+            Column::Right("First-time right", 110.0),
             Column::Right("Median rounds", 92.0),
             Column::Right("Median time", 90.0),
             Column::Right("Median tokens", 94.0),
@@ -177,7 +178,7 @@ pub(crate) fn model_comparison_table(
                     text(harness_label.to_owned())
                         .font(theme.body_sm())
                         .color(theme.colors.text_muted)
-                        .single_line(),
+                        .truncate(),
                 ),
         );
 
@@ -222,7 +223,7 @@ pub(crate) fn model_comparison_table(
                 text(ftr_pct)
                     .font(theme.body_sm())
                     .color(theme.colors.text)
-                    .single_line(),
+                    .nowrap(),
             );
 
         let tokens_str = outcome
@@ -344,10 +345,8 @@ pub(crate) fn overview_agent_models_card(
                 .cursor(Cursor::Pointer)
                 .focusable(true)
                 .hover_fill(theme.colors.accent.alpha(0.12))
-                .on_press(move |s: &mut AppState| {
-                    s.request_navigate(Route::AgentDetail {
-                        agent: target_agent.clone(),
-                    });
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    s.follow_link(ids::AGENT_OPEN.on(target_agent.as_str()), tx);
                 })
                 .child(
                     text(entry.agent.clone())
@@ -399,4 +398,50 @@ pub(crate) fn overview_agent_models_card(
                 theme,
             ))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Cx, El, Env, Runtime, col};
+
+    use super::*;
+
+    // A long harness name ran into the Tasks column, and the count of a busy model with
+    // mixed tasks ran into First-time right.
+    #[test]
+    fn long_harness_names_and_large_task_counts_stay_in_their_columns() {
+        fn view(state: &AppState, _: &mut Cx<AppState>) -> El {
+            let models = [ModelOutcomeView {
+                harness: "a-harness-with-a-name-longer-than-its-column".to_owned(),
+                model: "model-alpha".to_owned(),
+                tasks: 1_234,
+                mixed: 123,
+                first_time_right: 1_234,
+                median_rounds: 1.5,
+                median_millis: 2_700_000,
+                metered: 1_234,
+                median_tokens: Some(45_000),
+                cost: None,
+            }];
+            let theme = UsineTheme::mocha();
+            col().w(640.0).child(model_comparison_table(
+                state, "models", &models, None, &theme,
+            ))
+        }
+        let state = AppState::new("/tmp/usine-models-test".into(), None);
+        let mut rt = Runtime::new(state, view, (640.0, 400.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        for name in [
+            "a-harness-with-a-name-longer-than-its-column",
+            "1,234 (123 mix)",
+        ] {
+            let elements = rt.elements();
+            let cell = elements
+                .iter()
+                .find(|el| el.text.as_deref() == Some(name))
+                .expect(name);
+            let drawn = cell.text_size.expect(name)[0];
+            assert!(drawn <= cell.rect[2], "{name}: {drawn} in {:?}", cell.rect);
+        }
+    }
 }

@@ -1,35 +1,27 @@
-//! Overview screen matching `apps/web/src/features/overview/overview.page.tsx`:
-//! Header (`deskCounts` + `lastCheckedLabel`), optional `Statistics` (full mode only), optional
-//! `New project` prompt when empty (full mode admin), `Needs attention`, `Running`, `Stalled`
-//! (shared `StallAction`), `Recent runs`, and sleek horizontal `WorkersLine` footer.
+//! The Overview page: a header with counts, then the sections of the `overview` slot.
 
 use crate::ui::components::read::DetailPrefetch;
+mod entries;
 mod recent;
 mod running;
+mod stalled;
 mod workers;
 
-use chrono::{DateTime, Utc};
-use rune::{Align, Cursor, El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
-use std::collections::HashMap;
-use usine_rune_core::api::types::{
-    BoardItemLink, DeskView, FactoryOverview, OperatorView, PollStatusView, ProjectView,
-    StalledItemView,
-};
+pub(crate) use entries::entries;
 
-use crate::state::{AppState, Route, full_time_label};
+use chrono::{DateTime, Utc};
+use rune::{Align, Cursor, El, Tx, col, icon, row, text};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use usine_rune_core::api::types::{BoardItemLink, DeskView, PollStatusView};
+
+use crate::commands::task_target;
+use crate::state::{AppState, full_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{
-    Column, data_table, empty_state, item_mark_el, page_header, page_scroll, section_heading,
-};
+use crate::ui::components::{item_mark_el, page_header, page_scroll};
 use crate::ui::live_clock::LiveClockKind;
-use crate::ui::overview_needs::attention_section;
-use crate::ui::run::parts::{short_loop_name, short_prefix};
-use crate::ui::stall::{StallActionAppearance, resolve_harness_label, stall_action_button};
-use crate::ui::statistics;
-use recent::recent_runs_section;
-use running::running_section;
-use workers::workers_line;
+use crate::ui::run::parts::short_prefix;
 
 /// Formats the Overview header inline summary (`"1 running · 1 stalled · 3 need attention"`),
 /// omitting zero segments, or `"All clear"` when quiet.
@@ -117,26 +109,21 @@ fn latest_poll_iso(polls: &[PollStatusView]) -> Option<&str> {
         .map(|(_, iso)| iso)
 }
 
-/// Renders the essential-mode Overview screen.
+/// The time that the page measures durations against.
+fn now(state: &AppState) -> DateTime<Utc> {
+    state
+        .deterministic_now_ms
+        .and_then(DateTime::from_timestamp_millis)
+        .unwrap_or_else(Utc::now)
+}
+
+/// Renders the Overview screen: its header, then the sections that the `overview` slot holds.
 pub fn view(state: &AppState, theme: &UsineTheme) -> El {
     let needs = state
         .overview
         .as_ref()
         .map(|o| o.needs_you())
         .unwrap_or(&[]);
-    let dismissed = state
-        .overview
-        .as_ref()
-        .map(|o| o.dismissed_needs())
-        .unwrap_or(&[]);
-    let read_only = state
-        .overview
-        .as_ref()
-        .is_some_and(FactoryOverview::is_needs_setup);
-    let now = state
-        .deterministic_now_ms
-        .and_then(DateTime::from_timestamp_millis)
-        .unwrap_or_else(Utc::now);
 
     let counts = desk_counts(&state.desk, needs.len());
     let checked_tip = polls_tooltip(&state.desk.polls);
@@ -184,166 +171,101 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         theme,
     );
 
-    let ordered_projects = state.ordered_projects();
-    let origin_lookup = OriginLookup::build(state, &ordered_projects);
-
-    let mut content = col().key("overview-content").child(header);
-
-    if state.shows_statistics() {
-        content = content.child(statistics::overview_section(state, theme));
-    }
-
-    if ordered_projects.is_empty()
-        && !state.in_setup()
-        && state.shows_view(OperatorView::Configuration)
-        && state.is_admin()
-    {
-        content = content.child(
-            col()
-                .key("overview-no-projects")
-                .w_full()
-                .child(empty_state(
-                    &icons::BOARD,
-                    "No projects yet",
-                    "",
-                    Some(
-                        Button::new("New project")
-                            .icon(&icons::PLUS)
-                            .variant(ButtonVariant::Contrast)
-                            .control_size(ControlSize::Regular)
-                            .on_press(|s: &mut AppState| s.request_navigate(Route::NewProject))
-                            .build(&theme.kit)
-                            .key("overview-new-project-btn"),
-                    ),
-                    theme,
-                )),
-        );
-    }
-
-    content = content
-        .child(attention_section(state, needs, dismissed, theme))
-        .child(running_section(
-            state,
-            &origin_lookup,
-            &state.desk.running,
-            &state.desk.workers,
-            now,
-            theme,
-        ))
-        .child(stalled_section(
-            state,
-            &origin_lookup,
-            &state.desk.not_moving,
-            read_only,
-            theme,
-        ))
-        .child(recent_runs_section(
-            state,
-            &origin_lookup,
-            &state.desk.last_outcomes,
-            now,
-            theme,
-        ));
-
-    if !state.desk.workers.is_empty() {
-        content = content.child(workers_line(&state.desk.workers, theme));
-    }
+    state.overview_origins.clear();
+    let sections = state.slots.overview.contents(state);
+    let content = col()
+        .key("overview-content")
+        .child(header)
+        .children(sections.map(|(_, section)| section));
 
     page_scroll("overview-scroll", content, theme)
 }
 
-/// Pre-indexed O(1) lookup table built once per `overview::view` pass so Running, Stalled, and
-/// Recent runs rows never linearly scan `identities` or sort `ordered_projects` per row.
-struct OriginLookup<'a> {
-    by_item_key: HashMap<&'a str, &'a BoardItemLink>,
-    project_by_repo: HashMap<&'a str, String>,
-    ordered_projects: &'a [&'a ProjectView],
+/// The [`Origins`] of the current render, built for the first section that has rows.
+#[derive(Default)]
+pub(crate) struct OriginCache(RefCell<Option<Rc<Origins>>>);
+
+impl OriginCache {
+    fn clear(&self) {
+        self.0.take();
+    }
+
+    fn get(&self, state: &AppState) -> Rc<Origins> {
+        let mut origins = self.0.borrow_mut();
+        let origins = origins.get_or_insert_with(|| Rc::new(Origins::of_desk(state)));
+        origins.clone()
+    }
 }
 
-impl<'a> OriginLookup<'a> {
-    fn build(state: &'a AppState, ordered_projects: &'a [&'a ProjectView]) -> Self {
-        let mut by_item_key: HashMap<&'a str, &'a BoardItemLink> = HashMap::new();
-        if let Some(overview) = &state.overview {
-            let identities = match overview {
-                FactoryOverview::Ready { identities, .. }
-                | FactoryOverview::NeedsSetup { identities, .. } => identities,
-            };
-            by_item_key.reserve(identities.len() * 2);
-            for identity in identities {
-                let Some(origin) = identity
-                    .items
-                    .iter()
-                    .filter(|m| m.kind == "issue")
-                    .min_by_key(|m| m.number)
-                    .or_else(|| identity.items.iter().min_by_key(|m| m.number))
-                else {
-                    continue;
-                };
-                by_item_key
-                    .entry(identity.item_key.as_str())
-                    .or_insert(origin);
-                for member in &identity.items {
-                    by_item_key
-                        .entry(member.item_key.as_str())
-                        .or_insert(origin);
-                }
+/// The task and the project that each row of the desk belongs to.
+struct Origins {
+    task_by_item: HashMap<String, BoardItemLink>,
+    project_by_repository: HashMap<String, String>,
+}
+
+impl Origins {
+    fn of_desk(state: &AppState) -> Self {
+        let desk = &state.desk;
+        let running = desk.running.iter();
+        let closed = desk.last_outcomes.iter();
+        let runs = running
+            .map(|entry| (&entry.run.repository, entry.item.as_ref()))
+            .chain(closed.map(|entry| (&entry.run.repository, entry.item.as_ref())));
+        let stalled = desk.not_moving.iter();
+        let rows = runs.chain(stalled.map(|entry| (&entry.repository, Some(&entry.item))));
+
+        let mut project_by_repository: HashMap<String, String> = HashMap::new();
+        let mut unresolved: HashSet<&str> = HashSet::new();
+        for (repository, item) in rows {
+            unresolved.extend(item.map(|item| item.item_key.as_str()));
+            if !project_by_repository.contains_key(repository)
+                && let Some(project) = state.project_for_repository(repository)
+            {
+                project_by_repository.insert(repository.clone(), project);
             }
         }
 
-        let mut project_by_repo: HashMap<&'a str, String> =
-            HashMap::with_capacity(ordered_projects.len() * 2);
-        for project in ordered_projects {
-            let pid = project.project_id().into_owned();
-            project_by_repo
-                .entry(project.repository.as_str())
-                .or_insert_with(|| pid.clone());
-            for repo in &project.repositories {
-                project_by_repo
-                    .entry(repo.as_str())
-                    .or_insert_with(|| pid.clone());
+        let mut task_by_item = HashMap::with_capacity(unresolved.len());
+        let mut settle = |key: &str, origin: &BoardItemLink| {
+            if unresolved.remove(key) {
+                task_by_item.insert(key.to_owned(), origin.clone());
             }
-            for lane in &project.board.lanes {
-                for card in lane.items() {
-                    let Some(origin) = card.origin_item() else {
-                        continue;
-                    };
-                    by_item_key.entry(card.item_key.as_str()).or_insert(origin);
+        };
+        let identities = state.overview.as_ref().map_or(&[][..], |o| o.identities());
+        for identity in identities {
+            let issues = identity.items.iter().filter(|m| m.kind == "issue");
+            let origin = issues
+                .min_by_key(|m| m.number)
+                .or_else(|| identity.items.iter().min_by_key(|m| m.number));
+            if let Some(origin) = origin {
+                settle(&identity.item_key, origin);
+                for member in &identity.items {
+                    settle(&member.item_key, origin);
+                }
+            }
+        }
+        for project in state.ordered_projects() {
+            for card in project.board.lanes.iter().flat_map(|lane| lane.items()) {
+                if let Some(origin) = card.origin_item() {
+                    settle(&card.item_key, origin);
                     for member in &card.items {
-                        by_item_key
-                            .entry(member.item_key.as_str())
-                            .or_insert(origin);
+                        settle(&member.item_key, origin);
                     }
                 }
             }
         }
-
         Self {
-            by_item_key,
-            project_by_repo,
-            ordered_projects,
+            task_by_item,
+            project_by_repository,
         }
     }
 
-    fn resolve(&self, item: &'a BoardItemLink) -> &'a BoardItemLink {
-        self.by_item_key
-            .get(item.item_key.as_str())
-            .copied()
-            .unwrap_or(item)
+    fn resolve<'a>(&'a self, item: &'a BoardItemLink) -> &'a BoardItemLink {
+        self.task_by_item.get(&item.item_key).unwrap_or(item)
     }
 
     fn project_for_repository(&self, repository: &str) -> Option<String> {
-        if let Some(pid) = self.project_by_repo.get(repository) {
-            return Some(pid.clone());
-        }
-        self.ordered_projects
-            .iter()
-            .find(|p| {
-                p.repository.eq_ignore_ascii_case(repository)
-                    || p.repositories
-                        .iter()
-                        .any(|r| r.eq_ignore_ascii_case(repository))
-            })
-            .map(|p| p.project_id().into_owned())
+        self.project_by_repository.get(repository).cloned()
     }
 }
 
@@ -361,7 +283,7 @@ fn approval_reason(reason: Option<&str>, theme: &UsineTheme) -> Option<El> {
 }
 
 fn clickable_task_cell(
-    lookup: &OriginLookup<'_>,
+    lookup: &Origins,
     repository: &str,
     item: Option<&BoardItemLink>,
     run: Option<&usine_rune_core::api::types::RunSummaryView>,
@@ -382,6 +304,7 @@ fn clickable_task_cell(
         .unwrap_or_else(|| repository.to_owned());
     let repo = repository.to_owned();
     let number = origin.number;
+    let command = task_target(&project, repository, number);
     let mut preview = crate::state::TaskPreview::from_item(origin);
     preview.run_state = run.map(|r| r.state.label_text());
 
@@ -395,13 +318,10 @@ fn clickable_task_cell(
         .shrink()
         .min_w(0.0)
         .prefetch_task(&repo, number)
-        .on_press(move |s: &mut AppState| {
-            s.navigate(Route::TaskDetail {
-                project: project.clone(),
-                repository: repo.clone(),
-                number,
-            });
-            s.supply_task_preview(&repo, number, preview.clone());
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            if s.follow_link(command.clone(), tx) {
+                s.supply_task_preview(&repo, number, preview.clone());
+            }
         })
         .child(item_mark_el(
             &origin.kind,
@@ -423,125 +343,8 @@ fn clickable_task_cell(
         )
 }
 
-fn stalled_section(
-    state: &AppState,
-    lookup: &OriginLookup<'_>,
-    stalled: &[StalledItemView],
-    read_only: bool,
-    theme: &UsineTheme,
-) -> El {
-    let section = col()
-        .key("section-stalled")
-        .w_full()
-        .gap(12.0)
-        .child(section_heading("Stalled", Some(stalled.len()), None, theme));
-
-    if stalled.is_empty() {
-        let polled = state.desk.polls.iter().any(|p| p.polled_at.is_some());
-        return section.child(
-            text(if polled {
-                "Nothing stalled"
-            } else {
-                "Not checked yet"
-            })
-            .font(theme.kit.ty.ui)
-            .color(theme.colors.text_muted),
-        );
-    }
-
-    let table = data_table(
-        "overview-stalled",
-        [
-            Column::Flex("Item", 232.0),
-            Column::Left("Loop", 124.0),
-            Column::Left("Reason", 216.0),
-            Column::Right("Action", 156.0),
-        ],
-    );
-    let mut rows = Vec::new();
-    for (idx, item) in stalled.iter().enumerate() {
-        let harness = item
-            .stall_run()
-            .and_then(|run| resolve_harness_label(state, &run.agent_brain.harness));
-        let sentence = item.stall_sentence(harness);
-        let action = stall_action_button(
-            state,
-            &item.item.item_key,
-            item,
-            StallActionAppearance::Row,
-            read_only,
-            theme,
-        );
-
-        let origin = lookup.resolve(&item.item);
-        let project = lookup
-            .project_for_repository(&item.repository)
-            .unwrap_or_else(|| item.repository.clone());
-        let repo = item.repository.clone();
-        let origin_num = origin.number;
-        let preview = crate::state::TaskPreview::from_item(origin);
-        let run_id = item.run_id().map(ToOwned::to_owned);
-
-        let hover_key = run_id
-            .as_ref()
-            .map(|id| usine_rune_core::commands::DetailKey::Run(id.clone()))
-            .unwrap_or_else(|| {
-                usine_rune_core::commands::DetailKey::Task(usine_rune_core::commands::TaskKey {
-                    repository: repo.clone(),
-                    number: origin_num,
-                })
-            });
-        let r = table.row(
-            row()
-                .prefetch_detail(hover_key)
-                .key(format!("stalled-{idx}-{}", item.item.item_key))
-                .py(12.0)
-                .items_start()
-                .hover(theme.colors.surface.alpha(0.65))
-                .cursor(Cursor::Pointer)
-                .on_press({
-                    let project = project.clone();
-                    let repo = repo.clone();
-                    move |s: &mut AppState| {
-                        if let Some(rid) = &run_id {
-                            s.open_run_drawer(rid.clone());
-                        } else {
-                            s.navigate(Route::TaskDetail {
-                                project: project.clone(),
-                                repository: repo.clone(),
-                                number: origin_num,
-                            });
-                            s.supply_task_preview(&repo, origin_num, preview.clone());
-                        }
-                    }
-                }),
-            [
-                row().child(clickable_task_cell(
-                    lookup,
-                    &item.repository,
-                    Some(&item.item),
-                    item.stall_run(),
-                    theme,
-                )),
-                text(short_loop_name(&item.loop_name).to_owned())
-                    .font(theme.body_sm())
-                    .color(theme.colors.accent)
-                    .truncate()
-                    .help(item.loop_name.clone()),
-                text(sentence)
-                    .font(theme.body_sm())
-                    .color(theme.colors.text_secondary)
-                    .wrap(),
-                row().justify_end().children(action),
-            ],
-        );
-        rows.push(r);
-    }
-    section.child(table.build(rows, theme))
-}
-
 fn inline_pill(label: &str, tone: rune::Color, tooltip: Option<String>, theme: &UsineTheme) -> El {
-    let mut p = crate::ui::components::compact_pill(label, tone, theme);
+    let mut p = crate::ui::components::tone_pill(label, tone, theme);
     if let Some(tip) = tooltip {
         p = p.help(tip);
     }
@@ -556,13 +359,13 @@ mod tests {
     use rune::{Env, Runtime};
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{
-        DeskView, PollStatusView, PreflightCheckView, ProvisioningPauseView, WorkerDeskView,
-        WorkerSlots,
+        DeskView, FactoryOverview, PollStatusView, PreflightCheckView, ProvisioningPauseView,
+        WorkerDeskView, WorkerSlots,
     };
     use usine_rune_core::commands::AppCommand;
 
     use super::*;
-    use crate::state::scenes;
+    use crate::state::{Route, scenes};
     use crate::ui::{on_key, view as app_view};
 
     fn build_overview_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {

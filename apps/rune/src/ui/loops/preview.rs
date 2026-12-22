@@ -1,15 +1,15 @@
 //! `LoopPreview` / `ResumeLoop` overlay dialog: inspect matching items, render sample prompts,
 //! review evaluation failures, and optionally confirm resuming a paused loop.
 
-use rune::{El, ScrollSpec, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Dialog, Markdown, ScrollBar};
+use rune::{El, ScrollSpec, col, el, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, Markdown, ScrollBar};
 use usine_rune_core::api::types::{LoopPreviewItem, LoopPreviewResponse};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{FlowStream, short_name};
 
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::{compact_empty_state, surface_card};
+use crate::ui::components::{Callout, Pill, compact_empty_state, surface_card};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 
 /// Mounts the `LoopPreview` / `ResumeLoop` dialog into `overlays` when open.
@@ -217,7 +217,7 @@ fn preview_loaded_body(
                         text(f.message.clone())
                             .font(theme.kit.ty.small)
                             .color(theme.colors.run_failed)
-                            .wrap()
+                            .wrap_anywhere()
                             .shrink(),
                     ),
             );
@@ -256,19 +256,9 @@ fn preview_item_row(
     }
 
     r.child(
-        row()
-            .h(20.0)
-            .px(6.0)
-            .gap(4.0)
-            .center_y()
-            .radius(theme.kit.radius.xs)
-            .fill(theme.colors.surface)
-            .child(icon(stream_icon(&stream), 11.0).color(theme.colors.accent))
-            .child(
-                text(stream_short_label(&stream))
-                    .font(theme.mono_sm())
-                    .color(theme.colors.text_secondary),
-            ),
+        Pill::new(stream_short_label(&stream))
+            .icon(stream_icon(&stream), theme.colors.accent)
+            .build(theme),
     )
     .child(
         text(format!("#{}", item.number))

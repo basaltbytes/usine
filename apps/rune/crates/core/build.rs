@@ -51,7 +51,8 @@ fn resolve_contract() -> Result<Option<String>, String> {
     let raw = match env::var("USINE_API_CONTRACT_HASH") {
         Ok(value) => value,
         Err(env::VarError::NotPresent) => {
-            let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            // Read at run time: a build script cached from another checkout keeps its own path.
+            let path = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap_or_default())
                 .join("../../../../packages/api/dist/contract.txt");
             println!("cargo:rerun-if-changed={}", path.display());
             match fs::read_to_string(&path) {

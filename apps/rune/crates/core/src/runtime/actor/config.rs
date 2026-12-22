@@ -1,0 +1,136 @@
+//! Saves the app's preferences in `config.json`, and shows what the operator edits there.
+
+use tracing::warn;
+
+use super::RuntimeActor;
+use crate::commands::{AppCommand, BackendEvent};
+use crate::config::{ConfigFile, PersistedConfig, ReaderMemory, SaveError, lane_fold_key};
+use crate::runtime::connections::ActiveTarget;
+
+impl RuntimeActor {
+    /// Emits the preferences that the sidebar, the board, and the run reader start from.
+    pub(super) fn emit_preferences(&mut self) {
+        let config = self.config.values();
+        let unfolded = config.folded_lanes.iter().filter(|(_, folded)| !**folded);
+        for (project, lane) in unfolded.filter_map(|(key, _)| key.split_once('/')) {
+            let lane = (project.to_owned(), lane.to_owned());
+            self.active_view.unfolded_lanes.insert(lane);
+        }
+        self.sink.emit(BackendEvent::PreferencesLoaded {
+            reader: ReaderMemory::load(&self.paths.data_dir),
+            folded_lanes: config.folded_lanes.clone(),
+            folded_sidebar: config.folded_sidebar.clone(),
+        });
+    }
+
+    /// Emits the operator's own settings, then why changes are not being saved, if they are not.
+    pub(super) fn emit_operator_config(&self) {
+        let failure = self.config.failure();
+        if !matches!(failure, Some(error) if error.is_read()) {
+            let operator = self.config.values().operator.clone();
+            self.sink
+                .emit(BackendEvent::OperatorConfigLoaded(Ok(operator)));
+        }
+        if let Some(error) = failure {
+            self.sink
+                .emit(BackendEvent::OperatorConfigLoaded(Err(error.to_string())));
+        }
+    }
+
+    pub(super) fn reload_config(&mut self) {
+        self.config.reload();
+        self.show_hand_edits();
+        self.emit_operator_config();
+    }
+
+    /// Saves `change`, or reports that the action `label` failed. A failed change does not apply.
+    pub(in crate::runtime) fn save_action<T>(
+        &mut self,
+        label: &str,
+        change: impl Fn(&mut PersistedConfig) -> T,
+    ) -> Option<T> {
+        self.file_action(label, |file| file.save(change))
+    }
+
+    /// Runs `action`, which saves the file, or reports that the action `label` failed.
+    pub(in crate::runtime) fn file_action<T>(
+        &mut self,
+        label: &str,
+        action: impl FnOnce(&mut ConfigFile) -> Result<T, SaveError>,
+    ) -> Option<T> {
+        let failure = self.config.failure().cloned();
+        let result = action(&mut self.config);
+        self.after_save(failure.as_ref());
+        match result {
+            Ok(value) => Some(value),
+            Err(error) => {
+                warn!(action = label, %error, "Action failed because it could not be saved");
+                self.sink.emit(BackendEvent::ActionFinished {
+                    label: label.to_owned(),
+                    error: Some(error.to_string()),
+                });
+                None
+            }
+        }
+    }
+
+    /// Applies `change` now, and saves it now or as soon as the file can be read and written.
+    /// `change` runs more than once, and must do the same each time.
+    pub(in crate::runtime) fn keep_preference<T>(
+        &mut self,
+        change: impl Fn(&mut PersistedConfig) -> T + Send + 'static,
+    ) -> T {
+        let failure = self.config.failure().cloned();
+        let value = self.config.keep(change);
+        self.after_save(failure.as_ref());
+        value
+    }
+
+    fn after_save(&mut self, failure_before: Option<&SaveError>) {
+        let operator = self.show_hand_edits();
+        if operator || self.config.failure() != failure_before {
+            self.emit_operator_config();
+        }
+    }
+
+    /// Applies what a hand edit changed. Returns whether the operator's own settings are part of it.
+    fn show_hand_edits(&mut self) -> bool {
+        let edits = self.config.take_edits();
+        for moved in &edits.moved {
+            self.move_tokens(moved);
+        }
+        if edits.connections {
+            self.relink_active_target(&edits.moved);
+            self.emit_connections_updated();
+            // As at launch, the app opens the connection that the file names when none is open.
+            if matches!(self.active_target, ActiveTarget::None)
+                && let Some(connection) = self.config.values().active_connection()
+            {
+                let id = connection.id.clone();
+                self.deferred_commands
+                    .push_back(AppCommand::SelectConnection { id });
+            }
+        }
+        if edits.folds {
+            self.emit_preferences();
+        }
+        if edits.update_channel {
+            self.start_updater();
+        }
+        edits.operator
+    }
+
+    pub(super) fn persist_sidebar_folded(&mut self, key: String, folded: bool) {
+        self.keep_preference(move |config| config.set_sidebar_folded(key.clone(), folded));
+    }
+
+    pub(super) fn persist_lane_folded(&mut self, project: &str, lane_id: &str, folded: bool) {
+        let key = lane_fold_key(project, lane_id);
+        self.keep_preference(move |config| config.set_lane_folded(key.clone(), folded));
+        if folded {
+            self.active_view
+                .unfolded_lanes
+                .remove(&(project.to_owned(), lane_id.to_owned()));
+        }
+    }
+}

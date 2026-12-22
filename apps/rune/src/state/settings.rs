@@ -17,7 +17,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError, ServerSnapshot};
 
-use super::{AppState, Route};
+use super::{AppState, Destination, Route};
 
 /// Active breakdown tab inside Overview Run Statistics.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -143,13 +143,6 @@ pub enum PendingConnectionSwitch {
     },
 }
 
-/// Pending navigation or connection switch deferred while `EntityEditorState` has unsaved changes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PendingEditorLeave {
-    Route(Route),
-    ConnectionSwitch(PendingConnectionSwitch),
-}
-
 /// Active step in the create-entity wizard (`Name` probe -> `Form` edit).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CreateEntityStep {
@@ -167,7 +160,8 @@ pub struct EntityEditorState {
     pub creating: bool,
     pub loading: bool,
     pub entity: Option<ConfigurationEntityView>,
-    pub latest_revision: Option<ConfigurationRevisionSummary>,
+    /// The latest changes to this entity, newest first.
+    pub revisions: Vec<ConfigurationRevisionSummary>,
     pub load_error: Option<String>,
     pub editing: bool,
     pub text_mode: bool,
@@ -200,7 +194,7 @@ pub struct EntityEditorState {
     pub create_head: Option<u64>,
     pub create_project_scope: Option<String>,
     pub create_member_prefill: Option<String>,
-    pub leave_guard: Option<PendingEditorLeave>,
+    pub leave_guard: Option<Destination>,
 }
 
 impl Default for EntityEditorState {
@@ -211,7 +205,7 @@ impl Default for EntityEditorState {
             creating: false,
             loading: false,
             entity: None,
-            latest_revision: None,
+            revisions: Vec::new(),
             load_error: None,
             editing: false,
             text_mode: false,
@@ -472,28 +466,11 @@ impl AppState {
     /// Switches instance folder or connection, opening `LeaveGuard` when leaving `Route::Loops` or
     /// a dirty configuration entity editor with unsaved edits.
     pub fn request_connection_switch(&mut self, switch: PendingConnectionSwitch) {
-        if matches!(self.route, Route::Loops { .. }) && self.loops_ui.has_unsaved_changes() {
-            self.palette_open = false;
+        if !self.request_destination(Destination::ConnectionSwitch(switch)) {
             self.connections_modal_open = false;
             self.add_remote_error = None;
             self.renaming_connection_id = None;
-            self.notification_tray_open = false;
-            self.tray_confirm_cancel = None;
-            self.loops_ui.leave_guard =
-                Some(crate::ui::loops::PendingLeave::ConnectionSwitch(switch));
-            return;
         }
-        if self.entity_editor.has_unsaved_changes() {
-            self.palette_open = false;
-            self.connections_modal_open = false;
-            self.add_remote_error = None;
-            self.renaming_connection_id = None;
-            self.notification_tray_open = false;
-            self.tray_confirm_cancel = None;
-            self.entity_editor.leave_guard = Some(PendingEditorLeave::ConnectionSwitch(switch));
-            return;
-        }
-        self.execute_connection_switch(switch);
     }
 
     /// Executes a deferred or unguarded connection switch immediately.

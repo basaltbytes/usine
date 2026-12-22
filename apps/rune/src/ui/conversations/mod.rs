@@ -1,4 +1,4 @@
-//! Supervisor Conversations UI (`Route::Conversations` split view and slide-over `ConversationPanel`).
+//! Supervisor Conversations UI (`Route::Conversations` and the slide-over `ConversationPanel`).
 //!
 //! Essential-mode invariants:
 //! - Permission request cards expose **ONLY** `"Allow once"` and `"Deny"` (never standing grants).
@@ -12,11 +12,10 @@ pub mod permission;
 pub mod thread;
 
 use rune::{El, Key, KeyEvent, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::state::{AppState, ConversationPanelView, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, page_frame, page_heading, repository_mark_with_pixels};
+use crate::ui::components::{page_heading, repository_mark_with_pixels};
 
 mod usage;
 
@@ -25,103 +24,79 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
     usage::mount_overlay(state, theme, overlays);
 }
 
-/// The split reserves one line for metadata even when the inbox has no unread messages.
-fn pane_header(
+fn panel_header(
     title: &str,
     leading: Option<El>,
     meta: Option<El>,
     actions: Option<El>,
-    in_panel: bool,
     theme: &UsineTheme,
 ) -> El {
-    let band = col()
+    col()
         .w_full()
         .shrink_by(0.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
-    let title = text(title.to_owned()).truncate();
-    if in_panel {
-        return band
-            .px(16.0)
-            .py(12.0)
-            .gap(6.0)
-            .child(
-                row()
-                    .w_full()
-                    .center_y()
-                    .gap(8.0)
-                    .children(leading)
-                    .child(
-                        title
-                            .font(theme.heading_lg())
-                            .color(theme.colors.text)
-                            .grow(1.0)
-                            .min_w(0.0),
-                    )
-                    .children(actions),
-            )
-            .children(meta);
-    }
-    let subtitle = col()
-        .w_full()
-        .h(20.0)
-        .items_start()
-        .scroll_x()
-        .children(meta);
-    page_frame(band, theme).child(page_heading(
-        title,
-        leading.map(|mark| (mark, 14.0)),
-        Some(subtitle),
-        actions,
-        theme,
-    ))
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+        .px(16.0)
+        .py(12.0)
+        .gap(6.0)
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(8.0)
+                .children(leading)
+                .child(
+                    text(title.to_owned())
+                        .truncate()
+                        .font(theme.heading_lg())
+                        .color(theme.colors.text)
+                        .grow(1.0)
+                        .min_w(0.0),
+                )
+                .children(actions),
+        )
+        .children(meta)
 }
 
-/// Full-page split view rendered on `Route::Conversations`.
-pub fn view(state: &AppState, theme: &UsineTheme) -> El {
-    let left_panel = inbox::inbox_list_pane(state, false, None, theme);
-    let right_panel = if state.creating_conversation {
-        composer::new_conversation_view(state, false, None, theme)
-    } else if let Some(conv) = &state.active_conversation {
-        thread::thread_view(state, conv, false, None, theme)
-    } else if let Some(loading_id) = state.conversation_ui.thread_loading.as_deref() {
-        thread::loading_thread_view(loading_id, false, None, theme)
-    } else {
-        col()
-            .key("conv-empty-main")
-            .grow(1.0)
-            .shrink()
-            .min_w(0.0)
-            .h_full()
-            .padding(24.0)
-            .child(empty_state(
-                &icons::CONVERSATIONS,
-                "No conversation open",
-                "",
-                Some(
-                    Button::new("New conversation")
-                        .icon(&icons::PLUS)
-                        .variant(ButtonVariant::Contrast)
-                        .control_size(ControlSize::Regular)
-                        .on_press(|s: &mut AppState| s.start_new_conversation_view(false))
-                        .build(&theme.kit)
-                        .key("conv-empty-new-btn"),
-                ),
-                theme,
-            ))
-    };
-
-    row()
-        .key("conversations-split")
+/// The centered column that the page's title, messages, and composer share.
+fn page_column(theme: &UsineTheme) -> El {
+    col()
         .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .child(left_panel)
-        .child(right_panel)
+        .max_w(theme.layout.conversation_max_w)
+        .self_center()
+        .px(theme.layout.page_pad_x)
+}
+
+/// The title scrolls with the messages, so it belongs inside the page's scroll viewport.
+fn page_title(title: &str, meta: Option<El>, theme: &UsineTheme) -> El {
+    page_column(theme)
+        .pt(theme.layout.page_pad_y)
+        .pb(14.0)
+        .child(page_heading(
+            text(title.to_owned()).wrap(),
+            None,
+            meta,
+            None,
+            theme,
+        ))
+}
+
+/// Renders `Route::Conversations`: the selected conversation, or the composer for a new one.
+pub fn view(state: &AppState, theme: &UsineTheme) -> El {
+    let Some(id) = state.page_conversation() else {
+        return composer::new_conversation_view(state, false, None, theme);
+    };
+    match state
+        .active_conversation
+        .as_ref()
+        .filter(|conv| conv.conversation.id == id && state.conversation_error(id).is_none())
+    {
+        Some(conv) => thread::thread_view(state, conv, false, None, theme),
+        None => thread::pending_thread_view(state, id, false, None, theme),
+    }
 }
 
 /// Handles Conversations keyboard navigation (`Escape` back-stepping in panel/page, and `j`/`k`/
-/// `ArrowUp`/`ArrowDown`/`Enter` inbox row navigation when no text field holds focus).
+/// `ArrowUp`/`ArrowDown`/`Enter` row navigation in the panel's inbox).
 pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.key == Key::Escape {
         if state.conversation_panel.open {
@@ -148,22 +123,14 @@ pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             if state.creating_conversation {
                 state.creating_conversation = false;
                 state.new_conversation_input.focused = false;
-                state.conversation_ui.selected_conversation_id = state
-                    .active_conversation
-                    .as_ref()
-                    .map(|c| c.conversation.id.clone());
+                state.resume_conversation();
                 return true;
             }
         }
     }
 
-    // Inbox list navigation (`j`/`k` and `ArrowUp`/`ArrowDown`) when no composer input is focused.
-    let inbox_active = (state.conversation_panel.open
-        && state.conversation_panel.view == ConversationPanelView::Inbox)
-        || (state.route == Route::Conversations
-            && !state.creating_conversation
-            && !state.composer_input.focused
-            && !state.new_conversation_input.focused);
+    let inbox_active = state.conversation_panel.open
+        && state.conversation_panel.view == ConversationPanelView::Inbox;
 
     if !inbox_active
         || ev.mods.cmd
@@ -185,8 +152,7 @@ pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 && let Some(entry) = state.conversations.get(idx)
             {
                 let cid = entry.conversation.id.clone();
-                let in_panel = state.conversation_panel.open;
-                state.open_conversation_thread(cid, in_panel);
+                state.open_conversation_thread(cid, true);
                 return true;
             }
             return false;
@@ -217,7 +183,7 @@ pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     };
     state.conversation_ui.inbox_focused_index = Some(next);
     if let Some(entry) = state.conversations.get(next) {
-        let key = inbox::inbox_row_key(&entry.conversation.id, state.conversation_panel.open);
+        let key = inbox::inbox_row_key(&entry.conversation.id);
         tx.keep_on_screen(&key);
     }
     true

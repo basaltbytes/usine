@@ -24,7 +24,6 @@ use crate::runtime::browser_auth::{
     BrowserAuthExchangedEvent, BrowserAuthPreparedEvent, RedactedUrl,
 };
 use crate::runtime::refresh::{RefreshSlot, RefreshSource};
-use crate::version_gate::UpdateChannel;
 
 /// A reset can invalidate a detail after its response has entered the actor queue.
 #[derive(Debug)]
@@ -61,7 +60,7 @@ pub(crate) enum InternalEvent {
     ConversationFetched {
         generation: u64,
         conversation_id: String,
-        detail: Option<Box<ConversationView>>,
+        detail: Result<Box<ConversationView>, ReadError>,
         events: Option<(Vec<ConversationEventEntry>, u64)>,
     },
     RefreshAfterWrite {
@@ -111,7 +110,6 @@ pub(crate) enum InternalEvent {
     OwnerAvatarDone {
         owner_key: String,
     },
-    UpdateChannelPersisted(UpdateChannel),
     SignedOutComplete {
         generation: u64,
         error: Option<String>,
@@ -617,7 +615,8 @@ impl FetchCtx {
             Ok(Some(list)) => self.emit(BackendEvent::ConversationsLoaded(list.conversations)),
             Err(err) => {
                 self.observe_api_error(&err);
-                debug!(error = %err, "Failed to fetch /api/conversations");
+                warn!(error = %err, "Failed to fetch /api/conversations");
+                self.emit(BackendEvent::ConversationsLoadFailed(err.to_string()));
                 return false;
             }
         }
@@ -642,18 +641,17 @@ impl FetchCtx {
         success
     }
 
-    pub async fn fetch_conversation(&self, id: &str, events_after: u64) {
+    pub async fn fetch_conversation(&self, id: &str, events_after: u64) -> bool {
         let (detail_res, events_res) = tokio::join!(
             self.client.conversation(id),
             drain_conversation_events_with(&*self.client, id, events_after),
         );
-        let detail = match detail_res {
-            Ok(view) => Some(Box::new(view)),
-            Err(err) => {
-                warn!(conversation_id = %id, error = %err, "Failed to fetch conversation");
-                None
-            }
-        };
+        let detail = detail_res.map(Box::new).map_err(|err| {
+            self.observe_api_error(&err);
+            warn!(conversation_id = %id, error = %err, "Failed to fetch conversation");
+            ReadError::from_api(&err, "conversation.not_found")
+        });
+        let success = detail.is_ok();
         let events = match events_res {
             Ok(pair) => Some(pair),
             Err(err) => {
@@ -665,14 +663,13 @@ impl FetchCtx {
                 None
             }
         };
-        if detail.is_some() || events.is_some() {
-            self.send_internal(InternalEvent::ConversationFetched {
-                generation: self.my_gen,
-                conversation_id: id.to_owned(),
-                detail,
-                events,
-            });
-        }
+        self.send_internal(InternalEvent::ConversationFetched {
+            generation: self.my_gen,
+            conversation_id: id.to_owned(),
+            detail,
+            events,
+        });
+        success
     }
 }
 

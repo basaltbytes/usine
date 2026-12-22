@@ -18,7 +18,7 @@ use super::{
     release_ref, serialize_settings_value, settings_view, supervisor_harness_options,
     upgrade_compare_url,
 };
-use crate::state::{AppState, PendingEditorLeave, Route};
+use crate::state::{AppState, Destination, Route};
 
 fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
     let mut out = Vec::new();
@@ -827,7 +827,7 @@ fn back_keeps_unsaved_rule_edits_and_stay_allows_saving_the_draft() {
     rt.click("rule-back");
     assert_eq!(
         rt.state.entity_editor.leave_guard,
-        Some(PendingEditorLeave::Route(Route::InstanceSettings))
+        Some(Destination::Route(Route::InstanceSettings))
     );
     assert_eq!(
         rt.state.route,

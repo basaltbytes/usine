@@ -28,13 +28,13 @@ pub mod updates;
 #[cfg(test)]
 mod loops_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 mod tests_design;
 #[cfg(test)]
 mod tests_invariants;
 #[cfg(test)]
-mod tests_layout;
+pub(crate) mod tests_layout;
 #[cfg(test)]
 mod tests_reads;
 

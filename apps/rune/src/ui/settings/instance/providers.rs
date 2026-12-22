@@ -1,20 +1,21 @@
 //! Dynamic provider connections card (credential targets, OAuth/device logins, API keys).
 
 use rune::{El, TextEdit, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use usine_rune_core::api::types::{
     ProviderEntryView, ProviderLoginView, ProviderStatusView, ProviderTargetView,
 };
 use usine_rune_core::commands::AppCommand;
 
+use crate::commands::ids;
+use crate::commands::page::{PageButton, Takes};
 use crate::state::{AppState, full_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    brand_mark_el, empty_state, nested_standard_card, open_external_url, surface_card,
+    Callout, brand_mark_el, empty_state, nested_standard_card, open_external_url, surface_card,
     usine_mark_running_el,
 };
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::palette::page::PageButton;
 use crate::ui::settings::editor::{settings_card, status_pill};
 
 pub(super) fn provider_connections_card(state: &AppState, theme: &UsineTheme) -> El {
@@ -217,8 +218,9 @@ fn provider_entry_row(
                 })
                 .control_size(ControlSize::Small)
                 .page_action(
+                    ids::PROVIDER_CONNECT.on(format!("{target_id}/{}", entry.provider)),
                     format!("{label} · {} ({target_id})", entry.label),
-                    !waiting,
+                    Takes::unless(waiting, true),
                     move |s: &mut AppState| {
                         s.send(AppCommand::StartProviderLogin {
                             target: tgt.clone(),
@@ -239,8 +241,9 @@ fn provider_entry_row(
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
                 .page_action(
+                    ids::PROVIDER_DISCONNECT.on(format!("{target_id}/{}", entry.provider)),
                     format!("Disconnect · {} ({target_id})", entry.label),
-                    !waiting,
+                    Takes::unless(waiting, true),
                     move |s: &mut AppState| {
                         s.send(AppCommand::DisconnectProvider {
                             target: tgt.clone(),

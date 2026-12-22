@@ -124,6 +124,12 @@ pub enum AppCommand {
         lane_id: String,
         folded: bool,
     },
+    SetSidebarFolded {
+        key: String,
+        folded: bool,
+    },
+    /// Reads the operator's own settings from `config.json` again.
+    ReloadConfig,
     OpenLoops,
     FetchFlowProject {
         project: String,

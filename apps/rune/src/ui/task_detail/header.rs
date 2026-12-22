@@ -12,13 +12,14 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::AppCommand;
 
+use crate::commands::ids;
+use crate::commands::page::{self, PageControl};
 use crate::state::{AppState, BoardMovePhase, Route, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
-    item_mark_el, item_mark_width, open_external_url, page_header, panel_card, project_label_chip,
-    section_heading, status_badge,
+    Pill, external_pill, item_mark_el, item_mark_width, open_external_url, page_header, panel_card,
+    project_label_chip, section_heading, status_badge,
 };
-use crate::ui::palette::page;
 use crate::ui::run::parts::short_prefix;
 use crate::ui::task_detail::merge;
 use crate::ui::tasks::{repository_filter_strip, select_repository};
@@ -198,8 +199,12 @@ pub fn view(
         && page::collecting()
         && let Some(can) = placed_card.and_then(|card| card.can.as_ref())
     {
-        for (_, name) in &writable_targets {
-            page::denied(format!("Move to {name}"), &can.move_lane);
+        for (id, name) in &writable_targets {
+            page::denied(
+                ids::TASK_MOVE.on(id),
+                format!("Move to {name}"),
+                &can.move_lane,
+            );
         }
     }
     if can_move && card_allows_move {
@@ -225,21 +230,11 @@ pub fn view(
         ));
     }
     facts = facts.child(
-        row()
-            .key("task-header-lane-badge")
-            .h(22.0)
-            .px(8.0)
-            .gap(4.0)
-            .center_y()
-            .radius(999.0)
-            .fill(theme.colors.surface)
-            .border(1.0, theme.colors.border_subtle)
-            .child(icon(&icons::BOARD, 12.0).color(theme.colors.text_muted))
-            .child(
-                text(current_lane_name.to_owned())
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.text),
-            ),
+        Pill::new(current_lane_name)
+            .icon(&icons::BOARD, theme.colors.text_muted)
+            .ink(theme.colors.text)
+            .build(theme)
+            .key("task-header-lane-badge"),
     );
     if let Some(mv) = pending_move {
         let msg = match mv.phase {
@@ -288,7 +283,7 @@ pub fn view(
                 .key("task-header-move-error")
                 .font(theme.kit.ty.small)
                 .color(theme.colors.run_failed)
-                .wrap()
+                .wrap_anywhere()
                 .w_full(),
         );
     }
@@ -335,9 +330,10 @@ fn move_to_dropdown(
                     .radius(theme.kit.radius.sm)
                     .hover(theme.colors.surface_hover.alpha(0.75))
                     .cursor(Cursor::Pointer)
-                    .on_press(page::action(
+                    .page_press(
+                        ids::TASK_MOVE.on(lane_id),
                         format!("Move to {lane_name}"),
-                        move |s: &mut AppState| {
+                        move |s: &mut AppState, _: &mut Tx| {
                             if let Some(active) = s.active_task.as_mut() {
                                 active.move_menu_open = false;
                             }
@@ -403,7 +399,7 @@ fn move_to_dropdown(
                                 to_lane: to_lane.clone(),
                             });
                         },
-                    ))
+                    )
                     .child(
                         text(lane_name.clone())
                             .font(theme.kit.ty.ui)
@@ -413,20 +409,22 @@ fn move_to_dropdown(
             );
         }
 
-        Popover::new("task-move-to-popover")
-            .anchor_key(trigger_key)
-            .placement(Placement::BottomEnd)
-            .gutter(4.0)
-            .padding(4.0)
-            .min_width(176.0)
-            .open(open)
-            .on_close(|s: &mut AppState| {
-                if let Some(active) = s.active_task.as_mut() {
-                    active.move_menu_open = false;
-                }
-            })
-            .child(list)
-            .mount(theme, overlays);
+        if open {
+            Popover::new("task-move-to-popover")
+                .anchor_key(trigger_key)
+                .placement(Placement::BottomEnd)
+                .gutter(4.0)
+                .padding(4.0)
+                .min_width(176.0)
+                .open(true)
+                .on_close(|s: &mut AppState| {
+                    if let Some(active) = s.active_task.as_mut() {
+                        active.move_menu_open = false;
+                    }
+                })
+                .child(list)
+                .mount(theme, overlays);
+        }
     }
 
     Button::new("Move to")
@@ -465,32 +463,10 @@ fn opened_by_line(opened_by: &TaskOpenedByView, theme: &UsineTheme) -> El {
         {
             let href = url.to_owned();
             line = line.child(
-                row()
+                external_pill(Pill::new(item_label).max_w(340.0), href, theme)
                     .key("task-opened-by-item-link")
-                    .role("button")
                     .label(item_label.to_owned())
-                    .h(20.0)
-                    .px(6.0)
-                    .gap(4.0)
-                    .center_y()
-                    .radius(theme.kit.radius.xs)
-                    .fill(theme.colors.surface.alpha(0.70))
-                    .hover(theme.colors.surface)
-                    .cursor(Cursor::Pointer)
-                    .help(format!("Open {item_label}"))
-                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                        open_external_url(s, &href, tx);
-                    })
-                    .child(
-                        text(item_label.to_owned())
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.text_secondary),
-                    )
-                    .child(
-                        icon(&icons::EXTERNAL, 10.0)
-                            .color(theme.colors.text_faint)
-                            .a11y_hidden(),
-                    ),
+                    .help(format!("Open {item_label}")),
             );
         } else {
             line = line.child(
@@ -504,25 +480,16 @@ fn opened_by_line(opened_by: &TaskOpenedByView, theme: &UsineTheme) -> El {
     let rid = opened_by.run_id.clone();
     let short_run = short_prefix(&opened_by.run_id, 8);
     line.child(
-        row()
+        Pill::new(format!("Run {short_run}"))
+            .pressable()
+            .build(theme)
             .key("task-opened-by-run-link")
             .role("button")
             .label(format!("Run {short_run}"))
-            .h(20.0)
-            .px(6.0)
-            .center_y()
-            .radius(theme.kit.radius.xs)
-            .fill(theme.colors.surface.alpha(0.70))
-            .hover(theme.colors.surface)
             .cursor(Cursor::Pointer)
             .help(format!("Open originating run {}", opened_by.run_id))
             .prefetch_run(&rid)
-            .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
-            .child(
-                text(format!("Run {short_run}"))
-                    .font(theme.mono_sm())
-                    .color(theme.colors.accent),
-            ),
+            .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone())),
     )
 }
 
@@ -580,26 +547,16 @@ pub fn opened_issues_section(task: &TaskView, theme: &UsineTheme) -> Option<El> 
                 );
         }
 
-        let run_pill = row()
+        let run_pill = Pill::new(format!("Run {short_run}"))
+            .pressable()
+            .build(theme)
             .key(format!("task-opened-issue-run-{idx}"))
             .role("button")
             .label(format!("Run {short_run}"))
-            .h(22.0)
-            .px(6.0)
-            .center_y()
-            .shrink_by(0.0)
-            .radius(theme.kit.radius.xs)
-            .fill(theme.colors.surface)
-            .hover(theme.colors.surface_hover)
             .cursor(Cursor::Pointer)
             .help(format!("Open run {}", link.run_id))
             .prefetch_run(&rid)
-            .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
-            .child(
-                text(format!("Run {short_run}"))
-                    .font(theme.mono_sm())
-                    .color(theme.colors.text_secondary),
-            );
+            .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()));
 
         let mut entry = row()
             .w_full()

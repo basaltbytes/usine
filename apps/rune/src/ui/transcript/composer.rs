@@ -2,15 +2,17 @@
 //! `InterveneKind::OperatorMessage` with an explicit `Parent` or `Child` target, plus
 //! `Interrupt` and `Release` session controls.
 
-use rune::{El, col, row, text};
+use rune::{Chord, ChordKey, ChordMod, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextArea};
 use usine_rune_core::api::types::{AgentSessionView, InterventionTarget};
 use usine_rune_core::commands::{AppCommand, InterveneKind};
 use usine_rune_core::transcript::{ReaderDocument, SessionStatus, TranscriptSession};
 
+use crate::commands::ids;
+use crate::commands::page::{self, PageButton, Takes};
 use crate::state::{AppState, OutlineSelection, RunState};
-use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::palette::page::PageButton;
+use crate::theme::{UsineTheme, icons};
+use crate::ui::components::{key_legend, tone_pill};
 use crate::ui::run::parts::inline_error_el;
 use crate::ui::transcript::session_display_name;
 
@@ -147,9 +149,12 @@ pub fn session_composer_view(
                 rs.composer_error = None;
             }
         })
-        .on_submit(move |s: &mut AppState, _| {
-            submit_operator_message(s, &rid_submit, &aid_submit, target_submit.clone());
-        })
+        .on_submit(page::press(
+            ids::SESSION_SEND,
+            move |s: &mut AppState, _: &mut Tx| {
+                submit_operator_message(s, &rid_submit, &aid_submit, target_submit.clone());
+            },
+        ))
         .build(&theme.kit)
         .key("session-composer-input");
 
@@ -159,8 +164,9 @@ pub fn session_composer_view(
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Small)
         .page_action(
+            ids::SESSION_SEND,
             send_label,
-            !sending && !draft_empty,
+            Takes::unless(sending, !draft_empty),
             move |s: &mut AppState| {
                 submit_operator_message(s, &rid_send, &aid_send, target_send.clone());
             },
@@ -182,15 +188,20 @@ pub fn session_composer_view(
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
                 .help("Pause the running session")
-                .page_action("Pause session", !sending, move |s: &mut AppState| {
-                    dispatch_control_action(
-                        s,
-                        &rid_int,
-                        &aid_int,
-                        target_int.clone(),
-                        InterveneKind::Interrupt,
-                    );
-                })
+                .page_action(
+                    ids::SESSION_PAUSE,
+                    "Pause session",
+                    Takes::unless(sending, true),
+                    move |s: &mut AppState| {
+                        dispatch_control_action(
+                            s,
+                            &rid_int,
+                            &aid_int,
+                            target_int.clone(),
+                            InterveneKind::Interrupt,
+                        );
+                    },
+                )
                 .build(&theme.kit)
                 .key("session-composer-interrupt"),
         );
@@ -214,12 +225,13 @@ pub fn session_composer_view(
                 .control_size(ControlSize::Small)
                 .help(release_help)
                 .page_action(
+                    ids::SESSION_RELEASE,
                     if is_child {
                         "Release child"
                     } else {
                         "Release parent"
                     },
-                    !sending,
+                    Takes::unless(sending, true),
                     move |s: &mut AppState| {
                         dispatch_control_action(
                             s,
@@ -261,22 +273,15 @@ pub fn session_composer_view(
                         .color(theme.colors.text),
                 )
                 .children((held || paused).then(|| {
-                    row()
-                        .h(18.0)
-                        .px(6.0)
-                        .center_y()
-                        .radius(999.0)
-                        .fill(theme.colors.needs_you.alpha(0.14))
-                        .border(1.0, tone_border(theme.colors.needs_you))
-                        .child(
-                            text(if paused { "Paused" } else { "Held" })
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.needs_you),
-                        )
+                    tone_pill(
+                        if paused { "Paused" } else { "Held" },
+                        theme.colors.needs_you,
+                        theme,
+                    )
                 })),
         )
         .child(input)
-        .child(shortcut_hint(theme))
+        .child(message_keys(theme))
         .child(controls)
         .child(
             text(hold_notice)
@@ -347,9 +352,17 @@ fn dispatch_control_action(
     });
 }
 
-pub(crate) fn shortcut_hint(theme: &UsineTheme) -> El {
-    text("Enter to send, Shift+Enter for a new line")
-        .font(theme.kit.ty.small)
-        .color(theme.colors.text_faint)
-        .wrap()
+/// The keys that a message field takes.
+pub(crate) fn message_keys(theme: &UsineTheme) -> El {
+    let enter = Chord::new(ChordKey::Enter);
+    row()
+        .gap(12.0)
+        .center_y()
+        .flex_wrap()
+        .child(key_legend(&[enter], "Send", theme))
+        .child(key_legend(
+            &[enter.with(ChordMod::Shift)],
+            "New line",
+            theme,
+        ))
 }

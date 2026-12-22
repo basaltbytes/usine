@@ -1,7 +1,6 @@
 //! Task heading resolution, Run verdict, Run who (harness/agent/model), and live Duration.
 
-use rune::{Cursor, El, Tx, icon, row, text};
-use rune_kit::Callout;
+use rune::{El, icon, row, text};
 use serde_json::Value;
 use usine_rune_core::api::types::{
     AgentBrain, AttemptOutcomeView, FactoryOverview, ItemRef, PersonalTokenNotice, RunDetailView,
@@ -10,7 +9,7 @@ use usine_rune_core::api::types::{
 
 use crate::state::{AppState, duration_label_web};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{brand_mark_el, open_external_url, state_dot};
+use crate::ui::components::{Callout, Pill, brand_mark_el, external_pill, state_dot};
 use crate::ui::live_clock::duration_placeholder;
 
 use super::harness_label_for;
@@ -423,6 +422,8 @@ pub fn duration_fact_el(
         .help(tooltip)
 }
 
+const ITEM_PILL_MAX_W: f32 = 340.0;
+
 /// Renders a non-GitHub or fallback [`ItemRef`] label chip, clickable when `item.url` is set.
 pub fn run_item_ref_el(item: &ItemRef, key: &str, theme: &UsineTheme) -> Option<El> {
     let label = item.label.trim();
@@ -430,47 +431,25 @@ pub fn run_item_ref_el(item: &ItemRef, key: &str, theme: &UsineTheme) -> Option<
         return None;
     }
     let source_prefix = (!item.source.trim().is_empty()).then(|| item.source.clone());
-    let mut chip = row()
-        .key(key)
-        .gap(6.0)
-        .center_y()
-        .px(6.0)
-        .py(2.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.surface.alpha(0.65))
-        .border(1.0, theme.colors.border_subtle);
-
+    let mut pill = Pill::new(label)
+        .ink(theme.colors.text)
+        .max_w(ITEM_PILL_MAX_W);
     if let Some(src) = source_prefix {
-        chip = chip.child(
+        pill = pill.lead(
             text(src)
-                .font(theme.mono_sm())
-                .color(theme.colors.text_faint),
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_muted),
         );
     }
-    chip = chip.child(
-        text(label.to_owned())
-            .font(theme.kit.ty.small_medium)
-            .color(theme.colors.text_secondary)
-            .truncate()
-            .shrink(),
-    );
-
-    if let Some(url) = item.url.as_deref().filter(|u| !u.trim().is_empty()) {
-        let href = url.to_owned();
-        chip = chip
-            .role("button")
+    let Some(href) = item.url.clone().filter(|u| !u.trim().is_empty()) else {
+        return Some(pill.build(theme).key(key));
+    };
+    Some(
+        external_pill(pill, href, theme)
+            .key(key)
             .label(label.to_owned())
-            .hover(theme.colors.surface)
-            .cursor(Cursor::Pointer)
-            .help(format!("Open {label}"))
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &href, tx))
-            .child(
-                icon(&icons::EXTERNAL, 11.0)
-                    .color(theme.colors.text_faint)
-                    .a11y_hidden(),
-            );
-    }
-    Some(chip)
+            .help(format!("Open {label}")),
+    )
 }
 
 /// Renders compact clickable verified issue chips opened by an agent during a run (`#1670`).
@@ -497,41 +476,23 @@ pub fn run_issues_strip_el(
     for (idx, issue) in issues.iter().enumerate() {
         let href = issue.url.clone();
         let chip_label = format!("#{} {}", issue.number, issue.title);
-        let mut chip = row()
-            .key(format!("{key_prefix}-issue-{idx}"))
-            .h(22.0)
-            .px(6.0)
-            .gap(4.0)
-            .center_y()
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.surface.alpha(0.75))
-            .border(1.0, theme.colors.border_subtle)
-            .child(
+        let pill = Pill::new(issue.title.clone())
+            .lead(
                 text(format!("#{}", issue.number))
                     .font(theme.mono_sm())
-                    .color(theme.colors.accent),
+                    .color(theme.colors.accent)
+                    .shrink_by(0.0),
             )
-            .child(
-                text(issue.title.clone())
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.text)
-                    .truncate()
-                    .max_w(260.0),
-            );
-        if !href.trim().is_empty() {
-            chip = chip
-                .role("button")
+            .ink(theme.colors.text)
+            .max_w(ITEM_PILL_MAX_W);
+        let chip = if href.trim().is_empty() {
+            pill.build(theme)
+        } else {
+            external_pill(pill, href, theme)
                 .label(chip_label.clone())
                 .help(format!("Open {chip_label}"))
-                .hover(theme.colors.surface)
-                .cursor(Cursor::Pointer)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &href, tx))
-                .child(
-                    icon(&icons::EXTERNAL, 10.0)
-                        .color(theme.colors.text_faint)
-                        .a11y_hidden(),
-                );
         }
+        .key(format!("{key_prefix}-issue-{idx}"));
         strip = strip.child(chip);
     }
 
@@ -553,26 +514,11 @@ pub fn personal_token_badge_el(pt: &PersonalTokenNotice, key: &str, theme: &Usin
     } else {
         format!("Personal token @{} · {}", pt.login, pt.permissions)
     };
-    row()
+    Pill::new(label)
+        .icon(&icons::KEY, theme.colors.text_muted)
+        .build(theme)
         .key(key)
-        .h(20.0)
-        .px(6.0)
-        .gap(4.0)
-        .center_y()
-        .radius(999.0)
-        .fill(theme.colors.surface.alpha(0.75))
-        .border(1.0, theme.colors.border_subtle)
         .help(tip)
-        .child(
-            icon(&icons::KEY, 11.0)
-                .color(theme.colors.text_muted)
-                .a11y_hidden(),
-        )
-        .child(
-            text(label)
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted),
-        )
 }
 
 pub fn personal_token_warning_el(pt: &PersonalTokenNotice, theme: &UsineTheme) -> El {

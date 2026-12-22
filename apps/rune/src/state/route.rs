@@ -2,11 +2,10 @@
 
 mod access;
 
-use rune::Tx;
 use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::{AppCommand, ConfigSection, TaskKey};
 
-use super::{AppState, HistoryUiState, PendingEditorLeave, RunDrawerState};
+use super::{AppState, HistoryUiState, RunDrawerState};
 
 /// Active screen inside the desktop shell.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -172,45 +171,16 @@ impl Route {
 }
 
 impl AppState {
-    /// Navigates to `route`, opening the Loops or Entity Editor `LeaveGuard` confirmation when
-    /// leaving a screen with unsaved edits.
-    pub fn request_navigate(&mut self, route: Route) {
-        if matches!(self.route, Route::Loops { .. })
-            && self.route != route
-            && self.loops_ui.has_unsaved_changes()
-        {
-            self.palette_open = false;
-            self.notification_tray_open = false;
-            self.tray_confirm_cancel = None;
-            self.loops_ui.leave_guard = Some(crate::ui::loops::PendingLeave::Route(route));
-            return;
-        }
-        if self.entity_editor.has_unsaved_changes() {
-            self.palette_open = false;
-            self.notification_tray_open = false;
-            self.tray_confirm_cancel = None;
-            if self.route != route {
-                self.entity_editor.leave_guard = Some(PendingEditorLeave::Route(route));
-            }
-            return;
-        }
-        self.navigate(route);
-    }
-
-    /// Like [`Self::request_navigate`], requesting an instant commit (`tx.instant()`) whenever the
-    /// active page swaps so outgoing and incoming screens never crossfade over each other.
-    pub fn request_navigate_tx(&mut self, route: Route, tx: &mut Tx) {
-        let prev = self.route.clone();
-        self.request_navigate(route);
-        if self.route != prev {
-            tx.instant();
-        }
-    }
-
     /// Opens (or switches) the non-modal floating `RunDrawer` for `run_id` without leaving the
     /// active page. When already on `Route::RunDetail`, navigates directly to the requested run
     /// page so the underlying full-page view is never stranded on a loading screen.
     pub fn open_run_drawer(&mut self, run_id: String) {
+        let project = self.route.active_project().map(ToOwned::to_owned);
+        self.open_project_run(run_id, project);
+    }
+
+    /// Like [`Self::open_run_drawer`], for a run whose project can differ from the page's.
+    pub fn open_project_run(&mut self, run_id: String, project: Option<String>) {
         self.close_conversation_panel();
         self.notification_tray_open = false;
         self.tray_confirm_cancel = None;
@@ -219,7 +189,6 @@ impl AppState {
         self.board_ui.open_menu_sub = None;
 
         if matches!(self.route, Route::RunDetail { .. }) {
-            let project = self.route.active_project().map(ToOwned::to_owned);
             self.navigate(Route::RunDetail { project, run_id });
             return;
         }
@@ -252,30 +221,34 @@ impl AppState {
     }
 
     /// Expands the active floating `RunDrawer` into the full-page `Route::RunDetail`, preserving
-    /// the already-loaded `RunDetailView` and transcript.
+    /// the already-loaded `RunDetailView` and transcript. Unsaved edits on the page hold it back.
     pub fn expand_run_drawer(&mut self) {
-        let Some(drawer) = self.run_drawer.take() else {
+        let Some(drawer) = &self.run_drawer else {
             return;
         };
-        if let Some(run) = &mut self.active_run
-            && let Some(anchor) = run.reader.anchor()
-        {
-            run.resume_in_workspace(anchor);
-        }
         let project = self
             .active_run
             .as_ref()
             .and_then(|r| r.detail.as_ref())
             .and_then(|d| self.project_for_repository(&d.run.repository))
             .or_else(|| self.route.active_project().map(ToOwned::to_owned));
-        self.navigate(Route::RunDetail {
+        self.request_navigate(Route::RunDetail {
             project,
-            run_id: drawer.run_id,
+            run_id: drawer.run_id.clone(),
         });
     }
 
-    /// Transitions the active route and dispatches the corresponding backend load command.
+    /// Opens `route`. The Conversations page resumes the conversation it last showed.
     pub fn navigate(&mut self, route: Route) {
+        self.enter(route);
+        if self.route == Route::Conversations {
+            self.resume_conversation();
+        }
+    }
+
+    /// Transitions the active route and dispatches the corresponding backend load command.
+    pub(super) fn enter(&mut self, route: Route) {
+        self.keep_draft_scope();
         if route != self.route {
             self.refresh.change_page(&route);
         }
@@ -283,12 +256,18 @@ impl AppState {
         self.lane_move_open = None;
         self.tasks_pool_popover = None;
         self.palette_open = false;
+        self.sidebar_ui.account_menu_open = false;
         self.notification_tray_open = false;
         self.tray_confirm_cancel = None;
         self.overview_confirm_cancel = None;
         self.board_ui.clear_transient();
-        if matches!(route, Route::RunDetail { .. }) {
-            self.run_drawer = None;
+        if let Route::RunDetail { run_id, .. } = &route
+            && let Some(drawer) = self.run_drawer.take()
+            && drawer.run_id == *run_id
+            && let Some(run) = &mut self.active_run
+            && let Some(anchor) = run.reader.anchor()
+        {
+            run.resume_in_workspace(anchor);
         }
         if matches!(self.route, Route::Loops { .. }) && self.route != route {
             self.loops_ui.clear_transient_overlays();
@@ -317,7 +296,6 @@ impl AppState {
         {
             self.save_active_composer_draft();
             self.conversation_ui.selected_conversation_id = None;
-            self.conversation_ui.thread_loading = None;
         }
         if !self.can_access_route(&route) {
             self.entity_editor.reset();
@@ -327,14 +305,7 @@ impl AppState {
         match &route {
             Route::Overview => {
                 self.send(AppCommand::EnterOverview);
-                if self.shows_statistics() {
-                    if self.statistics.data_for(self.statistics.window).is_none() {
-                        self.statistics.loading = true;
-                    }
-                    self.send(AppCommand::LoadStatistics {
-                        window: self.statistics.window,
-                    });
-                }
+                self.load_overview_statistics();
             }
             Route::Board { project } => {
                 self.send(AppCommand::SelectProject(project.clone()));
@@ -385,13 +356,6 @@ impl AppState {
             }
             Route::Conversations => {
                 self.conversation_panel.open = false;
-                if !self.creating_conversation
-                    && self.conversation_ui.selected_conversation_id.is_none()
-                    && let Some(active) = &self.active_conversation
-                {
-                    self.conversation_ui.selected_conversation_id =
-                        Some(active.conversation.id.clone());
-                }
                 if self.conversations.is_empty() && !self.conversation_ui.inbox_loaded {
                     self.conversation_ui.inbox_loading = true;
                 }
@@ -517,6 +481,12 @@ impl AppState {
             }
             Route::AgentDetail { agent } => {
                 self.entity_editor.open_for("agent", agent.clone(), false);
+                // The form can't show an agent whose file doesn't parse.
+                self.entity_editor.text_mode = self
+                    .configuration
+                    .iter()
+                    .flat_map(|c| &c.invalid_agents)
+                    .any(|invalid| invalid.name == *agent);
                 self.send(AppCommand::EnterConfigSection {
                     section: ConfigSection::Configuration,
                 });
@@ -709,6 +679,28 @@ impl AppState {
         }
     }
 
+    /// Requests the statistics that Overview shows. It shows none in essential mode, or when the
+    /// operator's layout leaves them out.
+    fn load_overview_statistics(&mut self) {
+        if !self.shows_statistics() || !self.slots.overview.lists("statistics") {
+            return;
+        }
+        let window = self.statistics.window;
+        if self.statistics.data_for(window).is_none() {
+            self.statistics.loading = true;
+        }
+        self.send(AppCommand::LoadStatistics { window });
+    }
+
+    /// Requests the statistics while Overview is open without them.
+    pub(super) fn load_missing_statistics(&mut self) {
+        let ready = self.overview.is_some() && !self.in_setup();
+        let missing = self.statistics.data_for(self.statistics.window).is_none();
+        if ready && self.route == Route::Overview && missing && !self.statistics.loading {
+            self.load_overview_statistics();
+        }
+    }
+
     pub(super) fn sync_route_after_overview(&mut self, was_needs_setup: bool, needs_setup: bool) {
         if needs_setup && self.route == Route::Overview {
             self.entity_editor.reset();
@@ -719,24 +711,12 @@ impl AppState {
             self.entity_editor.reset();
             self.route = Route::Overview;
             self.send(AppCommand::EnterOverview);
-            if self.shows_statistics() {
-                if self.statistics.data_for(self.statistics.window).is_none() {
-                    self.statistics.loading = true;
-                }
-                self.send(AppCommand::LoadStatistics {
-                    window: self.statistics.window,
-                });
-            }
-        } else if !needs_setup
-            && self.route == Route::Overview
-            && self.shows_statistics()
-            && self.statistics.data_for(self.statistics.window).is_none()
-            && !self.statistics.loading
-        {
-            self.statistics.loading = true;
-            self.send(AppCommand::LoadStatistics {
-                window: self.statistics.window,
-            });
+            self.load_overview_statistics();
+        } else {
+            self.load_missing_statistics();
+        }
+        if self.configuration.is_none() {
+            self.load_sidebar_configuration();
         }
     }
 }

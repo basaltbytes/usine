@@ -1,6 +1,4 @@
-use super::chips::{
-    CHIP_HEIGHT, LABEL_CHIP_HEIGHT, build_label_chip, build_run_chip, build_task_chip,
-};
+use super::chips::{CHIP_HEIGHT, build_label_chip, build_run_chip, build_task_chip};
 use super::{RenderCtx, activate_loop_link, collect_inline_replacements};
 use crate::state::{AppState, Route};
 use crate::ui::components::{
@@ -173,7 +171,7 @@ pub(super) fn render_inline_el(
                 let at = out_text.len();
                 inline_boxes.push((
                     at,
-                    InlineBox::new(width, LABEL_CHIP_HEIGHT).align(InlineAlign::TextCenter),
+                    InlineBox::new(width, CHIP_HEIGHT).align(InlineAlign::TextCenter),
                     chip_el,
                 ));
             }
@@ -322,6 +320,7 @@ pub(super) fn render_inline_el(
         .key(key_prefix.to_owned())
         .font(font)
         .color(base_color)
+        .wrap_anywhere()
         .wrap_greedy()
         .w_full()
         .min_w(0.0);

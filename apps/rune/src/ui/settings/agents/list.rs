@@ -2,14 +2,14 @@ use super::form::agent_form_body;
 use super::{build_agent_json, effort_tone, harness_badge_el};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{Column, data_table, empty_state, surface_card};
+use crate::ui::components::{Callout, Column, data_table, empty_state, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EditorLayout, create_entity_panel, dispatch_entity_save, settings_page, settings_page_header,
     status_pill,
 };
 use rune::{Cursor, El, col, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{AgentConfigSummary, InvalidAgentView};
 
 // ---------------------------------------------------------------------------
@@ -67,7 +67,10 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
             .child(
                 text(inv.file.clone())
                     .font(theme.mono_sm())
-                    .color(theme.colors.text_muted),
+                    .color(theme.colors.text_muted)
+                    .wrap_anywhere()
+                    .shrink()
+                    .min_w(0.0),
             )
             .child(
                 text(inv.error.display_message().to_owned())
@@ -76,7 +79,7 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
                     .grow(1.0)
                     .shrink()
                     .min_w(160.0)
-                    .wrap(),
+                    .wrap_anywhere(),
             );
         list = list.child(row_el);
     }

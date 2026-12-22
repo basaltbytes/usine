@@ -726,3 +726,48 @@ fn desktop_auth_connection_and_setup_backend_events_update_state_and_open_urls_o
     ));
     assert!(cmd_rx.try_recv().is_err());
 }
+
+#[test]
+fn dock_badge_shows_the_overview_need_count_and_clears_when_disconnected_or_signed_out() {
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-badge-test"), None);
+    let mut tx = Tx::at(1.0);
+    let mut server = ServerSnapshot::idle(PathBuf::from("/tmp/usine-badge-test"));
+    server.phase = ServerPhase::Ready;
+    state.apply_backend_event(BackendEvent::ServerStatusChanged(server), &mut tx);
+    state.apply_backend_event(BackendEvent::SseConnectionChanged(true), &mut tx);
+    state.apply_backend_event(
+        BackendEvent::OverviewShellLoaded(ready_overview(Vec::new())),
+        &mut tx,
+    );
+    assert_eq!(state.dock_badge_count(), 0);
+
+    state.apply_backend_event(
+        BackendEvent::AttentionLoaded {
+            needs_you: vec![
+                approval_need("need-1", "run-1", 10),
+                budget_need("need-2", 11),
+            ],
+            dismissed_needs: vec![budget_need("need-3", 12)],
+        },
+        &mut tx,
+    );
+    assert_eq!(
+        state.dock_badge_count(),
+        2,
+        "dismissed items must not count"
+    );
+
+    state.apply_backend_event(BackendEvent::SseConnectionChanged(false), &mut tx);
+    assert_eq!(state.dock_badge_count(), 0, "a dropped connection is stale");
+    state.apply_backend_event(BackendEvent::SseConnectionChanged(true), &mut tx);
+    assert_eq!(state.dock_badge_count(), 2);
+
+    state.apply_backend_event(
+        BackendEvent::SignedOut {
+            error: None,
+            disconnected: true,
+        },
+        &mut tx,
+    );
+    assert_eq!(state.dock_badge_count(), 0);
+}

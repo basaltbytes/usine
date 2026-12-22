@@ -99,6 +99,7 @@ impl RuntimeActor {
             AppCommand::RefreshConversations => {
                 self.dispatch_refresh_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
                 self.refresh_conversations();
+                self.report_conversations_offline();
             }
             AppCommand::LoadFoldedLane {
                 project,
@@ -136,6 +137,10 @@ impl RuntimeActor {
             } => {
                 self.persist_lane_folded(&project, &lane_id, folded);
             }
+            AppCommand::SetSidebarFolded { key, folded } => {
+                self.persist_sidebar_folded(key, folded);
+            }
+            AppCommand::ReloadConfig => self.reload_config(),
             AppCommand::WindowVisible(visible) => {
                 self.refreshes.hidden = !visible;
                 if !visible && let Some((slot, _)) = self.refreshes.hover.take() {
@@ -363,12 +368,9 @@ impl RuntimeActor {
                 self.navigate_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
                 self.navigate_slot(RefreshSlot::Conversations, SlotOptions::default());
                 self.navigate_slot(RefreshSlot::UnreadConversations, SlotOptions::default());
+                self.report_conversations_offline();
             }
-            AppCommand::SelectConversation(id) => {
-                self.active_view.conversation_id = Some(id);
-                self.active_view.conversation_next_event = 0;
-                self.dispatch_refresh_slot(RefreshSlot::ActiveConversation, SlotOptions::default());
-            }
+            AppCommand::SelectConversation(id) => self.select_conversation(id),
             AppCommand::LoadOwnerAvatar { owner } => {
                 self.spawn_owner_avatar_fetch(owner);
             }
@@ -777,7 +779,7 @@ impl RuntimeActor {
                         });
                     });
                 } else {
-                    self.delete_active_remote_keychain_token();
+                    self.forget_active_token();
                     self.snapshot.member_login = None;
                     self.emit_snapshot();
                     self.sink.emit(BackendEvent::CurrentDeviceTokenLoaded(None));

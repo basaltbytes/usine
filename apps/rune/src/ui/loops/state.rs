@@ -19,7 +19,7 @@ use usine_rune_core::flow::{
     read_lanes, same_label,
 };
 
-use crate::state::Route;
+use crate::state::Destination;
 
 pub use crate::ui::loops::actions::{
     close_loop_drawer, discard_flow_changes, edit_loop_field_and_check, edit_loop_full_and_check,
@@ -64,10 +64,9 @@ pub enum ApprovalMode {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PendingLeave {
-    Route(Route),
+    To(Destination),
     LoopSource(String),
     ViewMode(LoopsViewMode),
-    ConnectionSwitch(crate::state::PendingConnectionSwitch),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,16 +1,17 @@
 //! Admin-only server release inspection, compare URL formatting, and upgrade scheduling card.
 
 use rune::{El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{UpgradeOutcomeView, UpgradeView};
 use usine_rune_core::commands::AppCommand;
 
+use crate::commands::ids;
+use crate::commands::page::{self, PageButton, Takes};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    loading_skeleton_panel, open_external_url, surface_card, usine_mark_running_el,
+    Callout, loading_skeleton_panel, open_external_url, surface_card, usine_mark_running_el,
 };
-use crate::ui::palette::page::{self, PageButton};
 use crate::ui::settings::editor::{fact_row, field_divider, settings_card, status_pill};
 
 pub(crate) fn release_ref(version: &str) -> String {
@@ -70,15 +71,16 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
     if !ui.loading
         && let Some(can) = &state.session_can
     {
-        page::denied("Check for upgrades", &can.check_upgrade);
+        page::denied(ids::UPGRADE_CHECK, "Check for upgrades", &can.check_upgrade);
     }
     let refresh_btn = Button::new("Check")
         .icon(&icons::REFRESH)
         .variant(ButtonVariant::Ghost)
         .control_size(ControlSize::Small)
         .page_action(
+            ids::UPGRADE_CHECK,
             "Check for upgrades",
-            !ui.loading && ui.can_check,
+            Takes::unless(ui.loading, ui.can_check),
             |s: &mut AppState| {
                 s.upgrade_ui.loading = true;
                 s.upgrade_ui.error = None;
@@ -221,11 +223,12 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
             } else if view.available.is_some() && !phase_busy && view.phase != "failed" {
                 let request = state.session_can.as_ref().map(|can| &can.request_upgrade);
                 let start_button = |label: &'static str, timing: &'static str, variant| {
-                    let enabled = !ui.busy && page::permitted(label, request);
+                    let command = ids::UPGRADE_START.on(timing);
+                    let takes = page::takes(command.clone(), label, ui.busy, request);
                     Button::new(label)
                         .variant(variant)
                         .control_size(ControlSize::Regular)
-                        .page_action(label, enabled, move |s| {
+                        .page_action(command, label, takes, move |s| {
                             s.upgrade_ui.busy = true;
                             s.upgrade_ui.action_error = None;
                             s.send(AppCommand::StartUpgrade {

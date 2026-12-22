@@ -9,6 +9,7 @@ use usine_rune_core::walkthrough::{
 
 use crate::state::AppState;
 use crate::theme::icons;
+use crate::ui::components::{Pill, tone_pill};
 use crate::ui::task_detail::walkthrough::{
     WalkthroughCtx, blocks, error_card_view, jump_to_section, sanitize_section_key,
     section_dom_key, toggle_section_reviewed, walkthrough_icon,
@@ -161,16 +162,7 @@ fn render_section(
             BadgeTone::Mod => theme.colors.warning,
             BadgeTone::Del => theme.colors.run_failed,
         };
-        title_group = title_group.child(
-            row()
-                .h(20.0)
-                .px(6.0)
-                .center_y()
-                .radius(999.0)
-                .fill(tone.alpha(0.14))
-                .border(1.0, tone_border(tone))
-                .child(text(badge.label.clone()).font(theme.mono_sm()).color(tone)),
-        );
+        title_group = title_group.child(tone_pill(&badge.label, tone, theme));
     }
 
     let mut header_right = row().gap(8.0).center_y();
@@ -229,26 +221,15 @@ fn render_section(
             });
 
         let sec_id_chip = section.id.clone();
-        let collapsed_chip = row()
+        let collapsed_chip = Pill::choice(show_label, false, theme)
+            .tone(theme.colors.run_succeeded)
+            .icon(&icons::CHECK, theme.colors.run_succeeded)
+            .build(theme)
             .key(format!("walkthrough-section-collapsed-{child_id}"))
-            .h(24.0)
-            .px(8.0)
-            .gap(6.0)
-            .center_y()
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.run_succeeded.alpha(0.10))
-            .border(1.0, tone_border(theme.colors.run_succeeded))
-            .hover(theme.colors.run_succeeded.alpha(0.16))
             .cursor(Cursor::Pointer)
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 jump_to_section(s, sec_id_chip.clone(), tx);
-            })
-            .child(icon(&icons::CHECK, 12.0).color(theme.colors.run_succeeded))
-            .child(
-                text(show_label)
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.run_succeeded),
-            );
+            });
 
         let content = col()
             .grow(1.0)
@@ -286,26 +267,15 @@ fn render_section(
                 .unwrap_or_else(|| rel_id.clone());
             let target = rel_id.clone();
             chips = chips.child(
-                row()
+                Pill::choice(label, false, theme)
+                    .icon(&icons::ARROW_UP_RIGHT, theme.colors.accent)
+                    .max_w(340.0)
+                    .build(theme)
                     .key(format!("walkthrough-related-{child_id}-{r_idx}"))
-                    .h(24.0)
-                    .px(8.0)
-                    .gap(4.0)
-                    .center_y()
-                    .radius(999.0)
-                    .fill(theme.colors.panel)
-                    .border(1.0, theme.colors.border_subtle)
-                    .hover(theme.colors.surface)
                     .cursor(Cursor::Pointer)
                     .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                         jump_to_section(s, target.clone(), tx);
-                    })
-                    .child(icon(&icons::ARROW_UP_RIGHT, 11.5).color(theme.colors.accent))
-                    .child(
-                        text(label)
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.text_secondary),
-                    ),
+                    }),
             );
         }
         body = body.child(chips);

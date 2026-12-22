@@ -1,6 +1,5 @@
 //! Background desktop auto-updater task and `RuntimeActor` command wiring (`#1712`).
 
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,9 +8,8 @@ use tokio::task::{JoinHandle, JoinSet};
 use tracing::{debug, info, warn};
 
 use crate::commands::{AppCommand, BackendEvent, EventSink};
-use crate::config::{DesktopPaths, PersistedConfig};
+use crate::config::DesktopPaths;
 use crate::runtime::actor::RuntimeActor;
-use crate::runtime::fetch::InternalEvent;
 use crate::updater::platform::{PlatformTarget, detect_install_source, finish_on_launch};
 use crate::updater::policy::{
     InstallSource, StartInputs, evaluate_start_policy, updates_disabled_by_env,
@@ -53,6 +51,8 @@ pub(super) struct UpdaterHandle {
     cmd_tx: mpsc::UnboundedSender<UpdaterCmd>,
     shutdown_tx: watch::Sender<bool>,
     task: JoinHandle<()>,
+    /// The channel that a confirmation would switch to.
+    requested_channel: Option<UpdateChannel>,
 }
 
 impl UpdaterHandle {
@@ -77,7 +77,6 @@ struct UpdaterStartSpec {
     headless: bool,
     smoke_test: bool,
     sink: Arc<dyn EventSink>,
-    internal_tx: mpsc::UnboundedSender<InternalEvent>,
     #[cfg(test)]
     test_override: Option<UpdaterTestOverride>,
 }
@@ -91,12 +90,11 @@ impl RuntimeActor {
 
         let spec = UpdaterStartSpec {
             paths: self.paths.clone(),
-            persisted_channel: self.persisted.resolved_update_channel(),
+            persisted_channel: self.config.values().resolved_update_channel(),
             client_version: self.client_version.clone(),
             headless: self.headless,
             smoke_test: self.options.smoke_test,
             sink: Arc::clone(&self.sink),
-            internal_tx: self.internal_tx.clone(),
             #[cfg(test)]
             test_override: self.updater_override.take(),
         };
@@ -106,6 +104,7 @@ impl RuntimeActor {
             cmd_tx,
             shutdown_tx,
             task,
+            requested_channel: None,
         });
     }
 
@@ -117,16 +116,27 @@ impl RuntimeActor {
     }
 
     /// Forwards an updater [`AppCommand`] to the background updater task without blocking the actor.
-    pub(super) fn handle_updater_command(&self, cmd: AppCommand) {
+    pub(super) fn handle_updater_command(&mut self, cmd: AppCommand) {
         let mapped = match cmd {
             AppCommand::CheckForUpdates => UpdaterCmd::CheckNow,
             AppCommand::DownloadUpdate => UpdaterCmd::Download,
             AppCommand::RestartToUpdate => UpdaterCmd::RestartToUpdate,
             AppCommand::RequestUpdateChannelSwitch(channel) => {
+                self.replace_requested_channel(Some(channel));
                 UpdaterCmd::RequestChannelSwitch(channel)
             }
-            AppCommand::CancelUpdateChannelSwitch => UpdaterCmd::CancelChannelSwitch,
-            AppCommand::ConfirmUpdateChannelSwitch => UpdaterCmd::ConfirmChannelSwitch,
+            AppCommand::CancelUpdateChannelSwitch => {
+                self.replace_requested_channel(None);
+                UpdaterCmd::CancelChannelSwitch
+            }
+            AppCommand::ConfirmUpdateChannelSwitch => {
+                let requested = self.replace_requested_channel(None);
+                if requested.is_none_or(|channel| self.save_update_channel(channel)) {
+                    UpdaterCmd::ConfirmChannelSwitch
+                } else {
+                    UpdaterCmd::CancelChannelSwitch
+                }
+            }
             other => {
                 debug!(?other, "Ignoring non-updater command in updater dispatcher");
                 return;
@@ -136,6 +146,22 @@ impl RuntimeActor {
             updater.send(mapped);
         }
     }
+
+    /// Returns the channel that was requested before.
+    fn replace_requested_channel(
+        &mut self,
+        channel: Option<UpdateChannel>,
+    ) -> Option<UpdateChannel> {
+        let updater = self.updater.as_mut()?;
+        std::mem::replace(&mut updater.requested_channel, channel)
+    }
+
+    fn save_update_channel(&mut self, channel: UpdateChannel) -> bool {
+        let saved = self.save_action("Switch update channel", |config| {
+            config.update_channel = Some(channel);
+        });
+        saved.is_some()
+    }
 }
 
 async fn run_updater_loop(
@@ -143,9 +169,7 @@ async fn run_updater_loop(
     mut cmd_rx: mpsc::UnboundedReceiver<UpdaterCmd>,
     mut shutdown_rx: watch::Receiver<bool>,
 ) {
-    let config_file = spec.paths.config_file.clone();
     let sink = spec.sink;
-    let internal_tx = spec.internal_tx;
 
     #[cfg(test)]
     let resolved = if let Some(ov) = spec.test_override {
@@ -188,18 +212,11 @@ async fn run_updater_loop(
     let fallback_active_channel = config.initial_channel;
 
     let sink_snap = Arc::clone(&sink);
-    let persist_path = config_file;
-    let persist_internal_tx = internal_tx;
 
     let service = match UpdaterService::with_backend(config, backend) {
-        Ok(svc) => Arc::new(
-            svc.with_on_snapshot(move |snapshot| {
-                sink_snap.emit(BackendEvent::UpdaterChanged(snapshot));
-            })
-            .with_on_persist_channel(move |channel| {
-                persist_update_channel(&persist_path, channel, &persist_internal_tx);
-            }),
-        ),
+        Ok(svc) => Arc::new(svc.with_on_snapshot(move |snapshot| {
+            sink_snap.emit(BackendEvent::UpdaterChanged(snapshot));
+        })),
         Err(err) => {
             warn!(error = %err, "Failed to initialize desktop updater service");
             sink.emit(BackendEvent::UpdaterChanged(UpdaterSnapshot {
@@ -410,34 +427,6 @@ fn build_runtime_updater_config(
     }
 }
 
-fn persist_update_channel(
-    config_file: &Path,
-    channel: UpdateChannel,
-    internal_tx: &mpsc::UnboundedSender<InternalEvent>,
-) {
-    let mut persisted = PersistedConfig::load_or_default(config_file);
-    persisted.update_channel = Some(channel);
-    if let Err(err) = persisted.save(config_file) {
-        warn!(
-            path = %config_file.display(),
-            channel = channel.as_str(),
-            error = %err,
-            "Failed to persist desktop update channel"
-        );
-    } else {
-        info!(
-            channel = channel.as_str(),
-            "Persisted desktop update channel preference"
-        );
-    }
-    if internal_tx
-        .send(InternalEvent::UpdateChannelPersisted(channel))
-        .is_err()
-    {
-        debug!("Runtime actor closed before update channel persistence sync");
-    }
-}
-
 async fn sleep_until_optional(deadline: Option<tokio::time::Instant>) {
     match deadline {
         Some(instant) => tokio::time::sleep_until(instant).await,
@@ -453,7 +442,7 @@ mod tests {
 
     use tempfile::TempDir;
 
-    use crate::config::SavedConnection;
+    use crate::config::{PersistedConfig, SavedConnection};
     use crate::keychain::MemorySecretStore;
     use crate::runtime::{ActorStartConfig, start_runtime_with_config};
     use crate::updater::platform::{
@@ -541,35 +530,6 @@ mod tests {
             root.join("data"),
             root.join("instance"),
         )
-    }
-
-    #[test]
-    fn persist_update_channel_preserves_existing_connections_and_folded_lanes() {
-        let tmp = TempDir::new().expect("tempdir");
-        let paths = temp_paths(&tmp);
-
-        let mut initial = PersistedConfig::default();
-        initial.connections.push(SavedConnection::remote(
-            "https://usine.example.com".to_owned(),
-            Some("Prod".to_owned()),
-        ));
-        initial.set_lane_folded("core/done".to_owned(), true);
-        initial.save(&paths.config_file).expect("save initial");
-
-        let (internal_tx, mut internal_rx) = mpsc::unbounded_channel();
-        persist_update_channel(&paths.config_file, UpdateChannel::Next, &internal_tx);
-
-        let reloaded = PersistedConfig::load(&paths.config_file).expect("reload");
-        assert_eq!(reloaded.update_channel, Some(UpdateChannel::Next));
-        assert_eq!(reloaded.connections.len(), 1);
-        assert_eq!(reloaded.connections[0].name, "Prod");
-        assert_eq!(reloaded.folded_lanes.get("core/done"), Some(&true));
-
-        let ev = internal_rx.try_recv().expect("internal event");
-        assert!(matches!(
-            ev,
-            InternalEvent::UpdateChannelPersisted(UpdateChannel::Next)
-        ));
     }
 
     #[tokio::test]

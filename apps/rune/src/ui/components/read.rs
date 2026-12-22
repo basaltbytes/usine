@@ -1,8 +1,8 @@
 use rune::{El, col, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::commands::{DetailKey, ReadError, TaskKey};
 
-use super::{page_header, page_scroll};
+use super::{Callout, page_header, page_scroll};
 use crate::state::{AppState, Route};
 use crate::theme::UsineTheme;
 
@@ -83,11 +83,41 @@ pub fn task_error(
     )
 }
 
+/// Explains why a conversation can't be shown.
+pub fn conversation_error(id: &str, in_panel: bool, error: &ReadError, theme: &UsineTheme) -> El {
+    let notice = Callout::danger().role("alert");
+    let notice = match error {
+        ReadError::NotFound => notice.title("Conversation not found"),
+        ReadError::Failed(message) => {
+            let id = id.to_owned();
+            notice
+                .title("Could not load conversation")
+                .description(message.as_str())
+                .action(retry_with(
+                    "conversation-load-retry-btn",
+                    theme,
+                    move |state| state.open_conversation_thread(id.clone(), in_panel),
+                ))
+        }
+    };
+    notice
+        .build(&theme.kit)
+        .key("conversation-load-error-panel")
+}
+
 fn retry(key: &'static str, theme: &UsineTheme) -> El {
+    retry_with(key, theme, |state| state.navigate(state.route.clone()))
+}
+
+fn retry_with(
+    key: &'static str,
+    theme: &UsineTheme,
+    on_press: impl Fn(&mut AppState) + 'static,
+) -> El {
     Button::new("Retry")
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular)
-        .on_press(|state: &mut AppState| state.navigate(state.route.clone()))
+        .on_press(on_press)
         .build(&theme.kit)
         .key(key)
 }

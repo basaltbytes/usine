@@ -2,19 +2,20 @@
 
 use std::collections::HashSet;
 
-use rune::{Cursor, El, ScrollSpec, TextEdit, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar, TextInput};
+use rune::{Cursor, El, ScrollSpec, TextEdit, Tx, col, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar, TextInput};
 use usine_rune_core::api::types::RepositoryConfigView;
 use usine_rune_core::commands::AppCommand;
 
+use crate::commands::ids;
+use crate::commands::page::{self, PageControl};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    compact_empty_state, nested_standard_card, repository_mark_with_pixels, surface_card,
+    Callout, compact_empty_state, nested_standard_card, repository_mark_with_pixels, surface_card,
     usine_mark_running_el,
 };
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::palette::page;
 use crate::ui::settings::editor::{field_block, settings_card, status_pill};
 
 const MANUAL_REPO_INPUT_KEY: &str = "_repo_picker.manual";
@@ -80,6 +81,7 @@ pub(crate) fn repository_picker(state: &AppState, theme: &UsineTheme) -> (Option
     };
     let enabled = picker_open
         || page::permitted(
+            ids::REPOSITORY_NEW,
             "New repository",
             state
                 .session_can
@@ -87,7 +89,7 @@ pub(crate) fn repository_picker(state: &AppState, theme: &UsineTheme) -> (Option
                 .map(|can| &can.create_entity.repository),
         );
     let header_action = {
-        Button::new(if picker_open {
+        let button = Button::new(if picker_open {
             "Close"
         } else {
             "New repository"
@@ -103,12 +105,16 @@ pub(crate) fn repository_picker(state: &AppState, theme: &UsineTheme) -> (Option
             ButtonVariant::Outline
         })
         .control_size(ControlSize::Small)
-        .disabled(!enabled)
-        .on_press(if picker_open || !enabled {
-            toggle
+        .disabled(!enabled);
+        if picker_open || !enabled {
+            button.on_press(toggle)
         } else {
-            page::action("New repository", toggle)
-        })
+            button.page_press(
+                ids::REPOSITORY_NEW,
+                "New repository",
+                move |s: &mut AppState, _: &mut Tx| toggle(s),
+            )
+        }
         .build(&theme.kit)
         .key("instance-new-repo-toggle")
     };

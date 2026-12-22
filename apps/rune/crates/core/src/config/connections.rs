@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
+use url::{Origin, Url};
 use uuid::Uuid;
 
 use super::{PersistedConfig, display_origin_host, normalize_path};
@@ -42,6 +43,16 @@ pub fn normalize_origin(origin: &str) -> String {
     origin.trim().trim_end_matches('/').to_owned()
 }
 
+/// Returns whether two URLs name the same server: scheme, host, and port, where a missing port is
+/// the default one of the scheme. A text that is not such a URL names no server.
+pub(crate) fn same_origin(a: &str, b: &str) -> bool {
+    let origin = |raw: &str| {
+        let url = Url::parse(raw.trim()).ok()?;
+        Some(url.origin()).filter(Origin::is_tuple)
+    };
+    origin(a).is_some_and(|a| origin(b) == Some(a))
+}
+
 impl SavedConnection {
     /// Builds a local connection entry with a normalized path, folder-basename display name, and
     /// deterministic ID derived from the normalized path.
@@ -65,7 +76,7 @@ impl SavedConnection {
         let normalized = normalize_origin(&origin);
         let display_name = clean_name(name).unwrap_or_else(|| display_origin_host(&normalized));
         Self {
-            id: Uuid::new_v4().to_string(),
+            id: new_connection_id(),
             name: display_name,
             kind: ConnectionKind::Remote {
                 origin: normalized,
@@ -93,6 +104,11 @@ impl SavedConnection {
         }
     }
 
+    /// Returns whether this entry targets the remote server `origin`.
+    pub(crate) fn is_to(&self, origin: &str) -> bool {
+        self.origin().is_some_and(|own| same_origin(own, origin))
+    }
+
     /// Returns the local instance directory path, or `None` for remote connections.
     pub fn instance_dir(&self) -> Option<&Path> {
         match &self.kind {
@@ -110,20 +126,16 @@ impl SavedConnection {
             ConnectionKind::Local { .. } => None,
         }
     }
-
-    /// Returns the OS keychain lookup key associated with this connection.
-    pub fn keychain_key(&self) -> String {
-        format!("connection:{}", self.id)
-    }
 }
 
 impl PersistedConfig {
     /// Migrates legacy `instance_dir` and `recent_instances` entries into `connections` when
-    /// `connections` is empty, and ensures `active_connection_id` points to a valid entry.
+    /// `connections` is empty, and ensures `active_connection_id` points to a valid entry. Call it
+    /// with an empty list only for a file that has no `connections` key.
     ///
     /// A brand-new config with no saved connections and no legacy folder paths stays empty so the
     /// desktop app can show its first-launch welcome screen before creating a local workspace.
-    pub fn ensure_migrated(&mut self, _default_instance_dir: &Path) {
+    pub fn ensure_migrated(&mut self) {
         if self.connections.is_empty() {
             let mut candidates = Vec::new();
             if let Some(dir) = self.instance_dir.clone() {
@@ -204,14 +216,22 @@ impl PersistedConfig {
     ///
     /// Returns the connection ID.
     pub fn upsert_remote_connection(&mut self, origin: String, name: Option<String>) -> String {
+        self.upsert_remote_connection_as(new_connection_id(), origin, name)
+    }
+
+    /// Does the same as [`Self::upsert_remote_connection`], and gives a new connection `new_id`.
+    pub(crate) fn upsert_remote_connection_as(
+        &mut self,
+        new_id: String,
+        origin: String,
+        name: Option<String>,
+    ) -> String {
         let normalized = normalize_origin(&origin);
         let now = Utc::now().timestamp();
         let cleaned_name = clean_name(name);
 
-        if let Some(existing) = self.connections.iter_mut().find(|conn| {
-            conn.origin()
-                .is_some_and(|existing_origin| normalize_origin(existing_origin) == normalized)
-        }) {
+        let mut connections = self.connections.iter_mut();
+        if let Some(existing) = connections.find(|conn| conn.is_to(&normalized)) {
             if let Some(custom_name) = cleaned_name {
                 existing.name = custom_name;
             }
@@ -225,6 +245,7 @@ impl PersistedConfig {
         }
 
         let mut conn = SavedConnection::remote(normalized, cleaned_name);
+        conn.id = new_id;
         conn.last_used_at = Some(now);
         let id = conn.id.clone();
         self.connections.push(conn);
@@ -327,6 +348,19 @@ impl PersistedConfig {
     pub fn connection_by_id(&self, id: &str) -> Option<&SavedConnection> {
         self.connections.iter().find(|conn| conn.id == id)
     }
+
+    /// Returns a saved connection to the server `origin`: the one with `id` when it is one of them.
+    pub(crate) fn connection_to(&self, origin: &str, id: Option<&str>) -> Option<&SavedConnection> {
+        let to_origin = || self.connections.iter().filter(|conn| conn.is_to(origin));
+        to_origin()
+            .find(|conn| Some(conn.id.as_str()) == id)
+            .or_else(|| to_origin().next())
+    }
+}
+
+/// Returns a random ID for a remote connection.
+pub(crate) fn new_connection_id() -> String {
+    Uuid::new_v4().to_string()
 }
 
 fn normalize_local_dir(dir: PathBuf) -> PathBuf {
@@ -370,7 +404,6 @@ mod tests {
         let tmp = TempDir::new().expect("temp dir");
         let primary = tmp.path().join("primary-usine");
         let secondary = tmp.path().join("secondary-usine");
-        let fallback = tmp.path().join("default-usine");
 
         let legacy_json = serde_json::json!({
             "instance_dir": primary,
@@ -389,7 +422,7 @@ mod tests {
         assert_eq!(cfg.active_connection_id, None);
         assert_eq!(cfg.folded_lanes.get("repo/queued"), Some(&true));
 
-        cfg.ensure_migrated(&fallback);
+        cfg.ensure_migrated();
         assert_eq!(cfg.connections.len(), 2);
         assert_eq!(cfg.connections[0].name, "primary-usine");
         assert_eq!(cfg.connections[1].name, "secondary-usine");
@@ -402,17 +435,15 @@ mod tests {
 
         // Migration is idempotent on subsequent calls.
         let snapshot = cfg.clone();
-        cfg.ensure_migrated(&fallback);
+        cfg.ensure_migrated();
         assert_eq!(cfg, snapshot);
     }
 
     #[test]
     fn leaves_brand_new_empty_config_without_connections_for_first_launch() {
-        let tmp = TempDir::new().expect("temp dir");
-        let default_dir = tmp.path().join("usine");
         let mut cfg = PersistedConfig::default();
 
-        cfg.ensure_migrated(&default_dir);
+        cfg.ensure_migrated();
         assert!(cfg.connections.is_empty());
         assert_eq!(cfg.active_connection_id, None);
         assert_eq!(cfg.active_connection(), None);
@@ -459,7 +490,6 @@ mod tests {
         assert!(remote.is_remote());
         assert_eq!(remote.origin(), Some("https://usine.example.com"));
         assert_eq!(remote.name, "usine.example.com");
-        assert_eq!(remote.keychain_key(), format!("connection:{remote_id}"));
 
         let dedup_remote_id = cfg.upsert_remote_connection(
             "https://usine.example.com///".to_owned(),
@@ -532,6 +562,31 @@ mod tests {
         assert!(loaded.remove_connection(&local_a_id).is_some());
         assert!(loaded.connections.is_empty());
         assert_eq!(loaded.active_connection_id, None);
+    }
+
+    /// Catches a token that goes to another server, or that is lost because the same server is
+    /// written in another way.
+    #[test]
+    fn an_origin_is_a_scheme_a_host_and_a_port() {
+        let origin = "https://usine.example.com";
+        for same in [
+            "https://usine.example.com/",
+            " HTTPS://Usine.Example.com:443/path?query ",
+        ] {
+            assert!(same_origin(origin, same), "{same}");
+        }
+        for other in [
+            "http://usine.example.com:443",
+            "https://usine.example.com:8443",
+            "https://usine.example.com.evil.example",
+            "https://usine.example.com@evil.example",
+            "usine.example.com",
+            "",
+        ] {
+            assert!(!same_origin(origin, other), "{other}");
+            assert!(!same_origin(other, origin), "{other}");
+        }
+        assert!(!same_origin("usine.example.com", "usine.example.com"));
     }
 
     #[test]

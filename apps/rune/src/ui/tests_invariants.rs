@@ -353,6 +353,21 @@ fn sidebar_toggle_recording() -> motion_gate::Recording {
     r.rec
 }
 
+fn inspector_toggle_recording() -> motion_gate::Recording {
+    let (rt, _rx) = build_invariant_runtime("agent-detail", false);
+    let mut r = Run::new(rt, 120.0);
+    r.idle(1.0);
+    r.step();
+    for (label, open) in [("hide inspector", false), ("show inspector", true)] {
+        r.act(label, |rt| Run::tap(rt, "inspector-toggle"));
+        r.play(0.8);
+        assert_eq!(r.rt.state.inspector.is_open(), open, "{label}");
+    }
+    r.quiet();
+    r.play(1.2);
+    r.rec
+}
+
 fn run_drawer_open_close_recording() -> motion_gate::Recording {
     let (mut rt, _rx) = build_invariant_runtime("run-drawer", false);
     // Start with board settled and drawer closed, keeping active_run preloaded so opening
@@ -527,6 +542,10 @@ fn motion_gate_critical_transitions() {
         (
             "sidebar/toggle".to_owned(),
             Box::new(sidebar_toggle_recording),
+        ),
+        (
+            "inspector/toggle".to_owned(),
+            Box::new(inspector_toggle_recording),
         ),
         (
             "run-drawer/open-close".to_owned(),

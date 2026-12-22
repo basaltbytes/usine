@@ -361,7 +361,7 @@ fn main() -> ExitCode {
     .font_smoothing(FontSmoothing::Off)
     .standard_menus()
     .recover_panics(true)
-    .on_ready(move |_| {
+    .on_ready(move |window| {
         if started.replace(true) {
             return;
         }
@@ -383,8 +383,10 @@ fn main() -> ExitCode {
             register_desktop_url_scheme(&app_handle, cmd_tx.clone());
         }
         store_active_runtime(runtime);
+        let window = window.clone();
         app_handle.update(move |state, tx| {
             tx.instant();
+            state.attach_window(window);
             state.set_cmd_tx(cmd_tx);
         });
     })

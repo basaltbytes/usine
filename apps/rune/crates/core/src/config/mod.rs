@@ -1,13 +1,14 @@
 //! CLI options, desktop storage paths, atomic config persistence, and server discovery.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Component, Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+use serde_json::Value;
 use thiserror::Error;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
@@ -15,12 +16,15 @@ use uuid::Uuid;
 use crate::version_gate::{CLIENT_VERSION, UpdateChannel, default_update_channel};
 
 mod connections;
+mod file;
 mod reader;
 pub use reader::{DisclosureState, ReaderBookmark, ReaderMemory, ReadingAnchor};
 mod server_discovery;
 
 pub use crate::env::{REMOTE_TOKEN_ENV, SERVER_ENTRY_ENV};
 pub use connections::{ConnectionKind, SavedConnection, normalize_origin};
+pub(crate) use connections::{new_connection_id, same_origin};
+pub(crate) use file::{ConfigFile, MovedConnection, SaveError};
 pub(crate) use server_discovery::bundled_resource_dir_candidates;
 #[cfg(test)]
 use server_discovery::discover_server_entry_in;
@@ -45,6 +49,19 @@ pub const MAX_FOLDED_LANES: usize = 200;
 /// Canonical persistence key for a project's board lane fold preference.
 pub fn lane_fold_key(project: &str, lane_id: &str) -> String {
     format!("{project}/{lane_id}")
+}
+
+/// Whether `text` from `config.json` has the shape of an ID, a key chord, or a target, so that a
+/// message and the log can quote it. Any other text can be a secret in the wrong place: a message
+/// says where it is instead. The longest IDs are UUIDs, and a long text without a separator can be an API key.
+pub fn is_id_like(text: &str) -> bool {
+    const SEPARATORS: &str = "._-/#+";
+    text.len() <= 36
+        && text.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || SEPARATORS.contains(c))
+        && (text.len() <= 16 || text.contains(|c| SEPARATORS.contains(c)))
 }
 
 const APP_DIR_NAME: &str = "usine-rune";
@@ -355,49 +372,38 @@ impl DesktopPaths {
     }
 }
 
-/// User-level desktop client configuration persisted atomically to `config.json`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// User-level desktop client configuration saved in `config.json` by [`ConfigFile`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct PersistedConfig {
-    #[serde(default)]
     pub instance_dir: Option<PathBuf>,
-    #[serde(default)]
     pub recent_instances: Vec<PathBuf>,
-    #[serde(default)]
     pub folded_lanes: BTreeMap<String, bool>,
-    #[serde(default)]
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub folded_sidebar: BTreeSet<String>,
     pub connections: Vec<SavedConnection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub active_connection_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub update_channel: Option<UpdateChannel>,
+    #[serde(skip)]
+    pub operator: OperatorConfig,
+}
+
+/// What the operator writes in `config.json` by hand. The app reads it and never edits it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OperatorConfig {
+    /// The command that each chord runs.
+    pub keymap: Value,
+    /// The entries that each slot of the window shows, in order.
+    pub layout: Value,
+    /// The other values that the app can't read: where each one is, and what belongs there.
+    pub skipped: Vec<String>,
 }
 
 impl PersistedConfig {
     /// Loads persisted configuration from `path`, returning default when the file does not exist.
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
-        let raw = match fs::read_to_string(path) {
-            Ok(raw) => raw,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
-            Err(source) => {
-                return Err(ConfigError::Io {
-                    path: path.to_path_buf(),
-                    source,
-                });
-            }
-        };
-        let mut parsed: Self = serde_json::from_str(&raw).map_err(|source| ConfigError::Json {
-            path: path.to_path_buf(),
-            source,
-        })?;
-        parsed.recent_instances.truncate(MAX_RECENT_INSTANCES);
-        while parsed.folded_lanes.len() > MAX_FOLDED_LANES {
-            if let Some(first) = parsed.folded_lanes.keys().next().cloned() {
-                parsed.folded_lanes.remove(&first);
-            } else {
-                break;
-            }
-        }
-        Ok(parsed)
+        file::load(path)
     }
 
     /// Loads persisted configuration, logging and returning default on read or parse errors.
@@ -411,13 +417,9 @@ impl PersistedConfig {
         }
     }
 
-    /// Persists configuration atomically using a temporary sibling file and rename.
-    pub fn save(&self, path: &Path) -> Result<(), ConfigError> {
-        let bytes = serde_json::to_vec_pretty(self).map_err(|source| ConfigError::Json {
-            path: path.to_path_buf(),
-            source,
-        })?;
-        atomic_write(path, &bytes)
+    #[cfg(test)]
+    pub(crate) fn save(&self, path: &Path) -> Result<(), SaveError> {
+        ConfigFile::open(path.to_path_buf()).save(|values| *values = self.clone())
     }
 
     /// Sets the active instance directory and moves it to the front of `recent_instances`.
@@ -441,6 +443,16 @@ impl PersistedConfig {
             }
         }
     }
+
+    /// Records whether a sidebar section or group is folded. An open one leaves no entry.
+    pub fn set_sidebar_folded(&mut self, key: String, folded: bool) {
+        if folded {
+            self.folded_sidebar.insert(key);
+        } else {
+            self.folded_sidebar.remove(&key);
+        }
+    }
+
     /// Returns the active update channel, falling back to the build's default channel.
     pub fn resolved_update_channel(&self) -> UpdateChannel {
         self.update_channel.unwrap_or_else(default_update_channel)
@@ -449,6 +461,18 @@ impl PersistedConfig {
 
 /// Writes `bytes` atomically to `path` via a unique temp file in the same directory.
 pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
+    write_atomically(path, bytes, None, || true).map(drop)
+}
+
+/// Writes as [`atomic_write`] does. On Unix the file gets `permissions` before it holds anything;
+/// elsewhere it has the ones of a new file. Returns `false`, and leaves `path` alone, when
+/// `proceed`, which runs just before the new file takes its place, returns `false`.
+fn write_atomically(
+    path: &Path,
+    bytes: &[u8],
+    permissions: Option<fs::Permissions>,
+    proceed: impl FnOnce() -> bool,
+) -> Result<bool, ConfigError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|source| ConfigError::Io {
             path: parent.to_path_buf(),
@@ -460,6 +484,9 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ConfigError>
 
     let write_result = (|| -> io::Result<()> {
         let mut file = File::create(&tmp_path)?;
+        if let Some(permissions) = permissions.filter(|_| cfg!(unix)) {
+            file.set_permissions(permissions)?;
+        }
         file.write_all(bytes)?;
         file.sync_all()?;
         Ok(())
@@ -475,6 +502,12 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ConfigError>
         });
     }
 
+    if !proceed() {
+        if let Err(rm_err) = fs::remove_file(&tmp_path) {
+            debug!(path = %tmp_path.display(), error = %rm_err, "Failed to clean up unused temp file");
+        }
+        return Ok(false);
+    }
     if let Err(source) = fs::rename(&tmp_path, path) {
         if let Err(rm_err) = fs::remove_file(&tmp_path) {
             debug!(path = %tmp_path.display(), error = %rm_err, "Failed to clean up temp file after rename error");
@@ -485,7 +518,7 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ConfigError>
         });
     }
 
-    Ok(())
+    Ok(true)
 }
 
 /// Resolves the initial instance directory from CLI override, persisted choice, or default path.

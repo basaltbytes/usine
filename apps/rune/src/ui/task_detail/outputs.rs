@@ -9,7 +9,9 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, TaskState, full_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{open_external_url, panel_card, section_heading, surface_card};
+use crate::ui::components::{
+    Pill, open_external_url, panel_card, section_heading, surface_card, tone_pill,
+};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
 
 /// Returns whether `output` is a compiled Balade walkthrough (`type == "balade.walkthrough"`).
@@ -216,19 +218,7 @@ pub fn other_outputs_section(
                     .font(theme.mono_sm())
                     .color(theme.colors.text),
             )
-            .child(
-                row()
-                    .h(18.0)
-                    .px(6.0)
-                    .center_y()
-                    .radius(999.0)
-                    .fill(theme.colors.surface)
-                    .child(
-                        text(output.output_type.clone())
-                            .font(theme.kit.ty.small)
-                            .color(theme.colors.text_secondary),
-                    ),
-            );
+            .child(Pill::new(output.output_type.clone()).build(theme));
 
         if let Some(commit) = &output.commit {
             meta = meta.child(
@@ -251,19 +241,7 @@ pub fn other_outputs_section(
         );
 
         if output.stale {
-            meta = meta.child(
-                row()
-                    .h(18.0)
-                    .px(6.0)
-                    .center_y()
-                    .radius(999.0)
-                    .fill(theme.colors.warning.alpha(0.14))
-                    .child(
-                        text("Stale")
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.warning),
-                    ),
-            );
+            meta = meta.child(tone_pill("Stale", theme.colors.warning, theme));
         }
 
         let rid = output.run_id.clone();

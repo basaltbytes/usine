@@ -1,6 +1,5 @@
 use super::*;
-use crate::theme::tone_border;
-use crate::ui::components::surface_card;
+use crate::ui::components::{surface_card, tone_pill, worker_pill};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_chapter_row(
@@ -246,26 +245,7 @@ pub(super) fn chapter_header_el(
     let mut meta = row().w_full().gap(12.0).center_y().flex_wrap();
     if let Some(attempt) = &chapter.attempt {
         // Worker badge
-        meta = meta.child(
-            row()
-                .h(20.0)
-                .px(6.0)
-                .gap(4.0)
-                .center_y()
-                .radius(theme.kit.radius.xs)
-                .fill(theme.colors.surface)
-                .border(1.0, theme.colors.border_subtle)
-                .child(
-                    text("Worker")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint),
-                )
-                .child(
-                    text(attempt.worker.clone())
-                        .font(theme.mono_sm())
-                        .color(theme.colors.info),
-                ),
-        );
+        meta = meta.child(worker_pill(&attempt.worker, theme));
 
         // Brain spec with dynamic harness label
         let h_label = harness_label_for(state, &attempt.brain.harness);
@@ -289,19 +269,8 @@ pub(super) fn chapter_header_el(
 
         if let Some(reattached) = attempt.reattached_at.as_deref() {
             meta = meta.child(
-                row()
-                    .h(18.0)
-                    .px(6.0)
-                    .center_y()
-                    .radius(999.0)
-                    .fill(theme.colors.warning.alpha(0.14))
-                    .border(1.0, tone_border(theme.colors.warning))
-                    .help(format!("Reattached {}", full_time_label(reattached)))
-                    .child(
-                        text("Reattached")
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.warning),
-                    ),
+                tone_pill("Reattached", theme.colors.warning, theme)
+                    .help(format!("Reattached {}", full_time_label(reattached))),
             );
         }
 

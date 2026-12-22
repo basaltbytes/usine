@@ -36,6 +36,19 @@ fn gate_key(scene: &str) -> Option<&'static str> {
     }
 }
 
+/// Agent and worker pages have a slim header with the file path instead of a page title.
+fn is_document(scene: &str) -> bool {
+    matches!(
+        scene,
+        "agent-detail"
+            | "agent-detail-unsaved"
+            | "worker-detail"
+            | "editor-9"
+            | "editor-99"
+            | "editor-1000"
+    )
+}
+
 #[test]
 fn editor_gutter_numbers_the_last_line_and_widens_with_more_digits() {
     let mut previous_width = 0.0;
@@ -87,7 +100,7 @@ fn page_titles_actions_and_content_align_at_both_widths() {
     let heading = UsineTheme::mocha().heading_xl();
     for size in SIZES {
         for &(scene, _) in scenes() {
-            if gate_key(scene).is_some() {
+            if gate_key(scene).is_some() || is_document(scene) {
                 continue;
             }
             let (rt, _rx) = mount_scene(scene, size, |_| {});
@@ -110,17 +123,22 @@ fn page_titles_actions_and_content_align_at_both_widths() {
                 .iter()
                 .filter(|e| e.key.as_deref() == Some("page-title"))
                 .collect();
-            let split = matches!(scene, "conversations" | "conversations-read-only");
-            assert_eq!(titles.len(), if split { 2 } else { 1 }, "{context}");
-            for (idx, title) in titles.iter().enumerate() {
-                let x = if idx == 0 {
-                    main.rect[0] + 25.0
-                } else {
-                    let list = keyed(&elements, "conv-list-pane");
-                    list.rect[0] + list.rect[2] + 24.0
-                };
-                assert_eq!(title.rect[0], x, "{context}");
-                assert_eq!(title.rect[1], title_top, "{context}");
+            assert_eq!(titles.len(), 1, "{context}");
+            let available: f32 = if size.0 == 1360.0 { 1049.0 } else { 649.0 };
+            // A conversation reads in a centered column, and its title scrolls with the messages.
+            let conversation = scene.starts_with("conversations");
+            let column = if conversation {
+                available.min(712.0)
+            } else {
+                available
+            };
+            let scrolls_away = matches!(scene, "conversations" | "conversations-read-only");
+            for title in &titles {
+                let x = main.rect[0] + 25.0 + (available - column) / 2.0;
+                assert!((title.rect[0] - x).abs() <= 0.5, "{context}");
+                if !scrolls_away {
+                    assert_eq!(title.rect[1], title_top, "{context}");
+                }
                 assert_eq!(title.role, "heading", "{context}");
                 let style = title.text_style.as_ref().expect("title typography");
                 assert_eq!(
@@ -142,10 +160,7 @@ fn page_titles_actions_and_content_align_at_both_widths() {
                 );
             }
             let header = keyed(&elements, "page-header");
-            if !split && scene != "conversations-empty" {
-                let available: f32 = if size.0 == 1360.0 { 1067.0 } else { 667.0 };
-                assert_eq!(header.rect[2], available, "{context}");
-            }
+            assert_eq!(header.rect[2], column, "{context}");
             check_page_content(scene, &elements, header, &context);
             for button in elements.iter().filter(|e| is_page_action(&elements, e)) {
                 check_action(button, titles[0], &context);
@@ -242,10 +257,7 @@ fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInf
     if elements
         .iter()
         .any(|e| e.key.as_deref() == Some("setup-content"))
-        || matches!(
-            scene,
-            "conversations" | "conversations-read-only" | "conversations-empty"
-        )
+        || scene.starts_with("conversations")
     {
         assert!(statuses.is_empty(), "{context}");
     } else {
@@ -307,33 +319,6 @@ fn task_tabs_stay_in_place_when_switching_views() {
     }
 }
 
-#[test]
-fn conversations_pane_header_dividers_meet() {
-    for size in SIZES {
-        for unread in [0, 1] {
-            let (rt, _rx) = mount_scene("conversations", size, |s| {
-                s.conversation_ui.unread = Some(unread);
-            });
-            let elements = rt.elements();
-            let bands: Vec<_> = elements
-                .iter()
-                .filter(|e| e.key.as_deref() == Some("page-header"))
-                .map(|header| &elements[header.parent.expect("pane header band")])
-                .collect();
-            assert_eq!(bands.len(), 2);
-            assert_eq!(
-                bands[0].rect[1], bands[1].rect[1],
-                "{size:?} unread={unread}"
-            );
-            assert_eq!(
-                bottom(bands[0]),
-                bottom(bands[1]),
-                "{size:?} unread={unread}"
-            );
-        }
-    }
-}
-
 pub(super) fn ancestors<'a>(
     elements: &'a [ElementInfo],
     el: &ElementInfo,
@@ -353,6 +338,17 @@ fn overlaps(parent: &ElementInfo, child: &ElementInfo, side: usize) -> bool {
         && a[axis + 2].min(b[axis + 2]) - a[axis].max(b[axis]) >= parent.rect[axis + 2] / 2.0
 }
 
+/// `el` with the part of its rect that `viewport` shows, or `None` when it shows none.
+fn clipped_to(viewport: &ElementInfo, el: ElementInfo) -> Option<ElementInfo> {
+    let ([x, y, end, foot], [left, top, right, bottom]) = (edges(viewport.rect), edges(el.rect));
+    let (left, top) = (left.max(x), top.max(y));
+    let (right, bottom) = (right.min(end), bottom.min(foot));
+    (right > left && bottom > top).then_some(ElementInfo {
+        rect: [left, top, right - left, bottom - top],
+        ..el
+    })
+}
+
 #[test]
 fn scene_borders_stay_visible_and_use_theme_colors() {
     for size in SIZES {
@@ -361,7 +357,7 @@ fn scene_borders_stay_visible_and_use_theme_colors() {
             let elements = rt.elements();
             let context = format!("{name} {size:?}");
             check_colors(&mut rt, &elements, &context);
-            let mut covered = BTreeMap::<usize, [Option<&ElementInfo>; 4]>::new();
+            let mut covered = BTreeMap::<usize, [Option<ElementInfo>; 4]>::new();
             for el in &elements {
                 if el.key.as_deref() == Some("page-header")
                     && !ancestors(&elements, el).any(|i| elements[i].scroll_axes[1])
@@ -380,20 +376,28 @@ fn scene_borders_stay_visible_and_use_theme_colors() {
                 if el.fill.a <= 0.0 {
                     continue;
                 }
+                // A viewport hides what is scrolled out of it only from the parents around it.
+                let mut shown = el.clone();
                 for index in ancestors(&elements, el) {
                     let parent = &elements[index];
+                    if parent.scroll_axes.contains(&true) {
+                        let Some(part) = clipped_to(parent, shown) else {
+                            break;
+                        };
+                        shown = part;
+                    }
                     if parent.key.as_deref() == Some("page-container") {
                         assert!(
-                            el.rect[0] != parent.rect[0] && el.rect[1] != parent.rect[1],
+                            shown.rect[0] != parent.rect[0] && shown.rect[1] != parent.rect[1],
                             "{context} {} covers a shell divider",
                             el.path
                         );
                     }
                     if parent.border_color.is_some() && el.fill.a >= 0.1 {
-                        check_top_corners(&mut rt, parent, el, &context);
+                        check_top_corners(&mut rt, parent, &shown, &context);
                         for side in 0..4 {
-                            if overlaps(parent, el, side) {
-                                covered.entry(index).or_default()[side] = Some(el);
+                            if overlaps(parent, &shown, side) {
+                                covered.entry(index).or_default()[side] = Some(shown.clone());
                             }
                         }
                     }
@@ -472,7 +476,7 @@ fn drawn_edges(rt: &Runtime<AppState>, el: &ElementInfo) -> [bool; 4] {
 fn check_edges(
     rt: &mut Runtime<AppState>,
     parent: &ElementInfo,
-    children: [Option<&ElementInfo>; 4],
+    children: [Option<ElementInfo>; 4],
     context: &str,
 ) {
     let drawn = drawn_edges(rt, parent);
@@ -789,6 +793,7 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
         ty.small,
         ty.small_medium,
         theme.body(),
+        theme.document_text(),
         ty.body_medium,
         ty.mono,
         theme.mono_sm(),

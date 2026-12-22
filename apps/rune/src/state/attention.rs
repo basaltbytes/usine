@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use usine_rune_core::api::types::{FactoryOverview, NeedView, StallReasonView};
+use usine_rune_core::api::types::{FactoryOverview, NeedView, RunSummaryView, StallReasonView};
 use usine_rune_core::commands::{AppCommand, AttentionTarget, RunActionKind};
 
 use super::AppState;
@@ -139,6 +139,28 @@ impl AppState {
         }
     }
 
+    /// Finds a run in the reads that every page keeps: projects, their boards, and the desk.
+    pub(crate) fn run_summary(&self, id: &str) -> Option<&RunSummaryView> {
+        self.overview
+            .iter()
+            .flat_map(|o| o.projects())
+            .chain(self.projects.values())
+            .flat_map(|project| {
+                let cards = project.board.lanes.iter().flat_map(|lane| lane.items());
+                let carded = cards.filter_map(|card| card.run.as_ref());
+                project.runs.iter().flatten().chain(carded)
+            })
+            .chain(self.desk.running.iter().map(|entry| &entry.run))
+            .chain(self.desk.last_outcomes.iter().map(|entry| &entry.run))
+            .chain(
+                self.desk
+                    .not_moving
+                    .iter()
+                    .filter_map(|entry| entry.stall_run()),
+            )
+            .find(|run| run.id == id)
+    }
+
     pub(crate) fn need_time<'a>(
         &'a self,
         need: &'a NeedView,
@@ -149,23 +171,7 @@ impl AppState {
         if let Some(last) = need.last_answered_at() {
             return Some((Some("Last answered"), last));
         }
-        if let Some(id) = need.run_id()
-            && let Some(run) = self
-                .overview
-                .iter()
-                .flat_map(|o| o.projects())
-                .chain(self.projects.values())
-                .flat_map(|project| project.runs.iter().flatten())
-                .chain(self.desk.running.iter().map(|entry| &entry.run))
-                .chain(self.desk.last_outcomes.iter().map(|entry| &entry.run))
-                .chain(
-                    self.desk
-                        .not_moving
-                        .iter()
-                        .filter_map(|entry| entry.stall_run()),
-                )
-                .find(|run| run.id == id)
-        {
+        if let Some(run) = need.run_id().and_then(|id| self.run_summary(id)) {
             return Some((None, run.closed_at.as_deref().unwrap_or(&run.opened_at)));
         }
         self.attention_first_seen

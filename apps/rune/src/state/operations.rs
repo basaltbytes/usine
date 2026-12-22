@@ -11,7 +11,58 @@ pub struct OperationCall {
     pub repository: Option<String>,
 }
 
+/// Writes a string bare unless it could be taken for another value or run into the next one.
+/// Everything else is JSON.
+fn readable(value: &Value) -> String {
+    match value {
+        Value::String(text)
+            if !text.is_empty()
+                && !text.contains(['&', '=', '"'])
+                && serde_json::from_str::<Value>(text).is_err() =>
+        {
+            text.clone()
+        }
+        _ => with_sorted_keys(value).to_string(),
+    }
+}
+
+fn with_sorted_keys(value: &Value) -> Value {
+    match value {
+        Value::Object(fields) => {
+            let mut fields: Vec<(&String, &Value)> = fields.iter().collect();
+            fields.sort_by_key(|(name, _)| *name);
+            let fields = fields.into_iter();
+            Value::Object(
+                fields
+                    .map(|(k, v)| (k.clone(), with_sorted_keys(v)))
+                    .collect(),
+            )
+        }
+        Value::Array(items) => Value::Array(items.iter().map(with_sorted_keys).collect()),
+        _ => value.clone(),
+    }
+}
+
 impl OperationCall {
+    /// Names this operation on the entry `need` for a key binding, with everything that sets it
+    /// apart from another choice there: `usine.pick_outcome/need-9?outcome=ship&runId=run-9`.
+    pub(crate) fn command_target(&self, need: &str) -> String {
+        let mut details: Vec<String> = self
+            .parameters
+            .iter()
+            .map(|(name, value)| format!("{name}={}", readable(value)))
+            .collect();
+        // The server can send parameters in any order.
+        details.sort();
+        details.extend(self.repository.iter().map(|name| format!("@{name}")));
+        let mut target = format!("{}/{need}", self.operation);
+        for (index, detail) in details.iter().enumerate() {
+            target.push(if index == 0 { '?' } else { '&' });
+            target.push_str(detail);
+        }
+        target
+    }
+
     fn run_id(&self) -> Option<&str> {
         self.parameters.get("runId")?.as_str()
     }

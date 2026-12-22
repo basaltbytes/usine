@@ -1,6 +1,6 @@
 //! Contextual Run actions (`ActionPlan`, `PlannedAction`, primary/secondary/overflow bar).
 
-use rune::{Cursor, El, TextEdit, col, row, text};
+use rune::{Cursor, El, TextEdit, Tx, col, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Placement, Popover,
     SelectState,
@@ -10,9 +10,10 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
+use crate::commands::page::{self, PageButton, Takes};
+use crate::commands::{CommandId, ids};
 use crate::state::{AppState, RunEditFormState, RunEditIntent};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::palette::page::{self, PageButton};
 
 use super::{RUN_AGAIN_BLOCKED_NOTE, RunTarget, harness_label_for, inline_error_el};
 
@@ -60,6 +61,19 @@ impl PlannedAction {
                 question: false, ..
             } => "Mark resolved",
             Self::Cancel => "Cancel run",
+        }
+    }
+
+    fn command(&self) -> CommandId {
+        match self {
+            Self::Approve => ids::RUN_APPROVE,
+            Self::Retry => ids::RUN_RETRY,
+            Self::RetryCurrentAgent => ids::RUN_RETRY_WITH_CURRENT_AGENT,
+            Self::EditRetry => ids::RUN_EDIT_AND_RETRY,
+            Self::RunAgain => ids::RUN_AGAIN,
+            Self::EditRunAgain => ids::RUN_EDIT_AND_RUN_AGAIN,
+            Self::Resolve { .. } => ids::RUN_RESOLVE,
+            Self::Cancel => ids::RUN_CANCEL,
         }
     }
 
@@ -269,7 +283,11 @@ pub fn contextual_actions_el(
             page::refusal("Run actions", reason.clone());
         }
         for action in plan.primary.iter().chain(&plan.secondary).chain(&plan.more) {
-            page::register_action(action.label(), planned_handler(action, run, target));
+            page::command(
+                action.command(),
+                action.label(),
+                planned_handler(action, run, target),
+            );
         }
     }
     let more_open = target.actions_more_open(state);
@@ -348,7 +366,7 @@ pub fn contextual_actions_el(
                     .variant(ButtonVariant::Neutral)
                     .control_size(target.action_size())
                     .help("After CI on the same head passes, apply the labels that the CI wait records and mark the failure resolved")
-                    .page_action("Apply CI labels", !busy, move |s: &mut AppState| {
+                    .page_action(ids::RUN_APPLY_CI_LABELS, "Apply CI labels", Takes::unless(busy, true), move |s: &mut AppState| {
                         target.begin_action(s, "Applying CI labels…");
                         s.send(AppCommand::RunAction {
                             run_id: rid.clone(),
@@ -448,7 +466,7 @@ pub fn contextual_actions_el(
                     .help(format!(
                         "Apply the label changes of outcome {outcome}, record it, and close the run as succeeded"
                     ))
-                    .page_action(format!("Pick {outcome}"), !busy, move |s: &mut AppState| {
+                    .page_action(ids::RUN_PICK_OUTCOME.on(outcome), format!("Pick {outcome}"), Takes::unless(busy, true), move |s: &mut AppState| {
                         target.begin_action(s, "Applying the outcome…");
                         s.send(AppCommand::RunAction {
                             run_id: rid.clone(),
@@ -528,8 +546,8 @@ fn build_planned_button(
     let mut btn = Button::new(action.label())
         .variant(variant)
         .control_size(target.action_size())
-        .disabled(busy)
-        .on_press(planned_handler(action, run, target));
+        .disabled(busy || !page::runs(&action.command().into()))
+        .on_press_tx(planned_press(action, run, target));
     if matches!(action, PlannedAction::Approve) {
         btn = btn.icon(&icons::CHECK);
     }
@@ -545,6 +563,7 @@ fn build_overflow_menu_item(
 ) -> El {
     let prefix = target.key_prefix();
     let key = format!("{prefix}-more-{}", action.key_slug());
+    let refused = busy || !page::runs(&action.command().into());
     let is_danger = matches!(action, PlannedAction::Cancel);
     let ink = if is_danger {
         theme.colors.run_failed
@@ -565,7 +584,7 @@ fn build_overflow_menu_item(
         .center_y()
         .radius(theme.kit.radius.sm)
         .hover(hover_bg)
-        .cursor(if busy {
+        .cursor(if refused {
             Cursor::Default
         } else {
             Cursor::Pointer
@@ -576,17 +595,28 @@ fn build_overflow_menu_item(
                 .color(ink),
         );
 
-    if !busy {
-        item = item.on_press(planned_handler(action, run, target));
+    if !refused {
+        item = item.on_press_tx(planned_press(action, run, target));
     }
     item
+}
+
+fn planned_press(
+    action: &PlannedAction,
+    run: &RunView,
+    target: RunTarget,
+) -> impl Fn(&mut AppState, &mut Tx) + Clone + use<> {
+    let handler = planned_handler(action, run, target);
+    page::press(action.command(), move |s: &mut AppState, _: &mut Tx| {
+        handler(s);
+    })
 }
 
 fn planned_handler(
     action: &PlannedAction,
     run: &RunView,
     target: RunTarget,
-) -> impl Fn(&mut AppState) + use<> {
+) -> impl Fn(&mut AppState) + Clone + use<> {
     let action = action.clone();
     let id = run.id.clone();
     let task = run.task.clone();

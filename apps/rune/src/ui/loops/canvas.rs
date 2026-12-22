@@ -9,12 +9,14 @@ use usine_rune_core::flow::{
     same_label, sample_rounded_polyline, split_dashed,
 };
 
+use crate::commands::{CommandId, ids};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::with_shortcut_help;
 use crate::ui::loops::nodes::{
     LoopNodeProps, label_node, lifted_accent_color, loop_node, new_label_node,
 };
-use crate::ui::loops::state::{DRAWER_WIDTH, FlowSceneData, ZOOM_STEP, close_loop_drawer};
+use crate::ui::loops::state::{DRAWER_WIDTH, FlowSceneData, close_loop_drawer};
 
 /// Renders the interactive Flow canvas viewport with edges, nodes, and top-left outline controls.
 pub fn view(
@@ -169,7 +171,7 @@ pub fn view(
         viewport = viewport.child(shield);
     }
 
-    viewport.child(hud_controls(&scene.layout, theme))
+    viewport.child(hud_controls(state))
 }
 
 fn handle_canvas_drag(
@@ -403,10 +405,12 @@ fn hud_outline_btn(
     key: &str,
     glyph: &'static rune::Icon,
     tip: &'static str,
-    theme: &UsineTheme,
-    action: impl Fn(&mut AppState, &mut Tx) + 'static,
+    command: CommandId,
+    state: &AppState,
 ) -> El {
-    row()
+    let theme = &state.theme;
+    let chord = state.commands.chord(command.clone());
+    let button = row()
         .key(key)
         .size(28.0, 28.0)
         .center()
@@ -416,53 +420,39 @@ fn hud_outline_btn(
         .hover(theme.colors.surface)
         .cursor(Cursor::Pointer)
         .help(tip)
-        .on_press_tx(action)
-        .child(icon(glyph, 14.0).color(theme.colors.text_secondary))
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            s.run_command(command.clone(), tx);
+        })
+        .child(icon(glyph, 14.0).color(theme.colors.text_secondary));
+    with_shortcut_help(button, chord)
 }
 
-fn hud_controls(layout: &usine_rune_core::flow::FlowLayout, theme: &UsineTheme) -> El {
-    let layout_for_fit = layout.clone();
-    let zoom_in_btn = hud_outline_btn(
-        "flow-zoom-in",
-        &icons::ZOOM_IN,
-        "Zoom in (+)",
-        theme,
-        |s, tx| {
-            s.loops_ui.zoom_center(ZOOM_STEP);
-            tx.live_only();
-        },
-    );
-
-    let zoom_out_btn = hud_outline_btn(
-        "flow-zoom-out",
-        &icons::ZOOM_OUT,
-        "Zoom out (-)",
-        theme,
-        |s, tx| {
-            s.loops_ui.zoom_center(1.0 / ZOOM_STEP);
-            tx.live_only();
-        },
-    );
-
-    let fit_btn = hud_outline_btn(
-        "flow-zoom-fit",
-        &icons::FIT_IN,
-        "Fit the flow in view (0)",
-        theme,
-        move |s, tx| {
-            let drawer_open = s.loops_ui.drawer_loop.is_some();
-            s.loops_ui.fit_to_layout(&layout_for_fit, drawer_open);
-            tx.live_only();
-        },
-    );
-
+fn hud_controls(state: &AppState) -> El {
     row()
         .key("flow-hud")
         .pin(Some(16.0), Some(12.0), None, None)
         .gap(4.0)
         .center_y()
         .wheel_passes_below()
-        .child(zoom_in_btn)
-        .child(zoom_out_btn)
-        .child(fit_btn)
+        .child(hud_outline_btn(
+            "flow-zoom-in",
+            &icons::ZOOM_IN,
+            "Zoom in",
+            ids::FLOW_ZOOM_IN,
+            state,
+        ))
+        .child(hud_outline_btn(
+            "flow-zoom-out",
+            &icons::ZOOM_OUT,
+            "Zoom out",
+            ids::FLOW_ZOOM_OUT,
+            state,
+        ))
+        .child(hud_outline_btn(
+            "flow-zoom-fit",
+            &icons::FIT_IN,
+            "Fit the flow in view",
+            ids::FLOW_FIT,
+            state,
+        ))
 }

@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::fs;
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
@@ -191,6 +192,264 @@ fn persisted_config_round_trips_with_and_without_update_channel() {
         loaded_stable.resolved_update_channel(),
         UpdateChannel::Stable
     );
+}
+
+/// Catches a toast or a log line that shows a secret written in the wrong place of the file.
+#[test]
+fn a_skipped_value_is_named_and_never_quoted() {
+    let tmp = TempDir::new().expect("temp dir");
+    let path = tmp.path().join("config.json");
+    let remote = |field: &str, value: Value| {
+        let mut entry = serde_json::json!({
+            "id": "a", "name": "A", "kind": "remote", "origin": "https://a.example"
+        });
+        entry[field] = value;
+        serde_json::json!({ "connections": [entry] })
+    };
+    let secret = || Value::from("https://me:s3cret@h.example");
+    for (config, name) in [
+        (
+            serde_json::json!({ "connections": [secret()] }),
+            "connections[0] (",
+        ),
+        (remote("kind", secret()), "connections[0].kind ("),
+        (remote("origin", Value::from(5)), "connections[0].origin ("),
+        (
+            remote("last_used_at", secret()),
+            "connections[0].last_used_at (",
+        ),
+        (
+            serde_json::json!({ "folded_lanes": { "core/x": secret() } }),
+            "folded_lanes[\"core/x\"] (",
+        ),
+        (
+            serde_json::json!({ "folded_lanes": { "core/x": true, "https://me:s3cret@h.example": 1 } }),
+            "folded_lanes[1] (",
+        ),
+        (
+            serde_json::json!({ "update_channel": secret() }),
+            "update_channel (",
+        ),
+        (
+            serde_json::json!({ "recent_instances": secret() }),
+            "recent_instances (",
+        ),
+    ] {
+        fs::write(&path, config.to_string()).expect("write config");
+        let loaded = PersistedConfig::load(&path).expect("load config");
+        let skipped = loaded.operator.skipped.join(" ");
+        assert!(skipped.starts_with(name), "{skipped}");
+        assert!(skipped.contains("expected"), "{skipped}");
+        assert!(!skipped.contains("s3cret"), "{skipped}");
+    }
+
+    fs::write(&path, secret().to_string()).expect("write config");
+    let error = PersistedConfig::load(&path).expect_err("not an object");
+    assert!(!error.to_string().contains("s3cret"), "{error}");
+}
+
+/// Catches a save that writes over an edit that another program saved during it.
+#[test]
+fn a_save_starts_over_when_the_file_changes_during_it() {
+    let tmp = TempDir::new().expect("temp dir");
+    let path = tmp.path().join("config.json");
+    fs::write(&path, "{}").expect("write config");
+    let mut file = ConfigFile::open(path.clone());
+
+    let edit = r#"{ "keymap": { "mod+j": "palette.open" } }"#;
+    let edited = Cell::new(false);
+    file.save(|config| {
+        if !edited.replace(true) {
+            fs::write(&path, edit).expect("edit config");
+        }
+        config.set_sidebar_folded("agents".to_owned(), true);
+    })
+    .expect("save");
+    let saved = fs::read_to_string(&path).expect("read config");
+    assert!(saved.contains("palette.open"), "{saved}");
+    assert!(saved.contains("agents"), "{saved}");
+
+    // A program that never stops writing makes the save fail.
+    let edits = Cell::new(0);
+    let result = file.save(|config| {
+        edits.set(edits.get() + 1);
+        fs::write(&path, format!(r#"{{ "keymap": {} }}"#, edits.get())).expect("edit config");
+        config.set_sidebar_folded("workers".to_owned(), true);
+    });
+    assert!(result.is_err());
+    assert!(file.failure().is_some());
+    let saved = fs::read_to_string(&path).expect("read config");
+    assert_eq!(saved, format!(r#"{{ "keymap": {} }}"#, edits.get()));
+}
+
+/// Catches a fold that comes back after the operator undid it, because it was made while the file
+/// was invalid.
+#[test]
+fn a_waiting_change_that_is_undone_stays_undone() {
+    let tmp = TempDir::new().expect("temp dir");
+    let path = tmp.path().join("config.json");
+    let valid = PersistedConfig::default();
+    valid.save(&path).expect("write config");
+    let text = fs::read_to_string(&path).expect("read config");
+    let mut file = ConfigFile::open(path.clone());
+
+    fs::write(&path, format!("{text},")).expect("break config");
+    file.keep(|config| config.set_sidebar_folded("agents".to_owned(), true));
+    fs::write(&path, &text).expect("correct config");
+    file.keep(|config| config.set_sidebar_folded("agents".to_owned(), false));
+    file.keep(|config| config.set_sidebar_folded("workers".to_owned(), true));
+    let saved = fs::read_to_string(&path).expect("read config");
+    assert!(saved.contains("workers"), "{saved}");
+    assert!(!saved.contains("agents"), "{saved}");
+}
+
+/// Catches a save that replaces the file while an editor, which emptied it first, still writes it.
+#[test]
+fn a_file_that_was_just_emptied_is_left_to_its_editor() {
+    let tmp = TempDir::new().expect("temp dir");
+    let path = tmp.path().join("config.json");
+    fs::write(&path, r#"{ "keymap": { "mod+j": "view.refresh" } }"#).expect("write config");
+    let mut file = ConfigFile::open(path.clone());
+    let fold = |config: &mut PersistedConfig| config.set_sidebar_folded("agents".to_owned(), true);
+
+    fs::write(&path, "").expect("empty config");
+    file.keep(fold);
+    assert!(file.failure().is_some());
+    assert_eq!(fs::read_to_string(&path).expect("read config"), "");
+
+    fs::write(&path, r#"{ "keymap": { "mod+j": "palette.open" } }"#).expect("write config");
+    file.reload();
+    assert_eq!(file.failure(), None);
+    let saved = fs::read_to_string(&path).expect("read config");
+    assert!(saved.contains("palette.open"), "{saved}");
+    assert!(saved.contains("agents"), "{saved}");
+
+    // A file that stays empty is written again by the save after that.
+    fs::write(&path, "").expect("empty config");
+    assert!(file.save(fold).is_err());
+    file.save(fold).expect("save");
+    let saved = fs::read_to_string(&path).expect("read config");
+    assert!(saved.contains("agents"), "{saved}");
+}
+
+/// Catches a Reload that erases the key bindings and the layout, when the alert asks for it because
+/// another program emptied the file.
+#[test]
+fn reload_writes_an_emptied_file_again_with_the_operators_settings() {
+    let tmp = TempDir::new().expect("temp dir");
+    let path = tmp.path().join("config.json");
+    let own = serde_json::json!({
+        "keymap": { "mod+j": "view.refresh" }, "layout": { "status_bar": ["running"] }
+    });
+    let refused: [fn(&mut ConfigFile); 2] = [
+        |file| file.keep(|config| config.set_sidebar_folded("agents".to_owned(), true)),
+        |file| assert!(file.save(|config| config.connections.clear()).is_err()),
+    ];
+    for refused in refused {
+        fs::write(&path, own.to_string()).expect("write config");
+        let mut file = ConfigFile::open(path.clone());
+        fs::write(&path, "").expect("empty config");
+        refused(&mut file);
+        assert!(file.failure().is_some());
+
+        file.reload();
+        assert_eq!(file.failure(), None);
+        let saved = saved_config(&path);
+        assert_eq!(saved["keymap"], own["keymap"]);
+        assert_eq!(saved["layout"], own["layout"]);
+        assert_eq!(file.values().operator.keymap, own["keymap"]);
+    }
+}
+
+fn saved_config(path: &Path) -> Value {
+    let text = fs::read_to_string(path).expect("read config");
+    serde_json::from_str(&text).expect("valid config")
+}
+
+fn remote_entry(id: &str) -> Value {
+    serde_json::json!({
+        "id": id, "name": id, "kind": "remote", "origin": format!("https://{id}.example")
+    })
+}
+
+/// Catches a save that erases what the operator noted in a connection, or that moves a wrong entry,
+/// so that the message about it names another one.
+#[test]
+fn a_save_changes_only_its_own_keys_of_a_connection() {
+    let tmp = TempDir::new().expect("temp dir");
+    let path = tmp.path().join("config.json");
+    let mut entries = ["a", "b", "c"].map(remote_entry);
+    entries[0]["origin"] = Value::from(5);
+    entries[1]["note"] = Value::from("mine");
+    let config = serde_json::json!({ "connections": entries, "active_connection_id": "b" });
+    fs::write(&path, config.to_string()).expect("write config");
+
+    let mut file = ConfigFile::open(path.clone());
+    let fold = |config: &mut PersistedConfig| config.set_sidebar_folded("agents".to_owned(), true);
+    file.save(fold).expect("save a fold");
+    assert_eq!(saved_config(&path)["connections"], config["connections"]);
+    let skipped = file.values().operator.skipped.join(" ");
+    assert!(skipped.contains("connections[0].origin"), "{skipped}");
+
+    file.save(|config| config.rename_connection("b", "Renamed".to_owned()))
+        .expect("rename");
+    file.remove_connection("c").expect("remove");
+    entries[1]["name"] = Value::from("Renamed");
+    let saved = saved_config(&path);
+    assert_eq!(saved["connections"], serde_json::json!(entries[..2]));
+}
+
+/// Catches a choice that is lost at the next launch, because the app already had that connection
+/// open in place of one that it can't read.
+#[test]
+fn choosing_the_connection_that_is_open_is_saved() {
+    let tmp = TempDir::new().expect("temp dir");
+    let path = tmp.path().join("config.json");
+    let mut entries = ["a", "b"].map(remote_entry);
+    entries[0]["origin"] = Value::from(5);
+    let config = serde_json::json!({ "connections": entries, "active_connection_id": "a" });
+    fs::write(&path, config.to_string()).expect("write config");
+
+    let mut file = ConfigFile::open(path.clone());
+    assert_eq!(file.values().active_connection_id.as_deref(), Some("b"));
+    file.keep(|config| config.set_sidebar_folded("agents".to_owned(), true));
+    assert_eq!(saved_config(&path)["active_connection_id"], "a");
+    file.keep(|config| config.set_active_connection("b"));
+    assert_eq!(saved_config(&path)["active_connection_id"], "b");
+}
+
+/// Catches an alert that goes away while the file still can't be written.
+#[cfg(unix)]
+#[test]
+fn a_refused_action_does_not_clear_the_alert_about_a_failed_write() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = TempDir::new().expect("temp dir");
+    let path = tmp.path().join("config.json");
+    fs::write(&path, "{}").expect("write config");
+    let mut file = ConfigFile::open(path.clone());
+    let set_mode = |mode| {
+        fs::set_permissions(tmp.path(), fs::Permissions::from_mode(mode)).expect("set mode");
+    };
+    set_mode(0o500);
+    // The user of the test, such as root, can write the file anyway.
+    let enforced = fs::write(tmp.path().join("probe"), "").is_err();
+    if enforced {
+        let fold = |config: &mut PersistedConfig| config.set_sidebar_folded("x".to_owned(), true);
+        assert!(file.save(fold).is_err());
+        fs::write(&path, r#"{ "connections": {} }"#).expect("edit config");
+        let add = |config: &mut PersistedConfig| {
+            config.upsert_remote_connection("https://a.example".to_owned(), None)
+        };
+        let error = file.save(add).expect_err("no list");
+        assert_eq!(error, SaveError::ConnectionsNotAList);
+        assert!(file.failure().is_some());
+    }
+    set_mode(0o700);
+    if enforced {
+        file.reload();
+        assert_eq!(file.failure(), None);
+    }
 }
 
 fn make_executable(path: &Path) {
