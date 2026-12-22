@@ -4,7 +4,7 @@ use tracing::warn;
 
 use super::RuntimeActor;
 use crate::commands::{AppCommand, BackendEvent};
-use crate::config::{PersistedConfig, ReaderMemory, SaveError, lane_fold_key};
+use crate::config::{ConfigFile, PersistedConfig, ReaderMemory, SaveError, lane_fold_key};
 use crate::runtime::connections::ActiveTarget;
 
 impl RuntimeActor {
@@ -47,10 +47,19 @@ impl RuntimeActor {
     pub(in crate::runtime) fn save_action<T>(
         &mut self,
         label: &str,
-        change: impl FnOnce(&mut PersistedConfig) -> T,
+        change: impl Fn(&mut PersistedConfig) -> T,
+    ) -> Option<T> {
+        self.file_action(label, |file| file.save(change))
+    }
+
+    /// Runs `action`, which saves the file, or reports that the action `label` failed.
+    pub(in crate::runtime) fn file_action<T>(
+        &mut self,
+        label: &str,
+        action: impl FnOnce(&mut ConfigFile) -> Result<T, SaveError>,
     ) -> Option<T> {
         let failure = self.config.failure().cloned();
-        let result = self.config.save(change);
+        let result = action(&mut self.config);
         self.after_save(failure.as_ref());
         match result {
             Ok(value) => Some(value),
@@ -66,6 +75,7 @@ impl RuntimeActor {
     }
 
     /// Applies `change` now, and saves it now or as soon as the file can be read and written.
+    /// `change` runs more than once, and must do the same each time.
     pub(in crate::runtime) fn keep_preference<T>(
         &mut self,
         change: impl Fn(&mut PersistedConfig) -> T + Send + 'static,
@@ -87,7 +97,7 @@ impl RuntimeActor {
     fn show_hand_edits(&mut self) -> bool {
         let edits = self.config.take_edits();
         if edits.connections {
-            self.active_target.relink(self.config.values());
+            self.relink_active_target();
             self.emit_connections_updated();
             // As at launch, the app opens the connection that the file names when none is open.
             if matches!(self.active_target, ActiveTarget::None)

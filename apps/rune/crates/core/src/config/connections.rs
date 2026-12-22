@@ -65,7 +65,7 @@ impl SavedConnection {
         let normalized = normalize_origin(&origin);
         let display_name = clean_name(name).unwrap_or_else(|| display_origin_host(&normalized));
         Self {
-            id: Uuid::new_v4().to_string(),
+            id: new_connection_id(),
             name: display_name,
             kind: ConnectionKind::Remote {
                 origin: normalized,
@@ -119,7 +119,8 @@ impl SavedConnection {
 
 impl PersistedConfig {
     /// Migrates legacy `instance_dir` and `recent_instances` entries into `connections` when
-    /// `connections` is empty, and ensures `active_connection_id` points to a valid entry.
+    /// `connections` is empty, and ensures `active_connection_id` points to a valid entry. Call it
+    /// with an empty list only for a file that has no `connections` key.
     ///
     /// A brand-new config with no saved connections and no legacy folder paths stays empty so the
     /// desktop app can show its first-launch welcome screen before creating a local workspace.
@@ -204,6 +205,16 @@ impl PersistedConfig {
     ///
     /// Returns the connection ID.
     pub fn upsert_remote_connection(&mut self, origin: String, name: Option<String>) -> String {
+        self.upsert_remote_connection_as(new_connection_id(), origin, name)
+    }
+
+    /// Does the same as [`Self::upsert_remote_connection`], and gives a new connection `new_id`.
+    pub(crate) fn upsert_remote_connection_as(
+        &mut self,
+        new_id: String,
+        origin: String,
+        name: Option<String>,
+    ) -> String {
         let normalized = normalize_origin(&origin);
         let now = Utc::now().timestamp();
         let cleaned_name = clean_name(name);
@@ -225,6 +236,7 @@ impl PersistedConfig {
         }
 
         let mut conn = SavedConnection::remote(normalized, cleaned_name);
+        conn.id = new_id;
         conn.last_used_at = Some(now);
         let id = conn.id.clone();
         self.connections.push(conn);
@@ -327,6 +339,11 @@ impl PersistedConfig {
     pub fn connection_by_id(&self, id: &str) -> Option<&SavedConnection> {
         self.connections.iter().find(|conn| conn.id == id)
     }
+}
+
+/// Returns a random ID for a remote connection.
+pub(crate) fn new_connection_id() -> String {
+    Uuid::new_v4().to_string()
 }
 
 fn normalize_local_dir(dir: PathBuf) -> PathBuf {

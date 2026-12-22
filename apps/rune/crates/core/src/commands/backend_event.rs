@@ -430,6 +430,11 @@ pub enum BackendEvent {
         error: Option<String>,
         disconnected: bool,
     },
+    /// `config.json` gives the running connection another ID, or its first one. The connection
+    /// itself goes on, so what the window shows stays valid.
+    RunningConnectionRelinked {
+        id: String,
+    },
     ConnectionsUpdated {
         connections: Vec<SavedConnection>,
         active_connection_id: Option<String>,

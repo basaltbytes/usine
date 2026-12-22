@@ -301,9 +301,11 @@ To apply your changes without restarting the app, open the command palette and r
 - Holding a shortcut runs its command once. Only the zoom commands repeat while you hold the key.
 - While a run drawer is open, shortcuts for the page beside it still work. The `run` and `session` commands act on the run in the drawer.
 
-If an entry has an unknown key or command ID, or a target that the command can't use, the app skips it, names it in an error message, and applies the others. If another value in the file is wrong, such as an unknown `update_channel`, the app names it in the same way, uses the default, and keeps your value in the file.
+If an entry has an unknown key or command ID, or a target that the command can't use, the app skips it, names it in an error message, and applies the others. If another value in the file is wrong, such as an unknown `update_channel`, the app names it in the same way, uses the default, and keeps your value in the file. One wrong connection or folded lane doesn't affect the other entries. If two connections have the same `id`, the app uses the first one.
 
 If the file isn't valid JSON, the app keeps the current shortcuts and layout, and an alert shows the error. Until you correct the file, the app saves nothing to it, and you can't add, rename, or remove a connection or switch the update channel. To clear the alert, correct the file and select **Reload** in the alert.
+
+The same alert shows when the app can't write the file, when another program has just emptied it, or when `connections` isn't a list and a connection waits to be saved. What you fold and the connection you select are saved once the problem is gone and you select **Reload**.
 
 These commands work on any page where they apply:
 

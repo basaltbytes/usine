@@ -475,9 +475,7 @@ impl AppState {
             } => {
                 self.sidebar_ui.folded = folded_sidebar;
                 self.reader_memory = reader;
-                for (key, folded) in folded_lanes {
-                    self.board_ui.fold_overrides.entry(key).or_insert(folded);
-                }
+                self.board_ui.fold_overrides = folded_lanes.into_iter().collect();
             }
             BackendEvent::OperatorConfigLoaded(config) => self.apply_operator_config(config, tx),
             BackendEvent::ConversationEventsLoaded {
@@ -658,6 +656,10 @@ impl AppState {
                 if let Some(err) = error {
                     self.push_toast(format!("Sign out: {err}"), true);
                 }
+            }
+            // The target is the same, so the page and the drafts stay.
+            BackendEvent::RunningConnectionRelinked { id } => {
+                self.running_connection_id = Some(id);
             }
             BackendEvent::ConnectionsUpdated {
                 connections,

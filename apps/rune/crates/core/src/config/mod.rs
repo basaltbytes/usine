@@ -22,6 +22,7 @@ pub use reader::{DisclosureState, ReaderBookmark, ReaderMemory, ReadingAnchor};
 mod server_discovery;
 
 pub use crate::env::{REMOTE_TOKEN_ENV, SERVER_ENTRY_ENV};
+pub(crate) use connections::new_connection_id;
 pub use connections::{ConnectionKind, SavedConnection, normalize_origin};
 pub(crate) use file::{ConfigFile, SaveError};
 pub(crate) use server_discovery::bundled_resource_dir_candidates;
@@ -382,7 +383,7 @@ pub struct OperatorConfig {
     pub keymap: Value,
     /// The entries that each slot of the window shows, in order.
     pub layout: Value,
-    /// The other keys and connections that the app can't read, each with the reason.
+    /// The other values that the app can't read: where each one is, and what belongs there.
     pub skipped: Vec<String>,
 }
 
@@ -447,16 +448,18 @@ impl PersistedConfig {
 
 /// Writes `bytes` atomically to `path` via a unique temp file in the same directory.
 pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
-    write_atomically(path, bytes, None)
+    write_atomically(path, bytes, None, || true).map(drop)
 }
 
 /// Writes as [`atomic_write`] does. On Unix the file gets `permissions` before it holds anything;
-/// elsewhere it has the ones of a new file.
+/// elsewhere it has the ones of a new file. Returns `false`, and leaves `path` alone, when
+/// `proceed`, which runs just before the new file takes its place, returns `false`.
 fn write_atomically(
     path: &Path,
     bytes: &[u8],
     permissions: Option<fs::Permissions>,
-) -> Result<(), ConfigError> {
+    proceed: impl FnOnce() -> bool,
+) -> Result<bool, ConfigError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|source| ConfigError::Io {
             path: parent.to_path_buf(),
@@ -486,6 +489,12 @@ fn write_atomically(
         });
     }
 
+    if !proceed() {
+        if let Err(rm_err) = fs::remove_file(&tmp_path) {
+            debug!(path = %tmp_path.display(), error = %rm_err, "Failed to clean up unused temp file");
+        }
+        return Ok(false);
+    }
     if let Err(source) = fs::rename(&tmp_path, path) {
         if let Err(rm_err) = fs::remove_file(&tmp_path) {
             debug!(path = %tmp_path.display(), error = %rm_err, "Failed to clean up temp file after rename error");
@@ -496,7 +505,7 @@ fn write_atomically(
         });
     }
 
-    Ok(())
+    Ok(true)
 }
 
 /// Resolves the initial instance directory from CLI override, persisted choice, or default path.
