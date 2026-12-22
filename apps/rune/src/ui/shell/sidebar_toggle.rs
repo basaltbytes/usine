@@ -133,4 +133,26 @@ mod tests {
         rt.click("sidebar-toggle");
         assert!(!rt.state.sidebar.is_open());
     }
+
+    /// Catches a peek that ends and opens again under the pointer, because the button still counts
+    /// as what holds it from before the sidebar was docked.
+    #[test]
+    fn a_peek_from_the_edge_lasts_on_the_button_after_the_sidebar_was_docked_from_it() {
+        let page = (900.0, 400.0);
+        let (mut rt, _rx) = mount_scene("sidebar", (1360.0, 860.0), |s| s.sidebar.toggle());
+        let button = rt.find("sidebar-toggle").expect("button");
+        rest(&mut rt, button);
+        rt.click("sidebar-toggle");
+        assert!(rt.state.sidebar.is_open());
+        rest(&mut rt, page);
+        rt.update(|state, tx| {
+            assert!(state.run_command("sidebar.toggle", tx));
+        });
+        rest(&mut rt, page);
+
+        rest(&mut rt, (2.0, 400.0));
+        assert!(rt.state.sidebar.is_peeking(), "from the edge");
+        assert!(rest(&mut rt, (100.0, 300.0)), "on the sidebar");
+        assert!(rest(&mut rt, button), "on the button");
+    }
 }

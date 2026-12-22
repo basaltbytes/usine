@@ -29,7 +29,7 @@ pub(super) fn commands() -> Vec<Command> {
 fn actions() -> Vec<Command> {
     let mut sidebar = Command::new(ids::SIDEBAR_TOGGLE, "Toggle sidebar", |s, _| {
         s.sidebar_ui.account_menu_open = false;
-        s.sidebar.toggle();
+        s.toggle_sidebar();
     })
     .chord(primary('b').with(ChordMod::Shift))
     .when(|_, _| true);

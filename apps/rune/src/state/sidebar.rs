@@ -30,6 +30,13 @@ pub struct SidebarUiState {
 }
 
 impl AppState {
+    /// Docks the sidebar or closes it. The button then no longer holds a peek: an open sidebar has
+    /// none, and the button doesn't follow the pointer until it closes.
+    pub fn toggle_sidebar(&mut self) {
+        self.sidebar.toggle();
+        self.sidebar_ui.toggle_holds_peek = false;
+    }
+
     pub fn sidebar_open(&self, key: &str) -> bool {
         !self.sidebar_ui.folded.contains(key)
     }
