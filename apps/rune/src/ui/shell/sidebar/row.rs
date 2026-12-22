@@ -285,7 +285,7 @@ pub(super) fn detail(label: impl Into<String>, theme: &UsineTheme) -> El {
     text(label.into())
         .font(theme.tabular_xs())
         .color(theme.colors.text_faint)
-        .single_line()
+        .nowrap()
         .shrink_by(0.0)
         .a11y_hidden()
 }
