@@ -261,7 +261,7 @@ fn the_palette_archives_the_conversation_of_the_page_or_of_the_panel() {
     assert!(requests(&mut rx).is_empty());
 }
 
-/// Catches a project that shares its ID with a scope and can't be told from it.
+/// Catches a project that shares its ID with a scope, and a command or a menu key with it too.
 #[test]
 fn a_project_named_like_a_scope_has_its_own_filter() {
     let (mut rt, _rx) = mount_scene("sidebar", SIZE, |state| {
@@ -278,19 +278,25 @@ fn a_project_named_like_a_scope_has_its_own_filter() {
             entry.conversation.scope = json!({ "_tag": "Project", "project": project });
         }
     });
-    for (label, target, expected) in [
-        ("Everything", "project:all", vec!["conv-1"]),
-        ("Machines", "project:instance", vec!["conv-2"]),
-        ("Billing", "billing", vec!["conv-3"]),
-        ("Instance", "instance", vec!["conv-4"]),
+    for (label, entry, target, expected) in [
+        ("Everything", "project_all", "project:all", vec!["conv-1"]),
+        (
+            "Machines",
+            "project_instance",
+            "project:instance",
+            vec!["conv-2"],
+        ),
+        ("Billing", "billing", "billing", vec!["conv-3"]),
+        ("Instance", "instance", "instance", vec!["conv-4"]),
         (
             "All projects",
+            "all",
             "all",
             vec!["conv-1", "conv-2", "conv-3", "conv-4"],
         ),
     ] {
         click(&mut rt, "nav-filter-conversations");
-        choose(&mut rt, label);
+        click(&mut rt, &format!("scope-{entry}"));
         assert_eq!(listed(&rt, SIDEBAR), expected, "{label}");
         rt.key(KeyEvent::from(Key::Escape));
         rt.state.filter_conversations_by(ScopeFilter::default());

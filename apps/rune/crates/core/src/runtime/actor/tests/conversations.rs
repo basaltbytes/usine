@@ -270,13 +270,14 @@ async fn conversation_refresh_and_mark_read_load_the_server_unread_count() {
 }
 
 #[tokio::test]
-async fn an_archive_changes_the_server_and_refreshes_the_list_or_reports_its_error() {
+async fn an_archive_changes_the_server_and_refreshes_the_list_and_count_or_reports_its_error() {
     const ARCHIVE: &str = "/api/conversations/c/archive";
-    let archived = AtomicBool::new(false);
+    let (archived, unread) = (AtomicBool::new(false), AtomicBool::new(true));
     let (url, requests) = spawn_mock_http(move |req| {
         let body = match (req.method.as_str(), req.target.as_str()) {
             ("POST", ARCHIVE) => {
                 archived.store(true, Ordering::SeqCst);
+                unread.store(false, Ordering::SeqCst);
                 json!({"conversation": "c", "through": 1, "at": "2026-12-10T10:00:00.000Z"})
             }
             ("DELETE", ARCHIVE) => {
@@ -284,7 +285,9 @@ async fn an_archive_changes_the_server_and_refreshes_the_list_or_reports_its_err
                 return MockResponse::no_content();
             }
             ("GET", "/api/conversations/status") => json!({"state": "ready"}),
-            ("GET", "/api/conversations/unread") => json!({"count": 0}),
+            ("GET", "/api/conversations/unread") => {
+                json!({"count": u32::from(unread.load(Ordering::SeqCst))})
+            }
             ("GET", "/api/conversations") => json!({"conversations": [{
                 "conversation": {
                     "id": "c",
@@ -296,7 +299,7 @@ async fn an_archive_changes_the_server_and_refreshes_the_list_or_reports_its_err
                 "lastMessage": 1,
                 "lastActivity": "2026-12-10T10:00:00.000Z",
                 "preview": "",
-                "unread": false,
+                "unread": unread.load(Ordering::SeqCst),
                 "archived": archived.load(Ordering::SeqCst),
             }]}),
             _ => return MockResponse::json(404, &json!({"message": "Conversation gone"})),
@@ -315,9 +318,9 @@ async fn an_archive_changes_the_server_and_refreshes_the_list_or_reports_its_err
             archived,
         };
         actor.handle_command(command, &mut cmd_rx).await;
-        let (mut changed, mut listed) = (None, None);
+        let (mut changed, mut listed, mut counted) = (None, None, None);
         tokio::time::timeout(Duration::from_secs(6), async {
-            while changed.is_none() || listed.is_none() {
+            while changed.is_none() || listed.is_none() || counted.is_none() {
                 tokio::select! {
                     Some(event) = internal.recv() => {
                         actor.handle_internal(event, &mut cmd_rx).await;
@@ -327,6 +330,7 @@ async fn an_archive_changes_the_server_and_refreshes_the_list_or_reports_its_err
                             changed = Some((conversation_id, archived));
                         }
                         BackendEvent::ConversationsLoaded(list) => listed = Some(list[0].archived),
+                        BackendEvent::UnreadConversationsLoaded(count) => counted = Some(count),
                         BackendEvent::ActionFinished { label, error } => panic!("{label}: {error:?}"),
                         _ => {}
                     }
@@ -334,9 +338,10 @@ async fn an_archive_changes_the_server_and_refreshes_the_list_or_reports_its_err
             }
         })
         .await
-        .expect("the change and the list that follows it");
+        .expect("the change, then the list and the unread count that follow it");
         assert_eq!(changed, Some(("c".to_owned(), archived)));
         assert_eq!(listed, Some(Some(archived)));
+        assert_eq!(counted, Some(0));
         let requests = requests.lock().unwrap();
         let sent = requests.iter().filter(|req| req.target == ARCHIVE);
         assert_eq!(
