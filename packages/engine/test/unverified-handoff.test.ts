@@ -244,6 +244,26 @@ const SKIPPED_RETRY =
 const tries = (commands: ReadonlyArray<string>, command: string) =>
   commands.filter((run) => run === command).length;
 
+/**
+ * Asserts that the failed Attempt keeps the report "Finished the change." and the commit `HEAD`,
+ * which the operator reads to decide whether to run the agent again, and that the step has no result.
+ */
+const assertReportKept = ({
+  attemptResult,
+  stepResult,
+}: {
+  readonly attemptResult: Option.Option<StepResult>;
+  readonly stepResult: Option.Option<StepResult>;
+}) => {
+  assert(Option.isSome(attemptResult));
+  assert.strictEqual(attemptResult.value.message, "Finished the change.");
+  assert.deepStrictEqual(
+    attemptResult.value.facts.map((fact) => (fact._tag === "Commit" ? fact.sha : fact)),
+    [HEAD],
+  );
+  assert.isTrue(Option.isNone(stepResult));
+};
+
 it.live("a failed CI handoff read cannot retry an attempt that opened an issue", () =>
   Effect.gen(function* () {
     const finished = yield* finishHarvested("[usine:issue 7]", {
@@ -294,14 +314,7 @@ it.live("a plain success keeps its report for the operator when no try can read 
       "CI can't wait on the pushed pull request: git couldn't read the checkout or origin: GitFailed: git: Could not resolve host",
     );
     assert.lengthOf(logsOf(finished.infos, SKIPPED_RETRY), 1);
-    // The operator reads the report and commits to decide whether to run the agent again.
-    assert(Option.isSome(finished.attemptResult));
-    assert.strictEqual(finished.attemptResult.value.message, "Finished the change.");
-    assert.deepStrictEqual(
-      finished.attemptResult.value.facts.map((fact) => (fact._tag === "Commit" ? fact.sha : fact)),
-      [HEAD],
-    );
-    assert.isTrue(Option.isNone(finished.stepResult));
+    assertReportKept(finished);
   }),
 );
 
@@ -617,7 +630,7 @@ it.live.each([
     origin: [branchAt(OTHER)],
   },
 ])(
-  "a plain success fails without a second verification when its branch $problem",
+  "a plain success fails without a second verification and keeps its report when its branch $problem",
   ({ problem, origin }) =>
     Effect.gen(function* () {
       const finished = yield* finishHarvested("Finished the change.", {
@@ -638,6 +651,7 @@ it.live.each([
       assert.strictEqual(tries(finished.commands, LS_REMOTE), 1);
       assert.deepStrictEqual(logsOf(finished.warnings, RETRYING), []);
       assert.deepStrictEqual(logsOf(finished.infos, SKIPPED_RETRY), []);
+      assertReportKept(finished);
     }),
 );
 
