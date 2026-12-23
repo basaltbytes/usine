@@ -606,7 +606,7 @@ impl UsineClient {
         decode_json_response(resp).await
     }
 
-    /// Sends a request whose success has an empty body.
+    /// Sends a request, and ignores the body of its success.
     pub(super) async fn send_no_content(
         &self,
         method: Method,

@@ -92,6 +92,16 @@ cargo run --manifest-path apps/rune/Cargo.toml --release -- \
 
 ## Manage connections
 
+To take a conversation out of your lists, right-click it in the sidebar or the supervisor inbox and select **Archive**. The conversation is archived only for you and marked read. When someone posts a message or a later turn fails, it returns to your lists. To return it yourself, turn on the **Archived** filter, right-click the conversation, and select **Unarchive**.
+
+To filter the conversations, hover over **Conversations** in the sidebar and select the filter button, or select it in the supervisor inbox:
+
+- **Unread** lists only unread conversations.
+- **Archived** lists only archived conversations.
+- **All projects**, **Instance**, or a project's name sets which scope to list.
+
+Filters combine and apply to both lists. While one is on, the button stays visible in the accent color. The open conversation stays listed. The app clears the filters when you switch connections or restart it.
+
 Select your account at the bottom of the sidebar and choose **Connections…**, or select the instance name in the status bar. From there, switch between saved local folders and remote instances, add connections, or remove old entries.
 
 - **Local folders**: Select **Add local folder…** in **Connections…** and choose a directory. If `usine.yaml` is absent, the app writes a starter `usine.yaml`, creates `agents/` and `.gitignore`, and starts `@usine/server` on loopback. Switching connections or quitting the app stops the managed local server cleanly.
@@ -333,6 +343,9 @@ These commands work on any page where they apply:
 | `conversation.open:<conversation ID>` | Open a conversation | None |
 | `conversation.new-instance` | Start a conversation that belongs to no project | None |
 | `conversation.refresh`, `conversation.show-more` | Reload the conversations in the sidebar, or list 20 more | None |
+| `conversation.archive[:<conversation ID>]`, `conversation.unarchive[:<conversation ID>]` | Archive a conversation, or return it to your lists. Without an ID, the command acts on the open conversation. | None |
+| `conversation.toggle-filter:unread`, `conversation.toggle-filter:archived` | Turn a filter of the conversations on or off | None |
+| `conversation.filter-project:all`, `conversation.filter-project:instance`, `conversation.filter-project:<project>` | List the conversations of every scope, of the instance, or of a project | None |
 | `history.open:agent/<agent>`, `history.open:worker/<worker>` | Open the history of an agent or worker | None |
 | `sidebar.fold:<group>`, `sidebar.unfold:<group>` | Fold or unfold a sidebar group: `running`, `conversations`, `agents`, `workers`, or `project:<project>` | None |
 | `flow.save` | Save pending changes on **Loops** | `mod+s` |

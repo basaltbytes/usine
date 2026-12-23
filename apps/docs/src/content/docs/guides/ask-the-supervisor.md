@@ -117,6 +117,14 @@ The header shows how many conversations have unread activity for you. Opening a 
 
 If an orchestrator restart interrupts a turn, it displays **The orchestrator restarted during the turn**; resend your message to retry. If the inbox shows **Supervisor not set up**, check the displayed reason (such as a missing harness login or container runtime) at `/setup`. See [Conversations](/reference/operator-api/#conversations) in the API reference.
 
+## Archive and filter conversations
+
+To take a conversation out of your list, right-click it or select the three dots on its row, and select **Archive**. The conversation is archived only for you and marked read. You can archive any conversation you can read. When someone posts a message or a later turn fails, the conversation returns to your list.
+
+To see your archived conversations, select the filter button before **New conversation** and select **Archived**. To return a conversation to your list, open the menu on its row and select **Unarchive**.
+
+The filter button also narrows the list to **Unread** conversations, to **Instance** conversations, or to one project. Filters combine, and the button uses the accent color while one is on. The open conversation stays in the list. Reloading the page clears the filters.
+
 ## Start turns from events
 
 By default, no event starts a supervisor turn. An instance admin can create a **Supervisor rule** under **Instance > Settings**. Give the rule a unique name, choose the instance or a project, and enter a stream, a CEL condition, and an instruction. Save the rule paused. To start it, edit it again, clear **Paused**, and save.
