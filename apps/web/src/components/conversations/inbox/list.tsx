@@ -77,13 +77,15 @@ export const InboxList = ({ selected, open, start }: InboxListProps) => {
   return (
     <section aria-label={conversationListLabel} className="flex min-h-0 flex-1 flex-col">
       <header className="flex min-h-16 shrink-0 items-center gap-3 border-b px-5 py-3.5 pr-4 @max-3xl/inbox:pr-(--inbox-controls,1rem)">
-        <h2 className="text-lg/snug font-semibold">{conversationListLabel}</h2>
-        {unread > 0 && (
-          <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">
-            {unreadCountLabel(unread)}
-          </span>
-        )}
-        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3">
+          <h2 className="text-lg/snug font-semibold">{conversationListLabel}</h2>
+          {unread > 0 && (
+            <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">
+              {unreadCountLabel(unread)}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
           <FilterMenu />
           {start !== undefined && (
             <Tooltip>

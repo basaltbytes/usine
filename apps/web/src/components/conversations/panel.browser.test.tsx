@@ -11,7 +11,7 @@ import { Message, MessageCode } from "@usine/core/message";
 import { ChangeNotice } from "@usine/api/changes";
 import { PostedView } from "@usine/api/conversation";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { cdp, page, userEvent } from "vitest/browser";
 import {
   conversationBrowser,
   type ConversationBrowser,
@@ -214,6 +214,30 @@ it("marks unread rows and counts them, moves with j and k, and marks a conversat
   await expect.poll(inboxButtonName).toBe("Ask the supervisor");
   await expect.element(unreadRow).not.toBeInTheDocument();
   await expect.poll(() => server.reads.get(conversationId)).toBe(2);
+});
+
+it("starts a conversation from the middle of its button on a 320px touch screen", async () => {
+  server.conversations.set(conversationId, answeredConversation());
+  server.conversations.set("c-2", secondConversation());
+  await page.viewport(320, 840);
+  // Chromium reports a coarse pointer while it emulates touch.
+  await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  try {
+    expect(matchMedia("(pointer: coarse)").matches).toBe(true);
+    const router = await mount("/tokens?conversation=inbox");
+    await expect.element(list().getByText("2 unread")).toBeVisible();
+    const start = list().getByRole("button", { name: "New conversation" });
+    await expect.element(start).toBeVisible();
+    const hit = () => {
+      const { x, y, width, height } = start.element().getBoundingClientRect();
+      return document.elementFromPoint(x + width / 2, y + height / 2)?.closest("button");
+    };
+    await expect.poll(hit).toBe(start.element());
+    await start.click();
+    await expect.poll(() => router.state.location.search).toHaveProperty("conversation", "new");
+  } finally {
+    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  }
 });
 
 it("archives a conversation from its row's menu and finds it under Archived", async () => {
