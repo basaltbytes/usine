@@ -2,6 +2,7 @@ use super::*;
 use crate::api::client::tests::{MockResponse, spawn_mock_http};
 use crate::commands::ReadError;
 use serde_json::json;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 #[tokio::test]
@@ -269,45 +270,99 @@ async fn conversation_refresh_and_mark_read_load_the_server_unread_count() {
 }
 
 #[tokio::test]
-async fn an_archive_reports_its_success_or_its_error() {
-    let (url, _) = spawn_mock_http(|req| match (req.method.as_str(), req.target.as_str()) {
-        ("POST" | "DELETE", "/api/conversations/c/archive") => MockResponse::no_content(),
-        _ => MockResponse::json(404, &json!({"message": "Conversation gone"})),
+async fn an_archive_changes_the_server_and_refreshes_the_list_or_reports_its_error() {
+    const ARCHIVE: &str = "/api/conversations/c/archive";
+    let archived = AtomicBool::new(false);
+    let (url, requests) = spawn_mock_http(move |req| {
+        let body = match (req.method.as_str(), req.target.as_str()) {
+            ("POST", ARCHIVE) => {
+                archived.store(true, Ordering::SeqCst);
+                json!({"conversation": "c", "through": 1, "at": "2026-12-10T10:00:00.000Z"})
+            }
+            ("DELETE", ARCHIVE) => {
+                archived.store(false, Ordering::SeqCst);
+                return MockResponse::no_content();
+            }
+            ("GET", "/api/conversations/status") => json!({"state": "ready"}),
+            ("GET", "/api/conversations/unread") => json!({"count": 0}),
+            ("GET", "/api/conversations") => json!({"conversations": [{
+                "conversation": {
+                    "id": "c",
+                    "title": "Why?",
+                    "scope": {"_tag": "Instance"},
+                    "createdBy": "operator",
+                    "createdAt": "2026-12-10T10:00:00.000Z",
+                },
+                "lastMessage": 1,
+                "lastActivity": "2026-12-10T10:00:00.000Z",
+                "preview": "",
+                "unread": false,
+                "archived": archived.load(Ordering::SeqCst),
+            }]}),
+            _ => return MockResponse::json(404, &json!({"message": "Conversation gone"})),
+        };
+        MockResponse::json(200, &body)
     })
     .await;
     let (tx, mut events) = mpsc::unbounded_channel();
-    let (mut actor, _internal) = test_actor(Arc::new(EventChannel(tx)));
+    let (mut actor, mut internal) = test_actor(Arc::new(EventChannel(tx)));
     actor.client = Some(Arc::new(UsineClient::new_remote(url, "device").unwrap()));
     let (_cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
-    for (id, archived) in [("c", true), ("c", false), ("gone", true)] {
+    for (method, archived) in [("POST", true), ("DELETE", false)] {
+        requests.lock().unwrap().clear();
         let command = AppCommand::SetConversationArchived {
-            conversation_id: id.into(),
+            conversation_id: "c".into(),
             archived,
         };
         actor.handle_command(command, &mut cmd_rx).await;
-        let event = tokio::time::timeout(Duration::from_secs(6), async {
-            loop {
-                match events.recv().await.expect("event") {
-                    BackendEvent::ConversationArchiveChanged {
-                        conversation_id,
-                        archived,
-                    } => return Ok((conversation_id, archived)),
-                    BackendEvent::ActionFinished { label, error } => return Err((label, error)),
-                    _ => {}
+        let (mut changed, mut listed) = (None, None);
+        tokio::time::timeout(Duration::from_secs(6), async {
+            while changed.is_none() || listed.is_none() {
+                tokio::select! {
+                    Some(event) = internal.recv() => {
+                        actor.handle_internal(event, &mut cmd_rx).await;
+                    }
+                    Some(event) = events.recv() => match event {
+                        BackendEvent::ConversationArchiveChanged { conversation_id, archived } => {
+                            changed = Some((conversation_id, archived));
+                        }
+                        BackendEvent::ConversationsLoaded(list) => listed = Some(list[0].archived),
+                        BackendEvent::ActionFinished { label, error } => panic!("{label}: {error:?}"),
+                        _ => {}
+                    }
                 }
             }
         })
         .await
-        .expect("result");
-        match event {
-            Ok(changed) => assert_eq!(changed, ("c".to_owned(), archived)),
-            Err((label, error)) => {
-                assert_eq!(id, "gone");
-                assert_eq!(label, "Archive");
-                assert!(error.is_some_and(|error| error.contains("Conversation gone")));
+        .expect("the change and the list that follows it");
+        assert_eq!(changed, Some(("c".to_owned(), archived)));
+        assert_eq!(listed, Some(Some(archived)));
+        let requests = requests.lock().unwrap();
+        let sent = requests.iter().filter(|req| req.target == ARCHIVE);
+        assert_eq!(
+            sent.map(|req| req.method.as_str()).collect::<Vec<_>>(),
+            [method]
+        );
+    }
+
+    let command = AppCommand::SetConversationArchived {
+        conversation_id: "gone".into(),
+        archived: true,
+    };
+    actor.handle_command(command, &mut cmd_rx).await;
+    let (label, error) = tokio::time::timeout(Duration::from_secs(6), async {
+        loop {
+            match events.recv().await.expect("event") {
+                BackendEvent::ActionFinished { label, error } => return (label, error),
+                BackendEvent::ConversationArchiveChanged { .. } => panic!("nothing was archived"),
+                _ => {}
             }
         }
-    }
+    })
+    .await
+    .expect("error");
+    assert_eq!(label, "Archive");
+    assert!(error.is_some_and(|error| error.contains("Conversation gone")));
 }
 
 #[tokio::test]

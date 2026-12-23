@@ -1,5 +1,7 @@
 //! Which conversations the sidebar and the inbox list, and their archive.
 
+use std::borrow::Cow;
+
 use rune::PointerPress;
 use usine_rune_core::api::types::ConversationListEntry;
 use usine_rune_core::commands::AppCommand;
@@ -19,21 +21,29 @@ pub enum ScopeFilter {
 impl ScopeFilter {
     const ALL: &str = "all";
     const INSTANCE: &str = "instance";
+    /// Goes before the ID of a project that a scope's name would hide. No project ID holds a colon.
+    const PROJECT: &str = "project:";
 
     /// Reads a target of `conversation.filter-project`.
     pub fn from_target(target: &str) -> Self {
         match target {
             Self::ALL => Self::All,
             Self::INSTANCE => Self::Instance,
-            project => Self::Project(project.to_owned()),
+            project => {
+                let id = project.strip_prefix(Self::PROJECT).unwrap_or(project);
+                Self::Project(id.to_owned())
+            }
         }
     }
 
-    pub fn target(&self) -> &str {
+    pub fn target(&self) -> Cow<'_, str> {
         match self {
-            Self::All => Self::ALL,
-            Self::Instance => Self::INSTANCE,
-            Self::Project(project) => project,
+            Self::All => Self::ALL.into(),
+            Self::Instance => Self::INSTANCE.into(),
+            Self::Project(id) if [Self::ALL, Self::INSTANCE].contains(&id.as_str()) => {
+                format!("{}{id}", Self::PROJECT).into()
+            }
+            Self::Project(id) => id.into(),
         }
     }
 }
@@ -85,12 +95,18 @@ pub enum ConversationMenu {
 }
 
 impl AppState {
-    /// The conversation that the page or the open panel shows.
-    pub fn shown_conversation(&self) -> Option<&str> {
+    /// The conversation that the open panel shows.
+    pub fn panel_conversation(&self) -> Option<&str> {
         match &self.conversation_panel.view {
             ConversationPanelView::Thread(id) if self.conversation_panel.open => Some(id),
-            _ => self.page_conversation(),
+            _ => None,
         }
+    }
+
+    /// The conversation that the page or the open panel shows.
+    pub fn shown_conversation(&self) -> Option<&str> {
+        self.panel_conversation()
+            .or_else(|| self.page_conversation())
     }
 
     /// The conversations that the sidebar and the inbox list, latest first. The open one stays,
@@ -104,9 +120,18 @@ impl AppState {
             .collect()
     }
 
-    /// The open conversation when its archive state is `archived`.
-    pub fn shown_conversation_with_archive(&self, archived: bool) -> Option<String> {
-        let open = self.shown_conversation()?;
+    /// The conversation that a command without a target acts on: the open one, or while the palette
+    /// is open, the one of the panel that it closed.
+    fn commanded_conversation(&self) -> Option<&str> {
+        let covered = self.conversation_ui.palette_thread.as_deref();
+        covered
+            .filter(|_| self.palette_open)
+            .or_else(|| self.shown_conversation())
+    }
+
+    /// The conversation to act on without a target when its archive state is `archived`.
+    pub fn commanded_conversation_with_archive(&self, archived: bool) -> Option<String> {
+        let open = self.commanded_conversation()?;
         self.conversations
             .iter()
             .any(|entry| entry.conversation.id == open && entry.archived == Some(archived))

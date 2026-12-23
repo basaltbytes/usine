@@ -419,7 +419,7 @@ fn row_commands() -> Vec<Command> {
             let scopes = scope_filters(s).into_iter();
             scopes
                 .map(|(scope, title)| Target {
-                    id: scope.target().to_owned(),
+                    id: scope.target().into_owned(),
                     title,
                 })
                 .collect()
@@ -434,12 +434,12 @@ fn row_commands() -> Vec<Command> {
 }
 
 /// Archives the conversation it names, or returns it to the lists. Without a target, it acts on
-/// the open one.
+/// the open one, also from the palette, which closes the panel.
 fn archives(id: CommandId, title: &'static str, archived: bool) -> Command {
     Command::on_target(id, move |s, conversation, _| {
         s.set_conversation_archived(conversation, archived);
     })
-    .default_target(move |s| s.shown_conversation_with_archive(!archived))
+    .default_target(move |s| s.commanded_conversation_with_archive(!archived))
     .titled(move |_| title.into())
     .section(Section::Page)
     .available(AppState::shows_conversations)

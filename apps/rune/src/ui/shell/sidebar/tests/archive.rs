@@ -1,5 +1,8 @@
+use rune::TextEdit;
+use serde_json::json;
+
 use super::*;
-use crate::state::ConversationPanelView;
+use crate::state::{ConversationPanelView, ScopeFilter};
 
 /// Presses the secondary button on the element keyed `key`.
 fn open_menu(rt: &mut Runtime<AppState>, key: &str) {
@@ -9,11 +12,6 @@ fn open_menu(rt: &mut Runtime<AppState>, key: &str) {
     rt.secondary_up(x, y);
     rt.settle_all();
     rt.frame(1.0 / 60.0);
-}
-
-fn apply(rt: &mut Runtime<AppState>, event: BackendEvent) {
-    rt.update(|state, tx| state.apply_backend_event(event, tx));
-    refresh(rt);
 }
 
 /// Presses the one menu entry labelled `label`.
@@ -52,6 +50,17 @@ fn listed(rt: &Runtime<AppState>, prefix: &str) -> Vec<String> {
         .collect()
 }
 
+fn shows(rt: &Runtime<AppState>, wanted: &str) -> bool {
+    let shown = rt.elements().into_iter().filter(|e| !e.exiting);
+    shown.filter_map(|e| e.text).any(|text| text == wanted)
+}
+
+fn opacity(rt: &Runtime<AppState>, key: &str) -> f32 {
+    let mut elements = rt.elements().into_iter();
+    let element = elements.find(|e| e.key.as_deref() == Some(key));
+    element.unwrap_or_else(|| panic!("missing {key}")).opacity
+}
+
 fn archived(id: &str, archived: bool) -> BackendEvent {
     BackendEvent::ConversationArchiveChanged {
         conversation_id: id.to_owned(),
@@ -80,17 +89,21 @@ fn archive_in_the_menu_of_a_row_asks_the_server_and_the_row_leaves_the_list() {
         assert_eq!(requests(&mut rx), [("conv-4".to_owned(), true)]);
         assert!(rt.state.conversation_ui.menu.is_none());
 
-        // A failure leaves the row where it is.
+        // A failure shows its error and leaves the row where it is.
         let failed = BackendEvent::ActionFinished {
             label: "Archive".to_owned(),
             error: Some("offline".to_owned()),
         };
         apply(&mut rt, failed);
+        assert!(shows(&rt, "Archive: offline"));
         assert_eq!(
             listed(&rt, prefix),
             ["conv-1", "conv-2", "conv-3", "conv-4"]
         );
 
+        open_menu(&mut rt, &row);
+        choose(&mut rt, "Archive");
+        assert_eq!(requests(&mut rx), [("conv-4".to_owned(), true)]);
         apply(&mut rt, archived("conv-4", true));
         assert_eq!(listed(&rt, prefix), ["conv-1", "conv-2", "conv-3"]);
         assert_eq!(rt.state.conversations[3].unread, Some(false));
@@ -104,9 +117,8 @@ fn archive_in_the_menu_of_a_row_asks_the_server_and_the_row_leaves_the_list() {
         choose(&mut rt, "Unarchive");
         assert_eq!(requests(&mut rx), [("conv-4".to_owned(), false)]);
         apply(&mut rt, archived("conv-4", false));
-        let texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
         assert!(listed(&rt, prefix).is_empty());
-        assert!(texts.iter().any(|text| text == "No conversations"));
+        assert!(shows(&rt, "No conversations"));
     }
 }
 
@@ -137,9 +149,13 @@ fn unread_with_a_project_lists_only_what_matches_both() {
 #[test]
 fn the_inbox_shares_the_filter_and_its_keys_follow_the_listed_rows() {
     let (mut rt, _rx) = mount("sidebar");
+    assert!(opacity(&rt, "nav-filter-conversations") < 0.1);
     rt.update(|state, tx| {
         state.run_command(ids::CONVERSATION_FILTER_PROJECT.on("instance"), tx);
     });
+    refresh(&mut rt);
+    // The button stays without the pointer, so that the member sees why rows are missing.
+    assert!(opacity(&rt, "nav-filter-conversations") > 0.9);
     rt.state
         .open_conversation_panel(ConversationPanelView::Inbox);
     refresh(&mut rt);
@@ -209,4 +225,87 @@ fn a_row_offers_its_menu_entry_to_assistive_technology_and_the_menu_key() {
         Some("nav-conversation-conv-3")
     );
     assert!(requests(&mut rx).is_empty());
+}
+
+/// Catches a palette that offers no archive, or that loses the conversation of the panel it closes.
+#[test]
+fn the_palette_archives_the_conversation_of_the_page_or_of_the_panel() {
+    for in_panel in [false, true] {
+        let (mut rt, mut rx) = mount("sidebar");
+        if in_panel {
+            rt.state
+                .open_conversation_panel(ConversationPanelView::Inbox);
+            refresh(&mut rt);
+            click(&mut rt, "panel-conv-row-conv-2");
+        } else {
+            click(&mut rt, "nav-conversation-conv-2");
+        }
+        command(&mut rt, 'k');
+        rt.state.palette_query = TextEdit::new("Archive");
+        refresh(&mut rt);
+        click(&mut rt, "palette-item-page-conversation.archive");
+        assert_eq!(requests(&mut rx), [("conv-2".to_owned(), true)]);
+        assert!(!rt.state.palette_open);
+    }
+
+    // The panel's conversation is out of reach once the palette that closed it is closed too.
+    let (mut rt, mut rx) = mount("sidebar");
+    rt.state
+        .open_conversation_panel(ConversationPanelView::Thread("conv-2".to_owned()));
+    refresh(&mut rt);
+    command(&mut rt, 'k');
+    command(&mut rt, 'k');
+    rt.update(|state, tx| {
+        state.run_command(ids::CONVERSATION_ARCHIVE, tx);
+    });
+    assert!(requests(&mut rx).is_empty());
+}
+
+/// Catches a project that shares its ID with a scope and can't be told from it.
+#[test]
+fn a_project_named_like_a_scope_has_its_own_filter() {
+    let (mut rt, _rx) = mount_scene("sidebar", SIZE, |state| {
+        let Some(FactoryOverview::Ready { projects, .. }) = state.overview.as_mut() else {
+            panic!("overview")
+        };
+        for (id, name) in [("all", "Everything"), ("instance", "Machines")] {
+            let mut project = projects[0].clone();
+            project.id = Some(id.to_owned());
+            project.name = Some(name.to_owned());
+            projects.push(project);
+        }
+        for (entry, project) in state.conversations.iter_mut().zip(["all", "instance"]) {
+            entry.conversation.scope = json!({ "_tag": "Project", "project": project });
+        }
+    });
+    for (label, target, expected) in [
+        ("Everything", "project:all", vec!["conv-1"]),
+        ("Machines", "project:instance", vec!["conv-2"]),
+        ("Billing", "billing", vec!["conv-3"]),
+        ("Instance", "instance", vec!["conv-4"]),
+        (
+            "All projects",
+            "all",
+            vec!["conv-1", "conv-2", "conv-3", "conv-4"],
+        ),
+    ] {
+        click(&mut rt, "nav-filter-conversations");
+        choose(&mut rt, label);
+        assert_eq!(listed(&rt, SIDEBAR), expected, "{label}");
+        rt.key(KeyEvent::from(Key::Escape));
+        rt.state.filter_conversations_by(ScopeFilter::default());
+        rt.update(|state, tx| {
+            let call = format!("conversation.filter-project:{target}");
+            assert!(state.run_command(call.as_str(), tx), "{call}");
+        });
+        refresh(&mut rt);
+        assert_eq!(listed(&rt, SIDEBAR), expected, "{target}");
+
+        command(&mut rt, 'k');
+        rt.state.palette_query = TextEdit::new(label);
+        refresh(&mut rt);
+        let row = format!("palette-item-conversation.filter-project:{target}");
+        assert!(rt.find(&row).is_some(), "{row}");
+        command(&mut rt, 'k');
+    }
 }

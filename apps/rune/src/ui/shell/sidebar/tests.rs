@@ -44,6 +44,11 @@ fn refresh(rt: &mut Runtime<AppState>) {
     rt.frame(1.0 / 60.0);
 }
 
+fn apply(rt: &mut Runtime<AppState>, event: BackendEvent) {
+    rt.update(|state, tx| state.apply_backend_event(event, tx));
+    refresh(rt);
+}
+
 /// Keys of the highlighted sidebar rows.
 fn highlighted(rt: &Runtime<AppState>) -> Vec<String> {
     rt.elements()

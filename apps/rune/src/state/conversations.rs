@@ -52,6 +52,8 @@ pub struct ConversationUiState {
     pub inbox_focused_index: Option<usize>,
     pub filter: ConversationFilter,
     pub menu: Option<ConversationMenu>,
+    /// The panel's conversation when the palette opened and closed the panel.
+    pub palette_thread: Option<String>,
     pub new_files: super::DraftFiles,
     pub reply_files: HashMap<String, super::DraftFiles>,
     pub previews: HashMap<String, Result<rune::Image, String>>,
@@ -92,6 +94,7 @@ impl Default for ConversationUiState {
             inbox_focused_index: None,
             filter: Default::default(),
             menu: None,
+            palette_thread: None,
             new_files: Default::default(),
             reply_files: HashMap::new(),
             previews: HashMap::new(),

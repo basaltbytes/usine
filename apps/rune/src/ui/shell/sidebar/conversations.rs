@@ -53,13 +53,16 @@ fn rows(state: &AppState, theme: &UsineTheme) -> Vec<El> {
     }
     let shown = state.sidebar_conversations_shown();
     let (latest, older) = entries.split_at(shown.min(entries.len()));
-    let open = state.page_conversation();
+    let open = state.shown_conversation();
     let is_open = |entry: &ConversationListEntry| open == Some(entry.conversation.id.as_str());
+    // A conversation in the panel leaves the selection on the page under it.
+    let page = state.page_conversation();
+    let on_page = |entry: &ConversationListEntry| page == Some(entry.conversation.id.as_str());
     let projects = state.ordered_projects();
     let mut rows: Vec<El> = latest
         .iter()
         .chain(older.iter().find(|entry| is_open(entry)))
-        .map(|entry| conversation_row(state, entry, is_open(entry), &projects, theme))
+        .map(|entry| conversation_row(state, entry, on_page(entry), &projects, theme))
         .collect();
     if older.iter().any(|entry| !is_open(entry)) {
         let mut more = TreeRow::new("Show more").nested(0).quiet();

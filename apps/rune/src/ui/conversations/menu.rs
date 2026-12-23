@@ -157,7 +157,7 @@ fn filter_menu(state: &AppState, list: ConversationList) -> Menu {
     scope_filters(state)
         .into_iter()
         .fold(menu, |menu, (scope, label)| {
-            let key = format!("scope-{}", sanitize_key_segment(scope.target()));
+            let key = format!("scope-{}", sanitize_key_segment(&scope.target()));
             let call = ids::CONVERSATION_FILTER_PROJECT.on(scope.target());
             menu.item(check_item(&label, filter.scope == scope, call).key(key))
         })
