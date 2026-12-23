@@ -269,7 +269,7 @@ it.live("a failed CI handoff read cannot retry an attempt that opened an issue",
   }),
 );
 
-it.live("a plain success retries the attempt as an InfraFailure when no try can read origin", () =>
+it.live("a plain success needs the operator when no try can read origin", () =>
   Effect.gen(function* () {
     const finished = yield* finishHarvested("Finished the change.", {
       branch: BRANCH,
@@ -277,7 +277,7 @@ it.live("a plain success retries the attempt as an InfraFailure when no try can 
       github: [],
     });
     assert.strictEqual(tries(finished.commands, LS_REMOTE), 3);
-    assert.strictEqual(finished.decision._tag, "RetryAttempt");
+    assert.strictEqual(finished.decision._tag, "RunFailed");
     assert(Option.isSome(finished.failure));
     assert.strictEqual(finished.failure.value._tag, "InfraFailure");
     assert.strictEqual(
@@ -396,10 +396,7 @@ it.live.each([
   ({ checkout, failure, detail, reads }) =>
     Effect.gen(function* () {
       const finished = yield* finishHarvested("Finished the change.", checkout);
-      assert.strictEqual(
-        finished.decision._tag,
-        failure === "InfraFailure" ? "RetryAttempt" : "RunFailed",
-      );
+      assert.strictEqual(finished.decision._tag, "RunFailed");
       assert(Option.isSome(finished.failure));
       assert.strictEqual(finished.failure.value._tag, failure);
       assert.strictEqual(
@@ -519,7 +516,7 @@ it.live("a plain success waits on CI when the first verification times out", () 
 );
 
 it.live(
-  "a plain success retries the attempt as an InfraFailure after exhausting reads of the pull request whose ref is the detached checkout's HEAD",
+  "a plain success needs the operator after exhausting reads of the pull request whose ref is the detached checkout's HEAD",
   () =>
     Effect.gen(function* () {
       const finished = yield* finishHarvested("Finished the change.", {
@@ -527,7 +524,7 @@ it.live(
         origin: [PULL_REF],
         github: [[PULL_REQUEST, [ghFailed]]],
       });
-      assert.strictEqual(finished.decision._tag, "RetryAttempt");
+      assert.strictEqual(finished.decision._tag, "RunFailed");
       assert(Option.isSome(finished.failure));
       assert.strictEqual(finished.failure.value._tag, "InfraFailure");
       assert.strictEqual(

@@ -225,7 +225,7 @@ const ciWaitLabels = (labels: CiGreenLabels) =>
 
 /**
  * Returns the changes for the executor result of `attemptId`. Infrastructure failures retry up to
- * 3 attempts unless the attempt reported issues. Capacity refusals always retry and don't count
+ * 3 attempts unless the attempt reported issues or its agent had finished. Capacity refusals always retry and don't count
  * toward the cap. A late or repeated result returns `Unchanged`. A report without an
  * applicable Loop outcome fails with its failure. A success with an outcome, or of a Loop without
  * a CI `policy`, succeeds. Any other success waits for CI on the pull request that harvesting
@@ -287,6 +287,12 @@ export const finishAttempt = Effect.fn("Run.finishAttempt")(function* (
       fact._tag === "Issue" ? [fact.number] : [],
     );
     const failure = yield* failureAfterIssues(attemptId, reason, issues);
+    if (failure._tag === "InfraFailure" && failure.agentFinished) {
+      yield* Effect.logInfo(
+        "Skipping automatic retry because the agent finished and only the verification of its pull request failed",
+        { runId: current.run.id, attemptId, message: failure.message },
+      );
+    }
     return failRunningAttempt(current, state, attempt, failure);
   }
   const pullRequest = PullRequestNumber.make(pushed.number);

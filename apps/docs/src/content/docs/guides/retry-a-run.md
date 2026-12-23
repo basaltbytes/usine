@@ -30,6 +30,8 @@ Confirm that a new attempt starts inside the same run while keeping the original
 
 The engine retries infrastructure failures automatically up to three attempts per run (provider capacity refusals do not count toward this limit). If the attempt reports issues and infrastructure fails while collecting results, usine skips the automatic retry. Check the issue numbers in the failure message on GitHub before retrying.
 
+If usine can't verify the pull request of a finished attempt because the `git` or GitHub reads fail or time out, it repeats the reads, up to three tries. If they still fail, usine skips the automatic retry, because the agent's work is finished. A retry runs the agent again. Check the pull request on GitHub before retrying.
+
 CI timeouts, partial CI runs, agent failures, agent configuration failures, runaway limits, child-session budget failures, questions, and blockers require operator action. For incomplete CI, select **Rerun** in **Needs attention** to repeat the workflow and apply the labels automatically when checks pass (see [Apply the CI labels after a rerun](/guides/review-fix-loops/#apply-the-ci-labels-after-a-rerun)). When a successful report omits a declared outcome, select the outcome directly (see [Pick an outcome](/guides/work-with-runs/#pick-an-outcome)).
 
 ## Unsupported models

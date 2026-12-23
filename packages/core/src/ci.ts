@@ -331,7 +331,7 @@ export class GitReadFailed extends Schema.TaggedClass<
   cause: Schema.Defect(),
 }) {}
 
-/** The `git` and GitHub reads that verify the pull request didn't finish within their budget. */
+/** The `git` and GitHub reads that verify the pull request didn't finish within `seconds` on the last try. */
 export class VerificationTimedOut extends Schema.TaggedClass<
   VerificationTimedOut,
   Brand.Brand<"@usine/core/ci/VerificationTimedOut">
@@ -381,8 +381,8 @@ const isReadFailure = Schema.is(
 );
 
 /**
- * Returns the Attempt failure for `reason`. A failed or timed-out `git` or GitHub read is a
- * retryable `InfraFailure`. The other reasons are agent mistakes that a new Attempt would repeat,
+ * Returns the Attempt failure for `reason`. A failed or timed-out `git` or GitHub read is an
+ * `InfraFailure` that only the operator can retry, because the agent finished its work. The other reasons are agent mistakes that a new Attempt would repeat,
  * so they're `AgentFailure`s.
  */
 export const unverifiedHandoffFailure = (
@@ -390,6 +390,6 @@ export const unverifiedHandoffFailure = (
 ): AgentFailure | InfraFailure => {
   const message = `CI can't wait on the pushed pull request: ${describeUnverifiedHandoff(reason)}`;
   return isReadFailure(reason)
-    ? InfraFailure.make({ message, cause: reason })
+    ? InfraFailure.make({ message, cause: reason, agentFinished: true })
     : AgentFailure.make({ message });
 };
