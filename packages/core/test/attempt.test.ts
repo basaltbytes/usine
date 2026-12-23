@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, DateTime, Duration, Option, Schema } from "effect";
+import { Effect, DateTime, Duration, Option, Result, Schema } from "effect";
 import { AgentName } from "../src/agent/agent.ts";
 import { BrainSpec, Harness, ModelId } from "../src/agent/brain.ts";
 import { ChildSessionBudget, ChildSessionCount } from "../src/agent/session.ts";
@@ -79,12 +79,20 @@ describe("auto-retry law", () => {
 
   it.effect("keeps older infrastructure failures retryable when no issues were recorded", () =>
     Effect.gen(function* () {
-      const legacy = yield* Schema.decodeEffect(InfraFailure)({
+      const encoded = {
         _tag: "InfraFailure",
         message: "worker unreachable",
         cause: "ECONNREFUSED",
-      });
+      } as const;
+      const legacy = yield* Schema.decodeEffect(InfraFailure)(encoded);
       expect(isAutoRetryableFailure(legacy)).toBe(true);
+      const reencoded = yield* Schema.encodeEffect(InfraFailure)(legacy);
+      expect(reencoded).toStrictEqual(encoded);
+      // Only an absent key means that the agent hadn't finished.
+      const refused = yield* Effect.result(
+        Schema.decodeUnknownEffect(InfraFailure)({ ...encoded, agentFinished: false }),
+      );
+      expect(Result.isFailure(refused)).toBe(true);
     }),
   );
 

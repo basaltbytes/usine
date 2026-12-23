@@ -4,4 +4,4 @@
 "@usine/server": patch
 ---
 
-A slow or failed verification of a finished attempt's pull request no longer runs the agent again. Each try of the `git` and GitHub reads has 30 seconds instead of 10, and the reads that fail or time out repeat, up to three tries with backoff. If they still fail, the run fails in **Needs attention** and waits for the operator. `InfraFailure.agentFinished` marks this failure, and `isAutoRetryableFailure` refuses it. Each read logs its command, duration, and outcome.
+A slow or failed verification of a finished attempt's pull request no longer runs the agent again. Each try of the verification has 30 seconds instead of 10. A verification that times out or whose `git` read fails repeats, up to three tries with backoff. Each GitHub read still makes up to three calls within a try, and a read that fails all three ends the verification. If the verification fails, the run fails in **Needs attention** with the reason of the last try, keeps the agent's report and commits, and waits for the operator. `InfraFailure.agentFinished` marks this failure, and `isAutoRetryableFailure` refuses it. Each read logs its command, duration, and outcome.

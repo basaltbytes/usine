@@ -177,6 +177,12 @@ const finishHarvested = (
       const commands: Array<string> = [];
       const infos: Array<unknown> = [];
       const warnings: Array<unknown> = [];
+      const recordLogs = Logger.layer([
+        Logger.make(({ logLevel, message: logged }) => {
+          if (logLevel === "Info") infos.push(logged);
+          if (logLevel === "Warn") warnings.push(logged);
+        }),
+      ]);
       const harvest = yield* onTestClock(
         harvestFacts(
           {
@@ -200,22 +206,15 @@ const finishHarvested = (
           ),
           reportedIssues(message),
         ),
-      ).pipe(
-        Effect.provide(
-          Logger.layer([
-            Logger.make(({ logLevel, message: logged }) => {
-              if (logLevel === "Info") infos.push(logged);
-              if (logLevel === "Warn") warnings.push(logged);
-            }),
-          ]),
-        ),
-      );
-      const decision = yield* store.finishAttempt(
-        execution.attempt,
-        Result.succeed(StepResult.make({ message, ...harvest })),
-        "UnlessUnmatched",
-        noGreenLabels,
-      );
+      ).pipe(Effect.provide(recordLogs));
+      const decision = yield* store
+        .finishAttempt(
+          execution.attempt,
+          Result.succeed(StepResult.make({ message, ...harvest })),
+          "UnlessUnmatched",
+          noGreenLabels,
+        )
+        .pipe(Effect.provide(recordLogs));
       const snapshot = yield* store.snapshot(runId);
       const failure = Option.flatMap(snapshot.attempts[0]?.outcome ?? Option.none(), (outcome) =>
         outcome._tag === "Failed" ? Option.some(outcome.failure) : Option.none(),
@@ -224,6 +223,8 @@ const finishHarvested = (
         execution,
         decision,
         failure,
+        attemptResult: snapshot.attempts[0]?.result ?? Option.none(),
+        stepResult: snapshot.step.result,
         commands,
         infos,
         warnings,
@@ -231,6 +232,14 @@ const finishHarvested = (
       };
     }),
   );
+
+/** Returns the logged messages whose text is `text`. */
+const logsOf = (logs: ReadonlyArray<unknown>, text: string) =>
+  logs.filter((logged) => Array.isArray(logged) && logged[0] === text);
+
+const RETRYING = "Could not verify the pull request that CI waits on; retrying";
+const SKIPPED_RETRY =
+  "Skipping automatic retry because the agent finished and only the verification of its pull request failed";
 
 const tries = (commands: ReadonlyArray<string>, command: string) =>
   commands.filter((run) => run === command).length;
@@ -269,7 +278,7 @@ it.live("a failed CI handoff read cannot retry an attempt that opened an issue",
   }),
 );
 
-it.live("a plain success needs the operator when no try can read origin", () =>
+it.live("a plain success keeps its report for the operator when no try can read origin", () =>
   Effect.gen(function* () {
     const finished = yield* finishHarvested("Finished the change.", {
       branch: BRANCH,
@@ -284,6 +293,15 @@ it.live("a plain success needs the operator when no try can read origin", () =>
       finished.failure.value.message,
       "CI can't wait on the pushed pull request: git couldn't read the checkout or origin: GitFailed: git: Could not resolve host",
     );
+    assert.lengthOf(logsOf(finished.infos, SKIPPED_RETRY), 1);
+    // The operator reads the report and commits to decide whether to run the agent again.
+    assert(Option.isSome(finished.attemptResult));
+    assert.strictEqual(finished.attemptResult.value.message, "Finished the change.");
+    assert.deepStrictEqual(
+      finished.attemptResult.value.facts.map((fact) => (fact._tag === "Commit" ? fact.sha : fact)),
+      [HEAD],
+    );
+    assert.isTrue(Option.isNone(finished.stepResult));
   }),
 );
 
@@ -592,21 +610,35 @@ it.live(
     }),
 );
 
-it.live("a plain success fails when its branch isn't on origin", () =>
-  Effect.gen(function* () {
-    const finished = yield* finishHarvested("Finished the change.", {
-      branch: BRANCH,
-      origin: [PULL_REF],
-      github: [[BRANCH_PULL_REQUESTS, [Effect.succeed([jsonKey([pullResponse({ head: HEAD })])])]]],
-    });
-    assert.strictEqual(finished.decision._tag, "RunFailed");
-    assert(Option.isSome(finished.failure));
-    assert.strictEqual(finished.failure.value._tag, "AgentFailure");
-    assert.strictEqual(
-      finished.failure.value.message,
-      `CI can't wait on the pushed pull request: branch ${BRANCH} isn't on origin`,
-    );
-  }),
+it.live.each([
+  { problem: "isn't on origin", origin: [PULL_REF] },
+  {
+    problem: `is at ${OTHER} on origin, not at the checkout's HEAD ${HEAD}`,
+    origin: [branchAt(OTHER)],
+  },
+])(
+  "a plain success fails without a second verification when its branch $problem",
+  ({ problem, origin }) =>
+    Effect.gen(function* () {
+      const finished = yield* finishHarvested("Finished the change.", {
+        branch: BRANCH,
+        origin,
+        github: [
+          [BRANCH_PULL_REQUESTS, [Effect.succeed([jsonKey([pullResponse({ head: HEAD })])])]],
+        ],
+      });
+      assert.strictEqual(finished.decision._tag, "RunFailed");
+      assert(Option.isSome(finished.failure));
+      assert.strictEqual(finished.failure.value._tag, "AgentFailure");
+      assert.strictEqual(
+        finished.failure.value.message,
+        `CI can't wait on the pushed pull request: branch ${BRANCH} ${problem}`,
+      );
+      // A second read could find a later push and turn the mismatch into a CI wait.
+      assert.strictEqual(tries(finished.commands, LS_REMOTE), 1);
+      assert.deepStrictEqual(logsOf(finished.warnings, RETRYING), []);
+      assert.deepStrictEqual(logsOf(finished.infos, SKIPPED_RETRY), []);
+    }),
 );
 
 it.live(

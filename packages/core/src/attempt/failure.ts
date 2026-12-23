@@ -40,10 +40,10 @@ export class InfraFailure extends Schema.TaggedError<
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
   /**
-   * Whether usine failed to verify the result of an agent that had finished, so a new attempt
+   * Set if usine failed to verify the result of an agent that had finished, so a new attempt
    * would repeat finished work and only the operator can retry. Absent for any other failure.
    */
-  agentFinished: Schema.optionalKey(Schema.Boolean),
+  agentFinished: Schema.optionalKey(Schema.Literal(true)),
 }) {}
 
 /** A programmer defect caught at the durable execution boundary; not retried automatically. */
