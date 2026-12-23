@@ -352,6 +352,8 @@ export interface ConversationServer {
   post: (conversation: string, body: Schema.Json | undefined) => Promise<Response>;
   /** The read marker of `ada`, the signed-in member, per conversation. */
   readonly reads: Map<string, number>;
+  /** Lists for a credential without a member, whose rows have no unread or archived state. */
+  memberless: boolean;
   /** The conversations that `ada` archived. */
   readonly archives: Set<string>;
   readonly requests: Array<string>;
@@ -417,6 +419,7 @@ export const conversationServer = (
         ),
       ),
     reads: new Map(),
+    memberless: false,
     archives: new Set(),
     requests: [],
   };
@@ -441,10 +444,13 @@ export const conversationServer = (
       if (url.pathname === "/api/conversations/unread")
         return Response.json({ count: summaries.filter(({ unread }) => unread).length });
       return encodedResponse(ConversationsView, {
-        conversations: summaries.sort(
-          (left, right) =>
-            DateTime.toEpochMillis(right.lastActivity) - DateTime.toEpochMillis(left.lastActivity),
-        ),
+        conversations: summaries
+          .sort(
+            (left, right) =>
+              DateTime.toEpochMillis(right.lastActivity) -
+              DateTime.toEpochMillis(left.lastActivity),
+          )
+          .map((row) => (server.memberless ? { ...row, unread: null, archived: null } : row)),
       });
     }
     const [, , , id, part] = url.pathname.split("/");

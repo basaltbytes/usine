@@ -37,8 +37,6 @@ const moveFocus = (event: KeyboardEvent<HTMLUListElement>) => {
         ? -1
         : 0;
   if (step === 0 || event.metaKey || event.ctrlKey || event.altKey) return;
-  // A key press in a row's open menu bubbles here through React, and moves within that menu.
-  if (event.target instanceof Node && !event.currentTarget.contains(event.target)) return;
   const rows = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-inbox-row]")];
   const current = rows.findIndex((row) => row === document.activeElement);
   const next = rows[Math.min(rows.length - 1, Math.max(0, current + step))];

@@ -76,8 +76,6 @@ export const Inbox = ({
       ref={root}
       className={cn("@container/inbox flex h-full min-h-0 w-full", className)}
       onKeyDown={(event) => {
-        // Escape in an open menu bubbles here through React, and closes only that menu.
-        if (event.target instanceof Node && !event.currentTarget.contains(event.target)) return;
         if (escapeToList && opened && event.key === "Escape" && !event.defaultPrevented) {
           event.preventDefault();
           select("inbox");
