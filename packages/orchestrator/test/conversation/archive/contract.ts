@@ -62,8 +62,8 @@ export const conversationArchiveContract = (adapter: StoreAdapter) =>
         through: MessageSequence.make(through),
         at: at(minute),
       });
-    /** Collects what the store logs when it keeps a member's marker instead of the given one. */
-    const skippedMarkers = () => {
+    /** Collects the details that the store logs at Info when it skips a write. */
+    const skippedWrites = () => {
       const skipped: Array<unknown> = [];
       const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
         if (logLevel === "Info" && Array.isArray(message)) skipped.push(message[1]);
@@ -224,7 +224,7 @@ export const conversationArchiveContract = (adapter: StoreAdapter) =>
     );
 
     it.effect("keeps each member's own position in each conversation", () => {
-      const { skipped, logged } = skippedMarkers();
+      const { skipped, logged } = skippedWrites();
       return withConversation((store) =>
         Effect.gen(function* () {
           const neighbor = conversationOf("c2", 2);
@@ -262,7 +262,7 @@ export const conversationArchiveContract = (adapter: StoreAdapter) =>
     });
 
     it.effect("stays read when an earlier marker for the same message arrives later", () => {
-      const { skipped, logged } = skippedMarkers();
+      const { skipped, logged } = skippedWrites();
       return withConversation((store, running) =>
         Effect.gen(function* () {
           yield* store.transition(
@@ -286,7 +286,7 @@ export const conversationArchiveContract = (adapter: StoreAdapter) =>
       );
     });
 
-    it.effect("keeps the later read time when an archive and a marker are written at once", () =>
+    it.effect("keeps the archive and the later read time when both are written at once", () =>
       withConversation((store) =>
         Effect.gen(function* () {
           // The passes start the two writes apart by each small number of scheduler turns, so that
@@ -297,20 +297,70 @@ export const conversationArchiveContract = (adapter: StoreAdapter) =>
           ];
           for (const [order, { archivedAt, readAt }] of orders.entries())
             for (let offset = -20; offset <= 20; offset++) {
-              const reader = GitHubUserId.make(100 * (order + 1) + offset);
-              const reading = store.markRead(readThrough(1, readAt, reader));
-              const archiving = store.archive(conversation.id, reader, at(archivedAt));
+              const id = GitHubUserId.make(100 * (order + 1) + offset);
+              const reader = TurnMember.make({ ...other, id });
+              const reading = store.markRead(readThrough(1, readAt, id));
+              const archiving = store.archive(conversation.id, id, at(archivedAt));
               yield* Effect.all(
                 [Effect.andThen(after(offset), reading), Effect.andThen(after(-offset), archiving)],
                 { concurrency: "unbounded" },
               );
-              const retained = yield* store.markRead(readThrough(1, 2, reader));
               const pass = `archived at ${archivedAt}, offset ${offset}`;
+              const seen = yield* seenBy(store, reader);
+              assert.deepStrictEqual(seen, [true, false, 0], pass);
+              const retained = yield* store.markRead(readThrough(1, 2, id));
               assert.deepStrictEqual(retained.at, at(4), pass);
             }
         }).pipe(Effect.provideService(References.MaxOpsBeforeYield, 1)),
       ),
     );
+
+    it.effect("keeps an archive that another member makes during an unarchive", () =>
+      withConversation((store) =>
+        Effect.gen(function* () {
+          for (let offset = -20; offset <= 20; offset++) {
+            yield* store.archive(conversation.id, member.id, at(3));
+            yield* store.unarchive(conversation.id, other.id);
+            yield* Effect.all(
+              [
+                Effect.andThen(after(offset), store.unarchive(conversation.id, member.id)),
+                Effect.andThen(after(-offset), store.archive(conversation.id, other.id, at(4))),
+              ],
+              { concurrency: "unbounded" },
+            );
+            const archives = yield* Effect.all([
+              archivedBy(store, member),
+              archivedBy(store, other),
+            ]);
+            assert.deepStrictEqual(archives, [[], [conversation.id]], `offset ${offset}`);
+          }
+        }).pipe(Effect.provideService(References.MaxOpsBeforeYield, 1)),
+      ),
+    );
+
+    it.effect("skips and logs an unarchive that has no archive to remove", () => {
+      const { skipped, logged } = skippedWrites();
+      return withConversation((store) =>
+        Effect.gen(function* () {
+          const absent = ConversationId.make("absent");
+          yield* store.archive(conversation.id, member.id, at(3));
+          yield* Effect.all([
+            store.unarchive(absent, member.id),
+            store.unarchive(conversation.id, other.id),
+            store.unarchive(conversation.id, member.id),
+          ]).pipe(logged);
+          assert.deepStrictEqual(skipped, [
+            { conversation: absent, member: member.id },
+            { conversation: conversation.id, member: other.id },
+          ]);
+          const listed = yield* store.list(Option.none(), Option.none());
+          assert.deepStrictEqual(
+            listed.map(({ conversation: { id } }) => id),
+            [conversation.id],
+          );
+        }),
+      );
+    });
 
     it.effect("never shows an archived conversation unread, even when the archive stops", () =>
       withConversation((store) =>

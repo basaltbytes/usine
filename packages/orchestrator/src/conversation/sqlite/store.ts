@@ -18,6 +18,7 @@ import {
 } from "@usine/core/conversation";
 import { Clock, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
+import { logUnarchiveSkipped } from "../archive.ts";
 import { checkAttachmentBudget, missingUpload, pruneUnusedUploads } from "../attachments.ts";
 import { logRetained } from "../markers.ts";
 import {
@@ -424,10 +425,12 @@ export const sqliteConversationStoreLayer = Layer.effect(
       }),
       unarchive: Effect.fn("ConversationStore.unarchive")(function* (conversation, member) {
         yield* Effect.annotateCurrentSpan({ conversation, member });
-        yield* sql`DELETE FROM usine_conversation_archives WHERE conversation_id = ${conversation} AND member_id = ${member}`.pipe(
-          transaction,
-          Effect.catchTag("SqlError", failure("unarchive a conversation")),
-        );
+        const removed =
+          yield* sql`DELETE FROM usine_conversation_archives WHERE conversation_id = ${conversation} AND member_id = ${member} RETURNING through`.pipe(
+            transaction,
+            Effect.catchTag("SqlError", failure("unarchive a conversation")),
+          );
+        if (removed.length === 0) yield* logUnarchiveSkipped(conversation, member);
       }),
       transition: Effect.fn("ConversationStore.transition")(function* (from, to) {
         yield* Effect.annotateCurrentSpan({ turn: from.id, from: from.state._tag });

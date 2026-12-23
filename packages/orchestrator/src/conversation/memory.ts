@@ -17,6 +17,7 @@ import {
   type TurnEvent,
 } from "@usine/core/conversation";
 import { Clock, DateTime, Effect, Layer, Option, Ref, Semaphore } from "effect";
+import { logUnarchiveSkipped } from "./archive.ts";
 import { checkAttachmentBudget, missingUpload, pruneUnusedUploads } from "./attachments.ts";
 import { logRetained, supersedes } from "./markers.ts";
 import { ConversationNotFound, ConversationStore, TurnConflict } from "./store.ts";
@@ -284,7 +285,8 @@ export const memoryConversationStoreLayer = Layer.effect(
         yield* Effect.annotateCurrentSpan({ conversation, member });
         yield* Effect.gen(function* () {
           const stored = yield* load(conversation);
-          if (Option.isNone(stored)) return;
+          if (Option.isNone(stored) || !stored.value.archives.has(member))
+            return yield* logUnarchiveSkipped(conversation, member);
           const archives = new Map(stored.value.archives);
           archives.delete(member);
           yield* save({ ...stored.value, archives });
