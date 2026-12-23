@@ -22,9 +22,8 @@ export class GitHubPushFailure extends Schema.TaggedError<
 /**
  * An infrastructure failure outside the agent, such as an unreachable Worker or failed checkout.
  * The engine retries up to the attempt cap unless the attempt reported issues or its agent had
- * finished. A CI wait that
- * times out or ends with partly run CI also records it, and needs the operator: CI settlement sets
- * the attempt and run outcome directly, without the automatic retry.
+ * finished. A CI wait that times out or ends with partly run CI also records it, and needs the
+ * operator: CI settlement sets the attempt and run outcome directly, without the automatic retry.
  */
 export class InfraFailure extends Schema.TaggedError<
   InfraFailure,
@@ -42,12 +41,9 @@ export class InfraFailure extends Schema.TaggedError<
   ),
   /**
    * Whether usine failed to verify the result of an agent that had finished, so a new attempt
-   * would repeat finished work and only the operator can retry.
+   * would repeat finished work and only the operator can retry. Absent for any other failure.
    */
-  agentFinished: Schema.Boolean.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(false)),
-    Schema.withConstructorDefault(Effect.succeed(false)),
-  ),
+  agentFinished: Schema.optionalKey(Schema.Boolean),
 }) {}
 
 /** A programmer defect caught at the durable execution boundary; not retried automatically. */
@@ -184,7 +180,7 @@ export const isAutoRetryableFailure = (failure: AttemptFailure): boolean =>
   failure._tag === "ProviderCapacityFailure" ||
   (failure._tag === "InfraFailure" &&
     Option.isNone(failure.reportedIssues) &&
-    !failure.agentFinished);
+    failure.agentFinished !== true);
 
 /** A new attempt could open the reported issues a second time. */
 export const failureAfterIssues = Effect.fn("Attempt.failureAfterIssues")(function* (
@@ -211,7 +207,7 @@ export const failureAfterIssues = Effect.fn("Attempt.failureAfterIssues")(functi
         message,
         cause: failure.cause,
         reportedIssues: Option.some(issues),
-        agentFinished: failure.agentFinished,
+        ...(failure.agentFinished === true && { agentFinished: true }),
       })
     : AgentFailure.make({ message });
 });

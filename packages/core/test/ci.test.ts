@@ -1,14 +1,17 @@
 import { assert, it } from "@effect/vitest";
 import { Effect, Result, Schema } from "effect";
+import { isAutoRetryableFailure } from "../src/attempt/failure.ts";
 import {
   CiHandoff,
   describeUnverifiedHandoff,
   distinctEffects,
   UnverifiedHandoff,
+  VerificationTimedOut,
   WorkflowRerun,
   WorkflowRunFacts,
   WorkflowRerunRefusedError,
   rerunEligibility,
+  unverifiedHandoffFailure,
 } from "../src/ci.ts";
 it.effect("upgrades old CI changes to bound effects and removes duplicate actions", () =>
   Effect.gen(function* () {
@@ -62,6 +65,15 @@ it.effect.each([
       assert.include(describeUnverifiedHandoff(reason), described);
     }),
 );
+
+it("leaves a finished attempt whose verification couldn't read GitHub to the operator", () => {
+  const reason = VerificationTimedOut.make({ seconds: 30 });
+  const failure = unverifiedHandoffFailure(reason);
+  assert(failure._tag === "InfraFailure");
+  assert.isFalse(isAutoRetryableFailure(failure));
+  assert.strictEqual(failure.cause, reason);
+  assert.include(failure.message, "within 30 seconds");
+});
 
 it("preserves the public schema identifiers for workflow reruns and their run IDs", () => {
   assert.strictEqual(WorkflowRunFacts.identifier, "WorkflowRunFacts");

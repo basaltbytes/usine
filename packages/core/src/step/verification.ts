@@ -53,10 +53,12 @@ const isUnretriedRead = Schema.is(Schema.Union([GitReadFailed, VerificationTimed
  * at most twice, on `retryTransient`'s schedule, after a failed `git` read or a timeout. Fails
  * with `VerificationTimedOut` if the last try doesn't finish.
  */
+// Stryker disable next-line StringLiteral: The span name only labels traces of the verification.
 export const verificationOutcome = Effect.fn("StepResult.verificationOutcome")(function* (
   spec: VerificationSpec,
   verification: Effect.Effect<ReadonlyArray<PullRequest>, UnverifiedHandoff>,
 ): Effect.fn.Return<PullRequestHarvest> {
+  // Stryker disable next-line ObjectLiteral: The annotations only label traces of the verification.
   yield* Effect.annotateCurrentSpan({ attemptId: spec.attemptId, repository: spec.repository });
   return yield* verification.pipe(
     Effect.timeoutOrElse({

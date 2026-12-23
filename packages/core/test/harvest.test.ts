@@ -188,10 +188,75 @@ describe("harvesting an Attempt's facts", () => {
       );
       // The two retries wait about 1 and 3 seconds, with jitter.
       yield* TestClock.adjust("5 seconds");
-      const { unverifiedHandoff } = yield* Fiber.join(running);
+      const { unverifiedHandoff, infos } = yield* Fiber.join(running);
       assert(Option.isSome(unverifiedHandoff));
       assert(unverifiedHandoff.value._tag === "GitReadFailed");
       assert.strictEqual(unverifiedHandoff.value.cause, failure);
+      assert.deepInclude(infos, [
+        "Could not verify the pull request that CI waits on",
+        {
+          attemptId: spec.attemptId,
+          repository: spec.repository,
+          reason: "GitReadFailed",
+          detail:
+            "git couldn't read the checkout or origin: CommandFailed: git exited with code 128",
+        },
+      ]);
+    }),
+  );
+
+  it.effect("repeats a verification that times out or can't read origin, and logs each read", () =>
+    Effect.gen(function* () {
+      const failure = CommandFailed.make({ message: "git exited with code 128" });
+      const refs: Answer = Effect.succeed([`${HEAD}\trefs/pull/71/head`]);
+      const reads = [Effect.never, Effect.fail(failure), Effect.delay(refs, "2 seconds")];
+      const running = yield* Effect.forkChild(
+        harvest(
+          [],
+          NEVER_ASKED,
+          [
+            [LS_REMOTE, Effect.suspend(() => reads.shift() ?? Effect.die("a fourth try"))],
+            [PULL_71, Effect.succeed([jsonKey(pullResponse(71, HEAD))])],
+          ],
+          { ...spec, requiresCi: true },
+        ),
+      );
+      yield* TestClock.adjust("1 minute");
+      const { facts, unverifiedHandoff, infos, warnings } = yield* Fiber.join(running);
+      assert.isTrue(Option.isNone(unverifiedHandoff));
+      assert.isTrue(facts.some((fact) => fact._tag === "PullRequest" && fact.number === 71));
+
+      const attempt = { attemptId: spec.attemptId, repository: spec.repository };
+      const timed = "Ran a read that verifies the pull request that CI waits on";
+      const read = (command: string, durationMs: number, outcome: string) => [
+        timed,
+        { ...attempt, command, durationMs, outcome },
+      ];
+      assert.deepStrictEqual(
+        infos.filter(
+          (logged) =>
+            Array.isArray(logged) &&
+            logged[0] === timed &&
+            [LS_REMOTE, PULL_71].includes(logged[1].command),
+        ),
+        [
+          read(LS_REMOTE, 30_000, "interrupted"),
+          read(LS_REMOTE, 0, "failed"),
+          read(LS_REMOTE, 2000, "succeeded"),
+          read(PULL_71, 0, "succeeded"),
+        ],
+      );
+      assert.deepInclude(infos, [
+        "Verified the pull request that CI waits on",
+        { ...attempt, pullRequests: [71] },
+      ]);
+      assert.lengthOf(warnings, 2);
+      for (const [index, reason] of ["VerificationTimedOut", "GitReadFailed"].entries()) {
+        const warning = warnings[index] ?? "";
+        assert.include(warning, "Could not verify the pull request that CI waits on; retrying");
+        assert.include(warning, jsonKey({ reason }).slice(1, -1));
+        assert.include(warning, jsonKey({ retry: index + 1 }).slice(1, -1));
+      }
     }),
   );
 

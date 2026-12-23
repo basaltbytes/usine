@@ -382,8 +382,8 @@ const isReadFailure = Schema.is(
 
 /**
  * Returns the Attempt failure for `reason`. A failed or timed-out `git` or GitHub read is an
- * `InfraFailure` that only the operator can retry, because the agent finished its work. The other reasons are agent mistakes that a new Attempt would repeat,
- * so they're `AgentFailure`s.
+ * `InfraFailure` that only the operator can retry, because the agent finished its work. The other
+ * reasons are agent mistakes that a new Attempt would repeat, so they're `AgentFailure`s.
  */
 export const unverifiedHandoffFailure = (
   reason: UnverifiedHandoff,
