@@ -35,6 +35,7 @@ const BASE = CommitSha.make("0".repeat(40));
 const HEAD = CommitSha.make("a".repeat(40));
 const OTHER = CommitSha.make("c".repeat(40));
 const BRANCH = "usine/fix";
+const LS_REMOTE = "git ls-remote origin refs/heads/* refs/pull/*/head";
 const PULL_REQUEST = "gh api repos/basaltbytes/usine/pulls/815";
 const BRANCH_PULL_REQUESTS =
   "gh api repos/basaltbytes/usine/pulls?head=basaltbytes:usine%2Ffix&state=open&per_page=100";
@@ -109,7 +110,7 @@ const scripted = (checkout: Checkout, commands: Array<string>) => {
       [Effect.succeed(checkout.branch === "" ? [] : [checkout.branch])],
     ],
     [
-      "git ls-remote origin refs/heads/* refs/pull/*/head",
+      LS_REMOTE,
       [Effect.isEffect(checkout.origin) ? checkout.origin : Effect.succeed(checkout.origin)],
     ],
     ...checkout.github,
@@ -126,11 +127,11 @@ const scripted = (checkout: Checkout, commands: Array<string>) => {
     });
 };
 
-/** Runs `effect` on a test clock advanced past the 10-second harvest budget. */
+/** Runs `effect` on a test clock advanced past three 30-second verifications and their backoff. */
 const onTestClock = <A, E>(effect: Effect.Effect<A, E>) =>
   Effect.gen(function* () {
     const running = yield* Effect.forkChild(effect);
-    yield* TestClock.adjust("10 seconds");
+    yield* TestClock.adjust("2 minutes");
     return yield* Fiber.join(running);
   }).pipe(Effect.provide(TestClock.layer()));
 
@@ -268,13 +269,14 @@ it.live("a failed CI handoff read cannot retry an attempt that opened an issue",
   }),
 );
 
-it.live("a plain success retries the attempt as an InfraFailure when origin can't be read", () =>
+it.live("a plain success retries the attempt as an InfraFailure when no try can read origin", () =>
   Effect.gen(function* () {
     const finished = yield* finishHarvested("Finished the change.", {
       branch: BRANCH,
       origin: Effect.fail(GitFailed.make({ message: "git: Could not resolve host" })),
       github: [],
     });
+    assert.strictEqual(tries(finished.commands, LS_REMOTE), 3);
     assert.strictEqual(finished.decision._tag, "RetryAttempt");
     assert(Option.isSome(finished.failure));
     assert.strictEqual(finished.failure.value._tag, "InfraFailure");
@@ -369,8 +371,8 @@ it.live.each([
       github: [[PULL_REQUEST, [Effect.never]]],
     },
     failure: "InfraFailure",
-    detail: "the git and GitHub reads didn't finish within 10 seconds",
-    reads: 1,
+    detail: "the git and GitHub reads didn't finish within 30 seconds",
+    reads: 3,
   },
   {
     reason: "GitHubReadFailed on invalid output after retries",
@@ -485,6 +487,34 @@ it.live("a plain success waits on CI after retrying a failed read of the named b
       ),
       1,
     );
+  }),
+);
+
+it.live("a plain success waits on CI when the first verification times out", () =>
+  Effect.gen(function* () {
+    const finished = yield* finishHarvested("Finished the change.", {
+      branch: BRANCH,
+      origin: [branchAt(HEAD)],
+      github: [
+        [
+          BRANCH_PULL_REQUESTS,
+          [Effect.never, Effect.succeed([jsonKey([pullResponse({ head: HEAD })])])],
+        ],
+      ],
+    });
+    assert.strictEqual(finished.decision._tag, "RunAwaitingCi");
+    assert.isTrue(Option.isNone(finished.failure));
+    const timings = finished.infos.flatMap((logged) =>
+      Array.isArray(logged) &&
+      logged[0] === "Ran a read that verifies the pull request that CI waits on" &&
+      logged[1].command === BRANCH_PULL_REQUESTS
+        ? [{ durationMs: logged[1].durationMs, outcome: logged[1].outcome }]
+        : [],
+    );
+    assert.deepStrictEqual(timings, [
+      { durationMs: 30_000, outcome: "interrupted" },
+      { durationMs: 0, outcome: "succeeded" },
+    ]);
   }),
 );
 

@@ -180,12 +180,15 @@ describe("harvesting an Attempt's facts", () => {
   it.effect("keeps the runner's error as the cause of a failed git read", () =>
     Effect.gen(function* () {
       const failure = CommandFailed.make({ message: "git exited with code 128" });
-      const { unverifiedHandoff } = yield* harvest(
-        [],
-        NEVER_ASKED,
-        [[LS_REMOTE, Effect.fail(failure)]],
-        { ...spec, requiresCi: true },
+      const running = yield* Effect.forkChild(
+        harvest([], NEVER_ASKED, [[LS_REMOTE, Effect.fail(failure)]], {
+          ...spec,
+          requiresCi: true,
+        }),
       );
+      // The two retries wait about 1 and 3 seconds, with jitter.
+      yield* TestClock.adjust("5 seconds");
+      const { unverifiedHandoff } = yield* Fiber.join(running);
       assert(Option.isSome(unverifiedHandoff));
       assert(unverifiedHandoff.value._tag === "GitReadFailed");
       assert.strictEqual(unverifiedHandoff.value.cause, failure);

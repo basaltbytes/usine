@@ -464,7 +464,7 @@
     },
     {
       "files": ["packages/core/src/step/harvest.ts"],
-      "rules": { "max-lines": ["error", { "max": 1223 }] }
+      "rules": { "max-lines": ["error", { "max": 1179 }] }
     },
     {
       "files": ["packages/durable/test/contracts/attempt-journal.ts"],

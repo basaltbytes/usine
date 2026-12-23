@@ -9,13 +9,11 @@ import {
 import type { RunSpec } from "../attempt/channel.ts";
 import {
   BranchNotAtHead,
-  describeUnverifiedHandoff,
   GitHubReadFailed,
   GitReadFailed,
   PullRequestNotFound,
   RepositoryMismatch,
   type UnverifiedHandoff,
-  VerificationTimedOut,
 } from "../ci.ts";
 import type { IssueMarker } from "../loop.ts";
 import { type IssueNumber, PullRequestNumber } from "../item.ts";
@@ -34,6 +32,7 @@ import {
   PullRequest,
   type StepResultFact,
 } from "./result.ts";
+import { type PullRequestHarvest, timedReads, verificationOutcome } from "./verification.ts";
 
 /** The fields of `RunSpec` that harvesting reads. */
 export type HarvestSpec = Pick<
@@ -650,49 +649,6 @@ const verifyBranch = Effect.fn("StepResult.verifyBranch")(function* <E extends R
     : verifyDetached(spec, run, checkout.head);
 });
 
-/** The pull requests at the checkout's final commit, or why the one that CI waits on isn't verified. */
-type PullRequestHarvest = Result.Result<ReadonlyArray<PullRequest>, UnverifiedHandoff>;
-
-/**
- * Runs `verification` within the discovery budget, fails with `VerificationTimedOut` if it
- * doesn't finish, and logs the outcome.
- */
-const verificationOutcome = Effect.fn("StepResult.verificationOutcome")(function* (
-  spec: HarvestSpec,
-  verification: Effect.Effect<ReadonlyArray<PullRequest>, UnverifiedHandoff>,
-): Effect.fn.Return<PullRequestHarvest> {
-  yield* Effect.annotateCurrentSpan({
-    attemptId: spec.attemptId,
-    repository: spec.repository,
-    item: Option.getOrNull(Option.map(decodePayloadItem(spec.payload), ({ number }) => number)),
-  });
-  return yield* verification.pipe(
-    Effect.timeoutOrElse({
-      duration: DISCOVERY_BUDGET,
-      orElse: () =>
-        Effect.fail(VerificationTimedOut.make({ seconds: Duration.toSeconds(DISCOVERY_BUDGET) })),
-    }),
-    Effect.result,
-    Effect.tap(
-      Result.match({
-        onSuccess: (pullRequests) =>
-          Effect.logInfo("Verified the pull request that CI waits on", {
-            attemptId: spec.attemptId,
-            repository: spec.repository,
-            pullRequests: pullRequests.map(({ number }) => number),
-          }),
-        onFailure: (reason) =>
-          Effect.logInfo("Could not verify the pull request that CI waits on", {
-            attemptId: spec.attemptId,
-            repository: spec.repository,
-            reason: reason._tag,
-            detail: describeUnverifiedHandoff(reason),
-          }),
-      }),
-    ),
-  );
-});
-
 /**
  * Returns the pull requests at the checkout's final commit, or why the one that CI waits on isn't
  * verified. If the Loop requires CI, verifies the pull request of the checkout's branch. Otherwise
@@ -707,7 +663,7 @@ const harvestPullRequests = Effect.fn("StepResult.harvestPullRequests")(function
     item: Option.getOrNull(Option.map(decodePayloadItem(spec.payload), ({ number }) => number)),
   });
   return yield* spec.requiresCi
-    ? verificationOutcome(spec, verifyBranch(spec, run))
+    ? verificationOutcome(spec, verifyBranch(spec, timedReads(spec, run)))
     : enrichment(spec, "Pull request", findPullRequests(spec, run), []).pipe(
         Effect.map((pullRequests) => Result.succeed(pullRequests)),
       );
