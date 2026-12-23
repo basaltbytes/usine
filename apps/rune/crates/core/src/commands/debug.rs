@@ -359,6 +359,14 @@ impl std::fmt::Debug for AppCommand {
                 .field("conversation_id", conversation_id)
                 .field("through", through)
                 .finish(),
+            Self::SetConversationArchived {
+                conversation_id,
+                archived,
+            } => f
+                .debug_struct("SetConversationArchived")
+                .field("conversation_id", conversation_id)
+                .field("archived", archived)
+                .finish(),
             Self::LoadOwnerAvatar { owner } => f
                 .debug_struct("LoadOwnerAvatar")
                 .field("owner", owner)

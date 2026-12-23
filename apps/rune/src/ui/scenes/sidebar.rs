@@ -1,5 +1,6 @@
 //! Scenes of the sidebar tree: several projects, conversations in both scopes, and work in flight.
 
+use rune::PointerPress;
 use serde_json::json;
 use usine_rune_core::api::types::{
     BoardItemLink, ConversationListEntry, ConversationRecord, FactoryOverview, NeedView,
@@ -8,7 +9,9 @@ use usine_rune_core::api::types::{
 
 use super::full::scene_overview_stats;
 use super::{sample_run_summary, scene_conversations};
-use crate::state::{AppState, Route};
+use crate::state::{
+    AppState, ConversationFilter, ConversationList, ConversationMenu, Route, ScopeFilter,
+};
 
 fn project(id: &str, name: &str, repositories: &[&str], template: &ProjectView) -> ProjectView {
     let mut project = template.clone();
@@ -39,6 +42,7 @@ fn conversation(id: &str, title: &str, project: Option<&str>, at: &str) -> Conve
         last_activity: at.to_owned(),
         preview: String::new(),
         unread: Some(id == "conv-4"),
+        archived: Some(false),
     }
 }
 
@@ -136,6 +140,23 @@ pub(super) fn arranged(state: &mut AppState) {
 pub(super) fn account_menu(state: &mut AppState) {
     tree(state);
     state.sidebar_ui.account_menu_open = true;
+}
+
+/// A conversation's row with its menu open.
+pub(super) fn conversation_menu(state: &mut AppState) {
+    tree(state);
+    state.conversation_ui.menu = Some(ConversationMenu::Row {
+        id: "conv-3".to_owned(),
+        at: PointerPress { x: 160.0, y: 482.0 },
+    });
+}
+
+/// The unread conversations of one project, with the filter menu open.
+pub(super) fn conversations_filtered(state: &mut AppState) {
+    tree(state);
+    state.toggle_conversation_filter(ConversationFilter::UNREAD);
+    state.filter_conversations_by(ScopeFilter::Project("core".to_owned()));
+    state.conversation_ui.menu = Some(ConversationMenu::Filter(ConversationList::Sidebar));
 }
 
 /// The composer for a new conversation, scoped to a project.

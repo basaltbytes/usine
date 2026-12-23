@@ -483,6 +483,37 @@ fn a_bound_key_dismisses_the_first_entry_that_allows_it() {
 
 /// Catches a command that signs out at once, and one that asks over the sign-in screen.
 #[test]
+fn a_key_archives_the_open_conversation_or_the_one_it_names() {
+    let keymap = json!({
+        "mod+j": "conversation.archive",
+        "mod+e": "conversation.archive:conv-2",
+        "mod+u": "conversation.toggle-filter:unread",
+        "mod+i": "conversation.toggle-filter:open",
+    });
+    let (mut rt, mut sent) = open("conversations", keymap);
+    let mut archives = |rt: &mut Runtime<AppState>, key| {
+        press(rt, shortcut(key));
+        let sent = sent_commands(&mut sent).into_iter();
+        let mut ids = sent.filter_map(|command| match command {
+            AppCommand::SetConversationArchived {
+                conversation_id,
+                archived: true,
+            } => Some(conversation_id),
+            _ => None,
+        });
+        ids.next()
+    };
+    assert_eq!(archives(&mut rt, 'j').as_deref(), Some("conv-1"));
+    assert_eq!(archives(&mut rt, 'e').as_deref(), Some("conv-2"));
+    archives(&mut rt, 'u');
+    assert!(rt.state.conversation_ui.filter.unread);
+    assert!(
+        rt.state
+            .has_error_toast("conversation.toggle-filter can't use the target \"open\"")
+    );
+}
+
+#[test]
 fn signing_out_by_key_asks_first() {
     let (mut rt, mut sent) = open("sidebar", json!({ "mod+u": "account.sign-out" }));
     press(&mut rt, shortcut('u'));

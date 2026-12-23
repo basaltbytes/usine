@@ -182,6 +182,18 @@ impl UsineClient {
         .await
     }
 
+    /// Archives a conversation for the current member through its latest message.
+    pub async fn archive_conversation(&self, id: &str) -> Result<(), ApiError> {
+        self.send_no_content(Method::POST, &["api", "conversations", id, "archive"])
+            .await
+    }
+
+    /// Returns a conversation to the current member's lists.
+    pub async fn unarchive_conversation(&self, id: &str) -> Result<(), ApiError> {
+        self.send_no_content(Method::DELETE, &["api", "conversations", id, "archive"])
+            .await
+    }
+
     pub async fn cancel_conversation_turn(
         &self,
         conversation_id: &str,

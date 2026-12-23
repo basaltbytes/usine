@@ -31,6 +31,14 @@ impl MockResponse {
             body: value.to_string(),
         }
     }
+
+    pub(crate) fn no_content() -> Self {
+        Self {
+            status: 204,
+            headers: Vec::new(),
+            body: String::new(),
+        }
+    }
 }
 
 pub(crate) async fn spawn_mock_http<F>(handler: F) -> (String, Arc<Mutex<Vec<RecordedRequest>>>)

@@ -1,3 +1,4 @@
+mod archive;
 mod conversations;
 mod keyboard;
 mod runs;

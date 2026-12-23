@@ -809,7 +809,10 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
             let elements = rt.elements();
             surfaces::check_surfaces(&rt, &elements, name, size, &theme);
             for el in &elements {
+                // Rune Kit gives its menus a scroll bar that the theme can't style.
+                let kit_scroll_bar = el.path.contains("-menu/") && el.path.contains("/scroll-bar/");
                 if (el.fill.a > 0.0 || el.border_color.is_some())
+                    && !kit_scroll_bar
                     && ![0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 999.0].contains(&el.radius)
                 {
                     violations

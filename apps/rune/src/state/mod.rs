@@ -64,7 +64,10 @@ pub use board::{
     FoldedLaneState, IssueDraft, IssueMenu, IssuePhase, LanePage, TaskRunHistoryCache,
     TrackedBoardMove,
 };
-pub use conversations::{ConversationPanelState, ConversationPanelView, ConversationUiState};
+pub use conversations::{
+    ConversationFilter, ConversationList, ConversationMenu, ConversationPanelState,
+    ConversationPanelView, ConversationUiState, ScopeFilter,
+};
 pub use destination::{ConversationTarget, Destination};
 pub use formatting::{
     clock_label, clock_seconds_label, day_time_label, duration_label_web, elapsed_label,

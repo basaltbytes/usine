@@ -30,6 +30,12 @@ pub struct SidebarUiState {
 }
 
 impl AppState {
+    /// Closes the menus that open from the sidebar or the inbox.
+    pub fn close_menus(&mut self) {
+        self.sidebar_ui.account_menu_open = false;
+        self.conversation_ui.menu = None;
+    }
+
     /// Docks the sidebar or closes it. The button then no longer holds a peek: an open sidebar has
     /// none, and the button doesn't follow the pointer until it closes.
     pub fn toggle_sidebar(&mut self) {
@@ -84,7 +90,7 @@ impl AppState {
     pub(super) fn sidebar_shows_conversation(&self) -> bool {
         self.shows_sidebar_section(CONVERSATIONS)
             && self.shows_conversations()
-            && !self.conversations.is_empty()
+            && !self.listed_conversations().is_empty()
     }
 
     /// Returns how many of the latest conversations the sidebar lists.

@@ -3,7 +3,9 @@
 
 use std::path::PathBuf;
 
-use usine_rune_core::commands::{BrowserAuthState, ServerPhase, ServerSnapshot, TokenView};
+use usine_rune_core::commands::{
+    BrowserAuthState, LogLine, LogStream, ServerPhase, ServerSnapshot, TokenView,
+};
 use usine_rune_core::config::{ConnectionKind, SavedConnection};
 use usine_rune_core::keychain::KeychainStatus;
 use usine_rune_core::updater::{InstallSource, UpdaterSnapshot, UpdaterStatus};
@@ -18,6 +20,56 @@ const REMOTE_CONN_ID: &str = "conn-remote-example";
 const REMOTE_ORIGIN: &str = "https://usine.example.com";
 const REMOTE_HOST: &str = "usine.example.com";
 const DEVICE_TOKEN_NAME: &str = "usine desktop on macbook";
+
+pub(super) fn scene_boot(state: &mut AppState) {
+    state.mark_scene_fixture();
+    state.server = ServerSnapshot {
+        phase: ServerPhase::Starting,
+        instance_dir: PathBuf::from("/Users/operator/usine-factory"),
+        remote_origin: None,
+        url: None,
+        port: Some(4190),
+        version: Some("0.9.0".to_owned()),
+        pid: Some(42180),
+        log_file: Some(PathBuf::from("/Users/operator/usine-factory/server.log")),
+        error: None,
+        restart_attempt: 0,
+        member_login: None,
+    };
+    state.overview = None;
+    state.logs = vec![
+        LogLine {
+            stream: LogStream::System,
+            text: "[usine] Bootstrapping local server in /Users/operator/usine-factory".to_owned(),
+        },
+        LogLine {
+            stream: LogStream::Stdout,
+            text: "Opening SQLite instance database (WAL mode)".to_owned(),
+        },
+        LogLine {
+            stream: LogStream::Stdout,
+            text: "Loading 1 project and 3 loops from instance storage".to_owned(),
+        },
+        LogLine {
+            stream: LogStream::Stdout,
+            text: "HTTP listener binding to 127.0.0.1:4190…".to_owned(),
+        },
+    ];
+}
+
+pub(super) fn scene_boot_error(state: &mut AppState) {
+    scene_boot(state);
+    state.server.phase = ServerPhase::Error;
+    state.server.error = Some(
+        "Server exited with code 1: SQLite database is locked by another running orchestrator process."
+            .to_owned(),
+    );
+    state.logs.push(LogLine {
+        stream: LogStream::Stderr,
+        text: "Error: SQLITE_BUSY: database is locked (check for another active usine server)"
+            .to_owned(),
+    });
+}
 
 pub(crate) fn ready_server(dir: &str) -> ServerSnapshot {
     ServerSnapshot {

@@ -23,7 +23,7 @@ pub(crate) fn toggle(state: &mut AppState) {
     if !state.palette_open {
         return;
     }
-    state.sidebar_ui.account_menu_open = false;
+    state.close_menus();
     state.connections_modal_open = false;
     state.updates_modal_open = false;
     state.sign_out_confirm_open = false;

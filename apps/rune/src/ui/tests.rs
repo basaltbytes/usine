@@ -643,6 +643,7 @@ fn conversation_panel_opens_steps_back_on_escape_and_pops_out_to_page() {
         last_activity: "2026-12-08T21:44:00Z".to_owned(),
         preview: "Checking loop status.".to_owned(),
         unread: Some(true),
+        archived: Some(false),
     }];
     rt.invalidate();
     rt.frame(0.0);

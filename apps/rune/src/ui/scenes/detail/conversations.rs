@@ -181,6 +181,7 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
             last_activity: "2026-12-08T21:44:00Z".to_owned(),
             preview: "Requesting permission to reset cycle budget on acme/core#139.".to_owned(),
             unread: Some(true),
+            archived: Some(false),
         },
         ConversationListEntry {
             conversation: conv_2,
@@ -189,6 +190,7 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
             last_activity: "2026-12-08T19:45:00Z".to_owned(),
             preview: "Inspecting local worker slot utilization.".to_owned(),
             unread: Some(false),
+            archived: Some(false),
         },
     ];
 

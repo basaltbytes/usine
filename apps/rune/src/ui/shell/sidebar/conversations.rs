@@ -4,11 +4,12 @@ use rune::{Align, El, Tx, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::{ConversationListEntry, ProjectView};
 
-use super::row::{Section, TreeRow, unread_dot};
+use super::row::{Section, TreeRow, sub_label, unread_dot};
 use crate::commands::ids;
-use crate::state::{AppState, CONVERSATIONS};
+use crate::state::{AppState, CONVERSATIONS, ConversationList};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::repository_mark_with_pixels;
+use crate::ui::conversations::menu;
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::markdown::sanitize_key_segment;
 
@@ -26,7 +27,14 @@ pub(super) fn section(state: &AppState) -> El {
             .build(&theme.kit)
             .key("nav-start-conversation")
     });
-    Section::new(CONVERSATIONS, "Conversations")
+    let filter = menu::filter_button(state, ConversationList::Sidebar, ControlSize::Small);
+    let section = Section::new(CONVERSATIONS, "Conversations");
+    let section = if menu::pins_filter(state, ConversationList::Sidebar) {
+        section.pinned_action(filter)
+    } else {
+        section.action(Some(filter))
+    };
+    section
         .action(start)
         .unread(has_unread(&state.conversations))
         .build(state, theme, || {
@@ -39,24 +47,27 @@ pub(super) fn section(state: &AppState) -> El {
 
 /// The latest conversations, the open one, and a row that lists more.
 fn rows(state: &AppState, theme: &UsineTheme) -> Vec<El> {
-    let entries = &state.conversations;
+    let entries = state.listed_conversations();
+    if entries.is_empty() && !state.conversations.is_empty() {
+        return vec![sub_label("No conversations", theme)];
+    }
     let shown = state.sidebar_conversations_shown();
     let (latest, older) = entries.split_at(shown.min(entries.len()));
     let open = state.page_conversation();
-    let is_open = |entry: &&ConversationListEntry| open == Some(entry.conversation.id.as_str());
+    let is_open = |entry: &ConversationListEntry| open == Some(entry.conversation.id.as_str());
     let projects = state.ordered_projects();
     let mut rows: Vec<El> = latest
         .iter()
-        .chain(older.iter().find(is_open))
-        .map(|entry| conversation_row(state, entry, is_open(&entry), &projects, theme))
+        .chain(older.iter().find(|entry| is_open(entry)))
+        .map(|entry| conversation_row(state, entry, is_open(entry), &projects, theme))
         .collect();
-    if older.iter().any(|entry| !is_open(&entry)) {
+    if older.iter().any(|entry| !is_open(entry)) {
         let mut more = TreeRow::new("Show more").nested(0).quiet();
         if tells_projects_apart(&projects) {
             // Leaves the space of the marks above it.
             more = more.icon(&icons::CONVERSATIONS);
         }
-        if has_unread(older) {
+        if has_unread(older.iter().copied()) {
             more = more.trailing(unread_dot(theme)).description("Unread");
         }
         rows.push(more.build("nav-more-conversations", theme, ids::CONVERSATION_SHOW_MORE));
@@ -112,10 +123,12 @@ fn conversation_row(
             row.icon(&icons::CONVERSATIONS)
         };
     }
-    row.selected(selected)
+    let row = row
+        .selected(selected)
         .trailing(trailing)
         .description(description)
-        .build(key, theme, ids::CONVERSATION_OPEN.on(id))
+        .build(key, theme, ids::CONVERSATION_OPEN.on(id));
+    menu::with_menu(row, entry, theme)
 }
 
 /// Whether a conversation shows its project: with a single project, every mark is the same.
@@ -123,8 +136,8 @@ fn tells_projects_apart(projects: &[&ProjectView]) -> bool {
     projects.len() > 1
 }
 
-fn has_unread(entries: &[ConversationListEntry]) -> bool {
-    entries.iter().any(|entry| entry.unread == Some(true))
+fn has_unread<'a>(entries: impl IntoIterator<Item = &'a ConversationListEntry>) -> bool {
+    entries.into_iter().any(|entry| entry.unread == Some(true))
 }
 
 fn retry_row(theme: &UsineTheme) -> El {

@@ -11,8 +11,6 @@ mod run;
 mod setup;
 mod sidebar;
 
-use std::path::PathBuf;
-
 use serde_json::json;
 use usine_rune_core::api::types::{
     AgentBrain, AttemptSummaryView, BoardItemLink, BoardLaneSource, BoardLaneView, BoardTaskView,
@@ -22,7 +20,6 @@ use usine_rune_core::api::types::{
     RunSummaryView, RunningAttemptView, StallReasonView, StalledItemView, TaskPoolUsageView,
     UsageSummary, WorkerDeskView, WorkerSlots,
 };
-use usine_rune_core::commands::{LogLine, LogStream, ServerPhase, ServerSnapshot};
 
 use self::detail::{
     scene_conversation_turn_failed, scene_conversations, scene_loops, scene_loops_drawer,
@@ -40,8 +37,8 @@ use crate::state::{AppState, Route};
 type SceneEntry = (&'static str, fn(&mut AppState));
 
 static SCENES: &[SceneEntry] = &[
-    ("boot", scene_boot),
-    ("boot-error", scene_boot_error),
+    ("boot", desktop::scene_boot),
+    ("boot-error", desktop::scene_boot_error),
     ("overview", scene_overview),
     ("needs-attention", attention::needs_attention),
     ("need-details", attention::need_details),
@@ -129,6 +126,11 @@ static SCENES: &[SceneEntry] = &[
     ("sidebar-folded", sidebar::folded),
     ("sidebar-arranged", sidebar::arranged),
     ("sidebar-account-menu", sidebar::account_menu),
+    ("sidebar-conversation-menu", sidebar::conversation_menu),
+    (
+        "sidebar-conversations-filtered",
+        sidebar::conversations_filtered,
+    ),
     ("setup", scene_setup),
     ("setup-supervisor-ready", setup::supervisor_ready),
     ("setup-supervisor-not-ready", setup::supervisor_not_ready),
@@ -741,56 +743,6 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
         worker_kinds: Vec::new(),
         keyed_providers: Vec::new(),
     };
-}
-
-fn scene_boot(state: &mut AppState) {
-    state.mark_scene_fixture();
-    state.server = ServerSnapshot {
-        phase: ServerPhase::Starting,
-        instance_dir: PathBuf::from("/Users/operator/usine-factory"),
-        remote_origin: None,
-        url: None,
-        port: Some(4190),
-        version: Some("0.9.0".to_owned()),
-        pid: Some(42180),
-        log_file: Some(PathBuf::from("/Users/operator/usine-factory/server.log")),
-        error: None,
-        restart_attempt: 0,
-        member_login: None,
-    };
-    state.overview = None;
-    state.logs = vec![
-        LogLine {
-            stream: LogStream::System,
-            text: "[usine] Bootstrapping local server in /Users/operator/usine-factory".to_owned(),
-        },
-        LogLine {
-            stream: LogStream::Stdout,
-            text: "Opening SQLite instance database (WAL mode)".to_owned(),
-        },
-        LogLine {
-            stream: LogStream::Stdout,
-            text: "Loading 1 project and 3 loops from instance storage".to_owned(),
-        },
-        LogLine {
-            stream: LogStream::Stdout,
-            text: "HTTP listener binding to 127.0.0.1:4190…".to_owned(),
-        },
-    ];
-}
-
-fn scene_boot_error(state: &mut AppState) {
-    scene_boot(state);
-    state.server.phase = ServerPhase::Error;
-    state.server.error = Some(
-        "Server exited with code 1: SQLite database is locked by another running orchestrator process."
-            .to_owned(),
-    );
-    state.logs.push(LogLine {
-        stream: LogStream::Stderr,
-        text: "Error: SQLITE_BUSY: database is locked (check for another active usine server)"
-            .to_owned(),
-    });
 }
 
 fn scene_overview(state: &mut AppState) {

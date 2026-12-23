@@ -606,6 +606,19 @@ impl UsineClient {
         decode_json_response(resp).await
     }
 
+    /// Sends a request whose success has an empty body.
+    pub(super) async fn send_no_content(
+        &self,
+        method: Method,
+        segments: &[&str],
+    ) -> Result<(), ApiError> {
+        let url = self.endpoint_url(segments, &[])?;
+        let resp = self
+            .send_with_local_retry(|| self.req(method.clone(), url.clone(), true))
+            .await?;
+        decode_text_response(resp).await.map(drop)
+    }
+
     pub(super) async fn send_empty_no_retry<T: DeserializeOwned>(
         &self,
         method: Method,

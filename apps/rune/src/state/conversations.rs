@@ -12,6 +12,9 @@ use usine_rune_core::conversations::PendingMessage;
 
 use super::{AppState, ConversationTarget, Destination, DisclosureState, Route};
 
+mod filter;
+pub use filter::{ConversationFilter, ConversationList, ConversationMenu, ScopeFilter};
+
 /// Active screen inside the slide-over `ConversationPanel`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConversationPanelView {
@@ -45,7 +48,10 @@ pub struct ConversationUiState {
     pub selected_conversation_id: Option<String>,
     /// Explicit user scope choice (`None` = auto default, `Some(None)` = Instance, `Some(Some(project))` = Project).
     pub selected_scope: Option<Option<String>>,
+    /// Place in [`AppState::listed_conversations`].
     pub inbox_focused_index: Option<usize>,
+    pub filter: ConversationFilter,
+    pub menu: Option<ConversationMenu>,
     pub new_files: super::DraftFiles,
     pub reply_files: HashMap<String, super::DraftFiles>,
     pub previews: HashMap<String, Result<rune::Image, String>>,
@@ -84,6 +90,8 @@ impl Default for ConversationUiState {
             selected_conversation_id: None,
             selected_scope: None,
             inbox_focused_index: None,
+            filter: Default::default(),
+            menu: None,
             new_files: Default::default(),
             reply_files: HashMap::new(),
             previews: HashMap::new(),
@@ -297,6 +305,7 @@ impl AppState {
             self.conversation_ui.selected_conversation_id = None;
         }
         self.conversation_panel.open = false;
+        self.conversation_ui.menu = None;
         self.conversation_ui.confirm_cancel_turn = None;
     }
 

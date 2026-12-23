@@ -7,6 +7,7 @@
 pub(crate) mod attachments;
 pub mod composer;
 pub mod inbox;
+pub(crate) mod menu;
 pub mod panel;
 pub mod permission;
 pub mod thread;
@@ -132,13 +133,12 @@ pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let inbox_active = state.conversation_panel.open
         && state.conversation_panel.view == ConversationPanelView::Inbox;
 
-    if !inbox_active
-        || ev.mods.cmd
-        || ev.mods.logo
-        || ev.mods.ctrl
-        || ev.mods.alt
-        || state.conversations.is_empty()
-    {
+    if !inbox_active || ev.mods.cmd || ev.mods.logo || ev.mods.ctrl || ev.mods.alt {
+        return false;
+    }
+
+    let listed = state.listed_conversations();
+    if listed.is_empty() {
         return false;
     }
 
@@ -149,7 +149,7 @@ pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Text(ch) if ch == "k" => -1,
         Key::Enter => {
             if let Some(idx) = state.conversation_ui.inbox_focused_index
-                && let Some(entry) = state.conversations.get(idx)
+                && let Some(entry) = listed.get(idx)
             {
                 let cid = entry.conversation.id.clone();
                 state.open_conversation_thread(cid, true);
@@ -160,7 +160,7 @@ pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         _ => return false,
     };
 
-    let len = state.conversations.len();
+    let last = listed.len() - 1;
     let current = state
         .conversation_ui
         .inbox_focused_index
@@ -169,23 +169,20 @@ pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 .active_conversation
                 .as_ref()
                 .map(|c| c.conversation.id.as_str())?;
-            state
-                .conversations
+            listed
                 .iter()
                 .position(|entry| entry.conversation.id == active_id)
         })
         .unwrap_or(0);
 
     let next = if step > 0 {
-        (current + 1).min(len.saturating_sub(1))
+        (current + 1).min(last)
     } else {
-        current.saturating_sub(1)
+        current.saturating_sub(1).min(last)
     };
+    let key = inbox::inbox_row_key(&listed[next].conversation.id);
     state.conversation_ui.inbox_focused_index = Some(next);
-    if let Some(entry) = state.conversations.get(next) {
-        let key = inbox::inbox_row_key(&entry.conversation.id);
-        tx.keep_on_screen(&key);
-    }
+    tx.keep_on_screen(&key);
     true
 }
 

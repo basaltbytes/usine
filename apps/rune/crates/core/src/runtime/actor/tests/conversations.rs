@@ -269,6 +269,48 @@ async fn conversation_refresh_and_mark_read_load_the_server_unread_count() {
 }
 
 #[tokio::test]
+async fn an_archive_reports_its_success_or_its_error() {
+    let (url, _) = spawn_mock_http(|req| match (req.method.as_str(), req.target.as_str()) {
+        ("POST" | "DELETE", "/api/conversations/c/archive") => MockResponse::no_content(),
+        _ => MockResponse::json(404, &json!({"message": "Conversation gone"})),
+    })
+    .await;
+    let (tx, mut events) = mpsc::unbounded_channel();
+    let (mut actor, _internal) = test_actor(Arc::new(EventChannel(tx)));
+    actor.client = Some(Arc::new(UsineClient::new_remote(url, "device").unwrap()));
+    let (_cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
+    for (id, archived) in [("c", true), ("c", false), ("gone", true)] {
+        let command = AppCommand::SetConversationArchived {
+            conversation_id: id.into(),
+            archived,
+        };
+        actor.handle_command(command, &mut cmd_rx).await;
+        let event = tokio::time::timeout(Duration::from_secs(6), async {
+            loop {
+                match events.recv().await.expect("event") {
+                    BackendEvent::ConversationArchiveChanged {
+                        conversation_id,
+                        archived,
+                    } => return Ok((conversation_id, archived)),
+                    BackendEvent::ActionFinished { label, error } => return Err((label, error)),
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .expect("result");
+        match event {
+            Ok(changed) => assert_eq!(changed, ("c".to_owned(), archived)),
+            Err((label, error)) => {
+                assert_eq!(id, "gone");
+                assert_eq!(label, "Archive");
+                assert!(error.is_some_and(|error| error.contains("Conversation gone")));
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn failed_conversation_reads_reach_the_page_and_the_inbox() {
     let (url, _) = spawn_mock_http(|req| match req.target.as_str() {
         "/api/conversations/gone" => MockResponse::json(

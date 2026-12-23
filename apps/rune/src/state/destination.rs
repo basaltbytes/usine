@@ -60,7 +60,7 @@ impl AppState {
             return false;
         }
         self.palette_open = false;
-        self.sidebar_ui.account_menu_open = false;
+        self.close_menus();
         self.notification_tray_open = false;
         self.tray_confirm_cancel = None;
         if loops {
