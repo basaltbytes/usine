@@ -356,13 +356,26 @@ fn section_title(title: &str, lead: El, theme: &UsineTheme) -> El {
 
 /// A section that doesn't fold: a faint label at the sidebar's left edge that separates its rows
 /// from the section above.
-pub(super) fn labelled_section(key: &str, title: &str, rows: Vec<El>, theme: &UsineTheme) -> El {
-    let label = row().w_full().h(ROW_HEIGHT).px(PADDING_X).center_y().child(
-        text(title)
-            .font(theme.kit.ty.small_medium)
-            .color(theme.colors.text_faint)
-            .a11y_hidden(),
-    );
+pub(super) fn labelled_section(
+    key: &str,
+    title: &str,
+    action: Option<El>,
+    rows: Vec<El>,
+    theme: &UsineTheme,
+) -> El {
+    let label = row()
+        .w_full()
+        .h(ROW_HEIGHT)
+        .px(PADDING_X)
+        .center_y()
+        .justify_between()
+        .child(
+            text(title)
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.text_faint)
+                .a11y_hidden(),
+        )
+        .children(action);
     section_group(key, title, theme).child(label).children(rows)
 }
 

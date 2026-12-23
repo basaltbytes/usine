@@ -89,7 +89,7 @@ fn actions() -> Vec<Command> {
             }
         })
         .available(|s| shows_toolbar(s) && s.server.url.is_some()),
-        Command::new(ids::PALETTE_OPEN, "Jump", |s, _| palette::toggle(s))
+        Command::new(ids::PALETTE_OPEN, "Search", |s, _| palette::toggle(s))
             .unlisted()
             .chord(primary('k'))
             .available(AppState::can_read_overview)

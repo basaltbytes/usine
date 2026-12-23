@@ -86,7 +86,7 @@ fn the_sidebar_overview_and_inspectors_follow_their_own_lists() {
     let (mut rt, _rx) = mount("sidebar");
     arrange(&mut rt, layout.clone());
     let y = |key: &str| rt.find(key).unwrap_or_else(|| panic!("missing {key}")).1;
-    assert!(y("section-projects/section-header") < y("nav-overview"));
+    assert!(y("section-projects") < y("nav-overview"));
     assert!(y("section-recent-runs") < y("section-attention"));
     for hidden in ["section-conversations", "nav-agents", "section-statistics"] {
         assert!(rt.find(hidden).is_none(), "{hidden}");

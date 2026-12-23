@@ -110,7 +110,7 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme) -> El {
 
     let search_input = TextInput::new(&state.palette_query)
         .label("Search commands")
-        .placeholder("Jump to…")
+        .placeholder("Search…")
         .leading_icon(&icons::SEARCH)
         .width(None)
         .plain()

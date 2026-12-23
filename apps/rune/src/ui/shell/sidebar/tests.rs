@@ -58,7 +58,7 @@ fn highlighted(rt: &Runtime<AppState>) -> Vec<String> {
 fn the_conversations_section_lists_every_scope_latest_first() {
     let (rt, _rx) = mount("sidebar");
     let top = y(&rt, "section-conversations/section-header");
-    let bottom = y(&rt, "section-projects/section-header");
+    let bottom = y(&rt, "section-projects");
     let rows = rt.elements().into_iter().filter_map(|e| {
         let id = e.key?.strip_prefix("nav-conversation-")?.to_owned();
         Some((e.rect[1], id))

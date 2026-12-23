@@ -161,7 +161,7 @@ The sidebar lists the connected instance as a tree:
 - **Projects** lists **Board**, **Tasks**, **Loops**, and **Settings** for each project.
 - **Instance** lists **Agents**, **Workers**, **Plugins**, **Members**, and **Settings**. Each agent shows its harness, and each worker shows its status and slots. Select **Agents** or **Workers** to open the full list.
 
-Select the arrow beside a heading, project, **Agents**, or **Workers** to fold or unfold it. With the keyboard, press **Tab** to reach a row, **Left arrow** to fold it, and **Right arrow** to unfold it. The app saves what you folded in `usine-rune/config.json`.
+Select the arrow beside **Running**, **Conversations**, a project, **Agents**, or **Workers** to fold or unfold it. With the keyboard, press **Tab** to reach a row, **Left arrow** to fold it, and **Right arrow** to unfold it. The app saves what you folded in `usine-rune/config.json`.
 
 Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Updates…**, or **Sign out**.
 
@@ -257,7 +257,7 @@ If a read keeps failing for more than a minute, the header shows the latest erro
 
 ## Find page actions
 
-Press **Command+K** on macOS or **Ctrl+K** on Windows and Linux to open the command palette. **On this page** lists actions for the current page and the open run drawer above the navigation shortcuts. Type to filter the list, use the arrow keys to select an action, and press **Enter**. Press **Esc** to close the palette. A command that has a [keyboard shortcut](#change-keyboard-shortcuts) shows it at the end of its row.
+Select **Search** in the toolbar, or press **Command+K** on macOS or **Ctrl+K** on Windows and Linux, to open the command palette. **On this page** lists actions for the current page and the open run drawer above the navigation shortcuts. Type to filter the list, use the arrow keys to select an action, and press **Enter**. Press **Esc** to close the palette. A command that has a [keyboard shortcut](#change-keyboard-shortcuts) shows it at the end of its row.
 
 For example, on a task, search for **Move to** and select a lane. While a move saves, **Move to** is unavailable for other tasks in the project. On the **Result** tab, you can also run actions from the newest run in **History**. On **Overview**, search for the title of a notice to find its actions. The palette keeps the same confirmation steps as the page. If a permission blocks an action, the disabled entry shows the reason.
 
@@ -334,7 +334,7 @@ These commands work on any page where they apply:
 | `conversation.new-instance` | Start a conversation that belongs to no project | None |
 | `conversation.refresh`, `conversation.show-more` | Reload the conversations in the sidebar, or list 20 more | None |
 | `history.open:agent/<agent>`, `history.open:worker/<worker>` | Open the history of an agent or worker | None |
-| `sidebar.fold:<group>`, `sidebar.unfold:<group>` | Fold or unfold a sidebar group: `running`, `conversations`, `projects`, `agents`, `workers`, or `project:<project>` | None |
+| `sidebar.fold:<group>`, `sidebar.unfold:<group>` | Fold or unfold a sidebar group: `running`, `conversations`, `agents`, `workers`, or `project:<project>` | None |
 | `flow.save` | Save pending changes on **Loops** | `mod+s` |
 | `flow.zoom-in` | Zoom in on **Loops > Flow** | `+`, `=`, `mod++`, `mod+=` |
 | `flow.zoom-out` | Zoom out on **Loops > Flow** | `-`, `_`, `mod+-` |
