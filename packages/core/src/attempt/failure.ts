@@ -21,9 +21,9 @@ export class GitHubPushFailure extends Schema.TaggedError<
 
 /**
  * An infrastructure failure outside the agent, such as an unreachable Worker or failed checkout.
- * The engine retries up to the attempt cap unless the attempt reported issues. A CI wait that
- * times out or ends with partly run CI also records it, and needs the operator: CI settlement sets
- * the attempt and run outcome directly, without the automatic retry.
+ * The engine retries up to the attempt cap unless the attempt reported issues or its agent had
+ * finished. A CI wait that times out or ends with partly run CI also records it, and needs the
+ * operator: CI settlement sets the attempt and run outcome directly, without the automatic retry.
  */
 export class InfraFailure extends Schema.TaggedError<
   InfraFailure,
@@ -39,6 +39,11 @@ export class InfraFailure extends Schema.TaggedError<
     Schema.OptionFromOptionalKey,
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
+  /**
+   * Set if usine failed to verify the result of an agent that had finished, so a new attempt
+   * would repeat finished work and only the operator can retry. Absent for any other failure.
+   */
+  agentFinished: Schema.optionalKey(Schema.Literal(true)),
 }) {}
 
 /** A programmer defect caught at the durable execution boundary; not retried automatically. */
@@ -173,7 +178,9 @@ export type AttemptFailure = typeof AttemptFailure.Type;
 /** Returns whether infrastructure or provider capacity permits an automatic retry; the attempt cap also applies. */
 export const isAutoRetryableFailure = (failure: AttemptFailure): boolean =>
   failure._tag === "ProviderCapacityFailure" ||
-  (failure._tag === "InfraFailure" && Option.isNone(failure.reportedIssues));
+  (failure._tag === "InfraFailure" &&
+    Option.isNone(failure.reportedIssues) &&
+    failure.agentFinished !== true);
 
 /** A new attempt could open the reported issues a second time. */
 export const failureAfterIssues = Effect.fn("Attempt.failureAfterIssues")(function* (
@@ -184,7 +191,8 @@ export const failureAfterIssues = Effect.fn("Attempt.failureAfterIssues")(functi
   yield* Effect.annotateCurrentSpan({ attemptId });
   if (!EffectArray.isReadonlyArrayNonEmpty(issues)) return failure;
   const retryable = isAutoRetryableFailure(failure);
-  if (!retryable && failure._tag !== "AgentFailure") return failure;
+  const lacksIssues = failure._tag === "InfraFailure" && Option.isNone(failure.reportedIssues);
+  if (!retryable && !lacksIssues && failure._tag !== "AgentFailure") return failure;
 
   if (retryable) {
     const fields = { attemptId, errorTag: failure._tag, message: failure.message, issues };
@@ -195,6 +203,11 @@ export const failureAfterIssues = Effect.fn("Attempt.failureAfterIssues")(functi
   }
   const message = `${failure.message} The attempt reported ${issues.map((number) => `#${number}`).join(", ")}. Check those issues on GitHub before retrying to avoid duplicates.`;
   return failure._tag === "InfraFailure"
-    ? InfraFailure.make({ message, cause: failure.cause, reportedIssues: Option.some(issues) })
+    ? InfraFailure.make({
+        message,
+        cause: failure.cause,
+        reportedIssues: Option.some(issues),
+        ...(failure.agentFinished === true && { agentFinished: true }),
+      })
     : AgentFailure.make({ message });
 });

@@ -64,7 +64,7 @@ type RetryAttempt = {
   readonly _tag: "RetryAttempt";
   readonly attempt: Attempt;
   readonly outcome: AttemptFailed;
-  /** The result of a rejected report, which the failed Attempt keeps. */
+  /** The result of a finished agent's report, which the failed Attempt keeps. */
   readonly harvested: Option.Option<StepResult>;
 };
 
@@ -73,7 +73,7 @@ type RunFailed = {
   readonly attempt: Attempt;
   readonly outcome: AttemptFailed;
   readonly state: RunState.Failed;
-  /** The result of a rejected report, which the failed Attempt keeps. */
+  /** The result of a finished agent's report, which the failed Attempt keeps. */
   readonly harvested: Option.Option<StepResult>;
 };
 
@@ -225,13 +225,13 @@ const ciWaitLabels = (labels: CiGreenLabels) =>
 
 /**
  * Returns the changes for the executor result of `attemptId`. Infrastructure failures retry up to
- * 3 attempts unless the attempt reported issues. Capacity refusals always retry and don't count
- * toward the cap. A late or repeated result returns `Unchanged`. A report without an
- * applicable Loop outcome fails with its failure. A success with an outcome, or of a Loop without
+ * 3 attempts unless the attempt reported issues or its agent had finished. Capacity refusals always
+ * retry and don't count toward the cap. A late or repeated result returns `Unchanged`. A report
+ * without an applicable Loop outcome fails with its failure. A success with an outcome, or of a Loop without
  * a CI `policy`, succeeds. Any other success waits for CI on the pull request that harvesting
  * verified at the pushed head, with the label changes of `greenLabels`, or fails with the reason
- * in the result's `unverifiedHandoff`. A wait without the Loop's labels records that they're
- * missing, so that green CI asks the operator for them.
+ * in the result's `unverifiedHandoff` and keeps the result on the failed Attempt. A wait without
+ * the Loop's labels records that they're missing, so that green CI asks the operator for them.
  */
 export const finishAttempt = Effect.fn("Run.finishAttempt")(function* (
   current: RunProgress,
@@ -287,7 +287,13 @@ export const finishAttempt = Effect.fn("Run.finishAttempt")(function* (
       fact._tag === "Issue" ? [fact.number] : [],
     );
     const failure = yield* failureAfterIssues(attemptId, reason, issues);
-    return failRunningAttempt(current, state, attempt, failure);
+    if (failure._tag === "InfraFailure" && failure.agentFinished === true) {
+      yield* Effect.logInfo(
+        "Skipping automatic retry because the agent finished and only the verification of its pull request failed",
+        { runId: current.run.id, attemptId, message: failure.message },
+      );
+    }
+    return failRunningAttempt(current, state, attempt, failure, Option.some(completed.success));
   }
   const pullRequest = PullRequestNumber.make(pushed.number);
   return {

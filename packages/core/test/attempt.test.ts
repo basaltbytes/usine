@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, DateTime, Duration, Option, Schema } from "effect";
+import { Effect, DateTime, Duration, Option, Result, Schema } from "effect";
 import { AgentName } from "../src/agent/agent.ts";
 import { BrainSpec, Harness, ModelId } from "../src/agent/brain.ts";
 import { ChildSessionBudget, ChildSessionCount } from "../src/agent/session.ts";
@@ -79,24 +79,64 @@ describe("auto-retry law", () => {
 
   it.effect("keeps older infrastructure failures retryable when no issues were recorded", () =>
     Effect.gen(function* () {
-      const legacy = yield* Schema.decodeEffect(InfraFailure)({
+      const encoded = {
         _tag: "InfraFailure",
         message: "worker unreachable",
         cause: "ECONNREFUSED",
-      });
+      } as const;
+      const legacy = yield* Schema.decodeEffect(InfraFailure)(encoded);
       expect(isAutoRetryableFailure(legacy)).toBe(true);
+      const reencoded = yield* Schema.encodeEffect(InfraFailure)(legacy);
+      expect(reencoded).toStrictEqual(encoded);
+      // Only an absent key means that the agent hadn't finished.
+      const refused = yield* Effect.result(
+        Schema.decodeUnknownEffect(InfraFailure)({ ...encoded, agentFinished: false }),
+      );
+      expect(Result.isFailure(refused)).toBe(true);
     }),
   );
 
-  it.effect("prevents capacity retries after issue reports and leaves defects intact", () =>
+  it.effect(
+    "names reported issues, prevents automatic retries after them, and leaves defects intact",
+    () =>
+      Effect.gen(function* () {
+        const id = AttemptId.make("attempt-1");
+        const issues = [IssueNumber.make(7), IssueNumber.make(9)];
+        const refused = yield* failureAfterIssues(id, capacity, issues);
+        expect(isAutoRetryableFailure(refused)).toBe(false);
+        expect(refused.message).toContain("#7, #9");
+        const reported = yield* failureAfterIssues(id, agent, issues);
+        expect(reported._tag).toBe("AgentFailure");
+        expect(reported.message).toContain("#7, #9");
+        const unreachable = yield* failureAfterIssues(id, infra, issues);
+        expect(isAutoRetryableFailure(unreachable)).toBe(false);
+        expect(unreachable).not.toHaveProperty("agentFinished");
+        const crashed = yield* failureAfterIssues(id, defect, issues);
+        expect(crashed).toBe(defect);
+      }),
+  );
+
+  it.effect("keeps a finished agent's failure for the operator when it also reported issues", () =>
     Effect.gen(function* () {
       const id = AttemptId.make("attempt-1");
-      const issues = [IssueNumber.make(7), IssueNumber.make(9)];
-      const refused = yield* failureAfterIssues(id, capacity, issues);
-      expect(isAutoRetryableFailure(refused)).toBe(false);
-      expect(refused.message).toContain("#7, #9");
-      const crashed = yield* failureAfterIssues(id, defect, issues);
-      expect(crashed).toBe(defect);
+      const unverified = InfraFailure.make({
+        message: "GitHub couldn't be read.",
+        cause: "HTTP 502",
+        agentFinished: true,
+      });
+      expect(isAutoRetryableFailure(unverified)).toBe(false);
+      const issues = [IssueNumber.make(7)] as const;
+      const reported = yield* failureAfterIssues(id, unverified, issues);
+      expect(reported).toMatchObject({
+        _tag: "InfraFailure",
+        cause: "HTTP 502",
+        reportedIssues: Option.some(issues),
+        agentFinished: true,
+      });
+      expect(reported.message).toContain("#7");
+      // A second pass, as after an executor's own check, doesn't repeat the issues in the message.
+      const again = yield* failureAfterIssues(id, reported, issues);
+      expect(again).toBe(reported);
     }),
   );
 

@@ -1,6 +1,6 @@
 import { jsonKey } from "../src/json-key.ts";
 import { assert, describe, it } from "@effect/vitest";
-import { DateTime, Effect, Fiber, Logger, Option, Schema } from "effect";
+import { Clock, DateTime, Effect, Fiber, Logger, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { AttemptId, type AttemptWindow } from "../src/attempt/attempt.ts";
 import { CommitSha } from "../src/repository.ts";
@@ -180,15 +180,96 @@ describe("harvesting an Attempt's facts", () => {
   it.effect("keeps the runner's error as the cause of a failed git read", () =>
     Effect.gen(function* () {
       const failure = CommandFailed.make({ message: "git exited with code 128" });
-      const { unverifiedHandoff } = yield* harvest(
-        [],
-        NEVER_ASKED,
-        [[LS_REMOTE, Effect.fail(failure)]],
-        { ...spec, requiresCi: true },
+      const running = yield* Effect.forkChild(
+        harvest([], NEVER_ASKED, [[LS_REMOTE, Effect.fail(failure)]], {
+          ...spec,
+          requiresCi: true,
+        }),
       );
+      // The two retries wait about 1 and 3 seconds, with jitter.
+      yield* TestClock.adjust("5 seconds");
+      const { unverifiedHandoff, infos } = yield* Fiber.join(running);
       assert(Option.isSome(unverifiedHandoff));
       assert(unverifiedHandoff.value._tag === "GitReadFailed");
       assert.strictEqual(unverifiedHandoff.value.cause, failure);
+      assert.deepInclude(infos, [
+        "Could not verify the pull request that CI waits on",
+        {
+          attemptId: spec.attemptId,
+          repository: spec.repository,
+          reason: "GitReadFailed",
+          detail:
+            "git couldn't read the checkout or origin: CommandFailed: git exited with code 128",
+        },
+      ]);
+    }),
+  );
+
+  it.effect("repeats a verification that times out or can't read origin, and logs each read", () =>
+    Effect.gen(function* () {
+      const failure = CommandFailed.make({ message: "git exited with code 128" });
+      const refs: Answer = Effect.succeed([`${HEAD}\trefs/pull/71/head`]);
+      const reads = [Effect.never, Effect.fail(failure), Effect.delay(refs, "2 seconds")];
+      const startedAt: Array<number> = [];
+      const readOrigin: Answer = Effect.flatMap(Clock.currentTimeMillis, (now) => {
+        startedAt.push(now);
+        return reads.shift() ?? Effect.die("a fourth try");
+      });
+      const running = yield* Effect.forkChild(
+        harvest(
+          [],
+          NEVER_ASKED,
+          [
+            [LS_REMOTE, readOrigin],
+            [PULL_71, Effect.succeed([jsonKey(pullResponse(71, HEAD))])],
+          ],
+          { ...spec, requiresCi: true },
+        ),
+      );
+      yield* TestClock.adjust("1 minute");
+      const { facts, unverifiedHandoff, infos, warnings } = yield* Fiber.join(running);
+      assert.isTrue(Option.isNone(unverifiedHandoff));
+      assert.isTrue(facts.some((fact) => fact._tag === "PullRequest" && fact.number === 71));
+
+      // The first try ends at its time limit and the second one at once. The waits after them are 1
+      // and 3 seconds, with 20% jitter.
+      const [first = 0, second = 0, third = 0] = startedAt;
+      assert.closeTo(second - first - 30_000, 1000, 200);
+      assert.closeTo(third - second, 3000, 600);
+
+      const attempt = { attemptId: spec.attemptId, repository: spec.repository };
+      const timed = "Ran a read that verifies the pull request that CI waits on";
+      const read = (command: string, durationMs: number, outcome: string) => [
+        timed,
+        { ...attempt, command, durationMs, outcome },
+      ];
+      const checkout = [
+        read("git rev-parse HEAD", 0, "succeeded"),
+        read("git branch --show-current", 0, "succeeded"),
+      ];
+      assert.deepStrictEqual(
+        infos.filter((logged) => Array.isArray(logged) && logged[0] === timed),
+        [
+          ...checkout,
+          read(LS_REMOTE, 30_000, "interrupted"),
+          ...checkout,
+          read(LS_REMOTE, 0, "failed"),
+          ...checkout,
+          read(LS_REMOTE, 2000, "succeeded"),
+          read(PULL_71, 0, "succeeded"),
+        ],
+      );
+      assert.deepInclude(infos, [
+        "Verified the pull request that CI waits on",
+        { ...attempt, pullRequests: [71] },
+      ]);
+      assert.lengthOf(warnings, 2);
+      for (const [index, reason] of ["VerificationTimedOut", "GitReadFailed"].entries()) {
+        const warning = warnings[index] ?? "";
+        assert.include(warning, "Could not verify the pull request that CI waits on; retrying");
+        assert.include(warning, jsonKey({ reason }).slice(1, -1));
+        assert.include(warning, jsonKey({ retry: index + 1 }).slice(1, -1));
+      }
     }),
   );
 

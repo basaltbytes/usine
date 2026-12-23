@@ -35,6 +35,7 @@ const BASE = CommitSha.make("0".repeat(40));
 const HEAD = CommitSha.make("a".repeat(40));
 const OTHER = CommitSha.make("c".repeat(40));
 const BRANCH = "usine/fix";
+const LS_REMOTE = "git ls-remote origin refs/heads/* refs/pull/*/head";
 const PULL_REQUEST = "gh api repos/basaltbytes/usine/pulls/815";
 const BRANCH_PULL_REQUESTS =
   "gh api repos/basaltbytes/usine/pulls?head=basaltbytes:usine%2Ffix&state=open&per_page=100";
@@ -109,7 +110,7 @@ const scripted = (checkout: Checkout, commands: Array<string>) => {
       [Effect.succeed(checkout.branch === "" ? [] : [checkout.branch])],
     ],
     [
-      "git ls-remote origin refs/heads/* refs/pull/*/head",
+      LS_REMOTE,
       [Effect.isEffect(checkout.origin) ? checkout.origin : Effect.succeed(checkout.origin)],
     ],
     ...checkout.github,
@@ -126,11 +127,11 @@ const scripted = (checkout: Checkout, commands: Array<string>) => {
     });
 };
 
-/** Runs `effect` on a test clock advanced past the 10-second harvest budget. */
+/** Runs `effect` on a test clock advanced past three 30-second verifications and their backoff. */
 const onTestClock = <A, E>(effect: Effect.Effect<A, E>) =>
   Effect.gen(function* () {
     const running = yield* Effect.forkChild(effect);
-    yield* TestClock.adjust("10 seconds");
+    yield* TestClock.adjust("2 minutes");
     return yield* Fiber.join(running);
   }).pipe(Effect.provide(TestClock.layer()));
 
@@ -176,6 +177,12 @@ const finishHarvested = (
       const commands: Array<string> = [];
       const infos: Array<unknown> = [];
       const warnings: Array<unknown> = [];
+      const recordLogs = Logger.layer([
+        Logger.make(({ logLevel, message: logged }) => {
+          if (logLevel === "Info") infos.push(logged);
+          if (logLevel === "Warn") warnings.push(logged);
+        }),
+      ]);
       const harvest = yield* onTestClock(
         harvestFacts(
           {
@@ -199,22 +206,15 @@ const finishHarvested = (
           ),
           reportedIssues(message),
         ),
-      ).pipe(
-        Effect.provide(
-          Logger.layer([
-            Logger.make(({ logLevel, message: logged }) => {
-              if (logLevel === "Info") infos.push(logged);
-              if (logLevel === "Warn") warnings.push(logged);
-            }),
-          ]),
-        ),
-      );
-      const decision = yield* store.finishAttempt(
-        execution.attempt,
-        Result.succeed(StepResult.make({ message, ...harvest })),
-        "UnlessUnmatched",
-        noGreenLabels,
-      );
+      ).pipe(Effect.provide(recordLogs));
+      const decision = yield* store
+        .finishAttempt(
+          execution.attempt,
+          Result.succeed(StepResult.make({ message, ...harvest })),
+          "UnlessUnmatched",
+          noGreenLabels,
+        )
+        .pipe(Effect.provide(recordLogs));
       const snapshot = yield* store.snapshot(runId);
       const failure = Option.flatMap(snapshot.attempts[0]?.outcome ?? Option.none(), (outcome) =>
         outcome._tag === "Failed" ? Option.some(outcome.failure) : Option.none(),
@@ -223,6 +223,8 @@ const finishHarvested = (
         execution,
         decision,
         failure,
+        attemptResult: snapshot.attempts[0]?.result ?? Option.none(),
+        stepResult: snapshot.step.result,
         commands,
         infos,
         warnings,
@@ -231,8 +233,36 @@ const finishHarvested = (
     }),
   );
 
+/** Returns the logged messages whose text is `text`. */
+const logsOf = (logs: ReadonlyArray<unknown>, text: string) =>
+  logs.filter((logged) => Array.isArray(logged) && logged[0] === text);
+
+const RETRYING = "Could not verify the pull request that CI waits on; retrying";
+const SKIPPED_RETRY =
+  "Skipping automatic retry because the agent finished and only the verification of its pull request failed";
+
 const tries = (commands: ReadonlyArray<string>, command: string) =>
   commands.filter((run) => run === command).length;
+
+/**
+ * Asserts that the failed Attempt keeps the report "Finished the change." and the commit `HEAD`,
+ * which the operator reads to decide whether to run the agent again, and that the step has no result.
+ */
+const assertReportKept = ({
+  attemptResult,
+  stepResult,
+}: {
+  readonly attemptResult: Option.Option<StepResult>;
+  readonly stepResult: Option.Option<StepResult>;
+}) => {
+  assert(Option.isSome(attemptResult));
+  assert.strictEqual(attemptResult.value.message, "Finished the change.");
+  assert.deepStrictEqual(
+    attemptResult.value.facts.map((fact) => (fact._tag === "Commit" ? fact.sha : fact)),
+    [HEAD],
+  );
+  assert.isTrue(Option.isNone(stepResult));
+};
 
 it.live("a failed CI handoff read cannot retry an attempt that opened an issue", () =>
   Effect.gen(function* () {
@@ -268,20 +298,23 @@ it.live("a failed CI handoff read cannot retry an attempt that opened an issue",
   }),
 );
 
-it.live("a plain success retries the attempt as an InfraFailure when origin can't be read", () =>
+it.live("a plain success keeps its report for the operator when no try can read origin", () =>
   Effect.gen(function* () {
     const finished = yield* finishHarvested("Finished the change.", {
       branch: BRANCH,
       origin: Effect.fail(GitFailed.make({ message: "git: Could not resolve host" })),
       github: [],
     });
-    assert.strictEqual(finished.decision._tag, "RetryAttempt");
+    assert.strictEqual(tries(finished.commands, LS_REMOTE), 3);
+    assert.strictEqual(finished.decision._tag, "RunFailed");
     assert(Option.isSome(finished.failure));
     assert.strictEqual(finished.failure.value._tag, "InfraFailure");
     assert.strictEqual(
       finished.failure.value.message,
       "CI can't wait on the pushed pull request: git couldn't read the checkout or origin: GitFailed: git: Could not resolve host",
     );
+    assert.lengthOf(logsOf(finished.infos, SKIPPED_RETRY), 1);
+    assertReportKept(finished);
   }),
 );
 
@@ -369,8 +402,8 @@ it.live.each([
       github: [[PULL_REQUEST, [Effect.never]]],
     },
     failure: "InfraFailure",
-    detail: "the git and GitHub reads didn't finish within 10 seconds",
-    reads: 1,
+    detail: "the git and GitHub reads didn't finish within 30 seconds",
+    reads: 3,
   },
   {
     reason: "GitHubReadFailed on invalid output after retries",
@@ -394,10 +427,7 @@ it.live.each([
   ({ checkout, failure, detail, reads }) =>
     Effect.gen(function* () {
       const finished = yield* finishHarvested("Finished the change.", checkout);
-      assert.strictEqual(
-        finished.decision._tag,
-        failure === "InfraFailure" ? "RetryAttempt" : "RunFailed",
-      );
+      assert.strictEqual(finished.decision._tag, "RunFailed");
       assert(Option.isSome(finished.failure));
       assert.strictEqual(finished.failure.value._tag, failure);
       assert.strictEqual(
@@ -488,8 +518,36 @@ it.live("a plain success waits on CI after retrying a failed read of the named b
   }),
 );
 
+it.live("a plain success waits on CI when the first verification times out", () =>
+  Effect.gen(function* () {
+    const finished = yield* finishHarvested("Finished the change.", {
+      branch: BRANCH,
+      origin: [branchAt(HEAD)],
+      github: [
+        [
+          BRANCH_PULL_REQUESTS,
+          [Effect.never, Effect.succeed([jsonKey([pullResponse({ head: HEAD })])])],
+        ],
+      ],
+    });
+    assert.strictEqual(finished.decision._tag, "RunAwaitingCi");
+    assert.isTrue(Option.isNone(finished.failure));
+    const timings = finished.infos.flatMap((logged) =>
+      Array.isArray(logged) &&
+      logged[0] === "Ran a read that verifies the pull request that CI waits on" &&
+      logged[1].command === BRANCH_PULL_REQUESTS
+        ? [{ durationMs: logged[1].durationMs, outcome: logged[1].outcome }]
+        : [],
+    );
+    assert.deepStrictEqual(timings, [
+      { durationMs: 30_000, outcome: "interrupted" },
+      { durationMs: 0, outcome: "succeeded" },
+    ]);
+  }),
+);
+
 it.live(
-  "a plain success retries the attempt as an InfraFailure after exhausting reads of the pull request whose ref is the detached checkout's HEAD",
+  "a plain success needs the operator after exhausting reads of the pull request whose ref is the detached checkout's HEAD",
   () =>
     Effect.gen(function* () {
       const finished = yield* finishHarvested("Finished the change.", {
@@ -497,7 +555,7 @@ it.live(
         origin: [PULL_REF],
         github: [[PULL_REQUEST, [ghFailed]]],
       });
-      assert.strictEqual(finished.decision._tag, "RetryAttempt");
+      assert.strictEqual(finished.decision._tag, "RunFailed");
       assert(Option.isSome(finished.failure));
       assert.strictEqual(finished.failure.value._tag, "InfraFailure");
       assert.strictEqual(
@@ -565,21 +623,36 @@ it.live(
     }),
 );
 
-it.live("a plain success fails when its branch isn't on origin", () =>
-  Effect.gen(function* () {
-    const finished = yield* finishHarvested("Finished the change.", {
-      branch: BRANCH,
-      origin: [PULL_REF],
-      github: [[BRANCH_PULL_REQUESTS, [Effect.succeed([jsonKey([pullResponse({ head: HEAD })])])]]],
-    });
-    assert.strictEqual(finished.decision._tag, "RunFailed");
-    assert(Option.isSome(finished.failure));
-    assert.strictEqual(finished.failure.value._tag, "AgentFailure");
-    assert.strictEqual(
-      finished.failure.value.message,
-      `CI can't wait on the pushed pull request: branch ${BRANCH} isn't on origin`,
-    );
-  }),
+it.live.each([
+  { problem: "isn't on origin", origin: [PULL_REF] },
+  {
+    problem: `is at ${OTHER} on origin, not at the checkout's HEAD ${HEAD}`,
+    origin: [branchAt(OTHER)],
+  },
+])(
+  "a plain success fails without a second verification and keeps its report when its branch $problem",
+  ({ problem, origin }) =>
+    Effect.gen(function* () {
+      const finished = yield* finishHarvested("Finished the change.", {
+        branch: BRANCH,
+        origin,
+        github: [
+          [BRANCH_PULL_REQUESTS, [Effect.succeed([jsonKey([pullResponse({ head: HEAD })])])]],
+        ],
+      });
+      assert.strictEqual(finished.decision._tag, "RunFailed");
+      assert(Option.isSome(finished.failure));
+      assert.strictEqual(finished.failure.value._tag, "AgentFailure");
+      assert.strictEqual(
+        finished.failure.value.message,
+        `CI can't wait on the pushed pull request: branch ${BRANCH} ${problem}`,
+      );
+      // A second read could find a later push and turn the mismatch into a CI wait.
+      assert.strictEqual(tries(finished.commands, LS_REMOTE), 1);
+      assert.deepStrictEqual(logsOf(finished.warnings, RETRYING), []);
+      assert.deepStrictEqual(logsOf(finished.infos, SKIPPED_RETRY), []);
+      assertReportKept(finished);
+    }),
 );
 
 it.live(
