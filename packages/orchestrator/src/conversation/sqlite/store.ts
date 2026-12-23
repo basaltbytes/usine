@@ -19,6 +19,7 @@ import {
 import { Clock, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 import { checkAttachmentBudget, missingUpload, pruneUnusedUploads } from "../attachments.ts";
+import { logRetained } from "../markers.ts";
 import {
   ConversationNotFound,
   ConversationStore,
@@ -126,11 +127,14 @@ export const sqliteConversationStoreLayer = Layer.effect(
         Effect.provideService(SqlClient.BeginTransaction, "BEGIN IMMEDIATE"),
       );
 
-    const nextMessage = (conversation: ConversationId) =>
+    /** The sequence of the conversation's latest message, or null without messages. */
+    const lastSequence = (conversation: ConversationId) =>
       sql`SELECT max(sequence) AS last FROM usine_conversation_messages WHERE conversation_id = ${conversation}`.pipe(
         Effect.flatMap(([row]) => Schema.decodeUnknownEffect(LastRow)(row)),
-        Effect.map(({ last }) => MessageSequence.make((last ?? 0) + 1)),
+        Effect.map(({ last }) => (last === null ? null : MessageSequence.make(last))),
       );
+    const nextMessage = (conversation: ConversationId) =>
+      lastSequence(conversation).pipe(Effect.map((last) => MessageSequence.make((last ?? 0) + 1)));
     yield* pruneUnusedUploads((cutoff) =>
       sql`DELETE FROM usine_conversation_attachments WHERE uses = 0 AND uploaded_at <= ${cutoff} RETURNING id`.pipe(
         Effect.map((rows) => rows.length),
@@ -223,14 +227,27 @@ export const sqliteConversationStoreLayer = Layer.effect(
       return { archives, archived };
     };
 
-    /** Stores `marker` unless the stored one is further along. */
-    const moveMarker = (marker: ReadMarker) =>
-      sql`INSERT INTO usine_conversation_reads ${sql.insert({
+    /** Stores `marker` unless the stored one is further along, and returns the stored one. */
+    const moveMarker = Effect.fnUntraced(function* (marker: ReadMarker) {
+      const moved = yield* sql`INSERT INTO usine_conversation_reads ${sql.insert({
         conversation_id: marker.conversation,
         member_id: marker.member,
         through: marker.through,
         read_at: DateTime.formatIso(marker.at),
-      })} ON CONFLICT (conversation_id, member_id) DO UPDATE SET through = excluded.through, read_at = excluded.read_at WHERE excluded.through >= usine_conversation_reads.through`;
+      })} ON CONFLICT (conversation_id, member_id) DO UPDATE SET through = excluded.through, read_at = excluded.read_at WHERE (excluded.through, excluded.read_at) >= (usine_conversation_reads.through, usine_conversation_reads.read_at) RETURNING through`;
+      if (moved.length > 0) return marker;
+      const [row] =
+        yield* sql`SELECT through, read_at AS at FROM usine_conversation_reads WHERE conversation_id = ${marker.conversation} AND member_id = ${marker.member}`;
+      const stored = yield* Schema.decodeUnknownEffect(ReadRow)(row);
+      const retained = ReadMarker.make({
+        conversation: marker.conversation,
+        member: marker.member,
+        through: MessageSequence.make(stored.through),
+        at: DateTime.makeUnsafe(stored.at),
+      });
+      yield* logRetained(marker, retained);
+      return retained;
+    });
 
     return ConversationStore.of({
       create: Effect.fn("ConversationStore.create")(function* (conversation, post, attachments) {
@@ -381,16 +398,7 @@ export const sqliteConversationStoreLayer = Layer.effect(
             yield* sql`SELECT id FROM usine_conversations WHERE id = ${marker.conversation}`;
           if (exists === undefined)
             return yield* ConversationNotFound.make({ conversation: marker.conversation });
-          yield* moveMarker(marker);
-          const [row] =
-            yield* sql`SELECT through, read_at AS at FROM usine_conversation_reads WHERE conversation_id = ${marker.conversation} AND member_id = ${marker.member}`;
-          const stored = yield* Schema.decodeUnknownEffect(ReadRow)(row);
-          return ReadMarker.make({
-            conversation: marker.conversation,
-            member: marker.member,
-            through: MessageSequence.make(stored.through),
-            at: DateTime.makeUnsafe(stored.at),
-          });
+          return yield* moveMarker(marker);
         }).pipe(
           transaction,
           Effect.catchTag(["SqlError", "SchemaError"], failure("mark a conversation read")),
@@ -399,11 +407,8 @@ export const sqliteConversationStoreLayer = Layer.effect(
       archive: Effect.fn("ConversationStore.archive")(function* (conversation, member, at) {
         yield* Effect.annotateCurrentSpan({ conversation, member });
         return yield* Effect.gen(function* () {
-          const [row] =
-            yield* sql`SELECT max(sequence) AS last FROM usine_conversation_messages WHERE conversation_id = ${conversation}`;
-          const { last } = yield* Schema.decodeUnknownEffect(LastRow)(row);
-          if (last === null) return yield* ConversationNotFound.make({ conversation });
-          const through = MessageSequence.make(last);
+          const through = yield* lastSequence(conversation);
+          if (through === null) return yield* ConversationNotFound.make({ conversation });
           yield* sql`INSERT INTO usine_conversation_archives ${sql.insert({
             conversation_id: conversation,
             member_id: member,

@@ -113,7 +113,8 @@ export class ConversationStore extends Context.Service<
     ) => Effect.Effect<number, ConversationStoreError>;
     /**
      * Stores `marker` unless the member's stored marker is further along, and returns the stored
-     * marker. A marker never moves back.
+     * marker. A marker never moves back: neither to an earlier message, nor to an earlier time for
+     * the same message.
      */
     readonly markRead: (
       marker: ReadMarker,

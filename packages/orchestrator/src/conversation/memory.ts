@@ -18,6 +18,7 @@ import {
 } from "@usine/core/conversation";
 import { Clock, DateTime, Effect, Layer, Option, Ref, Semaphore } from "effect";
 import { checkAttachmentBudget, missingUpload, pruneUnusedUploads } from "./attachments.ts";
+import { logRetained, supersedes } from "./markers.ts";
 import { ConversationNotFound, ConversationStore, TurnConflict } from "./store.ts";
 import {
   ConversationArchive,
@@ -77,7 +78,10 @@ export const memoryConversationStoreLayer = Layer.effect(
     const moveMarker = Effect.fnUntraced(function* (marker: ReadMarker) {
       const key = memberKey(marker.conversation, marker.member);
       const current = (yield* Ref.get(reads)).get(key);
-      if (current !== undefined && current.through > marker.through) return current;
+      if (current !== undefined && !supersedes(marker, current)) {
+        yield* logRetained(marker, current);
+        return current;
+      }
       yield* Ref.update(reads, (all) => new Map(all).set(key, marker));
       return marker;
     });
