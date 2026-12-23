@@ -17,6 +17,7 @@ import {
 import { PermissionRequestId, StandingGrantId } from "@usine/core/permission-request";
 import {
   AnswerPayload,
+  ConversationArchiveView,
   ConversationEventsView,
   ConversationStatusView,
   ConversationsView,
@@ -71,7 +72,7 @@ export const conversationGroup = HttpApiGroup.make("conversation")
       .annotate(OpenApi.Summary, "List conversations")
       .annotate(
         OpenApi.Description,
-        "Lists the conversations that the caller can read, latest activity first. Each has its latest turn, a preview of its latest message, and, for a member, whether it has activity they haven't read. `anchor` selects those with that anchor key: the lowercase hex SHA-256 of the JSON array `[kind, reference]`.",
+        "Lists the conversations that the caller can read, latest activity first. Each has its latest turn, a preview of its latest message, and, for a member, whether it has activity they haven't read and whether they archived it. `anchor` selects those with that anchor key: the lowercase hex SHA-256 of the JSON array `[kind, reference]`.",
       ),
     HttpApiEndpoint.post("startConversation", "/api/conversations", {
       error: conversationErrors,
@@ -160,6 +161,25 @@ export const conversationGroup = HttpApiGroup.make("conversation")
       .annotate(
         OpenApi.Description,
         "Marks the conversation read by the calling member through the message `through`, or through its last message if `through` is later. A marker never moves back. Needs a member credential and read on the scope. It notifies no one.",
+      ),
+    HttpApiEndpoint.post("archiveConversation", "/api/conversations/:conversation/archive", {
+      error: conversationErrors,
+      params: { conversation: ConversationId },
+      success: ConversationArchiveView,
+    })
+      .annotate(OpenApi.Summary, "Archive a conversation")
+      .annotate(
+        OpenApi.Description,
+        "Archives the conversation for the calling member through its latest message, and marks it read. A later message or failed turn ends the archive. Needs a member credential and read on the scope. It notifies no one.",
+      ),
+    HttpApiEndpoint.delete("unarchiveConversation", "/api/conversations/:conversation/archive", {
+      error: conversationErrors,
+      params: { conversation: ConversationId },
+    })
+      .annotate(OpenApi.Summary, "Unarchive a conversation")
+      .annotate(
+        OpenApi.Description,
+        "Ends the calling member's archive of the conversation. Answers with an empty body, also when the conversation isn't archived. Needs a member credential and read on the scope. It notifies no one.",
       ),
     HttpApiEndpoint.post("cancelTurn", "/api/conversations/:conversation/turns/:turn/cancel", {
       error: conversationErrors,

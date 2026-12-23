@@ -20,11 +20,13 @@ import { Clock, DateTime, Effect, Layer, Option, Ref, Semaphore } from "effect";
 import { checkAttachmentBudget, missingUpload, pruneUnusedUploads } from "./attachments.ts";
 import { ConversationNotFound, ConversationStore, TurnConflict } from "./store.ts";
 import {
+  ConversationArchive,
   ConversationRecord,
   ConversationSummary,
+  isArchived,
   isUnread,
   Posted,
-  type ReadMarker,
+  ReadMarker,
 } from "./model.ts";
 
 interface Upload {
@@ -58,7 +60,8 @@ export const memoryConversationStoreLayer = Layer.effect(
   Effect.gen(function* () {
     const state = yield* Ref.make(new Map<ConversationId, Stored>());
     const reads = yield* Ref.make(new Map<string, ReadMarker>());
-    const readKey = (conversation: ConversationId, member: GitHubUserId) =>
+    const archives = yield* Ref.make(new Map<string, ConversationArchive>());
+    const memberKey = (conversation: ConversationId, member: GitHubUserId) =>
       `${conversation}:${member}`;
     const unreadFor = (
       { conversation, messages, turns }: Stored,
@@ -69,8 +72,15 @@ export const memoryConversationStoreLayer = Layer.effect(
         member,
         messages,
         turns,
-        Option.fromUndefinedOr(markers.get(readKey(conversation.id, member))),
+        Option.fromUndefinedOr(markers.get(memberKey(conversation.id, member))),
       );
+    const moveMarker = Effect.fnUntraced(function* (marker: ReadMarker) {
+      const key = memberKey(marker.conversation, marker.member);
+      const current = (yield* Ref.get(reads)).get(key);
+      if (current !== undefined && current.through > marker.through) return current;
+      yield* Ref.update(reads, (all) => new Map(all).set(key, marker));
+      return marker;
+    });
     const lock = yield* Semaphore.make(1);
     const serialized = lock.withPermits(1);
     const save = (stored: Stored) =>
@@ -205,6 +215,7 @@ export const memoryConversationStoreLayer = Layer.effect(
       list: Effect.fn("ConversationStore.list")(function* (key, reader) {
         const all = [...(yield* Ref.get(state)).values()];
         const markers = yield* Ref.get(reads);
+        const archived = yield* Ref.get(archives);
         return all
           .filter(({ conversation }) =>
             Option.match(key, {
@@ -225,6 +236,10 @@ export const memoryConversationStoreLayer = Layer.effect(
               lastTurn: Option.fromUndefinedOr(stored.turns.at(-1)),
               lastMessage: Option.fromUndefinedOr(stored.messages.at(-1)),
               unread: Option.map(reader, (member) => unreadFor(stored, member, markers)),
+              archived: Option.map(reader, (member) => {
+                const archive = archived.get(memberKey(stored.conversation.id, member));
+                return archive !== undefined && isArchived(stored.messages, stored.turns, archive);
+              }),
             }),
           );
       }),
@@ -244,11 +259,32 @@ export const memoryConversationStoreLayer = Layer.effect(
           const stored = yield* load(marker.conversation);
           if (Option.isNone(stored))
             return yield* ConversationNotFound.make({ conversation: marker.conversation });
-          const key = readKey(marker.conversation, marker.member);
-          const current = (yield* Ref.get(reads)).get(key);
-          if (current !== undefined && current.through > marker.through) return current;
-          yield* Ref.update(reads, (all) => new Map(all).set(key, marker));
-          return marker;
+          return yield* moveMarker(marker);
+        }).pipe(serialized);
+      }),
+      archive: Effect.fn("ConversationStore.archive")(function* (conversation, member, at) {
+        yield* Effect.annotateCurrentSpan({ conversation, member });
+        return yield* Effect.gen(function* () {
+          const stored = yield* load(conversation);
+          const last = Option.flatMap(stored, ({ messages }) =>
+            Option.fromUndefinedOr(messages.at(-1)),
+          );
+          if (Option.isNone(last)) return yield* ConversationNotFound.make({ conversation });
+          const through = last.value.sequence;
+          const archive = ConversationArchive.make({ conversation, member, through, at });
+          yield* Ref.update(archives, (all) =>
+            new Map(all).set(memberKey(conversation, member), archive),
+          );
+          yield* moveMarker(ReadMarker.make({ conversation, member, through, at }));
+          return archive;
+        }).pipe(serialized);
+      }),
+      unarchive: Effect.fn("ConversationStore.unarchive")(function* (conversation, member) {
+        yield* Effect.annotateCurrentSpan({ conversation, member });
+        yield* Ref.update(archives, (all) => {
+          const next = new Map(all);
+          next.delete(memberKey(conversation, member));
+          return next;
         }).pipe(serialized);
       }),
       transition: Effect.fn("ConversationStore.transition")(function* (from, to) {

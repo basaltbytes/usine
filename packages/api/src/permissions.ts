@@ -114,6 +114,8 @@ export const conversationPermissions = {
   conversationAttachment: "read",
   postMessage: "operate",
   markRead: "read",
+  archiveConversation: "read",
+  unarchiveConversation: "read",
   cancelTurn: "operate",
   answerRequest: "operate",
   supervisorGrants: "read",

@@ -32,6 +32,7 @@ export { gitHubIdentityView } from "./github-identity/projection.ts";
 export { type ApiErrorOf, toApiError } from "./api-errors.ts";
 
 export {
+  archiveView,
   grantView,
   readMarkerView,
   requestView,

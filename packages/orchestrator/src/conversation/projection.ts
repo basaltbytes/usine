@@ -8,10 +8,16 @@ import {
 import { Option, Schema } from "effect";
 import { isGrantable } from "../operator/operations/permissions.ts";
 import type { GrantEntry, RequestEntry } from "./permissions/permissions.ts";
-import { type ConversationSummary, lastActivity, type ReadMarker } from "./model.ts";
+import {
+  type ConversationArchive,
+  type ConversationSummary,
+  lastActivity,
+  type ReadMarker,
+} from "./model.ts";
 import {
   TurnView,
   PREVIEW_LENGTH,
+  ConversationArchiveView,
   ConversationSummaryView,
   ReadMarkerView,
   PermissionRequestView,
@@ -64,6 +70,7 @@ export const summaryView = (summary: ConversationSummary): typeof ConversationSu
     onSome: ({ body }) => previewOf(body),
   }),
   unread: Option.getOrNull(summary.unread),
+  archived: Option.getOrNull(summary.archived),
 });
 
 /** Returns the API view of `marker`, without the member it belongs to. */
@@ -71,6 +78,13 @@ export const readMarkerView = (marker: ReadMarker): typeof ReadMarkerView.Type =
   conversation: marker.conversation,
   through: marker.through,
   readAt: marker.at,
+});
+
+/** Returns the API view of `archive`, without the member it belongs to. */
+export const archiveView = (archive: ConversationArchive): typeof ConversationArchiveView.Type => ({
+  conversation: archive.conversation,
+  through: archive.through,
+  at: archive.at,
 });
 
 /** Returns the API view of `request`. */

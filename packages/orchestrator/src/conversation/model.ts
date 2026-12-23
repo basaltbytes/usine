@@ -38,6 +38,17 @@ export class ReadMarker extends Schema.Class<
   at: Schema.DateTimeUtc,
 }) {}
 
+/** A member's archive of a conversation: through its latest message, as of a time. */
+export class ConversationArchive extends Schema.Class<
+  ConversationArchive,
+  Brand.Brand<"@usine/orchestrator/conversation/model/ConversationArchive">
+>("@usine/orchestrator/ConversationArchive")({
+  conversation: ConversationId,
+  member: GitHubUserId,
+  through: MessageSequence,
+  at: Schema.DateTimeUtc,
+}) {}
+
 /** A conversation with its latest turn and latest message, in message order. */
 export class ConversationSummary extends Schema.Class<
   ConversationSummary,
@@ -48,6 +59,8 @@ export class ConversationSummary extends Schema.Class<
   lastMessage: Schema.Option(Message),
   /** Whether the conversation is unread for the reader that the list was for, if any. */
   unread: Schema.Option(Schema.Boolean),
+  /** Whether the conversation is archived for the reader that the list was for, if any. */
+  archived: Schema.Option(Schema.Boolean),
 }) {}
 
 /** The time of the latest message, turn start, or turn end of `summary`'s conversation. */
@@ -101,6 +114,20 @@ export const isUnread = (
   );
   return fromOthers || failed;
 };
+
+/**
+ * Returns whether `archive` still holds for a conversation with `messages` and `turns`: no message
+ * came after it, and no turn failed after it.
+ */
+export const isArchived = (
+  messages: ReadonlyArray<Message>,
+  turns: ReadonlyArray<Turn>,
+  archive: ConversationArchive,
+): boolean =>
+  messages.every(({ sequence }) => sequence <= archive.through) &&
+  !turns.some(
+    ({ state }) => state._tag === "Failed" && DateTime.isGreaterThan(state.endedAt, archive.at),
+  );
 
 /** A member message and the turn that it queued. */
 export class Posted extends Schema.Class<

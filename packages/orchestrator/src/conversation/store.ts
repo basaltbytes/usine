@@ -19,15 +19,22 @@ import {
   TurnEvent,
   TurnId,
 } from "@usine/core/conversation";
-import { type Brand, Context, type Effect, Option, Schema } from "effect";
+import { type Brand, Context, type DateTime, type Effect, Option, Schema } from "effect";
 import {
   type InvalidAttachment,
+  type ConversationArchive,
   ConversationRecord,
   ReadMarker,
   ConversationSummary,
   Posted,
 } from "./model.ts";
-export { ConversationRecord, ConversationSummary, Posted, ReadMarker } from "./model.ts";
+export {
+  ConversationArchive,
+  ConversationRecord,
+  ConversationSummary,
+  Posted,
+  ReadMarker,
+} from "./model.ts";
 
 /** The conversation store couldn't read or write. */
 export class ConversationStoreError extends Schema.TaggedError<
@@ -92,7 +99,8 @@ export class ConversationStore extends Context.Service<
     ) => Effect.Effect<Option.Option<ConversationRecord>, ConversationStoreError>;
     /**
      * The conversations with the anchor `key`, or all with `None`, newest first. With a `reader`,
-     * each summary says whether the conversation is unread for that member.
+     * each summary says whether the conversation is unread and whether it is archived for that
+     * member.
      */
     readonly list: (
       key: Option.Option<AnchorKey>,
@@ -110,6 +118,21 @@ export class ConversationStore extends Context.Service<
     readonly markRead: (
       marker: ReadMarker,
     ) => Effect.Effect<ReadMarker, ConversationStoreError | ConversationNotFound>;
+    /**
+     * Archives `conversation` for `member` through its latest message, in place of an earlier
+     * archive, and moves the member's read marker through the same message. The archive holds
+     * until a new message or a turn that fails after `at`.
+     */
+    readonly archive: (
+      conversation: ConversationId,
+      member: GitHubUserId,
+      at: DateTime.Utc,
+    ) => Effect.Effect<ConversationArchive, ConversationStoreError | ConversationNotFound>;
+    /** Removes the member's archive of `conversation`, if any. */
+    readonly unarchive: (
+      conversation: ConversationId,
+      member: GitHubUserId,
+    ) => Effect.Effect<void, ConversationStoreError>;
     /** Replaces the stored `from` with `to`, which must have the same ID. */
     readonly transition: (
       from: QueuedTurn | RunningTurn,

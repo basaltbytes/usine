@@ -550,7 +550,7 @@ describe("conversations with the supervisor", () => {
   );
 
   it.live(
-    "lets a viewer read a project conversation, mark it read, and refuses the viewer's post",
+    "lets a viewer read a project conversation, mark it read and archive it, and refuses the viewer's post",
     () =>
       Effect.gen(function* () {
         const store = yield* memoryStore;
@@ -590,6 +590,13 @@ describe("conversations with the supervisor", () => {
             .markRead(id, MessageSequence.make(1), grace.id)
             .pipe(outsider, Effect.flip);
           assert.strictEqual(unmarked._tag, "ConversationNotFound");
+          yield* service.archive(id, grace.id).pipe(asViewer);
+          for (const refusal of [service.archive(id, grace.id), service.unarchive(id, grace.id)]) {
+            const failure = yield* refusal.pipe(outsider, Effect.flip);
+            assert.strictEqual(failure._tag, "ConversationNotFound");
+          }
+          const archived = yield* list;
+          assert.deepStrictEqual(archived[0]?.archived, Option.some(true));
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.scoped),
   );

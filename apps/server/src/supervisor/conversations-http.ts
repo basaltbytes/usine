@@ -22,6 +22,7 @@ import type {
 } from "@usine/orchestrator/conversation/store";
 import type { ConversationRecord } from "@usine/orchestrator/conversation/store";
 import {
+  archiveView,
   grantView,
   readMarkerView,
   requestView,
@@ -279,6 +280,23 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
           .markRead(params.conversation, payload.through, member.id)
           .pipe(Effect.catch(failure));
         return readMarkerView(marker);
+      }),
+    )
+    .handle("archiveConversation", ({ params }) =>
+      Effect.gen(function* () {
+        const conversation = yield* conversations;
+        const { member } = yield* actor;
+        const archive = yield* conversation
+          .archive(params.conversation, member.id)
+          .pipe(Effect.catch(failure));
+        return archiveView(archive);
+      }),
+    )
+    .handle("unarchiveConversation", ({ params }) =>
+      Effect.gen(function* () {
+        const conversation = yield* conversations;
+        const { member } = yield* actor;
+        yield* conversation.unarchive(params.conversation, member.id).pipe(Effect.catch(failure));
       }),
     )
     .handle("cancelTurn", ({ params }) =>

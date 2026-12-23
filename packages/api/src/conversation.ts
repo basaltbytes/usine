@@ -123,6 +123,11 @@ export const ConversationSummaryView = Schema.Struct({
    * turn, after their read marker. Null for a credential without a member.
    */
   unread: Schema.NullOr(Schema.Boolean),
+  /**
+   * Whether the conversation is archived for the calling member: they archived it, and no message
+   * or failed turn came after. Null for a credential without a member.
+   */
+  archived: Schema.NullOr(Schema.Boolean),
 }).annotate({ title: "Conversation summary" });
 
 export const ConversationsView = Schema.Struct({
@@ -140,6 +145,13 @@ export const ReadMarkerView = Schema.Struct({
   through: MessageSequence,
   readAt: Schema.DateTimeUtc,
 }).annotate({ title: "Read marker" });
+
+export const ConversationArchiveView = Schema.Struct({
+  conversation: ConversationId,
+  /** The latest message when the member archived the conversation. */
+  through: MessageSequence,
+  at: Schema.DateTimeUtc,
+}).annotate({ title: "Conversation archive" });
 
 /** A permission request as the API shows it, without the credentials of the members. */
 export const PermissionRequestView = Schema.Struct({

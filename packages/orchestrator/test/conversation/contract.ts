@@ -632,6 +632,113 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
         ),
     );
 
+    describe("archiving", () => {
+      const conversation = conversationOf("c1", 1);
+      /** What `reader` sees of the conversation: `[archived, unread, the unread count]`. */
+      const seenBy = (store: ConversationStore["Service"], reader: TurnMember) =>
+        Effect.gen(function* () {
+          const [summary] = yield* store.list(Option.none(), Option.some(reader.id));
+          const count = yield* store.unreadCount(reader.id, () => true);
+          return [
+            Option.getOrNull(summary?.archived ?? Option.none()),
+            Option.getOrNull(summary?.unread ?? Option.none()),
+            count,
+          ];
+        });
+      const withConversation = <A, E>(
+        use: (
+          store: ConversationStore["Service"],
+          running: ReturnType<typeof startTurn>,
+        ) => Effect.Effect<A, E>,
+      ) =>
+        withStore((store) =>
+          Effect.gen(function* () {
+            const post = postTo(conversation, "t1", 1, "first");
+            const created = yield* store.create(conversation, post, []);
+            const queued = yield* queuedOf(created.turns[0]);
+            const running = startTurn(queued, at(2));
+            yield* store.transition(queued, running);
+            return yield* use(store, running);
+          }),
+        );
+
+      it.effect("archives an unread conversation as read, for that member only", () =>
+        withConversation((store) =>
+          Effect.gen(function* () {
+            const before = yield* seenBy(store, other);
+            assert.deepStrictEqual(before, [false, true, 1]);
+            const archive = yield* store.archive(conversation.id, other.id, at(3));
+            assert.strictEqual(archive.through, 1);
+            const archived = yield* seenBy(store, other);
+            assert.deepStrictEqual(archived, [true, false, 0]);
+            const author = yield* seenBy(store, member);
+            assert.deepStrictEqual(author, [false, false, 0]);
+            const [unlisted] = yield* store.list(Option.none(), Option.none());
+            assert.deepStrictEqual(unlisted?.archived, Option.none());
+            yield* store.unarchive(conversation.id, other.id);
+            yield* store.unarchive(conversation.id, other.id);
+            const returned = yield* seenBy(store, other);
+            assert.deepStrictEqual(returned, [false, false, 0]);
+            const missing = yield* store
+              .archive(ConversationId.make("absent"), other.id, at(4))
+              .pipe(Effect.flip);
+            assert.strictEqual(missing._tag, "ConversationNotFound");
+          }),
+        ),
+      );
+
+      it.effect("returns the conversation unread when the supervisor answers later", () =>
+        withConversation((store, running) =>
+          Effect.gen(function* () {
+            yield* store.archive(conversation.id, member.id, at(3));
+            const saved = HarnessSession.make({
+              id: HarnessSessionId.make("saved-conversation"),
+              cwd: "/conversation",
+            });
+            yield* store.answer(
+              running,
+              succeedTurn(running, at(4), saved, spent(10)),
+              Reply.make({ body: MessageBody.make("Nothing."), at: at(4) }),
+            );
+            const answered = yield* seenBy(store, member);
+            assert.deepStrictEqual(answered, [false, true, 1]);
+            const again = yield* store.archive(conversation.id, member.id, at(5));
+            assert.strictEqual(again.through, 2);
+            const archived = yield* seenBy(store, member);
+            assert.deepStrictEqual(archived, [true, false, 0]);
+          }),
+        ),
+      );
+
+      it.effect("returns the conversation read when the member posts later", () =>
+        withConversation((store) =>
+          Effect.gen(function* () {
+            yield* store.archive(conversation.id, member.id, at(3));
+            yield* store.post(postTo(conversation, "t2", 4, "again"));
+            const posted = yield* seenBy(store, member);
+            assert.deepStrictEqual(posted, [false, false, 0]);
+          }),
+        ),
+      );
+
+      it.effect("returns the conversation unread when a turn fails later", () =>
+        withConversation((store, running) =>
+          Effect.gen(function* () {
+            yield* store.archive(conversation.id, member.id, at(3));
+            yield* store.transition(
+              running,
+              failTurn(running, at(4), Interrupted.make({}), Option.none()),
+            );
+            const failed = yield* seenBy(store, member);
+            assert.deepStrictEqual(failed, [false, true, 1]);
+            yield* store.archive(conversation.id, member.id, at(5));
+            const archived = yield* seenBy(store, member);
+            assert.deepStrictEqual(archived, [true, false, 0]);
+          }),
+        ),
+      );
+    });
+
     it.effect("keeps a failed turn's interrupted marker after the store reopens", () =>
       withStore((store, fixture) =>
         Effect.gen(function* () {
