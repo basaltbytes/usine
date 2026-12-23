@@ -211,7 +211,7 @@ it("refreshes the unread count on window focus without reloading the closed inbo
   server.conversations.set(conversationId, answeredConversation());
   await mount("/tokens?conversation=inbox");
   await expect
-    .element(list().getByRole("button", { name: /Why is run 7431 waiting\?/u }))
+    .element(list().getByRole("button", { name: /^(?:Unread )?Why is run 7431 waiting\?/u }))
     .toBeVisible();
   await expect.poll(inboxButtonName).toBe("Ask the supervisor, 1 unread");
   await userEvent.keyboard("{Escape}");
@@ -237,7 +237,7 @@ it("marks unread rows and counts them, moves with j and k, and marks a conversat
   server.reads.set("c-2", 2);
   const router = await mount("/tokens?conversation=inbox");
   await expect.poll(inboxButtonName).toBe("Ask the supervisor, 1 unread");
-  const rows = list().getByRole("button", { name: /Why is run 7431 waiting\?|Which loops/u });
+  const rows = list().getByRole("button", { name: /^(?:Unread )?(?:Why is run|Which loops)/u });
   await expect.poll(() => rows.elements().length).toBe(2);
   const unreadRow = list().getByRole("button", { name: /^Unread Why is run 7431 waiting\?/u });
   await expect.element(unreadRow).toBeVisible();
@@ -265,6 +265,43 @@ it("marks unread rows and counts them, moves with j and k, and marks a conversat
   await expect.poll(inboxButtonName).toBe("Ask the supervisor");
   await expect.element(unreadRow).not.toBeInTheDocument();
   await expect.poll(() => server.reads.get(conversationId)).toBe(2);
+});
+
+it("archives a conversation from its row's menu and finds it under Archived", async () => {
+  const other = Conversation.make({
+    ...answeredConversation().conversation,
+    id: ConversationId.make("c-2"),
+    title: ConversationTitle.make("Which loops are paused?"),
+  });
+  server.conversations.set(conversationId, answeredConversation());
+  server.conversations.set("c-2", { ...answeredConversation(), conversation: other });
+  await mount("/tokens?conversation=inbox");
+  const rows = () =>
+    [...document.querySelectorAll<HTMLElement>("[data-inbox-row]")].map(
+      ({ dataset }) => dataset.inboxRow,
+    );
+  await expect.poll(rows).toEqual([conversationId, "c-2"]);
+  await userEvent.click(list().getByRole("button", { name: /Which loops are paused\?.*ada/u }), {
+    button: "right",
+  });
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await expect.poll(rows).toEqual([conversationId]);
+  await expect.poll(inboxButtonName).toBe("Ask the supervisor, 1 unread");
+
+  await list().getByRole("button", { name: "Filter conversations" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Archived" }).click();
+  await expect.poll(rows).toEqual(["c-2"]);
+  await page.getByRole("menuitemradio", { name: "Instance" }).click();
+  await expect.element(list().getByText("No conversations", { exact: true })).toBeVisible();
+  await page.getByRole("menuitemradio", { name: "All projects" }).click();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(panel()).toBeVisible();
+
+  const actions = list().getByRole("button", { name: "Actions for Which loops are paused?" });
+  await actions.click();
+  await page.getByRole("menuitem", { name: "Unarchive" }).click();
+  await expect.element(list().getByText("No conversations", { exact: true })).toBeVisible();
+  expect(server.archives.size).toBe(0);
 });
 
 it("updates conversation totals and the last turn cost when the supervisor finishes", async () => {

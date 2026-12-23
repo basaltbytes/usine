@@ -44,6 +44,7 @@ import {
 import { OperatorLogin } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import {
+  ConversationArchiveView,
   ConversationEventsView,
   ConversationStatusView,
   ConversationsView,
@@ -351,6 +352,8 @@ export interface ConversationServer {
   post: (conversation: string, body: Schema.Json | undefined) => Promise<Response>;
   /** The read marker of `ada`, the signed-in member, per conversation. */
   readonly reads: Map<string, number>;
+  /** The conversations that `ada` archived. */
+  readonly archives: Set<string>;
   readonly requests: Array<string>;
 }
 
@@ -358,6 +361,7 @@ export interface ConversationServer {
 const summaryOf = (
   record: typeof ConversationView.Type,
   through: number | undefined,
+  archived: boolean,
 ): (typeof ConversationsView.Type)["conversations"][number] => {
   const last = record.messages.at(-1);
   const body = last?.body;
@@ -383,6 +387,7 @@ const summaryOf = (
           !(message.role === "member" && message.author === ada.login),
       ) ||
       (through === undefined && record.turns.some(({ state }) => state._tag === "Failed")),
+    archived,
   };
 };
 
@@ -412,6 +417,7 @@ export const conversationServer = (
         ),
       ),
     reads: new Map(),
+    archives: new Set(),
     requests: [],
   };
   const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -426,7 +432,11 @@ export const conversationServer = (
       return encodedResponse(ConversationStatusView, server.status);
     if (url.pathname === "/api/conversations" || url.pathname === "/api/conversations/unread") {
       const summaries = [...server.conversations.values()].map((record) =>
-        summaryOf(record, server.reads.get(record.conversation.id)),
+        summaryOf(
+          record,
+          server.reads.get(record.conversation.id),
+          server.archives.has(record.conversation.id),
+        ),
       );
       if (url.pathname === "/api/conversations/unread")
         return Response.json({ count: summaries.filter(({ unread }) => unread).length });
@@ -464,6 +474,20 @@ export const conversationServer = (
         conversation: record.conversation.id,
         through: MessageSequence.make(marked),
         readAt: DateTime.nowUnsafe(),
+      });
+    }
+    if (part === "archive" && method === "DELETE") {
+      server.archives.delete(id);
+      return new Response(null, { status: 204 });
+    }
+    if (part === "archive" && method === "POST") {
+      const through = record.messages.at(-1)?.sequence ?? MessageSequence.make(1);
+      server.archives.add(id);
+      server.reads.set(id, through);
+      return encodedResponse(ConversationArchiveView, {
+        conversation: record.conversation.id,
+        through,
+        at: DateTime.nowUnsafe(),
       });
     }
     if (part === "messages" && method === "POST")

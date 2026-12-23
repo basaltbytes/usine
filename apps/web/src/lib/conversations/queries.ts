@@ -39,7 +39,7 @@ export type ConversationRow = ConversationList["conversations"][number];
 
 /**
  * The conversations that the member can read, latest activity first, each with its latest turn,
- * a preview of its latest message, and whether the member has read it.
+ * a preview of its latest message, and whether the member has read and archived it.
  */
 export const conversationsQuery = () =>
   queryOptions({

@@ -24,6 +24,12 @@ export const noConversationOpenDetail = "Select a conversation, or start a new o
 export const openConversationsWithUnread = (unread: number) =>
   unread === 0 ? openConversationsLabel : `${openConversationsLabel}, ${unread} unread`;
 export const unreadLabel = "Unread";
+export const archivedLabel = "Archived";
+export const allProjectsLabel = "All projects";
+export const filterConversationsLabel = "Filter conversations";
+export const archiveLabel = "Archive";
+export const unarchiveLabel = "Unarchive";
+export const conversationActionsLabel = (title: string) => `Actions for ${title}`;
 export const unreadCountLabel = (unread: number) => `${unread} unread`;
 
 export const supervisorSpeaker = "Supervisor";

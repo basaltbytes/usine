@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Inbox, type InboxTarget } from "~/components/conversations/inbox";
+import { Inbox, type InboxTarget } from "~/components/conversations/inbox/inbox";
 import { useOpenConversation } from "~/hooks/use-open-conversation";
 
 type ConversationsPageProps = {
