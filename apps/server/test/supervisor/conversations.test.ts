@@ -123,6 +123,8 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
       PostedWithToken.make({ tokenId: TokenId.make("stored-token-id") }),
       1,
     );
+    const isUnread = (member: number) =>
+      member === alice.id && !reads.some((read) => read.member === member);
     const conversations = Layer.mock(Conversations)({
       status: Effect.succeed(SupervisorReady.make({})),
       list: (_key, reader) =>
@@ -131,14 +133,11 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
             conversation,
             lastTurn: Option.some(first.turn),
             lastMessage: Option.some(first.message),
-            unread: Option.map(reader, (member) => member === alice.id),
+            unread: Option.map(reader, isUnread),
             archived: Option.map(reader, (member) => archives.has(member)),
           }),
         ]),
-      unreadCount: (member) =>
-        Effect.succeed(
-          member === alice.id && !reads.some((read) => read.member === member) ? 1 : 0,
-        ),
+      unreadCount: (member) => Effect.succeed(isUnread(member) ? 1 : 0),
       markRead: (id, through, member) =>
         Effect.sync(() => {
           const marker = ReadMarker.make({ conversation: id, member, through, at });
@@ -147,13 +146,10 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
         }),
       archive: (id, member) =>
         Effect.sync(() => {
+          const read = { conversation: id, member, through: MessageSequence.make(1), at };
           archives.add(member);
-          return ConversationArchive.make({
-            conversation: id,
-            member,
-            through: MessageSequence.make(1),
-            at,
-          });
+          reads.push(ReadMarker.make(read));
+          return ConversationArchive.make(read);
         }),
       unarchive: (_id, member) =>
         Effect.sync(() => {
@@ -381,6 +377,7 @@ describe("conversations over the operator API", () => {
         body: Option.none(),
       });
       assert.include(listed.text, '"archived":true');
+      assert.include(listed.text, '"unread":false');
       const local = Redacted.make(localSecret);
       const withoutMember = yield* call("DELETE", local);
       assert.strictEqual(withoutMember.status, 403);

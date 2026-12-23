@@ -7,16 +7,30 @@ import {
   type SupervisorSeat,
   SupervisorSource,
 } from "@usine/agents/supervisor";
-import { PermissionGrant, permits, ProjectScope } from "@usine/core/access";
+import { GitHubUserId, PermissionGrant, permits, ProjectScope } from "@usine/core/access";
 import { ChangeBus, changeBusLayer, type ScopedChange } from "@usine/core/changes";
-import { type Turn, turnGrants } from "@usine/core/conversation";
+import {
+  AnchorKind,
+  AnchorReference,
+  defaultFormat,
+  MessageBody,
+  PostedWithSession,
+  type Turn,
+  turnGrants,
+  TurnMember,
+} from "@usine/core/conversation";
+import { OperatorLogin } from "@usine/core/operator";
 import type { OperationCall } from "@usine/core/permission-request";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha } from "@usine/core/repository";
 import { Effect, Layer, Option, Ref } from "effect";
 import { Toolkit } from "effect/ai";
 import { TurnAccess, TurnAccessError, type TurnRequests } from "../../src/conversation/access.ts";
-import { Conversations, conversationsLayer } from "../../src/conversation/conversations.ts";
+import {
+  type ConversationRequest,
+  Conversations,
+  conversationsLayer,
+} from "../../src/conversation/conversations.ts";
 import { type Settings, conversationInstance } from "./events/fixture.ts";
 import { memoryConversationStoreLayer } from "../../src/conversation/memory.ts";
 import { ActingCalls } from "../../src/conversation/permissions/acting.ts";
@@ -34,6 +48,29 @@ export const operator = [
   PermissionGrant.make({ permission: "read", scope: project }),
   PermissionGrant.make({ permission: "operate", scope: project }),
 ];
+export const ada = TurnMember.make({ id: GitHubUserId.make(7), login: OperatorLogin.make("ada") });
+export const grace = TurnMember.make({
+  id: GitHubUserId.make(8),
+  login: OperatorLogin.make("grace"),
+});
+export const as = (member: TurnMember) => ({ member, credential: PostedWithSession.make({}) });
+
+export const message = (text: string) => ({
+  body: MessageBody.make(text),
+  format: defaultFormat,
+  reply: defaultFormat,
+});
+export const request = (text: string): ConversationRequest => ({
+  scope: project,
+  anchor: Option.some({
+    kind: AnchorKind.make("map-pin/v9"),
+    reference: AnchorReference.make("tile 4:7"),
+  }),
+  title: Option.none(),
+  message: message(text),
+  uploads: [],
+});
+
 /** The commit that every turn reads of each repository. */
 export const head = CommitSha.make("0123456789abcdef0123456789abcdef01234567");
 

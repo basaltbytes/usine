@@ -11,9 +11,9 @@ import {
   SupervisorUnavailable,
 } from "@usine/agents/supervisor";
 import {
-  GitHubUserId,
   InstanceScope,
   PermissionGrant,
+  ProjectScope,
   RequestPermissions,
 } from "@usine/core/access";
 import { HarnessReady } from "@usine/core/agent/capability";
@@ -21,19 +21,15 @@ import { InstanceDirectory, InstanceId } from "@usine/core/instance";
 import type { ScopedChange } from "@usine/core/changes";
 import {
   PostedWithSession,
-  AnchorKind,
-  AnchorReference,
-  defaultFormat,
   MessageBody,
   isAttachedMessage,
   MessageSequence,
   type Turn,
-  TurnMember,
   TurnSource,
 } from "@usine/core/conversation";
 import { EnginePersistenceError } from "@usine/engine/engine";
-import { OperatorLogin } from "@usine/core/operator";
 import { CallTarget, OperationCall, OperationName } from "@usine/core/permission-request";
+import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
 import {
@@ -51,11 +47,7 @@ import {
   Scope,
 } from "effect";
 import { ChildProcessSpawner } from "effect/process";
-import {
-  type ConversationRequest,
-  Conversations,
-  SupervisorSetupRequired,
-} from "../../src/conversation/conversations.ts";
+import { Conversations, SupervisorSetupRequired } from "../../src/conversation/conversations.ts";
 import { TestClock } from "effect/testing";
 import { SupervisorEvents } from "../../src/conversation/events/events.ts";
 import {
@@ -73,38 +65,23 @@ import { supervisorPlacementLayer } from "../../src/supervisor-placement.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
 import { available, brain, queueLog, seat, script } from "./harness.ts";
 import {
+  ada,
+  as,
   conversations,
   eventsStored,
+  grace,
   until,
   head,
   memoryStore,
+  message,
   operator,
   project,
+  request,
   type Setup,
 } from "./fixture.ts";
 
-const ada = TurnMember.make({ id: GitHubUserId.make(7), login: OperatorLogin.make("ada") });
-const grace = TurnMember.make({ id: GitHubUserId.make(8), login: OperatorLogin.make("grace") });
 const viewer = [PermissionGrant.make({ permission: "read", scope: project })];
-const as = (member: TurnMember) => ({ member, credential: PostedWithSession.make({}) });
-
 const logFile = { name: "logs.txt", mediaType: "text/plain", data: new Uint8Array([97]) };
-
-const message = (text: string) => ({
-  body: MessageBody.make(text),
-  format: defaultFormat,
-  reply: defaultFormat,
-});
-const request = (text: string): ConversationRequest => ({
-  scope: project,
-  anchor: Option.some({
-    kind: AnchorKind.make("map-pin/v9"),
-    reference: AnchorReference.make("tile 4:7"),
-  }),
-  title: Option.none(),
-  message: message(text),
-  uploads: [],
-});
 
 const states = (turns: ReadonlyArray<Turn>) => turns.map(({ state }) => state._tag);
 const asOperator = Effect.provideService(RequestPermissions, operator);
@@ -545,15 +522,27 @@ describe("conversations with the supervisor", () => {
     () =>
       Effect.gen(function* () {
         const store = yield* memoryStore;
-        const { layer } = yield* conversations(store, { scripts: [script("ok")] });
+        const never = yield* Deferred.make<void>();
+        const published: Array<ScopedChange> = [];
+        const { layer } = yield* conversations(store, {
+          scripts: [script("never", Option.some(never))],
+          published,
+        });
         yield* Effect.gen(function* () {
           const service = yield* Conversations;
           const started = yield* service.start(request("Hello"), as(ada)).pipe(asOperator);
           const id = started.conversation.id;
+          // The turn then waits for its answer, so it publishes no further notice.
+          yield* eventsStored(id, 3).pipe(asOperator);
           const asViewer = Effect.provideService(RequestPermissions, viewer);
           const read = yield* service.read(id).pipe(asViewer);
           assert.strictEqual(read.conversation.id, id);
-          const outsider = Effect.provideService(RequestPermissions, []);
+          const outsider = Effect.provideService(RequestPermissions, [
+            PermissionGrant.make({
+              permission: "read",
+              scope: ProjectScope.make({ project: ProjectId.make("other") }),
+            }),
+          ]);
           const list = service.list(Option.none(), Option.some(grace.id)).pipe(asViewer);
           assert.deepStrictEqual(
             (yield* list).map(({ conversation, unread }) => [conversation.id, unread]),
@@ -577,6 +566,8 @@ describe("conversations with the supervisor", () => {
           assert.strictEqual(hidden._tag, "ConversationNotFound");
           const none = yield* service.list(Option.none(), Option.none()).pipe(outsider);
           assert.deepStrictEqual(none, []);
+          const notices = published.length;
+          assert.isAbove(notices, 0);
           yield* service.archive(id, grace.id).pipe(asViewer);
           for (const refusal of [
             service.markRead(id, MessageSequence.make(1), grace.id),
@@ -588,6 +579,10 @@ describe("conversations with the supervisor", () => {
           }
           const archived = yield* list;
           assert.deepStrictEqual(archived[0]?.archived, Option.some(true));
+          yield* service.unarchive(id, grace.id).pipe(asViewer);
+          const returned = yield* list;
+          assert.deepStrictEqual(returned[0]?.archived, Option.some(false));
+          assert.lengthOf(published, notices, "a member's own archive notifies no one");
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.scoped),
   );
