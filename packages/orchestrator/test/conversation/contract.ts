@@ -46,7 +46,7 @@ import { OperatorLogin } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
-import { DateTime, Effect, Layer, Logger, Option, References, type Scope } from "effect";
+import { DateTime, Effect, Fiber, Layer, Logger, Option, References, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { ConversationStore } from "../../src/conversation/store.ts";
 import { ReadMarker } from "../../src/conversation/model.ts";
@@ -666,6 +666,19 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           through: MessageSequence.make(through),
           at: at(minute),
         });
+      /** Collects what the store logs when it keeps a member's marker instead of the given one. */
+      const skippedMarkers = () => {
+        const skipped: Array<unknown> = [];
+        const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+          if (logLevel === "Info" && Array.isArray(message)) skipped.push(message[1]);
+        });
+        return { skipped, logged: Effect.withLogger(logger) };
+      };
+      /** Waits for `turns` scheduler turns, so that a test meets another fiber between its steps. */
+      const after = (turns: number) =>
+        Effect.gen(function* () {
+          for (let turn = 0; turn < turns; turn++) yield* Effect.yieldNow;
+        });
       const withConversation = <A, E>(
         use: (
           store: ConversationStore["Service"],
@@ -765,6 +778,20 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
         ),
       );
 
+      it.effect("keeps an archive made at the instant that a turn failed", () =>
+        withConversation((store, running) =>
+          Effect.gen(function* () {
+            yield* store.transition(
+              running,
+              failTurn(running, at(4), Interrupted.make({}), Option.none()),
+            );
+            yield* store.archive(conversation.id, member.id, at(4));
+            const archived = yield* seenBy(store, member);
+            assert.deepStrictEqual(archived, [true, false, 0]);
+          }),
+        ),
+      );
+
       it.effect("keeps the archive when a turn is canceled later", () =>
         withConversation((store, running) =>
           Effect.gen(function* () {
@@ -803,11 +830,46 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
         ),
       );
 
+      it.effect("keeps each member's own position in each conversation", () => {
+        const { skipped, logged } = skippedMarkers();
+        return withConversation((store) =>
+          Effect.gen(function* () {
+            const neighbor = conversationOf("c2", 2);
+            yield* store.create(neighbor, postTo(neighbor, "t2", 2, "second"), []);
+            yield* store.post(postTo(neighbor, "t3", 2, "third"));
+            yield* store.archive(conversation.id, member.id, at(2));
+            yield* store.archive(conversation.id, other.id, at(5));
+            yield* store.archive(neighbor.id, other.id, at(6));
+            const archived = yield* archivedBy(store, other);
+            assert.deepStrictEqual(archived, [neighbor.id, conversation.id]);
+            const inNeighbor = (minute: number) =>
+              ReadMarker.make({ ...readThrough(2, minute, other.id), conversation: neighbor.id });
+            const retained = yield* Effect.all([
+              store.markRead(readThrough(1, 3, other.id)),
+              store.markRead(inNeighbor(3)),
+            ]).pipe(logged);
+            assert.deepStrictEqual(retained, [readThrough(1, 5, other.id), inNeighbor(6)]);
+            const attempted = "2026-11-17T09:03:00.000Z";
+            assert.deepStrictEqual(skipped, [
+              {
+                conversation: conversation.id,
+                member: other.id,
+                attempted: { through: 1, at: attempted },
+                retained: { through: 1, at: "2026-11-17T09:05:00.000Z" },
+              },
+              {
+                conversation: neighbor.id,
+                member: other.id,
+                attempted: { through: 2, at: attempted },
+                retained: { through: 2, at: "2026-11-17T09:06:00.000Z" },
+              },
+            ]);
+          }),
+        );
+      });
+
       it.effect("stays read when an earlier marker for the same message arrives later", () => {
-        const skipped: Array<unknown> = [];
-        const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
-          if (logLevel === "Info" && Array.isArray(message)) skipped.push(message[1]);
-        });
+        const { skipped, logged } = skippedMarkers();
         return withConversation((store, running) =>
           Effect.gen(function* () {
             yield* store.transition(
@@ -815,9 +877,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
               failTurn(running, at(4), Interrupted.make({}), Option.none()),
             );
             yield* store.archive(conversation.id, member.id, at(5));
-            const retained = yield* store
-              .markRead(readThrough(1, 3))
-              .pipe(Effect.withLogger(logger));
+            const retained = yield* store.markRead(readThrough(1, 3)).pipe(logged);
             assert.deepStrictEqual(retained, readThrough(1, 5));
             const seen = yield* seenBy(store, member);
             assert.deepStrictEqual(seen, [true, false, 0]);
@@ -838,20 +898,61 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           Effect.gen(function* () {
             // The passes start the two writes apart by each small number of scheduler turns, so that
             // the steps of one meet the steps of the other.
-            const after = (turns: number) =>
-              Effect.gen(function* () {
-                for (let turn = 0; turn < turns; turn++) yield* Effect.yieldNow;
-              });
-            for (let offset = -20; offset <= 20; offset++) {
-              const reader = GitHubUserId.make(100 + offset);
-              const reading = store.markRead(readThrough(1, 4, reader));
-              const archiving = store.archive(conversation.id, reader, at(3));
-              yield* Effect.all(
-                [Effect.andThen(after(offset), reading), Effect.andThen(after(-offset), archiving)],
-                { concurrency: "unbounded" },
+            const orders = [
+              { archivedAt: 3, readAt: 4 },
+              { archivedAt: 4, readAt: 3 },
+            ];
+            for (const [order, { archivedAt, readAt }] of orders.entries())
+              for (let offset = -20; offset <= 20; offset++) {
+                const reader = GitHubUserId.make(100 * (order + 1) + offset);
+                const reading = store.markRead(readThrough(1, readAt, reader));
+                const archiving = store.archive(conversation.id, reader, at(archivedAt));
+                yield* Effect.all(
+                  [
+                    Effect.andThen(after(offset), reading),
+                    Effect.andThen(after(-offset), archiving),
+                  ],
+                  { concurrency: "unbounded" },
+                );
+                const retained = yield* store.markRead(readThrough(1, 2, reader));
+                const pass = `archived at ${archivedAt}, offset ${offset}`;
+                assert.deepStrictEqual(retained.at, at(4), pass);
+              }
+          }).pipe(Effect.provideService(References.MaxOpsBeforeYield, 1)),
+        ),
+      );
+
+      it.effect("never shows an archived conversation unread, even when the archive stops", () =>
+        withConversation((store) =>
+          Effect.gen(function* () {
+            /** Starts an archive by a new reader, and lets it run for `turns` scheduler turns. */
+            const started = Effect.fnUntraced(function* (id: number, turns: number) {
+              const reader = TurnMember.make({ ...other, id: GitHubUserId.make(id) });
+              const archiving = yield* store
+                .archive(conversation.id, reader.id, at(3))
+                .pipe(Effect.forkChild({ startImmediately: true }));
+              yield* after(turns);
+              return { reader, archiving };
+            });
+            for (let turns = 0; turns <= 30; turns++) {
+              const { reader, archiving } = yield* started(100 + turns, turns);
+              const [during] = yield* store.list(Option.none(), Option.some(reader.id));
+              assert.notDeepEqual(
+                [during?.archived, during?.unread],
+                [Option.some(true), Option.some(true)],
+                `read after ${turns} turns`,
               );
-              const retained = yield* store.markRead(readThrough(1, 2, reader));
-              assert.deepStrictEqual(retained.at, at(4), `offset ${offset}`);
+              yield* Fiber.join(archiving);
+            }
+            for (let turns = 0; turns <= 30; turns++) {
+              const { reader, archiving } = yield* started(200 + turns, turns);
+              yield* Fiber.interrupt(archiving);
+              const [archived, unread, count] = yield* seenBy(store, reader);
+              assert.deepStrictEqual(
+                [unread, count],
+                archived === true ? [false, 0] : [true, 1],
+                `stopped after ${turns} turns`,
+              );
             }
           }).pipe(Effect.provideService(References.MaxOpsBeforeYield, 1)),
         ),
