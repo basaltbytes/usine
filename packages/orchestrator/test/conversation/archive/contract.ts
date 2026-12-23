@@ -347,10 +347,19 @@ export const conversationArchiveContract = (adapter: StoreAdapter) =>
           yield* Effect.all([
             store.unarchive(absent, member.id),
             store.unarchive(conversation.id, other.id),
-            store.unarchive(conversation.id, member.id),
           ]).pipe(logged);
+          const unread = yield* seenBy(store, other);
+          assert.deepStrictEqual(unread, [false, true, 1], "skipping doesn't mark as read");
+          yield* store.markRead(readThrough(1, 4, other.id));
+          yield* store.unarchive(conversation.id, other.id).pipe(logged);
+          const read = yield* seenBy(store, other);
+          assert.deepStrictEqual(read, [false, false, 0]);
+          const kept = yield* archivedBy(store, member);
+          assert.deepStrictEqual(kept, [conversation.id]);
+          yield* store.unarchive(conversation.id, member.id).pipe(logged);
           assert.deepStrictEqual(skipped, [
             { conversation: absent, member: member.id },
+            { conversation: conversation.id, member: other.id },
             { conversation: conversation.id, member: other.id },
           ]);
           const listed = yield* store.list(Option.none(), Option.none());
