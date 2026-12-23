@@ -71,7 +71,7 @@ import { Permissions } from "../../src/conversation/permissions/permissions.ts";
 import { ConversationStore } from "../../src/conversation/store.ts";
 import { supervisorPlacementLayer } from "../../src/supervisor-placement.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
-import { available, brain, seat, script } from "./harness.ts";
+import { available, brain, queueLog, seat, script } from "./harness.ts";
 import {
   conversations,
   eventsStored,
@@ -105,15 +105,6 @@ const request = (text: string): ConversationRequest => ({
   message: message(text),
   uploads: [],
 });
-
-const queueLog = () => {
-  const entries: Array<unknown> = [];
-  const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
-    if (logLevel === "Info" && Array.isArray(message) && message[0] === "Queued supervisor message")
-      entries.push(message[1]);
-  });
-  return { entries, logger };
-};
 
 const states = (turns: ReadonlyArray<Turn>) => turns.map(({ state }) => state._tag);
 const asOperator = Effect.provideService(RequestPermissions, operator);
@@ -586,12 +577,12 @@ describe("conversations with the supervisor", () => {
           assert.strictEqual(hidden._tag, "ConversationNotFound");
           const none = yield* service.list(Option.none(), Option.none()).pipe(outsider);
           assert.deepStrictEqual(none, []);
-          const unmarked = yield* service
-            .markRead(id, MessageSequence.make(1), grace.id)
-            .pipe(outsider, Effect.flip);
-          assert.strictEqual(unmarked._tag, "ConversationNotFound");
           yield* service.archive(id, grace.id).pipe(asViewer);
-          for (const refusal of [service.archive(id, grace.id), service.unarchive(id, grace.id)]) {
+          for (const refusal of [
+            service.markRead(id, MessageSequence.make(1), grace.id),
+            service.archive(id, grace.id),
+            service.unarchive(id, grace.id),
+          ]) {
             const failure = yield* refusal.pipe(outsider, Effect.flip);
             assert.strictEqual(failure._tag, "ConversationNotFound");
           }

@@ -18,7 +18,7 @@ import {
   TokenCount,
 } from "@usine/core/agent/session";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { Deferred, Effect, Option, Schema, Stream } from "effect";
+import { Deferred, Effect, Logger, Option, Schema, Stream } from "effect";
 
 const container = { runtime: "docker", name: "test-container" };
 export const seat = SupervisorSeat.make({
@@ -143,3 +143,13 @@ export const script = (answer: string, gate = Option.none<Deferred.Deferred<void
   gate,
   dies: false,
 });
+
+/** Collects what the service logs for each message it queues. */
+export const queueLog = () => {
+  const entries: Array<unknown> = [];
+  const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+    if (logLevel === "Info" && Array.isArray(message) && message[0] === "Queued supervisor message")
+      entries.push(message[1]);
+  });
+  return { entries, logger };
+};
