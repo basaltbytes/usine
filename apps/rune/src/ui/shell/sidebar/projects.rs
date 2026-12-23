@@ -1,10 +1,10 @@
-//! The Projects section: each project and its pages.
+//! The Projects rows, always listed: each project and its pages.
 
 use rune::{El, Icon, Tx, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::{OperatorView, ProjectView};
 
-use super::row::{Section, TreeRow, set_open};
+use super::row::{TreeRow, labelled_section, set_open};
 use super::running;
 use crate::commands::{CommandId, ids};
 use crate::state::{AppState, Route};
@@ -33,16 +33,13 @@ pub(super) fn section(state: &AppState) -> El {
             .build(&theme.kit)
             .key("nav-new-project")
     });
-    Section::new("projects", "Projects")
-        .action(new_project)
-        .build(state, theme, || {
-            let run_listed = running::lists_open_run(state);
-            state
-                .ordered_projects()
-                .into_iter()
-                .flat_map(|project| project_rows(state, project, run_listed, theme))
-                .collect()
-        })
+    let run_listed = running::lists_open_run(state);
+    let rows = state
+        .ordered_projects()
+        .into_iter()
+        .flat_map(|project| project_rows(state, project, run_listed, theme))
+        .collect();
+    labelled_section("projects", "Projects", new_project, rows, theme)
 }
 
 fn project_rows(

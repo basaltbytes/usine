@@ -7,7 +7,7 @@ use super::row::{TreeRow, detail, labelled_section, set_open};
 use crate::commands::{CommandCall, CommandId, ids};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::tone_dot;
+use crate::ui::components::{brand_mark_el, tone_dot};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::run::parts::harness_label_for;
 use crate::ui::settings::workers::WorkerStatus;
@@ -75,7 +75,7 @@ pub(super) fn section(state: &AppState) -> El {
             theme,
         ));
     }
-    labelled_section("instance", "Instance", rows, theme)
+    labelled_section("instance", "Instance", None, rows, theme)
 }
 
 fn agents(state: &AppState, theme: &UsineTheme) -> Vec<El> {
@@ -87,10 +87,15 @@ fn agents(state: &AppState, theme: &UsineTheme) -> Vec<El> {
     let mut entities: Vec<El> = Vec::new();
     for agent in configuration.iter().flat_map(|c| &c.agents) {
         let harness = harness_label_for(state, &agent.harness);
+        let row = TreeRow::new(agent.name.clone()).description(harness);
+        let mark = state.capabilities.harness(&agent.harness);
+        // The mark names the harness, and leaves the width to the agent's name.
+        let row = match mark.and_then(|harness| harness.mark.as_ref()) {
+            Some(mark) => row.mark(brand_mark_el(mark, theme).help(harness)),
+            None => row.trailing(detail(harness, theme)),
+        };
         entities.push(entity_row(
-            TreeRow::new(agent.name.clone())
-                .trailing(detail(harness, theme))
-                .description(harness),
+            row,
             format!("nav-agent-{}", sanitize_key_segment(&agent.name)),
             current == Some(agent.name.as_str()),
             ids::AGENT_OPEN.on(agent.name.as_str()),

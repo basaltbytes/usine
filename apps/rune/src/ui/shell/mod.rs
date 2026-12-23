@@ -599,7 +599,7 @@ fn page_container(state: &AppState) -> El {
 fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
     let lead = breadcrumbs::build_breadcrumbs(state, theme);
 
-    let mut palette_btn = Button::new("Jump")
+    let mut palette_btn = Button::new("Search")
         .icon(&icons::SEARCH)
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Regular)

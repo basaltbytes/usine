@@ -1734,6 +1734,19 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
     );
 }
 
+/// Opening the history of an agent used to drop the agent from the trail.
+#[test]
+fn the_history_of_one_entity_keeps_it_in_the_breadcrumbs() {
+    let (mut rt, _rx) = build_scene_runtime("sidebar");
+    rt.state
+        .open_entity_history(Route::InstanceHistory, "agent", "release-agent");
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.route, Route::InstanceHistory);
+    let texts = collect_visible_text(&rt);
+    assert!(texts.iter().any(|t| t == "release-agent"), "got: {texts:?}");
+}
+
 #[test]
 fn full_mode_permission_card_unlocks_allow_always_and_dispatches_always_answer() {
     let (mut rt, mut rx) = build_scene_runtime("conversations");
