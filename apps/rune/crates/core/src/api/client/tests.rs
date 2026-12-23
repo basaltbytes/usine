@@ -1320,7 +1320,7 @@ async fn task_review_reads_latest_matching_project_thread_by_anchor() {
     let (url, _) = spawn_mock_http(|request| {
         let entry = |id:&str,project:&str,day:u32| json!({
             "conversation":{"id":id,"title":"Review","scope":{"_tag":"Project","project":project},"createdBy":"a","createdAt":"2026-01-01T00:00:00Z"},
-            "lastActivity":format!("2026-01-{day:02}T00:00:00Z"),"lastMessage":1,"preview":""
+            "lastActivity":format!("2026-01-{day:02}T00:00:00Z"),"lastMessage":1,"preview":"","archived":false
         });
         match request.target.as_str() {
             "/api/conversations?anchor=3871cd5e0ab431489da89529fb9a93497b347988d9daec3a42b744ca227172f4" =>

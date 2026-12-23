@@ -15,7 +15,7 @@ async fn task_review_notices_find_a_new_thread_then_refresh_only_that_thread_on_
         let entry = json!({
             "conversation":{"id":"review","title":"Review","scope":{"_tag":"Project","project":"core"},
                 "createdBy":"a","createdAt":"2026-01-01T00:00:00Z"},
-            "lastActivity":"2026-01-01T00:00:00Z","lastMessage":1,"preview":""
+            "lastActivity":"2026-01-01T00:00:00Z","lastMessage":1,"preview":"","archived":false
         });
         match request.target.as_str() {
             path if path.starts_with("/api/conversations?anchor=") => {
