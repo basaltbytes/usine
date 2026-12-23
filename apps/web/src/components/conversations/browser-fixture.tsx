@@ -1,0 +1,92 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import type { FactoryOverview } from "@usine/api/overview";
+import { Schema } from "effect";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import { conversationServer, encodedResponse } from "~/lib/conversations/fixture";
+import { type Session, sessionQuery } from "~/lib/permissions";
+import { taskOverview } from "~/lib/tasks/fixture";
+import { overviewViewAnswer } from "~/lib/testing/views";
+import { routeTree } from "~/route-tree.gen";
+
+type Answer = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+let answer: Answer = () => Promise.reject(new Error("The test has no conversation browser"));
+
+// The operator client keeps the `fetch` it first sees, so this one forwards to each test's server.
+globalThis.fetch = (input, init) => answer(input, init);
+
+type Visit = {
+  readonly path: string;
+  readonly session: Session;
+  /** The overview that the server answers. Cache its views first to skip the loading state. */
+  readonly overview: FactoryOverview;
+};
+
+/** Returns a browser for one test, whose requests a new fake conversation server answers. */
+export const conversationBrowser = () => {
+  let overview: FactoryOverview = taskOverview();
+  const { server, fetch } = conversationServer(async (url) => {
+    const read = overviewViewAnswer(overview, url.pathname);
+    return read === undefined
+      ? encodedResponse(Schema.Array(Schema.Never), [])
+      : Response.json(read);
+  });
+  answer = fetch;
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const host = document.createElement("div");
+  document.body.append(host);
+  let root: Root | undefined;
+  /** Unmounts the page and empties its cache. The server keeps its state for the next visit. */
+  const leave = () => {
+    flushSync(() => root?.unmount());
+    root = undefined;
+    queryClient.clear();
+  };
+  return {
+    server,
+    queryClient,
+    /** Answers later requests with what `wrap` makes of the current answers. */
+    intercept: (wrap: (next: Answer) => Answer) => {
+      answer = wrap(answer);
+    },
+    /** Renders the app at `path` and returns its router. */
+    visit: async ({ path, session, overview: visited }: Visit) => {
+      overview = visited;
+      queryClient.setQueryData(sessionQuery().queryKey, session);
+      const router = createRouter({
+        routeTree,
+        history: createMemoryHistory({ initialEntries: [path] }),
+        context: { queryClient },
+        defaultPendingMs: 0,
+        defaultPendingMinMs: 0,
+      });
+      const mounted = createRoot(host);
+      root = mounted;
+      const loaded = router.load();
+      flushSync(() =>
+        mounted.render(
+          <QueryClientProvider client={queryClient}>
+            <RouterProvider router={router} />
+          </QueryClientProvider>,
+        ),
+      );
+      await loaded;
+      return router;
+    },
+    leave,
+    close: () => {
+      leave();
+      host.remove();
+    },
+  };
+};
+
+export type ConversationBrowser = ReturnType<typeof conversationBrowser>;
+
+/** Returns the IDs of the conversations that the inbox lists, in order. */
+export const inboxRows = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-inbox-row]")].map(
+    ({ dataset }) => dataset.inboxRow,
+  );

@@ -384,7 +384,7 @@ pub(super) struct Section {
     key: &'static str,
     title: &'static str,
     count: Option<usize>,
-    action: Option<El>,
+    actions: Vec<El>,
     unread: bool,
 }
 
@@ -394,7 +394,7 @@ impl Section {
             key,
             title,
             count: None,
-            action: None,
+            actions: Vec::new(),
             unread: false,
         }
     }
@@ -404,9 +404,16 @@ impl Section {
         self
     }
 
-    /// A button that shows while the pointer or the keyboard is on the header.
+    /// Adds a button that shows while the pointer or the keyboard is on the header.
     pub(super) fn action(mut self, action: Option<El>) -> Self {
-        self.action = action;
+        let action = action.map(|action| action.group_opacity(0.0, 1.0));
+        self.actions.extend(action);
+        self
+    }
+
+    /// Adds a button that always shows.
+    pub(super) fn pinned_action(mut self, action: El) -> Self {
+        self.actions.push(action);
         self
     }
 
@@ -447,7 +454,7 @@ impl Section {
             .children(self.count.map(|n| detail(n.to_string(), theme)))
             .children(unread.then(|| unread_dot(theme)))
             .child(el().grow(1.0))
-            .children(self.action.map(|action| action.group_opacity(0.0, 1.0)))
+            .children(self.actions)
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| set_open(s, key, !open, tx))
             .role("button")
             .focusable(true)

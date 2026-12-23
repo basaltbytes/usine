@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ConversationId } from "@usine/core/conversation";
 import type { ProjectId } from "@usine/core/project";
 import { type RefObject, useEffect, useRef } from "react";
-import { InboxList } from "~/components/conversations/inbox-list";
+import { InboxList } from "~/components/conversations/inbox/list";
 import { NewConversation } from "~/components/conversations/new-conversation";
 import { Thread } from "~/components/conversations/thread";
 import { useMember, useScopeChoices } from "~/hooks/use-conversation-access";

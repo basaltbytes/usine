@@ -241,8 +241,10 @@ pub(crate) enum PageTarget {
 enum Run {
     App(Handler),
     /// `targets` lists what the command accepts. Without it, the handler judges the target.
+    /// `default` finds the item to act on for a call that names none.
     On {
         targets: Option<Shared<Vec<Target>>>,
+        default: Option<Shared<Option<String>>>,
         run: TargetHandler,
     },
     /// The page supplies the handler while it shows the control.
@@ -299,6 +301,7 @@ impl Command {
     ) -> Self {
         let run = Run::On {
             targets: None,
+            default: None,
             run: Rc::new(move |state, target, tx| run(state, target, tx).acted()),
         };
         Self::from_run(id, Cow::Borrowed(""), run)
@@ -314,6 +317,15 @@ impl Command {
     pub fn targets(mut self, list: impl Fn(&AppState) -> Vec<Target> + 'static) -> Self {
         if let Run::On { targets, .. } = &mut self.run {
             *targets = Some(Rc::new(list));
+        }
+        self
+    }
+
+    /// Lets a caller leave the target out. The command then acts on the item that `default` finds,
+    /// and the palette lists it under its title while there is one.
+    pub fn default_target(mut self, find: impl Fn(&AppState) -> Option<String> + 'static) -> Self {
+        if let Run::On { default, .. } = &mut self.run {
+            *default = Some(Rc::new(find));
         }
         self
     }
@@ -521,6 +533,17 @@ impl Commands {
     /// The handler of `call`, or `None` when it can't run now.
     fn handler(&self, call: &CommandCall, state: &AppState) -> Option<Handler> {
         let command = self.get(&call.id)?;
+        let on_default;
+        let call = match &command.run {
+            Run::On {
+                default: Some(find),
+                ..
+            } if call.target.is_none() => {
+                on_default = call.id.clone().on(find(state)?);
+                &on_default
+            }
+            _ => call,
+        };
         let page = self.page.borrow();
         let dialog = crate::ui::shell::dialog_open(state);
         let on_first = call.target.is_none()
@@ -700,7 +723,14 @@ impl Command {
                     .into_iter()
                     .map(|target| entry(self.id.clone().on(target.id), target.title)),
             ),
-            Run::On { targets: None, .. } | Run::Page(_) => {}
+            Run::On {
+                default: Some(find),
+                ..
+            } if find(state).is_some() => entries.push(entry(
+                self.id.clone().into(),
+                (self.title)(state).into_owned(),
+            )),
+            Run::On { .. } | Run::Page(_) => {}
         }
     }
 }

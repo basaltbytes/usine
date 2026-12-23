@@ -12,11 +12,6 @@ fn edit_agent(rt: &mut Runtime<AppState>) {
     refresh(rt);
 }
 
-fn apply(rt: &mut Runtime<AppState>, event: BackendEvent) {
-    rt.update(|state, tx| state.apply_backend_event(event, tx));
-    refresh(rt);
-}
-
 #[test]
 fn unsaved_edits_hold_a_conversation_back_until_they_are_discarded() {
     let (mut rt, _rx) = mount("sidebar");
@@ -511,6 +506,14 @@ fn a_long_list_shows_the_latest_and_the_open_conversation_until_asked_for_more()
     };
     assert_eq!(listed(&rt), [0, 1, 2, 3, 4]);
     assert_eq!(node(&rt, "nav-more-conversations")["description"], "Unread");
+    rt.state
+        .open_conversation_panel(ConversationPanelView::Thread("c39".to_owned()));
+    refresh(&mut rt);
+    assert_eq!(listed(&rt), [0, 1, 2, 3, 4, 39]);
+    assert_eq!(highlighted(&rt), ["nav-overview"]);
+    rt.state.close_conversation_panel();
+    refresh(&mut rt);
+    assert_eq!(listed(&rt), [0, 1, 2, 3, 4]);
     rt.update(|state, tx| state.show_conversation("c39".to_owned(), tx));
     refresh(&mut rt);
     assert_eq!(listed(&rt), [0, 1, 2, 3, 4, 39]);

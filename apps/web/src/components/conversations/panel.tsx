@@ -4,7 +4,7 @@ import { useRef } from "react";
 import { ButtonLink } from "~/components/button-link";
 import { Sheet, SheetContent, SheetTitle } from "~/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
-import { Inbox, type InboxTarget } from "~/components/conversations/inbox";
+import { Inbox, type InboxTarget } from "~/components/conversations/inbox/inbox";
 import { useOpenConversation } from "~/hooks/use-open-conversation";
 import { allConversationsLabel, conversationPanelLabel } from "~/lib/conversations/strings";
 

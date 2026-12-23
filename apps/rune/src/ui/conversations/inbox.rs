@@ -5,13 +5,15 @@ use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant
 use usine_rune_core::api::types::{ConversationListEntry, TurnStateView};
 use usine_rune_core::commands::AppCommand;
 
-use crate::state::{AppState, ConversationPanelView, elapsed_label, full_time_label};
+use crate::state::{
+    AppState, ConversationList, ConversationPanelView, elapsed_label, full_time_label,
+};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
     Callout, empty_state, loading_skeleton_row, state_dot, tone_pill, usine_mark_running_el,
 };
 use crate::ui::conversations::composer::setup_required_card;
-use crate::ui::conversations::{scope_display_name, scope_mark_el};
+use crate::ui::conversations::{menu, scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
 
 /// Stable DOM key for an inbox row.
@@ -40,7 +42,8 @@ pub fn inbox_list_pane(state: &AppState, header_controls: Option<El>, theme: &Us
             .key("panel-conv-unread-pill")
     });
 
-    let mut actions_group = row().gap(6.0).center_y().shrink_by(0.0);
+    let filter = menu::filter_button(state, ConversationList::Inbox, ControlSize::Regular);
+    let mut actions_group = row().gap(6.0).center_y().shrink_by(0.0).child(filter);
     if let Some(btn) = new_btn {
         actions_group = actions_group.child(btn);
     }
@@ -61,6 +64,7 @@ pub fn inbox_list_pane(state: &AppState, header_controls: Option<El>, theme: &Us
         _ => None,
     };
 
+    let listed = state.listed_conversations();
     let mut list = col().w_full().padding(8.0).gap(4.0);
 
     if let Some(status) = &state.conversation_status
@@ -124,8 +128,16 @@ pub fn inbox_list_pane(state: &AppState, header_controls: Option<El>, theme: &Us
                 theme,
             )),
         );
+    } else if listed.is_empty() {
+        list = list.child(
+            row().w_full().px(8.0).py(8.0).child(
+                text("No conversations")
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.text_muted),
+            ),
+        );
     } else {
-        for (idx, entry) in state.conversations.iter().enumerate() {
+        for (idx, entry) in listed.into_iter().enumerate() {
             let selected = active_id == Some(entry.conversation.id.as_str());
             let kb_focused = state.conversation_ui.inbox_focused_index == Some(idx);
             list = list.child(inbox_row(state, entry, idx, selected, kb_focused, theme));
@@ -288,7 +300,7 @@ fn inbox_row(
         row_el = row_el.border(1.0, tone_border(theme.colors.accent));
     }
 
-    row_el
+    menu::with_menu(row_el, entry, theme)
 }
 
 fn last_turn_badge(entry: &ConversationListEntry, theme: &UsineTheme) -> Option<El> {

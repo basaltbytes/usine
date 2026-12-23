@@ -37,6 +37,7 @@ import type {
 import type { PermissionStoreError } from "./permissions/store.ts";
 import type { ConversationNotFound, ConversationStoreError, TurnConflict } from "./store.ts";
 import type {
+  ConversationArchive,
   ConversationRecord,
   ConversationSummary,
   InvalidAttachment,
@@ -104,7 +105,8 @@ export class Conversations extends Context.Service<
     readonly placement: Effect.Effect<SupervisorPlacementFacts>;
     /**
      * The conversations that the caller can read, with the anchor `key` or all, latest activity
-     * first. With a `reader`, each says whether it is unread for that member.
+     * first. With a `reader`, each says whether it is unread and whether it is archived for that
+     * member.
      */
     readonly list: (
       key: Option.Option<AnchorKey>,
@@ -122,6 +124,21 @@ export class Conversations extends Context.Service<
       through: MessageSequence,
       member: GitHubUserId,
     ) => Effect.Effect<ReadMarker, ConversationNotFound | ConversationStoreError>;
+    /**
+     * Archives `id` for `member` until its next message or failed turn, and marks it read. Needs
+     * `read` on the scope, and notifies no one.
+     */
+    readonly archive: (
+      id: ConversationId,
+      member: GitHubUserId,
+    ) => Effect.Effect<ConversationArchive, ConversationNotFound | ConversationStoreError>;
+    /**
+     * Removes `member`'s archive of `id`, if any. Needs `read` on the scope, and notifies no one.
+     */
+    readonly unarchive: (
+      id: ConversationId,
+      member: GitHubUserId,
+    ) => Effect.Effect<void, ConversationNotFound | ConversationStoreError>;
     readonly start: (
       request: ConversationRequest,
       poster: Poster,

@@ -17,7 +17,7 @@ use crate::ui::components::{
 
 /// Opens the Desktop updates dialog and closes mutually-exclusive overlays.
 pub fn open_updates_modal(state: &mut AppState) {
-    state.sidebar_ui.account_menu_open = false;
+    state.close_menus();
     state.connections_modal_open = false;
     state.add_remote_error = None;
     state.renaming_connection_id = None;

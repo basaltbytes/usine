@@ -31,6 +31,14 @@ impl MockResponse {
             body: value.to_string(),
         }
     }
+
+    pub(crate) fn no_content() -> Self {
+        Self {
+            status: 204,
+            headers: Vec::new(),
+            body: String::new(),
+        }
+    }
 }
 
 pub(crate) async fn spawn_mock_http<F>(handler: F) -> (String, Arc<Mutex<Vec<RecordedRequest>>>)
@@ -1312,7 +1320,7 @@ async fn task_review_reads_latest_matching_project_thread_by_anchor() {
     let (url, _) = spawn_mock_http(|request| {
         let entry = |id:&str,project:&str,day:u32| json!({
             "conversation":{"id":id,"title":"Review","scope":{"_tag":"Project","project":project},"createdBy":"a","createdAt":"2026-01-01T00:00:00Z"},
-            "lastActivity":format!("2026-01-{day:02}T00:00:00Z"),"lastMessage":1,"preview":""
+            "lastActivity":format!("2026-01-{day:02}T00:00:00Z"),"lastMessage":1,"preview":"","archived":false
         });
         match request.target.as_str() {
             "/api/conversations?anchor=3871cd5e0ab431489da89529fb9a93497b347988d9daec3a42b744ca227172f4" =>
@@ -1329,4 +1337,34 @@ async fn task_review_reads_latest_matching_project_thread_by_anchor() {
         .unwrap()
         .unwrap();
     assert_eq!(view.conversation.id, "latest");
+}
+
+/// Catches a server without archives that the app takes for a credential without a member.
+#[test]
+fn a_listed_conversation_needs_its_archived_state_and_takes_null() {
+    use crate::api::types::ConversationListEntry;
+
+    let mut entry = json!({
+        "conversation": {
+            "id": "c",
+            "title": "Why?",
+            "scope": {"_tag": "Instance"},
+            "createdBy": "operator",
+            "createdAt": "2026-12-10T10:00:00.000Z",
+        },
+        "lastMessage": 1,
+        "lastActivity": "2026-12-10T10:00:00.000Z",
+        "preview": "",
+    });
+    let decode = |entry: &Value| serde_json::from_value::<ConversationListEntry>(entry.clone());
+    let missing = decode(&entry).expect_err("the field is required");
+    assert!(missing.to_string().contains("archived"), "{missing}");
+    for (sent, read) in [
+        (Value::Null, None),
+        (true.into(), Some(true)),
+        (false.into(), Some(false)),
+    ] {
+        entry["archived"] = sent;
+        assert_eq!(decode(&entry).expect("entry").archived, read);
+    }
 }

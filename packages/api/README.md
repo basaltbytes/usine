@@ -30,6 +30,8 @@ Conversation events and run transcripts carry completed reasoning as `ReasoningO
 
 `conversation.unreadConversations` (`GET /api/conversations/unread`) returns `{ count }` for the calling member’s readable conversations. A conversation change invalidates the count and the list. Marking a conversation read updates only that member’s state and sends no change notice.
 
+`conversation.archiveConversation` and `conversation.unarchiveConversation` (`POST` and `DELETE /api/conversations/:conversation/archive`) set the calling member’s archive, without a change notice. Each entry of the list has `archived`, which is null for a credential without a member. A message or failed turn after the archive ends it.
+
 ## Agent tools
 
 A run’s changes include `ToolActionView` entries for plugin actions. Each entry identifies the application, tool, arguments, start time, state, and any failure. A failed action has an `EffectFailureView` with moment `tool`. Clients can display it but cannot retry it.

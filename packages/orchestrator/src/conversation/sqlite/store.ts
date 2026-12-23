@@ -19,13 +19,20 @@ import {
 import { Clock, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 import { checkAttachmentBudget, missingUpload, pruneUnusedUploads } from "../attachments.ts";
+import { logRetained } from "../markers.ts";
 import {
   ConversationNotFound,
   ConversationStore,
   ConversationStoreError,
   TurnConflict,
 } from "../store.ts";
-import { ConversationRecord, ConversationSummary, Posted, ReadMarker } from "../model.ts";
+import {
+  ConversationArchive,
+  ConversationRecord,
+  ConversationSummary,
+  Posted,
+  ReadMarker,
+} from "../model.ts";
 
 const json = <S extends Schema.Top>(schema: S) =>
   schema.pipe(Schema.toCodecJson, Schema.fromJsonString);
@@ -60,6 +67,7 @@ const decodeSummaries = Schema.decodeUnknownEffect(
       lastTurn: Schema.NullOr(TurnJson),
       lastMessage: Schema.NullOr(MessageJson),
       unread: Schema.Int,
+      archived: Schema.Int,
     }),
   ),
 );
@@ -106,6 +114,8 @@ export const sqliteConversationStoreLayer = Layer.effect(
                 )`;
           yield* sql`CREATE INDEX usine_pending_uploads ON usine_conversation_attachments (uploaded_at) WHERE uses = 0`;
         }),
+        // `archived_at` is an ISO 8601 UTC string, as `read_at` is.
+        "0005_conversation_archives": sql`CREATE TABLE usine_conversation_archives (conversation_id TEXT NOT NULL REFERENCES usine_conversations (id), member_id INTEGER NOT NULL, through INTEGER NOT NULL, archived_at TEXT NOT NULL, PRIMARY KEY (conversation_id, member_id))`,
       }),
     }).pipe(Effect.orDie);
 
@@ -117,11 +127,14 @@ export const sqliteConversationStoreLayer = Layer.effect(
         Effect.provideService(SqlClient.BeginTransaction, "BEGIN IMMEDIATE"),
       );
 
-    const nextMessage = (conversation: ConversationId) =>
+    /** The sequence of the conversation's latest message, or null without messages. */
+    const lastSequence = (conversation: ConversationId) =>
       sql`SELECT max(sequence) AS last FROM usine_conversation_messages WHERE conversation_id = ${conversation}`.pipe(
         Effect.flatMap(([row]) => Schema.decodeUnknownEffect(LastRow)(row)),
-        Effect.map(({ last }) => MessageSequence.make((last ?? 0) + 1)),
+        Effect.map(({ last }) => (last === null ? null : MessageSequence.make(last))),
       );
+    const nextMessage = (conversation: ConversationId) =>
+      lastSequence(conversation).pipe(Effect.map((last) => MessageSequence.make((last ?? 0) + 1)));
     yield* pruneUnusedUploads((cutoff) =>
       sql`DELETE FROM usine_conversation_attachments WHERE uses = 0 AND uploaded_at <= ${cutoff} RETURNING id`.pipe(
         Effect.map((rows) => rows.length),
@@ -199,6 +212,42 @@ export const sqliteConversationStoreLayer = Layer.effect(
       const reads = sql`LEFT JOIN usine_conversation_reads r ON r.conversation_id = c.id AND r.member_id = ${member}`;
       return { reads, unread };
     };
+
+    const archivedFor = (member: number) => {
+      const archived = sql`(
+          a.through IS NOT NULL
+          AND a.through >= (SELECT max(m.sequence) FROM usine_conversation_messages m WHERE m.conversation_id = c.id)
+          AND NOT EXISTS (
+            SELECT 1 FROM usine_conversation_turns t
+            WHERE t.conversation_id = c.id AND t.state = 'Failed'
+              AND json_extract(t.value, '$.state.endedAt') > a.archived_at
+          )
+        )`;
+      const archives = sql`LEFT JOIN usine_conversation_archives a ON a.conversation_id = c.id AND a.member_id = ${member}`;
+      return { archives, archived };
+    };
+
+    /** Stores `marker` unless the stored one is further along, and returns the stored one. */
+    const moveMarker = Effect.fnUntraced(function* (marker: ReadMarker) {
+      const moved = yield* sql`INSERT INTO usine_conversation_reads ${sql.insert({
+        conversation_id: marker.conversation,
+        member_id: marker.member,
+        through: marker.through,
+        read_at: DateTime.formatIso(marker.at),
+      })} ON CONFLICT (conversation_id, member_id) DO UPDATE SET through = excluded.through, read_at = excluded.read_at WHERE (excluded.through, excluded.read_at) >= (usine_conversation_reads.through, usine_conversation_reads.read_at) RETURNING through`;
+      if (moved.length > 0) return marker;
+      const [row] =
+        yield* sql`SELECT through, read_at AS at FROM usine_conversation_reads WHERE conversation_id = ${marker.conversation} AND member_id = ${marker.member}`;
+      const stored = yield* Schema.decodeUnknownEffect(ReadRow)(row);
+      const retained = ReadMarker.make({
+        conversation: marker.conversation,
+        member: marker.member,
+        through: MessageSequence.make(stored.through),
+        at: DateTime.makeUnsafe(stored.at),
+      });
+      yield* logRetained(marker, retained);
+      return retained;
+    });
 
     return ConversationStore.of({
       create: Effect.fn("ConversationStore.create")(function* (conversation, post, attachments) {
@@ -299,16 +348,18 @@ export const sqliteConversationStoreLayer = Layer.effect(
         );
       }),
       list: Effect.fn("ConversationStore.list")(function* (key, reader) {
-        // Without a reader, no member has ID 0, so `unread` is computed and then dropped.
+        // Without a reader, no member has ID 0, so `unread` and `archived` are computed and then
+        // dropped.
         const member = Option.getOrElse(reader, () => 0);
         const lastTurn = sql`(SELECT t.value FROM usine_conversation_turns t WHERE t.conversation_id = c.id ORDER BY t.message_sequence DESC LIMIT 1)`;
         const lastMessage = sql`(SELECT m.value FROM usine_conversation_messages m WHERE m.conversation_id = c.id ORDER BY m.sequence DESC LIMIT 1)`;
         const { reads, unread } = unreadActivity(member);
+        const { archives, archived } = archivedFor(member);
+        const summaries = sql`SELECT c.value AS value, ${lastTurn} AS "lastTurn", ${lastMessage} AS "lastMessage", ${unread} AS unread, ${archived} AS archived FROM usine_conversations c ${reads} ${archives}`;
         const rows = yield* Option.match(key, {
-          onNone: () =>
-            sql`SELECT c.value AS value, ${lastTurn} AS "lastTurn", ${lastMessage} AS "lastMessage", ${unread} AS unread FROM usine_conversations c ${reads} ORDER BY c.created_at DESC, c.id DESC`,
+          onNone: () => sql`${summaries} ORDER BY c.created_at DESC, c.id DESC`,
           onSome: (anchor) =>
-            sql`SELECT c.value AS value, ${lastTurn} AS "lastTurn", ${lastMessage} AS "lastMessage", ${unread} AS unread FROM usine_conversations c ${reads} WHERE c.anchor_key = ${anchor} ORDER BY c.created_at DESC, c.id DESC`,
+            sql`${summaries} WHERE c.anchor_key = ${anchor} ORDER BY c.created_at DESC, c.id DESC`,
         }).pipe(Effect.catchTag("SqlError", failure("list conversations")));
         const decoded = yield* decodeSummaries(rows).pipe(
           Effect.catchTag("SchemaError", failure("list conversations")),
@@ -319,6 +370,7 @@ export const sqliteConversationStoreLayer = Layer.effect(
             lastTurn: Option.fromNullOr(row.lastTurn),
             lastMessage: Option.fromNullOr(row.lastMessage),
             unread: Option.map(reader, () => row.unread === 1),
+            archived: Option.map(reader, () => row.archived === 1),
           }),
         );
       }),
@@ -346,24 +398,35 @@ export const sqliteConversationStoreLayer = Layer.effect(
             yield* sql`SELECT id FROM usine_conversations WHERE id = ${marker.conversation}`;
           if (exists === undefined)
             return yield* ConversationNotFound.make({ conversation: marker.conversation });
-          yield* sql`INSERT INTO usine_conversation_reads ${sql.insert({
-            conversation_id: marker.conversation,
-            member_id: marker.member,
-            through: marker.through,
-            read_at: DateTime.formatIso(marker.at),
-          })} ON CONFLICT (conversation_id, member_id) DO UPDATE SET through = excluded.through, read_at = excluded.read_at WHERE excluded.through >= usine_conversation_reads.through`;
-          const [row] =
-            yield* sql`SELECT through, read_at AS at FROM usine_conversation_reads WHERE conversation_id = ${marker.conversation} AND member_id = ${marker.member}`;
-          const stored = yield* Schema.decodeUnknownEffect(ReadRow)(row);
-          return ReadMarker.make({
-            conversation: marker.conversation,
-            member: marker.member,
-            through: MessageSequence.make(stored.through),
-            at: DateTime.makeUnsafe(stored.at),
-          });
+          return yield* moveMarker(marker);
         }).pipe(
           transaction,
           Effect.catchTag(["SqlError", "SchemaError"], failure("mark a conversation read")),
+        );
+      }),
+      archive: Effect.fn("ConversationStore.archive")(function* (conversation, member, at) {
+        yield* Effect.annotateCurrentSpan({ conversation, member });
+        return yield* Effect.gen(function* () {
+          const through = yield* lastSequence(conversation);
+          if (through === null) return yield* ConversationNotFound.make({ conversation });
+          yield* sql`INSERT INTO usine_conversation_archives ${sql.insert({
+            conversation_id: conversation,
+            member_id: member,
+            through,
+            archived_at: DateTime.formatIso(at),
+          })} ON CONFLICT (conversation_id, member_id) DO UPDATE SET through = excluded.through, archived_at = excluded.archived_at`;
+          yield* moveMarker(ReadMarker.make({ conversation, member, through, at }));
+          return ConversationArchive.make({ conversation, member, through, at });
+        }).pipe(
+          transaction,
+          Effect.catchTag(["SqlError", "SchemaError"], failure("archive a conversation")),
+        );
+      }),
+      unarchive: Effect.fn("ConversationStore.unarchive")(function* (conversation, member) {
+        yield* Effect.annotateCurrentSpan({ conversation, member });
+        yield* sql`DELETE FROM usine_conversation_archives WHERE conversation_id = ${conversation} AND member_id = ${member}`.pipe(
+          transaction,
+          Effect.catchTag("SqlError", failure("unarchive a conversation")),
         );
       }),
       transition: Effect.fn("ConversationStore.transition")(function* (from, to) {

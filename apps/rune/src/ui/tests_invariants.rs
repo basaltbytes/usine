@@ -249,6 +249,7 @@ fn accessibility_json_core_scenes_have_well_formed_named_interactive_controls() 
             last_activity: "2026-12-08T21:44:00Z".to_owned(),
             preview: "Checking loop status.".to_owned(),
             unread: Some(true),
+            archived: Some(false),
         }];
         rt.state.toggle_conversation_panel();
         rt.frame(0.0);
@@ -421,6 +422,7 @@ fn conversation_panel_open_close_recording() -> motion_gate::Recording {
         last_activity: "2026-12-08T21:44:00Z".to_owned(),
         preview: "Checking loop status.".to_owned(),
         unread: Some(true),
+        archived: Some(false),
     }];
     let mut r = Run::new(rt, 120.0);
     r.idle(1.0);

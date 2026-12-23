@@ -36,6 +36,7 @@ import {
   ConversationRecord,
   ConversationSummary,
   Posted,
+  ConversationArchive,
   ReadMarker,
 } from "@usine/orchestrator/conversation/store";
 import { OperatorApi } from "@usine/api/operator";
@@ -91,6 +92,7 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
   Effect.gen(function* () {
     const posts: Array<PostingCredential> = [];
     const reads: Array<ReadMarker> = [];
+    const archives = new Set<number>();
     const services = yield* authFixture([alice], alice, () => grants.current);
     const signIn = yield* services.authentication.link;
     const link = new URL(signIn);
@@ -121,6 +123,8 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
       PostedWithToken.make({ tokenId: TokenId.make("stored-token-id") }),
       1,
     );
+    const isUnread = (member: number) =>
+      member === alice.id && !reads.some((read) => read.member === member);
     const conversations = Layer.mock(Conversations)({
       status: Effect.succeed(SupervisorReady.make({})),
       list: (_key, reader) =>
@@ -129,18 +133,27 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
             conversation,
             lastTurn: Option.some(first.turn),
             lastMessage: Option.some(first.message),
-            unread: Option.map(reader, (member) => member === alice.id),
+            unread: Option.map(reader, isUnread),
+            archived: Option.map(reader, (member) => archives.has(member)),
           }),
         ]),
-      unreadCount: (member) =>
-        Effect.succeed(
-          member === alice.id && !reads.some((read) => read.member === member) ? 1 : 0,
-        ),
+      unreadCount: (member) => Effect.succeed(isUnread(member) ? 1 : 0),
       markRead: (id, through, member) =>
         Effect.sync(() => {
           const marker = ReadMarker.make({ conversation: id, member, through, at });
           reads.push(marker);
           return marker;
+        }),
+      archive: (id, member) =>
+        Effect.sync(() => {
+          const read = { conversation: id, member, through: MessageSequence.make(1), at };
+          archives.add(member);
+          reads.push(ReadMarker.make(read));
+          return ConversationArchive.make(read);
+        }),
+      unarchive: (_id, member) =>
+        Effect.sync(() => {
+          archives.delete(member);
         }),
       read: () =>
         Effect.succeed(
@@ -197,6 +210,7 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
       ),
     ).pipe(Effect.map((context) => Context.get(context, TurnAccess)));
     return {
+      archives,
       posts,
       reads,
       request,
@@ -339,6 +353,51 @@ describe("conversations over the operator API", () => {
       assert.strictEqual((yield* count(viewer.secret)).text, '{"count":0}');
     }).pipe(Effect.scoped),
   );
+
+  it.effect("archives for a member who can read, and refuses every other credential", () =>
+    Effect.gen(function* () {
+      const grants: MemberGrants = { current: [grant("read")] };
+      const { archives, request, token } = yield* fixture(grants);
+      const viewer = yield* token([grant("read")]);
+      const call = (method: "POST" | "DELETE", secret: Redacted.Redacted<string>) =>
+        request(secret)({
+          method,
+          url: "/api/conversations/c-1/archive",
+          body: Option.none(),
+        });
+      const archived = yield* call("POST", viewer.secret);
+      assert.strictEqual(archived.status, 200);
+      assert.strictEqual(
+        archived.text,
+        '{"conversation":"c-1","through":1,"at":"2026-11-17T09:00:00.000Z"}',
+      );
+      const listed = yield* request(viewer.secret)({
+        method: "GET",
+        url: "/api/conversations",
+        body: Option.none(),
+      });
+      assert.include(listed.text, '"archived":true');
+      assert.include(listed.text, '"unread":false');
+      const local = Redacted.make(localSecret);
+      const withoutMember = yield* call("DELETE", local);
+      assert.strictEqual(withoutMember.status, 403);
+      assert.include(withoutMember.text, "member_required");
+      grants.current = [];
+      const withoutRead = yield* call("DELETE", viewer.secret);
+      assert.strictEqual(withoutRead.status, 403);
+      assert.deepStrictEqual([...archives], [alice.id]);
+      grants.current = [grant("read")];
+      const unarchived = yield* call("DELETE", viewer.secret);
+      assert.strictEqual(unarchived.status, 204);
+      assert.strictEqual(unarchived.text, "");
+      const again = yield* call("POST", local);
+      assert.strictEqual(again.status, 403);
+      grants.current = [];
+      const refused = yield* call("POST", viewer.secret);
+      assert.strictEqual(refused.status, 403);
+      assert.isEmpty([...archives]);
+    }).pipe(Effect.scoped),
+  );
 });
 
 describe("a supervisor turn's credential", () => {
@@ -431,7 +490,7 @@ describe("a supervisor turn's credential", () => {
 
   it.effect("is refused on every conversation endpoint", () =>
     Effect.gen(function* () {
-      const { posts, reads, request, services } = yield* fixture();
+      const { archives, posts, reads, request, services } = yield* fixture();
       const secret = yield* services.authentication.turnCredential(
         alice.id,
         alpha,
@@ -469,6 +528,7 @@ describe("a supervisor turn's credential", () => {
       }
       assert.isEmpty(posts);
       assert.isEmpty(reads);
+      assert.isEmpty([...archives]);
     }).pipe(Effect.scoped),
   );
 

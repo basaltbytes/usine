@@ -1,3 +1,4 @@
+mod archive;
 mod conversations;
 mod keyboard;
 mod runs;
@@ -41,6 +42,11 @@ fn refresh(rt: &mut Runtime<AppState>) {
     rt.invalidate();
     rt.settle_all();
     rt.frame(1.0 / 60.0);
+}
+
+fn apply(rt: &mut Runtime<AppState>, event: BackendEvent) {
+    rt.update(|state, tx| state.apply_backend_event(event, tx));
+    refresh(rt);
 }
 
 /// Keys of the highlighted sidebar rows.

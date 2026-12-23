@@ -222,6 +222,29 @@ impl FetchCtx {
                     plan.unread = true;
                 }
             }
+            AppCommand::SetConversationArchived {
+                conversation_id,
+                archived,
+            } => {
+                let _ = self.ensure_member_session().await;
+                let (label, result) = if archived {
+                    let result = self.client.archive_conversation(&conversation_id).await;
+                    ("Archive", result)
+                } else {
+                    let result = self.client.unarchive_conversation(&conversation_id).await;
+                    ("Unarchive", result)
+                };
+                if let Err(err) = result {
+                    self.finish_action(label, Err(err));
+                } else {
+                    self.emit(BackendEvent::ConversationArchiveChanged {
+                        conversation_id,
+                        archived,
+                    });
+                    plan.conversations = true;
+                    plan.unread = true;
+                }
+            }
             AppCommand::SaveSetupIdentity { identity } => {
                 plan = self.execute_save_setup_identity(&identity).await;
             }

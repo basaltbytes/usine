@@ -67,6 +67,12 @@ pub static EXTERNAL: Icon = Icon {
     body: r#"<path d="M9.5 3H13V6.5M13 3L7.5 8.5M11.5 9V12A1 1 0 0 1 10.5 13H4A1 1 0 0 1 3 12V5.5A1 1 0 0 1 4 4.5H7" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
+pub static FUNNEL: Icon = Icon {
+    name: "usine-funnel",
+    view: 16.0,
+    body: r#"<path d="M2.75 3.25H13.25L9.5 8V11.75L6.5 13.25V8L2.75 3.25Z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" fill="none"/>"#,
+};
+
 pub static SEARCH: Icon = Icon {
     name: "usine-search",
     view: 16.0,

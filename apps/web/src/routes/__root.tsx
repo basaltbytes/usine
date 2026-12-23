@@ -5,6 +5,7 @@ import { CommandPalette } from "~/components/command-palette/palette";
 import { PageCommandsProvider, PageCommandsScope } from "~/components/command-palette/context";
 import { RefreshProvider } from "~/components/refresh/provider";
 import { membersLabel, pageNotShownCopy, tokensPageLabel } from "~/lib/strings";
+import { ConversationFilterProvider } from "~/components/conversations/filter/provider";
 import { ChatsCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import { RunCrumbs } from "~/components/runs/crumbs";
 import { ConversationId } from "@usine/core/conversation";
@@ -456,7 +457,9 @@ const Root = () => {
         <Outlet />
       ) : (
         <MemberShell>
-          <Shell />
+          <ConversationFilterProvider>
+            <Shell />
+          </ConversationFilterProvider>
         </MemberShell>
       )}
     </TextTooltipProvider>

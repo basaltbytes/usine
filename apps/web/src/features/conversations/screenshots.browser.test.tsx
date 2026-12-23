@@ -3,12 +3,7 @@ import { adminGrants, sessionOf } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { type PermissionGrant, PermissionGrant as Grant } from "@usine/core/access";
-import {
-  Conversation,
-  ConversationId,
-  ConversationTitle,
-  TurnSource,
-} from "@usine/core/conversation";
+import { TurnSource } from "@usine/core/conversation";
 import { OperationName, StandingGrantId } from "@usine/core/permission-request";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha } from "@usine/core/repository";
@@ -92,23 +87,30 @@ const finished = () =>
       answer: markdownAnswer,
     },
   ]);
-const runningTurn = () =>
-  conversationOf([
-    { turn: "t-1", member: ada, text: question, minute: 1, state: running(1) },
-    { turn: "t-2", member: grace, text: "And which loop opened it?", minute: 2, state: queued },
-  ]);
-const failedTurn = () =>
-  conversationOf([
-    {
-      turn: "t-1",
-      member: ada,
-      text: question,
-      minute: 1,
-      state: answered(1),
-      answer: "It waits for approval.",
-    },
-    { turn: "t-2", member: ada, text: "Who can approve it?", minute: 3, state: interrupted(3) },
-  ]);
+type Listed = { readonly id: string; readonly title: string };
+const runningTurn = (listed?: Listed) =>
+  conversationOf(
+    [
+      { turn: "t-1", member: ada, text: question, minute: 1, state: running(1) },
+      { turn: "t-2", member: grace, text: "And which loop opened it?", minute: 2, state: queued },
+    ],
+    listed,
+  );
+const failedTurn = (listed?: Listed) =>
+  conversationOf(
+    [
+      {
+        turn: "t-1",
+        member: ada,
+        text: question,
+        minute: 1,
+        state: answered(1),
+        answer: "It waits for approval.",
+      },
+      { turn: "t-2", member: ada, text: "Who can approve it?", minute: 3, state: interrupted(3) },
+    ],
+    listed,
+  );
 
 const failedCall = {
   tool: "mcp__usine__detail",
@@ -137,19 +139,14 @@ const runningEvents = () =>
 
 /** Lists three conversations: failed and running ones unread, and an answered one read. */
 const listed = (server: ConversationServer) => {
-  const named = (id: string, title: string, record: ReturnType<typeof conversationOf>) => ({
-    ...record,
-    conversation: Conversation.make({
-      ...record.conversation,
-      id: ConversationId.make(id),
-      title: ConversationTitle.make(title),
-    }),
-  });
   server.conversations.set(
     "c-3",
-    named("c-3", "Which pull requests wait for review?", failedTurn()),
+    failedTurn({ id: "c-3", title: "Which pull requests wait for review?" }),
   );
-  server.conversations.set("c-2", named("c-2", "Why did review-pr fail on #812?", runningTurn()));
+  server.conversations.set(
+    "c-2",
+    runningTurn({ id: "c-2", title: "Why did review-pr fail on #812?" }),
+  );
   server.conversations.set(conversationId, finished());
   server.reads.set(conversationId, 2);
 };
@@ -383,7 +380,7 @@ const referencing = () =>
         ],
       },
     ],
-    "Where does #40 stand?",
+    { title: "Where does #40 stand?" },
   );
 
 const referenceScenes: ReadonlyArray<Scene> = [

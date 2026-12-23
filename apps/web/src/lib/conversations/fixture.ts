@@ -44,6 +44,7 @@ import {
 import { OperatorLogin } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import {
+  ConversationArchiveView,
   ConversationEventsView,
   ConversationStatusView,
   ConversationsView,
@@ -88,22 +89,33 @@ type Post = {
   readonly sources?: ReadonlyArray<TurnSource>;
 };
 
+type ConversationFields = {
+  readonly id?: string;
+  readonly title?: string;
+  readonly scope?: Conversation["scope"];
+};
+
 /** Returns a conversation view with one turn per post, answered when the post has an answer. */
 export const conversationOf = (
   posts: ReadonlyArray<Post>,
-  title = "Why is run 7431 waiting?",
+  {
+    id = conversationId,
+    title = "Why is run 7431 waiting?",
+    scope = conversationProject,
+  }: ConversationFields = {},
 ): typeof ConversationView.Type => {
+  const conversation = ConversationId.make(id);
   let sequence = 0;
   const messages: Array<MemberMessage | SupervisorMessage> = [];
   const turns = posts.map((post) => {
     sequence += 1;
-    const id = TurnId.make(post.turn);
+    const turn = TurnId.make(post.turn);
     const message = MessageSequence.make(sequence);
     messages.push(
       MemberMessage.make({
-        conversation: conversationId,
+        conversation,
         sequence: message,
-        turn: id,
+        turn,
         format: defaultFormat,
         body: MessageBody.make(post.text),
         createdAt: at(post.minute),
@@ -112,8 +124,8 @@ export const conversationOf = (
       }),
     );
     return {
-      id,
-      conversation: conversationId,
+      id: turn,
+      conversation,
       member: post.member,
       message,
       reply: defaultFormat,
@@ -129,7 +141,7 @@ export const conversationOf = (
       sequence += 1;
       messages.push(
         SupervisorMessage.make({
-          conversation: conversationId,
+          conversation,
           sequence: MessageSequence.make(sequence),
           turn: turn.id,
           format: defaultFormat,
@@ -142,9 +154,9 @@ export const conversationOf = (
     }
   return {
     conversation: Conversation.make({
-      id: conversationId,
+      id: conversation,
       title: ConversationTitle.make(title),
-      scope: conversationProject,
+      scope,
       anchor: Option.none(),
       createdBy: posts[0]?.member.login ?? ada.login,
       createdAt: at(posts[0]?.minute ?? 0),
@@ -351,6 +363,10 @@ export interface ConversationServer {
   post: (conversation: string, body: Schema.Json | undefined) => Promise<Response>;
   /** The read marker of `ada`, the signed-in member, per conversation. */
   readonly reads: Map<string, number>;
+  /** Lists for a credential without a member, whose rows have no unread or archived state. */
+  memberless: boolean;
+  /** The conversations that `ada` archived. */
+  readonly archives: Set<string>;
   readonly requests: Array<string>;
 }
 
@@ -358,6 +374,7 @@ export interface ConversationServer {
 const summaryOf = (
   record: typeof ConversationView.Type,
   through: number | undefined,
+  archived: boolean,
 ): (typeof ConversationsView.Type)["conversations"][number] => {
   const last = record.messages.at(-1);
   const body = last?.body;
@@ -383,6 +400,7 @@ const summaryOf = (
           !(message.role === "member" && message.author === ada.login),
       ) ||
       (through === undefined && record.turns.some(({ state }) => state._tag === "Failed")),
+    archived,
   };
 };
 
@@ -412,6 +430,8 @@ export const conversationServer = (
         ),
       ),
     reads: new Map(),
+    memberless: false,
+    archives: new Set(),
     requests: [],
   };
   const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -426,15 +446,22 @@ export const conversationServer = (
       return encodedResponse(ConversationStatusView, server.status);
     if (url.pathname === "/api/conversations" || url.pathname === "/api/conversations/unread") {
       const summaries = [...server.conversations.values()].map((record) =>
-        summaryOf(record, server.reads.get(record.conversation.id)),
+        summaryOf(
+          record,
+          server.reads.get(record.conversation.id),
+          server.archives.has(record.conversation.id),
+        ),
       );
       if (url.pathname === "/api/conversations/unread")
         return Response.json({ count: summaries.filter(({ unread }) => unread).length });
       return encodedResponse(ConversationsView, {
-        conversations: summaries.sort(
-          (left, right) =>
-            DateTime.toEpochMillis(right.lastActivity) - DateTime.toEpochMillis(left.lastActivity),
-        ),
+        conversations: summaries
+          .sort(
+            (left, right) =>
+              DateTime.toEpochMillis(right.lastActivity) -
+              DateTime.toEpochMillis(left.lastActivity),
+          )
+          .map((row) => (server.memberless ? { ...row, unread: null, archived: null } : row)),
       });
     }
     const [, , , id, part] = url.pathname.split("/");
@@ -464,6 +491,20 @@ export const conversationServer = (
         conversation: record.conversation.id,
         through: MessageSequence.make(marked),
         readAt: DateTime.nowUnsafe(),
+      });
+    }
+    if (part === "archive" && method === "DELETE") {
+      server.archives.delete(id);
+      return new Response(null, { status: 204 });
+    }
+    if (part === "archive" && method === "POST") {
+      const through = record.messages.at(-1)?.sequence ?? MessageSequence.make(1);
+      server.archives.add(id);
+      server.reads.set(id, through);
+      return encodedResponse(ConversationArchiveView, {
+        conversation: record.conversation.id,
+        through,
+        at: DateTime.nowUnsafe(),
       });
     }
     if (part === "messages" && method === "POST")

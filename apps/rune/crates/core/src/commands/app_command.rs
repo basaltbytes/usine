@@ -268,6 +268,11 @@ pub enum AppCommand {
         conversation_id: String,
         through: u64,
     },
+    /// Archives a conversation for the current member, or returns it to their lists.
+    SetConversationArchived {
+        conversation_id: String,
+        archived: bool,
+    },
     LoadOwnerAvatar {
         owner: String,
     },

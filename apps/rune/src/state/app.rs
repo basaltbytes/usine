@@ -607,6 +607,21 @@ impl AppState {
         self.avatar_cache = Some(cache);
     }
 
+    pub(super) fn on_owner_avatar_loaded(&mut self, owner: &str, bytes: Vec<u8>) {
+        let key = owner.to_ascii_lowercase();
+        if bytes.is_empty() {
+            self.owner_avatars.remove(&key);
+        } else if let Some(cache) = self.avatar_cache.as_ref() {
+            let img = cache.load_scaled(bytes, 24.0, 2.0);
+            self.owner_avatars.insert(key, OwnerAvatarEntry::Ready(img));
+        } else {
+            // Buffer raw bytes until `init_avatar_cache` initializes `ImageCache` so the
+            // entry never stays permanently stuck in `OwnerAvatarEntry::Pending`.
+            self.owner_avatars
+                .insert(key, OwnerAvatarEntry::Buffered(bytes));
+        }
+    }
+
     /// Extracts the GitHub owner login from an `owner/repo` slug.
     pub fn extract_repo_owner(repository: &str) -> Option<&str> {
         let (owner, _) = repository.split_once('/')?;

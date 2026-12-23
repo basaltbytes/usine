@@ -1073,7 +1073,7 @@ it("starts a conversation anchored to the run from the message box and opens it"
   const id = RunId.make("steer-run");
   const record = conversationOf(
     [{ turn: "t-1", member: ada, text: "Why was no change needed?", minute: 1, state: queued }],
-    "review-pr run on #12",
+    { title: "review-pr run on #12" },
   );
   const fake = conversationServer((url, init) => network(url, init));
   const started: Array<unknown> = [];

@@ -27,6 +27,10 @@ ids! {
     CONVERSATION_OPEN = "conversation.open";
     CONVERSATION_REFRESH = "conversation.refresh";
     CONVERSATION_SHOW_MORE = "conversation.show-more";
+    CONVERSATION_ARCHIVE = "conversation.archive";
+    CONVERSATION_UNARCHIVE = "conversation.unarchive";
+    CONVERSATION_TOGGLE_FILTER = "conversation.toggle-filter";
+    CONVERSATION_FILTER_PROJECT = "conversation.filter-project";
     CONNECTIONS_OPEN = "connections.open";
     UPDATES_OPEN = "updates.open";
     ACCOUNT_SIGN_OUT = "account.sign-out";

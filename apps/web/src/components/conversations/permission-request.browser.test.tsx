@@ -1,19 +1,17 @@
 // @module-tag timing
-import { seedViews } from "~/features/projects/views-fixture";
-import { overviewViewAnswer } from "~/lib/testing/views";
 import { adminGrants, sessionOf } from "~/lib/testing/access";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { type PermissionGrant, PermissionGrant as Grant } from "@usine/core/access";
 import { RequestRan, StandingGrantId } from "@usine/core/permission-request";
 import { ProjectId } from "@usine/core/project";
 import type { WebPages } from "@usine/core/configuration";
 import { ReadyOverview } from "@usine/api/overview";
-import { Schema } from "effect";
-import { flushSync } from "react-dom";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { page } from "vitest/browser";
+import {
+  conversationBrowser,
+  type ConversationBrowser,
+} from "~/components/conversations/browser-fixture";
+import { seedViews } from "~/features/projects/views-fixture";
 import { configurationFixture } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import {
@@ -22,9 +20,6 @@ import {
   conversationId,
   conversationOf,
   conversationProject,
-  conversationServer,
-  type ConversationServer,
-  encodedResponse,
   stepEvents,
   supervisorCalls,
 } from "~/lib/conversations/fixture";
@@ -37,48 +32,27 @@ import {
   retryGrant,
   retryRequest,
 } from "~/lib/conversations/request-fixture";
-import { sessionQuery } from "~/lib/permissions";
 import { taskOverview } from "~/lib/tasks/fixture";
-import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
-let host: HTMLDivElement;
-let root: Root;
-let queryClient: QueryClient;
-let conversations: ConversationServer;
+let browser: ConversationBrowser;
 let permissions: PermissionServer;
-let answer: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-
-// The operator client keeps the `fetch` it first sees, so this one forwards to each test's server.
-globalThis.fetch = (input, init) => answer(input, init);
+/** The `settings.web_pages` of the overview that the fake server returns. */
+let webPages: WebPages;
 
 const viewer: ReadonlyArray<PermissionGrant> = [
   Grant.make({ permission: "read", scope: conversationProject }),
 ];
 
-const mount = async (path: string, grants: ReadonlyArray<PermissionGrant>) => {
-  queryClient.setQueryData(sessionQuery().queryKey, sessionOf(grants, ada));
-  const router = createRouter({
-    routeTree,
-    history: createMemoryHistory({ initialEntries: [path] }),
-    context: { queryClient },
-    defaultPendingMs: 0,
-    defaultPendingMinMs: 0,
-  });
-  const loaded = router.load();
-  flushSync(() =>
-    root.render(
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>,
-    ),
-  );
-  await loaded;
+const mount = (path: string, grants: ReadonlyArray<PermissionGrant>) => {
+  const overview = ReadyOverview.make({ ...taskOverview(), webPages });
+  seedViews(browser.queryClient, overview);
+  return browser.visit({ path, session: sessionOf(grants, ada), overview });
 };
 
 /** A turn that made the requests `requests` with its second call, between two reads. */
 const requesting = (requests: ReturnType<typeof retryRequest>[]) => {
-  conversations.conversations.set(conversationId, {
+  browser.server.conversations.set(conversationId, {
     ...conversationOf([
       {
         turn: "t-1",
@@ -91,7 +65,7 @@ const requesting = (requests: ReturnType<typeof retryRequest>[]) => {
     ]),
     requests,
   });
-  conversations.events.set(
+  browser.server.events.set(
     conversationId,
     stepEvents("t-1", 1, [
       ...supervisorCalls(1),
@@ -104,38 +78,21 @@ const requesting = (requests: ReturnType<typeof retryRequest>[]) => {
 
 const request = (name: string) => page.getByRole("group", { name: `Permission request: ${name}` });
 
-/** The `settings.web_pages` of the overview that the fake server returns. */
-let webPages: WebPages;
-
 beforeEach(async () => {
   document.documentElement.classList.add("dark");
   await page.viewport(1280, 900);
   webPages = "all";
-  const fake = conversationServer(async (url) => {
-    const read = overviewViewAnswer(
-      ReadyOverview.make({ ...taskOverview(), webPages }),
-      url.pathname,
-    );
-    return read === undefined
-      ? encodedResponse(Schema.Array(Schema.Never), [])
-      : Response.json(read);
+  browser = conversationBrowser();
+  browser.intercept((next) => {
+    const supervisor = permissionServer(browser.server, next);
+    permissions = supervisor.server;
+    return supervisor.fetch;
   });
-  const supervisor = permissionServer(fake.server, fake.fetch);
-  conversations = fake.server;
-  permissions = supervisor.server;
-  answer = supervisor.fetch;
-  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  seedViews(queryClient, taskOverview());
-  host = document.createElement("div");
-  document.body.append(host);
-  root = createRoot(host);
 });
 
 afterEach(() => {
   document.documentElement.classList.remove("dark");
-  flushSync(() => root.unmount());
-  queryClient.clear();
-  host.remove();
+  browser.close();
 });
 
 it("shows the full issue before approval and links the published issue in the outcome", async () => {
@@ -214,7 +171,6 @@ it("answers a request once at its call and shows who allowed it and what it did"
 
 it("offers no Allow always for with the essential pages, which hide Standing grants", async () => {
   webPages = "essential";
-  seedViews(queryClient, ReadyOverview.make({ ...taskOverview(), webPages }));
   requesting([retryRequest()]);
   await mount(`/conversations?conversation=${conversationId}`, adminGrants);
   const retry = request("Retry a failed run");
@@ -238,10 +194,7 @@ it("offers only once and deny for an operator message, and no answer to a reader
       .elements()
       .map((button) => button.textContent),
   ).toEqual(["Allow once", "Deny"]);
-  flushSync(() => root.unmount());
-  root = createRoot(host);
-  queryClient.clear();
-  seedViews(queryClient, taskOverview());
+  browser.leave();
   requesting([retryRequest({ answerable: false })]);
   await mount(`/conversations?conversation=${conversationId}`, viewer);
   const retry = request("Retry a failed run");
@@ -256,7 +209,7 @@ it("lists a project's standing grants with revocation on its Access page", async
     retryGrant({ id: StandingGrantId.make("g-2"), project, revocable: false }),
     retryGrant({ id: StandingGrantId.make("g-3"), summary: "Retry in another project" }),
   );
-  queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
+  browser.queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
   await mount("/projects/usine/access", adminGrants);
   const grants = page.getByRole("region", { name: "Standing grants" }).getByRole("table");
   await expect.element(grants.getByText("Retry a failed run").first()).toBeVisible();
@@ -270,7 +223,7 @@ it("lists a project's standing grants with revocation on its Access page", async
 
 it("lists the calls that ran on the instance's Access page", async () => {
   permissions.actions.push(retryRequest({ state: ranOnce(4), answerable: false }));
-  queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
+  browser.queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
   await mount("/configuration/access", adminGrants);
   await expect
     .element(

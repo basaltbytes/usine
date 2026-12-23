@@ -1,20 +1,8 @@
 // @module-tag timing
-import { seedViews } from "~/features/projects/views-fixture";
-import { overviewViewAnswer } from "~/lib/testing/views";
 import { sessionOf } from "~/lib/testing/access";
 import { tooltipText } from "~/lib/testing/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { type PermissionGrant, PermissionGrant as Grant } from "@usine/core/access";
-import {
-  Conversation,
-  ConversationId,
-  ConversationTitle,
-  MemberMessage,
-  MessageBody,
-  Succeeded,
-  TurnSource,
-} from "@usine/core/conversation";
+import { MemberMessage, MessageBody, Succeeded, TurnSource } from "@usine/core/conversation";
 import { ContextUsage, TokenBreakdown } from "@usine/core/agent/session";
 import { CommitSha } from "@usine/core/repository";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
@@ -22,11 +10,14 @@ import { refused } from "@usine/core/can";
 import { Message, MessageCode } from "@usine/core/message";
 import { ChangeNotice } from "@usine/api/changes";
 import { PostedView } from "@usine/api/conversation";
-import { Schema } from "effect";
-import { flushSync } from "react-dom";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { cdp, page, userEvent } from "vitest/browser";
+import {
+  conversationBrowser,
+  type ConversationBrowser,
+  inboxRows,
+} from "~/components/conversations/browser-fixture";
+import { seedViews } from "~/features/projects/views-fixture";
 import { invalidateChanges } from "~/lib/changes";
 import {
   ada,
@@ -34,7 +25,6 @@ import {
   conversationId,
   conversationOf,
   conversationProject,
-  conversationServer,
   type ConversationServer,
   encodedResponse,
   errorResponse,
@@ -47,19 +37,11 @@ import {
   supervisorCalls,
   turnEvents,
 } from "~/lib/conversations/fixture";
-import { sessionQuery } from "~/lib/permissions";
 import { taskOverview, taskRepository } from "~/lib/tasks/fixture";
-import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
-let host: HTMLDivElement;
-let root: Root;
-let queryClient: QueryClient;
+let browser: ConversationBrowser;
 let server: ConversationServer;
-let answer: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-
-// The operator client keeps the `fetch` it first sees, so this one forwards to each test's server.
-globalThis.fetch = (input, init) => answer(input, init);
 
 const operator: ReadonlyArray<PermissionGrant> = [
   Grant.make({ permission: "read", scope: conversationProject }),
@@ -68,9 +50,6 @@ const operator: ReadonlyArray<PermissionGrant> = [
 const viewer: ReadonlyArray<PermissionGrant> = [
   Grant.make({ permission: "read", scope: conversationProject }),
 ];
-
-/** The overview that the server answers, whose projects say whether the member may converse. */
-let overview = taskOverview();
 
 /** Returns the task overview as a member with `permissions` reads it. */
 const overviewOf = (permissions: ReadonlyArray<PermissionGrant>) => {
@@ -91,27 +70,10 @@ const overviewOf = (permissions: ReadonlyArray<PermissionGrant>) => {
   });
 };
 
-const mount = async (path: string, permissions = operator) => {
-  overview = overviewOf(permissions);
-  seedViews(queryClient, overview);
-  queryClient.setQueryData(sessionQuery().queryKey, sessionOf(permissions, ada));
-  const router = createRouter({
-    routeTree,
-    history: createMemoryHistory({ initialEntries: [path] }),
-    context: { queryClient },
-    defaultPendingMs: 0,
-    defaultPendingMinMs: 0,
-  });
-  const loaded = router.load();
-  flushSync(() =>
-    root.render(
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>,
-    ),
-  );
-  await loaded;
-  return router;
+const mount = (path: string, permissions = operator) => {
+  const overview = overviewOf(permissions);
+  seedViews(browser.queryClient, overview);
+  return browser.visit({ path, session: sessionOf(permissions, ada), overview });
 };
 
 const notice = (revision: number) =>
@@ -134,39 +96,31 @@ const inboxButtonName = () =>
 beforeEach(async () => {
   document.documentElement.classList.add("dark");
   await page.viewport(1280, 900);
-  const fake = conversationServer(async (url) => {
-    const read = overviewViewAnswer(overview, url.pathname);
-    return read === undefined
-      ? encodedResponse(Schema.Array(Schema.Never), [])
-      : Response.json(read);
-  });
-  server = fake.server;
-  answer = fake.fetch;
-  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  seedViews(queryClient, taskOverview());
-  host = document.createElement("div");
-  document.body.append(host);
-  root = createRoot(host);
+  browser = conversationBrowser();
+  server = browser.server;
 });
 
 afterEach(() => {
   document.documentElement.classList.remove("dark");
-  flushSync(() => root.unmount());
-  queryClient.clear();
-  host.remove();
+  browser.close();
 });
 
-const answeredConversation = () =>
-  conversationOf([
-    {
-      turn: "t-1",
-      member: ada,
-      text: "Why is run 7431 waiting?",
-      minute: 1,
-      state: answered(1),
-      answer: "It waits for approval.",
-    },
-  ]);
+const answeredConversation = (fields?: { readonly id: string; readonly title: string }) =>
+  conversationOf(
+    [
+      {
+        turn: "t-1",
+        member: ada,
+        text: "Why is run 7431 waiting?",
+        minute: 1,
+        state: answered(1),
+        answer: "It waits for approval.",
+      },
+    ],
+    fields,
+  );
+const secondConversation = () =>
+  answeredConversation({ id: "c-2", title: "Which loops are paused?" });
 
 it("opens the conversation from the search parameter; Escape goes back to the list, then closes", async () => {
   server.conversations.set(conversationId, answeredConversation());
@@ -211,7 +165,7 @@ it("refreshes the unread count on window focus without reloading the closed inbo
   server.conversations.set(conversationId, answeredConversation());
   await mount("/tokens?conversation=inbox");
   await expect
-    .element(list().getByRole("button", { name: /Why is run 7431 waiting\?/u }))
+    .element(list().getByRole("button", { name: /^(?:Unread )?Why is run 7431 waiting\?/u }))
     .toBeVisible();
   await expect.poll(inboxButtonName).toBe("Ask the supervisor, 1 unread");
   await userEvent.keyboard("{Escape}");
@@ -227,17 +181,12 @@ it("refreshes the unread count on window focus without reloading the closed inbo
 });
 
 it("marks unread rows and counts them, moves with j and k, and marks a conversation read on open", async () => {
-  const read = Conversation.make({
-    ...answeredConversation().conversation,
-    id: ConversationId.make("c-2"),
-    title: ConversationTitle.make("Which loops are paused?"),
-  });
   server.conversations.set(conversationId, answeredConversation());
-  server.conversations.set("c-2", { ...answeredConversation(), conversation: read });
+  server.conversations.set("c-2", secondConversation());
   server.reads.set("c-2", 2);
   const router = await mount("/tokens?conversation=inbox");
   await expect.poll(inboxButtonName).toBe("Ask the supervisor, 1 unread");
-  const rows = list().getByRole("button", { name: /Why is run 7431 waiting\?|Which loops/u });
+  const rows = list().getByRole("button", { name: /^(?:Unread )?(?:Why is run|Which loops)/u });
   await expect.poll(() => rows.elements().length).toBe(2);
   const unreadRow = list().getByRole("button", { name: /^Unread Why is run 7431 waiting\?/u });
   await expect.element(unreadRow).toBeVisible();
@@ -265,6 +214,58 @@ it("marks unread rows and counts them, moves with j and k, and marks a conversat
   await expect.poll(inboxButtonName).toBe("Ask the supervisor");
   await expect.element(unreadRow).not.toBeInTheDocument();
   await expect.poll(() => server.reads.get(conversationId)).toBe(2);
+});
+
+it("starts a conversation from the middle of its button on a 320px touch screen", async () => {
+  server.conversations.set(conversationId, answeredConversation());
+  server.conversations.set("c-2", secondConversation());
+  await page.viewport(320, 840);
+  // Chromium reports a coarse pointer while it emulates touch.
+  await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  try {
+    expect(matchMedia("(pointer: coarse)").matches).toBe(true);
+    const router = await mount("/tokens?conversation=inbox");
+    await expect.element(list().getByText("2 unread")).toBeVisible();
+    const start = list().getByRole("button", { name: "New conversation" });
+    await expect.element(start).toBeVisible();
+    const hit = () => {
+      const { x, y, width, height } = start.element().getBoundingClientRect();
+      return document.elementFromPoint(x + width / 2, y + height / 2)?.closest("button");
+    };
+    await expect.poll(hit).toBe(start.element());
+    await start.click();
+    await expect.poll(() => router.state.location.search).toHaveProperty("conversation", "new");
+  } finally {
+    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  }
+});
+
+it("archives a conversation from its row's menu and finds it under Archived", async () => {
+  server.conversations.set(conversationId, answeredConversation());
+  server.conversations.set("c-2", secondConversation());
+  await mount("/tokens?conversation=inbox");
+  await expect.poll(inboxRows).toEqual([conversationId, "c-2"]);
+  await userEvent.click(list().getByRole("button", { name: /Which loops are paused\?.*ada/u }), {
+    button: "right",
+  });
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await expect.poll(inboxRows).toEqual([conversationId]);
+  await expect.poll(inboxButtonName).toBe("Ask the supervisor, 1 unread");
+
+  await list().getByRole("button", { name: "Filter conversations" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Archived" }).click();
+  await expect.poll(inboxRows).toEqual(["c-2"]);
+  await page.getByRole("menuitemradio", { name: "Instance" }).click();
+  await expect.element(list().getByText("No conversations", { exact: true })).toBeVisible();
+  await page.getByRole("menuitemradio", { name: "All projects" }).click();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(panel()).toBeVisible();
+
+  const actions = list().getByRole("button", { name: "Actions for Which loops are paused?" });
+  await actions.click();
+  await page.getByRole("menuitem", { name: "Unarchive" }).click();
+  await expect.element(list().getByText("No conversations", { exact: true })).toBeVisible();
+  expect(server.archives.size).toBe(0);
 });
 
 it("updates conversation totals and the last turn cost when the supervisor finishes", async () => {
@@ -299,7 +300,7 @@ it("updates conversation totals and the last turn cost when the supervisor finis
       },
     ]),
   );
-  await invalidateChanges(queryClient, notice(2));
+  await invalidateChanges(browser.queryClient, notice(2));
   const usage = panel().getByRole("button", { name: /12\.3K tokens · \$1\.25/u });
   await expect.element(usage.getByText("Last turn: 345 tokens · $0.25")).toBeVisible();
   await usage.hover();
@@ -344,7 +345,7 @@ it("shows the latest request’s share of the context window in the phone compos
       { turn: "t-3", member: ada, text: "Check again.", minute: 5, state: running(5) },
     ]),
   );
-  await invalidateChanges(queryClient, notice(2));
+  await invalidateChanges(browser.queryClient, notice(2));
   await expect.element(gauge.getByText("60%")).toBeVisible();
   const detail = "120,000 of 200,000 tokens in the context window";
   await expect.element(gauge).toHaveAttribute("aria-valuetext", detail);
@@ -425,7 +426,7 @@ it("streams a running turn's text and tool call, then shows the answer once", as
     ]),
   );
   server.requests.length = 0;
-  await invalidateChanges(queryClient, notice(2));
+  await invalidateChanges(browser.queryClient, notice(2));
   await expect.element(messages().getByText("waiting for approval")).toBeVisible();
   expect(server.requests.filter((request) => request.includes("/events"))).toEqual([
     `GET /api/conversations/${conversationId}/events?after=2`,
@@ -459,7 +460,7 @@ it("completes unfinished Markdown only in the last text of a running turn", asyn
   expect(messages().element().querySelector("strong")?.textContent).toBe("Waiting");
 
   server.conversations.set(conversationId, answeredConversation());
-  await invalidateChanges(queryClient, notice(2));
+  await invalidateChanges(browser.queryClient, notice(2));
   await expect.element(messages().getByText("**Waiting", { exact: true })).toBeVisible();
 });
 
@@ -481,7 +482,7 @@ it("shows only the latest reasoning line as status and keeps earlier reasoning w
     { tool: "detail", input: { runId: "run-7431" }, outcome: "running" as const },
   ];
   runningWithCalls(steps);
-  await invalidateChanges(queryClient, notice(2));
+  await invalidateChanges(browser.queryClient, notice(2));
   await expect.element(status).toHaveTextContent("Checking the run.");
   await expect.element(messages().getByText("Running detail")).toBeVisible();
   expect(messages().getByText(first.reasoning).elements()).toHaveLength(0);
@@ -493,7 +494,7 @@ it("shows only the latest reasoning line as status and keeps earlier reasoning w
   expect(toolRows().elements()).toHaveLength(2);
 
   server.conversations.set(conversationId, answeredConversation());
-  await invalidateChanges(queryClient, notice(3));
+  await invalidateChanges(browser.queryClient, notice(3));
   await expect.element(messages().getByText("It waits for approval.")).toBeVisible();
   await expect.element(status).not.toBeInTheDocument();
   await expect.element(messages().getByText(first.reasoning)).toBeVisible();
@@ -502,13 +503,14 @@ it("shows only the latest reasoning line as status and keeps earlier reasoning w
 it("stops the running turn from the composer's button while the message box is empty", async () => {
   runningWithCalls(supervisorCalls(3));
   let release: () => void = () => undefined;
-  const reply = answer;
-  answer = (input, init) =>
-    String(input instanceof Request ? input.url : input).endsWith("/turns/t-1/cancel")
-      ? new Promise((resolve) => {
-          release = () => resolve(reply(input, init));
-        })
-      : reply(input, init);
+  browser.intercept(
+    (reply) => (input, init) =>
+      String(input instanceof Request ? input.url : input).endsWith("/turns/t-1/cancel")
+        ? new Promise((resolve) => {
+            release = () => resolve(reply(input, init));
+          })
+        : reply(input, init),
+  );
   await mount(`/tokens?conversation=${conversationId}`);
   await expect.element(stopButton()).toBeEnabled();
   expect(sendButton().elements()).toHaveLength(0);
@@ -531,18 +533,19 @@ it("stops the running turn from the composer's button while the message box is e
 
 it("stops from the keyboard, keeps focus in the message box, and shows a refusal above it", async () => {
   runningWithCalls(supervisorCalls(1));
-  const reply = answer;
-  answer = (input, init) =>
-    String(input instanceof Request ? input.url : input).endsWith("/turns/t-1/cancel")
-      ? Promise.resolve(
-          errorResponse(
-            "conversation.turn_not_found",
-            { conversation: conversationId, turn: "t-1" },
-            "Turn t-1 was not found in this conversation.",
-            404,
-          ),
-        )
-      : reply(input, init);
+  browser.intercept(
+    (reply) => (input, init) =>
+      String(input instanceof Request ? input.url : input).endsWith("/turns/t-1/cancel")
+        ? Promise.resolve(
+            errorResponse(
+              "conversation.turn_not_found",
+              { conversation: conversationId, turn: "t-1" },
+              "Turn t-1 was not found in this conversation.",
+              404,
+            ),
+          )
+        : reply(input, init),
+  );
   await mount(`/tokens?conversation=${conversationId}`);
   await expect.element(stopButton()).toBeEnabled();
   await composer().click();
@@ -763,9 +766,7 @@ it("says what a new conversation reads and changes where the supervisor runs, an
     "Answers come from read access to runs, tasks, and the source. A change runs only after a member allows it.";
   await mount("/tokens?conversation=new");
   await expect.element(panel().getByText(container)).toBeVisible();
-  flushSync(() => root.unmount());
-  queryClient.clear();
-  root = createRoot(host);
+  browser.leave();
   server.status = {
     state: "ready",
     reason: null,
@@ -781,9 +782,7 @@ it("says what a new conversation reads and changes where the supervisor runs, an
       ),
     )
     .toBeVisible();
-  flushSync(() => root.unmount());
-  queryClient.clear();
-  root = createRoot(host);
+  browser.leave();
   const refusal =
     "On this instance the supervisor runs on its host with the harness's tools. Only instance admins can ask it.";
   server.status = { state: "ready", reason: null, placement: "host", tools: "all", refusal };
@@ -855,10 +854,9 @@ it("uploads a pasted image and displays its thumbnail after the conversation ref
     mediaType,
     size: bytes.length,
   };
-  const reply = answer;
   let upload: unknown;
   let posted: unknown;
-  answer = async (input, init) => {
+  browser.intercept((reply) => async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.endsWith("/attachments")) {
       upload = await new Response(init?.body).json();
@@ -866,7 +864,7 @@ it("uploads a pasted image and displays its thumbnail after the conversation ref
     }
     if (url.endsWith(`/attachments/${reference.id}`)) return Response.json({ reference, data });
     return reply(input, init);
-  };
+  });
   server.conversations.set(conversationId, answeredConversation());
   server.post = async (_id, body) => {
     posted = body;
@@ -920,9 +918,8 @@ for (const [limit, sizes] of [
 }
 
 it("keeps a dropped file after a refused first message and lets the member remove it", async () => {
-  const reply = answer;
   let payload: unknown;
-  answer = async (input, init) => {
+  browser.intercept((reply) => async (input, init) => {
     if (
       init?.method === "POST" &&
       String(input instanceof Request ? input.url : input).endsWith("/api/conversations")
@@ -936,7 +933,7 @@ it("keeps a dropped file after a refused first message and lets the member remov
       );
     }
     return reply(input, init);
-  };
+  });
   await mount("/tokens?conversation=new");
   await expect.element(panel().getByRole("button", { name: "Attach files" })).toBeEnabled();
   const dataTransfer = new DataTransfer();

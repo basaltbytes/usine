@@ -5,8 +5,9 @@ use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::AppCommand;
 
 use super::{Command, CommandCall, CommandId, PageTarget, Section, Target, ids};
-use crate::state::{AppState, Route};
+use crate::state::{AppState, ConversationFilter, Route, ScopeFilter};
 use crate::ui::components::open_external_url;
+use crate::ui::conversations::menu::{FILTER_LABEL, scope_filters};
 use crate::ui::{connections, loops, notification_tray, palette, settings, shell, updates};
 
 const fn key(c: char) -> Chord {
@@ -28,7 +29,7 @@ pub(super) fn commands() -> Vec<Command> {
 
 fn actions() -> Vec<Command> {
     let mut sidebar = Command::new(ids::SIDEBAR_TOGGLE, "Toggle sidebar", |s, _| {
-        s.sidebar_ui.account_menu_open = false;
+        s.close_menus();
         s.toggle_sidebar();
     })
     .chord(primary('b').with(ChordMod::Shift))
@@ -387,6 +388,42 @@ fn row_commands() -> Vec<Command> {
         })
         .unlisted()
         .available(AppState::shows_conversations),
+        archives(ids::CONVERSATION_ARCHIVE, "Archive", true),
+        archives(ids::CONVERSATION_UNARCHIVE, "Unarchive", false),
+        Command::on_target(ids::CONVERSATION_TOGGLE_FILTER, |s, filter, _| {
+            s.toggle_conversation_filter(filter)
+        })
+        .subtitle(FILTER_LABEL)
+        .available(AppState::shows_conversations)
+        .target_form(|target| {
+            [ConversationFilter::UNREAD, ConversationFilter::ARCHIVED].contains(&target)
+        })
+        .targets(|_| {
+            vec![
+                Target {
+                    id: ConversationFilter::UNREAD.to_owned(),
+                    title: "Unread".to_owned(),
+                },
+                Target {
+                    id: ConversationFilter::ARCHIVED.to_owned(),
+                    title: "Archived".to_owned(),
+                },
+            ]
+        }),
+        Command::on_target(ids::CONVERSATION_FILTER_PROJECT, |s, scope, _| {
+            s.filter_conversations_by(ScopeFilter::from_target(scope));
+        })
+        .subtitle(FILTER_LABEL)
+        .available(AppState::shows_conversations)
+        .targets(|s| {
+            let scopes = scope_filters(s).into_iter();
+            scopes
+                .map(|(scope, title)| Target {
+                    id: scope.target().into_owned(),
+                    title,
+                })
+                .collect()
+        }),
         Command::on_target(ids::SIDEBAR_FOLD, |s, key, _| {
             s.set_sidebar_open(key, false);
         }),
@@ -394,6 +431,18 @@ fn row_commands() -> Vec<Command> {
             s.set_sidebar_open(key, true);
         }),
     ]
+}
+
+/// Archives the conversation it names, or returns it to the lists. Without a target, it acts on
+/// the open one, also from the palette, which closes the panel.
+fn archives(id: CommandId, title: &'static str, archived: bool) -> Command {
+    Command::on_target(id, move |s, conversation, _| {
+        s.set_conversation_archived(conversation, archived);
+    })
+    .default_target(move |s| s.commanded_conversation_with_archive(!archived))
+    .titled(move |_| title.into())
+    .section(Section::Page)
+    .available(AppState::shows_conversations)
 }
 
 /// Names a run for [`ids::RUN_OPEN`] with its own project, as `core/4f2a`. Without a known

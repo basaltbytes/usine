@@ -276,6 +276,12 @@ fn check(call: &CommandCall, commands: &Registry<Command>) -> Result<(), SkipRea
             Ok(())
         }
         (Run::App(_) | Run::Page(PageTarget::None), Some(_)) => Err(SkipReason::TakesNoTarget(id)),
+        (
+            Run::On {
+                default: Some(_), ..
+            },
+            None,
+        ) => Ok(()),
         (Run::On { .. }, None) if page_target(commands, &call.id) == Some(PageTarget::Optional) => {
             Ok(())
         }

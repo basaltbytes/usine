@@ -692,6 +692,17 @@ export const conversationsLayer = Layer.effect(
           }),
         );
       }),
+      archive: Effect.fn("Conversations.archive")(function* (id, member) {
+        yield* Effect.annotateCurrentSpan({ conversation: id, member });
+        yield* readable(id);
+        const at = yield* now;
+        return yield* store.archive(id, member, at);
+      }),
+      unarchive: Effect.fn("Conversations.unarchive")(function* (id, member) {
+        yield* Effect.annotateCurrentSpan({ conversation: id, member });
+        yield* readable(id);
+        yield* store.unarchive(id, member);
+      }),
       upload,
       attachment,
       start: (request, poster) =>

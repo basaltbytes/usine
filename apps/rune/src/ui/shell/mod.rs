@@ -119,7 +119,7 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
 
     // What floats stacks in this order, whatever opened it:
     // 1. page popovers -> ConversationPanel -> RunDrawer and its popovers -> Board card menu and
-    //    DraggedCard -> NotificationTray -> CommandPalette -> account menu -> toasts, as mounted;
+    //    DraggedCard -> NotificationTray -> CommandPalette -> account menu -> conversation menu -> toasts, as mounted;
     // 2. the sidebar while it floats over the page;
     // 3. modal dialogs of a page, the drawer, or the shell, which `Dialog::mount` raises. While one
     //    is open, the toasts lie between the scrim and the panel of the top one, beside the panel.
@@ -153,6 +153,7 @@ fn mount_shell_dialogs(state: &AppState, overlays: &mut Vec<El>) {
     connections::mount_connections_modal(state, theme, overlays);
     updates::mount_updates_modal(state, theme, overlays);
     sidebar::mount_account_menu(state, theme, overlays);
+    conversations::menu::mount_menu(state, theme, overlays);
     dialogs::mount_sign_out_dialog(state, theme, overlays);
     dialogs::mount_entity_leave_guard_dialog(state, theme, overlays);
     loops::mount_leave_guard_dialog(state, theme, overlays);

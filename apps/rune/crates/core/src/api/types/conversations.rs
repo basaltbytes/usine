@@ -35,6 +35,10 @@ pub struct ConversationListEntry {
     pub last_activity: String,
     pub preview: String,
     pub unread: Option<bool>,
+    /// `None` for a credential without a member, which has no archive. The server always sends the
+    /// field, so a response without it doesn't decode.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub archived: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

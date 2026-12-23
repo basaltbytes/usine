@@ -296,6 +296,11 @@ pub enum BackendEvent {
         request_id: String,
         message: String,
     },
+    /// The server archived a conversation for the current member, or returned it to their lists.
+    ConversationArchiveChanged {
+        conversation_id: String,
+        archived: bool,
+    },
     ConversationTurnCancelFailed {
         conversation_id: String,
         turn_id: String,

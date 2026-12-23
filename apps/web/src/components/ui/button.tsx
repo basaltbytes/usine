@@ -62,6 +62,7 @@ const buttonVariants = cva(
           "transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/actions:opacity-100 [@media(hover:hover)]:group-focus-within/actions:opacity-100 [@media(hover:hover)]:aria-expanded:opacity-100",
       },
       tone: {
+        accent: "text-primary hover:text-primary aria-expanded:text-primary",
         muted:
           "text-muted-foreground hover:text-foreground aria-expanded:text-foreground data-[panel-open]:text-foreground",
       },

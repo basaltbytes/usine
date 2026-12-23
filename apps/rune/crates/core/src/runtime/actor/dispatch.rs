@@ -25,7 +25,8 @@ fn mutation_family(command: &AppCommand) -> &'static str {
         | AppCommand::SendConversationMessage { .. }
         | AppCommand::CancelConversationTurn { .. }
         | AppCommand::AnswerPermissionRequest { .. }
-        | AppCommand::MarkConversationRead { .. } => "conversation",
+        | AppCommand::MarkConversationRead { .. }
+        | AppCommand::SetConversationArchived { .. } => "conversation",
         AppCommand::SaveSetupIdentity { .. }
         | AppCommand::RestoreSetup { .. }
         | AppCommand::ReplaceSetupApp
@@ -265,6 +266,13 @@ impl RuntimeActor {
                     self.sink.emit(BackendEvent::ActionFinished {
                         label: "Cancel turn".to_owned(),
                         error: Some(message),
+                    });
+                }
+                AppCommand::SetConversationArchived { archived, .. } => {
+                    let label = if archived { "Archive" } else { "Unarchive" };
+                    self.sink.emit(BackendEvent::ActionFinished {
+                        label: label.to_owned(),
+                        error: Some("Local server is not running".to_owned()),
                     });
                 }
                 AppCommand::AnswerPermissionRequest {

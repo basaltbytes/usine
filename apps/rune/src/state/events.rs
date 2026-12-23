@@ -14,7 +14,7 @@ use usine_rune_core::commands::{
 
 use crate::ui::live_clock::arm_wake_if_needed;
 
-use super::{AppState, BoardMovePhase, LanePage, OwnerAvatarEntry, Route, SetupRead};
+use super::{AppState, BoardMovePhase, LanePage, Route, SetupRead};
 
 const MAX_LOG_LINES: usize = 400;
 
@@ -449,24 +449,17 @@ impl AppState {
                 request_id,
                 message,
             } => self.on_permission_answer_failed(request_id, message),
+            BackendEvent::ConversationArchiveChanged {
+                conversation_id,
+                archived,
+            } => self.on_conversation_archive_changed(&conversation_id, archived),
             BackendEvent::ConversationTurnCancelFailed {
                 conversation_id: _,
                 turn_id,
                 message,
             } => self.on_conversation_turn_cancel_failed(turn_id, message),
             BackendEvent::OwnerAvatarLoaded { owner, bytes } => {
-                let key = owner.to_ascii_lowercase();
-                if bytes.is_empty() {
-                    self.owner_avatars.remove(&key);
-                } else if let Some(cache) = self.avatar_cache.as_ref() {
-                    let img = cache.load_scaled(bytes, 24.0, 2.0);
-                    self.owner_avatars.insert(key, OwnerAvatarEntry::Ready(img));
-                } else {
-                    // Buffer raw bytes until `init_avatar_cache` initializes `ImageCache` so the
-                    // entry never stays permanently stuck in `OwnerAvatarEntry::Pending`.
-                    self.owner_avatars
-                        .insert(key, OwnerAvatarEntry::Buffered(bytes));
-                }
+                self.on_owner_avatar_loaded(&owner, bytes);
             }
             BackendEvent::PreferencesLoaded {
                 folded_lanes,

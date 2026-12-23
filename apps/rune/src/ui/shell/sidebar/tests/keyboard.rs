@@ -3,19 +3,19 @@ use rune::render::KIND_RECT;
 
 use super::*;
 
-fn press(rt: &mut Runtime<AppState>, key: Key) {
+pub(super) fn press(rt: &mut Runtime<AppState>, key: Key) {
     rt.key(KeyEvent::from(key));
     rt.settle_all();
     rt.frame(1.0 / 60.0);
 }
 
-fn focused(rt: &Runtime<AppState>) -> Option<String> {
+pub(super) fn focused(rt: &Runtime<AppState>) -> Option<String> {
     let focused = rt.elements().into_iter().find(|e| e.focused)?;
     focused.key
 }
 
 /// Moves down the sidebar to the row `key`.
-fn focus(rt: &mut Runtime<AppState>, key: &str) {
+pub(super) fn focus(rt: &mut Runtime<AppState>, key: &str) {
     if focused(rt).is_none() {
         press(rt, Key::Tab);
     }
