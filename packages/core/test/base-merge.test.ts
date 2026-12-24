@@ -173,13 +173,20 @@ describe("a push that only merges the base branch", () => {
     }),
   );
 
-  it.effect("records a base head that was pushed after the trigger", () =>
+  it.effect.each([
+    { listed: "by its push", after: ["1 a", "e 1 c", "b e d"], activity: ["d f", "c d"] },
+    {
+      listed: "only as the head before the oldest push",
+      after: ["1 a", "b 1 d"],
+      activity: ["e f", "d e"],
+    },
+  ])("records a later base head than the trigger's, listed $listed", ({ after, activity }) =>
     Effect.gen(function* () {
       const { mergedBases } = yield* push({
         before: lines(["1 a"]),
-        after: lines(["1 a", "e 1 c", "b e d"]),
+        after: lines(after),
         payload: { ...trigger, baseRefOid: MERGED },
-        activity: lines(["d f", "c d"]),
+        activity: lines(activity),
       });
       assert.deepStrictEqual(mergedBases, [Option.some(sha("d"))]);
     }),
@@ -188,7 +195,8 @@ describe("a push that only merges the base branch", () => {
   // Pull request 72 merged side commit `e` into the base as `c`, so the base contains `e`.
   it.effect.each([
     { merge: "a side commit", after: ["1 a", "b 1 e"] },
-    { merge: "a base head and a side commit", after: ["1 a", "f 1 c", "b f e"] },
+    { merge: "a base head, then a side commit", after: ["1 a", "f 1 c", "b f e"] },
+    { merge: "a side commit, then a base head", after: ["1 a", "f 1 e", "b f c"] },
     { merge: "a base head and a side commit at once", after: ["1 a", "b 1 c e"] },
   ])("records no base commit for a merge of $merge that the base contains", ({ after }) =>
     Effect.gen(function* () {
@@ -250,6 +258,16 @@ describe("a push that only merges the base branch", () => {
     {
       run: "started on a pull request with an empty base branch",
       payload: { ...trigger, baseRefName: "" },
+      skipped: { reason: "The trigger payload has no valid pull request head and base branch" },
+    },
+    {
+      run: "started on a pull request with a malformed head commit",
+      payload: { ...trigger, headRefOid: "main" },
+      skipped: { reason: "The trigger payload has no valid pull request head and base branch" },
+    },
+    {
+      run: "started on a pull request with a malformed base commit",
+      payload: { ...trigger, baseRefOid: "main" },
       skipped: { reason: "The trigger payload has no valid pull request head and base branch" },
     },
   ])("reads nothing and logs why for a Run that $run", ({ payload, skipped }) =>

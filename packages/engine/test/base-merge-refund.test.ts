@@ -275,18 +275,26 @@ describe("the cycle of a fix Run that only merges the base branch", () => {
     withRestartableStore((store) =>
       Effect.gen(function* () {
         const branch = pullRequest();
-        yield* Effect.gen(function* () {
+        const earlier = yield* Effect.gen(function* () {
+          yield* claim("earlier", branch, { limit: 1 });
+          yield* attempt("earlier", branch, "a base merge");
+          const refund = yield* refundOf("earlier");
+          assert.deepStrictEqual(refund, BaseMergeRefund.make({ base: branch.main() }));
+
           yield* claim("fix", branch, { limit: 1 });
           yield* attempt("fix", branch, "a base merge", { resolution: timedOut });
           const merged = yield* refundOf("fix");
           assert.deepStrictEqual(merged, BaseMergeRefund.make({ base: branch.main() }));
+          return refund;
         }).pipe(Effect.provide(store));
         yield* Effect.gen(function* () {
           yield* (yield* RunStore).retry(RunId.make("fix"), plainRetry, Option.none());
-          const reopened = yield* refundOf("fix");
-          assert.isNull(reopened);
         }).pipe(Effect.provide(store));
         yield* Effect.gen(function* () {
+          const reopened = yield* refundOf("fix");
+          assert.isNull(reopened);
+          const kept = yield* refundOf("earlier");
+          assert.deepStrictEqual(kept, earlier);
           yield* attempt("fix", branch, push);
           assert.strictEqual((yield* claim("next", branch, { limit: 1 }))._tag, next);
         }).pipe(Effect.provide(store));

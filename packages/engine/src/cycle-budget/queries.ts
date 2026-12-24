@@ -271,8 +271,12 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
       )
       .returning({ runId: cycleReservations.runId })
       .execute();
-    if (rows.length > 0)
-      yield* Effect.logInfo("Withdrew the base merge refund of a reopened Run", { runId });
+    yield* Effect.logInfo(
+      rows.length > 0
+        ? "Withdrew the base merge refund of a reopened Run"
+        : "No base merge refund to withdraw",
+      { runId },
+    );
   });
 
   const refundOutcome = (runId: RunId, outcome: OutcomeName) =>
