@@ -78,21 +78,24 @@ fn a_key_of_the_operator_hides_every_default_that_shares_it() {
     }
 }
 
-/// Catches a hint for a default that a script's key hides, and one that stays lost once the script
-/// frees the key.
+/// Catches a hint for a default that a script's key hides, one that stays lost once the script
+/// frees the key, and a command that doesn't show the key that the script gave it.
 #[test]
 fn a_key_of_a_script_hides_the_hints_of_every_default_that_shares_it() {
     let said = Said::default();
     let (mut rt, mut sent) = open("overview", Value::Null);
     share_a_key(&mut rt, &said);
     let refresh = CommandId::new("view.refresh");
-    rt.state.commands.bind(acme(), chord("mod+j"), refresh);
+    let bound = refresh.clone();
+    rt.state.commands.bind(acme(), chord("mod+j"), bound);
+    assert_eq!(hint(&rt, refresh.clone()), Some(chord("mod+j").label()));
     assert_eq!(hears(&mut rt, 'j', &said), NOTHING);
     assert!(refreshed(&mut sent));
     for id in [LIST, SYNC] {
         assert_eq!(hint(&rt, id.clone()), None, "{id}");
     }
     rt.state.commands.unbind(&acme(), &chord("mod+j"));
+    assert_eq!(hint(&rt, refresh), Some(chord("mod+r").label()));
     for id in [LIST, SYNC] {
         assert_eq!(hint(&rt, id.clone()), Some(chord("mod+j").label()), "{id}");
     }
@@ -116,26 +119,47 @@ fn a_command_shows_the_first_key_it_declares() {
 }
 
 /// Catches an account menu that shows no key for a command that has one, on screen or to a screen
-/// reader.
+/// reader, or that shows the key of another command.
 #[test]
 fn the_account_menu_shows_the_keys_of_its_commands() {
     let said = Said::default();
     let (mut rt, _sent) = open("sidebar-account-menu", Value::Null);
-    let items = [
-        ("nav.tokens", "sidebar-account-menu-item-tokens"),
-        ("connections.open", "sidebar-account-menu-item-connections"),
-    ];
-    for (id, _) in items {
+    for id in ["nav.tokens", "connections.open"] {
         let command = says(CommandId::new(id), "Acme", &said).chord(chord("mod+j"));
         rt.state.commands.register_for(acme(), command);
     }
     rt.invalidate();
     frame(&mut rt);
-    for (id, item) in items {
-        assert_eq!(shortcut_of(&rt, item), chord("mod+j").label(), "{id}");
-        let mut inside = rt.elements().into_iter();
-        let cap = inside.any(|e| e.path.contains(item) && e.text.as_deref() == Some("J"));
-        assert!(cap, "{id}");
+    let shared = [Some("j"), Some("j"), None, None];
+    assert_account_menu_shows(&rt, shared);
+
+    let keymap = json!({
+        "mod+j": "nav.tokens",
+        "mod+u": "connections.open",
+        "mod+t": "updates.open",
+    });
+    let config = OperatorConfig {
+        keymap,
+        ..Default::default()
+    };
+    load(&mut rt, Ok(config));
+    let distinct = [Some("j"), Some("u"), Some("t"), None];
+    assert_account_menu_shows(&rt, distinct);
+}
+
+/// Checks the letter that each item of the account menu shows with ⌘, from the first item to the
+/// last.
+fn assert_account_menu_shows(rt: &Runtime<AppState>, letters: [Option<&str>; 4]) {
+    let items = ["tokens", "connections", "updates", "sign-out"];
+    for (item, letter) in items.into_iter().zip(letters) {
+        let key = format!("sidebar-account-menu-item-{item}");
+        let label = letter.map(|letter| chord(&format!("mod+{letter}")).label());
+        assert_eq!(shortcut_of(rt, &key), json!(label), "{item}");
+        let inside = rt.elements().into_iter().filter(|e| e.path.contains(&key));
+        let caps = inside.filter_map(|e| e.text.filter(|text| text.chars().count() == 1));
+        let caps: Vec<_> = caps.filter(|text| text != "⌘").collect();
+        let expected: Vec<_> = letter.map(str::to_uppercase).into_iter().collect();
+        assert_eq!(caps, expected, "{item}");
     }
 }
 

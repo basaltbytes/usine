@@ -13,6 +13,8 @@ use crate::ui::shell::{instance_name, shows_shell};
 use crate::ui::{connections, updates};
 
 const ROW: &str = "sidebar-account";
+/// Holds the longest label and status beside a key with every modifier.
+const MENU_MAX_WIDTH: f32 = 560.0;
 
 pub(super) fn account_row(state: &AppState, theme: &UsineTheme) -> El {
     let k = &theme.kit;
@@ -163,7 +165,8 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         .anchor_key(ROW)
         .placement(Placement::TopStart)
         .gutter(4.0)
-        .width(state.sidebar.width() - 16.0)
+        .min_width(state.sidebar.width() - 16.0)
+        .max_width(MENU_MAX_WIDTH)
         .padding(4.0)
         .open(true)
         .child(menu.build())
@@ -191,18 +194,27 @@ fn item(
         .radius(theme.kit.radius.sm)
         .focus_highlight(theme.colors.surface)
         .cursor(Cursor::Pointer)
-        .child(icon(glyph, 14.0).color(theme.colors.text_muted))
+        .justify_between()
         .child(
-            text(label.to_owned())
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.text)
-                .truncate()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0),
+            row()
+                .gap(8.0)
+                .center_y()
+                .shrink_by(0.0)
+                .child(icon(glyph, 14.0).color(theme.colors.text_muted))
+                .child(
+                    text(label.to_owned())
+                        .font(theme.kit.ty.ui)
+                        .color(theme.colors.text)
+                        .nowrap(),
+                ),
         )
-        .children(trailing)
-        .children(shortcut.map(|chord| keycaps(chord, theme)));
+        .child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .children(trailing)
+                .children(shortcut.map(|chord| keycaps(chord, theme))),
+        );
     let item = MenuItem::new(key, label).visual(content);
     match shortcut {
         Some(chord) => item.shortcut(chord.label()),
@@ -218,6 +230,9 @@ fn dismiss(state: &mut AppState) {
 mod tests {
     use rune::render::KIND_RECT;
     use rune::{Key, KeyEvent, Runtime};
+    use serde_json::json;
+    use usine_rune_core::commands::BackendEvent;
+    use usine_rune_core::config::OperatorConfig;
 
     use super::ROW;
     use crate::state::{AppState, Route};
@@ -275,5 +290,55 @@ mod tests {
         press(&mut rt, Key::Enter);
         assert_eq!(rt.state.route, Route::Tokens);
         assert!(highlighted(&mut rt).is_empty());
+    }
+
+    /// Catches keycaps that push the label out of its row in a narrow sidebar, or that run past
+    /// the edge of the menu.
+    #[test]
+    fn long_shortcuts_fit_beside_whole_labels_in_a_narrow_sidebar() {
+        let (mut rt, _rx) = mount_scene("sidebar-account-menu", (1360.0, 860.0), |s| {
+            s.sidebar.set_width(188.0);
+        });
+        let surface = |rt: &Runtime<AppState>| {
+            let key = "sidebar-account-popover-content";
+            let mut elements = rt.elements().into_iter();
+            let surface = elements.find(|e| e.key.as_deref() == Some(key));
+            surface.expect("the menu is open").rect
+        };
+        assert_eq!(surface(&rt)[2], 172.0, "without shortcuts");
+
+        let config = OperatorConfig {
+            keymap: json!({
+                "mod+shift+u": "updates.open",
+                "mod+alt+shift+backspace": "account.sign-out",
+            }),
+            ..Default::default()
+        };
+        rt.update(|s, tx| {
+            s.apply_backend_event(BackendEvent::OperatorConfigLoaded(Ok(config)), tx)
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let [left, _, width, _] = surface(&rt);
+        let elements = rt.elements();
+        for (item, label) in [("updates", "Updates…"), ("sign-out", "Sign out")] {
+            let item = format!("sidebar-account-menu-item-{item}");
+            let texts = elements.iter().filter(|e| e.path.contains(&item));
+            let texts: Vec<_> = texts.filter(|e| e.text.is_some()).collect();
+            let shown = texts.iter().find(|e| e.text.as_deref() == Some(label));
+            let shown = shown.unwrap_or_else(|| panic!("no text {label}"));
+            let font = rt.state.theme.kit.ty.ui;
+            let (needed, _) = rune::text::measure(label, &[], font, None);
+            assert!(
+                shown.visible[2] >= needed - 0.5,
+                "{label}: {:?} of {needed}",
+                shown.visible
+            );
+            for text in texts {
+                let end = text.rect[0] + text.rect[2];
+                assert!(end <= left + width, "{:?} ends at {end}", text.text);
+            }
+        }
     }
 }
