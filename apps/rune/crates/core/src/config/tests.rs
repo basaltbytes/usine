@@ -41,16 +41,18 @@ fn parse_cli_args_handles_flags_and_positional_path() {
 /// app starts later.
 #[test]
 fn parse_cli_args_reads_the_plugin_options() {
+    let tmp = TempDir::new().expect("temp dir");
+    let root = fs::canonicalize(tmp.path()).expect("canonical temp dir");
+    let absolute = root.join("ci");
     let args = [
-        "--no-plugins",
-        "--plugin-dir",
-        "builds",
-        "--plugin-dir=/work/ci",
+        "--no-plugins".to_owned(),
+        "--plugin-dir".to_owned(),
+        "builds".to_owned(),
+        format!("--plugin-dir={}", absolute.display()),
     ];
-    let opts = LaunchOptions::parse_args_from_cwd(args, Path::new("/home/me")).expect("options");
+    let opts = LaunchOptions::parse_args_from_cwd(args, &root).expect("options");
     assert!(opts.no_plugins);
-    let folders = [Path::new("/home/me/builds"), Path::new("/work/ci")];
-    assert_eq!(opts.plugin_dirs, folders);
+    assert_eq!(opts.plugin_dirs, [root.join("builds"), absolute]);
 }
 
 #[test]
