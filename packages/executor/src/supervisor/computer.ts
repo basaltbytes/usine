@@ -133,7 +133,8 @@ export const makeComputerSeats = Effect.fn("SupervisorComputer.make")(function* 
             : Effect.asSome(runtime.inspect(target)),
         ),
       { concurrency: "unbounded" },
-    );
+      // Every harness of the catalog has a runtime.
+    ).pipe(Effect.orDie);
     return Arr.getSomes(reports);
   });
   return { ...seats, inspect: inspect() };

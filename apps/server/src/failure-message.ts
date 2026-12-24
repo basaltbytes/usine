@@ -12,6 +12,7 @@ import { type ServiceUnit, serviceOutput, serviceStartCommand } from "./instance
 import type { upDetached } from "./detach.ts";
 import type { exportRun } from "./export-run.ts";
 import type { rerunWorkflow } from "./rerun-workflow.ts";
+import type { computerCommand } from "./computer/cli.ts";
 import type { mcpCommand } from "./mcp/cli.ts";
 import type { providerCommand } from "./providers/cli.ts";
 import type { instanceEnvironment } from "./instance/environment.ts";
@@ -39,6 +40,7 @@ export type CliFailure =
   | Effect.Error<ReturnType<typeof replaceGitHubApp>>
   | Effect.Error<ReturnType<typeof exportRun>>
   | Effect.Error<ReturnType<typeof mcpCommand>>
+  | Effect.Error<ReturnType<typeof computerCommand>>
   | Effect.Error<ReturnType<typeof rerunWorkflow>>
   | Effect.Error<ReturnType<typeof signIn>>
   | Effect.Error<ReturnType<typeof providerCommand>>;
@@ -234,6 +236,8 @@ const tagged = (failure: Exclude<CliFailure, (typeof apiErrors)[number]["Type"]>
     ProviderCommandError: ({ message }) => message,
     OperatorCommandError: ({ message }) => plainText(message),
     McpStartError: ({ message }) => message,
+    ComputerStartError: ({ message }) => message,
+    ComputerLinkEnded: ({ message }) => message,
     ConfigCommandError: ({ message }) => message,
     ConfigurationInvalid: ({ problems }) =>
       `Configuration is invalid; no revision was written.\n${problems.map(({ file, stage, message }) => `${file} (${stage}): ${message}`).join("\n")}`,

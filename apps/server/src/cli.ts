@@ -17,7 +17,9 @@ import { tmpdir } from "node:os";
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { resolve } from "node:path";
 import { isUnder } from "./path.ts";
+import { Harness } from "@usine/core/agent/brain";
 import { WorkflowRerun, WorkflowRunId } from "@usine/core/ci";
+import { ComputerId, ComputerName } from "@usine/core/computer";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import {
@@ -75,6 +77,7 @@ export const CLI_USAGE = `Usage:
   usine sign-in [<instance-url>] [--browser | --code]
   usine sign-in-link
   usine mcp [--origin <url>]
+  usine computer <instance-url> [--name <name>] [--claude <path>] [--codex <path>] [--data <folder>] [--id <id>]
   usine create-issue <project> <owner/repo> --title <title> --body <body> [--lane <lane>] [--origin <url>]
   usine rerun-workflow <owner/repo> <run-id> [--failed] [--origin <url>]
   usine stop [--timeout <seconds>] [--force]
@@ -106,6 +109,11 @@ Options:
   --check                      Show the target @usine/server release without installing it
                                Local pins and managed installs default to the configured channel.
                                Unmanaged global installs default to latest.
+  --name <name>                Name of this computer on the instance (default: its host name)
+  --claude <path>              Run this Claude Code binary instead of the one on PATH
+  --codex <path>               Run this Codex binary instead of the one on PATH
+  --data <folder>              Keep the computer's files here (default: ~/.usine/computer/<instance-host>)
+  --id <id>                    ID of this computer (default: created once in the data folder)
   -o, --output <path>          Write the run evidence to this file (default: run-<encoded-runId>.json)
   -h, --help                   Print this help
   -v, --version                Print the installed @usine/server version
@@ -124,6 +132,8 @@ Environment:
   USINE_LOG_LEVEL                Log at this level if --log-level is not set
   USINE_ALLOW_VOLATILE_INSTANCE  Set to 1 for the same effect as --allow-volatile-instance
   USINE_TOKEN                    The instance token for mcp, create-issue, or rerun-workflow with --origin
+
+usine computer reads the instance token from standard input. usine sign-in creates one.
 
 Every command reads .env in the instance folder for the variables that the environment doesn't set.`;
 
@@ -276,6 +286,20 @@ export class McpCommand extends Schema.TaggedClass<
   origin: Schema.Option(UiOrigin),
 }) {}
 
+/** Runs the supervisor turns of a member on this computer, for the instance at `origin`. */
+export class ComputerCommand extends Schema.TaggedClass<
+  ComputerCommand,
+  Brand.Brand<"@usine/server/cli/ComputerCommand">
+>()("ComputerCommand", {
+  origin: ServerOrigin,
+  id: Schema.Option(ComputerId),
+  name: Schema.Option(ComputerName),
+  /** The folder for the computer's files; `None` is one per instance in the home folder. */
+  data: Schema.Option(Schema.NonEmptyString),
+  /** The binaries that replace those on the login shell's `PATH`. */
+  binaries: Schema.ReadonlyMap(Harness, Schema.NonEmptyString),
+}) {}
+
 export class CreateIssueCommand extends Schema.TaggedClass<
   CreateIssueCommand,
   Brand.Brand<"@usine/server/cli/CreateIssueCommand">
@@ -320,6 +344,7 @@ export const CliCommand = Schema.Union([
   ConfigCommand,
   SignInCommand,
   McpCommand,
+  ComputerCommand,
   CreateIssueCommand,
   RerunWorkflowCommand,
   ProviderCommand,
@@ -357,7 +382,7 @@ const originOf = (value: string): string => {
 
 /** Decodes the URL of the UI's pages, such as `https://orchestrator.example.ts.net/`. */
 const decodeUiOrigin = (
-  source: "--origin" | "USINE_ORIGIN",
+  source: "--origin" | "USINE_ORIGIN" | "<instance-url>",
   value: string,
 ): Effect.Effect<UiOrigin, CliUsageError> =>
   Schema.decodeEffect(UiOrigin)(originOf(value)).pipe(
@@ -669,6 +694,48 @@ const createIssueCommandOf = (args: ReadonlyArray<string>) =>
     ),
   );
 
+const COMPUTER_FLAGS = ["--id", "--name", "--data", "--claude", "--codex"] as const;
+const isComputerFlag = Schema.is(Schema.Literals(COMPUTER_FLAGS));
+
+const computerCommandOf = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const [url, ...flags] = args;
+    if (url === undefined || url.startsWith("-"))
+      return yield* usageError("Pass the URL of the instance: usine computer <instance-url>");
+    const values = new Map<(typeof COMPUTER_FLAGS)[number], string>();
+    for (let index = 0; index < flags.length; index += 1) {
+      const [flag = "", joined] = (flags[index] ?? "").split(/=(.*)/su, 2);
+      const value = joined ?? flags[(index += 1)];
+      if (!isComputerFlag(flag) || value === undefined || value === "" || values.has(flag))
+        return yield* usageError();
+      values.set(flag, value);
+    }
+    const origin = yield* decodeUiOrigin("<instance-url>", url);
+    const decoded = <A>(
+      flag: (typeof COMPUTER_FLAGS)[number],
+      decode: (value: string) => Effect.Effect<A, Schema.SchemaError>,
+    ) =>
+      Effect.transposeOption(
+        Option.map(Option.fromUndefinedOr(values.get(flag)), (value) =>
+          decode(value).pipe(Effect.mapError(({ message }) => usageError(`${flag}: ${message}`))),
+        ),
+      );
+    const id = yield* decoded("--id", Schema.decodeEffect(ComputerId));
+    const name = yield* decoded("--name", Schema.decodeEffect(ComputerName));
+    const claude = values.get("--claude");
+    const codex = values.get("--codex");
+    return ComputerCommand.make({
+      origin: ServerOrigin.make(origin),
+      id,
+      name,
+      data: Option.fromUndefinedOr(values.get("--data")),
+      binaries: new Map([
+        ...(claude === undefined ? [] : [[Harness.make("claude"), resolve(claude)] as const]),
+        ...(codex === undefined ? [] : [[Harness.make("codex"), resolve(codex)] as const]),
+      ]),
+    });
+  });
+
 const rerunCommandOf = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const [name, id, ...flags] = args;
@@ -692,6 +759,7 @@ const rerunCommandOf = (args: ReadonlyArray<string>) =>
 const SUBCOMMANDS: ReadonlySet<string> = new Set([
   "config",
   "mcp",
+  "computer",
   "create-issue",
   "rerun-workflow",
   "login",
@@ -777,6 +845,8 @@ export const parseCli = Effect.fn("Cli.parse")((
       });
     case "mcp":
       return Effect.map(commandOrigin(rest), (origin) => McpCommand.make({ origin }));
+    case "computer":
+      return computerCommandOf(rest);
     case "create-issue":
       return createIssueCommandOf(rest);
     case "rerun-workflow":
