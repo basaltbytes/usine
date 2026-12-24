@@ -4,6 +4,7 @@ import { Host } from "../src/deployment.ts";
 import { failureMessage } from "../src/failure-message.ts";
 import { createServer } from "node:net";
 import { NodeServices } from "@effect/platform-node";
+import { ComputerName } from "@usine/core/computer";
 import { InstanceDirectory } from "@usine/core/instance";
 import { GITHUB_APP_SECRETS_PATH } from "@usine/github/local-secrets";
 import {
@@ -142,6 +143,58 @@ describe("usine CLI", () => {
       assert.include(CLI_USAGE, "usine mcp [--origin <url>]");
     }),
   );
+  it.effect("parses usine computer with its harness paths, and refuses other values", () =>
+    Effect.gen(function* () {
+      const plain = yield* parseCli(["computer", "https://usine.example/"], noEnvironment);
+      assert(plain._tag === "ComputerCommand");
+      assert.strictEqual(plain.origin, "https://usine.example");
+      assert.strictEqual(plain.binaries.size, 0);
+      assert.isTrue(Option.isNone(plain.name));
+
+      const full = yield* parseCli(
+        [
+          "computer",
+          "http://127.0.0.1:4848",
+          "--name=Laptop",
+          "--claude",
+          "/opt/claude",
+          "--codex",
+          "/opt/codex",
+          "--data",
+          "/tmp/usine",
+          "--id",
+          "11111111-1111-4111-8111-111111111111",
+        ],
+        noEnvironment,
+      );
+      assert(full._tag === "ComputerCommand");
+      assert.deepStrictEqual(Option.getOrNull(full.name), ComputerName.make("Laptop"));
+      assert.deepStrictEqual(
+        [...full.binaries],
+        [
+          ["claude", "/opt/claude"],
+          ["codex", "/opt/codex"],
+        ],
+      );
+      assert.strictEqual(Option.getOrNull(full.data), "/tmp/usine");
+
+      for (const invalid of [
+        [],
+        ["usine.example"],
+        ["https://usine.example/path"],
+        ["https://usine.example", "https://other.example"],
+        ["https://usine.example", "--name"],
+        ["https://usine.example", "--id", "laptop"],
+        ["https://usine.example", "--token", "secret"],
+      ])
+        assert.strictEqual(
+          (yield* parseCli(["computer", ...invalid], noEnvironment).pipe(Effect.flip))._tag,
+          "CliUsageError",
+          invalid.join(" "),
+        );
+    }),
+  );
+
   it.live("parses provider login and logout independently of server settings", () =>
     Effect.gen(function* () {
       const login = yield* parseCli(
