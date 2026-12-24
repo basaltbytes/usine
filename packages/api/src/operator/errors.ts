@@ -170,6 +170,14 @@ export const pullRequestFilesErrors = [
   ChangesNotFound,
 ] as const;
 
+/** A failure to read a commit's checks. */
+export const commitChecksErrors = [
+  ...gitHubErrors,
+  RepositoryNotInProject,
+  StoreFailed,
+  Unavailable,
+] as const;
+
 /** A failure to read a file of a repository. */
 export const blobErrors = [
   ...gitHubErrors,
