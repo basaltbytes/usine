@@ -567,6 +567,7 @@
     ".claude/**",
     "docs/**",
     "**/route-tree.gen.ts",
+    "apps/rune/crates/plugin-contract/usine.d.ts",
     "packages/agents/protocol-conformance/codex/**"
   ]
 }

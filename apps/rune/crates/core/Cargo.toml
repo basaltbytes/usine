@@ -21,6 +21,7 @@ keyring = { version = "3", features = [
   "crypto-rust",
 ] }
 mime_guess = "2"
+notify = "8"
 reqwest = { version = "0.12", default-features = false, features = [
   "brotli",
   "charset",
@@ -48,6 +49,7 @@ tokio = { version = "1", features = [
 ] }
 tracing = "0.1"
 url = "2"
+usine-rune-plugin-contract = { path = "../plugin-contract" }
 uuid = { version = "1", features = ["v4"] }
 zeroize = "1"
 zip = { version = "9", default-features = false, features = ["deflate"] }

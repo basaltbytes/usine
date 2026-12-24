@@ -1,0 +1,14 @@
+[package]
+name = "usine-rune-plugin-contract"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+description = "What scripts of the usine desktop app can import, declare, and read."
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[lints]
+workspace = true

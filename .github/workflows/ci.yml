@@ -573,6 +573,8 @@ jobs:
       - name: Run Clippy
         run: cargo clippy --locked --manifest-path apps/rune/Cargo.toml --workspace --all-targets -- -D warnings
       - run: node scripts/ci/rune-core-dependencies.mjs
+      - name: Check the files that follow from the plugin contract
+        run: cargo run --locked --manifest-path apps/rune/Cargo.toml -p usine-rune-plugin-contract -- --check
       - run: cargo deny --manifest-path apps/rune/Cargo.toml --locked check licenses bans sources
       - name: Run tests
         run: cargo nextest run --locked --manifest-path apps/rune/Cargo.toml --workspace

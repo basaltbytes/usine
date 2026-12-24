@@ -20,6 +20,7 @@ allow = [
   "BSD-2-Clause", # arrayref
   "BSD-3-Clause", # encoding_rs, rune-tiny-skia-path, subtle, tiny-skia, tiny-skia-path
   "BSL-1.0", # clipboard-win, error-code
+  "CC0-1.0", # notify
   "CDLA-Permissive-2.0", # webpki-roots
   "ISC", # libloading, ring, rustls-webpki, untrusted
   "MPL-2.0", # option-ext, opuscule, spellbook, symphonia and symphonia-*
@@ -31,6 +32,7 @@ allow = [
 exceptions = [
   { crate = "usine-rune", allow = ["AGPL-3.0-only"] },
   { crate = "usine-rune-core", allow = ["AGPL-3.0-only"] },
+  { crate = "usine-rune-plugin-contract", allow = ["AGPL-3.0-only"] },
 ]
 
 [bans]
@@ -41,4 +43,7 @@ allow-wildcard-paths = true
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-allow-git = ["https://github.com/anomalyco/rune"]
+allow-git = [
+  "https://github.com/anomalyco/psychoscript", # rune-psychoscript
+  "https://github.com/anomalyco/rune",
+]

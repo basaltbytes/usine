@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A plugin of the usine desktop app",
+  "description": "What `plugin.json` holds.",
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "version",
+    "contract"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "minLength": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "The name of the plugin's folder."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What the app calls the plugin."
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "contract": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The version of the contract that the plugin is made for."
+    },
+    "contributes": {
+      "$ref": "#/$defs/Contributes"
+    }
+  },
+  "$defs": {
+    "EntryDeclaration": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "The entry's name, which the app puts after the plugin's own."
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "Where the entry shows, lowest first."
+        }
+      }
+    },
+    "SlotDeclarations": {
+      "type": "object",
+      "properties": {
+        "status_bar": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EntryDeclaration"
+          }
+        }
+      }
+    },
+    "CommandDeclaration": {
+      "type": "object",
+      "required": [
+        "id",
+        "title"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "The command's name, which the app puts after the plugin's own."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What the palette shows."
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A default key chord, such as `mod+shift+u`."
+        }
+      }
+    },
+    "Contributes": {
+      "type": "object",
+      "properties": {
+        "commands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CommandDeclaration"
+          }
+        },
+        "slots": {
+          "$ref": "#/$defs/SlotDeclarations"
+        }
+      }
+    }
+  }
+}
