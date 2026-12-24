@@ -86,6 +86,7 @@ fn item(id: &str, item: StatusItem, theme: &UsineTheme) -> El {
             .hover(theme.colors.hover_strong)
             .cursor(Cursor::Pointer)
             .focusable(true)
+            .press_on_return()
             // The bar is barely taller than the item, so a ring around it would be cut.
             .focus_ring(2.0, -2.0, theme.kit.c.border_focus)
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -189,9 +190,9 @@ mod tests {
         assert!(rt.state.connections_modal_open);
     }
 
+    /// Catches an item that Tab skips, or that ignores one of the two keys that press a button.
     #[test]
     fn the_keyboard_reaches_and_activates_an_item() {
-        let mut rt = mount("workers", |_| {});
         let press = |rt: &mut Runtime<AppState>, key| {
             rt.key(KeyEvent {
                 key,
@@ -199,16 +200,18 @@ mod tests {
             });
             rt.frame(1.0 / 60.0);
         };
-        for _ in 0..200 {
-            press(&mut rt, Key::Tab);
-            let focused = rt.elements().into_iter().find(|e| e.focused);
-            if focused.is_some_and(|e| e.key.as_deref() == Some("status-running")) {
-                press(&mut rt, Key::Text(" ".to_owned()));
-                assert_eq!(rt.state.route, Route::Overview);
-                return;
-            }
+        for key in [Key::Enter, Key::Text(" ".to_owned())] {
+            let mut rt = mount("workers", |s| s.desk.usage.tokens = 1_000);
+            let reached = (0..200).any(|_| {
+                press(&mut rt, Key::Tab);
+                let focused = rt.elements().into_iter().find(|e| e.focused);
+                focused.is_some_and(|e| e.key.as_deref() == Some("status-usage"))
+            });
+            assert!(reached, "Tab does not reach the status bar");
+            assert_eq!(rt.state.route, Route::Workers);
+            press(&mut rt, key.clone());
+            assert_eq!(rt.state.route, Route::Overview, "{key:?}");
         }
-        panic!("Tab does not reach the status bar");
     }
 
     #[test]
