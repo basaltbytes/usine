@@ -2,19 +2,25 @@ import { AccessDenied } from "@usine/api/errors";
 import { apiError } from "@usine/api/messages";
 import { permits } from "@usine/core/access";
 import { PostedWithSession } from "@usine/core/conversation";
-import { Effect, Equal, Option } from "effect";
+import { permitsSomewhere } from "@usine/orchestrator/operator/http";
+import { Effect, Option } from "effect";
 import type { Access, Authentication } from "../auth/authentication.ts";
+import { listsPluginOperation } from "../auth/model.ts";
 import { RequestAccess } from "../auth/request.ts";
+import { declaredPluginOperations } from "../auth/tokens/declared.ts";
 
 /**
- * Returns the member and the device token that may open a computer's link and read a turn's source.
+ * Returns the member whose computer `access` can link: that of a device token with all of its
+ * member's current access.
  *
- * A link runs the member's turns with the access that they were posted with, so a token with less
- * access than its member, such as one with a list of operations, is refused: it would otherwise
- * reach more through the link than on its own.
+ * A link runs the member's turns with the access that they were posted with. A token with less
+ * access than its member would reach more through the link than on its own, so one that lacks a
+ * grant, has a list of operations, or doesn't list a plugin's operation that the member can call
+ * is refused.
  */
-export const linkAccess = Effect.fn("ComputerLink.access")(function* (
+const linkMember = Effect.fn("ComputerLink.member")(function* (
   authentication: Pick<Authentication["Service"], "postingAccess">,
+  access: Option.Option<Access>,
   operation: string,
 ) {
   const denied = (reason: AccessDenied["data"]["reason"]) =>
@@ -31,30 +37,50 @@ export const linkAccess = Effect.fn("ComputerLink.access")(function* (
         ),
       ),
     );
-  const access = yield* RequestAccess;
   if (Option.isNone(access)) return yield* denied("member_required");
-  const { credential, member, token, permissions, operations } = access.value;
+  const { credential, member, token, permissions, operations, pluginOperations } = access.value;
   if (credential !== "member" || Option.isNone(member) || Option.isNone(token))
     return yield* denied("member_required");
   if (token.value.kind !== "device") return yield* denied("member_required");
   yield* Effect.annotateCurrentSpan({ member: member.value.id, tokenId: token.value.id });
   const own = yield* authentication.postingAccess(member.value.id, PostedWithSession.make({}));
-  const covers = own.permissions.every(({ permission, scope }) =>
-    permits(permissions, permission, scope),
-  );
-  if (Option.isSome(operations) || !covers) return yield* denied("token_ceiling");
-  return { member: member.value, token: token.value };
+  const declared = yield* declaredPluginOperations;
+  const covers =
+    Option.isNone(operations) &&
+    own.permissions.every(({ permission, scope }) => permits(permissions, permission, scope)) &&
+    [...declared].every(
+      ([name, permission]) =>
+        !permitsSomewhere(own.permissions, permission) ||
+        listsPluginOperation(pluginOperations, name),
+    );
+  if (!covers) return yield* denied("token_ceiling");
+  return member.value;
 });
 
-/** Whether `current` is still the credential that opened a link with `opened`. */
-export const sameToken = (
-  current: Access,
-  opened: Effect.Success<ReturnType<typeof linkAccess>>["token"],
+/** Returns the member whose computer sends the request, as `linkMember` does. */
+export const linkAccess = Effect.fn("ComputerLink.access")(function* (
+  authentication: Pick<Authentication["Service"], "postingAccess">,
+  operation: string,
+) {
+  const access = yield* RequestAccess;
+  return yield* linkMember(authentication, access, operation);
+});
+
+/**
+ * Whether the token `secret` could still open its link now. A store that can't answer doesn't end
+ * the link; a turn reads the same store before it runs, and fails.
+ */
+export const stillAdmitted = (
+  authentication: Pick<Authentication["Service"], "authenticate" | "postingAccess">,
+  secret: string,
+  operation: string,
 ) =>
-  Option.exists(
-    current.token,
-    ({ id, scopes, operations }) =>
-      id === opened.id &&
-      Equal.equals(scopes, opened.scopes) &&
-      Equal.equals(operations, opened.operations),
+  authentication.authenticate(secret).pipe(
+    Effect.flatMap((access) => linkMember(authentication, Option.some(access), operation)),
+    Effect.as(true),
+    Effect.catch(({ code }) =>
+      Effect.logInfo("A computer link's token didn't pass its check", { reason: code }).pipe(
+        Effect.as(code === "usine.store_failed"),
+      ),
+    ),
   );

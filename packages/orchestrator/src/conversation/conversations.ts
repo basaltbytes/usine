@@ -81,6 +81,7 @@ import {
   type ConversationRecord,
   lastActivity,
   ReadMarker,
+  SupervisorNotReady,
   SupervisorReady,
   SupervisorSetupRequired,
   type SupervisorStatus,
@@ -134,10 +135,17 @@ interface Worker {
 /** How many events a page of the restart scan reads. */
 const EVENT_PAGE = 500;
 
+/** How many session events of a turn wait to be stored before its harness waits too. */
+const UNSTORED_EVENTS = 64;
+
 const notConfigured = "No supervisor is configured. Set settings.supervisor.";
 
 /** The failure that a member reads for a turn whose run died. */
 const died = "The supervisor stopped on an unexpected error. The orchestrator log has the cause.";
+
+/** Why the poster of `turn` can't have it run any more. */
+const lostAccess = ({ member }: Turn, { scope }: Conversation) =>
+  `${member.login} can no longer operate on ${scope._tag === "Project" ? `project ${scope.project}` : "the instance"}`;
 
 /**
  * The name, such as a tag, and the message of the first failure or defect of `cause`, and the
@@ -292,9 +300,7 @@ export const conversationsLayer = Layer.effect(
           })
           .pipe(Effect.mapError(({ message }) => stopped(message)));
         if (!permits(member.posterGrants, "operate", conversation.scope))
-          return yield* stopped(
-            `${running.member.login} can no longer operate on ${conversation.scope._tag === "Project" ? `project ${conversation.scope.project}` : "the instance"}, so the turn didn't run.`,
-          );
+          return yield* stopped(`${lostAccess(running, conversation)}, so the turn didn't run.`);
         const refused = placement.refusal(member.posterGrants);
         if (Option.isSome(refused)) {
           yield* Effect.logWarning(
@@ -469,11 +475,19 @@ export const conversationsLayer = Layer.effect(
       yield* Effect.annotateCurrentSpan({ conversation: conversation.id, turn: running.id });
       const stamped = ranAt(place.ranOn);
       const seen = yield* Ref.make(Option.none<SessionTokensUpdated>());
-      const events = yield* Queue.unbounded<AgentSessionEvent, Cause.Done>();
+      const events = yield* Queue.bounded<AgentSessionEvent, Cause.Done>(UNSTORED_EVENTS);
+      const storedEvents = yield* Ref.make(0);
       const persister = yield* Stream.fromQueue(events).pipe(
         Stream.runForEachArray((batch) =>
-          store.append(running, batch).pipe(Effect.andThen(notify(conversation))),
+          store
+            .append(running, batch)
+            .pipe(
+              Effect.andThen(notify(conversation)),
+              Effect.andThen(Ref.update(storedEvents, (count) => count + batch.length)),
+            ),
         ),
+        // The turn goes on to its end, and fails there, when its events can't be stored.
+        Effect.ensuring(Queue.shutdown(events)),
         Effect.forkScoped,
       );
       const observe = (event: AgentSessionEvent) => {
@@ -561,7 +575,7 @@ export const conversationsLayer = Layer.effect(
       yield* Effect.logInfo("Supervisor turn answered", {
         conversation: conversation.id,
         turn: running.id,
-        events: reply.events.length,
+        events: yield* Ref.get(storedEvents),
       });
       return succeeded;
     }, Effect.scoped);
@@ -805,6 +819,35 @@ export const conversationsLayer = Layer.effect(
       }
     });
 
+    /**
+     * Refuses to move `turn` to the instance when it would fail there: it runs with the access of
+     * the member who posted it, whoever moves it.
+     */
+    const requirePoster = Effect.fn("Conversations.requirePoster")(function* (
+      conversation: Conversation,
+      turn: PendingTurn,
+    ) {
+      const refused = (message: string) =>
+        Effect.logInfo("Move refused: the turn can't run on the instance for its poster", {
+          conversation: conversation.id,
+          turn: turn.id,
+          member: turn.member.login,
+          reason: message,
+        }).pipe(Effect.andThen(Effect.fail(SupervisorNotReady.make({ message }))));
+      const grants = yield* access
+        .posterGrants(turn.member, turn.credential)
+        .pipe(Effect.catchTag("TurnAccessError", ({ message }) => refused(message)));
+      if (!permits(grants, "operate", conversation.scope))
+        return yield* refused(`${lostAccess(turn, conversation)}.`);
+      yield* places
+        .requireInstance(grants)
+        .pipe(
+          Effect.catchTag("SupervisorNotReady", ({ message }) =>
+            refused(`The turn runs with the access of ${turn.member.login}. ${message}`),
+          ),
+        );
+    });
+
     const move = Effect.fn("Conversations.move")(function* (
       id: ConversationId,
       turnId: TurnId,
@@ -816,7 +859,9 @@ export const conversationsLayer = Layer.effect(
       const turn = turns.find(({ id: candidate }) => candidate === turnId);
       if (turn === undefined) return yield* TurnNotFound.make({ conversation: id, turn: turnId });
       if (!isWaiting(turn)) return yield* TurnNotWaiting.make({ turn: turnId });
-      yield* places.requireInstance;
+      const mover = yield* RequestPermissions;
+      yield* places.requireInstance(mover);
+      yield* requirePoster(conversation, turn);
       const moved = moveToInstance(turn);
       if (!(yield* transitioned(turn, moved))) return yield* TurnNotWaiting.make({ turn: turnId });
       yield* notify(conversation);

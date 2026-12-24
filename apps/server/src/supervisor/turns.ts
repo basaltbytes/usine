@@ -195,16 +195,25 @@ export const turnAccessLayer = Layer.effect(
       operator,
       editor,
     };
+    const postingAccess = (
+      ...[member, credential]: Parameters<TurnAccess["Service"]["posterGrants"]>
+    ) =>
+      authentication
+        .postingAccess(member.id, credential)
+        .pipe(Effect.mapError(({ message }) => TurnAccessError.make({ message })));
     return TurnAccess.of({
+      posterGrants: Effect.fn("Supervisor.posterGrants")(function* (member, credential) {
+        yield* Effect.annotateCurrentSpan({ member: member.login });
+        const { permissions } = yield* postingAccess(member, credential);
+        return permissions;
+      }),
       open: Effect.fn("Supervisor.turnAccess")(function* (member, credential, scope, requests) {
         yield* Effect.annotateCurrentSpan({ member: member.login });
         const refused = ({ message }: { readonly message: string }) =>
           TurnAccessError.make({
             message: `usine couldn't act as ${member.login}: ${message}`,
           });
-        const posting = yield* authentication
-          .postingAccess(member.id, credential)
-          .pipe(Effect.mapError(({ message }) => TurnAccessError.make({ message })));
+        const posting = yield* postingAccess(member, credential);
         const secret = yield* authentication.turnCredential(member.id, scope, credential);
         const access = yield* authentication
           .authenticate(Redacted.value(secret))

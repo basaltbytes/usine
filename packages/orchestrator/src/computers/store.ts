@@ -1,5 +1,6 @@
 import { GitHubUserId } from "@usine/core/access";
 import { ComputerId, ComputerName, HarnessReport } from "@usine/core/computer";
+import { jsonKey } from "@usine/core/json-key";
 import { type Brand, Context, type DateTime, type Effect, Option, Schema } from "effect";
 
 /** A member's computer as the instance last heard from it. */
@@ -21,6 +22,9 @@ export interface Sighting extends Pick<Computer, "member" | "id" | "harnesses"> 
   readonly name: ComputerName;
   readonly at: DateTime.Utc;
 }
+
+/** The key of a member's computer, whose ID identifies it only together with the member. */
+export const computerKey = (member: GitHubUserId, id: ComputerId) => jsonKey([member, id]);
 
 /** The computer store couldn't read or write. */
 export class ComputerStoreError extends Schema.TaggedError<

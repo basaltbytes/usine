@@ -59,19 +59,30 @@ export class HarnessReport extends Schema.Class<
 >(
   // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
   "Computer/HarnessReport",
-)({
-  harness: Harness,
-  /** Whether the harness's binary runs. */
-  found: Schema.Boolean,
-  version: Schema.OptionFromNullOr(Schema.NonEmptyString),
-  /** The oldest version that usine runs turns on. */
-  minimumVersion: Schema.NonEmptyString,
-  meetsMinimum: Schema.Boolean,
-  signedIn: Schema.Boolean,
-  /** `None` when the harness is signed out. */
-  signIn: Schema.OptionFromNullOr(SignInLabel),
-  models: Schema.Array(OfferedModel),
-}) {}
+)(
+  Schema.Struct({
+    harness: Harness,
+    /** Whether the harness's binary runs. */
+    found: Schema.Boolean,
+    version: Schema.OptionFromNullOr(Schema.NonEmptyString),
+    /** The oldest version that usine runs turns on. */
+    minimumVersion: Schema.NonEmptyString,
+    meetsMinimum: Schema.Boolean,
+    signedIn: Schema.Boolean,
+    /** `None` when the harness is signed out. */
+    signIn: Schema.OptionFromNullOr(SignInLabel),
+    models: Schema.Array(OfferedModel),
+  }).check(
+    Schema.makeFilter(
+      ({ found, version, meetsMinimum, signedIn, models }) =>
+        found || (Option.isNone(version) && !meetsMinimum && !signedIn && models.length === 0),
+      { message: "Expected no version, sign-in, or models for a harness that wasn't found" },
+    ),
+    Schema.makeFilter(({ signedIn, signIn }) => signedIn === Option.isSome(signIn), {
+      message: "Expected a sign-in label exactly when the harness is signed in",
+    }),
+  ),
+) {}
 
 /** The instance, at the supervisor placement that it chose at startup. */
 export class InstancePlace extends Schema.TaggedClass<
@@ -109,15 +120,25 @@ export const instancePlace = InstancePlace.make({});
 export class RanOn extends Schema.Class<RanOn, Brand.Brand<"@usine/core/computer/RanOn">>(
   // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
   "Computer/RanOn",
-)({
-  place: Schema.Literals(["instance", "computer"]),
-  /** The computer's name when the turn started, or `None` on the instance. */
-  computer: Schema.OptionFromNullOr(ComputerName),
-  /** The member whose turn it is. */
-  member: OperatorLogin,
-  /** The sign-in that the harness reported, or `None` on the instance. */
-  signIn: Schema.OptionFromNullOr(SignInLabel),
-}) {}
+)(
+  Schema.Struct({
+    place: Schema.Literals(["instance", "computer"]),
+    /** The computer's name when the turn started, or `None` on the instance. */
+    computer: Schema.OptionFromNullOr(ComputerName),
+    /** The member whose turn it is. */
+    member: OperatorLogin,
+    /** The sign-in that the harness reported, or `None` on the instance. */
+    signIn: Schema.OptionFromNullOr(SignInLabel),
+  }).check(
+    Schema.makeFilter(
+      ({ place, computer, signIn }) =>
+        place === "computer"
+          ? Option.isSome(computer)
+          : Option.isNone(computer) && Option.isNone(signIn),
+      { message: "Expected a computer's name on a computer, and no computer or sign-in elsewhere" },
+    ),
+  ),
+) {}
 
 /** Where a turn ran, or `None` before it starts and in records from before places. */
 export const ranOnField = Schema.OptionFromOptionalKey(RanOn).pipe(

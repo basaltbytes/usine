@@ -13,7 +13,7 @@ import { CredentialRoute } from "../capability.ts";
 import type { Harnesses, UnknownHarnessError } from "../registry.ts";
 import type { HostToolServices, HostToolSet } from "../tools.ts";
 import { type SupervisorPlacementKind, SupervisorRolePlacement, SupervisorTools } from "./role.ts";
-import type { SupervisorReply, SupervisorTurn, SupervisorTurnError } from "./turn.ts";
+import type { SupervisorAnswer, SupervisorTurn, SupervisorTurnError } from "./turn.ts";
 
 /**
  * A member's computer, on which its own usine process runs the session. Nothing on the
@@ -44,7 +44,7 @@ export class SupervisorSeat extends Schema.Class<
     ),
     LinkedComputer,
   ]),
-  /** What admission reads: the instance, or a member's computer, where the harness only reads. */
+  /** What admission reads: the instance, or a member's computer, which limits the harness's own tools. */
   placement: SupervisorRolePlacement.pipe(
     Schema.withConstructorDefault(Effect.succeed("orchestrator" as const)),
   ),
@@ -142,7 +142,7 @@ export type RunSupervisorTurn = <Tools extends Record<string, Tool.Any>>(
   tools: Toolkit.Toolkit<Tools> | HostToolSet,
   observe: (event: AgentSessionEvent) => Effect.Effect<void>,
 ) => Effect.Effect<
-  SupervisorReply,
+  SupervisorAnswer,
   SupervisorTurnError | UnknownHarnessError,
   Harnesses | HostToolServices<Tools>
 >;

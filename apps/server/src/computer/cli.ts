@@ -1,23 +1,33 @@
 import { NodeStdio, NodeWS } from "@effect/platform-node";
+import { LINK_MAX_DOWNLOADS, LINK_MAX_FRAME_BYTES } from "@usine/api/computer/link";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { ComputerId, ComputerName } from "@usine/core/computer";
 import { hostLoginLockLayer } from "@usine/executor/host-login-lock";
-import { makeComputerSeats, makeSourceDownloads } from "@usine/executor/supervisor";
 import {
+  directoryName,
+  type DownloadLimits,
+  makeComputerSeats,
+  makeSourceDownloads,
+} from "@usine/executor/supervisor";
+import {
+  ByteSize,
   Config,
   Effect,
   FileSystem,
   Layer,
   Option,
   Path,
+  Predicate,
   Redacted,
   Schema,
   Stdio,
   Stream,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
+import { Socket } from "effect/socket";
 import { hostname } from "node:os";
 import { packageVersion } from "../cli.ts";
+import type { ServerOrigin } from "../deployment.ts";
 import type { ComputerCommand } from "./command.ts";
 import { ComputerStartError } from "./errors.ts";
 import { instanceAt } from "./instance.ts";
@@ -71,6 +81,26 @@ const hostName = Effect.sync(() =>
   ).pipe(Option.getOrElse(() => ComputerName.make("Computer"))),
 );
 
+/** The folder for the files of the instance at `origin`, whose scheme, host, and port name it. */
+export const dataFolder = (home: string, origin: ServerOrigin) =>
+  `${home}/.usine/computer/${directoryName(origin)}`;
+
+/** What one source of an instance can take on this computer. */
+const SOURCE_LIMITS: DownloadLimits = {
+  archive: ByteSize.gibibytes(1),
+  tree: ByteSize.gibibytes(4),
+  concurrency: LINK_MAX_DOWNLOADS,
+};
+
+/** Opens WebSockets that refuse a frame larger than a link's. */
+const webSocketConstructorLayer = Layer.succeed(Socket.WebSocketConstructor)((url, options) => {
+  const { protocols, headers } =
+    Predicate.isString(options) || Array.isArray(options)
+      ? { protocols: options, headers: {} }
+      : { protocols: options?.protocols, headers: options?.headers ?? {} };
+  return new NodeWS.WebSocket(url, protocols, { headers, maxPayload: LINK_MAX_FRAME_BYTES });
+});
+
 /**
  * Runs `usine computer`: keeps this computer's link to the instance open, and runs the supervisor
  * turns of its member with the Claude Code or Codex sign-in that is here. It ends when the instance
@@ -86,8 +116,7 @@ export const computerCommand = Effect.fnUntraced(
     const home = yield* Config.String("HOME").pipe(Effect.orDie);
     // Each instance has its own folder, since conversations and computers are the instance's.
     const root = Option.match(command.data, {
-      onNone: () =>
-        path.join(home, ".usine", "computer", new URL(origin).host.replaceAll(/[^\w.-]/gu, "_")),
+      onNone: () => dataFolder(home, origin),
       onSome: (directory) => path.resolve(directory),
     });
     const id = yield* fs.makeDirectory(root, { recursive: true, mode: 0o700 }).pipe(
@@ -112,16 +141,21 @@ export const computerCommand = Effect.fnUntraced(
         ComputerStartError.make({ message: `Can't use the harness binaries: ${message}` }),
       ),
     );
-    const downloads = yield* makeSourceDownloads(path.join(root, "sources"), instance.sources(id));
+    const downloads = yield* makeSourceDownloads(
+      path.join(root, "sources"),
+      instance.sources(id),
+      SOURCE_LIMITS,
+    );
     return yield* keepLinked(
       { origin, token, id, name, version },
       { seats, downloads, instance },
       instance,
     );
   },
+  Effect.scoped,
   Effect.provide([
     harnessesLive.pipe(Layer.provideMerge(hostLoginLockLayer)),
     NodeStdio.layer,
-    NodeWS.layerWebSocketConstructor,
+    webSocketConstructorLayer,
   ]),
 );

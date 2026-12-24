@@ -8,7 +8,8 @@ import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessReady } from "@usine/core/agent/capability";
 import { AgentSessionId } from "@usine/core/agent/session";
 import { HarnessReport } from "@usine/core/computer";
-import { ConfigProvider, Effect, FileSystem, Option } from "effect";
+import { ConfigProvider, Effect, Exit, Fiber, FileSystem, Option, Schedule, Scope } from "effect";
+import { TestClock } from "effect/testing";
 import { makeComputerSeats } from "../../src/supervisor/supervisor.ts";
 
 const claude = Harness.make("claude");
@@ -132,24 +133,56 @@ describe("the supervisor on a member's computer", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.live(
-    "runs the binary that the member set, and this process's PATH without a login shell",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "computer-" });
-        const chosen = `${root}/claude-next`;
-        yield* fs.writeFileString(chosen, "#!/bin/sh\n");
-        const seats = yield* seatsWith(
-          root,
-          { HOME: "/home/ada", SHELL: `${root}/missing-shell`, PATH: "/usr/bin:/bin" },
-          [],
-          new Map([[claude, chosen]]),
+  it.effect("uses this process's PATH when the login shell hangs", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "computer-" });
+      const shell = `${root}/shell`;
+      yield* fs.writeFileString(shell, `#!/bin/sh\n: > ${root}/started\nexec sleep 600\n`);
+      yield* fs.chmod(shell, 0o755);
+      const seats = yield* seatsWith(
+        root,
+        { HOME: "/home/ada", SHELL: shell, PATH: "/usr/bin:/bin" },
+        [],
+      ).pipe(Effect.forkScoped);
+      yield* fs
+        .exists(`${root}/started`)
+        .pipe(
+          Effect.repeat({ until: (started) => started, schedule: Schedule.spaced("10 millis") }),
+          TestClock.withLive,
         );
-        const { environment } = yield* Effect.scoped(seats.open(request));
-        assert.strictEqual(environment["PATH"], `${root}/bin:/usr/bin:/bin`);
-        const linked = yield* fs.readLink(`${root}/bin/claude`);
-        assert.strictEqual(linked, chosen);
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      yield* TestClock.adjust("10 seconds");
+      const { open } = yield* Fiber.join(seats);
+      const { environment } = yield* Effect.scoped(open(request));
+      assert.strictEqual(environment["PATH"], "/usr/bin:/bin");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("runs the binary that the member set, and removes only its own link", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "computer-" });
+      const chosen = `${root}/claude-next`;
+      yield* fs.writeFileString(chosen, "#!/bin/sh\n");
+      yield* fs.makeDirectory(`${root}/bin`);
+      yield* fs.writeFileString(`${root}/bin/unrelated`, "#!/bin/sh\n");
+      const process = yield* Scope.make();
+      const seats = yield* seatsWith(
+        root,
+        { HOME: "/home/ada", SHELL: `${root}/missing-shell`, PATH: "/usr/bin:/bin" },
+        [],
+        new Map([[claude, chosen]]),
+      ).pipe(Scope.provide(process));
+      const { environment } = yield* Effect.scoped(seats.open(request));
+      const [directory, ...inherited] = String(environment["PATH"]).split(":");
+      assert.deepStrictEqual(inherited, ["/usr/bin", "/bin"]);
+      const linked = yield* fs.readLink(`${directory}/claude`);
+      assert.strictEqual(linked, chosen);
+      yield* Scope.close(process, Exit.void);
+      const left = yield* fs.readDirectory(root);
+      assert.sameMembers(left, ["bin", "claude-next", "conversations"]);
+      const program = yield* fs.exists(`${root}/bin/unrelated`);
+      assert.isTrue(program, "the member's own programs stay");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

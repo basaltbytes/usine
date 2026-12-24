@@ -1,0 +1,344 @@
+// @module-tag timing
+import { NodeCrypto, NodeServices, NodeWS } from "@effect/platform-node";
+import { assert, describe, it } from "@effect/vitest";
+import {
+  type ComputerMessage,
+  decodeInstanceFrame,
+  encodeComputerFrame,
+  type InstanceMessage,
+  LINK_MAX_DOWNLOADS,
+  LINK_MAX_FRAME_BYTES,
+  LINK_PATH,
+  LINK_PING_MILLIS,
+  LINK_PROTOCOL,
+  sourcePath,
+} from "@usine/api/computer/link";
+import { administratorPermissions, PermissionGrant } from "@usine/core/access";
+import { Harness } from "@usine/core/agent/brain";
+import { ComputerName, HarnessReport } from "@usine/core/computer";
+import { MessageCode } from "@usine/core/message";
+import { OperationName, PluginName } from "@usine/core/plugin";
+import { PluginOperations } from "@usine/orchestrator/plugins/operations";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Option,
+  Queue,
+  Redacted,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
+import { SecureRandom } from "effect/crypto";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { Socket } from "effect/socket";
+import { TestClock } from "effect/testing";
+import { SESSION_COOKIE } from "../../src/auth/cookies.ts";
+import { OperationId, TokenName } from "../../src/auth/model.ts";
+import { alice } from "../auth/fixture.ts";
+import { linkToken } from "../auth/requests.ts";
+import {
+  alpha,
+  laptopId,
+  onLaptop,
+  repository,
+  revision,
+  serve,
+  serveWith,
+  text,
+  untilState,
+} from "./fixture.ts";
+
+const TIMEOUT = 60_000;
+const platform = Effect.provide([
+  NodeServices.layer,
+  NodeCrypto.layer,
+  FetchHttpClient.layer,
+  NodeWS.layerWebSocketConstructor,
+]);
+
+const operator = (["read", "operate"] as const).map((permission) =>
+  PermissionGrant.make({ permission, scope: alpha }),
+);
+
+/** The link of a computer that a test speaks for, without a harness. */
+const openLink = Effect.fn(function* (origin: string, token: Redacted.Redacted<string>) {
+  const socket = yield* Socket.makeWebSocket(`${origin.replace("http", "ws")}${LINK_PATH}`, {
+    headers: { authorization: `Bearer ${Redacted.value(token)}` },
+  });
+  const pull = yield* Socket.readerString(socket);
+  const { write } = yield* socket.writer;
+  const inbox = yield* Queue.unbounded<InstanceMessage>();
+  const closed = yield* Deferred.make<number>();
+  yield* pull.pipe(
+    Effect.flatMap((frames) => Effect.forEach(frames, (frame) => decodeInstanceFrame(frame))),
+    Effect.flatMap((messages) => Queue.offerAll(inbox, messages)),
+    Effect.forever,
+    Effect.catchTag("SocketError", ({ reason }) =>
+      Deferred.succeed(closed, reason._tag === "SocketCloseError" ? reason.code : 0),
+    ),
+    Effect.forkScoped,
+  );
+  const send = (message: ComputerMessage) =>
+    Effect.flatMap(encodeComputerFrame(message), (frame) => write(frame));
+  const take = (tag: InstanceMessage["_tag"]) =>
+    Queue.take(inbox).pipe(Effect.repeat({ until: ({ _tag }) => _tag === tag }));
+  const hello = send({
+    _tag: "Hello",
+    protocol: LINK_PROTOCOL,
+    version: "0.0.0-test",
+    computer: laptopId,
+    name: ComputerName.make("Laptop"),
+    harnesses: [],
+  }).pipe(Effect.andThen(take("Welcome")));
+  /** Waits until the instance closes the link with `code`. */
+  const closesWith = (code: number) =>
+    Effect.map(Deferred.await(closed), (actual) => assert.strictEqual(actual, code));
+  return { write, send, take, hello, closed, closesWith };
+});
+
+const recheck = OperationName.make("tool.recheck");
+const plugins = Layer.mock(PluginOperations)({
+  loaded: [
+    {
+      plugin: PluginName.make("tool"),
+      label: "Check again",
+      descriptor: {
+        name: recheck,
+        label: MessageCode.make("tool.recheck_label"),
+        parameters: Schema.Struct({}),
+        permission: "read",
+        scope: "repository",
+        confirm: false,
+      },
+    },
+  ],
+});
+
+describe("the token of a computer's link", () => {
+  it.live(
+    "must be a device token that lists every operation that its member can call",
+    () =>
+      Effect.gen(function* () {
+        const { origin, services, signIn } = yield* serveWith({ plugins });
+        const { authentication } = services;
+        const http = yield* HttpClient.HttpClient;
+        /** Asks for a link with the credential in `header`, and expects `status`. */
+        const expectStatus = Effect.fn(function* (
+          header: Readonly<Record<string, string>>,
+          status: number,
+          reason: string,
+        ) {
+          const answer = yield* http.execute(
+            HttpClientRequest.get(`${origin}${LINK_PATH}`).pipe(
+              HttpClientRequest.setHeaders(header),
+            ),
+          );
+          assert.strictEqual(answer.status, status, reason);
+        });
+        const bearer = (secret: Redacted.Redacted<string>) => ({
+          authorization: `Bearer ${Redacted.value(secret)}`,
+        });
+
+        const link = yield* authentication.link;
+        const browser = yield* authentication.consumeLink(linkToken(link), Option.none());
+        const session = Redacted.value(browser.secret);
+        const page = { cookie: `${SESSION_COOKIE}=${session}` };
+        yield* expectStatus(page, 403, "a page in the member's browser can't open a link");
+        yield* expectStatus(bearer(browser.secret), 403, "a session isn't a device's token");
+
+        const everything = {
+          name: TokenName.make("Laptop"),
+          scopes: administratorPermissions,
+          operations: Option.none(),
+          expiresAt: Option.none(),
+          pluginOperations: [recheck],
+        };
+        const declared = new Map([[recheck, "read" as const]]);
+        const limited = yield* authentication.createToken(
+          session,
+          { ...everything, operations: Option.some([OperationId.make("computer.computers")]) },
+          declared,
+        );
+        yield* expectStatus(bearer(limited.secret), 403, "a list of operations is a ceiling");
+        const { token } = yield* signIn(alice);
+        yield* expectStatus(bearer(token), 403, "the token doesn't list the plugin's");
+        const complete = yield* authentication.createToken(session, everything, declared);
+        yield* expectStatus(bearer(complete.secret), 426, "the link is a WebSocket");
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  it.effect(
+    "closes an open link once it is revoked, or its member has more access",
+    () =>
+      Effect.gen(function* () {
+        let grants: ReadonlyArray<PermissionGrant> = operator;
+        const { origin, services, signIn } = yield* serveWith({ permissions: () => grants });
+        const { token } = yield* signIn(alice);
+        const revoked = yield* openLink(origin, token);
+        yield* revoked.hello;
+        yield* TestClock.adjust(Duration.millis(LINK_PING_MILLIS));
+        yield* revoked.take("Ping");
+        const [stored] = yield* services.store.tokens(alice.id);
+        assert(stored !== undefined);
+        yield* services.store.revoke(alice.id, stored.id);
+        yield* TestClock.adjust(Duration.millis(LINK_PING_MILLIS));
+        yield* revoked.closesWith(4004);
+
+        const again = yield* signIn(alice);
+        const promoted = yield* openLink(origin, again.token);
+        yield* promoted.hello;
+        grants = administratorPermissions;
+        yield* TestClock.adjust(Duration.millis(LINK_PING_MILLIS));
+        yield* promoted.closesWith(4004);
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  it.live(
+    "is checked again before each turn, which waits when it no longer covers its member",
+    () =>
+      Effect.gen(function* () {
+        let grants: ReadonlyArray<PermissionGrant> = operator;
+        const { origin, signIn } = yield* serveWith({ permissions: () => grants });
+        const { client, token } = yield* signIn(alice);
+        const link = yield* openLink(origin, token);
+        yield* link.hello;
+        grants = administratorPermissions;
+        const { conversation } = yield* client.conversation.startConversation({
+          payload: { scope: alpha, message: { ...text("What needs me?"), place: onLaptop } },
+        });
+        yield* untilState(client, conversation.id, "Waiting");
+        yield* link.closesWith(4004);
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+});
+
+it.live(
+  "renames a member's computer, and answers a check with its next report",
+  () =>
+    Effect.gen(function* () {
+      const { origin, signIn } = yield* serve;
+      const { client, token } = yield* signIn(alice);
+      const link = yield* openLink(origin, token);
+      yield* link.hello;
+      const params = { computer: laptopId };
+      const name = ComputerName.make("Studio");
+      yield* client.computer.renameComputer({ params, payload: { name } });
+      const { computers } = yield* client.computer.computers();
+      assert.deepStrictEqual(
+        computers.map((listed) => listed.name),
+        [name],
+      );
+      const checking = yield* client.computer.checkComputer({ params }).pipe(Effect.forkScoped);
+      yield* link.take("CheckHarnesses");
+      const report = HarnessReport.make({
+        harness: Harness.make("codex"),
+        found: true,
+        version: Option.some("0.177.1"),
+        minimumVersion: "0.164.0",
+        meetsMinimum: true,
+        signedIn: false,
+        signIn: Option.none(),
+        models: [],
+      });
+      yield* link.send({ _tag: "HarnessesChecked", harnesses: [report] });
+      const checked = yield* Fiber.join(checking);
+      assert.deepStrictEqual(checked.harnesses, [report]);
+    }).pipe(Effect.scoped, platform),
+  TIMEOUT,
+);
+
+describe("the limits of a computer's link", () => {
+  it.effect(
+    "closes a link that never says hello, and one that goes silent",
+    () =>
+      Effect.gen(function* () {
+        const { origin, signIn } = yield* serve;
+        const { token } = yield* signIn(alice);
+        const mute = yield* openLink(origin, token);
+        // The server can start its deadline only after the test's socket opened.
+        yield* TestClock.adjust("30 seconds").pipe(
+          Effect.andThen(TestClock.withLive(Effect.sleep("10 millis"))),
+          Effect.andThen(Deferred.isDone(mute.closed)),
+          Effect.repeat({ until: (done) => done }),
+        );
+        const silent = yield* openLink(origin, token);
+        yield* silent.hello;
+        for (let ping = 0; ping < 3; ping += 1) {
+          yield* TestClock.adjust(Duration.millis(LINK_PING_MILLIS));
+          yield* silent.take("Ping");
+        }
+        yield* TestClock.adjust(Duration.millis(LINK_PING_MILLIS));
+        yield* silent.closesWith(4003);
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  it.live(
+    "closes a link on a frame larger than any message",
+    () =>
+      Effect.gen(function* () {
+        const { origin, signIn } = yield* serve;
+        const { token } = yield* signIn(alice);
+        const link = yield* openLink(origin, token);
+        yield* link.hello;
+        yield* link.write("x".repeat(LINK_MAX_FRAME_BYTES + 1));
+        yield* link.closesWith(1009);
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  it.live(
+    "sends a computer only so many sources at once",
+    () =>
+      Effect.gen(function* () {
+        const { origin, signIn, sources } = yield* serve;
+        const fs = yield* FileSystem.FileSystem;
+        const random = yield* SecureRandom.SecureRandom;
+        // Larger than the buffers in between, so an archive that nobody reads stays on its way.
+        const block = yield* random.randomBytes(1024 * 1024);
+        yield* Stream.make(block).pipe(
+          Stream.repeat(Schedule.recurs(39)),
+          Stream.run(fs.sink(`${sources}/large.bin`)),
+        );
+        const { client, token } = yield* signIn(alice);
+        const link = yield* openLink(origin, token);
+        yield* link.hello;
+        yield* client.conversation.startConversation({
+          payload: { scope: alpha, message: { ...text("Read it"), place: onLaptop } },
+        });
+        yield* link.take("OpenSeat");
+        const http = yield* HttpClient.HttpClient;
+        const download = http.execute(
+          HttpClientRequest.get(`${origin}${sourcePath(laptopId, repository, revision)}`).pipe(
+            HttpClientRequest.bearerToken(token),
+          ),
+        );
+        const running = yield* Effect.replicateEffect(download, LINK_MAX_DOWNLOADS);
+        assert.isTrue(running.every(({ status }) => status === 200));
+        const refused = yield* download;
+        assert.strictEqual(refused.status, 429);
+        yield* Effect.forEach(running, ({ stream }) => Stream.runDrain(stream), {
+          concurrency: "unbounded",
+        });
+        const later = yield* download.pipe(
+          Effect.repeat({
+            until: ({ status }) => status === 200,
+            schedule: Schedule.spaced("25 millis"),
+          }),
+          Effect.timeout("5 seconds"),
+          Effect.forkScoped,
+        );
+        const answer = yield* Fiber.join(later);
+        yield* Stream.runDrain(answer.stream);
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+});

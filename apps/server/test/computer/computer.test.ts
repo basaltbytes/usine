@@ -4,7 +4,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { LINK_PATH, LINK_PROTOCOL, sourcePath } from "@usine/api/computer/link";
 import { PermissionGrant } from "@usine/core/access";
 import { RunId } from "@usine/core/run";
-import { Effect, Option, Redacted, Schedule, Schema } from "effect";
+import { DateTime, Effect, Option, Redacted, Schedule, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { Socket } from "effect/socket";
 import { TokenName } from "../../src/auth/model.ts";
@@ -203,6 +203,44 @@ describe("a supervisor turn on a member's computer", () => {
   );
 
   it.live(
+    "stops the harness's process when a member cancels the turn",
+    () =>
+      Effect.gen(function* () {
+        const { ask, client, laptop, start } = yield* setup;
+        yield* start;
+        yield* connected(client);
+        const conversation = yield* ask("WAIT");
+        const log = yield* laptop.log.pipe(
+          Effect.repeat({
+            until: (entries) => entries.some(({ prompt }) => prompt !== undefined),
+            schedule: Schedule.spaced("25 millis"),
+          }),
+        );
+        const { pid } = lastTurn(log.filter(({ thread }) => thread !== undefined));
+        assert(pid !== undefined);
+        const running = Effect.sync(() => {
+          try {
+            return process.kill(pid, 0);
+          } catch {
+            return false;
+          }
+        });
+        const before = yield* running;
+        assert.isTrue(before);
+        const { turns } = yield* client.conversation.conversation({ params: { conversation } });
+        yield* client.conversation.cancelTurn({
+          params: { conversation, turn: lastTurn(turns).id },
+        });
+        yield* untilState(client, conversation, "Canceled");
+        yield* running.pipe(
+          Effect.repeat({ until: (alive) => !alive, schedule: Schedule.spaced("25 millis") }),
+          Effect.timeout("10 seconds"),
+        );
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  it.live(
     "never runs another member's message on the computer",
     () =>
       Effect.gen(function* () {
@@ -237,17 +275,29 @@ describe("a supervisor turn on a member's computer", () => {
   );
 
   it.live(
-    "fails with the harness's usage limit as data",
+    "fails with the harness's usage limit as data, and tells no member whose account it is",
     () =>
       Effect.gen(function* () {
-        const { ask, client, start } = yield* setup;
+        const { ask, client, origin, signIn, start } = yield* setup;
         yield* start;
         yield* connected(client);
         const conversation = yield* ask("LIMIT");
         const { turns } = yield* untilState(client, conversation, "Failed");
         const { state } = lastTurn(turns);
         assert(state._tag === "Failed");
-        assert.strictEqual(state.failure._tag, "LimitReached");
+        assert(state.failure._tag === "LimitReached");
+        const resets = DateTime.makeUnsafe(1_800_000_000_000);
+        assert.deepStrictEqual(state.failure.resetsAt, Option.some(resets));
+        const other = yield* signIn(bob);
+        const http = yield* HttpClient.HttpClient;
+        const answer = yield* http.execute(
+          HttpClientRequest.get(`${origin}/api/conversations/${conversation}/events`).pipe(
+            HttpClientRequest.bearerToken(other.token),
+          ),
+        );
+        const events = yield* answer.text;
+        assert.include(events, '"PoolRateLimitsUpdated"');
+        assert.notInclude(events, "ada@example.com");
       }).pipe(Effect.scoped, platform),
     TIMEOUT,
   );

@@ -6,7 +6,8 @@ import { assert, describe, it } from "@effect/vitest";
 import { HarnessReport } from "@usine/core/computer";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { WorkerName } from "@usine/core/worker";
-import { Effect, FileSystem, Layer, Option, Schema, Stream } from "effect";
+import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Schema, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { LocalProcess } from "../../src/child-host/child-host.ts";
 import { catalog, HarnessCatalog } from "../../src/harness/catalog.ts";
 import { Harnesses } from "../../src/harness/registry.ts";
@@ -19,13 +20,17 @@ import { meetsMinimum } from "../../src/harness/version.ts";
 import { HostLoginLock } from "../../src/runtime.ts";
 
 const EMAIL = "ada@example.com";
+const chatgptPlus = { type: "chatgpt", email: EMAIL, planType: "plus" };
 
-/** A `claude` or `codex` on `PATH` that prints `version`, and Claude Code's login status. */
+/**
+ * A `claude` or `codex` on `PATH` that prints `version`, and Claude Code's login status. It appends
+ * its arguments to `calls` in the home folder.
+ */
 const installed = (command: string, version: string, status = "{}") =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const directory = yield* fs.makeTempDirectoryScoped();
-    const script = `#!/bin/sh\ncase "$*" in *--version*) echo '${version}';; *) echo '${status}';; esac\n`;
+    const script = `#!/bin/sh\necho "$*" >> '${directory}/calls'\ncase "$*" in *--version*) echo '${version}';; *) echo '${status}';; esac\n`;
     yield* fs.writeFileString(`${directory}/${command}`, script, { mode: 0o755 });
     return ProbeTarget.make({
       host: LocalProcess.make(),
@@ -66,7 +71,7 @@ const sdk = Layer.succeed(ClaudeSdk)({
   }),
 });
 
-const appServer = (account: Schema.Json) =>
+const appServer = (account: Effect.Effect<Schema.Json>) =>
   Layer.succeed(CodexAppServer)({
     stop: () => Effect.void,
     open: () =>
@@ -75,18 +80,20 @@ const appServer = (account: Schema.Json) =>
         notify: () => Effect.void,
         notifications: Stream.empty,
         request: (_operation: string, method: string) =>
-          Effect.succeed<Schema.Json>(
-            method === "account/read"
-              ? { account, requiresOpenaiAuth: true }
-              : method === "model/list"
-                ? {
-                    data: [
-                      { id: "gpt-6-astra", model: "gpt-6-astra", displayName: "GPT-6 Astra" },
-                      { id: "gpt-old", model: "gpt-old", displayName: "Old", hidden: true },
-                    ],
-                    nextCursor: null,
-                  }
-                : {},
+          Effect.map(
+            method === "account/read" ? account : Effect.succeed(null),
+            (signedIn): Schema.Json =>
+              method === "account/read"
+                ? { account: signedIn, requiresOpenaiAuth: true }
+                : method === "model/list"
+                  ? {
+                      data: [
+                        { id: "gpt-6-astra", model: "gpt-6-astra", displayName: "GPT-6 Astra" },
+                        { id: "gpt-old", model: "gpt-old", displayName: "Old", hidden: true },
+                      ],
+                      nextCursor: null,
+                    }
+                  : {},
           ),
       }),
   });
@@ -109,9 +116,13 @@ describe("the report of a member's computer", () => {
         claude.models.map(({ id, label }) => `${id}: ${label}`),
         ["sonnet: Sonnet 5.5"],
       );
+      const fs = yield* FileSystem.FileSystem;
+      const calls = yield* fs.readFileString(`${claudeTarget.environment["HOME"]}/calls`);
+      // An API key in the member's settings file would show as the login, but no session uses it.
+      assert.include(calls, "--setting-sources= auth status --json\n");
       const codexTarget = yield* installed("codex", "codex-cli 0.177.1");
       const chatgpt = yield* inspect(codex, codexTarget).pipe(
-        Effect.provide(appServer({ type: "chatgpt", email: EMAIL, planType: "plus" })),
+        Effect.provide(appServer(Effect.succeed(chatgptPlus))),
       );
       assert.strictEqual(Option.getOrNull(chatgpt.signIn), "ChatGPT Plus");
       assert.deepStrictEqual(
@@ -122,6 +133,24 @@ describe("the report of a member's computer", () => {
         HarnessReport.pipe(Schema.Array, Schema.toCodecJson, Schema.fromJsonString),
       )([claude, chatgpt]);
       assert.notInclude(sent, EMAIL);
+    }).pipe(run, Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped),
+  );
+
+  it.effect("reports a harness whose sign-in check never answers as signed out", () =>
+    Effect.gen(function* () {
+      const target = yield* installed("codex", "codex-cli 0.177.1");
+      const asked = yield* Deferred.make<void>();
+      const stalled = Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never));
+      const inspecting = yield* inspect(codex, target).pipe(
+        Effect.provide(appServer(stalled)),
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(asked);
+      yield* TestClock.adjust("44 seconds");
+      assert.isUndefined(inspecting.pollUnsafe());
+      yield* TestClock.adjust("1 second");
+      const report = yield* Fiber.join(inspecting);
+      assert.deepInclude(report, { found: true, meetsMinimum: true, signedIn: false });
     }).pipe(run, Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped),
   );
 
@@ -137,7 +166,7 @@ describe("the report of a member's computer", () => {
       const missing = yield* inspect(claudeCode, out);
       assert.deepInclude(missing, { found: false, meetsMinimum: false });
     }).pipe(
-      Effect.provide([sdk, appServer(null)]),
+      Effect.provide([sdk, appServer(Effect.succeed(null))]),
       run,
       Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped,
@@ -160,7 +189,7 @@ describe("the report of a member's computer", () => {
       assert(refused._tag === "HarnessUnavailableError");
       assert.include(refused.message, "Codex 0.100.0. Update it to 0.164.0 or later.");
     }).pipe(
-      Effect.provide(appServer({ type: "chatgpt", email: EMAIL, planType: "plus" })),
+      Effect.provide(appServer(Effect.succeed(chatgptPlus))),
       Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped,
     ),

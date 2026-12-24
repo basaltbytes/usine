@@ -60,14 +60,18 @@ const loginShellPath = Effect.fn("SupervisorComputer.loginShellPath")(function* 
   return Option.getOrElse(path, () => inherited);
 });
 
-/** Links each binary that the member set under its harness's name, and returns their directory. */
+/**
+ * Links each binary that the member set under its harness's name, in a new directory under `root`
+ * that the scope removes, and returns that directory.
+ */
 const linkBinaries = Effect.fn("SupervisorComputer.linkBinaries")(function* (
-  directory: string,
+  root: string,
   binaries: ReadonlyMap<Harness, string>,
 ) {
   const fs = yield* FileSystem.FileSystem;
-  yield* fs.remove(directory, { recursive: true, force: true });
-  yield* fs.makeDirectory(directory, { recursive: true });
+  yield* fs.makeDirectory(root, { recursive: true });
+  // The member can choose a `root` that has other files, so only this new directory is usine's.
+  const directory = yield* fs.makeTempDirectoryScoped({ directory: root, prefix: "binaries-" });
   yield* Effect.forEach(
     binaries,
     ([harness, binary]) =>
@@ -80,12 +84,14 @@ const linkBinaries = Effect.fn("SupervisorComputer.linkBinaries")(function* (
         ),
     { discard: true },
   );
+  return directory;
 });
 
 /**
  * The environment of a harness on a member's computer: the variables that every harness session
  * gets, without the model keys and base URLs that the member's shell can hold, so the harness uses
- * its stored sign-in. `PATH` is the login shell's, after the binaries that the member set.
+ * its stored sign-in. `PATH` is the login shell's, after the binaries that the member set, whose
+ * links last until the scope closes.
  */
 export const computerEnvironment = Effect.fn("SupervisorComputer.environment")(function* ({
   root,
@@ -94,14 +100,13 @@ export const computerEnvironment = Effect.fn("SupervisorComputer.environment")(f
   const environment = yield* allowlistedEnvironment(HOST_ENVIRONMENT_ALLOWLIST);
   const path = yield* loginShellPath(environment);
   if (binaries.size === 0) return { ...environment, PATH: path };
-  const directory = `${root}/bin`;
-  yield* linkBinaries(directory, binaries);
+  const directory = yield* linkBinaries(root, binaries);
   return { ...environment, PATH: `${directory}:${path}` };
 });
 
 /**
- * Supervisor seats on a member's computer, on which the harness only reads the conversation's
- * directory. `inspect` reports each harness that can run there, without a model call.
+ * Supervisor seats on a member's computer, on which the harness gets only the `read` tools. They
+ * last until the scope closes. `inspect` reports each harness that can run there, without a model call.
  */
 export const makeComputerSeats = Effect.fn("SupervisorComputer.make")(function* (
   options: ComputerSeatOptions,

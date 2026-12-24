@@ -30,9 +30,9 @@ For each worker kind, the durable session binds the prepared workspace’s `RunS
 
 ## Supervisor on a member's computer
 
-`makeComputerSeats({ root, binaries })` opens the seats of `usine computer`, with the same `LocalProcess`, login lock, and working directories as the host placement. The harness only reads there. Its environment is the allowlist of local attempts without the model keys and base URLs, with the `PATH` of the member's login shell. `binaries` sets the path of a harness instead of the one on `PATH`. `inspect` reports each harness without a model call.
+`makeComputerSeats({ root, binaries })` opens the seats of `usine computer`, with the same `LocalProcess`, login lock, and working directories as the host placement. Its `tools` are `read`: usine refuses Claude Code every path outside the working directory, and Codex runs in its own sandbox, which stops writes and network access but not reads elsewhere on the computer. The environment is the allowlist of local attempts without the model keys and base URLs, with the `PATH` of the member's login shell. `binaries` sets the path of a harness instead of the one on `PATH`, with links in a new directory under `root` that the scope removes. `inspect` reports each harness without a model call.
 
-`makeSourceDownloads(root, read)` keeps one exported tree per repository and revision. `hold(repository, revision)` downloads the archive once, however many turns ask for it, and keeps the tree until the scope closes. It also removes the repository's other revisions, except those that a turn holds.
+`makeSourceDownloads(root, read, limits)` keeps one exported tree per repository and revision. `hold(repository, revision)` downloads the archive once, however many turns ask for it, and keeps the tree until the scope closes. `limits` sets the largest archive and unpacked tree, and how many archives download at once. It also removes the repository's other revisions, except those that a turn holds.
 
 ## Supervisor sandbox
 

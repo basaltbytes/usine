@@ -59,11 +59,11 @@ A member can [run supervisor turns on their own computer](/guides/run-the-superv
 
 | Action | Who can do it |
 | --- | --- |
-| Connect a computer | A member with their own device token that has all of the member's access. The instance refuses a browser session, the local admin token, and a token with narrower scopes or an operation ceiling. It closes the connection when the token is revoked, expires, or changes. |
+| Connect a computer | A member with their own device token that has all of the member's access. The instance refuses a browser session, the local admin token, a token with narrower scopes or an operation ceiling, and a token that doesn't list every plugin operation that the member can call. It makes the same check every 15 seconds and before each turn, and closes the connection of a token that fails it, such as after it's revoked or expires, or after the member gets more access. |
 | List, rename, check, or remove a computer | Its own member only. For everyone else, including instance admins, the computer doesn't exist (HTTP 404 `conversation.computer_not_found`). |
 | Run a turn on a computer | Its own member only, with `operate` on the conversation's scope. A message from another member, an event turn, or a turn that no member posted runs on the instance. |
 | Cancel a waiting or running turn | A member with `operate` on the conversation's scope. |
-| Move a waiting turn to the instance | A member with `operate` on the scope who can also post to the instance's supervisor. If that supervisor runs on the host, this needs instance `admin`. |
+| Move a waiting turn to the instance | A member with `operate` on the scope who can also post to the instance's supervisor. The member who posted the turn must be able to post there too, because the turn runs with their access. If that supervisor runs on the host, both need instance `admin`. |
 | Download a repository's source | The computer of an open turn that reads that repository, at the turn's revision. |
 
 A turn's tool calls run on the instance with the posting member's access, wherever the harness runs.

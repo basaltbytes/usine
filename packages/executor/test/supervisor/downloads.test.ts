@@ -2,37 +2,49 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
-import { Effect, Exit, FileSystem, Scope, Stream } from "effect";
+import { ByteSize, Effect, Exit, FileSystem, Scope, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { makeSourceDownloads } from "../../src/supervisor/downloads.ts";
+import { type DownloadLimits, makeSourceDownloads } from "../../src/supervisor/downloads.ts";
 
 const repository = RepositoryName.make("acme/demo");
 const first = CommitSha.make("1".repeat(40));
 const second = CommitSha.make("2".repeat(40));
 
 describe("the sources of a member's computer", () => {
+  const limits: DownloadLimits = {
+    archive: ByteSize.mebibytes(1),
+    tree: ByteSize.mebibytes(1),
+    concurrency: 2,
+  };
   /** Downloads whose archive of each revision holds a README that names it. */
-  const downloads = Effect.fn(function* (corrupt: boolean) {
+  const downloads = Effect.fn(function* (
+    corrupt: boolean,
+    changed: Partial<DownloadLimits> = {},
+    content: (revision: string) => string = (revision) => revision,
+  ) {
     const fs = yield* FileSystem.FileSystem;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-downloads-" });
     const read: Array<string> = [];
-    const service = yield* makeSourceDownloads(`${root}/sources`, (_, revision) =>
-      Stream.unwrap(
-        Effect.gen(function* () {
-          read.push(revision);
-          if (corrupt) return Stream.make(new TextEncoder().encode("not an archive"));
-          const tree = `${root}/${revision}`;
-          yield* fs.makeDirectory(tree);
-          yield* fs.writeFileString(`${tree}/README.md`, revision);
-          const archive = yield* spawner.spawn(
-            ChildProcess.make("tar", ["-czf", "-", "-C", tree, "."]),
-          );
-          return archive.stdout;
-        }),
-      ),
+    const service = yield* makeSourceDownloads(
+      `${root}/sources`,
+      (_, revision) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            read.push(revision);
+            if (corrupt) return Stream.make(new TextEncoder().encode("not an archive"));
+            const tree = `${root}/${revision}`;
+            yield* fs.makeDirectory(tree);
+            yield* fs.writeFileString(`${tree}/README.md`, content(revision));
+            const archive = yield* spawner.spawn(
+              ChildProcess.make("tar", ["-czf", "-", "-C", tree, "."]),
+            );
+            return archive.stdout;
+          }),
+        ),
+      { ...limits, ...changed },
     );
-    return { read, service };
+    return { read, root, service };
   });
 
   it.live("downloads a revision once, and drops an older one that no turn holds", () =>
@@ -66,6 +78,28 @@ describe("the sources of a member's computer", () => {
       assert.match(failed.message, /Can't unpack the source of acme\/demo/u);
       yield* Effect.flip(service.hold(repository, first));
       assert.lengthOf(read, 2);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("stops a download at the size of its archive, and of its unpacked tree", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const large = yield* downloads(false, { archive: ByteSize.bytes(16) });
+      const refused = yield* Effect.flip(large.service.hold(repository, first));
+      assert.include(
+        refused.message,
+        "Can't download the source of acme/demo: the archive is larger",
+      );
+      // Zeros compress to almost nothing, as an archive made to fill a disk does.
+      const bomb = yield* downloads(false, {}, () => "0".repeat(4 * 1024 * 1024));
+      const stopped = yield* Effect.flip(bomb.service.hold(repository, first));
+      assert.include(
+        stopped.message,
+        "Can't unpack the source of acme/demo: the unpacked source is larger",
+      );
+      const [trees] = yield* fs.readDirectory(`${bomb.root}/sources`);
+      const left = yield* fs.readDirectory(`${bomb.root}/sources/${trees}`);
+      assert.isEmpty(left);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

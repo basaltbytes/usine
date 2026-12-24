@@ -6,7 +6,7 @@ import {
   SupervisorPlacement,
   SupervisorUnavailable,
 } from "@usine/agents/supervisor";
-import { type GitHubUserId, RequestPermissions } from "@usine/core/access";
+import { type GitHubUserId, type PermissionGrant, RequestPermissions } from "@usine/core/access";
 import type { BrainSpec } from "@usine/core/agent/brain";
 import { ComputerPlace, instancePlace, type Place, RanOn } from "@usine/core/computer";
 import type { Turn } from "@usine/core/conversation";
@@ -59,14 +59,25 @@ export const resolvePlaces = Effect.fn("Conversations.places")(function* (
     const { brain, computer: id } = place;
     const link = yield* computers.link(member.id, id);
     if (Option.isNone(link)) {
-      const stored = yield* Effect.option(computers.get(member.id, id));
-      return yield* AwaitsComputer.make({
-        computer: id,
-        computerName: Option.match(stored, {
-          onNone: () => place.name,
-          onSome: ({ computer }) => computer.name,
+      const computerName = yield* computers.get(member.id, id).pipe(
+        Effect.map(({ computer }) => computer.name),
+        Effect.catchTags({
+          ComputerNotFound: () =>
+            Effect.logInfo(
+              "The turn's computer was removed; using the name that the member chose",
+              {
+                turn: turn.id,
+                computer: id,
+              },
+            ).pipe(Effect.as(place.name)),
+          ComputerStoreError: ({ operation }) =>
+            Effect.logWarning(
+              "Could not read the name of the turn's computer; using the name that the member chose",
+              { turn: turn.id, computer: id, operation },
+            ).pipe(Effect.as(place.name)),
         }),
-      });
+      );
+      return yield* AwaitsComputer.make({ computer: id, computerName });
     }
     const { name, harnesses } = yield* Ref.get(link.value.computer);
     const report = harnesses.find(({ harness }) => harness === brain.harness);
@@ -108,11 +119,10 @@ export const resolvePlaces = Effect.fn("Conversations.places")(function* (
     return ComputerPlace.make({ computer: id, name: computer.name, member, brain });
   });
 
-  /**
-   * Refuses a turn that this instance's supervisor can't run, or whose poster its placement
-   * doesn't admit.
-   */
-  const requireInstance = Effect.gen(function* () {
+  /** Refuses a turn that this instance's supervisor can't run for a poster with `grants`. */
+  const requireInstance = Effect.fn("Conversations.requireInstance")(function* (
+    grants: ReadonlyArray<PermissionGrant>,
+  ) {
     const current = yield* status;
     if (current._tag !== "SupervisorReady") {
       yield* Effect.logInfo("Supervisor message refused: setup required", {
@@ -120,7 +130,6 @@ export const resolvePlaces = Effect.fn("Conversations.places")(function* (
       });
       return yield* SupervisorNotReady.make({ message: current.reason });
     }
-    const grants = yield* RequestPermissions;
     const refusal = onInstance.refusal(grants);
     if (Option.isNone(refusal)) return;
     yield* Effect.logInfo("Supervisor message refused: the placement doesn't admit the member", {
@@ -135,7 +144,8 @@ export const resolvePlaces = Effect.fn("Conversations.places")(function* (
     placeOf,
     requireInstance,
     /** Refuses a turn that can't run at `place`. A computer takes every turn, which can wait. */
-    requireAt: (place: Place) => (place._tag === "Instance" ? requireInstance : Effect.void),
+    requireAt: (place: Place) =>
+      place._tag === "Instance" ? Effect.flatMap(RequestPermissions, requireInstance) : Effect.void,
     /** Whether `member` has a computer that they can choose when they post. */
     hasComputer: (member: GitHubUserId) =>
       computers

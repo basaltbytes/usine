@@ -7,10 +7,17 @@ import {
   SupervisorTurnError,
   SupervisorUnavailable,
 } from "@usine/agents/supervisor";
-import type { ComputerMessage, InstanceMessage, TurnRequest } from "@usine/api/computer/link";
+import {
+  type ComputerMessage,
+  type InstanceMessage,
+  LINK_MAX_CALLS,
+  LINK_MAX_TURNS,
+  type TurnRequest,
+} from "@usine/api/computer/link";
+import { type AgentSessionEvent, PoolRateLimitsUpdated } from "@usine/core/agent/session";
 import type { ConversationId, TurnId } from "@usine/core/conversation";
 import type { makeComputerSeats, makeSourceDownloads } from "@usine/executor/supervisor";
-import { Cause, Deferred, Effect, Exit, Fiber, Option, Schema, Semaphore } from "effect";
+import { Cause, Deferred, Effect, Exit, Option, Schema, Semaphore } from "effect";
 import type { Instance } from "./instance.ts";
 
 type OpenSeat = Extract<TurnRequest, { readonly _tag: "OpenSeat" }>;
@@ -21,17 +28,28 @@ export type Send = (message: ComputerMessage) => Effect.Effect<void>;
 
 /** What the turns of a computer use on it. */
 export interface TurnPlace {
-  readonly seats: Effect.Success<ReturnType<typeof makeComputerSeats>>;
+  readonly seats: Pick<
+    Effect.Success<ReturnType<typeof makeComputerSeats>>,
+    "inspect" | "brainUnavailable" | "open"
+  >;
   readonly downloads: Effect.Success<ReturnType<typeof makeSourceDownloads>>;
   readonly instance: Pick<Instance, "attachment">;
 }
 
 /** A turn that the instance opened here. */
 interface OpenTurn {
+  /** Completes when the instance closes the turn. */
+  readonly closed: Deferred.Deferred<void>;
   readonly run: Deferred.Deferred<RunTurn>;
   /** The tool calls that the instance runs now, by the computer's ID of the call. */
   readonly calls: Map<number, Deferred.Deferred<HostToolResult>>;
 }
+
+/** Returns `event` without the account that it names: other members can read a turn's events. */
+const withoutLogin = (event: AgentSessionEvent): AgentSessionEvent =>
+  event._tag === "PoolRateLimitsUpdated"
+    ? PoolRateLimitsUpdated.make({ ...event, login: Option.none() })
+    : event;
 
 /** The harness's usage limit that ended the turn, if one did. */
 const limitOf = ({ reason }: SupervisorTurnError) =>
@@ -40,12 +58,13 @@ const limitOf = ({ reason }: SupervisorTurnError) =>
 /**
  * Runs the turns that the instance sends over one link, which stop when the scope closes. Turns of
  * different conversations run at once; a turn waits until the previous one of its conversation
- * released the conversation's directory.
+ * released the conversation's directory. It refuses a turn beyond `LINK_MAX_TURNS`.
  */
 export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnPlace, send: Send) {
   const { seats, downloads, instance } = place;
   const scope = yield* Effect.scope;
-  const open = new Map<TurnId, OpenTurn & { readonly fiber: Fiber.Fiber<void> }>();
+  const open = new Map<TurnId, OpenTurn>();
+  const slots = yield* Semaphore.make(LINK_MAX_TURNS);
   const conversations = new Map<ConversationId, Semaphore.Semaphore>();
   const lockOf = (conversation: ConversationId) => {
     const existing = conversations.get(conversation);
@@ -83,8 +102,14 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnP
   });
 
   /** The instance's tools as the harness sees them. Each call runs on the instance. */
-  const forwarded = (turn: TurnId, calls: OpenTurn["calls"], tools: RunTurn["tools"]) => {
+  const forwarded = Effect.fnUntraced(function* (
+    turn: TurnId,
+    calls: OpenTurn["calls"],
+    tools: RunTurn["tools"],
+  ) {
     let last = 0;
+    // The instance refuses a call beyond this limit, so the harness's other calls wait here.
+    const running = yield* Semaphore.make(LINK_MAX_CALLS);
     return {
       tools: tools.map((tool) => ({
         ...tool,
@@ -96,10 +121,10 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnP
           return yield* Deferred.await(returned).pipe(
             Effect.ensuring(Effect.sync(() => calls.delete(call))),
           );
-        }),
+        }, running.withPermit),
       })),
     } satisfies HostToolSet;
-  };
+  });
 
   const execute = Effect.fn("ComputerTurns.run")(
     function* (request: OpenSeat, { run, calls }: OpenTurn) {
@@ -126,6 +151,7 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnP
         model: brain.model,
         restored: seat.restored,
       });
+      const hostTools = yield* forwarded(turn, calls, tools);
       const reply = yield* runSupervisorTurn<Record<never, never>>(
         SupervisorTurn.make({
           session,
@@ -136,8 +162,8 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnP
           message: prompt,
           attachments,
         }),
-        forwarded(turn, calls, tools),
-        (event) => send({ _tag: "TurnEmitted", turn, event }),
+        hostTools,
+        (event) => send({ _tag: "TurnEmitted", turn, event: withoutLogin(event) }),
       ).pipe(Effect.exit);
       if (Exit.isSuccess(reply)) {
         const { message, saved: reopened, usage: spent } = reply.value;
@@ -168,19 +194,55 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnP
     (run, { conversation }) => Semaphore.withPermit(lockOf(conversation), run),
   );
 
+  /** Runs the turn of `request` until it ends or the instance closes it. */
+  const start = (request: OpenSeat, opened: OpenTurn) =>
+    execute(request, opened).pipe(
+      slots.withPermitsIfAvailable(1),
+      Effect.flatMap((ran) =>
+        Option.isSome(ran)
+          ? Effect.void
+          : Effect.logWarning("Refused a turn beyond the limit of this computer", {
+              turn: request.turn,
+              limit: LINK_MAX_TURNS,
+            }).pipe(
+              Effect.andThen(
+                send({
+                  _tag: "SeatRefused",
+                  turn: request.turn,
+                  message: `The computer already runs ${LINK_MAX_TURNS} turns. Try again when one ends.`,
+                }),
+              ),
+            ),
+      ),
+      Effect.raceFirst(Deferred.await(opened.closed)),
+      Effect.ensuring(Effect.sync(() => open.delete(request.turn))),
+    );
+
   const receive = Effect.fnUntraced(function* (request: TurnRequest) {
+    const turn = open.get(request.turn);
     if (request._tag === "OpenSeat") {
-      const turn: OpenTurn = { run: yield* Deferred.make<RunTurn>(), calls: new Map() };
-      const fiber = yield* execute(request, turn).pipe(Effect.forkIn(scope));
-      open.set(request.turn, { ...turn, fiber });
+      if (turn !== undefined)
+        return yield* Effect.logWarning("Ignored a second request to open a turn", {
+          turn: request.turn,
+          conversation: request.conversation,
+        });
+      const opened: OpenTurn = {
+        closed: yield* Deferred.make<void>(),
+        run: yield* Deferred.make<RunTurn>(),
+        calls: new Map(),
+      };
+      open.set(request.turn, opened);
+      yield* start(request, opened).pipe(Effect.forkIn(scope));
       return;
     }
-    const turn = open.get(request.turn);
-    if (turn === undefined)
-      return yield* Effect.logDebug("Ignored a message about a turn that isn't open", {
+    if (turn === undefined) {
+      // The instance also closes a turn that ended here.
+      if (request._tag === "CloseSeat") return;
+      return yield* Effect.logInfo("Ignored a message about a turn that isn't open", {
         turn: request.turn,
         message: request._tag,
       });
+    }
     switch (request._tag) {
       case "RunTurn":
         yield* Deferred.succeed(turn.run, request);
@@ -189,12 +251,16 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnP
         const { isError, text } = request;
         const call = turn.calls.get(request.call);
         if (call !== undefined) yield* Deferred.succeed(call, { isError, text });
+        else
+          yield* Effect.logInfo("Ignored the result of a tool call that ended", {
+            turn: request.turn,
+            call: request.call,
+          });
         return;
       }
       case "CloseSeat":
-        open.delete(request.turn);
-        // Stopping a harness can take seconds, and must not hold up the other turns' messages.
-        yield* Effect.forkIn(Fiber.interrupt(turn.fiber), scope);
+        // The turn's own fiber stops the harness, which can take seconds.
+        yield* Deferred.succeed(turn.closed, undefined);
         return;
     }
   });

@@ -1,8 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ComputerId, ComputerName } from "@usine/core/computer";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option } from "effect";
 import {
-  ComputerFrame,
+  decodeComputerFrame,
+  decodeInstanceFrame,
+  encodeComputerFrame,
   LINK_PROTOCOL,
   protocolMismatch,
   type ComputerMessage,
@@ -23,9 +25,9 @@ const helloOf = (protocol: number) => `{"_tag":"Hello","protocol":${protocol},"h
 describe("the protocol version of a computer link", () => {
   it.effect("accepts a computer of this protocol", () =>
     Effect.gen(function* () {
-      const frame = yield* Schema.encodeEffect(ComputerFrame)(hello);
+      const frame = yield* encodeComputerFrame(hello);
       assert.deepStrictEqual(protocolMismatch(frame), Option.none());
-      const read = yield* Schema.decodeEffect(ComputerFrame)(frame);
+      const read = yield* decodeComputerFrame(frame);
       assert.deepStrictEqual(read, hello);
     }),
   );
@@ -39,4 +41,30 @@ describe("the protocol version of a computer link", () => {
     );
     assert.strictEqual(Option.getOrThrow(protocolMismatch("{}")).update, "computer");
   });
+});
+
+describe("a frame of a computer link", () => {
+  it.effect("is refused with a field that this version doesn't know, at any depth", () =>
+    Effect.gen(function* () {
+      const ping = yield* decodeComputerFrame('{"_tag":"Ping"}');
+      assert.strictEqual(ping._tag, "Ping");
+      const report =
+        '{"harness":"claude","found":false,"version":null,"minimumVersion":"2.1.311","meetsMinimum":false,"signedIn":false,"signIn":null,"models":[]';
+      const known = yield* decodeComputerFrame(
+        `{"_tag":"HarnessesChecked","harnesses":[${report}}]}`,
+      );
+      assert.strictEqual(known._tag, "HarnessesChecked");
+      const refused = [
+        Effect.asVoid(decodeComputerFrame('{"_tag":"Ping","unknown":42}')),
+        decodeComputerFrame(
+          `{"_tag":"HarnessesChecked","harnesses":[${report},"email":"ada@example.com"}]}`,
+        ).pipe(Effect.asVoid),
+        Effect.asVoid(decodeInstanceFrame('{"_tag":"CheckHarnesses","unknown":42}')),
+      ];
+      for (const decoded of refused) {
+        const error = yield* Effect.flip(decoded);
+        assert.strictEqual(error._tag, "SchemaError");
+      }
+    }),
+  );
 });

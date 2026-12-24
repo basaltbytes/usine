@@ -1,7 +1,7 @@
 import {
-  ComputerFrame,
   type ComputerMessage,
-  InstanceFrame,
+  decodeInstanceFrame,
+  encodeComputerFrame,
   type InstanceMessage,
   LINK_PATH,
   LINK_PING_MILLIS,
@@ -9,7 +9,7 @@ import {
   LINK_SILENCE_MILLIS,
 } from "@usine/api/computer/link";
 import type { ComputerId, ComputerName } from "@usine/core/computer";
-import { Clock, Duration, Effect, Option, Random, Redacted, Ref, Schema } from "effect";
+import { Clock, Duration, Effect, Option, Queue, Random, Redacted, Ref } from "effect";
 import { Socket } from "effect/socket";
 import type { ServerOrigin } from "../deployment.ts";
 import type { Instance } from "./instance.ts";
@@ -25,9 +25,6 @@ export interface LinkOptions {
   /** The version of this `@usine/server`. */
   readonly version: string;
 }
-
-const encodeFrame = Schema.encodeEffect(ComputerFrame);
-const decodeFrame = Schema.decodeEffect(InstanceFrame);
 
 const FIRST_RETRY_MILLIS = 1_000;
 const LAST_RETRY_MILLIS = 30_000;
@@ -60,6 +57,8 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
   welcomed: Effect.Effect<void>,
 ) {
   yield* Effect.annotateCurrentSpan({ origin: options.origin, computer: options.id });
+  // The instance waits for `Hello` only for a while, and a slow harness can take longer.
+  const harnesses = yield* place.seats.inspect;
   const socket = yield* Socket.makeWebSocket(
     new URL(LINK_PATH, options.origin.replace(/^http/u, "ws")).href,
     { headers: { authorization: `Bearer ${Redacted.value(options.token)}` } },
@@ -67,17 +66,17 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
   const pull = yield* Socket.readerString(socket);
   const { write } = yield* socket.writer;
   const send = (message: ComputerMessage) =>
-    encodeFrame(message).pipe(
+    encodeComputerFrame(message).pipe(
       Effect.orDie,
       Effect.flatMap(write),
       Effect.catchTag("SocketError", (error) =>
-        Effect.logDebug("A closed link dropped a message", {
+        Effect.logInfo("A closed link dropped a message", {
           message: message._tag,
+          turn: "turn" in message ? message.turn : undefined,
           error: error.message,
         }),
       ),
     );
-  const harnesses = yield* place.seats.inspect;
   yield* send({
     _tag: "Hello",
     protocol: LINK_PROTOCOL,
@@ -87,6 +86,14 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
     harnesses,
   });
   const turns = yield* linkTurns(place, send);
+  // Requests that arrive during a check share the next one, so checks never add up.
+  const checks = yield* Queue.sliding<void>(1);
+  yield* Queue.take(checks).pipe(
+    Effect.andThen(place.seats.inspect),
+    Effect.flatMap((checked) => send({ _tag: "HarnessesChecked", harnesses: checked })),
+    Effect.forever,
+    Effect.forkScoped,
+  );
   const openedAt = yield* Clock.currentTimeMillis;
   const heardAt = yield* Ref.make(openedAt);
 
@@ -104,11 +111,7 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
       });
       yield* welcomed;
     }
-    if (message._tag === "CheckHarnesses")
-      yield* place.seats.inspect.pipe(
-        Effect.flatMap((checked) => send({ _tag: "HarnessesChecked", harnesses: checked })),
-        Effect.forkScoped,
-      );
+    if (message._tag === "CheckHarnesses") yield* Queue.offer(checks, undefined);
   });
   const incoming = Effect.forever(
     Effect.gen(function* () {
@@ -116,7 +119,7 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
       const now = yield* Clock.currentTimeMillis;
       yield* Ref.set(heardAt, now);
       for (const frame of frames) {
-        const message = yield* decodeFrame(frame);
+        const message = yield* decodeInstanceFrame(frame);
         yield* receive(message);
       }
     }),

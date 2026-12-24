@@ -1,10 +1,5 @@
-import type { GitHubUserId } from "@usine/core/access";
-import type { ComputerId } from "@usine/core/computer";
-import { jsonKey } from "@usine/core/json-key";
 import { Effect, Layer, Option, Ref } from "effect";
-import { byName, Computer, ComputerStore, seen } from "./store.ts";
-
-const keyOf = (member: GitHubUserId, id: ComputerId) => jsonKey([member, id]);
+import { byName, Computer, computerKey, ComputerStore, seen } from "./store.ts";
 
 /** Provides an empty computer store in memory. Each layer build has its own state. */
 export const memoryComputerStoreLayer = Layer.effect(
@@ -17,17 +12,17 @@ export const memoryComputerStoreLayer = Layer.effect(
         return all.filter((computer) => computer.member === member).sort(byName);
       }),
       get: Effect.fn("ComputerStore.get")(function* (member, id) {
-        return Option.fromUndefinedOr((yield* Ref.get(state)).get(keyOf(member, id)));
+        return Option.fromUndefinedOr((yield* Ref.get(state)).get(computerKey(member, id)));
       }),
       see: Effect.fn("ComputerStore.see")(function* (sighting) {
-        const key = keyOf(sighting.member, sighting.id);
+        const key = computerKey(sighting.member, sighting.id);
         return yield* Ref.modify(state, (all) => {
           const computer = seen(sighting, Option.fromUndefinedOr(all.get(key)));
           return [computer, new Map(all).set(key, computer)];
         });
       }),
       rename: Effect.fn("ComputerStore.rename")(function* (member, id, name) {
-        const key = keyOf(member, id);
+        const key = computerKey(member, id);
         return yield* Ref.modify(state, (all) => {
           const stored = all.get(key);
           if (stored === undefined) return [Option.none<Computer>(), all];
@@ -38,7 +33,7 @@ export const memoryComputerStoreLayer = Layer.effect(
       remove: Effect.fn("ComputerStore.remove")(function* (member, id) {
         return yield* Ref.modify(state, (all) => {
           const rest = new Map(all);
-          return [rest.delete(keyOf(member, id)), rest];
+          return [rest.delete(computerKey(member, id)), rest];
         });
       }),
     });

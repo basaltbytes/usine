@@ -2,11 +2,20 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   type ComputerMessage,
   type InstanceMessage,
+  LINK_MAX_CALLS,
+  LINK_MAX_TURN_BYTES,
   LINK_PROTOCOL,
 } from "@usine/api/computer/link";
-import { type GitHubUserId, RequestPermissions } from "@usine/core/access";
+import {
+  type GitHubUserId,
+  InstanceScope,
+  PermissionGrant,
+  permits,
+  RequestPermissions,
+} from "@usine/core/access";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import {
+  AgentSessionId,
   HarnessSession,
   HarnessSessionId,
   RoleSession,
@@ -16,15 +25,26 @@ import {
 } from "@usine/core/agent/session";
 import { supervisor, supervisorAgent } from "@usine/agents/harness";
 import {
+  type HostTool,
+  SeatRequest,
+  type SupervisorPlacementService,
+  SupervisorTurn,
+  SupervisorUnavailable,
+} from "@usine/agents/supervisor";
+import {
   ComputerId,
   ComputerName,
   HarnessReport,
   instancePlace,
   SignInLabel,
 } from "@usine/core/computer";
-import type { ConversationId, TurnMember } from "@usine/core/conversation";
-import { DateTime, Effect, Exit, Option, Queue, Scope } from "effect";
+import { ConversationId, TurnId, type TurnMember } from "@usine/core/conversation";
+import { CommitSha } from "@usine/core/repository";
+import { DateTime, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Ref, Scope } from "effect";
 import { Computers } from "../../src/computers/computers.ts";
+import { memoryComputerStoreLayer } from "../../src/computers/memory.ts";
+import { computerPlacement } from "../../src/computers/placement.ts";
+import { ComputerStore, ComputerStoreError, type Sighting } from "../../src/computers/store.ts";
 import type { ConversationRecord } from "../../src/conversation/model.ts";
 import { Conversations } from "../../src/conversation/conversations.ts";
 import {
@@ -38,11 +58,24 @@ import {
   request,
   until,
 } from "./fixture.ts";
-import { brain, script } from "./harness.ts";
+import { conversationInstance } from "./events/fixture.ts";
+import { available, brain, script, scriptedHarness } from "./harness.ts";
 
 const laptop = ComputerId.make("laptop");
 const asOperator = Effect.provideService(RequestPermissions, operator);
 const onLaptop = { place: { _tag: "Computer" as const, computer: laptop, brain } };
+
+const reportOf = (signIn: string) =>
+  HarnessReport.make({
+    harness: brain.harness,
+    found: true,
+    version: Option.some("2.4.0"),
+    minimumVersion: "2.1.0",
+    meetsMinimum: true,
+    signedIn: true,
+    signIn: Option.some(SignInLabel.make(signIn)),
+    models: [],
+  });
 
 type Requests = {
   [Tag in InstanceMessage["_tag"]]: Extract<InstanceMessage, { readonly _tag: Tag }>;
@@ -52,7 +85,7 @@ type Requests = {
  * Connects a computer of `member` that says only what the test has it say. `take` returns the next
  * message of a kind that the instance sent, and `disconnect` closes the link as a crash would.
  */
-const connect = (member: TurnMember) =>
+const connect = (member: TurnMember, admitted: Effect.Effect<boolean> = Effect.succeed(true)) =>
   Effect.gen(function* () {
     const computers = yield* Computers;
     const inbox = yield* Queue.unbounded<InstanceMessage>();
@@ -67,23 +100,12 @@ const connect = (member: TurnMember) =>
           version: "0.10.0",
           computer: laptop,
           name: ComputerName.make(`${member.login}-laptop`),
-          harnesses: [
-            HarnessReport.make({
-              harness: brain.harness,
-              found: true,
-              version: Option.some("2.4.0"),
-              minimumVersion: "2.1.0",
-              meetsMinimum: true,
-              signedIn: true,
-              signIn: Option.some(SignInLabel.make("Claude Max")),
-              models: [],
-            }),
-          ],
+          harnesses: [reportOf("Claude Max")],
         },
-        (sent) => Effect.asVoid(Queue.offer(inbox, sent)),
+        { send: (sent) => Effect.asVoid(Queue.offer(inbox, sent)), admitted },
       )
       .pipe(Scope.provide(scope));
-    const say = (said: ComputerMessage) => link.receive(said);
+    const say = (said: ComputerMessage, bytes = 100) => link.receive(said, bytes);
     const take = <Tag extends InstanceMessage["_tag"]>(tag: Tag) =>
       Effect.gen(function* () {
         while (true) {
@@ -132,7 +154,25 @@ const connect = (member: TurnMember) =>
       });
       return { seat, run };
     });
-    return { say, take, openSeat, answer, disconnect: Scope.close(scope, Exit.void) };
+    return {
+      say,
+      take,
+      openSeat,
+      ended: link.ended,
+      answer,
+      disconnect: Scope.close(scope, Exit.void),
+    };
+  });
+
+const textOf = (session: AgentSessionId, text: string) =>
+  TextOutput.make({
+    session: RoleSession.make({
+      id: session,
+      role: supervisor.name,
+      agent: supervisorAgent,
+      brain,
+    }),
+    text,
   });
 
 const lastText = ({ messages }: ConversationRecord) => String(messages.at(-1)?.body);
@@ -400,6 +440,278 @@ describe("a conversation on a member's computer", () => {
   );
 });
 
+describe("a turn that can't run on its computer", () => {
+  it.live("moves only when the instance admits both its mover and its poster", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const admin = [PermissionGrant.make({ permission: "admin", scope: InstanceScope.make() })];
+      const onlyAdmins = "Only instance admins can ask it.";
+      const host: SupervisorPlacementService = {
+        ...available,
+        kind: "host",
+        refusal: (given) =>
+          permits(given, "admin", InstanceScope.make())
+            ? Option.none()
+            : Option.some(SupervisorUnavailable.make({ message: onlyAdmins })),
+      };
+      const { grants, layer, refused } = yield* conversations(store, {
+        scripts: [script("On the host")],
+        sandbox: host,
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        yield* register(ada);
+        const { conversation } = yield* service.start(
+          { ...request("Hello"), message: { ...message("Hello"), ...onLaptop } },
+          as(ada),
+        );
+        const { turns } = yield* lastState(conversation.id, "Waiting");
+        const [turn] = turns;
+        assert(turn !== undefined);
+        const moveAs = (mover: ReadonlyArray<PermissionGrant>) =>
+          service
+            .move(conversation.id, turn.id, grace.login)
+            .pipe(Effect.provideService(RequestPermissions, mover));
+        const expectRefused = Effect.fn(function* (
+          mover: ReadonlyArray<PermissionGrant>,
+          reason: string,
+        ) {
+          const error = yield* Effect.flip(moveAs(mover));
+          assert(error._tag === "SupervisorNotReady");
+          assert.strictEqual(error.message, reason);
+          const kept = yield* service.read(conversation.id);
+          assert.deepStrictEqual(kept.turns, turns, "the turn keeps its waiting place");
+        });
+
+        yield* expectRefused(admin, `The turn runs with the access of ada. ${onlyAdmins}`);
+        yield* Ref.set(grants, admin);
+        yield* expectRefused(operator, onlyAdmins);
+        yield* Ref.set(grants, []);
+        yield* expectRefused(admin, "ada can no longer operate on project factory.");
+        yield* Ref.set(grants, admin);
+        yield* Ref.set(refused, Option.some("ada's token was revoked."));
+        yield* expectRefused(admin, "ada's token was revoked.");
+        yield* Ref.set(refused, Option.none());
+        yield* moveAs(admin);
+        const done = yield* lastState(conversation.id, "Succeeded");
+        assert.strictEqual(lastText(done), "On the host");
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("lets the turns behind it run once a member cancels it", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const { layer } = yield* conversations(store, { scripts: [script("For Grace")] });
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        yield* register(ada);
+        const { conversation } = yield* service.start(
+          { ...request("Hello"), message: { ...message("Hello"), ...onLaptop } },
+          as(ada),
+        );
+        const { turns } = yield* lastState(conversation.id, "Waiting");
+        const [waiting] = turns;
+        assert(waiting !== undefined);
+        yield* service.post(conversation.id, message("And me"), as(grace));
+        yield* service.cancel(conversation.id, waiting.id, grace.login);
+        const done = yield* lastState(conversation.id, "Succeeded");
+        assert.strictEqual(lastText(done), "For Grace");
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("waits when the computer's token lost some of its member's access", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const { layer } = yield* conversations(store, { scripts: [] });
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const computers = yield* Computers;
+        const covers = yield* Ref.make(true);
+        const computer = yield* connect(ada, Ref.get(covers));
+        yield* Ref.set(covers, false);
+        const { conversation } = yield* service.start(
+          { ...request("Hello"), message: { ...message("Hello"), ...onLaptop } },
+          as(ada),
+        );
+        yield* lastState(conversation.id, "Waiting");
+        const reason = yield* computer.ended;
+        assert.strictEqual(reason, "unauthorized");
+        const listed = yield* computers.list(ada.id);
+        assert.deepStrictEqual(
+          listed.map(({ connected }) => connected),
+          [false],
+        );
+        const covering = yield* connect(ada);
+        yield* covering.answer("Back", 10);
+        yield* lastState(conversation.id, "Succeeded");
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("fails when another process replaces the computer while its seat opens", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const { layer } = yield* conversations(store, { scripts: [] });
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const computers = yield* Computers;
+        const older = yield* connect(ada);
+        const { conversation } = yield* service.start(
+          { ...request("Hello"), message: { ...message("Hello"), ...onLaptop } },
+          as(ada),
+        );
+        const seat = yield* older.take("OpenSeat");
+        const newer = yield* connect(ada);
+        const reason = yield* older.ended;
+        assert.strictEqual(reason, "replaced");
+        const failed = yield* lastState(conversation.id, "Failed");
+        const state = failed.turns[0]?.state;
+        assert(state?._tag === "Failed" && state.failure._tag === "TurnError");
+        assert.include(state.failure.message, "disconnected before the answer was complete");
+        // What the older process still says changes neither the turn nor the newer report.
+        yield* older.say({
+          _tag: "SeatOpened",
+          turn: seat.turn,
+          cwd: "/laptop",
+          restored: false,
+        });
+        yield* older.say({ _tag: "HarnessesChecked", harnesses: [reportOf("API key")] });
+        yield* older.disconnect;
+        const { computer, connected } = yield* computers.get(ada.id, laptop);
+        assert.isTrue(connected, "the newer link stays open");
+        assert.deepStrictEqual(computer.harnesses, [reportOf("Claude Max")]);
+        yield* service.post(conversation.id, message("Again"), as(ada));
+        yield* newer.answer("Hi", 10);
+        yield* lastState(conversation.id, "Succeeded");
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("the limits of a turn on a computer", () => {
+  /** Runs a turn with `tools` on ada's computer, once the computer opened its seat. */
+  const runTurn = Effect.fn(function* (
+    computer: Effect.Success<ReturnType<typeof connect>>,
+    tools: ReadonlyArray<HostTool>,
+    observe: () => Effect.Effect<void>,
+  ) {
+    const computers = yield* Computers;
+    const link = yield* Effect.flatMap(computers.link(ada.id, laptop), Effect.fromOption);
+    const turn = TurnId.make("turn-1");
+    const conversation = ConversationId.make("conversation-1");
+    const placement = computerPlacement(link, { id: turn, conversation }, brain);
+    const session = AgentSessionId.make("conversation-1");
+    const { harness, model } = brain;
+    const opening = yield* placement
+      .open(SeatRequest.make({ conversation: session, harness, model, sources: [] }))
+      .pipe(Effect.forkScoped);
+    yield* computer.take("OpenSeat");
+    yield* computer.say({ _tag: "SeatOpened", turn, cwd: "/laptop", restored: false });
+    const seat = yield* Fiber.join(opening);
+    const request = SupervisorTurn.make({
+      session,
+      brain,
+      seat,
+      saved: Option.none(),
+      usage: Option.none(),
+      message: "Hello",
+    });
+    const running = yield* placement
+      .run<{}>(request, { tools }, observe)
+      .pipe(Effect.result, Effect.provide(scriptedHarness([], [])), Effect.forkScoped);
+    yield* computer.take("RunTurn");
+    const emit = (text: string, bytes = 100) =>
+      computer.say({ _tag: "TurnEmitted", turn, event: textOf(session, text) }, bytes);
+    return { turn, running, emit };
+  });
+
+  it.live("refuses a tool call beyond those that can run at once, and goes on", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const { layer } = yield* conversations(store, { scripts: [] });
+      yield* Effect.gen(function* () {
+        const release = yield* Deferred.make<void>();
+        const slow: HostTool = {
+          name: "slow",
+          description: "Waits",
+          parameters: { type: "object" },
+          call: () => Effect.as(Deferred.await(release), { isError: false, text: "done" }),
+        };
+        const computer = yield* connect(ada);
+        const { turn } = yield* runTurn(computer, [slow], () => Effect.void);
+        const ids = Array.from({ length: LINK_MAX_CALLS + 1 }, (_, id) => id);
+        yield* Effect.forEach(ids, (call) =>
+          computer.say({
+            _tag: "ToolCalled",
+            turn,
+            call,
+            tool: "slow",
+            input: {},
+            callId: Option.none(),
+          }),
+        );
+        const refused = yield* computer.take("ToolReturned");
+        assert.deepInclude(refused, { call: LINK_MAX_CALLS, isError: true });
+        yield* Deferred.succeed(release, undefined);
+        const returned = yield* Effect.replicateEffect(
+          computer.take("ToolReturned"),
+          LINK_MAX_CALLS,
+        );
+        assert.isTrue(returned.every(({ isError }) => !isError));
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("fails a turn that sends more bytes than a turn can", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const { layer } = yield* conversations(store, { scripts: [] });
+      yield* Effect.gen(function* () {
+        const computer = yield* connect(ada);
+        const { emit, running } = yield* runTurn(computer, [], () => Effect.void);
+        yield* emit("Within the limit", LINK_MAX_TURN_BYTES / 2);
+        yield* emit("Beyond the limit", LINK_MAX_TURN_BYTES);
+        const failed = yield* Fiber.join(running);
+        assert(failed._tag === "Failure");
+        assert.include(failed.failure.message, "The turn sent more than 256 MiB");
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("holds the link back while the instance stores a turn's events", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const { layer } = yield* conversations(store, { scripts: [] });
+      yield* Effect.gen(function* () {
+        // The instance never finishes storing the first event.
+        const computers = yield* Computers;
+        const computer = yield* connect(ada);
+        const testScope = yield* Effect.scope;
+        const turnScope = yield* Scope.fork(testScope);
+        const { emit } = yield* runTurn(computer, [], () => Effect.never).pipe(
+          Scope.provide(turnScope),
+        );
+        let accepted = 0;
+        const flood = yield* Effect.forEach(
+          Array.from({ length: 1_000 }, (_, index) => index),
+          (index) => Effect.tap(emit(`Line ${index}`), () => Effect.sync(() => accepted++)),
+          { discard: true },
+        ).pipe(Effect.forkScoped);
+        yield* Effect.sleep("200 millis");
+        assert.isAbove(accepted, 1);
+        assert.isBelow(accepted, 100, "the instance keeps a bounded number of messages");
+        yield* Scope.close(turnScope, Exit.void);
+        yield* Fiber.join(flood).pipe(Effect.timeout("2 seconds"));
+        yield* computer.say({ _tag: "HarnessesChecked", harnesses: [reportOf("API key")] });
+        const { computer: stored } = yield* computers.get(ada.id, laptop);
+        assert.deepStrictEqual(stored.harnesses, [reportOf("API key")], "the link goes on");
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+});
+
 describe("a member's computers", () => {
   const expectComputers = (member: GitHubUserId, expected: Array<[string, boolean]>) =>
     Effect.gen(function* () {
@@ -424,6 +736,8 @@ describe("a member's computers", () => {
         yield* computers.remove(ada.id, laptop);
         yield* computer.disconnect;
         yield* expectComputers(ada.id, []);
+        yield* computer.say({ _tag: "HarnessesChecked", harnesses: [reportOf("Claude Max")] });
+        yield* expectComputers(ada.id, []);
         const back = yield* connect(ada);
         yield* back.disconnect;
         yield* expectComputers(ada.id, [["ada-laptop", false]]);
@@ -431,10 +745,66 @@ describe("a member's computers", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("checks again with the computer's next report, or says why there is none", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const failing = yield* Ref.make(false);
+      const { layer } = yield* conversations(store, {
+        scripts: [],
+        computers: Layer.effect(
+          ComputerStore,
+          Effect.map(ComputerStore, (computers) => ({
+            ...computers,
+            see: (sighting: Sighting) =>
+              Effect.flatMap(Ref.get(failing), (fails) =>
+                fails
+                  ? ComputerStoreError.make({ operation: "store a computer", cause: "full" })
+                  : computers.see(sighting),
+              ),
+          })),
+        ).pipe(Layer.provide(memoryComputerStoreLayer)),
+      });
+      yield* Effect.gen(function* () {
+        const computers = yield* Computers;
+        const computer = yield* connect(ada);
+        const check = Effect.gen(function* () {
+          const checking = yield* computers
+            .check(ada.id, laptop)
+            .pipe(Effect.result, Effect.forkScoped);
+          yield* computer.take("CheckHarnesses");
+          return checking;
+        });
+        const delayed = yield* check;
+        yield* Effect.sleep("100 millis");
+        assert.isUndefined(delayed.pollUnsafe(), "the check waits for the report");
+        yield* computer.say({ _tag: "HarnessesChecked", harnesses: [reportOf("Claude Pro")] });
+        const reported = yield* Fiber.join(delayed);
+        assert(reported._tag === "Success");
+        assert.deepStrictEqual(reported.success.computer.harnesses, [reportOf("Claude Pro")]);
+
+        const unstored = yield* check;
+        yield* Ref.set(failing, true);
+        yield* computer.say({ _tag: "HarnessesChecked", harnesses: [reportOf("Claude Max")] });
+        const failed = yield* Fiber.join(unstored);
+        assert(failed._tag === "Failure");
+        assert.strictEqual(failed.failure._tag, "ComputerStoreError");
+        yield* Ref.set(failing, false);
+
+        const lost = yield* check;
+        yield* computer.disconnect;
+        const ended = yield* Fiber.join(lost).pipe(Effect.timeout("2 seconds"));
+        assert(ended._tag === "Failure");
+        assert.strictEqual(ended.failure._tag, "ComputerNotConnected");
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
   it.live("reads the sources of an open turn only, and only for that computer's member", () =>
     Effect.gen(function* () {
       const store = yield* memoryStore;
-      const { layer } = yield* conversations(store, { scripts: [] });
+      const { current, layer } = yield* conversations(store, { scripts: [] });
+      const two = yield* conversationInstance({ supervisor: brain }, ["acme/app", "acme/web"]);
+      yield* Ref.set(current, two);
       yield* Effect.gen(function* () {
         const service = yield* Conversations;
         const computers = yield* Computers;
@@ -444,8 +814,13 @@ describe("a member's computers", () => {
           as(ada),
         );
         const { seat } = yield* computer.openSeat;
-        const [source] = seat.sources;
-        assert(source !== undefined);
+        const [other, source] = seat.sources;
+        assert(other !== undefined && source !== undefined);
+        const found = yield* computers.source(ada.id, laptop, source.repository, source.revision);
+        assert.strictEqual(Option.getOrThrow(found).repository, source.repository);
+        const older = CommitSha.make("f".repeat(40));
+        const stale = yield* computers.source(ada.id, laptop, source.repository, older);
+        assert.isTrue(Option.isNone(stale), "a turn reads one revision of each repository");
         const expectReadable = (member: GitHubUserId, expected: boolean) =>
           Effect.map(
             computers.source(member, laptop, source.repository, source.revision),

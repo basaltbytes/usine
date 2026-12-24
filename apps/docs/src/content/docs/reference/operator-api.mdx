@@ -251,7 +251,7 @@ A member can run their turns on [their own computer](/guides/run-the-supervisor-
 - `PUT /api/computers/:computer/name` with `{"name": "Laptop"}` renames a computer, and `DELETE /api/computers/:computer` closes its connection and removes it.
 - `place` in a message is `{"_tag": "Instance"}` or `{"_tag": "Computer", "computer", "brain": {"harness", "model", "effort"}}`. It applies to that message's turn and the later ones. Without it, a new conversation runs on the instance. Another member's computer returns HTTP 404 `conversation.computer_not_found`.
 - Each turn has `place`, where it runs, and `ranOn`, where it ran, with `place` (`instance` or `computer`), `computer`, `member`, and `signIn`. `ranOn` is null until the turn starts.
-- A turn whose computer isn't connected has the state `Waiting`, with `computer`, `name`, and `since`. `POST /api/conversations/:conversation/turns/:turn/move` moves it to the instance, and returns HTTP 409 `conversation.turn_not_waiting` for a turn in another state.
+- A turn whose computer isn't connected has the state `Waiting`, with `computer`, `name`, and `since`. `POST /api/conversations/:conversation/turns/:turn/move` moves it to the instance, and returns HTTP 409 `conversation.turn_not_waiting` for a turn in another state. When the instance's supervisor can't run, or doesn't admit you or the member who posted the turn, it returns `conversation.supervisor_not_ready` with the reason, and the turn keeps waiting.
 - A turn that reaches a usage limit fails with `failure` set to `{"_tag": "LimitReached", "message", "resetsAt"}`. `resetsAt` is null when the harness reported no time.
 
 ### Conversation attachments

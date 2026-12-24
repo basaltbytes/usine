@@ -1,6 +1,6 @@
 import { SupervisorSource, SupervisorUnavailable } from "@usine/agents/supervisor";
 import type { CommitSha, RepositoryName } from "@usine/core/repository";
-import { Effect, FileSystem, Stream } from "effect";
+import { ByteSize, Deferred, Effect, FileSystem, Semaphore, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { collectCommand } from "../child-command.ts";
 import { keyedLockFor } from "../keyed-lock.ts";
@@ -12,19 +12,60 @@ export type ReadSourceArchive = (
   revision: CommitSha,
 ) => Stream.Stream<Uint8Array, { readonly message: string }>;
 
+/** What the downloads of one computer can take. */
+export interface DownloadLimits {
+  /** The size of one gzipped archive. */
+  readonly archive: ByteSize.ByteSize;
+  /** The size of one unpacked archive. */
+  readonly tree: ByteSize.ByteSize;
+  /** How many archives download at once. */
+  readonly concurrency: number;
+}
+
+type Bytes = Stream.Stream<Uint8Array, { readonly message: string }>;
+
+/** Unpacks a gzipped `archive`, and fails when it isn't one. */
+const gunzip = (archive: Bytes): Bytes =>
+  archive.pipe(
+    Stream.map((chunk): BufferSource => new Uint8Array(chunk)),
+    Stream.toReadableStreamEffect(),
+    Effect.map((compressed) =>
+      Stream.fromReadableStream({
+        evaluate: () => compressed.pipeThrough(new DecompressionStream("gzip")),
+        onError: () => ({ message: "the archive isn't complete gzip data" }),
+      }),
+    ),
+    Stream.unwrap,
+  );
+
+/** Passes `content` on, and fails before the first chunk that takes it beyond `limit`. */
+const within = (content: Bytes, limit: ByteSize.ByteSize, name: string): Bytes =>
+  Stream.suspend(() => {
+    let bytes = 0;
+    return Stream.mapEffect(content, (chunk) => {
+      bytes += chunk.byteLength;
+      return bytes > ByteSize.toBigInt(limit)
+        ? Effect.fail({ message: `${name} is larger than ${ByteSize.format(limit)}` })
+        : Effect.succeed(chunk);
+    });
+  });
+
 /**
  * The sources that a member's computer downloads from its instance, one tree per revision under
  * `root`. `hold` downloads a revision that isn't there yet, and keeps it until the scope closes. It
- * removes the repository's other revisions, except those that a turn holds. Make one per `root`.
+ * removes the repository's other revisions, except those that a turn holds. An archive beyond
+ * `limits` fails and leaves nothing. Make one per `root`.
  */
 export const makeSourceDownloads = Effect.fn("SupervisorDownloads.make")(function* (
   root: string,
   read: ReadSourceArchive,
+  limits: DownloadLimits,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   // Turns of one repository take turns, since they share its trees.
   const locks = yield* keyedLockFor<RepositoryName>();
+  const slots = yield* Semaphore.make(limits.concurrency);
   /** The number of turns that hold each tree, by its directory. */
   const holds = new Map<string, number>();
 
@@ -33,6 +74,41 @@ export const makeSourceDownloads = Effect.fn("SupervisorDownloads.make")(functio
       SupervisorUnavailable.make({
         message: `Can't ${action} the source of ${repository}: ${error.message}`,
       });
+
+  /** Unpacks `archive` into `files`, and stops at the first byte beyond the limit. */
+  const unpack = Effect.fn("SupervisorDownloads.unpack")(function* (
+    repository: RepositoryName,
+    archive: string,
+    files: string,
+  ) {
+    const failed = yield* Deferred.make<never, SupervisorUnavailable>();
+    const stop = (error: { readonly message: string }) =>
+      Deferred.fail(failed, unavailable(repository, "unpack")(error));
+    const { exitCode, stderr } = yield* collectCommand(
+      spawner,
+      "prepare",
+      "tar",
+      ["-xf", "-", "-C", files],
+      {
+        extendEnv: true,
+        stdin: within(gunzip(fs.stream(archive)), limits.tree, "the unpacked source").pipe(
+          Stream.tapError(stop),
+          Stream.orDie,
+        ),
+      },
+    ).pipe(
+      Effect.mapError(unavailable(repository, "unpack")),
+      // tar waits for the rest of an input that failed.
+      Effect.raceFirst(Deferred.await(failed)),
+    );
+    if (yield* Deferred.isDone(failed)) return yield* Deferred.await(failed);
+    if (exitCode === 0) return;
+    const reason = stderr.trim().split("\n")[0] ?? "";
+    return yield* unavailable(
+      repository,
+      "unpack",
+    )({ message: `tar exited with code ${exitCode}${reason === "" ? "" : `: ${reason}`}` });
+  });
 
   /** Downloads `revision` beside `tree` and publishes it there once it is complete. */
   const download = Effect.fn("SupervisorDownloads.download")(function* (
@@ -47,23 +123,12 @@ export const makeSourceDownloads = Effect.fn("SupervisorDownloads.make")(functio
     const archive = `${staging}/source.tar.gz`;
     const files = `${staging}/files`;
     yield* fs.makeDirectory(files).pipe(Effect.mapError(unavailable(repository, "store")));
-    yield* Stream.run(read(repository, revision), fs.sink(archive)).pipe(
+    yield* within(read(repository, revision), limits.archive, "the archive").pipe(
+      Stream.run(fs.sink(archive)),
       Effect.mapError(unavailable(repository, "download")),
+      slots.withPermit,
     );
-    const { exitCode, stderr } = yield* collectCommand(
-      spawner,
-      "prepare",
-      "tar",
-      ["-xzf", archive, "-C", files],
-      { extendEnv: true },
-    ).pipe(Effect.mapError(unavailable(repository, "unpack")));
-    if (exitCode !== 0) {
-      const reason = stderr.trim().split("\n")[0] ?? "";
-      return yield* unavailable(
-        repository,
-        "unpack",
-      )({ message: `tar exited with code ${exitCode}${reason === "" ? "" : `: ${reason}`}` });
-    }
+    yield* unpack(repository, archive, files);
     yield* fs
       .rename(files, `${trees}/${revision}`)
       .pipe(Effect.mapError(unavailable(repository, "store")));

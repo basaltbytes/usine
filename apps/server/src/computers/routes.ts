@@ -11,7 +11,7 @@ import { HttpRouter, HttpServerResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import type { Authentication } from "../auth/authentication.ts";
 import { serveLink } from "./link.ts";
-import { serveSource } from "./source.ts";
+import { type Downloads, serveSource } from "./source.ts";
 
 const SOURCE_PATH = "/api/computers/:computer/sources/:owner/:name/:revision";
 
@@ -35,8 +35,9 @@ const refused = (error: typeof Refusal.Type) =>
  */
 export const computerRoutes = (authentication: Authentication["Service"]) =>
   Layer.unwrap(
-    Effect.map(ChildProcessSpawner.ChildProcessSpawner, (spawner) =>
-      Layer.mergeAll(
+    Effect.map(ChildProcessSpawner.ChildProcessSpawner, (spawner) => {
+      const downloads: Downloads = new Map();
+      return Layer.mergeAll(
         HttpRouter.add(
           "GET",
           LINK_PATH,
@@ -47,11 +48,11 @@ export const computerRoutes = (authentication: Authentication["Service"]) =>
         HttpRouter.add(
           "GET",
           SOURCE_PATH,
-          serveSource(authentication, `GET ${SOURCE_PATH}`).pipe(
+          serveSource(authentication, `GET ${SOURCE_PATH}`, downloads).pipe(
             Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
             Effect.catchIf(Schema.is(Refusal), refused),
           ),
         ),
-      ),
-    ),
+      );
+    }),
   );

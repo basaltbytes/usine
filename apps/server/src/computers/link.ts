@@ -1,6 +1,6 @@
 import {
-  ComputerFrame,
-  InstanceFrame,
+  decodeComputerFrame,
+  encodeInstanceFrame,
   type InstanceMessage,
   LINK_PING_MILLIS,
   LINK_SILENCE_MILLIS,
@@ -9,16 +9,13 @@ import {
 import { Unavailable } from "@usine/api/errors";
 import { apiError } from "@usine/api/messages";
 import { Computers } from "@usine/orchestrator/computers";
-import { Clock, Duration, Effect, Option, Ref, Schema } from "effect";
+import { Clock, Duration, Effect, Option, Ref } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { Socket } from "effect/socket";
-import type { Access, Authentication } from "../auth/authentication.ts";
+import type { Authentication } from "../auth/authentication.ts";
 import { secretOf } from "../auth/cookies.ts";
-import type { InstanceToken, Member } from "../auth/model.ts";
-import { linkAccess, sameToken } from "./access.ts";
-
-const decodeFrame = Schema.decodeEffect(ComputerFrame);
-const encodeFrame = Schema.encodeEffect(InstanceFrame);
+import type { Member } from "../auth/model.ts";
+import { linkAccess, stillAdmitted } from "./access.ts";
 
 /** How long a computer has to say `Hello` after its link opens. */
 const HELLO_TIMEOUT = Duration.seconds(30);
@@ -26,15 +23,7 @@ const HELLO_TIMEOUT = Duration.seconds(30);
 /** The WebSocket close codes of a link, from the range that applications define. */
 const CLOSE = { protocol: 4000, ended: 4001, unreadable: 4002, silent: 4003, credential: 4004 };
 
-/** Whether the link's token still opens it. A store that can't answer doesn't end the link. */
-const stillAdmitted = (
-  authenticate: ReturnType<Authentication["Service"]["authenticate"]>,
-  token: InstanceToken,
-) =>
-  authenticate.pipe(
-    Effect.map((access: Access) => sameToken(access, token)),
-    Effect.catch(({ code }) => Effect.succeed(code === "usine.store_failed")),
-  );
+const LOST_ACCESS = "The token no longer has all of its member's access";
 
 /** Speaks the link protocol with the computer of `member` on `socket` until either side closes. */
 const converse = Effect.fn("ComputerLink.converse")(
@@ -47,18 +36,30 @@ const converse = Effect.fn("ComputerLink.converse")(
     const pull = yield* Socket.readerString(socket);
     const { write } = yield* socket.writer;
     const send = (message: InstanceMessage) =>
-      encodeFrame(message).pipe(
+      encodeInstanceFrame(message).pipe(
         Effect.orDie,
         Effect.flatMap(write),
         Effect.catchTag("SocketError", (error) =>
-          Effect.logDebug("A closed computer link dropped a message", {
+          Effect.logInfo("A closed computer link dropped a message", {
+            member: member.id,
             message: message._tag,
+            turn: "turn" in message ? message.turn : undefined,
             error: error.message,
           }),
         ),
       );
     const close = (code: number, reason: string) =>
-      Effect.ignore(write(new Socket.CloseEvent(code, reason)));
+      write(new Socket.CloseEvent(code, reason)).pipe(
+        Effect.tapError((error) =>
+          Effect.logInfo("A computer link was already closed", {
+            member: member.id,
+            code,
+            reason,
+            error: error.message,
+          }),
+        ),
+        Effect.ignore,
+      );
 
     const [first, ...rest] = yield* Effect.timeout(pull, HELLO_TIMEOUT);
     const mismatch = protocolMismatch(first);
@@ -70,24 +71,27 @@ const converse = Effect.fn("ComputerLink.converse")(
       yield* send(mismatch.value);
       return yield* close(CLOSE.protocol, "Protocol mismatch");
     }
-    const hello = yield* decodeFrame(first).pipe(
+    const hello = yield* decodeComputerFrame(first).pipe(
       Effect.tapError(() => close(CLOSE.unreadable, "Unreadable message")),
     );
     if (hello._tag !== "Hello") return yield* close(CLOSE.unreadable, "Expected Hello");
     yield* Effect.annotateCurrentSpan({ computer: hello.computer });
-    const link = yield* computers.connect(member.id, hello, send);
+    const link = yield* computers.connect(member.id, hello, { send, admitted });
     yield* send({ _tag: "Welcome", name: link.name });
 
     const welcomedAt = yield* Clock.currentTimeMillis;
-    const heardAt = yield* Ref.make(welcomedAt);
+    // `None` while the link handles frames, which can wait for a turn that has many: the computer
+    // isn't silent then.
+    const heardAt = yield* Ref.make(Option.some(welcomedAt));
     const receive = Effect.fnUntraced(
       function* (frames: ReadonlyArray<string>) {
-        const now = yield* Clock.currentTimeMillis;
-        yield* Ref.set(heardAt, now);
+        yield* Ref.set(heardAt, Option.none());
         for (const frame of frames) {
-          const message = yield* decodeFrame(frame);
-          yield* link.receive(message);
+          const message = yield* decodeComputerFrame(frame);
+          yield* link.receive(message, Buffer.byteLength(frame));
         }
+        const now = yield* Clock.currentTimeMillis;
+        yield* Ref.set(heardAt, Option.some(now));
       },
       Effect.tapErrorTag("SchemaError", () => close(CLOSE.unreadable, "Unreadable message")),
     );
@@ -98,7 +102,8 @@ const converse = Effect.fn("ComputerLink.converse")(
       while (true) {
         yield* Effect.sleep(Duration.millis(LINK_PING_MILLIS));
         const now = yield* Clock.currentTimeMillis;
-        if (now - (yield* Ref.get(heardAt)) > LINK_SILENCE_MILLIS) {
+        const heard = yield* Ref.get(heardAt);
+        if (Option.exists(heard, (at) => now - at > LINK_SILENCE_MILLIS)) {
           yield* Effect.logWarning("Closed a computer link that went silent", {
             member: member.id,
             computer: hello.computer,
@@ -106,17 +111,19 @@ const converse = Effect.fn("ComputerLink.converse")(
           return yield* close(CLOSE.silent, "No message in time");
         }
         if (!(yield* admitted)) {
-          yield* Effect.logWarning("Closed a computer link whose token was revoked or changed", {
+          yield* Effect.logWarning("Closed a computer link whose token lost access", {
             member: member.id,
             computer: hello.computer,
           });
-          return yield* close(CLOSE.credential, "The token was revoked or changed");
+          return yield* close(CLOSE.credential, LOST_ACCESS);
         }
         yield* send({ _tag: "Ping" });
       }
     });
     const ended = Effect.gen(function* () {
       const reason = yield* link.ended;
+      // The computer asks why over HTTPS, as for a link that the instance refuses to open.
+      if (reason === "unauthorized") return yield* close(CLOSE.credential, LOST_ACCESS);
       yield* send({ _tag: "LinkEnded", reason });
       yield* close(CLOSE.ended, reason);
     });
@@ -125,7 +132,7 @@ const converse = Effect.fn("ComputerLink.converse")(
   Effect.scoped,
   Effect.catch((error) =>
     error._tag === "SocketError"
-      ? Effect.logDebug("A computer's link closed", { reason: error.message })
+      ? Effect.logInfo("A computer's link closed", { reason: error.message })
       : Effect.logWarning("A computer's link ended with an error", {
           errorTag: error._tag,
           message: error.message,
@@ -136,24 +143,24 @@ const converse = Effect.fn("ComputerLink.converse")(
 /**
  * Serves the link of a member's computer on the current request, which it upgrades to a WebSocket,
  * until either side closes it. The computer speaks first. The instance checks the token again with
- * each ping, so a computer whose token was revoked or changed loses its link.
+ * each ping and before each turn, so a computer whose token was revoked, or no longer has all of its
+ * member's access, loses its link.
  */
 export const serveLink = Effect.fn("ComputerLink.serve")(function* (
   authentication: Authentication["Service"],
   operation: string,
 ) {
   const request = yield* HttpServerRequest.HttpServerRequest;
-  const { member, token } = yield* linkAccess(authentication, operation);
+  const member = yield* linkAccess(authentication, operation);
   const computers = yield* Effect.serviceOption(Computers);
   if (Option.isNone(computers))
     return yield* apiError(Unavailable, { feature: "operator_actions" });
   if (request.headers["upgrade"]?.toLowerCase() !== "websocket")
     return HttpServerResponse.empty({ status: 426, headers: { upgrade: "websocket" } });
   const socket = yield* request.upgrade;
-  const authenticate = authentication.authenticate(secretOf(request));
   yield* converse(computers.value, socket, {
     member,
-    admitted: stillAdmitted(authenticate, token),
+    admitted: stillAdmitted(authentication, secretOf(request), operation),
   });
   return HttpServerResponse.empty();
 });

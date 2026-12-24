@@ -11,8 +11,8 @@ import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { Option, Schema } from "effect";
 
 /**
- * The version of the messages on a computer link. A change that either side can't read without
- * knowing about it adds one.
+ * The version of the messages on a computer link. Each side refuses a message with a field that it
+ * doesn't know, so every change of a message adds one.
  */
 export const LINK_PROTOCOL = 1;
 
@@ -24,6 +24,21 @@ export const LINK_PING_MILLIS = 15_000;
 
 /** How long a side hears nothing before it takes the link for closed. */
 export const LINK_SILENCE_MILLIS = 45_000;
+
+/** The size of the largest frame that a side reads, in bytes. A larger one closes the link. */
+export const LINK_MAX_FRAME_BYTES = 16 * 1024 * 1024;
+
+/** How many tool calls of one turn can wait for their results at once. */
+export const LINK_MAX_CALLS = 16;
+
+/** How much one turn can send over a link in both directions, in bytes. More fails the turn. */
+export const LINK_MAX_TURN_BYTES = 256 * 1024 * 1024;
+
+/** How many turns can be open on one computer at once. */
+export const LINK_MAX_TURNS = 16;
+
+/** How many source archives one computer can download at once. */
+export const LINK_MAX_DOWNLOADS = 4;
 
 /**
  * The path of the exported source of `repository` at `revision`, a gzipped tar archive, for the
@@ -189,10 +204,18 @@ export type InstanceMessage = typeof InstanceMessage.Type;
 const wire = <S extends Schema.Top>(message: S) =>
   message.pipe(Schema.toCodecJson, Schema.fromJsonString);
 
-/** The computer's messages as the text of WebSocket frames. */
-export const ComputerFrame = wire(ComputerMessage);
-/** The instance's messages as the text of WebSocket frames. */
-export const InstanceFrame = wire(InstanceMessage);
+const ComputerFrame = wire(ComputerMessage);
+const InstanceFrame = wire(InstanceMessage);
+const strict = { onExcessProperty: "error" } as const;
+
+/** Encodes a computer's message as the text of a WebSocket frame. */
+export const encodeComputerFrame = Schema.encodeEffect(ComputerFrame);
+/** Reads a computer's frame, and refuses one with a field that this version doesn't know. */
+export const decodeComputerFrame = Schema.decodeEffect(ComputerFrame, strict);
+/** Encodes an instance's message as the text of a WebSocket frame. */
+export const encodeInstanceFrame = Schema.encodeEffect(InstanceFrame);
+/** Reads an instance's frame, and refuses one with a field that this version doesn't know. */
+export const decodeInstanceFrame = Schema.decodeEffect(InstanceFrame, strict);
 
 const Opening = Schema.fromJsonString(Schema.TaggedStruct("Hello", { protocol: Schema.Int }));
 const decodeOpening = Schema.decodeOption(Opening);

@@ -1,6 +1,7 @@
+import { LINK_MAX_DOWNLOADS } from "@usine/api/computer/link";
 import { ComputerId } from "@usine/core/computer";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
-import { Computers } from "@usine/orchestrator/computers";
+import { computerKey, Computers } from "@usine/orchestrator/computers";
 import { type Brand, Effect, Option, Schema, Stream } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -43,15 +44,20 @@ const SourceParams = Schema.Struct({
 const decodeParams = Schema.decodeUnknownEffect(SourceParams);
 const decodeRepository = Schema.decodeEffect(RepositoryName);
 
+/** How many archives each computer downloads now. */
+export type Downloads = Map<string, number>;
+
 /**
  * Serves the exported source of a repository at a revision to the member's computer that runs an
- * open turn over it, and to no one else.
+ * open turn over it, and to no one else. `downloads` counts the archives that are on their way: a
+ * computer that already downloads as many as it can gets a 429 answer.
  */
 export const serveSource = Effect.fn("ComputerLink.source")(function* (
   authentication: Authentication["Service"],
   operation: string,
+  downloads: Downloads,
 ) {
-  const { member } = yield* linkAccess(authentication, operation);
+  const member = yield* linkAccess(authentication, operation);
   const missing = HttpServerResponse.text("No open turn on this computer reads this source.", {
     status: 404,
   });
@@ -75,6 +81,35 @@ export const serveSource = Effect.fn("ComputerLink.source")(function* (
       revision,
     });
     return missing;
+  }
+  const key = computerKey(member.id, computer);
+  // The request's scope closes once the whole archive is sent.
+  const admitted = yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      const running = downloads.get(key) ?? 0;
+      if (running >= LINK_MAX_DOWNLOADS) return false;
+      downloads.set(key, running + 1);
+      return true;
+    }),
+    (counted) =>
+      Effect.sync(() => {
+        if (!counted) return;
+        const left = (downloads.get(key) ?? 1) - 1;
+        if (left > 0) downloads.set(key, left);
+        else downloads.delete(key);
+      }),
+  );
+  if (!admitted) {
+    yield* Effect.logWarning("Refused a source beyond the computer's downloads", {
+      computer,
+      repository,
+      revision,
+      limit: LINK_MAX_DOWNLOADS,
+    });
+    return HttpServerResponse.text(
+      `This computer already downloads ${LINK_MAX_DOWNLOADS} sources. Try again when one ends.`,
+      { status: 429 },
+    );
   }
   yield* Effect.logInfo("Sending a turn's source to a member's computer", {
     computer,

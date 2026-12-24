@@ -10,7 +10,7 @@ Run your supervisor turns on your own computer, with the Claude Code or Codex th
 - Project operator access or higher in the conversation's scope. Unlike a supervisor on the instance's host, a turn on your computer doesn't need instance admin access.
 - Claude Code 2.1.311 or later, or Codex 0.164.0 or later, installed and signed in on your computer. Pi and OpenCode run only on the instance.
 - The `usine` command from `@usine/server` on your computer, and HTTPS access to the instance.
-- A [device token](/guides/create-a-device-token/) of your own, with all of your access. The instance refuses a token with narrower scopes or with a list of **Operations**, because your turns run with your full access.
+- A [device token](/guides/create-a-device-token/) of your own, with all of your access. The instance refuses a token with narrower scopes or with a list of **Operations**, because your turns run with your full access. If the instance's plugins have operations that you can call, the token must list all of them too. A token from `usine sign-in` lists none: open **Tokens**, select **Edit scopes**, and pick them under **Plugin operations**.
 
 ## Connect your computer
 
@@ -27,6 +27,8 @@ Run your supervisor turns on your own computer, with the Claude Code or Codex th
    ```
 
 3. Wait for `Connected to the instance`. The line lists the harnesses that can run turns.
+
+The instance checks the token again every 15 seconds and before each turn. If you get more access than the token has, or a new plugin adds an operation that you can call, the instance closes the connection, the command ends, and your turns wait. Edit the token's scopes on **Tokens**, or sign in again, and restart the command.
 
 Leave the command running. It connects again after a network failure or sleep. It ends when the instance refuses the token, when you remove the computer, or when the two sides need the same usine version. See [`usine computer`](/reference/cli/#usine-computer) for the options.
 
@@ -76,13 +78,13 @@ curl --fail-with-body -X POST \
   https://usine.example.com/api/conversations/<conversation ID>/turns/<turn ID>/move
 ```
 
-The move needs a supervisor on the instance, and a member who can post there. usine never moves a turn by itself.
+The move needs a supervisor on the instance, and a member who can post there. The turn still runs with the access of the member who posted it, so that member must be able to post there too: on an instance whose supervisor runs on its host, both must be instance admins. Otherwise, the request fails with the reason, and the turn keeps waiting. usine never moves a turn by itself.
 
 If the computer disconnects during a turn, the harness stops and the turn fails with `<computer> disconnected before the answer was complete.` Post the message again to run it again. If your plan reaches its usage limit, the turn fails with the harness's message and the time that the limit resets.
 
 ## What the harness can do on your computer
 
-The harness only reads, in a folder that usine makes for the conversation:
+usine starts the harness in a folder that it makes for the conversation, and limits it. The two harnesses have different limits:
 
 | | Claude Code | Codex |
 | --- | --- | --- |
@@ -92,11 +94,13 @@ The harness only reads, in a folder that usine makes for the conversation:
 
 The instance can't run commands on your computer. It sends messages, tool results, attachments, and the source of the repositories that you can read. usine's tools, such as retrying a run, run on the instance with your access, and make the same [permission requests](/guides/ask-the-supervisor/#answer-a-permission-request).
 
+usine also limits how much one turn can use. The computer runs at most 16 turns at once, and refuses more. A turn fails when a repository's source is larger than 1 GiB compressed or 4 GiB unpacked, or when the turn and the instance send each other more than 256 MiB.
+
 usine doesn't read, copy, or send your sign-in. It also removes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and their base URL variables from the harness's environment, so a key in your shell never replaces your plan.
 
 ## Files on your computer
 
-`usine computer` keeps its files in `~/.usine/computer/<instance-host>`: the computer's ID, one folder per conversation, and one copy of each repository's source, which a newer revision replaces. To remove them, stop the command and delete the folder. The next start then adds a new computer.
+`usine computer` keeps its files in a folder under `~/.usine/computer`, with its own folder for each instance address, including the scheme and port. The first log line has the path in `data`. The folder has the computer's ID, one folder per conversation, and one copy of each repository's source, which a newer revision replaces. To remove them, stop the command and delete the folder. The next start then adds a new computer.
 
 ## Stop using a computer
 

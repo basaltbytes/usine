@@ -186,6 +186,8 @@ describe("usine CLI", () => {
         ["https://usine.example", "--name"],
         ["https://usine.example", "--id", "my laptop"],
         ["https://usine.example", "--token", "secret"],
+        ["https://usine.example", "--name", "Laptop", "--name", "Studio"],
+        ["https://usine.example", "--id=laptop", "--id", "studio"],
       ])
         assert.strictEqual(
           (yield* parseCli(["computer", ...invalid], noEnvironment).pipe(Effect.flip))._tag,

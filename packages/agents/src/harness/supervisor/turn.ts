@@ -85,8 +85,8 @@ export class SupervisorTurnError extends Schema.TaggedError<
   message: Schema.NonEmptyString,
 }) {}
 
-/** What a supervisor turn returns. */
-export interface SupervisorReply {
+/** The answer of a supervisor turn. */
+export interface SupervisorAnswer {
   readonly message: string;
   /** The saved session that the conversation's next turn reopens. */
   readonly saved: HarnessSession;
@@ -96,6 +96,10 @@ export interface SupervisorReply {
    * usage.
    */
   readonly usage: Option.Option<SessionTokensUpdated>;
+}
+
+/** What `runSupervisorTurn` returns. */
+export interface SupervisorReply extends SupervisorAnswer {
   /** The turn's session events, in order. */
   readonly events: ReadonlyArray<AgentSessionEvent>;
 }

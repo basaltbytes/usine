@@ -12,7 +12,7 @@ import { OperatorApi } from "@usine/api/operator";
 import { ReadyOverview } from "@usine/api/overview";
 import { LoadedInstance } from "@usine/config/instance";
 import { UsineConfig } from "@usine/config/factory";
-import { ProjectScope } from "@usine/core/access";
+import { type PermissionGrant, ProjectScope } from "@usine/core/access";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { changeBusLayer } from "@usine/core/changes";
 import { ComputerId } from "@usine/core/computer";
@@ -29,6 +29,7 @@ import { permissionsLayer } from "@usine/orchestrator/conversation/permissions";
 import { memoryPermissionStoreLayer } from "@usine/orchestrator/conversation/permissions/memory";
 import { CurrentInstance } from "@usine/orchestrator/current-instance";
 import { ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
+import type { PluginOperations } from "@usine/orchestrator/plugins/operations";
 import { assert } from "@effect/vitest";
 import {
   Clock,
@@ -58,7 +59,7 @@ import { fixedInstance } from "../../../../packages/orchestrator/test/support/cu
 import { Authentication } from "../../src/auth/authentication.ts";
 import { type Member, TokenName } from "../../src/auth/model.ts";
 import { serverLayer } from "../../src/http.ts";
-import { startupListener } from "../../src/listener.ts";
+import { startupListener, webSocketLimits } from "../../src/listener.ts";
 import { actingCallsLayer } from "../../src/supervisor/acting.ts";
 import { turnAccessLayer } from "../../src/supervisor/turns.ts";
 import { alice, authFixture, bob } from "../auth/fixture.ts";
@@ -113,12 +114,38 @@ const instancePlacement = (opened: Array<string>): SupervisorPlacementService =>
   save: () => Effect.void,
 });
 
+/** An HTTP server on a local port, with the limits of an instance's WebSockets, and its origin. */
+export const localServer = Effect.gen(function* () {
+  const http = yield* Layer.build(
+    NodeHttpServer.layer(createServer, {
+      host: "127.0.0.1",
+      port: 0,
+      gracefulShutdownTimeout: "1 second",
+      websocket: webSocketLimits,
+    }),
+  );
+  const server = Context.get(http, HttpServer.HttpServer);
+  const { address } = server;
+  if (address._tag === "UnixPathAddress") return yield* Effect.die("The test server has no port");
+  return { server, origin: `http://127.0.0.1:${address.port}` };
+});
+
+interface ServeOptions {
+  /** The grants of every member now; those of an instance admin by default. */
+  readonly permissions?: () => ReadonlyArray<PermissionGrant>;
+  /** The operations that the loaded plugins declare; none by default. */
+  readonly plugins?: Layer.Layer<PluginOperations> | Layer.Layer<never>;
+}
+
 /** An instance on a local port, with the members alice and bob and a real `/api/computers/link`. */
-export const serve = Effect.gen(function* () {
+export const serveWith = Effect.fn("test.serve")(function* ({
+  permissions,
+  plugins = Layer.empty,
+}: ServeOptions) {
   const fs = yield* FileSystem.FileSystem;
   const sources = yield* fs.makeTempDirectoryScoped({ prefix: "usine-instance-sources-" });
   yield* fs.writeFileString(`${sources}/README.md`, "The code word is heron.\n");
-  const services = yield* authFixture([alice, bob]);
+  const services = yield* authFixture([alice, bob], alice, permissions);
   const opened: Array<string> = [];
   const approvals: Array<RunId> = [];
   const requested: Array<string> = [];
@@ -190,14 +217,7 @@ export const serve = Effect.gen(function* () {
     ),
     Layer.orDie,
   );
-  const http = yield* Layer.build(
-    NodeHttpServer.layer(createServer, {
-      host: "127.0.0.1",
-      port: 0,
-      gracefulShutdownTimeout: "1 second",
-    }),
-  );
-  const server = Context.get(http, HttpServer.HttpServer);
+  const { server, origin } = yield* localServer;
   const listener = yield* startupListener("0.0.0-test").pipe(
     Effect.provideService(HttpServer.HttpServer, server),
   );
@@ -207,16 +227,13 @@ export const serve = Effect.gen(function* () {
       undefined,
       listener,
       services,
-      Layer.empty,
+      plugins,
       Layer.empty,
       undefined,
       conversations,
     ).pipe(Layer.provide(apiCatalogs)),
   );
   yield* listener.started;
-  const { address } = server;
-  if (address._tag === "UnixPathAddress") return yield* Effect.die("The test server has no port");
-  const origin = `http://127.0.0.1:${address.port}`;
 
   /** Signs `member` in on a device, and returns its token and an API client that uses it. */
   const signIn = Effect.fn(function* (member: Member) {
@@ -229,8 +246,10 @@ export const serve = Effect.gen(function* () {
     });
     return { token: issued.secret, client };
   });
-  return { origin, signIn, opened, approvals, requested, services };
+  return { origin, signIn, opened, approvals, requested, services, sources };
 });
+
+export const serve = serveWith({});
 
 export type Client = Effect.Success<ReturnType<Effect.Success<typeof serve>["signIn"]>>["client"];
 
@@ -275,6 +294,7 @@ const LogEntry = Schema.fromJsonString(
     prompt: optionalText,
     sandboxPolicy: Schema.optionalKey(Schema.Json),
     tool: optionalText,
+    pid: Schema.optionalKey(Schema.Int),
     result: Schema.optionalKey(Schema.Json),
   }),
 );

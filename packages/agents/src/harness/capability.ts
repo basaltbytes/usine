@@ -16,8 +16,8 @@ export const Capability = Schema.Literals([
 export type Capability = typeof Capability.Type;
 
 /**
- * Where a session runs. `computer` is a member's own computer, where a session only reads: a
- * harness that declares it confines its tools to reading there, itself.
+ * Where a session runs. `computer` is a member's own computer, where a harness that
+ * declares it confines its own tools itself.
  */
 export const Placement = Schema.Literals([
   "orchestrator",

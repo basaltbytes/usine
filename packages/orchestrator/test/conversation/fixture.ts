@@ -38,6 +38,7 @@ import { ActingCalls } from "../../src/conversation/permissions/acting.ts";
 import { memoryPermissionStoreLayer } from "../../src/conversation/permissions/memory.ts";
 import { permissionsLayer } from "../../src/conversation/permissions/permissions.ts";
 import type { PermissionStore } from "../../src/conversation/permissions/store.ts";
+import type { ComputerStore } from "../../src/computers/store.ts";
 import type { ConversationStore } from "../../src/conversation/store.ts";
 import { SupervisorSourceTrees } from "../../src/supervisor-sandbox.ts";
 import { CurrentInstance } from "../../src/current-instance/current-instance.ts";
@@ -83,13 +84,17 @@ const access = (
   refused: Ref.Ref<Option.Option<string>>,
   calls: Ref.Ref<ReadonlyArray<OperationCall>>,
   observed: Array<ObservedTurn>,
-) =>
-  Layer.succeed(TurnAccess)({
+) => {
+  const posterGrants = Effect.gen(function* () {
+    const refusal = yield* Ref.get(refused);
+    if (Option.isSome(refusal)) return yield* TurnAccessError.make({ message: refusal.value });
+    return yield* Ref.get(grants);
+  });
+  return Layer.succeed(TurnAccess)({
+    posterGrants: () => posterGrants,
     open: (_member, _credential, scope, requests) =>
       Effect.gen(function* () {
-        const refusal = yield* Ref.get(refused);
-        if (Option.isSome(refusal)) return yield* TurnAccessError.make({ message: refusal.value });
-        const current = yield* Ref.get(grants);
+        const current = yield* posterGrants;
         return {
           posterGrants: current,
           grants: turnGrants(scope, current),
@@ -108,6 +113,7 @@ const access = (
         };
       }),
   });
+};
 
 export interface Setup {
   readonly scripts: Array<Script>;
@@ -117,6 +123,8 @@ export interface Setup {
   readonly published?: Array<ScopedChange>;
   /** The directory that holds each repository's exported source; `/sources` by default. */
   readonly sources?: string;
+  /** The store of the members' computers; an empty one in memory by default. */
+  readonly computers?: Layer.Layer<ComputerStore>;
 }
 
 /** Runs each allowed call as a success, records it, and gives each member `grants`. */
@@ -152,7 +160,9 @@ export const conversations = (
     const current = yield* Ref.make(loaded);
     const layer = conversationsLayer.pipe(
       Layer.provideMerge(permissionsLayer),
-      Layer.provideMerge(computersLayer.pipe(Layer.provide(memoryComputerStoreLayer))),
+      Layer.provideMerge(
+        computersLayer.pipe(Layer.provide(setup.computers ?? memoryComputerStoreLayer)),
+      ),
       Layer.provide(
         Layer.mergeAll(
           store,

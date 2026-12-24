@@ -296,7 +296,7 @@ Loads `/api/openapi.json` and the token's session at startup, exposing only the 
 | `--name` | text, up to 100 characters | host name | Name of the computer on the instance. After you rename the computer there, that name stays. |
 | `--claude` | path | `claude` on your login shell's `PATH` | Claude Code binary to run. |
 | `--codex` | path | `codex` on your login shell's `PATH` | Codex binary to run. |
-| `--data` | folder | `~/.usine/computer/<instance-host>` | Folder for the computer's ID, conversation folders, and sources. |
+| `--data` | folder | `~/.usine/computer/<hash>`, with a hash of the instance's scheme, host, and port | Folder for the computer's ID, conversation folders, and sources. usine removes only files that it made there. |
 | `--id` | letters, digits, `-`, and `_`, up to 100 characters | created once in the data folder | ID of the computer on the instance. |
 
 ```sh

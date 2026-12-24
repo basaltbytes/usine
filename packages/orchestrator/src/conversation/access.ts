@@ -1,7 +1,7 @@
 import type { Harnesses, UnknownHarnessError } from "@usine/agents/harness/registry";
 import type {
   RunSupervisorTurn,
-  SupervisorReply,
+  SupervisorAnswer,
   SupervisorTurn,
   SupervisorTurnError,
 } from "@usine/agents/supervisor";
@@ -57,7 +57,7 @@ export interface MemberTurns {
     run: RunSupervisorTurn,
     turn: SupervisorTurn,
     observe: (event: AgentSessionEvent) => Effect.Effect<void>,
-  ) => Effect.Effect<SupervisorReply, SupervisorTurnError | UnknownHarnessError, Harnesses>;
+  ) => Effect.Effect<SupervisorAnswer, SupervisorTurnError | UnknownHarnessError, Harnesses>;
 }
 
 /** The most needs-you entries that a turn's context lists. */
@@ -72,6 +72,14 @@ export const NEEDS_LIMIT = 20;
 export class TurnAccess extends Context.Service<
   TurnAccess,
   {
+    /**
+     * The current grants of `credential`, within the grants of `member`, which posted with it.
+     * Fails as `open` does.
+     */
+    readonly posterGrants: (
+      member: TurnMember,
+      credential: PostingCredential,
+    ) => Effect.Effect<ReadonlyArray<PermissionGrant>, TurnAccessError>;
     readonly open: (
       member: TurnMember,
       credential: PostingCredential,

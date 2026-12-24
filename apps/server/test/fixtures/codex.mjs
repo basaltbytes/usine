@@ -52,6 +52,14 @@ const runTurn = async (threadId, turnId, text) => {
       codexErrorInfo: "usageLimitExceeded",
       additionalDetails: null,
     };
+    notify("account/rateLimits/updated", {
+      rateLimits: {
+        limitId: "codex",
+        limitName: null,
+        primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1_800_000_000 },
+        secondary: null,
+      },
+    });
     notify("error", { threadId, turnId, error, willRetry: false });
     complete({ status: "failed", error });
     return;
@@ -113,7 +121,7 @@ const respond = (method, params) => {
     case "thread/resume": {
       const id = params.threadId ?? `thread-${process.pid}`;
       cwd = params.cwd;
-      log({ thread: method, id, sandbox: params.sandbox, environment });
+      log({ thread: method, id, sandbox: params.sandbox, environment, pid: process.pid });
       return { thread: { id, turns: [] }, model, modelProvider: "openai" };
     }
     case "turn/start": {
