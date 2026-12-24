@@ -249,6 +249,32 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
     );
   });
 
+  /**
+   * Charges a reservation again that a base merge refunded, because the reopened Run can push other
+   * commits. Keeps a refund for another reason.
+   */
+  const withdrawMergeRefund = Effect.fn("CycleBudget.withdrawMergeRefund")(function* (
+    runId: RunId,
+  ) {
+    yield* Effect.annotateCurrentSpan({ runId });
+    const rows = yield* database
+      .update(cycleReservations)
+      .set({ refundJson: null })
+      .where(
+        and(
+          eq(cycleReservations.runId, runId),
+          eq(
+            jsonExtract(cycleReservations.refundJson, "$._tag"),
+            "BaseMergeRefund" satisfies CycleRefund["_tag"],
+          ),
+        ),
+      )
+      .returning({ runId: cycleReservations.runId })
+      .execute();
+    if (rows.length > 0)
+      yield* Effect.logInfo("Withdrew the base merge refund of a reopened Run", { runId });
+  });
+
   const refundOutcome = (runId: RunId, outcome: OutcomeName) =>
     refund(runId, OutcomeRefund.make({ outcome }));
 
@@ -332,6 +358,7 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
     reserve,
     refund,
     refundOutcome,
+    withdrawMergeRefund,
     get,
     asks,
     pendingResets,

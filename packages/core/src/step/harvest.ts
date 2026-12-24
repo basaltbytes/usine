@@ -1,4 +1,4 @@
-import { type Brand, DateTime, Duration, Effect, Option, Predicate, Result, Schema } from "effect";
+import { DateTime, Duration, Effect, Option, Predicate, Result, Schema } from "effect";
 import { githubSignature } from "../agent/agent.ts";
 import {
   type AttemptWindow,
@@ -23,7 +23,14 @@ import {
   RepositoryRevision,
   splitRepositoryName,
 } from "../repository.ts";
-import { retryTransient } from "../retry.ts";
+import {
+  askGitHub,
+  everyFailure,
+  type HarvestCommand,
+  HarvestError,
+  type ReadError,
+  readGitHub,
+} from "./github-read.ts";
 import {
   Comment,
   type CommentKind,
@@ -33,6 +40,8 @@ import {
   type StepResultFact,
 } from "./result.ts";
 import { type PullRequestHarvest, timedReads, verifyPushed } from "./verification.ts";
+
+export { type HarvestCommand, HarvestError } from "./github-read.ts";
 
 /** The fields of `RunSpec` that harvesting reads. */
 export type HarvestSpec = Pick<
@@ -73,28 +82,6 @@ export interface Harvest {
  * GitHub lists the comments, so the result includes Attempts that started during the harvest.
  */
 export type AttemptWindowsRead<W> = Effect.Effect<AttemptWindows, W>;
-
-/**
- * A function that runs a read-only `git` or `gh` command in the checkout and returns its
- * stdout lines. Fails with `E` on a non-zero exit.
- */
-export type HarvestCommand<E> = (
-  command: "git" | "gh",
-  args: ReadonlyArray<string>,
-) => Effect.Effect<ReadonlyArray<string>, E>;
-
-/** An error for invalid `git` or GitHub output, or for Attempt windows that can't be read. */
-export class HarvestError extends Schema.TaggedError<
-  HarvestError,
-  Brand.Brand<"@usine/core/step/harvest/HarvestError">
->("@usine/core/HarvestError")("HarvestError", {
-  /** The source of the invalid output or failed window read. */
-  stage: Schema.Literals(["git", "github", "windows"]),
-  /** The diagnostic describing which harvest input could not be read. */
-  message: Schema.NonEmptyString,
-  /** The original decoding or storage failure preserved for diagnosis. */
-  cause: Schema.Defect(),
-}) {}
 
 // GitHub follows a renamed repository's redirect, so repositories are compared by ID.
 const PullRequestResponse = Schema.Struct({
@@ -177,27 +164,6 @@ const ReviewCommentResponse = Schema.Struct({
 const decodeReviewCommentPages = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Array(Schema.Array(ReviewCommentResponse))),
 );
-
-/** Runs a `gh` command and decodes its output. Fails with a `github` `HarvestError` if the output is invalid. */
-const askGitHub = <A, E, D>(
-  run: HarvestCommand<E>,
-  args: ReadonlyArray<string>,
-  decode: (output: string) => Effect.Effect<A, D>,
-  what: string,
-) =>
-  run("gh", args).pipe(
-    Effect.flatMap((lines) =>
-      decode(lines.join("\n")).pipe(
-        Effect.mapError((cause) =>
-          HarvestError.make({
-            stage: "github",
-            message: `GitHub returned invalid ${what}`,
-            cause,
-          }),
-        ),
-      ),
-    ),
-  );
 
 /** Returns the commits from the checkout's base to its final HEAD, oldest first. */
 const harvestCommits = Effect.fn("StepResult.harvestCommits")(function* <E>(
@@ -386,41 +352,10 @@ const findPullRequests = Effect.fn("StepResult.findPullRequests")(function* <E>(
   return indexed.map(({ number, url }) => pullRequestAt(spec, number, url, head));
 });
 
-/** A `git` or `gh` failure from the runner, or invalid output from either. */
-type ReadError = { readonly _tag: string; readonly message: string };
-
 const describeReadError = (error: ReadError) => `${error._tag}: ${error.message}`;
 
 const gitReadFailed = (error: ReadError) =>
   GitReadFailed.make({ message: describeReadError(error), cause: error });
-
-/** Accepts every failed read or invalid output for a retry. */
-const everyFailure: Predicate.Predicate<unknown> = () => true;
-
-/**
- * Runs a `gh` read and decodes its output. Retries a failed read or invalid output that
- * `retryable` accepts on the polling reads' schedule and logs each retry.
- */
-const readGitHub = <A, E extends ReadError, D>(
-  spec: HarvestSpec,
-  run: HarvestCommand<E>,
-  args: ReadonlyArray<string>,
-  decode: (output: string) => Effect.Effect<A, D>,
-  what: string,
-  retryable: Predicate.Predicate<E | HarvestError>,
-) =>
-  askGitHub(run, args, decode, what).pipe(
-    retryTransient(retryable, ({ error, retry, delay }) =>
-      Effect.logWarning(`Could not read ${what} on GitHub; retrying`, {
-        attemptId: spec.attemptId,
-        repository: spec.repository,
-        errorTag: error._tag,
-        message: error.message,
-        retry,
-        delayMs: Duration.toMillis(delay),
-      }),
-    ),
-  );
 
 /**
  * Reads pull request `number`, retrying a failed read, then logs its branch's commit on origin

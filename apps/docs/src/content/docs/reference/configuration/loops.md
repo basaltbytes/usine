@@ -254,9 +254,11 @@ labels:
 
 #### Runs that only merge the base branch
 
-On a loop with `ci`, usine refunds the cycle of a run that only merges the base branch into the pull request that started it. Every commit that the run adds must be a merge commit with a base branch commit as a parent. A merge in which the agent resolved conflicts also qualifies. The loop needs no setting for this, and the [three-refund limit](#cycle-budget) applies.
+On a loop with `ci`, usine refunds the cycle of a run that only merges the base branch into the pull request that started it. Every commit that the run adds must be a merge commit with a base branch head as a parent: the head when the run was triggered, or one from the last 100 pushes to the base branch. A merge of another commit that the base branch contains, such as a commit of a merged side branch, doesn’t qualify. A merge in which the agent resolved conflicts also qualifies. The loop needs no setting for this, and the [three-refund limit](#cycle-budget) applies.
 
-A run that also pushes another commit, or that rebases the branch, is charged. If usine can't read the commits from GitHub, the run stays charged.
+A run gets no refund for a merge if it also pushes another commit, rebases the branch, or pushes to a different pull request, or if usine can’t read the commits from GitHub. A refund that the run already has for another reason isn’t affected.
+
+When you retry a run, usine withdraws its refund for a merge, then checks all commits that the run added when the next attempt starts to wait for CI.
 
 #### Retired outcome labels
 

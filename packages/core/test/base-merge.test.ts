@@ -10,63 +10,88 @@ const sha = (digit: string) => CommitSha.make(digit.repeat(40));
 const START = sha("1");
 const MERGED = sha("c");
 
-const PULL_71 = "gh api repos/acme/demo/pulls/71";
-const pull = jsonKey({
-  number: 71,
-  html_url: "https://github.com/acme/demo/pull/71",
-  state: "open",
-  merged_at: null,
-  head: { sha: HEAD, ref: "usine/fix", repo: { id: 1, full_name: "acme/demo" } },
-  base: { repo: { id: 1 } },
-});
+const urlOf = (number: number) => `https://github.com/acme/demo/pull/${number}`;
+const pull = (number: number): readonly [string, Answer] => [
+  `gh api repos/acme/demo/pulls/${number}`,
+  Effect.succeed([
+    jsonKey({
+      number,
+      html_url: urlOf(number),
+      state: "open",
+      merged_at: null,
+      head: { sha: HEAD, ref: "usine/fix", repo: { id: 1, full_name: "acme/demo" } },
+      base: { repo: { id: 1 } },
+    }),
+  ]),
+];
 
 const compare = (commit: CommitSha) =>
   `gh api repos/acme/demo/compare/release%2F1.0...${commit}?per_page=100 --paginate --jq .commits[] | [.sha, .parents[].sha] | join(" ")`;
 
-/** Writes each commit, such as `b 1 c`, as a comparison line: the commit, then its parents. */
+const ACTIVITY =
+  'gh api repos/acme/demo/activity?ref=refs%2Fheads%2Frelease%2F1.0&per_page=100 --jq .[] | [.before, .after] | join(" ")';
+
+/**
+ * Writes each commit, such as `b 1 c`, as a comparison line: the commit, then its parents. Writes a
+ * push to the base branch, such as `a c`, as the head before it, then the head after it.
+ */
 const lines = (commits: ReadonlyArray<string>): Answer =>
   Effect.succeed(commits.map((commit) => commit.split(" ").map(sha).join(" ")));
 
-/** Harvests a push of `HEAD` by a Run that started on `start`, on a clock past every retry. */
-const push = (before: Answer, after: Answer, start = START, overrides: Partial<HarvestSpec> = {}) =>
+/** The payload of pull request 71 when the Run started. */
+const trigger = { url: urlOf(71), headRefOid: START, baseRefName: "release/1.0" };
+
+interface Push {
+  /** The commits that the starting head and the pushed head have and the base branch lacks. */
+  readonly before: Answer;
+  readonly after: Answer;
+  /** The pushes to the base branch, newest first. */
+  readonly activity?: Answer;
+  readonly payload?: HarvestSpec["payload"];
+  /** The open pull requests at the pushed head. */
+  readonly open?: ReadonlyArray<number>;
+}
+
+/** Harvests a push of `HEAD` by a Run that pull request 71 started, on a clock past every retry. */
+const push = ({
+  before,
+  after,
+  activity = lines(["c d", "a c"]),
+  payload = trigger,
+  open = [71],
+}: Push) =>
   Effect.gen(function* () {
     const running = yield* Effect.forkChild(
       harvest(
-        [`${HEAD}\trefs/pull/71/head`],
+        open.map((number) => `${HEAD}\trefs/pull/${number}/head`),
         NEVER_ASKED,
-        [
-          [PULL_71, Effect.succeed([pull])],
-          [compare(START), before],
-          [compare(HEAD), after],
-        ],
-        {
-          ...spec,
-          requiresCi: true,
-          payload: { headRefOid: start, baseRefName: "release/1.0" },
-          ...overrides,
-        },
+        [...open.map(pull), [compare(START), before], [compare(HEAD), after], [ACTIVITY, activity]],
+        { ...spec, requiresCi: true, payload },
       ),
     );
     yield* TestClock.adjust("1 minute");
     const harvested = yield* Fiber.join(running);
     assert.isTrue(Option.isNone(harvested.unverifiedHandoff));
-    const pushed = harvested.facts.find((fact) => fact._tag === "PullRequest");
-    assert(pushed?._tag === "PullRequest");
-    assert.deepStrictEqual(pushed.head, Option.some(HEAD));
-    return { ...harvested, mergedBase: pushed.mergedBase };
+    const pushed = harvested.facts.flatMap((fact) => (fact._tag === "PullRequest" ? [fact] : []));
+    assert.deepStrictEqual(
+      pushed.map(({ number, head }) => [number, head]),
+      open.map((number) => [number, Option.some(HEAD)]),
+    );
+    return { ...harvested, mergedBases: pushed.map(({ mergedBase }) => mergedBase) };
   });
 
 /** The log fields that name the comparison. */
 const compared = {
   attemptId: spec.attemptId,
   repository: spec.repository,
+  pullRequest: 71,
   head: HEAD,
   start: START,
   baseRefName: "release/1.0",
 };
 
-const comparisons = (commands: ReadonlyArray<string>) =>
-  commands.filter((command) => command.includes("/compare/"));
+const readsOfCheck = (commands: ReadonlyArray<string>) =>
+  commands.filter((command) => command.includes("/compare/") || command === ACTIVITY);
 
 describe("a push that only merges the base branch", () => {
   it.effect.each([
@@ -91,8 +116,11 @@ describe("a push that only merges the base branch", () => {
     },
   ])("records the base commit of $push", ({ before, after, merged }) =>
     Effect.gen(function* () {
-      const { mergedBase, warnings, infos } = yield* push(lines(before), lines(after));
-      assert.deepStrictEqual(mergedBase, Option.some(sha(merged)));
+      const { mergedBases, warnings, infos } = yield* push({
+        before: lines(before),
+        after: lines(after),
+      });
+      assert.deepStrictEqual(mergedBases, [Option.some(sha(merged))]);
       assert.deepStrictEqual(warnings, []);
       assert.deepInclude(infos, [
         "Checked whether the Run only merged the base branch",
@@ -123,31 +151,137 @@ describe("a push that only merges the base branch", () => {
     { push: "a reset to the base", before: ["1 a"], after: [] },
   ])("records no base commit for $push", ({ before, after }) =>
     Effect.gen(function* () {
-      const { mergedBase, warnings } = yield* push(lines(before), lines(after));
-      assert.deepStrictEqual(mergedBase, Option.none());
+      const { mergedBases, warnings } = yield* push({
+        before: lines(before),
+        after: lines(after),
+        activity: NEVER_ASKED,
+      });
+      assert.deepStrictEqual(mergedBases, [Option.none()]);
       assert.deepStrictEqual(warnings, []);
     }),
   );
 
-  it.effect.each([
-    { run: "pushed nothing", start: HEAD, overrides: {} },
-    { run: "no pull request started", start: START, overrides: { payload: { number: 12 } } },
-  ])("compares nothing for a Run that $run", ({ start, overrides }) =>
+  it.effect("records the base head of the trigger without reading the pushes to the base", () =>
     Effect.gen(function* () {
-      const { mergedBase, commands } = yield* push(NEVER_ASKED, NEVER_ASKED, start, overrides);
-      assert.deepStrictEqual(mergedBase, Option.none());
-      assert.deepStrictEqual(comparisons(commands), []);
+      const { mergedBases, commands } = yield* push({
+        before: lines(["1 a"]),
+        after: lines(["1 a", "b 1 c"]),
+        payload: { ...trigger, baseRefOid: MERGED },
+      });
+      assert.deepStrictEqual(mergedBases, [Option.some(MERGED)]);
+      assert.deepStrictEqual(readsOfCheck(commands), [compare(START), compare(HEAD)]);
+    }),
+  );
+
+  it.effect("records a base head that was pushed after the trigger", () =>
+    Effect.gen(function* () {
+      const { mergedBases } = yield* push({
+        before: lines(["1 a"]),
+        after: lines(["1 a", "e 1 c", "b e d"]),
+        payload: { ...trigger, baseRefOid: MERGED },
+        activity: lines(["d f", "c d"]),
+      });
+      assert.deepStrictEqual(mergedBases, [Option.some(sha("d"))]);
+    }),
+  );
+
+  // Pull request 72 merged side commit `e` into the base as `c`, so the base contains `e`.
+  it.effect.each([
+    { merge: "a side commit", after: ["1 a", "b 1 e"] },
+    { merge: "a base head and a side commit", after: ["1 a", "f 1 c", "b f e"] },
+    { merge: "a base head and a side commit at once", after: ["1 a", "b 1 c e"] },
+  ])("records no base commit for a merge of $merge that the base contains", ({ after }) =>
+    Effect.gen(function* () {
+      const { mergedBases, warnings, infos } = yield* push({
+        before: lines(["1 a"]),
+        after: lines(after),
+        payload: { ...trigger, baseRefOid: MERGED },
+        activity: lines(["a c"]),
+      });
+      assert.deepStrictEqual(mergedBases, [Option.none()]);
+      assert.deepStrictEqual(warnings, []);
+      assert.deepInclude(infos, [
+        "The Run merged commits that aren't known heads of the base branch",
+        { ...compared, commits: [sha("e")] },
+      ]);
+    }),
+  );
+
+  it.effect("records the base commit only on the pull request that started the Run", () =>
+    Effect.gen(function* () {
+      const { mergedBases } = yield* push({
+        before: lines(["1 a"]),
+        after: lines(["1 a", "b 1 c"]),
+        open: [70, 71],
+      });
+      assert.deepStrictEqual(mergedBases, [Option.none(), Option.some(MERGED)]);
+    }),
+  );
+
+  it.effect.each([
+    {
+      run: "pushed nothing",
+      payload: { ...trigger, headRefOid: HEAD },
+      skipped: { head: HEAD, reason: "The Run pushed no new head" },
+    },
+    {
+      run: "pushed to another pull request",
+      payload: { ...trigger, url: urlOf(12) },
+      skipped: {
+        startedBy: urlOf(12),
+        pullRequests: [71],
+        reason: "The Run pushed to another pull request than the one that started it",
+      },
+    },
+    {
+      run: "started on the same number in another repository",
+      payload: { ...trigger, url: "https://github.com/acme/other/pull/71" },
+      skipped: {
+        startedBy: "https://github.com/acme/other/pull/71",
+        pullRequests: [71],
+        reason: "The Run pushed to another pull request than the one that started it",
+      },
+    },
+    {
+      run: "no pull request started",
+      payload: { url: "https://github.com/acme/demo/issues/12" },
+      skipped: { reason: "The trigger payload has no valid pull request head and base branch" },
+    },
+    {
+      run: "started on a pull request with an empty base branch",
+      payload: { ...trigger, baseRefName: "" },
+      skipped: { reason: "The trigger payload has no valid pull request head and base branch" },
+    },
+  ])("reads nothing and logs why for a Run that $run", ({ payload, skipped }) =>
+    Effect.gen(function* () {
+      const { mergedBases, commands, infos } = yield* push({
+        before: NEVER_ASKED,
+        after: NEVER_ASKED,
+        activity: NEVER_ASKED,
+        payload,
+      });
+      assert.deepStrictEqual(mergedBases, [Option.none()]);
+      assert.deepStrictEqual(readsOfCheck(commands), []);
+      assert.deepInclude(infos, [
+        "Skipped the check for a base branch merge",
+        { attemptId: spec.attemptId, repository: spec.repository, ...skipped },
+      ]);
     }),
   );
 
   it.effect("compares again after a failed read", () =>
     Effect.gen(function* () {
       const reads = [Effect.fail(CommandFailed.make({ message: "HTTP 502" }))];
-      const after = Effect.suspend(() => reads.shift() ?? lines(["1 a", "b 1 c"]));
-      const { mergedBase, warnings } = yield* push(lines(["1 a"]), after);
-      assert.deepStrictEqual(mergedBase, Option.some(MERGED));
+      const { mergedBases, warnings } = yield* push({
+        before: lines(["1 a"]),
+        after: Effect.suspend(() => reads.shift() ?? lines(["1 a", "b 1 c"])),
+      });
+      assert.deepStrictEqual(mergedBases, [Option.some(MERGED)]);
       assert.lengthOf(warnings, 1);
-      assert.include(warnings[0], "Could not compare the pull request with its base branch");
+      assert.include(
+        warnings[0],
+        `Could not read the comparison of release/1.0 with ${HEAD} on GitHub; retrying`,
+      );
       assert.include(warnings[0], jsonKey({ message: "HTTP 502" }).slice(1, -1));
     }),
   );
@@ -163,21 +297,31 @@ describe("a push that only merges the base branch", () => {
       read: "has invalid output",
       answer: Effect.succeed(["not a commit"]),
       tries: 3,
-      errorTag: "SchemaError",
+      errorTag: "HarvestError",
     },
     { read: "doesn't finish", answer: Effect.never, tries: 1, errorTag: "TimeoutError" },
-  ])("still verifies the pull request when a comparison $read", ({ answer, tries, errorTag }) =>
+  ])("still verifies the pull request when a read $read", ({ answer, tries, errorTag }) =>
     Effect.gen(function* () {
-      const { mergedBase, commands, warnings } = yield* push(lines(["1 a"]), answer);
-      assert.deepStrictEqual(mergedBase, Option.none());
-      assert.lengthOf(
-        commands.filter((command) => command === compare(HEAD)),
-        tries,
-      );
-      const last = warnings.at(-1);
-      assert.include(last, "its cycle stays charged");
-      assert.include(last, jsonKey({ start: START }).slice(1, -1));
-      assert.include(last, jsonKey({ errorTag }).slice(1, -1));
+      const merge = { before: lines(["1 a"]), after: lines(["1 a", "b 1 c"]) };
+      for (const [command, what, failing] of [
+        [compare(HEAD), `the comparison of release/1.0 with ${HEAD}`, { ...merge, after: answer }],
+        [ACTIVITY, "the last pushes to release/1.0", { ...merge, activity: answer }],
+      ] as const) {
+        const { mergedBases, commands, warnings } = yield* push(failing);
+        assert.deepStrictEqual(mergedBases, [Option.none()]);
+        assert.lengthOf(
+          commands.filter((ran) => ran === command),
+          tries,
+        );
+        assert.lengthOf(
+          warnings.filter((line) => line.includes(`Could not read ${what} on GitHub; retrying`)),
+          tries - 1,
+        );
+        const last = warnings.at(-1);
+        assert.include(last, "it gets no refund for a base merge");
+        assert.include(last, jsonKey({ start: START }).slice(1, -1));
+        assert.include(last, jsonKey({ errorTag }).slice(1, -1));
+      }
     }),
   );
 });

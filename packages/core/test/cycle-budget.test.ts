@@ -15,9 +15,23 @@ describe("cycle budget boundaries", () => {
         const encoded = yield* Schema.encodeEffect(CycleRefund)(refund);
         assert.deepStrictEqual(encoded, stored);
       }
-      const decode = Schema.decodeUnknownEffect(CycleRefund);
-      for (const checks of [[], [""]]) {
-        const error = yield* Effect.flip(decode({ _tag: "BaseBranchFailsRefund", base, checks }));
+    }),
+  );
+
+  it.effect("rejects a stored refund with invalid or unknown fields", () =>
+    Effect.gen(function* () {
+      const base = "a".repeat(40);
+      for (const invalid of [
+        { _tag: "OutcomeRefund", outcome: "head-moved", base },
+        { _tag: "BaseBranchFailsRefund", base, checks: [] },
+        { _tag: "BaseBranchFailsRefund", base, checks: [""] },
+        { _tag: "BaseBranchFailsRefund", base, checks: ["lint"], outcome: "head-moved" },
+        { _tag: "BaseMergeRefund", base: "main" },
+        { _tag: "BaseMergeRefund", base: "" },
+        { _tag: "BaseMergeRefund" },
+        { _tag: "BaseMergeRefund", base, checks: ["lint"] },
+      ]) {
+        const error = yield* Effect.flip(Schema.decodeUnknownEffect(CycleRefund)(invalid));
         assert.strictEqual(error._tag, "SchemaError");
       }
     }),

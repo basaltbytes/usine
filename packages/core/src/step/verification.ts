@@ -1,4 +1,4 @@
-import { Array as Arr, Clock, Duration, Effect, Exit, Option, Result, Schema } from "effect";
+import { Clock, Duration, Effect, Exit, Result, Schema } from "effect";
 import {
   describeUnverifiedHandoff,
   GitReadFailed,
@@ -6,9 +6,10 @@ import {
   VerificationTimedOut,
 } from "../ci.ts";
 import { retryTransient } from "../retry.ts";
-import type { HarvestCommand, HarvestSpec } from "./harvest.ts";
-import { mergedBaseOf } from "./base-merge.ts";
-import { PullRequest } from "./result.ts";
+import { withMergedBase } from "./base-merge.ts";
+import type { HarvestCommand, ReadError } from "./github-read.ts";
+import type { HarvestSpec } from "./harvest.ts";
+import type { PullRequest } from "./result.ts";
 
 /** The fields that name the Attempt in the verification's logs. */
 type VerificationSpec = Pick<HarvestSpec, "attemptId" | "repository">;
@@ -101,13 +102,11 @@ const verificationOutcome = Effect.fn("StepResult.verificationOutcome")(function
 });
 
 /**
- * Runs `verification` as `verificationOutcome` does. Returns its pull requests with the base branch
- * commit that their head merged, if the Run only merged the base branch.
+ * Runs `verification` as `verificationOutcome` does. Adds the base branch commit that the Run merged
+ * to the pull request that started it, if the Run only merged the base branch.
  */
 // Stryker disable next-line StringLiteral: The span name only labels traces of the verification.
-export const verifyPushed = Effect.fn("StepResult.verifyPushed")(function* <
-  E extends { readonly _tag: string; readonly message: string },
->(
+export const verifyPushed = Effect.fn("StepResult.verifyPushed")(function* <E extends ReadError>(
   spec: HarvestSpec,
   run: HarvestCommand<E>,
   verification: Effect.Effect<ReadonlyArray<PullRequest>, UnverifiedHandoff>,
@@ -116,10 +115,6 @@ export const verifyPushed = Effect.fn("StepResult.verifyPushed")(function* <
   yield* Effect.annotateCurrentSpan({ attemptId: spec.attemptId, repository: spec.repository });
   const verified = yield* verificationOutcome(spec, verification);
   if (Result.isFailure(verified)) return verified;
-  // Every verified pull request has the checkout's HEAD as its head.
-  const head = Option.flatMap(Arr.head(verified.success), (pr) => pr.head);
-  const mergedBase = yield* Effect.transposeOption(
-    Option.map(head, (sha) => mergedBaseOf(spec, run, sha)),
-  ).pipe(Effect.map(Option.flatten));
-  return Result.succeed(verified.success.map((pr) => PullRequest.make({ ...pr, mergedBase })));
+  const pullRequests = yield* withMergedBase(spec, run, verified.success);
+  return Result.succeed(pullRequests);
 });

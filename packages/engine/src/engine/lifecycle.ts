@@ -91,7 +91,7 @@ type RunAwaitingCi = {
   readonly outcome: AttemptAwaitingCi;
   readonly state: RunState.AwaitingCi;
   readonly result: StepResult;
-  /** The base branch commit that the Attempt merged, if it only merged the base; refunds the cycle. */
+  /** The base branch head that the Run merged, if it only merged the base; refunds the cycle. */
   readonly mergedBase: Option.Option<CommitSha>;
 };
 
@@ -312,7 +312,11 @@ export const finishAttempt = Effect.fn("Run.finishAttempt")(function* (
       }),
     }),
     result: completed.success,
-    mergedBase: pushed.mergedBase,
+    mergedBase: Option.firstSomeOf(
+      completed.success.facts.map((fact) =>
+        fact._tag === "PullRequest" ? fact.mergedBase : Option.none(),
+      ),
+    ),
   };
 });
 

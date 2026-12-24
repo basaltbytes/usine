@@ -251,6 +251,7 @@ const mergeBase = (execution: StepExecution) =>
       if (path.includes(`/compare/main...${head}`)) return Effect.succeed([`${head} ${base}`]);
       if (path.includes(`/compare/main...${mergeHead}`))
         return Effect.succeed([`${head} ${base}`, `${mergeHead} ${head} ${"e".repeat(40)}`]);
+      if (path.includes("/activity?")) return Effect.succeed([`${base} ${"e".repeat(40)}`]);
       if (name === "api")
         return Effect.succeed([
           jsonKey([
