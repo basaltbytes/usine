@@ -182,7 +182,7 @@ Check the build.
   );
 
   it.effect(
-    "refuses to save an OpenCode agent whose model names a provider that OpenCode doesn't list, and still reads one that an earlier version stored",
+    "refuses to save an OpenCode agent whose model names a provider that OpenCode doesn't list, and still reads one that an earlier version stored unless it is also refused for another reason",
     () =>
       Effect.gen(function* () {
         const instance = yield* fixture;
@@ -231,6 +231,21 @@ workers:
         expect(stored.agents.map(({ model }) => model)).toEqual(["anthropic/claude-x"]);
         const replayed = yield* replay(parser, Configuration.empty, zero, changes, metadata);
         expect(Option.isSome(replayed.configuration.instance)).toBe(true);
+        // A worker without an API key adds a refusal that earlier versions also made.
+        const keyless = yield* validateConfiguration(parser, [
+          ...entities,
+          ConfigurationEntity.make({
+            key: ConfigurationEntityKey.make({
+              kind: "worker",
+              identifier: ConfigurationEntityId.make("local"),
+            }),
+            value: { name: "local", kind: "local" },
+          }),
+        ]).pipe(Effect.flip);
+        expect(keyless.problems.map(({ file }) => file)).toEqual(["agents/developer.md"]);
+        expect(keyless.problems[0].message).toMatch(
+          /on worker "local": .*lacks model-provider .*lacks credential-route /u,
+        );
       }),
   );
 
