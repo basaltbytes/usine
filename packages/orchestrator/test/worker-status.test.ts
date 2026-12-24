@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
-import { HarnessUnavailableError } from "@usine/core/agent/capability";
+import { HarnessModels, HarnessUnavailableError } from "@usine/core/agent/capability";
+import { ModelProviderId } from "@usine/core/agent/provider";
 import {
   ContainerCpus,
   ContainerImage,
@@ -90,12 +91,11 @@ describe("Worker preflight record", () => {
       [codex],
       at(9),
       Result.succeed({
-        degraded: Option.none(),
+        ...fullPreflight,
         deferred: Option.some("Checked by the preflight that pulls the attempt image."),
         missingImage: Option.some(ContainerImage.make("ghcr.io/basaltbytes/usine-worker:next")),
         containerLimits: Option.some(limits),
         findings: [finding],
-        gatewayUpgrade: Option.none(),
       }),
     );
     assert.deepStrictEqual(summary(record), {
@@ -157,5 +157,61 @@ describe("Worker preflight record", () => {
     assert.deepStrictEqual(failed.capability, Option.some("harness-login"));
     assert.strictEqual(failed.message, "claude is not logged in");
     assert.deepStrictEqual(record.findings, [finding]);
+  });
+
+  it("keeps each harness's models until a check of the harness replaces or drops them", () => {
+    const list = (harness: Harness, provider: string, model: string) =>
+      HarnessModels.make({
+        harness,
+        provider: ModelProviderId.make(provider),
+        models: [ModelId.make(model)],
+      });
+    const opencode = brain(Harness.make("opencode"), "opencode-go/glm-5.3");
+    const models = (preflight: WorkerPreflight) =>
+      preflight.harnesses.flatMap((harness) => harness.models.flatMap((each) => each.models));
+    const first = recordPreflight(
+      unchecked(worker),
+      [claude, opencode],
+      at(8),
+      Result.succeed({
+        ...fullPreflight,
+        models: [
+          list(claude.harness, "anthropic", "opus"),
+          list(opencode.harness, "openai", "gpt-5.6-sol"),
+        ],
+      }),
+    );
+    assert.deepStrictEqual(models(first), ["opus", "gpt-5.6-sol"]);
+
+    // A save checks only its new brain, here of another provider.
+    const saved = recordPreflight(
+      first,
+      [opencode],
+      at(9),
+      Result.succeed({
+        ...fullPreflight,
+        models: [list(opencode.harness, "opencode-go", "opencode-go/glm-5.3")],
+      }),
+    );
+    assert.deepStrictEqual(models(saved), ["opus", "gpt-5.6-sol", "opencode-go/glm-5.3"]);
+
+    const deferred = recordPreflight(
+      saved,
+      [claude, opencode],
+      at(10),
+      Result.succeed({ ...fullPreflight, deferred: Option.some("Checked on the first machine.") }),
+    );
+    assert.deepStrictEqual(models(deferred), models(saved));
+
+    const unread = recordPreflight(deferred, [claude], at(11), Result.succeed(fullPreflight));
+    assert.deepStrictEqual(models(unread), ["gpt-5.6-sol", "opencode-go/glm-5.3"]);
+
+    const loggedOut = recordPreflight(
+      saved,
+      [opencode, claude],
+      at(11),
+      Result.fail(notLoggedIn(claude.harness)),
+    );
+    assert.deepStrictEqual(models(loggedOut), ["gpt-5.6-sol", "opencode-go/glm-5.3"]);
   });
 });

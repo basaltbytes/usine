@@ -208,11 +208,11 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
   ) {
     yield* Effect.annotateCurrentSpan({ worker });
     if (Option.isSome(checked)) {
-      const { brains, containerLimits, findings, gatewayUpgrade } = checked.value;
+      const { brains, containerLimits, findings, gatewayUpgrade, models } = checked.value;
       yield* recordExit(
         worker,
         brains,
-        Exit.succeed({ ...fullPreflight, containerLimits, findings, gatewayUpgrade }),
+        Exit.succeed({ ...fullPreflight, containerLimits, findings, gatewayUpgrade, models }),
       );
       return yield* changed(worker);
     }

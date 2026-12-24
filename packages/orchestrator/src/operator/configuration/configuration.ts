@@ -44,6 +44,7 @@ import {
   WorkerConfigurationView,
   WorkerSlotsView,
 } from "@usine/api/configuration";
+import { agentModelWarnings } from "./model-warnings.ts";
 import { checkView } from "./projection.ts";
 
 const fileStem = (file: InstancePath): string => {
@@ -254,6 +255,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         effort: file.effort,
         persona: file.persona,
         loops: instance.loops.filter(({ agent }) => agent === file.name).map(({ name }) => name),
+        modelWarnings: agentModelWarnings(file, config.workers, preflights),
       }),
     );
     const slotsBy = new Map(slots.map((slot) => [slot.worker, slot]));
@@ -370,6 +372,8 @@ const makeOperatorConfiguration = Effect.gen(function* () {
       loops: loops.length,
       quarantinedLoops: configuration.quarantinedLoops.length,
       agents: agents.length,
+      agentsWithModelWarnings: agents.filter(({ modelWarnings }) => modelWarnings.length > 0)
+        .length,
       invalidAgents: configuration.invalidAgents.length,
       workers: workers.length,
       runningWorkers: slots.length,
@@ -397,6 +401,8 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         AgentFileView.make({
           ...agent,
           loops: agent.loops.filter((name) => visibleLoop(grants, name)),
+          // A warning names Workers, which only an instance admin sees.
+          modelWarnings: [],
         }),
       ),
     });

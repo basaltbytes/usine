@@ -1,5 +1,5 @@
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
-import { HarnessUnavailableError } from "@usine/core/agent/capability";
+import { type HarnessModels, HarnessUnavailableError } from "@usine/core/agent/capability";
 import type { ItemKey } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
 import type { RunId } from "@usine/core/run";
@@ -138,6 +138,11 @@ export interface HarnessPreflight {
   readonly harness: Harness;
   /** The latest preflight outcome for this harness. */
   readonly check: PreflightCheck;
+  /**
+   * The models that the harness listed in the last check of the Worker's machine, one list per
+   * provider; empty if it listed none.
+   */
+  readonly models: ReadonlyArray<HarnessModels>;
 }
 
 /**
@@ -172,15 +177,45 @@ const isHarnessUnavailable = Schema.is(HarnessUnavailableError);
 
 const byHarness = Order.mapInput(Order.String, ({ harness }: HarnessPreflight) => harness);
 
+/** Returns the models that a harness offers after a check, from those of its last check. */
+type ModelsAfter = (
+  harness: Harness,
+  previous: ReadonlyArray<HarnessModels>,
+) => ReadonlyArray<HarnessModels>;
+
+const keepModels: ModelsAfter = (_harness, previous) => previous;
+const dropModels: ModelsAfter = () => [];
+
+/**
+ * Takes the lists of `reported`. A provider that this check didn't list keeps its last list, because
+ * a configuration save checks only the new brains. A harness that listed nothing keeps none.
+ */
+const reportedModels =
+  (reported: ReadonlyArray<HarnessModels>): ModelsAfter =>
+  (harness, previous) => {
+    const lists = reported.filter((list) => list.harness === harness);
+    if (lists.length === 0) return [];
+    const listed = new Set(lists.map(({ provider }) => provider));
+    return [...previous.filter(({ provider }) => !listed.has(provider)), ...lists];
+  };
+
 const withHarnesses = (
   harnesses: ReadonlyArray<HarnessPreflight>,
   checked: ReadonlyArray<Harness>,
   check: PreflightCheck,
+  modelsAfter: ModelsAfter,
 ): ReadonlyArray<HarnessPreflight> =>
   Arr.sort(
     [
       ...harnesses.filter(({ harness }) => !checked.includes(harness)),
-      ...checked.map((harness) => ({ harness, check })),
+      ...checked.map((harness) => ({
+        harness,
+        check,
+        models: modelsAfter(
+          harness,
+          harnesses.find((previous) => previous.harness === harness)?.models ?? [],
+        ),
+      })),
     ],
     byHarness,
   );
@@ -190,8 +225,8 @@ const withHarnesses = (
  * harness and records the prerequisites as degraded, and a deferred report records every
  * harness as deferred. A deferred report checked no machine, so it keeps the container limits
  * and findings of `previous`, unless it deferred only a missing image. An unavailable harness fails that
- * harness and passes the ones checked before it; any other failure fails only the
- * prerequisites.
+ * harness, whose models it drops, and passes the ones checked before it; any other failure fails
+ * only the prerequisites.
  */
 export const recordPreflight = (
   previous: WorkerPreflight,
@@ -219,6 +254,10 @@ export const recordPreflight = (
           onNone: () => passed,
           onSome: (message): PreflightCheck => ({ _tag: "Deferred", checkedAt, message }),
         }),
+        // A deferred check asked no harness for its models.
+        Option.isSome(outcome.success.deferred)
+          ? keepModels
+          : reportedModels(outcome.success.models),
       ),
       containerLimits: checkedMachine ? outcome.success.containerLimits : previous.containerLimits,
       findings: checkedMachine ? outcome.success.findings : previous.findings,
@@ -239,9 +278,10 @@ export const recordPreflight = (
       worker: previous.worker,
       prerequisites: previous.prerequisites,
       harnesses: withHarnesses(
-        withHarnesses(previous.harnesses, before, { _tag: "Passed", checkedAt }),
+        withHarnesses(previous.harnesses, before, { _tag: "Passed", checkedAt }, keepModels),
         [unavailable],
         failed,
+        dropModels,
       ),
       containerLimits: previous.containerLimits,
       findings: previous.findings,

@@ -32,6 +32,7 @@ import { type NeedCode, needData, needEntries } from "./needs.ts";
 import { type OperationMessageCode, operationData, operationEntries } from "./operations.ts";
 import { type ReasonCode, reasonData, reasonEntries } from "./reasons.ts";
 import { type RunStateCode, runStateData, runStateEntries } from "./run-states.ts";
+import { type WarningCode, warningData, warningEntries } from "./warnings.ts";
 
 export {
   type AccessProblemCode,
@@ -52,7 +53,8 @@ export { type ReasonCode, reasonData } from "./reasons.ts";
  * Every code that the core emits: the API errors, which include `access.denied` and the `merge.*`
  * refusals, the notices of the core's needs and of GitHub access problems, the failures that the
  * core reports about plugins, the reasons of refused `can` entries, the outcome and the labels of
- * the core's operations, the labels of the run states and the server's authorization pages.
+ * the core's operations, the labels of the run states, the warnings of the configuration view and
+ * the server's authorization pages.
  */
 export type CoreMessageCode =
   | ApiErrorCode
@@ -61,6 +63,7 @@ export type CoreMessageCode =
   | ReasonCode
   | OperationMessageCode
   | RunStateCode
+  | WarningCode
   | AppPageCode;
 
 /** The decoded data of the core's code `Code`. */
@@ -76,9 +79,11 @@ export type CoreMessageData<Code extends CoreMessageCode> = Code extends ApiErro
           ? (typeof operationData)[Code]["Type"]
           : Code extends RunStateCode
             ? (typeof runStateData)[Code]["Type"]
-            : Code extends AppPageCode
-              ? (typeof appPageData)[Code]["Type"]
-              : never;
+            : Code extends WarningCode
+              ? (typeof warningData)[Code]["Type"]
+              : Code extends AppPageCode
+                ? (typeof appPageData)[Code]["Type"]
+                : never;
 
 /** The entry of each core code, whose data is the code's. */
 export type CoreCatalog = {
@@ -97,6 +102,7 @@ export const catalog: CoreCatalog = {
   ...appPageEntries,
   ...operationEntries,
   ...runStateEntries,
+  ...warningEntries,
 };
 
 /** The catalog's entries, as a list. */
