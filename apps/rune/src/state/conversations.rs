@@ -4,8 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use rune::TextEdit;
 use usine_rune_core::api::types::{
-    ConversationEventEntry, ConversationListEntry, ConversationStatusView, ConversationView,
-    ProjectView, TurnEventPayload,
+    ConversationEventEntry, ConversationStatusView, ConversationView, ProjectView, TurnEventPayload,
 };
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin, ReadError};
 use usine_rune_core::conversations::PendingMessage;
@@ -13,7 +12,9 @@ use usine_rune_core::conversations::PendingMessage;
 use super::{AppState, ConversationTarget, Destination, DisclosureState, Route};
 
 mod filter;
-pub use filter::{ConversationFilter, ConversationList, ConversationMenu, ScopeFilter};
+pub use filter::{
+    ConversationFilter, ConversationList, ConversationMenu, PendingListChanges, ScopeFilter,
+};
 
 /// Active screen inside the slide-over `ConversationPanel`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +53,7 @@ pub struct ConversationUiState {
     pub inbox_focused_index: Option<usize>,
     pub filter: ConversationFilter,
     pub menu: Option<ConversationMenu>,
+    pub pending: PendingListChanges,
     /// The panel's conversation when the palette opened and closed the panel.
     pub palette_thread: Option<String>,
     pub new_files: super::DraftFiles,
@@ -94,6 +96,7 @@ impl Default for ConversationUiState {
             inbox_focused_index: None,
             filter: Default::default(),
             menu: None,
+            pending: Default::default(),
             palette_thread: None,
             new_files: Default::default(),
             reply_files: HashMap::new(),
@@ -229,6 +232,7 @@ impl AppState {
             {
                 entry.unread = Some(false);
             }
+            self.keep_read_under_filter(cid, list_unread);
             self.send(AppCommand::MarkConversationRead {
                 conversation_id: cid.clone(),
                 through: max_msg_seq,
@@ -482,27 +486,6 @@ impl AppState {
                 self.route = Route::Overview;
                 self.send(AppCommand::EnterOverview);
             }
-        }
-    }
-
-    pub(super) fn on_conversations_loaded(&mut self, list: Vec<ConversationListEntry>) {
-        self.conversation_ui.inbox_loading = false;
-        self.conversation_ui.inbox_loaded = true;
-        self.conversation_ui.inbox_error = None;
-        self.conversations = list;
-        if let Some(active) = self.active_conversation.clone()
-            && self.conversation_ui.selected_conversation_id.as_deref()
-                == Some(active.conversation.id.as_str())
-        {
-            self.maybe_mark_conversation_read(&active);
-        }
-    }
-
-    /// Keeps the rows of an earlier read: a refresh that fails says nothing about them.
-    pub(super) fn on_conversations_load_failed(&mut self, error: String) {
-        self.conversation_ui.inbox_loading = false;
-        if !self.conversation_ui.inbox_loaded {
-            self.conversation_ui.inbox_error = Some(error);
         }
     }
 

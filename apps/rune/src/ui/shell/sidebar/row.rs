@@ -38,6 +38,7 @@ pub(super) struct TreeRow {
     description: Option<String>,
     help: Option<String>,
     selected: bool,
+    lit: bool,
     quiet: bool,
     depth: u8,
 }
@@ -54,6 +55,7 @@ impl TreeRow {
             description: None,
             help: None,
             selected: false,
+            lit: false,
             quiet: false,
             depth: 0,
         }
@@ -127,6 +129,12 @@ impl TreeRow {
 
     pub(super) fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    /// Keeps the row lit as under the pointer, while its menu is open.
+    pub(super) fn lit(mut self, lit: bool) -> Self {
+        self.lit = lit;
         self
     }
 
@@ -227,9 +235,12 @@ impl TreeRow {
                 }
             }
         };
-        line = k.interactive(line);
+        // Shows what a trailing control keeps for the pointer or the keyboard.
+        line = k.interactive(line).hover_group();
         if self.selected {
             line = line.fill(k.c.pressed);
+        } else if self.lit {
+            line = line.fill(k.c.hover);
         }
         line.children(chevron)
             .child(

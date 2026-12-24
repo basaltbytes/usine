@@ -453,6 +453,10 @@ impl AppState {
                 conversation_id,
                 archived,
             } => self.on_conversation_archive_changed(&conversation_id, archived),
+            BackendEvent::ConversationArchiveFailed {
+                conversation_id,
+                archived,
+            } => self.on_conversation_archive_failed(&conversation_id, archived),
             BackendEvent::ConversationTurnCancelFailed {
                 conversation_id: _,
                 turn_id,

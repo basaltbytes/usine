@@ -223,6 +223,19 @@ pub static TRASH: Icon = Icon {
     body: r#"<path d="M3 4.5H13M6 4.5V3.25A0.75 0.75 0 0 1 6.75 2.5H9.25A0.75 0.75 0 0 1 10 3.25V4.5M4.5 4.5L5.1 12.6A1 1 0 0 0 6.1 13.5H9.9A1 1 0 0 0 10.9 12.6L11.5 4.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
+pub static ARCHIVE: Icon = Icon {
+    name: "usine-archive",
+    view: 16.0,
+    body: r#"<rect x="2.25" y="3" width="11.5" height="3" rx="0.75" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" fill="none"/><path d="M3.25 6V12A1 1 0 0 0 4.25 13H11.75A1 1 0 0 0 12.75 12V6M6.5 8.75H9.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
+/// The archive box with an arrow that leaves it.
+pub static UNARCHIVE: Icon = Icon {
+    name: "usine-unarchive",
+    view: 16.0,
+    body: r#"<rect x="2.25" y="3" width="11.5" height="3" rx="0.75" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" fill="none"/><path d="M3.25 6V12A1 1 0 0 0 4.25 13H11.75A1 1 0 0 0 12.75 12V6M8 11.25V8.25M6.6 9.6L8 8.25L9.4 9.6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
 pub static EYE: Icon = Icon {
     name: "usine-eye",
     view: 16.0,

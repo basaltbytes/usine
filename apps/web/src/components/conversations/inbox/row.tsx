@@ -1,6 +1,7 @@
 import { DotsThreeIcon } from "@phosphor-icons/react";
 import type { ConversationId } from "@usine/core/conversation";
 import { DateTime } from "effect";
+import { useRef } from "react";
 import { StateMark } from "~/components/status-badge";
 import { TextTooltip } from "~/components/text-tooltip";
 import { Button } from "~/components/ui/button";
@@ -56,6 +57,8 @@ type InboxRowProps = {
 export const InboxRow = ({ row, selected, now, open, setArchived }: InboxRowProps) => {
   const { conversation } = row;
   const scope = useScopeName(conversation.scope);
+  const item = useRef<HTMLLIElement>(null);
+  const focusAfter = useRef<HTMLElement>(null);
   const activity = DateTime.formatIso(row.lastActivity);
   const unread = row.unread === true;
   const state = shownState(row);
@@ -123,10 +126,19 @@ export const InboxRow = ({ row, selected, now, open, setArchived }: InboxRowProp
   if (row.archived === null) return <li>{content}</li>;
   const archived = row.archived;
   const label = archived ? unarchiveLabel : archiveLabel;
-  const toggle = () => setArchived(!archived);
+  // The row leaves the list with its menu, so the menu returns focus to a row that stays, or to
+  // the list's first control.
+  const toggle = () => {
+    const near = item.current?.nextElementSibling ?? item.current?.previousElementSibling;
+    focusAfter.current =
+      near?.querySelector<HTMLElement>("[data-inbox-row]") ??
+      item.current?.closest("section") ??
+      null;
+    setArchived(!archived);
+  };
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<li className="group/actions relative" />}>
+      <ContextMenuTrigger render={<li ref={item} className="group/actions relative" />}>
         {content}
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -143,12 +155,12 @@ export const InboxRow = ({ row, selected, now, open, setArchived }: InboxRowProp
           >
             <DotsThreeIcon weight="bold" aria-hidden="true" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-auto">
+          <DropdownMenuContent align="end" className="w-auto" finalFocus={focusAfter}>
             <DropdownMenuItem onClick={toggle}>{label}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </ContextMenuTrigger>
-      <ContextMenuContent>
+      <ContextMenuContent finalFocus={focusAfter}>
         <ContextMenuItem onClick={toggle}>{label}</ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>

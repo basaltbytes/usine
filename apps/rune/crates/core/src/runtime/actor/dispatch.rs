@@ -268,8 +268,15 @@ impl RuntimeActor {
                         error: Some(message),
                     });
                 }
-                AppCommand::SetConversationArchived { archived, .. } => {
+                AppCommand::SetConversationArchived {
+                    conversation_id,
+                    archived,
+                } => {
                     let label = if archived { "Archive" } else { "Unarchive" };
+                    self.sink.emit(BackendEvent::ConversationArchiveFailed {
+                        conversation_id,
+                        archived,
+                    });
                     self.sink.emit(BackendEvent::ActionFinished {
                         label: label.to_owned(),
                         error: Some("Local server is not running".to_owned()),

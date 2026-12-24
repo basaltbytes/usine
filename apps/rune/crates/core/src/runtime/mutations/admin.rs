@@ -234,15 +234,20 @@ impl FetchCtx {
                     let result = self.client.unarchive_conversation(&conversation_id).await;
                     ("Unarchive", result)
                 };
+                // The lists changed before the answer: a refusal reads them again as well.
+                plan.conversations = true;
+                plan.unread = true;
                 if let Err(err) = result {
+                    self.emit(BackendEvent::ConversationArchiveFailed {
+                        conversation_id,
+                        archived,
+                    });
                     self.finish_action(label, Err(err));
                 } else {
                     self.emit(BackendEvent::ConversationArchiveChanged {
                         conversation_id,
                         archived,
                     });
-                    plan.conversations = true;
-                    plan.unread = true;
                 }
             }
             AppCommand::SaveSetupIdentity { identity } => {

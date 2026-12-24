@@ -65,6 +65,17 @@ export const withRead = (
   ),
 });
 
+/** Returns `list` with `id` archived or not. Archiving also marks it read, as the server does. */
+export const withArchived = (
+  list: ConversationList,
+  id: ConversationId,
+  archived: boolean,
+): ConversationList => ({
+  conversations: list.conversations.map((row) =>
+    row.conversation.id === id ? { ...row, archived, unread: archived ? false : row.unread } : row,
+  ),
+});
+
 export const conversationKey = (id: ConversationId) => ["conversation", id] as const;
 
 export const attachmentQuery = (conversation: ConversationId, attachment: AttachmentId) =>

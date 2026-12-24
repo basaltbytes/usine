@@ -29,7 +29,9 @@ ids! {
     CONVERSATION_SHOW_MORE = "conversation.show-more";
     CONVERSATION_ARCHIVE = "conversation.archive";
     CONVERSATION_UNARCHIVE = "conversation.unarchive";
+    CONVERSATION_COPY_LINK = "conversation.copy-link";
     CONVERSATION_TOGGLE_FILTER = "conversation.toggle-filter";
+    CONVERSATION_CLEAR_FILTERS = "conversation.clear-filters";
     CONVERSATION_FILTER_PROJECT = "conversation.filter-project";
     CONNECTIONS_OPEN = "connections.open";
     UPDATES_OPEN = "updates.open";

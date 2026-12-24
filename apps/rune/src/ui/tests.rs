@@ -963,7 +963,7 @@ fn owner_avatar_requests_dedupe_and_decode_through_image_cache() {
     );
 }
 
-fn sample_conversation_view(id: &str, title: &str, msg_body: &str) -> ConversationView {
+pub(crate) fn sample_conversation_view(id: &str, title: &str, msg_body: &str) -> ConversationView {
     ConversationView {
         conversation: ConversationRecord {
             id: id.to_owned(),

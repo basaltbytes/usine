@@ -263,6 +263,9 @@ fn inbox_row(
 
     let bg = if selected {
         theme.colors.surface
+    } else if menu::row_menu_open(state, &entry.conversation.id) {
+        // As under the pointer, while the row's menu is open.
+        theme.colors.surface.alpha(0.75)
     } else if kb_focused {
         theme.colors.surface.alpha(0.55)
     } else {

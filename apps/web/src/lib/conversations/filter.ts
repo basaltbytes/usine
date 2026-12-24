@@ -23,16 +23,18 @@ const sameScope = (left: AccessScope, right: AccessScope) =>
     ? right._tag === "Project" && left.project === right.project
     : right._tag === "Instance";
 
-/** Returns the rows that `filter` lists, and always the row of the conversation `open`. */
+/**
+ * Returns the rows that match every condition of `filter`. The conversations of `readUnderFilter`
+ * match its unread condition although they are read.
+ */
 export const filteredRows = (
   rows: ReadonlyArray<ConversationRow>,
   { unread, archived, scope }: ConversationFilter,
-  open: ConversationId | undefined,
+  readUnderFilter: ReadonlySet<ConversationId>,
 ): ReadonlyArray<ConversationRow> =>
   rows.filter(
     (row) =>
-      row.conversation.id === open ||
-      ((row.archived === true) === archived &&
-        (!unread || row.unread === true) &&
-        (scope === undefined || sameScope(row.conversation.scope, scope))),
+      (row.archived === true) === archived &&
+      (!unread || row.unread === true || readUnderFilter.has(row.conversation.id)) &&
+      (scope === undefined || sameScope(row.conversation.scope, scope)),
   );

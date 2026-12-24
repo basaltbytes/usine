@@ -127,6 +127,7 @@ static SCENES: &[SceneEntry] = &[
     ("sidebar-arranged", sidebar::arranged),
     ("sidebar-account-menu", sidebar::account_menu),
     ("sidebar-conversation-menu", sidebar::conversation_menu),
+    ("sidebar-conversation-hover", sidebar::conversation_hover),
     (
         "sidebar-conversations-filtered",
         sidebar::conversations_filtered,

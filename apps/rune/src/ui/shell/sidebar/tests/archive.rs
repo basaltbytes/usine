@@ -3,6 +3,7 @@ use serde_json::json;
 
 use super::*;
 use crate::state::{ConversationPanelView, ScopeFilter};
+use crate::ui::tests::sample_conversation_view;
 
 /// Presses the secondary button on the element keyed `key`.
 fn open_menu(rt: &mut Runtime<AppState>, key: &str) {
@@ -61,6 +62,16 @@ fn opacity(rt: &Runtime<AppState>, key: &str) -> f32 {
     element.unwrap_or_else(|| panic!("missing {key}")).opacity
 }
 
+/// The opacity of the element that shows or hides `key` with the hover of its row.
+fn group_opacity(rt: &Runtime<AppState>, key: &str) -> f32 {
+    let elements = rt.elements();
+    let button = elements.iter().find(|e| e.key.as_deref() == Some(key));
+    let button = button.unwrap_or_else(|| panic!("missing {key}"));
+    let parent = button.path.rsplit_once('/').map(|(parent, _)| parent);
+    let holder = elements.iter().find(|e| Some(e.path.as_str()) == parent);
+    holder.map_or(button.opacity, |holder| holder.opacity)
+}
+
 fn archived(id: &str, archived: bool) -> BackendEvent {
     BackendEvent::ConversationArchiveChanged {
         conversation_id: id.to_owned(),
@@ -71,8 +82,10 @@ fn archived(id: &str, archived: bool) -> BackendEvent {
 const SIDEBAR: &str = "nav-conversation-";
 const INBOX: &str = "panel-conv-row-";
 
+/// Catches a row that waits for the server's answer before it leaves the list, and a refused
+/// request that leaves the conversation out of it.
 #[test]
-fn archive_in_the_menu_of_a_row_asks_the_server_and_the_row_leaves_the_list() {
+fn archive_in_the_menu_of_a_row_takes_it_out_at_once_and_a_refusal_puts_it_back() {
     for (prefix, filter) in [
         (SIDEBAR, "nav-filter-conversations"),
         (INBOX, "panel-conv-filter"),
@@ -84,12 +97,23 @@ fn archive_in_the_menu_of_a_row_asks_the_server_and_the_row_leaves_the_list() {
             refresh(&mut rt);
         }
         let row = format!("{prefix}conv-4");
+        let before = rt.state.conversations.clone();
+        assert_eq!(before[3].unread, Some(true));
         open_menu(&mut rt, &row);
         choose(&mut rt, "Archive");
         assert_eq!(requests(&mut rx), [("conv-4".to_owned(), true)]);
         assert!(rt.state.conversation_ui.menu.is_none());
+        assert_eq!(listed(&rt, prefix), ["conv-1", "conv-2", "conv-3"]);
 
-        // A failure shows its error and leaves the row where it is.
+        // A list that the server read before the request does not bring the row back.
+        apply(&mut rt, BackendEvent::ConversationsLoaded(before));
+        assert_eq!(listed(&rt, prefix), ["conv-1", "conv-2", "conv-3"]);
+
+        let refused = BackendEvent::ConversationArchiveFailed {
+            conversation_id: "conv-4".to_owned(),
+            archived: true,
+        };
+        apply(&mut rt, refused);
         let failed = BackendEvent::ActionFinished {
             label: "Archive".to_owned(),
             error: Some("offline".to_owned()),
@@ -100,6 +124,7 @@ fn archive_in_the_menu_of_a_row_asks_the_server_and_the_row_leaves_the_list() {
             listed(&rt, prefix),
             ["conv-1", "conv-2", "conv-3", "conv-4"]
         );
+        assert_eq!(rt.state.conversations[3].unread, Some(true));
 
         open_menu(&mut rt, &row);
         choose(&mut rt, "Archive");
@@ -116,10 +141,53 @@ fn archive_in_the_menu_of_a_row_asks_the_server_and_the_row_leaves_the_list() {
         open_menu(&mut rt, &row);
         choose(&mut rt, "Unarchive");
         assert_eq!(requests(&mut rx), [("conv-4".to_owned(), false)]);
-        apply(&mut rt, archived("conv-4", false));
         assert!(listed(&rt, prefix).is_empty());
         assert!(shows(&rt, "No conversations"));
     }
+}
+
+/// Catches a filter that lists the open conversation although it does not match, and a row that
+/// leaves the unread list under the pointer that opens it.
+#[test]
+fn a_filter_lists_only_its_matches_and_keeps_what_is_read_under_it() {
+    let (mut rt, _rx) = mount("sidebar");
+    click(&mut rt, "nav-conversation-conv-2");
+    click(&mut rt, "nav-filter-conversations");
+    choose(&mut rt, "Unread");
+    rt.key(KeyEvent::from(Key::Escape));
+    refresh(&mut rt);
+    assert_eq!(listed(&rt, SIDEBAR), ["conv-1", "conv-4"]);
+
+    click(&mut rt, "nav-conversation-conv-1");
+    let opened = sample_conversation_view("conv-1", "First", "Hello");
+    apply(&mut rt, BackendEvent::ConversationLoaded(opened));
+    assert_eq!(rt.state.conversations[0].unread, Some(false));
+    assert_eq!(listed(&rt, SIDEBAR), ["conv-1", "conv-4"]);
+
+    for _ in 0..2 {
+        rt.update(|state, tx| {
+            state.run_command(ids::CONVERSATION_TOGGLE_FILTER.on("unread"), tx);
+        });
+    }
+    refresh(&mut rt);
+    assert_eq!(listed(&rt, SIDEBAR), ["conv-4"]);
+}
+
+/// Catches the archive button of a row that shows without the pointer, or archives nothing.
+#[test]
+fn a_sidebar_row_shows_its_archive_button_under_the_pointer() {
+    let (mut rt, mut rx) = mount("sidebar");
+    let button = "nav-filter-conversations-archive-conv-3";
+    assert!(group_opacity(&rt, button) < 0.1);
+    let (x, y) = rt.find("nav-conversation-conv-3").expect("row");
+    rt.pointer_move(x, y);
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    assert!(group_opacity(&rt, button) > 0.9);
+    click(&mut rt, button);
+    assert_eq!(requests(&mut rx), [("conv-3".to_owned(), true)]);
+    assert_eq!(listed(&rt, SIDEBAR), ["conv-1", "conv-2", "conv-4"]);
+    assert_eq!(rt.state.shown_conversation(), None, "the row did not open");
 }
 
 #[test]
@@ -149,13 +217,12 @@ fn unread_with_a_project_lists_only_what_matches_both() {
 #[test]
 fn the_inbox_shares_the_filter_and_its_keys_follow_the_listed_rows() {
     let (mut rt, _rx) = mount("sidebar");
-    assert!(opacity(&rt, "nav-filter-conversations") < 0.1);
+    // The button shows without the pointer, so that the member finds the filters.
+    assert!(opacity(&rt, "nav-filter-conversations") > 0.9);
     rt.update(|state, tx| {
         state.run_command(ids::CONVERSATION_FILTER_PROJECT.on("instance"), tx);
     });
     refresh(&mut rt);
-    // The button stays without the pointer, so that the member sees why rows are missing.
-    assert!(opacity(&rt, "nav-filter-conversations") > 0.9);
     rt.state
         .open_conversation_panel(ConversationPanelView::Inbox);
     refresh(&mut rt);
@@ -167,7 +234,7 @@ fn the_inbox_shares_the_filter_and_its_keys_follow_the_listed_rows() {
 }
 
 #[test]
-fn archiving_without_a_target_acts_on_the_open_conversation_which_stays_listed() {
+fn archiving_without_a_target_acts_on_the_open_conversation() {
     let (mut rt, mut rx) = mount("sidebar");
     let run = |rt: &mut Runtime<AppState>, id| {
         rt.update(|state, tx| {
@@ -183,10 +250,12 @@ fn archiving_without_a_target_acts_on_the_open_conversation_which_stays_listed()
     assert!(requests(&mut rx).is_empty(), "it is not archived");
     run(&mut rt, ids::CONVERSATION_ARCHIVE);
     assert_eq!(requests(&mut rx), [("conv-2".to_owned(), true)]);
-    apply(&mut rt, archived("conv-2", true));
-    assert!(listed(&rt, SIDEBAR).contains(&"conv-2".to_owned()));
-    click(&mut rt, "nav-overview");
     assert!(!listed(&rt, SIDEBAR).contains(&"conv-2".to_owned()));
+    assert_eq!(
+        rt.state.shown_conversation(),
+        Some("conv-2"),
+        "it stays open"
+    );
 }
 
 /// Catches a menu that opens under the sidebar while that floats over the page.

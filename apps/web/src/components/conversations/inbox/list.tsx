@@ -70,9 +70,9 @@ export const InboxList = ({ selected, open, start }: InboxListProps) => {
   const status = useQuery(conversationStatusQuery());
   const now = Date.now();
   const archive = useArchiveConversation();
-  const { filter } = useConversationFilter();
+  const { filter, readUnderFilter } = useConversationFilter();
   const all = list.data?.conversations ?? [];
-  const rows = filteredRows(all, filter, selected);
+  const rows = filteredRows(all, filter, readUnderFilter);
   const unread = list.data === undefined ? 0 : unreadCount(list.data);
   return (
     <section aria-label={conversationListLabel} className="flex min-h-0 flex-1 flex-col">

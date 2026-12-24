@@ -11,7 +11,13 @@ import {
   inboxRows,
 } from "~/components/conversations/browser-fixture";
 import { seedViews } from "~/features/projects/views-fixture";
-import { ada, answered, conversationOf, conversationProject } from "~/lib/conversations/fixture";
+import {
+  ada,
+  answered,
+  conversationOf,
+  conversationProject,
+  errorResponse,
+} from "~/lib/conversations/fixture";
 import { taskOverview } from "~/lib/tasks/fixture";
 import { adminGrants, adminSession, sessionOf } from "~/lib/testing/access";
 import "~/index.css";
@@ -58,18 +64,95 @@ beforeEach(async () => {
 
 afterEach(() => browser.close());
 
-it("lists the unread conversations of the chosen project, and the open one", async () => {
+it("lists only the conversations that match the filters while another one is open", async () => {
   add("unread", conversationProject, "unread");
-  add("read", conversationProject, "read");
+  add("open", conversationProject, "read");
   add("other-unread", otherProject, "unread");
-  add("other-open", otherProject, "read");
-  await mount("other-open");
-  await expect.poll(inboxRows).toEqual(["unread", "read", "other-unread", "other-open"]);
+  add("archived", otherProject, "read");
+  browser.server.archives.add("archived");
+  const router = await mount("open");
+  await expect.poll(inboxRows).toEqual(["unread", "open", "other-unread"]);
   await list().getByRole("button", { name: "Filter conversations" }).click();
+  const archived = page.getByRole("menuitemcheckbox", { name: "Archived" });
+  await archived.click();
+  await expect.poll(inboxRows).toEqual(["archived"]);
+  await archived.click();
   await page.getByRole("menuitemcheckbox", { name: "Unread" }).click();
-  await expect.poll(inboxRows).toEqual(["unread", "other-unread", "other-open"]);
+  await expect.poll(inboxRows).toEqual(["unread", "other-unread"]);
   await page.getByRole("menuitemradio", { name: "basaltbytes/usine" }).click();
-  await expect.poll(inboxRows).toEqual(["unread", "other-open"]);
+  await expect.poll(inboxRows).toEqual(["unread"]);
+  expect(router.state.location.search).toHaveProperty("conversation", "open");
+  await expect.element(page.getByLabelText("Messages").getByText("Because.")).toBeVisible();
+});
+
+it("keeps a conversation that is read under Unread listed until the filter changes", async () => {
+  add("first", conversationProject, "unread");
+  add("second", conversationProject, "unread");
+  add("read", conversationProject, "read");
+  await mount("inbox");
+  const filters = list().getByRole("button", { name: "Filter conversations" });
+  const unread = page.getByRole("menuitemcheckbox", { name: "Unread" });
+  await filters.click();
+  await unread.click();
+  await expect.poll(inboxRows).toEqual(["first", "second"]);
+  await userEvent.keyboard("{Escape}");
+  await list()
+    .getByRole("button", { name: /Question first.*ada/u })
+    .click();
+  await expect.element(list().getByText("1 unread")).toBeVisible();
+  await expect.poll(() => browser.server.reads.get("first")).toBe(2);
+  await expect.poll(() => browser.queryClient.isFetching()).toBe(0);
+  expect(inboxRows()).toEqual(["first", "second"]);
+  await filters.click();
+  await unread.click();
+  await expect.poll(inboxRows).toEqual(["first", "second", "read"]);
+  await unread.click();
+  await expect.poll(inboxRows).toEqual(["second"]);
+});
+
+it("moves focus from an archived row to the next one, and to the list's header after the last", async () => {
+  add("first", conversationProject, "read");
+  add("second", conversationProject, "read");
+  await mount("inbox");
+  const row = (id: string) =>
+    list().getByRole("button", { name: new RegExp(`Question ${id}.*ada`, "u") });
+  await list().getByRole("button", { name: "Actions for Question first" }).click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await expect.element(row("second")).toHaveFocus();
+  await userEvent.click(row("second"), { button: "right" });
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await expect.poll(inboxRows).toEqual([]);
+  await expect.element(list().getByRole("button", { name: "Filter conversations" })).toHaveFocus();
+});
+
+it("archives a row before the server answers and puts it back when the request fails", async () => {
+  add("first", conversationProject, "unread");
+  add("second", conversationProject, "unread");
+  await mount("inbox");
+  await expect.poll(inboxRows).toEqual(["first", "second"]);
+  let refuse = (_refusal: Response) => {};
+  const answer = new Promise<Response>((resolve) => {
+    refuse = resolve;
+  });
+  // The later reads never answer, so only the rollback can put the row back.
+  browser.intercept((next) => (input, init) => {
+    const { pathname } = new URL(input instanceof Request ? input.url : input, location.href);
+    if (pathname === "/api/conversations/first/archive") return answer;
+    return pathname === "/api/conversations" || pathname === "/api/conversations/unread"
+      ? new Promise(() => {})
+      : next(input, init);
+  });
+  await list().getByRole("button", { name: "Actions for Question first" }).click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await expect.poll(inboxRows).toEqual(["second"]);
+  await expect.element(list().getByText("1 unread")).toBeVisible();
+  const header = (unread: number) =>
+    page.getByRole("button", { name: `Ask the supervisor, ${unread} unread` });
+  await expect.element(header(1)).toBeInTheDocument();
+  refuse(errorResponse("conversation.not_found", { conversation: "first" }, "Not archived.", 404));
+  await expect.poll(inboxRows).toEqual(["first", "second"]);
+  await expect.element(header(2)).toBeInTheDocument();
+  await expect.element(list().getByText("Not archived.")).toBeVisible();
 });
 
 it("offers no archive for a credential without a member", async () => {

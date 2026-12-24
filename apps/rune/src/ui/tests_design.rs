@@ -7,7 +7,7 @@ mod syntax;
 use std::collections::BTreeMap;
 
 use rune::motion_gate::{Sampler, check::paint::S_BORDER};
-use rune::{ElementInfo, Pixels, Runtime};
+use rune::{ElementInfo, Pixels, Runtime, TextStyle};
 
 use super::tests_layout::mount_scene;
 use crate::state::{AppState, scenes};
@@ -801,6 +801,11 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
         theme.mono_table(),
         theme.heading_lg(),
         theme.heading_xl(),
+        // The key beside an entry of a Rune Kit menu.
+        TextStyle {
+            line_height: 11.0,
+            ..ty.small_medium
+        },
     ];
     let mut violations = BTreeMap::new();
     for size in SIZES {
