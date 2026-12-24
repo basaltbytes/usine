@@ -478,11 +478,11 @@ export const conversationsLayer = Layer.effect(
         );
       const latest = yield* Ref.make(started);
       // `latest` changes before the store does, so a cancel or a failure during the write still
-      // ends the turn with the record.
+      // ends the turn with the record. The change notice of the session's first event, which is
+      // stored after the confirmed record, announces both.
       const recordRestart = (restarted: SessionRestart) =>
         Ref.updateAndGet(latest, (turn) => restartTurn(turn, restarted)).pipe(
           Effect.flatMap((turn) => store.transition(started, turn)),
-          Effect.andThen(notify(conversation)),
         );
       const outcome = yield* execute(record, started, recordRestart, observe).pipe(
         // A defect ends this turn as failed, and the worker goes on with the next queued turn.

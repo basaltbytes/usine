@@ -10,7 +10,7 @@ import { fenced, jsonText } from "./context.ts";
 import type { ConversationRecord } from "./model.ts";
 
 /** The most characters of earlier messages that the first prompt of a new session carries. */
-export const EARLIER_LIMIT = 100_000;
+const EARLIER_LIMIT = 100_000;
 
 type Exchanged = MemberMessage | SupervisorMessage;
 

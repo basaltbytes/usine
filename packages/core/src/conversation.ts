@@ -403,6 +403,12 @@ export class Turn extends Schema.Class<Turn, Brand.Brand<"@usine/core/conversati
         hasStarted(state) ||
         "A turn that never started can't have a new harness session",
     ),
+    Schema.makeFilter(
+      ({ restarted, state }) =>
+        restarted !== "starting" ||
+        state._tag !== "Succeeded" ||
+        "A turn that succeeded can't have an unconfirmed harness session",
+    ),
   ),
 ) {}
 

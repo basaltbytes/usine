@@ -257,6 +257,34 @@ it.effect("refuses the record of a new harness session on a turn that never star
   }),
 );
 
+it.effect("refuses a succeeded turn whose new harness session was never confirmed", () =>
+  Effect.gen(function* () {
+    const codec = Schema.toCodecJson(Turn);
+    const session = HarnessSession.make({ id: HarnessSessionId.make("saved"), cwd: "/saved" });
+    const started = running("t1", 1);
+    assert.throws(() =>
+      succeedTurn(restartTurn(started, "starting"), at(2), session, Option.none()),
+    );
+    for (const turn of [
+      started,
+      restartTurn(started, "replayed"),
+      restartTurn(started, "omitted"),
+    ]) {
+      const succeeded = succeedTurn(turn, at(2), session, usage(10));
+      const stored = yield* Schema.encodeEffect(codec)(succeeded).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.Json))),
+      );
+      const restored = yield* Schema.decodeEffect(codec)(stored);
+      assert.deepStrictEqual(restored, succeeded);
+      const refused = yield* Schema.decodeEffect(codec)({
+        ...stored,
+        restarted: "starting",
+      }).pipe(Effect.flip);
+      assert.include(refused.message, "A turn that succeeded");
+    }
+  }),
+);
+
 it("gives a turn only read on its scope, and nothing without read", () => {
   const alpha = ProjectScope.make({ project: ProjectId.make("alpha") });
   const beta = ProjectScope.make({ project: ProjectId.make("beta") });

@@ -1,21 +1,27 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { RequestPermissions } from "@usine/core/access";
-import { type ConversationId, isAttachedMessage, type Turn } from "@usine/core/conversation";
+import type { ScopedChange } from "@usine/core/changes";
+import {
+  type ConversationId,
+  isAttachedMessage,
+  type SessionRestart,
+  type Turn,
+} from "@usine/core/conversation";
 import { CallTarget, OperationCall, OperationName } from "@usine/core/permission-request";
 import { Deferred, Effect, Layer, Option, Ref } from "effect";
 import { Conversations } from "../../src/conversation/conversations.ts";
-import { EARLIER_LIMIT } from "../../src/conversation/earlier.ts";
 import { memoryPermissionStoreLayer } from "../../src/conversation/permissions/memory.ts";
 import { Permissions } from "../../src/conversation/permissions/permissions.ts";
 import type { PermissionStore } from "../../src/conversation/permissions/store.ts";
 import { turnView } from "../../src/conversation/projection.ts";
-import { ConversationStore } from "../../src/conversation/store.ts";
+import { ConversationStore, ConversationStoreError } from "../../src/conversation/store.ts";
 import { sqliteStores } from "./events/fixture.ts";
 import {
   ada,
   as,
   conversations,
+  eventsStored,
   grace,
   memoryStore,
   message,
@@ -33,6 +39,12 @@ const omitted =
 const unconfirmed =
   "The turn ended before the supervisor confirmed its new session. Earlier messages might not have been sent again.";
 
+/** The most characters of earlier messages that a new session gets (#1877). */
+const limit = 100_000;
+
+/** Ends a wait that makes no progress before the package's 30-second test timeout does. */
+const progressDeadline = Effect.timeout("25 seconds");
+
 const notices = (turns: ReadonlyArray<Turn>) => turns.map((turn) => turnView(turn).notice?.message);
 
 /** One SQLite store; layers built on it again read the records that it encoded. */
@@ -40,6 +52,26 @@ const sqliteStore = Effect.map(
   Layer.build(Layer.merge(sqliteStores, memoryPermissionStoreLayer)),
   (context) => Layer.succeedContext(context),
 );
+
+type Write = ReturnType<ConversationStore["Service"]["transition"]>;
+
+/** `store`, with each write of a running turn's restart record replaced by `record`. */
+const recording = (
+  store: Layer.Layer<ConversationStore | PermissionStore>,
+  record: (restarted: SessionRestart, write: Write) => Write,
+) =>
+  Layer.effect(
+    ConversationStore,
+    Effect.map(ConversationStore, (current) => ({
+      ...current,
+      transition: (from, to) => {
+        const write = current.transition(from, to);
+        return to.state._tag === "Running" && to.restarted !== undefined
+          ? record(to.restarted, write)
+          : write;
+      },
+    })),
+  ).pipe(Layer.provideMerge(store));
 
 /** The state and the notice of the last turn, read after a restart of the orchestrator. */
 const reopened = (store: Layer.Layer<ConversationStore | PermissionStore>, id: ConversationId) =>
@@ -197,7 +229,7 @@ describe("the earlier messages of a restarted session", () => {
       Effect.gen(function* () {
         const first = '{"role":"member","author":"ada","text":"first"}\n';
         const second = '{"role":"supervisor","text":""}\n';
-        const room = EARLIER_LIMIT + over - first.length - second.length;
+        const room = limit + over - first.length - second.length;
         // Each `<` is sent as the six characters of its escape.
         const answer = "<".repeat(Math.floor(room / 6)) + "x".repeat(room % 6);
         const store = yield* memoryStore;
@@ -227,18 +259,64 @@ describe("the earlier messages of a restarted session", () => {
       }).pipe(Effect.scoped),
     );
 
-  it.live("says that a session replayed the messages while the turn runs, and after a cancel", () =>
+  it.live("says nothing about a running turn until the harness confirms its new session", () =>
+    Effect.gen(function* () {
+      const store = yield* sqliteStore;
+      const stored = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const held = recording(store, (restarted, write) =>
+        restarted === "starting"
+          ? write.pipe(
+              Effect.andThen(Deferred.succeed(stored, undefined)),
+              Effect.andThen(Deferred.await(release)),
+            )
+          : write,
+      );
+      const { layer, starts } = yield* conversations(held, {
+        scripts: [script("noted"), script("done")],
+        sandbox: yield* losingSession(2),
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation } = yield* service.start(request("First"), as(ada));
+        yield* until(conversation.id, (turns) => turns[0]?.state._tag === "Succeeded");
+        yield* service.post(conversation.id, message("Second"), as(ada));
+        yield* Deferred.await(stored);
+        const { turns } = yield* service.read(conversation.id);
+        assert.deepStrictEqual(
+          [turns[1]?.state._tag, turns[1]?.restarted],
+          ["Running", "starting"],
+        );
+        assert.deepStrictEqual(notices(turns), [undefined, undefined]);
+        assert.lengthOf(starts, 1, "the record is stored before the session opens");
+        yield* Deferred.succeed(release, undefined);
+        const done = yield* until(conversation.id, (all) => all[1]?.state._tag === "Succeeded");
+        assert.deepStrictEqual(notices(done.turns), [undefined, replayed]);
+      }).pipe(Effect.provideService(RequestPermissions, operator), Effect.provide(layer));
+    }).pipe(progressDeadline, Effect.scoped),
+  );
+
+  it.live("announces a confirmed session before any output, and keeps the notice on a cancel", () =>
     Effect.gen(function* () {
       const store = yield* sqliteStore;
       const never = yield* Deferred.make<void>();
-      const { layer } = yield* conversations(store, {
-        scripts: [script("noted"), script("never", Option.some(never))],
+      const published: Array<ScopedChange> = [];
+      const writes: Array<{ restarted: SessionRestart; published: number }> = [];
+      const recorded = recording(store, (restarted, write) =>
+        Effect.tap(write, () =>
+          Effect.sync(() => writes.push({ restarted, published: published.length })),
+        ),
+      );
+      const { layer } = yield* conversations(recorded, {
+        scripts: [script("noted"), { ...script("never", Option.some(never)), events: [] }],
         sandbox: yield* losingSession(2),
+        published,
       });
       const id = yield* Effect.gen(function* () {
         const service = yield* Conversations;
         const { conversation } = yield* service.start(request("First"), as(ada));
         yield* until(conversation.id, (turns) => turns[0]?.state._tag === "Succeeded");
+        const before = yield* service.events(conversation.id, 0, 100);
         const { turn } = yield* service.post(conversation.id, message("Second"), as(ada));
         const running = yield* until(
           conversation.id,
@@ -246,13 +324,79 @@ describe("the earlier messages of a restarted session", () => {
         );
         assert.strictEqual(running.turns[1]?.state._tag, "Running");
         assert.deepStrictEqual(notices(running.turns), [undefined, replayed]);
+        yield* eventsStored(conversation.id, before.length + 2);
+        const events = yield* service.events(conversation.id, 0, 100);
+        assert.deepStrictEqual(
+          events.filter((event) => event.turn === turn.id).map(({ event }) => event._tag),
+          ["SessionStarted", "SessionTokensUpdated"],
+        );
+        assert.deepStrictEqual(
+          writes.map(({ restarted }) => restarted),
+          ["starting", "replayed"],
+          "later events don't record the session again",
+        );
+        // Open apps read the turn again only on a change notice.
+        const confirmed = writes[1]?.published ?? Number.POSITIVE_INFINITY;
+        while (published.length <= confirmed) yield* Effect.sleep("5 millis");
         yield* service.cancel(conversation.id, turn.id, ada.login);
         return conversation.id;
       }).pipe(Effect.provideService(RequestPermissions, operator), Effect.provide(layer));
       const stored = yield* reopened(store, id);
       assert.deepStrictEqual(stored, ["Canceled", replayed]);
-    }).pipe(Effect.scoped),
+    }).pipe(progressDeadline, Effect.scoped),
   );
+
+  for (const [name, refused, sessions, end] of [
+    [
+      "opens no session when the store refuses to record that the turn restarts",
+      "starting",
+      1,
+      ["Failed", unconfirmed],
+    ],
+    [
+      "answers with the notice when the store refuses to record the confirmed session",
+      "replayed",
+      2,
+      ["Succeeded", replayed],
+    ],
+  ] as const)
+    it.live(name, () =>
+      Effect.gen(function* () {
+        const store = yield* sqliteStore;
+        const refusing = recording(store, (restarted, write) =>
+          restarted === refused
+            ? Effect.fail(
+                ConversationStoreError.make({
+                  operation: "change a turn's state",
+                  cause: new Error("The disk is full"),
+                }),
+              )
+            : write,
+        );
+        const { layer, starts } = yield* conversations(refusing, {
+          scripts: [script("noted"), script("done")],
+          sandbox: yield* losingSession(2),
+        });
+        const id = yield* Effect.gen(function* () {
+          const service = yield* Conversations;
+          const { conversation } = yield* service.start(request("First"), as(ada));
+          yield* until(conversation.id, (turns) => turns[0]?.state._tag === "Succeeded");
+          yield* service.post(conversation.id, message("Second"), as(ada));
+          const { messages } = yield* until(
+            conversation.id,
+            (turns) => turns[1]?.state._tag === end[0],
+          );
+          assert.strictEqual(
+            String(messages.at(-1)?.body),
+            refused === "starting" ? "Second" : "done",
+          );
+          return conversation.id;
+        }).pipe(Effect.provideService(RequestPermissions, operator), Effect.provide(layer));
+        assert.lengthOf(starts, sessions);
+        const stored = yield* reopened(store, id);
+        assert.deepStrictEqual<ReadonlyArray<string | undefined>>(stored, end);
+      }).pipe(progressDeadline, Effect.scoped),
+    );
 
   it.live("doesn't say that messages were sent when the harness opens no session", () =>
     Effect.gen(function* () {
@@ -279,16 +423,9 @@ describe("the earlier messages of a restarted session", () => {
     Effect.gen(function* () {
       const store = yield* sqliteStore;
       const writing = yield* Deferred.make<void>();
-      const held = Layer.effect(
-        ConversationStore,
-        Effect.map(ConversationStore, (current) => ({
-          ...current,
-          transition: (from, to) =>
-            to.state._tag === "Running" && to.restarted !== undefined
-              ? Deferred.succeed(writing, undefined).pipe(Effect.andThen(Effect.never))
-              : current.transition(from, to),
-        })),
-      ).pipe(Layer.provideMerge(store));
+      const held = recording(store, () =>
+        Deferred.succeed(writing, undefined).pipe(Effect.andThen(Effect.never)),
+      );
       const { layer, starts } = yield* conversations(held, {
         scripts: [script("noted"), script("unused")],
         sandbox: yield* losingSession(2),
@@ -301,14 +438,12 @@ describe("the earlier messages of a restarted session", () => {
         yield* Deferred.await(writing);
         const running = yield* service.read(conversation.id);
         assert.deepStrictEqual(notices(running.turns), [undefined, undefined]);
-        yield* service
-          .cancel(conversation.id, turn.id, ada.login)
-          .pipe(Effect.timeout("5 seconds"));
+        yield* service.cancel(conversation.id, turn.id, ada.login);
         return conversation.id;
       }).pipe(Effect.provideService(RequestPermissions, operator), Effect.provide(layer));
       assert.lengthOf(starts, 1, "the canceled turn opened no session");
       const stored = yield* reopened(store, id);
       assert.deepStrictEqual(stored, ["Canceled", unconfirmed]);
-    }).pipe(Effect.scoped),
+    }).pipe(progressDeadline, Effect.scoped),
   );
 });
