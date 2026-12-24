@@ -1,6 +1,7 @@
 //! Agent and worker pages: content in the middle, properties in the inspector.
 
 use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime};
+use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::{Can, ConfigurationEntityCan, Message};
 use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigurationWriteError};
 
@@ -62,6 +63,30 @@ fn primary_enter_in_an_inspector_field_saves_the_agent() {
     );
 }
 
+/// Confirms the deletion of the open entity, and returns the event for the server's refusal.
+fn confirm_deletion(
+    rt: &mut Runtime<AppState>,
+    rx: &mut UnboundedReceiver<AppCommand>,
+    entity: &str,
+) -> BackendEvent {
+    while rx.try_recv().is_ok() {}
+    click(rt, &format!("entity-delete-confirm-{entity}"));
+    let Ok(AppCommand::DeleteConfigurationEntity {
+        kind,
+        identifier,
+        write,
+    }) = rx.try_recv()
+    else {
+        panic!("expected the deletion of {entity}");
+    };
+    BackendEvent::ConfigurationEntityDeleted {
+        kind,
+        identifier,
+        save: write.save,
+        result: Err(ConfigurationWriteError::offline("Connection reset")),
+    }
+}
+
 /// Catches a page that takes text while its deletion is pending, which the deletion then erases,
 /// and a page that stays locked after the server refuses the deletion.
 #[test]
@@ -75,34 +100,48 @@ fn a_pending_deletion_locks_the_form_and_the_source() {
         rt.state.entity_editor.text_mode = text_mode;
         refresh(&mut rt);
         click(&mut rt, "entity-delete-arm-agent-coding-agent");
-        while rx.try_recv().is_ok() {}
-        click(&mut rt, "entity-delete-confirm-agent-coding-agent");
-        let Ok(AppCommand::DeleteConfigurationEntity {
-            kind,
-            identifier,
-            write,
-        }) = rx.try_recv()
-        else {
-            panic!("expected the deletion of the agent");
-        };
+        let refused = confirm_deletion(&mut rt, &mut rx, "agent-coding-agent");
 
         click(&mut rt, field);
         rt.paste("late text");
         refresh(&mut rt);
         assert!(!rt.state.entity_editor.dirty, "{field} took text");
 
-        let refused = BackendEvent::ConfigurationEntityDeleted {
-            kind,
-            identifier,
-            save: write.save,
-            result: Err(ConfigurationWriteError::offline("Connection reset")),
-        };
         rt.update(|s, tx| s.apply_backend_event(refused, tx));
         refresh(&mut rt);
         click(&mut rt, field);
         rt.paste("late text");
         refresh(&mut rt);
         assert!(rt.state.entity_editor.dirty, "{field} stayed locked");
+    }
+}
+
+/// Catches a provider suggestion that fills in a field while the worker's deletion is pending, and
+/// one that stays locked after the server refuses the deletion.
+#[test]
+fn a_pending_deletion_locks_the_provider_suggestions() {
+    for (kind, suggestion) in [
+        ("ssh", "worker-gw-prov-sug-eu-hetzner-1-1"),
+        ("ssh", "worker-prov-apikey-sug-eu-hetzner-1-1"),
+        ("cloudflare", "worker-cf-prov-sug-eu-hetzner-1-1"),
+    ] {
+        let (mut rt, mut rx) = mount_scene("worker-detail", (1360.0, 4000.0), |_| {});
+        click(&mut rt, &format!("worker-kind-eu-hetzner-1-{kind}"));
+        click(&mut rt, "entity-delete-arm-worker-eu-hetzner-1");
+        let refused = confirm_deletion(&mut rt, &mut rx, "worker-eu-hetzner-1");
+        let filled = |rt: &Runtime<AppState>| {
+            let ed = &rt.state.entity_editor;
+            ed.form_value.to_string().contains("cloud-provider")
+                || ed.form_inputs.values().any(|i| i.text == "cloud-provider")
+        };
+
+        click(&mut rt, suggestion);
+        assert!(!filled(&rt), "{suggestion} changed the form");
+
+        rt.update(|s, tx| s.apply_backend_event(refused, tx));
+        refresh(&mut rt);
+        click(&mut rt, suggestion);
+        assert!(filled(&rt), "{suggestion} stayed locked");
     }
 }
 

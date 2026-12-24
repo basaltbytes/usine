@@ -1,14 +1,14 @@
 //! Structured worker edit form (`local`, `ssh`, `cloudflare`): core settings, SSH machine,
 //! container overrides, and credential gateway cards.
 
-use rune::{Cursor, El, TextEdit, col, row, text};
+use rune::{El, TextEdit, col, row, text};
 use rune_kit::TextInput;
 use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::WorkerConfigurationView;
 
 use super::cloudflare::cloudflare_sections;
 use super::form_fields::nested_text_field;
-use super::helpers::dynamic_all_provider_ids;
+use super::helpers::{dynamic_all_provider_ids, provider_suggestion};
 use super::providers::ssh_provisioner_fields_section;
 use super::serialize::{
     ensure_worker_object, get_path, get_path_str, parse_csv_unique, set_nested_value,
@@ -16,7 +16,6 @@ use super::serialize::{
 };
 use crate::state::AppState;
 use crate::theme::UsineTheme;
-use crate::ui::components::{INSPECTOR_PILL_MAX_W, Pill};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     FormSection, choice_pills, fact_row, field_block, field_problem, field_row, toggle_switch,
@@ -435,46 +434,43 @@ pub(super) fn worker_form_sections(
                     let chosen = id.clone();
                     let w_add_gwp = worker_name.to_owned();
                     let k_sync = gw_prov_key.clone();
-                    sug = sug.child(
-                        Pill::choice(format!("+ {id}"), false, theme)
-                            .max_w(INSPECTOR_PILL_MAX_W)
-                            .build(theme)
-                            .key(format!("worker-gw-prov-sug-{safe_w}-{idx}"))
-                            .role("button")
-                            .label(format!("Add {id}"))
-                            .cursor(Cursor::Pointer)
-                            .focusable(true)
-                            .on_press(move |s: &mut AppState| {
-                                let mut cur: Vec<String> = get_path(
-                                    &s.entity_editor.form_value,
+                    sug = sug.child(provider_suggestion(
+                        format!("worker-gw-prov-sug-{safe_w}-{idx}"),
+                        format!("+ {id}"),
+                        format!("Add {id}"),
+                        busy,
+                        move |s: &mut AppState| {
+                            let mut cur: Vec<String> = get_path(
+                                &s.entity_editor.form_value,
+                                &["gateway", "llm_providers"],
+                            )
+                            .and_then(Value::as_array)
+                            .map(|a| {
+                                a.iter()
+                                    .filter_map(Value::as_str)
+                                    .map(ToOwned::to_owned)
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                            if !cur.contains(&chosen) {
+                                cur.push(chosen.clone());
+                                let joined = cur.join(", ");
+                                let obj = ensure_worker_object(s, &w_add_gwp);
+                                set_nested_value(
+                                    obj,
                                     &["gateway", "llm_providers"],
-                                )
-                                .and_then(Value::as_array)
-                                .map(|a| {
-                                    a.iter()
-                                        .filter_map(Value::as_str)
-                                        .map(ToOwned::to_owned)
-                                        .collect()
-                                })
-                                .unwrap_or_default();
-                                if !cur.contains(&chosen) {
-                                    cur.push(chosen.clone());
-                                    let joined = cur.join(", ");
-                                    let obj = ensure_worker_object(s, &w_add_gwp);
-                                    set_nested_value(
-                                        obj,
-                                        &["gateway", "llm_providers"],
-                                        Some(Value::Array(
-                                            cur.into_iter().map(Value::String).collect(),
-                                        )),
-                                    );
-                                    s.entity_editor
-                                        .form_inputs
-                                        .insert(k_sync.clone(), TextEdit::new(joined));
-                                    s.entity_editor.changed();
-                                }
-                            }),
-                    );
+                                    Some(Value::Array(
+                                        cur.into_iter().map(Value::String).collect(),
+                                    )),
+                                );
+                                s.entity_editor
+                                    .form_inputs
+                                    .insert(k_sync.clone(), TextEdit::new(joined));
+                                s.entity_editor.changed();
+                            }
+                        },
+                        theme,
+                    ));
                 }
                 gw_provs_control = gw_provs_control.child(sug);
             }
