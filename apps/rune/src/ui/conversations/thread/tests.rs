@@ -611,6 +611,9 @@ fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_coun
             },
             tx,
         );
+        // Rune can paint a stretched image when the decode finishes during the paint.
+        let preview = s.conversation_ui.previews["image"].as_ref().unwrap();
+        assert_eq!(preview.wait(), Ok([1, 1]));
     });
     rt.frame(1.0 / 60.0);
     rt.settle_all();
