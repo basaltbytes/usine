@@ -12,6 +12,7 @@ import type { Placement } from "../capability.ts";
 import { requireMinimumVersion } from "../version.ts";
 import { claude } from "./descriptor.ts";
 import { claudeModelNames } from "./model.ts";
+import { processEnvironment } from "./options.ts";
 import { AsyncInput, ClaudeSdk } from "./sdk.ts";
 
 const ClaudeAuthentication = Schema.Struct({
@@ -111,7 +112,7 @@ const readModels = Effect.fn("ClaudeRuntime.readModels")(
           input,
           {
             cwd: "/",
-            env: { ...target.environment },
+            env: processEnvironment(target.placement, target.environment),
             pathToClaudeCodeExecutable: "claude",
             permissionMode: "dontAsk",
             persistSession: false,

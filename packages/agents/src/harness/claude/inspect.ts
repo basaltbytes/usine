@@ -7,6 +7,7 @@ import { HostLoginLock } from "../../runtime.ts";
 import { inspectHarness, planLabel, signedOut } from "../inspect.ts";
 import type { ProbeTarget } from "../runtime.ts";
 import { claude } from "./descriptor.ts";
+import { processEnvironment } from "./options.ts";
 import { authStatus, decodeClaudeAuthentication } from "./preflight.ts";
 import { AsyncInput, ClaudeSdk } from "./sdk.ts";
 
@@ -43,7 +44,7 @@ export const claudeInspection = Effect.gen(function* () {
           input,
           {
             cwd: target.environment["HOME"] ?? "/",
-            env: { ...target.environment },
+            env: processEnvironment(target.placement, target.environment),
             settingSources: [],
             tools: [],
             strictMcpConfig: true,

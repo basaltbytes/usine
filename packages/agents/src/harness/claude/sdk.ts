@@ -58,6 +58,7 @@ export type ClaudeQueryOptions = Pick<
   | "thinking"
   | "tools"
   | "hooks"
+  | "verbatimPrompts"
 >;
 
 /** A tool that a Claude Code session lists under its tool server. */
