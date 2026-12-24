@@ -193,7 +193,7 @@ fn binding_form_body(
     default_project: Option<&str>,
     theme: &UsineTheme,
 ) -> El {
-    let disabled = state.entity_editor.saving || !state.is_admin();
+    let disabled = state.entity_editor.is_writing() || !state.is_admin();
     let draft = resolve_binding_draft(state, identifier, default_project);
 
     // 1. Read-only Name field

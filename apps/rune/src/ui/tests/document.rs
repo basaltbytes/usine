@@ -2,7 +2,7 @@
 
 use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime};
 use usine_rune_core::api::types::{Can, ConfigurationEntityCan, Message};
-use usine_rune_core::commands::AppCommand;
+use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigurationWriteError};
 
 use super::{build_scene_runtime, collect_visible_text};
 use crate::state::{AppState, Route};
@@ -60,6 +60,50 @@ fn primary_enter_in_an_inspector_field_saves_the_agent() {
         model.as_str().is_some_and(|m| m.contains("-next")),
         "{model}"
     );
+}
+
+/// Catches a page that takes text while its deletion is pending, which the deletion then erases,
+/// and a page that stays locked after the server refuses the deletion.
+#[test]
+fn a_pending_deletion_locks_the_form_and_the_source() {
+    for (field, text_mode) in [
+        ("agent-model-input-coding-agent", false),
+        ("agent-persona-textarea-coding-agent", false),
+        ("entity-source-textarea-agent-coding-agent", true),
+    ] {
+        let (mut rt, mut rx) = build_scene_runtime("agent-detail");
+        rt.state.entity_editor.text_mode = text_mode;
+        refresh(&mut rt);
+        click(&mut rt, "entity-delete-arm-agent-coding-agent");
+        while rx.try_recv().is_ok() {}
+        click(&mut rt, "entity-delete-confirm-agent-coding-agent");
+        let Ok(AppCommand::DeleteConfigurationEntity {
+            kind,
+            identifier,
+            write,
+        }) = rx.try_recv()
+        else {
+            panic!("expected the deletion of the agent");
+        };
+
+        click(&mut rt, field);
+        rt.paste("late text");
+        refresh(&mut rt);
+        assert!(!rt.state.entity_editor.dirty, "{field} took text");
+
+        let refused = BackendEvent::ConfigurationEntityDeleted {
+            kind,
+            identifier,
+            save: write.save,
+            result: Err(ConfigurationWriteError::offline("Connection reset")),
+        };
+        rt.update(|s, tx| s.apply_backend_event(refused, tx));
+        refresh(&mut rt);
+        click(&mut rt, field);
+        rt.paste("late text");
+        refresh(&mut rt);
+        assert!(rt.state.entity_editor.dirty, "{field} stayed locked");
+    }
 }
 
 #[test]

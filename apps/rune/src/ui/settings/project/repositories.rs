@@ -93,7 +93,7 @@ pub(super) fn identity_and_repos_card(
 ) -> El {
     let ed = &state.entity_editor;
     let safe_id = sanitize_key_segment(project_id);
-    let busy = ed.saving;
+    let busy = ed.is_writing();
     let identity_locked = !can_edit_identity || busy;
 
     let name_key = "project.name".to_owned();
@@ -349,7 +349,7 @@ pub(super) fn identity_and_repos_card(
                         .focusable(true)
                         .hover_fill(theme.colors.accent.alpha(0.14))
                         .on_press(move |s: &mut AppState| {
-                            if s.entity_editor.saving {
+                            if s.entity_editor.is_writing() {
                                 return;
                             }
                             let mut list = form_project_repositories(&s.entity_editor.form_value);

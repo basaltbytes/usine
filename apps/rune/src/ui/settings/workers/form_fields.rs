@@ -28,7 +28,7 @@ pub(super) fn nested_text_field(
     theme: &UsineTheme,
 ) -> El {
     let ed = &state.entity_editor;
-    let busy = ed.saving;
+    let busy = ed.is_writing();
     let joined = path.join(".");
     let input_key = format!("worker.{joined}");
     let current = get_path_str(&ed.form_value, path);
@@ -98,7 +98,7 @@ pub(super) fn provisioner_api_keys_editor(
     theme: &UsineTheme,
 ) -> El {
     let ed = &state.entity_editor;
-    let busy = ed.saving;
+    let busy = ed.is_writing();
     let safe_w = sanitize_key_segment(worker_name);
 
     let existing: Vec<(String, String)> = get_path(&ed.form_value, &["provisioner", "api_keys"])

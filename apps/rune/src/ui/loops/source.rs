@@ -60,7 +60,7 @@ pub(super) fn view(state: &AppState, project: &str, theme: &UsineTheme) -> El {
         "Back to loops"
     })
     .icon(&icons::ARROW_LEFT)
-    .disabled(ed.saving || ed.deleting)
+    .disabled(ed.is_writing())
     .on_press(|s: &mut AppState| {
         let ed = &mut s.loops_ui.source;
         if ed.dirty {

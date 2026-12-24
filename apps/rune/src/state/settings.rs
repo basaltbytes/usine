@@ -264,6 +264,12 @@ impl EntityEditorState {
         self.dirty && !self.saving
     }
 
+    /// Whether a save or a deletion is pending. The fields are read-only until the server answers,
+    /// because the answer can close the editor.
+    pub fn is_writing(&self) -> bool {
+        self.saving || self.deleting
+    }
+
     pub fn reset_check(&mut self) {
         self.draft_check = DraftCheck::Idle;
         self.draft_error = None;

@@ -338,7 +338,7 @@ fn view_switch(
 ) -> El {
     let slot = config.slot;
     let ed = state.editor(slot);
-    let busy = ed.saving || matches!(ed.draft_check, DraftCheck::Switching(_));
+    let busy = ed.is_writing() || matches!(ed.draft_check, DraftCheck::Switching(_));
     let (shown, other) = (("view", view_label), ("source", "Source"));
     let options = [shown, other].map(|(value, label)| (value.to_owned(), label.to_owned()));
     let selected = if ed.text_mode { other.0 } else { shown.0 };
@@ -371,7 +371,7 @@ fn source_editor(state: &AppState, config: &EntityEditorConfig, theme: &UsineThe
         .placeholder("Paste or edit configuration text…")
         .width(None)
         .rows(14)
-        .read_only(ed.saving)
+        .read_only(ed.is_writing())
         .on_edit(move |s: &mut AppState| &mut s.editor_mut(slot).source_input)
         .on_change(move |s: &mut AppState, _| s.editor_mut(slot).changed())
         .build(&theme.kit)
@@ -432,7 +432,7 @@ fn delete_section(state: &AppState, config: &EntityEditorConfig) -> InspectorSec
     }
     let can = ed.entity.as_ref().and_then(|entity| entity.can.as_ref());
     let delete = can.map(|can| &can.delete_configuration_entity);
-    let busy = ed.saving || ed.deleting;
+    let busy = ed.is_writing();
     let takes = page::takes(ids::EDITOR_DELETE, "Delete", busy, delete);
     let button = Button::new(format!("Delete {}", config.kind))
         .icon(&icons::TRASH)

@@ -315,7 +315,7 @@ pub(super) fn plugin_form_body(
 ) -> El {
     let ed = &state.entity_editor;
     let safe = sanitize_key_segment(name);
-    let busy = ed.saving;
+    let busy = ed.is_writing();
     let mut body = col().w_full().gap(12.0);
     if plugin.is_none_or(|p| !p.bundled)
         || ed.form_value.get("package").is_some_and(Value::is_string)

@@ -365,8 +365,8 @@ fn a_late_save_updates_a_source_without_edits() {
     );
 }
 
-/// Catches the result of an earlier deletion that erases a draft made since then, and a deletion
-/// that leaves the source of the deleted loop open.
+/// Catches the result of an earlier deletion that erases a draft made since then, a deletion that
+/// erases text entered after its confirmation, and one that leaves the source of the loop open.
 #[test]
 fn a_late_deletion_keeps_the_next_draft() {
     let delete = |rt: &mut Runtime<AppState>, rx: &mut UnboundedReceiver<AppCommand>| {
@@ -412,11 +412,24 @@ fn a_late_deletion_keeps_the_next_draft() {
     apply(&mut rt, deleted(&old, false));
     assert!(is_closed(&rt.state.loops_ui.source));
 
-    let (mut rt, mut rx) = build_loops_runtime("loops-source");
-    paste(&mut rt, TEXTAREA, LOOP_EDIT);
-    let own = delete(&mut rt, &mut rx);
+    // The source takes no text that the deletion would erase, until the server refuses it.
+    let delete_then_paste = || {
+        let (mut rt, mut rx) = build_loops_runtime("loops-source");
+        paste(&mut rt, TEXTAREA, LOOP_EDIT);
+        let own = delete(&mut rt, &mut rx);
+        paste(&mut rt, TEXTAREA, NEXT_EDIT);
+        assert_eq!(rt.state.loops_ui.source.source_input.text, LOOP_EDIT);
+        (rt, own)
+    };
+    let (mut rt, own) = delete_then_paste();
     apply(&mut rt, deleted(&own, false));
     assert!(is_closed(&rt.state.loops_ui.source));
+
+    let (mut rt, own) = delete_then_paste();
+    apply(&mut rt, deleted(&own, true));
+    assert_eq!(rt.state.loops_ui.source.source_input.text, LOOP_EDIT);
+    paste(&mut rt, TEXTAREA, NEXT_EDIT);
+    assert_eq!(rt.state.loops_ui.source.source_input.text, NEXT_EDIT);
 }
 
 /// Catches a way out of an edited source that doesn't ask, and an answer that loses the text.

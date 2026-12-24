@@ -17,7 +17,7 @@ use crate::ui::settings::editor::{
 
 fn llm_providers_section(state: &AppState, worker_name: &str, theme: &UsineTheme) -> FormSection {
     let ed = &state.entity_editor;
-    let busy = ed.saving;
+    let busy = ed.is_writing();
     let safe_w = sanitize_key_segment(worker_name);
 
     let existing: Vec<(String, String)> = ed
@@ -223,7 +223,7 @@ pub(super) fn cloudflare_sections(
     theme: &UsineTheme,
 ) -> [FormSection; 2] {
     let ed = &state.entity_editor;
-    let busy = ed.saving;
+    let busy = ed.is_writing();
     let safe_w = sanitize_key_segment(worker_name);
 
     let current_itype = get_path_str(&ed.form_value, &["instance_type"]);

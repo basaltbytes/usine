@@ -45,7 +45,7 @@ pub(super) fn worker_form_sections(
     theme: &UsineTheme,
 ) -> Vec<FormSection> {
     let ed = &state.entity_editor;
-    let busy = ed.saving;
+    let busy = ed.is_writing();
     let safe_w = sanitize_key_segment(worker_name);
 
     let current_kind = match ed.form_value.get("kind").and_then(Value::as_str) {

@@ -301,7 +301,7 @@ pub fn entity_editor_shell(
                 Button::new("Cancel")
                     .variant(ButtonVariant::Ghost)
                     .control_size(ControlSize::Regular)
-                    .disabled(ed.saving)
+                    .disabled(ed.is_writing())
                     .on_press(move |s: &mut AppState| cancel_editing(s, slot))
                     .build(&theme.kit)
                     .key(format!("entity-cancel-edit-{safe_id}")),
@@ -326,7 +326,7 @@ pub fn entity_editor_shell(
     }
 
     if config.can_delete && !ed.creating && ed.entity.is_some() && !ed.confirm_delete {
-        let busy = ed.saving || ed.deleting;
+        let busy = ed.is_writing();
         let takes = page::takes(ids::EDITOR_DELETE, "Delete", busy, delete);
         actions = actions.child(
             Button::new("Delete")
@@ -408,7 +408,7 @@ pub fn entity_editor_shell(
                     .rows(14)
                     .max_height(460.0)
                     .scroll_bar_styled(theme.scroll_bar())
-                    .read_only(ed.saving)
+                    .read_only(ed.is_writing())
                     .on_edit(move |s: &mut AppState| &mut s.editor_mut(slot).source_input)
                     .on_change(move |s: &mut AppState, _| s.editor_mut(slot).changed())
                     .build(&theme.kit)

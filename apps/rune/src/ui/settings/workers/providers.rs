@@ -26,7 +26,7 @@ pub(super) fn ssh_provisioner_fields_section(
     theme: &UsineTheme,
 ) -> El {
     let ed = &state.entity_editor;
-    let busy = ed.saving;
+    let busy = ed.is_writing();
     let safe_w = sanitize_key_segment(worker_name);
 
     let mut sec = col().w_full().gap(12.0).child(nested_text_field(
@@ -396,7 +396,7 @@ pub(super) fn ssh_provisioner_fields_section(
 
 fn hetzner_labels_editor(state: &AppState, worker_name: &str, theme: &UsineTheme) -> El {
     let ed = &state.entity_editor;
-    let busy = ed.saving;
+    let busy = ed.is_writing();
     let safe_w = sanitize_key_segment(worker_name);
 
     let existing: Vec<(String, String)> = get_path(&ed.form_value, &["provisioner", "labels"])

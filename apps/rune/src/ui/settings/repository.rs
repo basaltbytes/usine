@@ -149,7 +149,7 @@ fn repository_identity_header(state: &AppState, repository: &str, theme: &UsineT
 fn repository_form_card(state: &AppState, repository: &str, theme: &UsineTheme) -> El {
     let ed = &state.entity_editor;
     let safe_repo = sanitize_key_segment(repository);
-    let busy = ed.saving;
+    let busy = ed.is_writing();
 
     let tags_key = "repository.tags".to_owned();
     let current_tags = form_repo_tags(&ed.form_value);

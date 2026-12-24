@@ -694,7 +694,7 @@ pub fn detail_view(
                     .icon(&icons::ARROW_LEFT)
                     .variant(ButtonVariant::GhostMuted)
                     .control_size(ControlSize::Small)
-                    .disabled(ed.saving)
+                    .disabled(ed.is_writing())
                     .on_press(move |s: &mut AppState| {
                         s.entity_editor
                             .open_for("plugin", cancel_name.clone(), false);

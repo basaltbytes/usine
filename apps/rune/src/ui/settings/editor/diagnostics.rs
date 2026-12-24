@@ -189,7 +189,7 @@ pub fn render_write_error_banner(
                                 .icon(&icons::REFRESH)
                                 .variant(ButtonVariant::Outline)
                                 .control_size(ControlSize::Regular)
-                                .disabled(ed.saving)
+                                .disabled(ed.is_writing())
                                 .on_press(move |s: &mut AppState| {
                                     reload_entity_from_latest(s, &config);
                                 })
