@@ -8,16 +8,20 @@ import { probeBinary, probeFailed, probeOutput } from "../../preflight/command.t
 import { MAX_PROTOCOL_LINE_BYTES } from "../../child-host/lines.ts";
 import { sdkProcessSpawner } from "../../child-host/sdk.ts";
 import { HostLoginLock, SessionOperationError } from "../../runtime.ts";
+import type { Placement } from "../capability.ts";
+import { requireMinimumVersion } from "../version.ts";
 import { claude } from "./descriptor.ts";
 import { claudeModelNames } from "./model.ts";
+import { processEnvironment } from "./options.ts";
 import { AsyncInput, ClaudeSdk } from "./sdk.ts";
 
 const ClaudeAuthentication = Schema.Struct({
   loggedIn: Schema.Boolean,
   authMethod: Schema.String,
   apiProvider: Schema.String,
+  subscriptionType: Schema.String.pipe(Schema.NullishOr, Schema.optionalKey),
 });
-const decodeClaudeAuthentication = Schema.decodeUnknownOption(
+export const decodeClaudeAuthentication = Schema.decodeUnknownOption(
   Schema.fromJsonString(ClaudeAuthentication),
 );
 /** The part of the SDK's model list that a preflight reads. The SDK doesn't check Claude Code's answer. */
@@ -28,6 +32,13 @@ const decodeModelNames = Schema.decodeUnknownOption(
 );
 const CLAUDE_AUTH_STATUS = ["auth", "status", "--json"];
 
+/**
+ * The arguments that read the login that a session at `placement` uses. On a member's computer a
+ * session loads no settings file, so an API key in one isn't its login.
+ */
+export const authStatus = (placement: Placement) =>
+  placement === "computer" ? ["--setting-sources=", ...CLAUDE_AUTH_STATUS] : CLAUDE_AUTH_STATUS;
+
 const check = Effect.fn("ClaudeRuntime.check")(function* (brain: BrainSpec, target: ProbeTarget) {
   const { host, environment } = target;
   yield* Effect.annotateCurrentSpan({
@@ -36,7 +47,8 @@ const check = Effect.fn("ClaudeRuntime.check")(function* (brain: BrainSpec, targ
     worker: target.worker,
   });
   if (isRemoteHost(host)) yield* probeBinary(claude, target, "node", ["--version"]);
-  yield* probeBinary(claude, target, "claude", ["--version"]);
+  const version = yield* probeBinary(claude, target, "claude", ["--version"]);
+  yield* requireMinimumVersion(claude, target, version);
   if (target.credential !== "host-login") {
     yield* Effect.logInfo("Harness uses an external credential; skipped the host login check", {
       harness: brain.harness,
@@ -51,7 +63,7 @@ const check = Effect.fn("ClaudeRuntime.check")(function* (brain: BrainSpec, targ
     brain.harness,
     "login",
     "claude",
-    CLAUDE_AUTH_STATUS,
+    authStatus(target.placement),
   );
   // Claude prints the same status and exits 1 when not logged in.
   const auth =
@@ -71,7 +83,7 @@ const check = Effect.fn("ClaudeRuntime.check")(function* (brain: BrainSpec, targ
   )
     return yield* loginUnavailable(
       brain,
-      "Claude Code needs a subscription login or API key. Run claude auth login on the worker.",
+      `Claude Code needs a subscription login or API key. Run claude auth login on ${target.placement === "computer" ? "this computer" : "the worker"}.`,
     );
 });
 
@@ -100,7 +112,7 @@ const readModels = Effect.fn("ClaudeRuntime.readModels")(
           input,
           {
             cwd: "/",
-            env: { ...target.environment },
+            env: processEnvironment(target.placement, target.environment),
             pathToClaudeCodeExecutable: "claude",
             permissionMode: "dontAsk",
             persistSession: false,

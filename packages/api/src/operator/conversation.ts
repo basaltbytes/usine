@@ -82,7 +82,7 @@ export const conversationGroup = HttpApiGroup.make("conversation")
       .annotate(OpenApi.Summary, "Start a conversation")
       .annotate(
         OpenApi.Description,
-        "Stores the conversation with its first message and queues the turn that answers it. Needs operate on the scope and a ready supervisor.",
+        "Stores the conversation with its first message and queues the turn that answers it. Needs operate on the scope. `message.place` selects one of the caller's computers to run the turns; without it they run on the instance, which needs a ready supervisor there.",
       ),
     HttpApiEndpoint.get("conversation", "/api/conversations/:conversation", {
       error: conversationErrors,
@@ -149,7 +149,7 @@ export const conversationGroup = HttpApiGroup.make("conversation")
       .annotate(OpenApi.Summary, "Post a message")
       .annotate(
         OpenApi.Description,
-        "Appends a member message and queues the turn that answers it, behind the conversation's earlier turns. The turn runs with the caller's access.",
+        "Appends a member message and queues the turn that answers it, behind the conversation's earlier turns. The turn runs with the caller's access. `place` changes where the turns run from this one on. On a member's computer, only that member's turns run there; every other turn runs on the instance.",
       ),
     HttpApiEndpoint.post("markRead", "/api/conversations/:conversation/read", {
       error: conversationErrors,
@@ -189,7 +189,21 @@ export const conversationGroup = HttpApiGroup.make("conversation")
       .annotate(OpenApi.Summary, "Cancel a turn")
       .annotate(
         OpenApi.Description,
-        "Cancels a queued turn, or stops a running one and keeps the events it produced. Returns the turn once its end is stored.",
+        "Cancels a queued or waiting turn, or stops a running one, also on a member's computer, and keeps the events it produced. Returns the turn once its end is stored.",
+      ),
+    HttpApiEndpoint.post(
+      "moveTurnToInstance",
+      "/api/conversations/:conversation/turns/:turn/move",
+      {
+        error: conversationErrors,
+        params: { conversation: ConversationId, turn: TurnId },
+        success: TurnView,
+      },
+    )
+      .annotate(OpenApi.Summary, "Move a waiting turn to the instance")
+      .annotate(
+        OpenApi.Description,
+        "Queues a turn that waits for a member's computer to run on the instance instead. Needs operate on the scope, a ready supervisor on the instance, and that the caller can post there. The conversation's later turns keep its place. Returns 409 `conversation.turn_not_waiting` for a turn in any other state.",
       ),
     HttpApiEndpoint.post(
       "answerRequest",

@@ -4,7 +4,7 @@ use usine_rune_core::commands::ServerPhase;
 
 use crate::commands::ids;
 use crate::slots::{Entry, Mark, StatusItem, Tone};
-use crate::state::{AppState, Route};
+use crate::state::{AppState, Route, format_cost, format_tokens};
 use crate::theme::icons;
 use crate::ui::shell::instance_name;
 
@@ -20,6 +20,9 @@ pub(crate) fn entries() -> Vec<Entry<StatusItem>> {
         Entry::new("slots", worker_slots)
             .at(40)
             .visible(|s| !s.in_setup() && can_open(s, &Route::Workers) && slot_use(s).1 > 0),
+        Entry::new("usage", usage).at(50).visible(|s| {
+            can_open(s, &Route::Overview) && s.running_total() > 0 && s.desk.usage.tokens > 0
+        }),
     ]
 }
 
@@ -77,4 +80,32 @@ fn worker_slots(state: &AppState) -> StatusItem {
         .label(format!("{used} of {capacity} worker slots in use"))
         .mark(Mark::Meter { used, capacity })
         .on_press(ids::NAV_WORKERS)
+}
+
+/// The cost and tokens so far of the runs with a running attempt.
+fn usage(state: &AppState) -> StatusItem {
+    let usage = &state.desk.usage;
+    let tokens = format!("{} tokens", format_tokens(usage.tokens));
+    let runs = match usage.measured {
+        1 => "1 running run".to_owned(),
+        measured => format!("{measured} running runs"),
+    };
+    let item = match &usage.cost {
+        Some(cost) => {
+            let total = format_cost(cost.usd, cost.estimate);
+            let total = if cost.priced < usage.measured {
+                format!("at least {total}")
+            } else {
+                total
+            };
+            StatusItem::new(total.clone())
+                .detail(tokens.clone())
+                .label(format!("{total}, {tokens}, {runs}"))
+                .tooltip(format!("Cost so far of {runs}"))
+        }
+        None => StatusItem::new(tokens.clone())
+            .label(format!("{tokens}, {runs}"))
+            .tooltip(format!("Tokens so far of {runs}")),
+    };
+    item.on_press(ids::NAV_OVERVIEW)
 }

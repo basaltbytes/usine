@@ -8,6 +8,7 @@ import {
   HttpServerResponse,
 } from "effect/http";
 import { NodeHttpServer } from "@effect/platform-node";
+import { LINK_MAX_FRAME_BYTES } from "@usine/api/computer/link";
 import { ApiVersionHeader } from "@usine/api/versions";
 // The Node server adapter requires the native HTTP server constructor.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -83,6 +84,9 @@ export const startupListener = Effect.fnUntraced(function* (version: string) {
 
 export type StartupListener = Effect.Success<ReturnType<typeof startupListener>>;
 
+/** The server's only WebSockets are the links of members' computers. */
+export const webSocketLimits = { maxPayload: LINK_MAX_FRAME_BYTES };
+
 /**
  * Listens on `port` at the server host with the startup responses of `startupListener`, so every
  * request gets an answer from the moment the port accepts connections. Fails with
@@ -93,7 +97,9 @@ export const listenForStartup = Effect.fnUntraced(function* (
   version: string,
   host = DEFAULT_HOST,
 ) {
-  const http = yield* Layer.build(NodeHttpServer.layer(createServer, { host, port })).pipe(
+  const http = yield* Layer.build(
+    NodeHttpServer.layer(createServer, { host, port, websocket: webSocketLimits }),
+  ).pipe(
     Effect.mapError((error) => serverStartError(host, port, error)),
     Effect.catchTag("PortInUseError", ({ port }) => portInUse(port)),
   );

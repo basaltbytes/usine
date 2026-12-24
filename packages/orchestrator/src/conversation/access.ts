@@ -1,6 +1,8 @@
 import type { Harnesses, UnknownHarnessError } from "@usine/agents/harness/registry";
 import type {
-  SupervisorReply,
+  RunSupervisorTurn,
+  SupervisorAnswer,
+  SupervisorSessionMissing,
   SupervisorTurn,
   SupervisorTurnError,
 } from "@usine/agents/supervisor";
@@ -48,14 +50,19 @@ export interface MemberTurns {
   /** How many needs-you entries the turn can read in all. */
   readonly needsTotal: number;
   /**
-   * Runs `turn` with the read operator tools that the turn's grants and the posting token's
+   * Runs `turn` through `run`, its placement's runner, with the read operator tools that the turn's grants and the posting token's
    * operation ceiling allow, and the operator tools that need more than `read`, whose calls go to
-   * the turn's requests.
+   * the turn's requests. It can run again after `SupervisorSessionMissing`.
    */
   readonly run: (
+    run: RunSupervisorTurn,
     turn: SupervisorTurn,
     observe: (event: AgentSessionEvent) => Effect.Effect<void>,
-  ) => Effect.Effect<SupervisorReply, SupervisorTurnError | UnknownHarnessError, Harnesses>;
+  ) => Effect.Effect<
+    SupervisorAnswer,
+    SupervisorTurnError | SupervisorSessionMissing | UnknownHarnessError,
+    Harnesses
+  >;
 }
 
 /** The most needs-you entries that a turn's context lists. */
@@ -70,6 +77,23 @@ export const NEEDS_LIMIT = 20;
 export class TurnAccess extends Context.Service<
   TurnAccess,
   {
+    /**
+     * The current grants of `credential`, within the grants of `member`, which posted with it.
+     * Fails as `open` does.
+     */
+    readonly posterGrants: (
+      member: TurnMember,
+      credential: PostingCredential,
+    ) => Effect.Effect<ReadonlyArray<PermissionGrant>, TurnAccessError>;
+    /**
+     * Whether a message posted with `credential` can have a turn run on a computer of `member`: only
+     * with a browser session, or with a token that has all of the member's current access. Fails as
+     * `open` does.
+     */
+    readonly usesComputers: (
+      member: TurnMember,
+      credential: PostingCredential,
+    ) => Effect.Effect<boolean, TurnAccessError>;
     readonly open: (
       member: TurnMember,
       credential: PostingCredential,

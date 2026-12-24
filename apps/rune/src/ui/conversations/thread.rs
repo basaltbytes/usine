@@ -16,7 +16,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::conversations::{
     ActivityStep, ConversationTurn, ConversationUsage, TurnPrompt, build_conversation_timeline,
-    conversation_usage, failure_reason,
+    conversation_usage, failure_reason, waiting_for_computer_label,
 };
 use usine_rune_core::references::ReferenceScope;
 use usine_rune_core::transcript::ToolState;

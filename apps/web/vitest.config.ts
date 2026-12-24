@@ -6,6 +6,7 @@ import {
   workerPreflightResponses,
   finishWorkerPreflight,
 } from "./src/features/configuration/components/workers/browser-fixture.ts";
+import { emptyDeskJson } from "./src/lib/desk/browser-fixture.ts";
 import { signInResponses } from "./src/features/sign-in/browser-fixture.ts";
 import { loopEditorResponses } from "./src/features/configuration/components/forms/loop/browser-fixture.ts";
 import {
@@ -332,7 +333,7 @@ export default mergeConfig(
                   await page.route("**/api/views/desk", (route) =>
                     route.fulfill({
                       contentType: "application/json",
-                      body: '{"running":[],"notMoving":[],"lastOutcomes":[],"workers":[],"polls":[]}',
+                      body: emptyDeskJson,
                     }),
                   );
                   await page.route(OVERVIEW_READS, (route) =>
@@ -480,7 +481,7 @@ export default mergeConfig(
                   await page.route("**/api/views/desk", (route) =>
                     route.fulfill({
                       contentType: "application/json",
-                      body: '{"running":[],"notMoving":[],"lastOutcomes":[],"workers":[],"polls":[]}',
+                      body: emptyDeskJson,
                     }),
                   );
                   await page.route(OVERVIEW_READS, async (route) => {

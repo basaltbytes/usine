@@ -1,0 +1,351 @@
+//! The Settings dialog: the preferences of the app on this computer. The settings of the instance,
+//! which every member shares, are in `ui::settings`.
+
+use rune::{Cursor, El, Tx, col};
+use rune_kit::{Dialog, Switch};
+
+use crate::commands::{CommandId, ids};
+use crate::slots::Entry;
+use crate::state::AppState;
+use crate::theme::{ThemedOverlay, UsineTheme};
+use crate::ui::components::field_row;
+use crate::ui::shell;
+
+pub(crate) fn entries() -> Vec<Entry<El>> {
+    vec![
+        Entry::new("app-badge", |s| {
+            switch_row(
+                "Show a badge on usine's icon",
+                s.app_badge_on(),
+                ids::APP_BADGE_TOGGLE,
+                &s.theme,
+            )
+        })
+        .at(10)
+        .visible(AppState::supports_app_badge),
+    ]
+}
+
+/// Whether the dialog has something to show. Without it, nothing offers to open the dialog.
+pub(crate) fn has_rows(state: &AppState) -> bool {
+    state.slots.app_settings.shows_any(state)
+}
+
+/// Whether the window shows the dialog. An edit of `config.json` can hide its last row.
+pub(crate) fn is_open(state: &AppState) -> bool {
+    state.app_settings_open && has_rows(state)
+}
+
+/// Closes the dialog once its last row is gone, so that it doesn't come back with the row.
+pub(crate) fn close_without_rows(state: &mut AppState) {
+    state.app_settings_open = is_open(state);
+}
+
+pub(crate) fn open(state: &mut AppState) {
+    shell::make_room_for_dialog(state);
+    state.app_settings_open = true;
+}
+
+pub(crate) fn mount(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
+    if !is_open(state) {
+        return;
+    }
+    let rows = state.slots.app_settings.contents(state);
+    let rows = rows.map(|(id, row)| row.key(format!("app-settings-{id}")));
+    Dialog::new("app-settings", "Settings")
+        .open(true)
+        .fit()
+        .body_padded(true)
+        .body_scrollable(true)
+        .on_close(|s: &mut AppState| s.app_settings_open = false)
+        .child(col().w_full().children(rows))
+        .mount(theme, overlays);
+}
+
+/// A row whose switch runs `command`. A press anywhere on the row moves the switch.
+fn switch_row(label: &str, on: bool, command: CommandId, theme: &UsineTheme) -> El {
+    let toggle = move |s: &mut AppState, tx: &mut Tx| {
+        s.run_command(command.clone(), tx);
+    };
+    let switch = Switch::new(on)
+        .label(label)
+        .hide_label()
+        .on_toggle_tx(toggle.clone())
+        .build(&theme.kit)
+        // The dialog's close button comes first, and the dialog opens on its first switch.
+        .autofocus();
+    field_row(label, None, switch, theme)
+        .cursor(Cursor::Pointer)
+        .on_press_tx(toggle)
+        // The switch is the one control that the keyboard and assistive technology reach.
+        .role("group")
+        .focusable(false)
+        .a11y_actions(&[])
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Key, KeyEvent, Runtime};
+    use serde_json::{Value, json};
+    use usine_rune_core::commands::{AppCommand, BackendEvent};
+    use usine_rune_core::config::{OperatorConfig, Presence};
+
+    use crate::registry::Owner;
+    use crate::state::AppState;
+    use crate::ui::tests::shortcut;
+    use crate::ui::tests_layout::{accessibility_node, mount_scene};
+
+    fn press(rt: &mut Runtime<AppState>, event: KeyEvent) {
+        rt.key(event);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+    }
+
+    fn shows_dialog(rt: &Runtime<AppState>) -> bool {
+        let mut elements = rt.elements().into_iter();
+        elements.any(|e| !e.exiting && e.key.as_deref() == Some("app-settings-app-badge"))
+    }
+
+    fn frame(rt: &mut Runtime<AppState>) {
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+    }
+
+    /// The controls of the badge row that assistive technology can press.
+    fn pressable(rt: &Runtime<AppState>) -> Vec<Value> {
+        fn collect(node: &Value, out: &mut Vec<Value>) {
+            let mut actions = node["actions"].as_array().into_iter().flatten();
+            if actions.any(|action| action == "click") {
+                out.push(json!([node["role"], node["name"], node["states"]]));
+            }
+            for child in node["children"].as_array().into_iter().flatten() {
+                collect(child, out);
+            }
+        }
+        let mut out = Vec::new();
+        collect(&accessibility_node(rt, "app-settings-app-badge"), &mut out);
+        out
+    }
+
+    fn focused(rt: &Runtime<AppState>) -> Option<String> {
+        rt.elements().into_iter().find(|e| e.focused)?.label
+    }
+
+    /// Catches a dialog that only a pointer can use, and one that the sign-in screen lacks.
+    #[test]
+    fn the_keyboard_opens_the_dialog_moves_the_switch_and_closes_it() {
+        for scene in ["sidebar", "browser-sign-in"] {
+            let (mut rt, _rx) = mount_scene(scene, (1360.0, 860.0), AppState::assume_app_badge);
+            press(&mut rt, Key::Tab.into());
+            let before = focused(&rt);
+            press(&mut rt, shortcut(','));
+            assert!(shows_dialog(&rt), "{scene}");
+            let label = "Show a badge on usine's icon";
+            assert_eq!(focused(&rt).as_deref(), Some(label), "{scene}");
+
+            press(&mut rt, Key::Text(" ".to_owned()).into());
+            assert!(!rt.state.app_badge_on(), "{scene}");
+            press(&mut rt, Key::Enter.into());
+            assert!(rt.state.app_badge_on(), "{scene}");
+
+            press(&mut rt, Key::Escape.into());
+            assert!(!shows_dialog(&rt), "{scene}");
+            assert_eq!(focused(&rt), before, "{scene}");
+        }
+    }
+
+    /// Catches a palette that opens behind a screen without the shell, or that stays open after the
+    /// member loses access, and blocks the shortcut unseen.
+    #[test]
+    fn a_palette_that_the_window_does_not_show_leaves_the_shortcut_working() {
+        for scene in ["first-launch", "browser-sign-in", "sidebar"] {
+            let (mut rt, _rx) = mount_scene(scene, (1360.0, 860.0), AppState::assume_app_badge);
+            press(&mut rt, shortcut('k'));
+            let in_shell = scene == "sidebar";
+            assert_eq!(rt.state.palette_open, in_shell, "{scene}");
+            if in_shell {
+                rt.state.session_loaded = true;
+                rt.state.session_permissions.clear();
+                frame(&mut rt);
+            }
+            press(&mut rt, shortcut(','));
+            assert!(shows_dialog(&rt), "{scene}");
+        }
+    }
+
+    /// Catches a press on the switch that also counts as one on its row, which moves it back.
+    #[test]
+    fn a_press_on_the_label_or_on_the_switch_moves_the_switch_once() {
+        let (mut rt, _rx) = mount_scene("app-settings", (1360.0, 860.0), |_| {});
+        let elements = rt.elements().into_iter();
+        let mut rows = elements.filter(|e| e.key.as_deref() == Some("app-settings-app-badge"));
+        let row = rows.next().expect("row");
+        let [x, y, w, h] = row.rect;
+        for (at, on) in [(x + 20.0, false), (x + w - 10.0, true)] {
+            rt.pointer_move(at, y + h / 2.0);
+            rt.pointer_down(at, y + h / 2.0);
+            rt.pointer_up(at, y + h / 2.0);
+            rt.frame(1.0 / 60.0);
+            assert_eq!(rt.state.app_badge_on(), on, "{at}");
+        }
+    }
+
+    /// Catches a row that assistive technology offers as a second, unnamed control.
+    #[test]
+    fn assistive_technology_presses_only_the_named_switch() {
+        let (rt, _rx) = mount_scene("app-settings", (1360.0, 860.0), |_| {});
+        let controls = pressable(&rt);
+        assert_eq!(controls.len(), 1, "{controls:?}");
+        assert_eq!(controls[0][0], "switch");
+        assert_eq!(controls[0][1], "Show a badge on usine's icon");
+    }
+
+    /// Catches a choice that is lost at the next start, and a saved one that the app ignores.
+    #[test]
+    fn a_press_saves_the_choice_and_a_loaded_choice_moves_the_switch() {
+        let (mut rt, mut rx) = mount_scene("app-settings", (1360.0, 860.0), |_| {});
+        let checked = |rt: &Runtime<AppState>| {
+            let states = pressable(rt)[0][2].clone();
+            states
+                .as_array()
+                .expect("states")
+                .contains(&json!("checked"))
+        };
+        while rx.try_recv().is_ok() {}
+        press(&mut rt, Key::Text(" ".to_owned()).into());
+        assert!(!checked(&rt));
+        let mut sent = std::iter::from_fn(|| rx.try_recv().ok());
+        assert!(sent.any(|command| matches!(
+            command,
+            AppCommand::SetPresence(Presence { app_badge: false })
+        )));
+
+        for app_badge in [true, false] {
+            let loaded = BackendEvent::PresenceLoaded(Presence { app_badge });
+            rt.update(|s, tx| s.apply_backend_event(loaded, tx));
+            frame(&mut rt);
+            assert_eq!(checked(&rt), app_badge);
+        }
+    }
+
+    fn arrange(rt: &mut Runtime<AppState>, layout: Value) {
+        let config = OperatorConfig {
+            layout,
+            ..OperatorConfig::default()
+        };
+        let loaded = BackendEvent::OperatorConfigLoaded(Ok(config));
+        rt.update(|s, tx| s.apply_backend_event(loaded, tx));
+        frame(rt);
+    }
+
+    /// Catches a dialog that closes at every edit of `config.json` or reload of a script.
+    #[test]
+    fn the_dialog_stays_open_while_a_row_remains() {
+        let (mut rt, _rx) = mount_scene("app-settings", (1360.0, 860.0), |_| {});
+        arrange(&mut rt, json!({ "app_settings": ["app-badge"] }));
+        assert!(shows_dialog(&rt));
+        rt.state.remove_owner(&Owner::Script("acme".to_owned()));
+        frame(&mut rt);
+        assert!(shows_dialog(&rt));
+    }
+
+    /// Catches a dialog that comes back by itself when an edit of `config.json` or a script brings
+    /// back its last row.
+    #[test]
+    fn the_dialog_stays_closed_after_its_last_row_left_and_came_back() {
+        let (mut rt, _rx) = mount_scene("app-settings", (1360.0, 860.0), |_| {});
+        assert!(shows_dialog(&rt));
+        arrange(&mut rt, json!({ "app_settings": [] }));
+        assert!(!shows_dialog(&rt));
+        arrange(&mut rt, json!({}));
+        assert!(!shows_dialog(&rt));
+
+        press(&mut rt, shortcut(','));
+        assert!(shows_dialog(&rt));
+        let acme = Owner::Script("acme".to_owned());
+        let hidden = |acme: &Owner, rt: &mut Runtime<AppState>| {
+            let mut own = super::entries();
+            let entry = own.remove(0);
+            rt.state
+                .slots
+                .app_settings
+                .unregister(&Owner::App, "app-badge");
+            rt.state
+                .slots
+                .app_settings
+                .register_for(acme.clone(), entry);
+        };
+        hidden(&acme, &mut rt);
+        rt.state.remove_owner(&acme);
+        frame(&mut rt);
+        assert!(!shows_dialog(&rt));
+        hidden(&acme, &mut rt);
+        frame(&mut rt);
+        assert!(!shows_dialog(&rt));
+    }
+
+    /// Catches a dialog without rows that takes **Escape** from what the window shows.
+    #[test]
+    fn escape_passes_a_dialog_whose_rows_are_hidden() {
+        let (mut rt, _rx) = mount_scene("app-settings", (1360.0, 860.0), |state| {
+            let layout = json!({ "app_settings": [] });
+            assert!(state.slots.set_layout(&layout).is_empty());
+            state.notification_tray_open = true;
+        });
+        press(&mut rt, Key::Escape.into());
+        assert!(!rt.state.notification_tray_open);
+    }
+
+    /// Catches a switch, a menu item, or a command for a badge that Linux can't show.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_offers_no_settings() {
+        let palette = |rt: &mut Runtime<AppState>, query: &str| {
+            press(rt, shortcut('k'));
+            rt.state.palette_query = rune::TextEdit::new(query);
+            frame(rt);
+            let shown = rt.elements().into_iter().filter(|e| !e.exiting);
+            let rows = shown.filter(|e| {
+                let key = e.key.as_deref();
+                key.is_some_and(|key| key.starts_with("palette-item-"))
+            });
+            let labels: Vec<String> = rows.filter_map(|e| e.label).collect();
+            press(rt, shortcut('k'));
+            labels
+        };
+        for supported in [true, false] {
+            let (mut rt, _rx) = mount_scene("sidebar", (1360.0, 860.0), |state| {
+                if supported {
+                    state.assume_app_badge();
+                }
+            });
+            arrange(&mut rt, json!({ "app_settings": ["app-badge"] }));
+            for title in ["Settings…", "Hide app badge"] {
+                let titles = palette(&mut rt, title);
+                let found = titles.iter().any(|found| found == title);
+                assert_eq!(found, supported, "{title}: {titles:?}");
+            }
+            rt.click("sidebar-account");
+            frame(&mut rt);
+            assert!(rt.find("sidebar-account-menu-item-updates").is_some());
+            let item = rt.find("sidebar-account-menu-item-settings");
+            assert_eq!(item.is_some(), supported);
+            press(&mut rt, Key::Escape.into());
+            press(&mut rt, shortcut(','));
+            assert_eq!(shows_dialog(&rt), supported);
+        }
+    }
+
+    /// Catches a shortcut that opens an empty dialog where the app has no preference to offer.
+    #[test]
+    fn the_shortcut_does_nothing_while_the_dialog_has_no_row() {
+        let (mut rt, _rx) = mount_scene("sidebar", (1360.0, 860.0), |state| {
+            state.assume_app_badge();
+            let layout = json!({ "app_settings": [] });
+            assert!(state.slots.set_layout(&layout).is_empty());
+        });
+        press(&mut rt, shortcut(','));
+        assert!(!rt.state.app_settings_open);
+    }
+}

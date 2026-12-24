@@ -14,17 +14,11 @@ use crate::ui::components::{
     Callout, Pill, open_external_url, panel_card, standard_card, surface_card, tone_pill,
     usine_mark_el,
 };
+use crate::ui::shell;
 
 /// Opens the Desktop updates dialog and closes mutually-exclusive overlays.
 pub fn open_updates_modal(state: &mut AppState) {
-    state.close_menus();
-    state.connections_modal_open = false;
-    state.add_remote_error = None;
-    state.renaming_connection_id = None;
-    state.palette_open = false;
-    state.notification_tray_open = false;
-    state.tray_confirm_cancel = None;
-    state.sign_out_confirm_open = false;
+    shell::make_room_for_dialog(state);
     state.updates_modal_open = true;
 }
 

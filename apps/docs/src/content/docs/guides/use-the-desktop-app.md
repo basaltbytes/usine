@@ -163,7 +163,7 @@ The sidebar lists the connected instance as a tree:
 
 Select the arrow beside **Running**, **Conversations**, a project, **Agents**, or **Workers** to fold or unfold it. With the keyboard, press **Tab** to reach a row, **Left arrow** to fold it, and **Right arrow** to unfold it. The app saves what you folded in `usine-rune/config.json`.
 
-Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Updates…**, or **Sign out**.
+Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Settings…** on macOS and Windows, **Updates…**, or **Sign out**.
 
 The path at the top of a page, such as **Core › Tasks**, stays in place while the page scrolls. Select an entry to open that page.
 
@@ -205,8 +205,19 @@ The bar at the bottom of the window shows the state of the instance. Select an e
 - **Live** or **Idle** and the instance name open **Connections…**. **Idle** means the app is connected without live updates.
 - The number of running runs and the number of entries that need you open **Overview**.
 - The worker slots in use open **Workers**.
+- The cost and tokens so far of the running runs open **Overview**. They count every attempt of each run that has a running attempt. The entry shows once one of these runs has reported tokens.
 
-While the instance is connected, the app's icon in the macOS Dock or on the Windows taskbar shows the number of entries that need you.
+A cost that starts with `~`, as in `~$3.42`, includes an estimate. A cost that starts with `at least` leaves out the runs that have no price. If no run has a price, the entry shows only the tokens.
+
+While the instance is connected, the app's icon in the macOS Dock or on the Windows taskbar shows the number of entries that need you. To turn this badge off, see [Change app settings](#change-app-settings).
+
+### Change app settings
+
+On macOS and Windows, the app has settings of its own. They apply only to the app on this computer, unlike the settings in **Instance > Settings**, which every member shares.
+
+To open them, select your account at the bottom of the sidebar and choose **Settings…**, or press **Command+,** on macOS or **Ctrl+,** on Windows. The shortcut also works before you sign in.
+
+**Show a badge on usine's icon** shows the number of entries that need you on the app's icon. It is on by default, and a change applies at once. The app saves your choice as `app_badge` in `usine-rune/config.json`, as `true` or `false`.
 
 ### Edit an agent or worker beside its settings
 
@@ -356,6 +367,8 @@ These commands work on any page where they apply:
 | `tray.toggle` | Show or hide the **Needs attention** list in the toolbar | None |
 | `browser.open` | Open the web interface in your browser | None |
 | `connections.open` | Open **Connections…** | None |
+| `settings.open` | Open the [settings of the app](#change-app-settings), on macOS and Windows | `mod+,` |
+| `app-badge.toggle` | Show or hide the badge on the app's icon, on macOS and Windows | None |
 | `updates.open` | Open **Updates…** | None |
 | `account.sign-out` | Sign out, after a confirmation | None |
 | `tab.new` | Choose a page to open in a new tab | `mod+t` |
@@ -454,12 +467,15 @@ This table lists the entries in their default order:
 | Key | Entry IDs |
 | --- | --- |
 | `sidebar` | `new-conversation`, `overview`, `setup`, `running`, `conversations`, `projects`, `instance` |
-| `status_bar` | `connection`, `running`, `needs-you`, `slots` |
+| `status_bar` | `connection`, `running`, `needs-you`, `slots`, `usage` |
 | `inspector.agent` | `model-warning`, `execution`, `used-by`, `history`, `delete` |
 | `inspector.worker` | `settings`, `logins`, `history`, `delete` |
 | `overview` | `statistics`, `no-projects`, `needs-attention`, `running`, `stalled`, `recent-runs`, `workers` |
+| `app_settings` | `app-badge` |
 
-Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, `model-warning` shows while no connected worker offers the agent's model, and `instance` shows only the pages that you can open.
+Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, `usage` shows while a run is running, `model-warning` shows while no connected worker offers the agent's model, `app-badge` shows on macOS and Windows, and `instance` shows only the pages that you can open.
+
+The `app_settings` key arranges the rows of **Settings…** in the account menu. If the list leaves no row to show, the app doesn't offer **Settings…**.
 
 If a list has an unknown entry ID, the app skips it, names it in an error message, and applies the rest.
 

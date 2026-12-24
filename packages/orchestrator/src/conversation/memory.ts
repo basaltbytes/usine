@@ -11,6 +11,7 @@ import {
   type Message,
   MessageSequence,
   numbered,
+  placed,
   posted,
   replied,
   type Turn,
@@ -131,9 +132,10 @@ export const memoryConversationStoreLayer = Layer.effect(
       create: Effect.fn("ConversationStore.create")(function* (conversation, post, attachments) {
         yield* Effect.annotateCurrentSpan({ conversation: conversation.id });
         return yield* Effect.gen(function* () {
-          const { message, turn } = posted(post, MessageSequence.make(1));
+          const current = placed(conversation, post);
+          const { message, turn } = posted(post, MessageSequence.make(1), current.place);
           const stored = {
-            conversation,
+            conversation: current,
             attachments: attachments.map((file) => ({
               file,
               uploadedAt: DateTime.toEpochMillis(conversation.createdAt),
@@ -204,9 +206,11 @@ export const memoryConversationStoreLayer = Layer.effect(
             );
             yield* checkBudget(post.conversation, attachments);
           }
-          const { message, turn } = posted(post, nextMessage(stored.value));
+          const conversation = placed(stored.value.conversation, post);
+          const { message, turn } = posted(post, nextMessage(stored.value), conversation.place);
           yield* save({
             ...stored.value,
+            conversation,
             attachments,
             messages: [...stored.value.messages, message],
             turns: [...stored.value.turns, turn],

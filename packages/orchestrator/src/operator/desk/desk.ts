@@ -3,6 +3,7 @@ import { visibleRepository } from "../access.ts";
 import type { LoadedInstance } from "@usine/config/instance";
 import { type Agent, sameAgent } from "@usine/core/agent";
 import { CycleBudgetAsk } from "@usine/core/cycle-budget";
+import { BillingPools } from "@usine/core/agent/pool";
 import type { ItemKey } from "@usine/core/item";
 import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
 import * as RunState from "@usine/core/run/state";
@@ -22,7 +23,17 @@ import {
   TranscriptPageQuery,
   TranscriptWorkerQuery,
 } from "@usine/engine/transcript";
-import { Context, DateTime, Effect, Layer, Match, Option, Order, Result } from "effect";
+import {
+  Array as Arr,
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Match,
+  Option,
+  Order,
+  Result,
+} from "effect";
 import { projectedItem } from "../../board/items.ts";
 import { LoopMatches } from "../../loop-matches.ts";
 import { gitHubPluginName } from "@usine/github/items";
@@ -43,6 +54,8 @@ import { declaredWorkers, readEngineWaits, runSummaryView } from "../projection.
 import { RunSummaryView, UnconfirmedStopView } from "@usine/api/run";
 import { allowed } from "@usine/core/can";
 import { stallAction } from "../core-operations/actions.ts";
+import { runUsageSource, usageSummary } from "../usage/projection.ts";
+import { RunUsageReader } from "../usage/usage.ts";
 
 import {
   AwaitingApprovalView,
@@ -326,6 +339,8 @@ const makeDesk = Effect.gen(function* () {
   const loopMatches = yield* LoopMatches;
   const workerStatus = yield* WorkerStatus;
   const stops = yield* UnconfirmedStops;
+  const usageReader = yield* RunUsageReader;
+  const pools = yield* BillingPools;
   const engine = yield* Effect.serviceOption(RunEngine);
   const readWaits = readEngineWaits(engine);
 
@@ -347,6 +362,21 @@ const makeDesk = Effect.gen(function* () {
       { concurrency: "unbounded" },
     );
     return attemptActivity([...entries, ...worker]);
+  });
+
+  /** Reads the sessions of all Attempts of a Run, or `None` if they can't be read. */
+  const runSessions = Effect.fn("Operator.desk.runSessions")(function* (summary: RunSummary) {
+    const runId = summary.run.id;
+    yield* Effect.annotateCurrentSpan({ runId });
+    return yield* usageReader.read(runUsageSource(summary)).pipe(
+      Effect.map(({ sessions }) => Option.some(sessions)),
+      Effect.catch((error) =>
+        Effect.logWarning(
+          "Could not read the usage of a running Run; the desk's usage leaves it out",
+          { runId, errorTag: error._tag },
+        ).pipe(Effect.as(Option.none())),
+      ),
+    );
   });
 
   const desk = Effect.fn("Operator.desk")(function* (instance: LoadedInstance) {
@@ -557,7 +587,7 @@ const makeDesk = Effect.gen(function* () {
       );
     }
 
-    const running = yield* Effect.forEach(
+    const allRunning = yield* Effect.forEach(
       newestFirst.flatMap((run) => {
         const attempt = run.attempts.at(-1);
         return run.state._tag === "Running" && attempt !== undefined && attempt.outcome === null
@@ -575,6 +605,14 @@ const makeDesk = Effect.gen(function* () {
         ),
       { concurrency: 4 },
     );
+
+    const running = allRunning.filter(({ run }) => visible(run.repository));
+    const sessions = yield* Effect.forEach(
+      running.flatMap(({ run }) => summaryOf.get(run.id) ?? []),
+      runSessions,
+      { concurrency: 4 },
+    );
+    const usage = usageSummary(pools, Arr.getSomes(sessions));
 
     const lastOutcomes = closed
       .filter((summary) => visible(summary.repository) && !replacedBeforeStart(summary))
@@ -639,18 +677,21 @@ const makeDesk = Effect.gen(function* () {
     );
 
     yield* Effect.logDebug("Built the operator desk", {
-      running: running.length,
+      running: allRunning.length,
+      measured: usage.measured,
+      tokens: usage.tokens,
       matches: matches.length,
       notMoving: notMoving.length,
       lastOutcomes: lastOutcomes.length,
       workers: workers.length,
     });
     return DeskView.make({
-      running: running.filter(({ run }) => visible(run.repository)),
+      running,
       notMoving: [...notMoving].filter(({ repository }) => visible(repository)).sort(stalledOrder),
       lastOutcomes,
       workers: permits(grants, "admin", InstanceScope.make()) ? workers : [],
       polls: polls.filter(({ repository }) => visible(repository)),
+      usage,
     });
   });
 

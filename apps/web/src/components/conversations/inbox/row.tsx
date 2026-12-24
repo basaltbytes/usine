@@ -21,6 +21,7 @@ import {
   queuedLabel,
   runningLabel,
   unreadLabel,
+  waitingForComputerLabel,
 } from "~/lib/conversations/strings";
 import { elapsedLabel, timestampLabel } from "~/lib/strings";
 import { cn } from "~/lib/utils";
@@ -30,6 +31,8 @@ const shownState = (row: ConversationRow) => {
   switch (row.lastTurn?.state._tag) {
     case "Queued":
       return { state: "Queued", label: queuedLabel };
+    case "Waiting":
+      return { state: "Queued", label: waitingForComputerLabel(row.lastTurn.state.name) };
     case "Running":
       return { state: "Running", label: runningLabel };
     case "Failed":

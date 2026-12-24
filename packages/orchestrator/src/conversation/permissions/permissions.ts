@@ -309,6 +309,7 @@ export const permissionsLayer = Layer.effect(
           reports: turn.id,
           member: turn.member,
           credential: turn.credential,
+          place: turn.place,
           body: MessageBody.make(reported.map(outcomeLine).join("\n")),
           reply: turn.reply,
           at,

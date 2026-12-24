@@ -25,6 +25,28 @@ export const claudeToolNameRule = (group: string) => ({
   reserved: new Set<string>(),
 });
 
+/** What Claude Code can do with a subscription, or its own login. */
+const planCapabilities = {
+  supported: [
+    "resume-session",
+    "steer",
+    "interrupt",
+    "token-usage",
+    "usine-tools",
+    "closed-tools",
+    "cost-usd",
+    "plan-windows",
+    "structured-output",
+    "ephemeral",
+  ],
+  lacking: [
+    Lacking.make({
+      capability: "model-check",
+      reason: "Claude Code checks the model when the first request starts",
+    }),
+  ],
+} satisfies Pick<CapabilityProfile, "supported" | "lacking">;
+
 export const claude = HarnessDescriptor.make({
   id: Harness.make("claude"),
   label: "Claude Code",
@@ -33,6 +55,7 @@ export const claude = HarnessDescriptor.make({
     sessionDirectory: Option.some(".claude/projects"),
     install: [{ name: "@anthropic-ai/claude-code", version: "2.1.354" }],
     versions: [],
+    minimumVersion: Option.some("2.1.311"),
     login: {
       environment: [
         "CLAUDE_CONFIG_DIR",
@@ -73,24 +96,12 @@ export const claude = HarnessDescriptor.make({
     CapabilityProfile.make({
       placements: ["orchestrator", "local", "ssh", "container", "sandbox"],
       credentials: ["host-login", "gateway-subscription"],
-      supported: [
-        "resume-session",
-        "steer",
-        "interrupt",
-        "token-usage",
-        "usine-tools",
-        "closed-tools",
-        "cost-usd",
-        "plan-windows",
-        "structured-output",
-        "ephemeral",
-      ],
-      lacking: [
-        Lacking.make({
-          capability: "model-check",
-          reason: "Claude Code checks the model when the first request starts",
-        }),
-      ],
+      ...planCapabilities,
+    }),
+    CapabilityProfile.make({
+      placements: ["computer"],
+      credentials: ["host-login"],
+      ...planCapabilities,
     }),
     CapabilityProfile.make({
       placements: ["orchestrator", "local", "ssh", "container", "sandbox"],

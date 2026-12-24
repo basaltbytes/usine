@@ -45,6 +45,7 @@
           "effect/observability",
           "effect/process",
           "effect/reactivity",
+          "effect/socket",
           "effect/sql"
         ],
         "diagnosticSeverity": {

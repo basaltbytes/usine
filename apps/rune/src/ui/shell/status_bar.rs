@@ -87,6 +87,7 @@ fn item(id: &str, item: StatusItem, theme: &UsineTheme) -> El {
             .hover(theme.colors.hover_strong)
             .cursor(Cursor::Pointer)
             .focusable(true)
+            .press_on_return()
             // The bar is barely taller than the item, so a ring around it would be cut.
             .focus_ring(2.0, -2.0, theme.kit.c.border_focus)
             .opens_page(command.clone())
@@ -156,7 +157,8 @@ fn glyph(glyph: &'static Icon, theme: &UsineTheme) -> El {
 #[cfg(test)]
 mod tests {
     use rune::{Key, KeyEvent, Mods, Runtime};
-    use usine_rune_core::api::types::FactoryOverview;
+    use usine_rune_core::api::types::{DeskView, FactoryOverview};
+    use usine_rune_core::commands::BackendEvent;
 
     use crate::state::{AppState, Route};
     use crate::ui::tests_layout;
@@ -175,7 +177,11 @@ mod tests {
 
     #[test]
     fn items_open_their_page() {
-        let mut rt = mount("workers", |_| {});
+        let mut rt = mount("workers", |s| s.desk.usage.tokens = 1_000);
+        rt.click("status-usage");
+        assert_eq!(rt.state.route, Route::Overview);
+        rt.click("status-slots");
+        assert_eq!(rt.state.route, Route::Workers);
         rt.click("status-needs-you");
         assert_eq!(rt.state.route, Route::Overview);
         rt.click("status-slots");
@@ -186,9 +192,9 @@ mod tests {
         assert!(rt.state.connections_modal_open);
     }
 
+    /// Catches an item that Tab skips, or that ignores one of the two keys that press a button.
     #[test]
     fn the_keyboard_reaches_and_activates_an_item() {
-        let mut rt = mount("workers", |_| {});
         let press = |rt: &mut Runtime<AppState>, key| {
             rt.key(KeyEvent {
                 key,
@@ -196,16 +202,18 @@ mod tests {
             });
             rt.frame(1.0 / 60.0);
         };
-        for _ in 0..200 {
-            press(&mut rt, Key::Tab);
-            let focused = rt.elements().into_iter().find(|e| e.focused);
-            if focused.is_some_and(|e| e.key.as_deref() == Some("status-running")) {
-                press(&mut rt, Key::Text(" ".to_owned()));
-                assert_eq!(rt.state.route, Route::Overview);
-                return;
-            }
+        for key in [Key::Enter, Key::Text(" ".to_owned())] {
+            let mut rt = mount("workers", |s| s.desk.usage.tokens = 1_000);
+            let reached = (0..200).any(|_| {
+                press(&mut rt, Key::Tab);
+                let focused = rt.elements().into_iter().find(|e| e.focused);
+                focused.is_some_and(|e| e.key.as_deref() == Some("status-usage"))
+            });
+            assert!(reached, "Tab does not reach the status bar");
+            assert_eq!(rt.state.route, Route::Workers);
+            press(&mut rt, key.clone());
+            assert_eq!(rt.state.route, Route::Overview, "{key:?}");
         }
-        panic!("Tab does not reach the status bar");
     }
 
     #[test]
@@ -214,8 +222,10 @@ mod tests {
             for grant in &mut s.session_permissions {
                 grant.permission = "read".to_owned();
             }
+            s.desk.usage.tokens = 1_000;
         });
         assert!(member.find("status-running").is_some());
+        assert!(member.find("status-usage").is_some());
         assert!(member.find("status-slots").is_none(), "Workers needs admin");
 
         let essential = mount("overview-stats", |s| {
@@ -230,6 +240,66 @@ mod tests {
         assert!(without_access.find("status-connection").is_some());
         assert!(without_access.find("status-running").is_none());
         assert!(without_access.find("status-needs-you").is_none());
+    }
+
+    /// Catches a partial cost shown as the total, a total shown as partial because the usage of a
+    /// run couldn't be read, and a cost that stays after the last run ends.
+    #[test]
+    fn an_unpriced_run_makes_the_cost_a_minimum_until_the_last_run_ends() {
+        let label = |rt: &Runtime<AppState>| {
+            let mut shown = rt.elements().into_iter().filter(|e| !e.exiting);
+            shown
+                .find(|e| e.key.as_deref() == Some("status-usage"))?
+                .label
+        };
+        let desk = |rt: &mut Runtime<AppState>, change: fn(&mut DeskView)| {
+            let mut desk = rt.state.desk.clone();
+            change(&mut desk);
+            rt.update(|s, tx| s.apply_backend_event(BackendEvent::DeskLoaded(desk), tx));
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+        };
+        let mut rt = mount("status-bar-usage", |_| {});
+        let total = "~$3.42, 1.24M tokens, 2 running runs";
+        assert_eq!(label(&rt).as_deref(), Some(total));
+
+        desk(&mut rt, |desk| {
+            desk.usage.measured = 1;
+            desk.usage.cost.as_mut().expect("cost").priced = 1;
+        });
+        let without_unread = "~$3.42, 1.24M tokens, 1 running run";
+        assert_eq!(label(&rt).as_deref(), Some(without_unread));
+
+        desk(&mut rt, |desk| {
+            desk.usage.measured = 2;
+            desk.usage.cost.as_mut().expect("cost").estimate = false;
+        });
+        let minimum = "at least $3.42, 1.24M tokens, 2 running runs";
+        assert_eq!(label(&rt).as_deref(), Some(minimum));
+
+        desk(&mut rt, |desk| {
+            desk.running.clear();
+            desk.usage = Default::default();
+        });
+        assert_eq!(label(&rt), None);
+    }
+
+    /// Catches usage that shows to a member without Overview, before a run reports tokens, or
+    /// after the last run ended.
+    #[test]
+    fn usage_needs_overview_a_running_run_and_tokens() {
+        type Change = fn(&mut AppState);
+        let cases: [(&str, bool, Change); 4] = [
+            ("as it is", true, |_| {}),
+            ("no access", false, |s| s.session_permissions.clear()),
+            ("no run", false, |s| s.desk.running.clear()),
+            ("no tokens", false, |s| s.desk.usage.tokens = 0),
+        ];
+        for (case, shows, change) in cases {
+            let rt = mount("status-bar-usage", change);
+            assert!(rt.find("status-connection").is_some(), "{case}");
+            assert_eq!(rt.find("status-usage").is_some(), shows, "{case}");
+        }
     }
 
     #[test]

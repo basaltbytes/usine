@@ -299,6 +299,24 @@ describe("harvesting an Attempt's facts", () => {
     }),
   );
 
+  it.effect("keeps invalid git output as the cause of a failed verification", () =>
+    Effect.gen(function* () {
+      const running = yield* Effect.forkChild(
+        harvest([], NEVER_ASKED, [["git rev-parse HEAD", Effect.succeed(["not a commit"])]], {
+          ...spec,
+          requiresCi: true,
+        }),
+      );
+      yield* TestClock.adjust("5 seconds");
+      const { unverifiedHandoff } = yield* Fiber.join(running);
+      assert(Option.isSome(unverifiedHandoff));
+      assert(unverifiedHandoff.value._tag === "GitReadFailed");
+      const kept = unverifiedHandoff.value.cause;
+      assert(Schema.is(HarvestError)(kept));
+      assert.strictEqual(kept.stage, "git");
+    }),
+  );
+
   it.effect("finds a pushed final commit by its pull request ref once its branch is gone", () =>
     Effect.gen(function* () {
       const json2 = jsonKey([[]]);

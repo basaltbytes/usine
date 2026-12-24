@@ -10,9 +10,10 @@ import {
   type ToolItem,
   UserMessageItem,
 } from "../../protocol/codex/codex.ts";
-import type { InterruptedTool, RestartState } from "../../runtime.ts";
+import type { AgentSessionError, InterruptedTool, RestartState } from "../../runtime.ts";
 import { checkContinuation } from "../continuation.ts";
 import type { SessionSpec, Start } from "../contract.ts";
+import { threadSandbox } from "./sandbox.ts";
 import type { RestoredItems } from "../conversation/conversation.ts";
 import { type CodexClient, type CodexConnection, operationError } from "./app-server.ts";
 import {
@@ -34,6 +35,18 @@ interface ThreadTurns {
   readonly lastTurn: Option.Option<RestoredTurn>;
 }
 
+/** The app server's answer to `thread/resume` for a thread that it has no file of. */
+const isMissingThread = Schema.is(
+  Schema.Struct({
+    code: Schema.Literal(-32600),
+    message: Schema.String.check(Schema.isPattern(/^no rollout found for thread id /u)),
+  }),
+);
+
+/** Whether `error` of a session that resumes a thread says that Codex no longer has it. */
+export const lacksCodexThread = (error: AgentSessionError): boolean =>
+  error._tag === "SessionOperationError" && isMissingThread(error.cause);
+
 export const resumeThread = Effect.fn("CodexRuntime.resumeThread")(function* (
   connection: CodexConnection,
   client: CodexClient,
@@ -45,7 +58,7 @@ export const resumeThread = Effect.fn("CodexRuntime.resumeThread")(function* (
     model: spec.session.brain.model,
     cwd: spec.cwd,
     approvalPolicy: "never",
-    sandbox: "danger-full-access",
+    ...(yield* threadSandbox(connection, client, spec)),
     excludeTurns: false,
   };
   const encoded = yield* Schema.encodeEffect(Schema.toCodecJson(ThreadResumeParams))(params).pipe(

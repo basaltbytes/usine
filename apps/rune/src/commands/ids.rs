@@ -22,6 +22,8 @@ ids! {
     INSPECTOR_TOGGLE = "inspector.toggle";
     VIEW_REFRESH = "view.refresh";
     CONFIG_RELOAD = "config.reload";
+    SETTINGS_OPEN = "settings.open";
+    APP_BADGE_TOGGLE = "app-badge.toggle";
     CONVERSATION_NEW = "conversation.new";
     CONVERSATION_NEW_INSTANCE = "conversation.new-instance";
     CONVERSATION_OPEN = "conversation.open";

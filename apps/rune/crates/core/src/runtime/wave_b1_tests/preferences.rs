@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use super::*;
+use crate::config::Presence;
 use crate::keychain::SecretStoreError;
 use crate::runtime::RuntimeHandle;
 use crate::version_gate::UpdateChannel;
@@ -410,6 +411,41 @@ async fn sidebar_folds_come_back_after_a_restart_and_unfolded_ones_do_not() {
 
     let (handle, sink) = start();
     assert_eq!(sink.wait_for(0, folded).await, ["project:core"]);
+    handle.shutdown_and_wait();
+}
+
+/// Catches a badge that comes back after a restart, and an edit of the file that the app ignores.
+#[tokio::test]
+async fn the_badge_choice_outlives_a_restart_and_follows_the_file() {
+    let tmp = TempDir::new().expect("temp dir");
+    let start = || {
+        let sink = Arc::new(EventRecorder::new());
+        let mut cfg = ActorStartConfig::new(
+            LaunchOptions::default(),
+            sink.clone(),
+            Arc::new(MemorySecretStore::persistent()),
+        );
+        cfg.paths_override = Some(temp_paths(&tmp));
+        cfg.headless = true;
+        (start_runtime_with_config(cfg), sink)
+    };
+    let badge = |event: &BackendEvent| match event {
+        BackendEvent::PresenceLoaded(presence) => Some(presence.app_badge),
+        _ => None,
+    };
+
+    let (handle, sink) = start();
+    assert!(sink.wait_for(0, badge).await);
+    handle.send(AppCommand::SetPresence(Presence { app_badge: false }));
+    handle.shutdown_and_wait();
+
+    let (handle, sink) = start();
+    assert!(!sink.wait_for(0, badge).await);
+    let from = sink.len();
+    let file = temp_paths(&tmp).config_file;
+    std::fs::write(&file, r#"{ "app_badge": true }"#).expect("edit config");
+    handle.send(AppCommand::ReloadConfig);
+    assert!(sink.wait_for(from, badge).await);
     handle.shutdown_and_wait();
 }
 

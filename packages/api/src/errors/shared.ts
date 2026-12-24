@@ -12,8 +12,9 @@ export class AccessDenied extends ApiError<AccessDenied>()("access.denied", 403,
    * outside the operator API, `token_ceiling` for a token whose operation ceiling leaves the
    * operation out, `member_required` for a credential without a member, `local` for an operation
    * that only the local admin token calls, `setup_incomplete` for the setup session outside setup,
-   * `browser_session_required` for a device token that manages tokens, and `personal_identity`
-   * for a member whom the instance's personal identity keeps from signing in.
+   * `browser_session_required` for a device token that manages tokens, `full_access_required` for
+   * a token with less access than its member that uses their computer, and `personal_identity` for
+   * a member whom the instance's personal identity keeps from signing in.
    */
   reason: Schema.Literals([
     "permission",
@@ -24,6 +25,7 @@ export class AccessDenied extends ApiError<AccessDenied>()("access.denied", 403,
     "local",
     "setup_incomplete",
     "browser_session_required",
+    "full_access_required",
     "personal_identity",
   ]),
   permission: Permission,

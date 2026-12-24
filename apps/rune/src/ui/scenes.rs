@@ -1,5 +1,6 @@
 //! Deterministic headless UI scenes (part 1): registry, shared fixtures, boot, overview.
 
+mod app_settings;
 mod attention;
 mod desktop;
 pub(crate) mod detail;
@@ -10,6 +11,7 @@ pub(crate) mod review;
 mod run;
 mod setup;
 mod sidebar;
+mod status_bar;
 mod tabs;
 
 use serde_json::json;
@@ -23,10 +25,11 @@ use usine_rune_core::api::types::{
 };
 
 use self::detail::{
-    scene_conversation_restarted, scene_conversation_turn_failed, scene_conversations, scene_loops,
-    scene_loops_drawer, scene_loops_label_edit, scene_loops_list, scene_notification_tray,
-    scene_run, scene_run_drawer, scene_run_tools, scene_setup, scene_task, scene_task_files,
-    scene_task_palette, scene_task_walkthrough, scene_walkthrough_tables,
+    scene_conversation_restarted, scene_conversation_turn_failed,
+    scene_conversation_waiting_computer, scene_conversations, scene_loops, scene_loops_drawer,
+    scene_loops_label_edit, scene_loops_list, scene_notification_tray, scene_run, scene_run_drawer,
+    scene_run_tools, scene_setup, scene_task, scene_task_files, scene_task_palette,
+    scene_task_walkthrough, scene_walkthrough_tables,
 };
 use self::full::{
     scene_access, scene_agent_detail, scene_agents, scene_history, scene_instance_settings,
@@ -118,6 +121,10 @@ static SCENES: &[SceneEntry] = &[
     ("conversations", scene_conversations),
     ("conversations-turn-failed", scene_conversation_turn_failed),
     ("conversations-restarted", scene_conversation_restarted),
+    (
+        "conversations-waiting-computer",
+        scene_conversation_waiting_computer,
+    ),
     ("conversations-empty", reads::conversations_empty),
     (
         "conversations-read-only",
@@ -180,6 +187,12 @@ static SCENES: &[SceneEntry] = &[
     ("browser-sign-in", desktop::scene_browser_sign_in),
     ("version-mismatch", desktop::scene_version_mismatch),
     ("desktop-updates", desktop::scene_desktop_updates),
+    ("app-settings", app_settings::dialog),
+    ("app-settings-focus", app_settings::focused),
+    ("status-bar-usage", status_bar::priced),
+    ("status-bar-usage-partial", status_bar::partial),
+    ("status-bar-usage-tokens", status_bar::tokens_only),
+    ("status-bar-usage-hover", status_bar::hovered),
     (
         "version-mismatch-channel",
         desktop::scene_version_mismatch_channel,
@@ -720,6 +733,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
             repository: "acme/core".to_owned(),
             polled_at: Some("2026-12-08T21:45:55Z".to_owned()),
         }],
+        usage: status_bar::usage(1, 1, false),
     };
     state.agents = vec!["coding-agent".to_owned(), "reviewer-agent".to_owned()];
     state.capabilities = usine_rune_core::api::types::ConfigurationCapabilitiesView {

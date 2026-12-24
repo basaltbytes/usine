@@ -1,0 +1,110 @@
+import { NodeServices } from "@effect/platform-node";
+import { SqliteClient } from "@effect/sql-sqlite-node";
+import { assert, describe, it } from "@effect/vitest";
+import { GitHubUserId } from "@usine/core/access";
+import { Harness } from "@usine/core/agent/brain";
+import { ComputerId, ComputerName, HarnessReport, SignInLabel } from "@usine/core/computer";
+import { DateTime, Effect, FileSystem, Layer, Option, type Scope } from "effect";
+import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
+import { memoryComputerStoreLayer } from "../../src/computers/memory.ts";
+import { sqliteComputerStoreLayer } from "../../src/computers/sqlite.ts";
+import { ComputerStore } from "../../src/computers/store.ts";
+
+const ada = GitHubUserId.make(7);
+const grace = GitHubUserId.make(8);
+const laptop = ComputerId.make("laptop");
+const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 11, 24, 9, minute));
+const report = (signIn: string) =>
+  HarnessReport.make({
+    harness: Harness.make("claude"),
+    found: true,
+    version: Option.some("2.4.0"),
+    minimumVersion: "2.1.0",
+    meetsMinimum: true,
+    signedIn: true,
+    signIn: Option.some(SignInLabel.make(signIn)),
+    problem: Option.none(),
+    models: [],
+  });
+const sighting = (member: GitHubUserId, name: string, minute: number, signIn = "Claude Max") => ({
+  member,
+  id: laptop,
+  name: ComputerName.make(name),
+  harnesses: [report(signIn)],
+  at: at(minute),
+});
+
+const contract = (
+  name: string,
+  /** Opens the same store in a fresh scope, preserving committed records. */
+  fixture: Effect.Effect<Layer.Layer<ComputerStore>, never, Scope.Scope>,
+) =>
+  describe(`ComputerStore: ${name}`, () => {
+    it.effect("keeps a member's name for a computer that reports again under its host name", () =>
+      Effect.gen(function* () {
+        const open = yield* fixture;
+        yield* Effect.gen(function* () {
+          const store = yield* ComputerStore;
+          yield* store.see(sighting(ada, "ada-mbp.local", 1));
+          const renamed = yield* store.rename(ada, laptop, ComputerName.make("Studio"));
+          assert.strictEqual(Option.getOrThrow(renamed).name, "Studio");
+        }).pipe(Effect.provide(open));
+        yield* Effect.gen(function* () {
+          const store = yield* ComputerStore;
+          const again = yield* store.see(sighting(ada, "ada-mbp.local", 2, "Claude Pro"));
+          assert.strictEqual(again.name, "Studio");
+          const stored = yield* store.get(ada, laptop);
+          assert.deepStrictEqual(stored, Option.some(again));
+          assert.deepStrictEqual(again.lastSeen, at(2));
+          assert.deepStrictEqual(again.harnesses, [report("Claude Pro")]);
+        }).pipe(Effect.provide(open));
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("keeps two members' computers with the same ID apart", () =>
+      Effect.gen(function* () {
+        const open = yield* fixture;
+        yield* Effect.gen(function* () {
+          const store = yield* ComputerStore;
+          yield* store.see(sighting(ada, "ada-laptop", 1));
+          yield* store.see(sighting(grace, "grace-laptop", 1));
+          yield* store.rename(ada, laptop, ComputerName.make("Studio"));
+          const removed = yield* store.remove(ada, laptop);
+          assert.isTrue(removed);
+          const missing = yield* store.rename(ada, laptop, ComputerName.make("Gone"));
+          assert.deepStrictEqual(missing, Option.none());
+          const again = yield* store.remove(ada, laptop);
+          assert.isFalse(again);
+          const [adas, graces] = yield* Effect.all([store.list(ada), store.list(grace)]);
+          assert.deepStrictEqual(adas, []);
+          assert.deepStrictEqual(
+            graces.map((computer) => computer.name),
+            ["grace-laptop"],
+          );
+        }).pipe(Effect.provide(open));
+      }).pipe(Effect.scoped),
+    );
+  });
+
+contract(
+  "memory",
+  Layer.build(memoryComputerStoreLayer).pipe(
+    Effect.map((context) => Layer.succeedContext(context)),
+  ),
+);
+contract(
+  "sqlite",
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = yield* fs.makeTempDirectoryScoped({
+      directory: sqliteTempDirectory(),
+      prefix: "usine-computer-contract-",
+    });
+    return Layer.fresh(
+      sqliteComputerStoreLayer.pipe(
+        Layer.provide(SqliteClient.layer({ filename: `${directory}/runtime.sqlite` })),
+        Layer.orDie,
+      ),
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.orDie),
+);

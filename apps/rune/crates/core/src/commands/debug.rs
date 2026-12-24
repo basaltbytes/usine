@@ -163,6 +163,7 @@ impl std::fmt::Debug for AppCommand {
                 .field("key", key)
                 .field("folded", folded)
                 .finish(),
+            Self::SetPresence(presence) => f.debug_tuple("SetPresence").field(presence).finish(),
             Self::ReloadConfig => f.write_str("ReloadConfig"),
             Self::OpenLoops => f.write_str("OpenLoops"),
             Self::FetchFlowProject { project } => f

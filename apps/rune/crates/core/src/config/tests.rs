@@ -361,6 +361,21 @@ fn reload_writes_an_emptied_file_again_with_the_operators_settings() {
     }
 }
 
+/// Catches a wrong value that turns the badge off, that a save erases, or that goes unreported.
+#[test]
+fn a_wrong_app_badge_is_named_stays_in_the_file_and_counts_as_on() {
+    let tmp = TempDir::new().expect("temp dir");
+    let path = tmp.path().join("config.json");
+    fs::write(&path, r#"{ "app_badge": "no" }"#).expect("write config");
+
+    let mut file = ConfigFile::open(path.clone());
+    assert!(file.values().presence().app_badge);
+    let skipped = file.values().operator.skipped.join(" ");
+    assert!(skipped.contains("app_badge"), "{skipped}");
+    file.keep(|config| config.set_sidebar_folded("agents".to_owned(), true));
+    assert_eq!(saved_config(&path)["app_badge"], "no");
+}
+
 fn saved_config(path: &Path) -> Value {
     let text = fs::read_to_string(path).expect("read config");
     serde_json::from_str(&text).expect("valid config")

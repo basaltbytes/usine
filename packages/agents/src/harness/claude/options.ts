@@ -1,5 +1,24 @@
-import type { SessionSpec } from "../contract.ts";
-import type { ClaudeQueryOptions } from "./sdk.ts";
+import type { HookCallbackMatcher } from "@anthropic-ai/claude-agent-sdk";
+import { Option } from "effect";
+import { startReference } from "../adapter.ts";
+import type { Placement } from "../capability.ts";
+import type { SessionSpec, Start } from "../contract.ts";
+import { confinement } from "./confine.ts";
+import type { ClaudeQueryOptions, ClaudeToolServer } from "./sdk.ts";
+
+/**
+ * Returns the environment of a Claude Code process at `placement`. On a member's computer, Claude
+ * Code attaches nothing by itself: it would add the content of a file that a message mentions as
+ * `@path`, whoever wrote the message and wherever the file is, without a tool call that
+ * `confinement` could refuse.
+ */
+export const processEnvironment = (
+  placement: Placement,
+  environment: Readonly<Record<string, string>>,
+): Record<string, string> =>
+  placement === "computer"
+    ? { ...environment, CLAUDE_CODE_DISABLE_ATTACHMENTS: "1" }
+    : { ...environment };
 
 /** The options that select the brain, checkout, and environment of every Claude Code launch. */
 export const brainOptions = (
@@ -15,13 +34,15 @@ export const brainOptions = (
   > = {
     cwd: spec.cwd,
     // Replaces the subprocess environment instead of extending this process's.
-    env: { ...spec.environment },
+    env: processEnvironment(spec.admitted.context.placement, spec.environment),
     model: spec.session.brain.model,
     // The Worker-provisioned binary that the readiness checks inspect.
     pathToClaudeCodeExecutable: "claude",
     // The worktree is untrusted, so its project and local settings (hooks, env) are not loaded into
-    // a child that has the App credential; only the Worker user's settings apply.
-    settingSources: ["user"],
+    // a child that has the App credential; only the Worker user's settings apply. On a member's
+    // computer their settings don't apply either: a hook could run a command, a permission rule
+    // could allow an edit, and an API key in `env` could bill the turn instead of the sign-in.
+    settingSources: spec.admitted.context.placement === "computer" ? [] : ["user"],
   };
   return effort === "off"
     ? { ...shared, thinking: { type: "disabled" } }
@@ -30,4 +51,58 @@ export const brainOptions = (
         effort: effort === "minimal" ? "low" : effort,
         thinking: { type: "adaptive" },
       };
+};
+
+/** Claude Code's tools that read and search files, which a role that keeps only `read` tools lists. */
+const READ_TOOLS = ["Read", "Grep", "Glob"];
+
+const sessionOptions = (spec: SessionSpec, start: Start, sessionId: string): ClaudeQueryOptions => {
+  const options: ClaudeQueryOptions = {
+    ...brainOptions(spec),
+    allowDangerouslySkipPermissions: true,
+    permissionMode: "bypassPermissions",
+    persistSession: true,
+    ...Option.match(startReference(start), {
+      onNone: () => ({ sessionId }),
+      onSome: (saved) => ({ resume: saved.id }),
+    }),
+    // Flag settings take precedence over the Worker user's settings file.
+    settings: { attribution: { commit: "", pr: "" } },
+  };
+  switch (spec.admitted.role.nativeTools) {
+    case "all":
+      return options;
+    case "read":
+      return { ...options, tools: READ_TOOLS, strictMcpConfig: true };
+    case "none":
+      return { ...options, tools: [], strictMcpConfig: true };
+  }
+};
+
+/**
+ * Returns the SDK options; each launch supplies the shared process callback. A role that closes
+ * native tools gets no built-in tool, and a role that keeps only `read` tools gets only Claude
+ * Code's read and search tools; neither gets an MCP server beyond its usine tools. `boundary` runs
+ * around every tool call. On a member's computer, Claude Code keeps its permission checks, which
+ * `confinement` answers, and takes the prompt as written, so that no text in it is a command.
+ */
+export const launchOptions = (
+  spec: SessionSpec,
+  start: Start,
+  sessionId: string,
+  servers: ReadonlyArray<ClaudeToolServer>,
+  boundary: HookCallbackMatcher,
+): ClaudeQueryOptions => {
+  const options = sessionOptions(spec, start, sessionId);
+  if (spec.admitted.context.placement !== "computer")
+    return { ...options, hooks: { PreToolUse: [boundary], PostToolUse: [boundary] } };
+  const { canUseTool, preToolUse } = confinement(spec.cwd, servers);
+  const { allowDangerouslySkipPermissions: _skipped, ...asking } = options;
+  return {
+    ...asking,
+    permissionMode: "default",
+    verbatimPrompts: true,
+    canUseTool,
+    hooks: { PreToolUse: [{ hooks: [preToolUse] }, boundary], PostToolUse: [boundary] },
+  };
 };

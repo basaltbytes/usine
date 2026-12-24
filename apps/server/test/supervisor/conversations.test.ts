@@ -8,6 +8,7 @@ import {
   TokenId,
   type PermissionGrant as Grant,
 } from "@usine/core/access";
+import { RanOn } from "@usine/core/computer";
 import {
   AttachmentId,
   Conversation,
@@ -158,14 +159,21 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
         Effect.sync(() => {
           archives.delete(member);
         }),
-      read: () =>
-        Effect.succeed(
+      read: () => {
+        const onInstance = RanOn.make({
+          place: "instance",
+          computer: Option.none(),
+          member: second.turn.member.login,
+          signIn: Option.none(),
+        });
+        return Effect.succeed(
           ConversationRecord.make({
             conversation,
             messages: [first.message, second.message],
-            turns: [first.turn, restartTurn(startTurn(second.turn, at), "replayed")],
+            turns: [first.turn, restartTurn(startTurn(second.turn, at, onInstance), "replayed")],
           }),
-        ),
+        );
+      },
       upload: (_id, { name, mediaType, data }) =>
         Effect.succeed({
           id: AttachmentId.make("c96f9856-8992-4625-9605-b51f7649aef9"),
