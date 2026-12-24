@@ -218,10 +218,17 @@ describe(
             listOf("codex", OPENAI.provider, "gpt-5.6-sol"),
             listOf("claude", ANTHROPIC.provider, "opus"),
           ]);
-          assert.deepStrictEqual(worker.state.lists, [
-            { harness: "codex", github: null, providers: ["openai"] },
-            { harness: "claude", github: null, providers: ["anthropic"] },
-          ]);
+          assert.deepStrictEqual(
+            worker.state.lists.map(({ harness, github, providers }) => ({
+              harness,
+              github,
+              providers,
+            })),
+            [
+              { harness: "codex", github: null, providers: ["openai"] },
+              { harness: "claude", github: null, providers: ["anthropic"] },
+            ],
+          );
           assert.isTrue(
             checked.length > 0 && checked.every((providers) => providers?.length === 0),
             "the checks have no credential",
@@ -234,6 +241,10 @@ describe(
           const ungranted = yield* check;
           assert.deepStrictEqual(ungranted.models, []);
           assert.lengthOf(worker.state.lists, 2, "a refused grant starts no harness");
+          assert.isTrue(
+            checked.every((providers) => providers?.length === 0),
+            "a grant that failed is revoked before the next check",
+          );
           worker.state.failGrant = false;
 
           sandboxes.clear();

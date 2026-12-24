@@ -147,6 +147,7 @@ export const runningSandbox = (
   draining: false,
   github: [],
   providers: [],
+  grant: "",
   issued: [],
   paths: new Set(paths),
   commands: [],

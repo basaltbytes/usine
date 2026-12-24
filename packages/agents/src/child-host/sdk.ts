@@ -40,12 +40,21 @@ export interface SdkProcessOptions extends Pick<
 > {
   /** Reads a chunk of the child's output; returns the bytes that became checkpointed. */
   readonly readOutput?: (bytes: Uint8Array) => Effect.Effect<number>;
+  /**
+   * The most bytes that the SDK gets from the child, because the SDK holds an unfinished line in
+   * memory. A child that prints more is stopped, and its output fails. Unlimited by default.
+   */
+  readonly maxOutputBytes?: number;
 }
 
 /** Adapts SDK stream handles to the scoped process owner, which checkpoints handled output. */
 export const sdkProcessSpawner = Effect.fn("ChildHost.sdkProcessSpawner")(function* (
   target: ProcessTarget,
-  { readOutput = () => Effect.succeed(0), ...processOptions }: SdkProcessOptions = {},
+  {
+    readOutput = () => Effect.succeed(0),
+    maxOutputBytes = Number.POSITIVE_INFINITY,
+    ...processOptions
+  }: SdkProcessOptions = {},
 ) {
   const context = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner>();
   const lifecycle = yield* ChildSessionLifecycle.current;
@@ -61,6 +70,12 @@ export const sdkProcessSpawner = Effect.fn("ChildHost.sdkProcessSpawner")(functi
       run(stop);
     });
     let stop = Effect.void;
+    let received = 0;
+    const overflow = processError(
+      target,
+      `Child process printed more than ${maxOutputBytes} bytes`,
+      { maxOutputBytes },
+    );
     const runProcess = Effect.gen(function* () {
       const input = yield* Queue.make<Uint8Array, Cause.Done>();
       process.stdin.on("data", (data: Uint8Array) => Queue.offerUnsafe(input, data));
@@ -99,16 +114,18 @@ export const sdkProcessSpawner = Effect.fn("ChildHost.sdkProcessSpawner")(functi
         [
           handle.exit,
           handle.stdout.pipe(
-            Stream.runForEach((data) =>
-              readOutput(data).pipe(
+            Stream.runForEach((data) => {
+              received += data.length;
+              if (received > maxOutputBytes) return Effect.fail(overflow);
+              return readOutput(data).pipe(
                 Effect.flatMap(handle.acknowledgeOutput),
                 Effect.andThen(
                   Effect.sync(() => {
                     process.stdout.write(data);
                   }),
                 ),
-              ),
-            ),
+              );
+            }),
           ),
         ],
         { concurrency: "unbounded" },
@@ -126,6 +143,7 @@ export const sdkProcessSpawner = Effect.fn("ChildHost.sdkProcessSpawner")(functi
           yield* Ref.set(failure, Option.some(error));
           process.stdout.destroy(new Error(error.message));
           process.emit("error", new Error(error.message));
+          if (error === overflow) yield* stop;
         }),
       ),
     );

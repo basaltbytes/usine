@@ -67,6 +67,27 @@ export const writerLoginFor = (kind: WorkerKind, writer: WriterLogin): WriterLog
   }
 };
 
+/** What a Worker's harness checks finished before a later check failed. */
+export class HarnessProgress extends Schema.Class<
+  HarnessProgress,
+  Brand.Brand<"@usine/executor/executor/HarnessProgress">
+>("@usine/executor/HarnessProgress")({
+  /**
+   * The brains that passed, in the order of the checks. The check asked for the models of each
+   * one's provider, so a provider without an entry in `models` has a list that couldn't be read.
+   */
+  passed: Schema.Array(BrainSpec),
+  /** The brain whose check failed. The brains after it weren't checked. */
+  failed: BrainSpec,
+  /** The lists that the harnesses of the passed brains gave, as in `PreflightReport`. */
+  models: Schema.Array(HarnessModels),
+}) {}
+
+/** `None` if the error isn't from a harness check, or the check asked no harness for its models. */
+const progress = Schema.Option(HarnessProgress).pipe(
+  Schema.withConstructorDefault(Effect.succeedNone),
+);
+
 export class ExecutorOperationError extends Schema.TaggedError<
   ExecutorOperationError,
   Brand.Brand<"@usine/executor/executor/ExecutorOperationError">
@@ -75,6 +96,7 @@ export class ExecutorOperationError extends Schema.TaggedError<
   operation: ExecutorOperation,
   /** An operator-facing summary without the Worker name. Not part of the contract; branch on `operation`. */
   message: Schema.NonEmptyString,
+  progress,
   /** The underlying failure, for example an `Error` with the command's stderr, or a timeout. */
   cause: Schema.Defect(),
 }) {}
@@ -125,15 +147,7 @@ export class WorkerCapabilityError extends Schema.TaggedError<
    *   network, server type, or location doesn't exist there.
    */
   capability: WorkerCapability,
-  /**
-   * The models of the harnesses that passed before the harness that failed, as in
-   * `PreflightReport`, or `None` if the check asked no harness for its models.
-   */
-  models: HarnessModels.pipe(
-    Schema.Array,
-    Schema.Option,
-    Schema.withConstructorDefault(Effect.succeedNone),
-  ),
+  progress,
   message: Schema.NonEmptyString,
   /** The observed value, for example unrecognized `git --version` output or the harness readiness report. */
   cause: Schema.Defect(),
@@ -160,6 +174,10 @@ export const ExecutorError = Schema.Union([
   WorkerCapabilityError,
 ]);
 export type ExecutorError = typeof ExecutorError.Type;
+
+/** Returns what the harness checks finished before `error`, if it's from one of them. */
+export const progressOf = (error: ExecutorError): Option.Option<HarnessProgress> =>
+  error._tag === "CredentialUnavailableError" ? Option.none() : error.progress;
 
 /**
  * When a preflight downloads the Attempt image of a Worker that runs Attempts in containers.

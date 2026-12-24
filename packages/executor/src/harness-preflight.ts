@@ -7,7 +7,12 @@ import type { HarnessModels, HarnessReadiness } from "@usine/core/agent/capabili
 import type { ModelProviderId } from "@usine/core/agent/provider";
 import type { MachineId, WorkerName } from "@usine/core/worker";
 import { Array as Arr, Effect, Option } from "effect";
-import { logPreflightFailure, ExecutorOperationError, WorkerCapabilityError } from "./executor.ts";
+import {
+  ExecutorOperationError,
+  HarnessProgress,
+  logPreflightFailure,
+  WorkerCapabilityError,
+} from "./executor.ts";
 
 /** Whose login a probe checks, and what it does with the harness's model list. */
 export type ProbeRequest = Pick<ProbeTarget, "worker" | "machine" | "modelPolicy">;
@@ -20,6 +25,26 @@ export type HarnessProbe = (
   brain: BrainSpec,
   login: ProbeRequest,
 ) => Effect.Effect<HarnessReadiness, ExecutorOperationError | WorkerCapabilityError>;
+
+/** Returns `error` of a harness probe with `progress`, what the checks finished before it. */
+const withProgress = (
+  error: ExecutorOperationError | WorkerCapabilityError,
+  progress: Option.Option<HarnessProgress>,
+) =>
+  error._tag === "WorkerCapabilityError"
+    ? WorkerCapabilityError.make({
+        worker: error.worker,
+        capability: error.capability,
+        message: error.message,
+        progress,
+        cause: error.cause,
+      })
+    : ExecutorOperationError.make({
+        operation: error.operation,
+        message: error.message,
+        progress,
+        cause: error.cause,
+      });
 
 /** Returns the last list that `lists` has for each harness and provider. */
 const latestModels = (lists: ReadonlyArray<HarnessModels>): ReadonlyArray<HarnessModels> => [
@@ -42,8 +67,9 @@ export type ModelListing = "skip" | { readonly decisions: ReadonlyArray<BrainSpe
  * a capability error if a harness is unavailable. Each runtime owns its login synchronization.
  *
  * Unless `listing` is `skip`, returns the models that each harness offers, one list per harness and
- * provider, and none for a harness that listed none. A capability error then has the lists read
- * before it. A model that a harness doesn't list passes, because the operator's view of the agent
+ * provider, and none for a harness that listed none. A failure then has in `progress` the brains
+ * that passed before it and their lists, whether the harness is unavailable or its probe failed,
+ * such as at the Gateway. A model that a harness doesn't list passes, because the operator's view of the agent
  * warns about it. A harness is asked once per provider, for the first brain that needs its list. A
  * decision brain is asked only for the list of a provider that no checked brain uses, and its
  * failure is logged.
@@ -70,6 +96,12 @@ export const verifyHarnessReadiness = Effect.fn("Executor.verifyHarnessReadiness
     return true;
   };
   const lists: Array<HarnessModels> = [];
+  const passed: Array<BrainSpec> = [];
+  /** Returns what the check finished before `failed`, or `None` if it lists no models. */
+  const progressBefore = (failed: BrainSpec) =>
+    listing === "skip"
+      ? Option.none<HarnessProgress>()
+      : Option.some(HarnessProgress.make({ passed, failed, models: latestModels(lists) }));
   for (const brain of distinct) {
     const asks = listing !== "skip" && firstToAsk(brain);
     if (listing !== "skip" && !asks)
@@ -83,15 +115,16 @@ export const verifyHarnessReadiness = Effect.fn("Executor.verifyHarnessReadiness
       worker,
       machine,
       modelPolicy: listing === "skip" ? "refuse-unlisted" : asks ? "report" : "allow-unlisted",
-    });
+    }).pipe(Effect.mapError((error) => withProgress(error, progressBefore(brain))));
     if (result._tag === "HarnessUnavailableError")
       return yield* WorkerCapabilityError.make({
         worker,
         capability: result.capability === "login" ? "harness-login" : "toolchain",
-        models: listing === "skip" ? Option.none() : Option.some(latestModels(lists)),
         message: result.message,
+        progress: progressBefore(brain),
         cause: result,
       });
+    passed.push(brain);
     lists.push(...Option.toArray(result.models));
     yield* Effect.logInfo("Worker harness preflight verified", {
       worker,
@@ -99,11 +132,30 @@ export const verifyHarnessReadiness = Effect.fn("Executor.verifyHarnessReadiness
       model: brain.model,
     });
   }
-  if (distinct.length === 0)
-    yield* Effect.logDebug("No rostered harnesses to preflight", { worker });
   const decisions = listing === "skip" ? [] : listing.decisions;
+  if (distinct.length === 0)
+    yield* Effect.logInfo("The preflight checks no harness", {
+      ...fields,
+      decisions: decisions.length,
+      reason: "The roster has no brain that must run",
+    });
   for (const brain of decisions) {
-    if (Option.isNone(listedProvider(brain)) || !firstToAsk(brain)) continue;
+    const provider = listedProvider(brain);
+    if (Option.isNone(provider) || !firstToAsk(brain)) {
+      yield* Effect.logInfo("The preflight doesn't ask for the models of a decision brain", {
+        ...fields,
+        harness: brain.harness,
+        model: brain.model,
+        ...Option.match(provider, {
+          onNone: () => ({ reason: "The harness knows no provider for the model" }),
+          onSome: (id) => ({
+            provider: id,
+            reason: "An earlier brain of the preflight has the same harness and provider",
+          }),
+        }),
+      });
+      continue;
+    }
     const unread = (message: string) =>
       Effect.logInfo("The preflight read no models for a decision brain, which it never refuses", {
         ...fields,

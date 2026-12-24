@@ -50,13 +50,14 @@ import {
   logPreflightFailure,
   WorkerCapabilityError,
 } from "../executor.ts";
-import { agentsHarnessProbe, verifyHarnessReadiness } from "../harness-preflight.ts";
+import { verifyHarnessReadiness } from "../harness-preflight.ts";
 import { cacheDirectoryName, CheckoutDisposition } from "../provision.ts";
-import { redactedValues, remoteCommandsFor, sendingShell } from "../remote/commands.ts";
+import { remoteCommandsFor } from "../remote/commands.ts";
 import { renewableCredential } from "../renewable-credential.ts";
 import type { SandboxRequestError } from "./client.ts";
 import { CloudflareWorkers, cloudflareWorkersFor, type CloudflareWorker } from "./workers.ts";
-import { credentialsFor, listingCredentials, noCredentials } from "./credentials.ts";
+import { credentialsFor, noCredentials } from "./credentials.ts";
+import { preflightProbeFor, sandboxProbe } from "./probe.ts";
 import type { CloudflareExecutorOptions, CloudflareWorkerAddress } from "./model.ts";
 
 /** The sandbox directory with the cached clone under `repos` and the checkout under `attempts`. */
@@ -198,7 +199,10 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
       harness: Option.Option<Harness> = Option.none(),
     ) => harnessEnvironment(worker.providers, harness);
 
-    /** Revokes the credentials of the sandbox `name`, and logs a failure. */
+    /**
+     * Revokes the credentials of the sandbox `name`. Returns whether the Worker confirmed it, and
+     * logs a failure.
+     */
     const revokeCredentials = (
       worker: CloudflareWorker,
       name: SandboxName,
@@ -214,72 +218,8 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
             message: error.message,
           }),
         ),
-        Effect.ignore,
+        Effect.isSuccess,
       );
-
-    /**
-     * Gives the sandbox `name` the key of the provider of `brain`'s model until the scope closes, and
-     * returns its shell with the environment of the Attempt's sessions. The sandbox can't reach
-     * GitHub or another provider. Returns `None`, with the reason logged, if the grant fails.
-     */
-    const acquireModelHost = Effect.fn("CloudflareExecutor.acquireModelHost")(function* (
-      worker: CloudflareWorker,
-      name: SandboxName,
-      brain: BrainSpec,
-    ) {
-      const fields = { worker: worker.address.name, sandbox: name, harness: brain.harness };
-      yield* Effect.annotateCurrentSpan(fields);
-      const issuedAt = yield* issueTime;
-      const credentials = listingCredentials(worker.address, brain, issuedAt);
-      if (Option.isNone(credentials)) {
-        yield* Effect.logInfo(
-          "The Worker has no key for the provider of a harness's model list; the preflight reads none",
-          { ...fields, model: brain.model },
-        );
-        return Option.none();
-      }
-      // Registered first, because a request that fails here can still reach the sandbox.
-      yield* Effect.addFinalizer(() =>
-        revokeCredentials(worker, name, fields, "the preflight destroys the sandbox next"),
-      );
-      const granted = yield* worker.client.credentials(name, credentials.value).pipe(
-        Effect.tapError((error) =>
-          Effect.logInfo(
-            "Could not grant the credential for a harness's model list; the preflight reads none",
-            { ...fields, message: error.message },
-          ),
-        ),
-        Effect.option,
-      );
-      if (Option.isNone(granted)) return Option.none();
-      yield* Effect.logInfo("Granted the sandbox the key of one provider for its model list", {
-        ...fields,
-        providers: credentials.value.providers.map(({ provider }) => provider).join(","),
-      });
-      return Option.some(
-        sendingShell(
-          worker.shellFor(name),
-          redactedValues(sandboxEnvironment(worker, Option.some(brain.harness))),
-        ),
-      );
-    });
-
-    /**
-     * Returns the probe of a brain in the sandbox `name`. Only the model list gets a credential.
-     */
-    const sandboxProbe = (worker: CloudflareWorker, name: SandboxName) => {
-      const shell = worker.shellFor(name);
-      return agentsHarnessProbe(
-        harnesses,
-        shell,
-        {},
-        {
-          credential: "api-key",
-          placement: "sandbox",
-          modelHost: (brain) => acquireModelHost(worker, name, brain),
-        },
-      );
-    };
 
     /** Returns the credential kind the outbound handlers inject for `harness`. */
     const gatewayCredential = (
@@ -472,6 +412,17 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
         )
         .pipe(Effect.mapError(operationError(operation)));
       yield* Effect.logInfo("Created the sandbox without credentials", fields);
+    });
+
+    const preflightProbe = preflightProbeFor({
+      harnesses,
+      issueTime,
+      environmentOf: (worker, harness) => sandboxEnvironment(worker, Option.some(harness)),
+      revoke: revokeCredentials,
+      replace: (worker, name, reason) =>
+        destroySandbox(worker, name, reason).pipe(
+          Effect.andThen(createSandbox("preflight", worker, name, PREFLIGHT_ATTEMPT)),
+        ),
     });
 
     /**
@@ -685,13 +636,10 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
               ),
             );
             yield* createSandbox("preflight", worker, name, PREFLIGHT_ATTEMPT);
-            return yield* verifyHarnessReadiness(
-              workerName,
-              Option.none(),
-              distinct,
-              sandboxProbe(worker, name),
-              { decisions: reachable },
-            );
+            const probe = yield* preflightProbe(worker, name);
+            return yield* verifyHarnessReadiness(workerName, Option.none(), distinct, probe, {
+              decisions: reachable,
+            });
           }),
         );
       });
@@ -863,7 +811,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
                   request.worker,
                   Option.none(),
                   [request.agent.brain],
-                  sandboxProbe(worker, name),
+                  sandboxProbe(harnesses, worker, name),
                 ),
               ),
             ),

@@ -5,6 +5,7 @@ import { ChildProcessSpawner } from "effect/process";
 import { checkedPreflight, harnessModels, loginUnavailable, type ProbeTarget } from "../runtime.ts";
 import { type ChildHost, isRemoteHost } from "../../child-host/child-host.ts";
 import { probeBinary, probeFailed, probeOutput } from "../../preflight/command.ts";
+import { MAX_PROTOCOL_LINE_BYTES } from "../../child-host/lines.ts";
 import { sdkProcessSpawner } from "../../child-host/sdk.ts";
 import { HostLoginLock, SessionOperationError } from "../../runtime.ts";
 import { claude } from "./descriptor.ts";
@@ -75,17 +76,16 @@ const withoutCause = ({ operation, sessionId, message }: SessionOperationError) 
 /**
  * Lists the models that Claude Code offers on the worker, as a launch reads them. Starts Claude
  * Code in `/` without a prompt, tools, MCP servers, or hooks, so the read sends no model request.
+ * Fails if Claude Code prints more than `MAX_PROTOCOL_LINE_BYTES`, far above its answer.
  */
 const readModels = Effect.fn("ClaudeRuntime.readModels")(
   function* (brain: BrainSpec, target: ProbeTarget, host: ChildHost) {
     yield* Effect.annotateCurrentSpan({ worker: target.worker, credential: target.credential });
     const sdk = yield* ClaudeSdk;
-    const owner = yield* sdkProcessSpawner({
-      host,
-      cwd: "/",
-      sessionId: Option.none(),
-      environment: target.environment,
-    });
+    const owner = yield* sdkProcessSpawner(
+      { host, cwd: "/", sessionId: Option.none(), environment: target.environment },
+      { maxOutputBytes: MAX_PROTOCOL_LINE_BYTES },
+    );
     const input = new AsyncInput();
     const query = yield* Effect.acquireRelease(
       Effect.sync(() =>

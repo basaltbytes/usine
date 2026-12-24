@@ -14,7 +14,9 @@ import {
   outputFrame,
   Started,
 } from "@usine/cloudflare/stream";
+import { STDIN_ENVIRONMENT_PREFIX } from "@usine/agents/child-host";
 import { type ListedModels, modelListReply, startsModelList } from "../handles.ts";
+import { stdinExports } from "../ssh/support.ts";
 import { DateTime, Effect, Option, Redacted, Schema, Deferred } from "effect";
 // The Node server adapter requires native HTTP server and connection types.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -40,6 +42,8 @@ export interface FakeSandbox {
   readonly github: Array<string | null>;
   /** The providers whose keys each credential publication grants, in order. */
   readonly providers: Array<ReadonlyArray<string>>;
+  /** The body of the last request that published credentials after the creation, or `""`. */
+  grant: string;
   /** The `issuedAt` of each credential publication, in order, as ISO strings. */
   readonly issued: Array<string>;
   /** The paths that exist in the sandbox's container. */
@@ -48,6 +52,17 @@ export interface FakeSandbox {
   readonly commands: Array<string>;
   /** The number of `stop` requests it received. */
   stops: number;
+}
+
+/** A harness that started to list its models. */
+export interface ModelListStart {
+  readonly harness: string;
+  readonly github: string | null | undefined;
+  readonly providers: ReadonlyArray<string> | undefined;
+  /** The body of the last request that published credentials to the sandbox. */
+  readonly grant: string;
+  /** The variables that the harness got on stdin. */
+  environment: Readonly<Record<string, string>>;
 }
 
 interface CommandResult {
@@ -66,13 +81,14 @@ export interface FakeWorkerState {
   /** The models that each harness lists; a harness without them exits before it lists any. */
   models: ListedModels;
   /** The model lists that a harness was asked for, with the credentials of its sandbox then. */
-  readonly lists: Array<{
-    readonly harness: string;
-    readonly github: string | null | undefined;
-    readonly providers: ReadonlyArray<string> | undefined;
-  }>;
-  /** Whether the Worker refuses to publish credentials that grant a provider's key. */
+  readonly lists: Array<ModelListStart>;
+  /**
+   * Whether the Worker answers a grant of a provider's key with an error after it published the
+   * key, as when the response is lost.
+   */
   failGrant: boolean;
+  /** Whether the Worker fails to publish credentials without a key, as a revocation does. */
+  failRevoke: boolean;
   /** Whether the Worker fails each `DELETE`, as when it can't reach the sandbox's storage. */
   failDelete: boolean;
   /** Overrides the response to a command; return `None` for the default. */
@@ -219,9 +235,15 @@ const serveExec = (
   let line = "";
   let stdin = "";
   let lists = false;
+  let started = Option.none<ModelListStart>();
   const answer = () => {
     const inputs = stdin.split("\n");
     stdin = inputs.pop() ?? "";
+    if (Option.isSome(started) && inputs.length > 0) {
+      if (line.startsWith(STDIN_ENVIRONMENT_PREFIX))
+        started.value.environment = stdinExports(inputs.shift() ?? "");
+      started = Option.none();
+    }
     for (const input of inputs)
       run(
         Effect.map(
@@ -264,11 +286,15 @@ const serveExec = (
         const [harness = ""] = commandWords(line);
         lists = startsModelList(line) && Object.hasOwn(state.models, harness);
         if (lists) {
-          state.lists.push({
+          const start: ModelListStart = {
             harness,
             github: sandbox.github.at(-1),
             providers: sandbox.providers.at(-1),
-          });
+            grant: sandbox.grant,
+            environment: {},
+          };
+          state.lists.push(start);
+          started = Option.some(start);
           const process = ProcessId.make("0123456789abcdef0123456789abcdef");
           socket.send(encodeServerMessage(Started.make({ process })));
         } else if (!commandWords(line).includes("cat")) finish();
@@ -295,6 +321,7 @@ export const fakeWorker = Effect.gen(function* () {
     models: {},
     lists: [],
     failGrant: false,
+    failRevoke: false,
     failDelete: false,
     respond: () => Option.none(),
   };
@@ -336,6 +363,7 @@ export const fakeWorker = Effect.gen(function* () {
               draining: false,
               github: [],
               providers: [],
+              grant: "",
               issued: [],
               paths: new Set(),
               commands: [],
@@ -354,10 +382,14 @@ export const fakeWorker = Effect.gen(function* () {
           if (!sandbox.running)
             return json(response, 503, { _tag: "ContainerUnavailable", name, message: "stopped" });
           const credentials = yield* decodeCredentials(body).pipe(Effect.orDie);
-          if (state.failGrant && credentials.providers.length > 0)
+          const grants = credentials.providers.length > 0;
+          if (state.failRevoke && !grants)
             return json(response, 503, { _tag: "ContainerUnavailable", name, message: "busy" });
           const refused = publish(sandbox, credentials);
           if (Option.isSome(refused)) return json(response, 409, refused.value);
+          sandbox.grant = body;
+          if (state.failGrant && grants)
+            return json(response, 503, { _tag: "ContainerUnavailable", name, message: "busy" });
           return json(response, 200, summaryOf(sandbox));
         }
         if (request.method === "POST" && action === "hold") {

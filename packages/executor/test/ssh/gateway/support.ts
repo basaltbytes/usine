@@ -145,6 +145,7 @@ export const openCodeGoProviders = (key: string): LlmProviders => ({
  * connection.
  *
  * - `calls` records each request the executor sent, before the admin API handles it.
+ * - `beforeAttachResponse` runs once an attachment is stored, before the executor gets its response.
  * - A detach of an attachment in `refusedDetaches` returns a server error.
  * - While `reportsProviders` is false, the provider list returns 404.
  * - While `reportsSlots` is false, the provider list omits the slots the Gateway serves, as a
@@ -166,6 +167,7 @@ export const fakeGateway = (
 ) => {
   const calls: Array<AdminCall> = [];
   const switches = {
+    beforeAttachResponse: Effect.void,
     refusedDetaches: new Set<string>(),
     reportsProviders: true,
     reportsSlots: true,
@@ -326,6 +328,8 @@ export const fakeGateway = (
             ),
             Effect.orDie,
           );
+          if (request.method === "POST" && path === "/v1/attachments")
+            yield* switches.beforeAttachResponse;
           return HttpServerResponse.toClientResponse(response, { request });
         }).pipe(Effect.scoped, Effect.provide(services), tracked),
       );

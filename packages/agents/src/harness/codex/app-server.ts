@@ -53,13 +53,49 @@ const RpcErrorResponse = Schema.Struct({
 });
 type RpcError = (typeof RpcErrorResponse.Type)["error"];
 
-/** Codex reports a refused credential as the HTTP status or OpenAI's error code in its message. */
-const REFUSED_CREDENTIAL = /\b401\b|unauthorized|invalid_api_key/iu;
+/** The HTTP status in an error message: after `HTTP` or `status`, or before its reason phrase. */
+const HTTP_STATUS =
+  /\b(?:(?:HTTP|http)(?:\/[\d.]+)?|[Ss]tatus(?: code)?)[ :=]+([1-5]\d{2})\b|\b([1-5]\d{2}) [A-Z][a-z]+/u;
+/** A message without a status that reports a refused credential. */
+const UNAUTHORIZED = /^\s*unauthorized\b/iu;
+/** OpenAI's error code for a refused API key. */
+const INVALID_API_KEY = /\binvalid_api_key\b/u;
 
-const refusedRequest = ({ code, message }: RpcError): CodexRequestRefused =>
+const decodeErrorData = Schema.decodeUnknownOption(
+  Schema.Struct({
+    codexErrorInfo: Schema.Union([
+      Schema.Literal("unauthorized"),
+      Schema.Record(Schema.String, Schema.Struct({ httpStatusCode: Schema.Finite })),
+    ]),
+  }),
+);
+
+/**
+ * Returns the HTTP status that `error` reports: in its data, as its code, or else the first one in
+ * its message. Another number in the message, such as a duration, is no status.
+ */
+const httpStatusOf = ({ code, message, data }: RpcError): Option.Option<number> => {
+  const info = Option.map(decodeErrorData(data), ({ codexErrorInfo }) => codexErrorInfo);
+  if (Option.isSome(info))
+    return info.value === "unauthorized"
+      ? Option.some(401)
+      : Option.fromUndefinedOr(Object.values(info.value)[0]?.httpStatusCode);
+  if (code >= 100 && code < 600) return Option.some(code);
+  const [, named, phrased] = HTTP_STATUS.exec(message) ?? [];
+  return Option.map(Option.fromUndefinedOr(named ?? phrased), Number);
+};
+
+const refusedRequest = (error: RpcError): CodexRequestRefused =>
   CodexRequestRefused.make({
-    code,
-    reason: code === 401 || REFUSED_CREDENTIAL.test(message) ? "authentication" : "other",
+    code: error.code,
+    reason:
+      INVALID_API_KEY.test(error.message) ||
+      Option.match(httpStatusOf(error), {
+        onNone: () => UNAUTHORIZED.test(error.message),
+        onSome: (status) => status === 401,
+      })
+        ? "authentication"
+        : "other",
   });
 
 const RpcResponse = Schema.Union([RpcSuccessResponse, RpcErrorResponse]);

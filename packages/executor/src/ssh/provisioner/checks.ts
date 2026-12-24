@@ -153,6 +153,7 @@ export const machineChecksFor = (verify: VerifyMachine) => {
               worker,
               capability: "machine",
               message: `The check of the new machine of worker "${worker}" couldn't run: ${error.message}`,
+              progress: error.progress,
               cause: error,
             }),
           ),

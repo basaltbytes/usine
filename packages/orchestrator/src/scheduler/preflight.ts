@@ -277,6 +277,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
                   operation: error.operation,
                   cause: error.cause,
                   message: `worker "${worker.name}": ${error.message}`,
+                  progress: error.progress,
                 })
               : error,
           ),

@@ -213,8 +213,8 @@ interface FakeMachineState {
   models: ListedModels;
   /** Runs while a harness has started and hasn't listed its models yet. */
   whileListing: Effect.Effect<void>;
-  /** What `codex --version` prints on the machine. */
-  codexVersion: string;
+  /** What `codex --version` prints on the machine; without it, the SSH connection drops. */
+  codexVersion: string | undefined;
   /**
    * How a command that starts with the stdin environment block runs: `received` decodes the block,
    * as POSIX `sh` with `base64` does; `dropped` runs the command without the variables; `no-base64`
@@ -346,7 +346,7 @@ export const stdinValue = (host: ChildHost, name: string): string => {
 };
 
 /** Returns the variables in a stdin environment block: a base64 line of `export NAME='value'`. */
-const stdinExports = (block: string): Record<string, string> =>
+export const stdinExports = (block: string): Record<string, string> =>
   Object.fromEntries(
     [
       ...Buffer.from(block, "base64")
@@ -921,7 +921,7 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
       line ===
       "exec 'codex' '-c' 'features.multi_agent=false' '-c' 'features.plugins=false' '-c' 'features.remote_plugin=false' '-c' 'features.apps=false' '-c' 'check_for_update_on_startup=false' '-c' 'analytics.enabled=false' '--version'"
     )
-      return oneShotHandle(`${state.codexVersion}\n`, 0);
+      return oneShotHandle(state.codexVersion ?? "", state.codexVersion === undefined ? 255 : 0);
     if (line === "exec 'claude' 'auth' 'status' '--json'")
       return oneShotHandle(
         jsonKey({

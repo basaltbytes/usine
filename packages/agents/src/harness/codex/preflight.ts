@@ -55,8 +55,21 @@ const openServer = Effect.fn("CodexRuntime.openPreflightServer")(function* (
     serverText,
   };
   const connection = yield* server.open(client);
-  // A failed connection also fails the request that waits on it, which reports the error.
-  yield* connection.notifications.pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped);
+  // A failed connection also fails the request that waits on it, which reports the error. The log
+  // leaves out the message, which can have text from the app server.
+  yield* connection.notifications.pipe(
+    Stream.runDrain,
+    Effect.tapError(({ _tag, operation }) =>
+      Effect.logInfo("The notifications of a preflight's Codex app-server ended with an error", {
+        harness: codex.id,
+        worker: target.worker,
+        errorTag: _tag,
+        operation,
+      }),
+    ),
+    Effect.ignore,
+    Effect.forkScoped,
+  );
   yield* initializeCodex(connection);
   return { client, connection };
 });

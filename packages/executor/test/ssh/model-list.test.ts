@@ -5,9 +5,9 @@ import { HarnessModels } from "@usine/core/agent/capability";
 import { Agent } from "@usine/core/agent";
 import { anthropic, CredentialUpstream, openai, opencodeGo } from "@usine/core/agent/provider";
 import { ApiKey, type Attachments, ChatGptLogin, HostFilePath, LlmProvider } from "@usine/gateway";
-import { Effect, Layer, Option, Redacted } from "effect";
+import { Clock, Duration, Effect, Fiber, Layer, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
-import { CheckoutRequest, Executor, WorkerMachines } from "../../src/executor.ts";
+import { CheckoutRequest, Executor, HarnessProgress, WorkerMachines } from "../../src/executor.ts";
 import { startsModelList } from "../handles.ts";
 import {
   attachmentsInForce,
@@ -17,7 +17,9 @@ import {
   gatewayRuntime,
   openCodeGoProviders,
 } from "./gateway/support.ts";
+import { ProvisionerSeconds, ProvisionerTimings } from "@usine/core/worker";
 import { fakeProviders } from "./provisioner/fake-providers.ts";
+import { hetznerSettings } from "./provisioner/support.ts";
 import { hetznerAddress, KEY, MACHINE_RUN, runtimeOf } from "./provisioner/fixtures.ts";
 import {
   capturedLogs,
@@ -53,6 +55,11 @@ const codex = BrainSpec.make({
   model: ModelId.make("gpt-5.6-sol"),
   effort: "low",
 });
+
+/** The progress of a preflight whose Codex check fails after Claude Code listed its models. */
+const claudeListed = Option.some(
+  HarnessProgress.make({ passed: [TEST_AGENT.brain], failed: codex, models: claudeModels }),
+);
 
 /** Returns the calls that started a harness to list its models. */
 const listCalls = (machine: ReturnType<typeof fakeMachine>) =>
@@ -143,6 +150,56 @@ describe("model lists of an SSH Worker's preflight", () => {
       for (const { line } of machine.state.calls) assert.notInclude(line, KEY);
       yield* machines.release(hold);
     }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, fakeProviders(), hetznerAddress)));
+  });
+
+  /** A provisioned Worker whose Attempts get an API key for Anthropic and one for OpenAI. */
+  const twoKeyAddress = {
+    ...hetznerAddress,
+    machine: {
+      _tag: "Provisioned" as const,
+      provisioner: hetznerSettings({
+        network: Option.none(),
+        timings: ProvisionerTimings.make({ sshWait: ProvisionerSeconds.make(1) }),
+        apiKeys: {
+          [anthropic.id]: Redacted.make(KEY),
+          [openai.id]: Redacted.make("sk-openai-for-provisioned-tests"),
+        },
+      }),
+    },
+  };
+
+  it.live("lists the models of a decision brain's provider in the check of a new machine", () => {
+    const machine = fakeMachine();
+    machine.state.models = { claude: OFFERED, codex: ["gpt-5.6-sol"] };
+    return Effect.gen(function* () {
+      const machines = yield* WorkerMachines;
+      const { checked, hold } = yield* machines.create(
+        WORKER,
+        MACHINE_RUN,
+        request.attemptId,
+        [TEST_AGENT.brain],
+        [codex],
+      );
+      assert(Option.isSome(checked));
+      assert.deepStrictEqual(checked.value.models, [...claudeModels, ...codexModels]);
+      assert.deepStrictEqual(checked.value.decisions, [codex]);
+      yield* machines.release(hold);
+    }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, fakeProviders(), twoKeyAddress)));
+  });
+
+  it.live("keeps the lists read before a new machine's connection drops", () => {
+    const machine = fakeMachine();
+    machine.state.models = { claude: OFFERED };
+    machine.state.codexVersion = undefined;
+    return Effect.gen(function* () {
+      const machines = yield* WorkerMachines;
+      const error = yield* machines
+        .create(WORKER, MACHINE_RUN, request.attemptId, [TEST_AGENT.brain, codex])
+        .pipe(Effect.flip);
+      assert(error._tag === "WorkerCapabilityError");
+      assert.strictEqual(error.capability, "machine");
+      assert.deepStrictEqual(error.progress, claudeListed);
+    }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, fakeProviders(), twoKeyAddress)));
   });
 
   /** A Gateway with an Anthropic API key and a ChatGPT login for OpenAI. */
@@ -241,6 +298,51 @@ describe("model lists of an SSH Worker's preflight", () => {
     },
   );
 
+  it.effect("keeps a caller token that the Gateway stored before the executor got it", () => {
+    const machine = fakeMachine();
+    machine.state.models = { claude: OFFERED };
+    const gateway = fakeGateway(machine);
+    return Effect.gen(function* () {
+      const executor = yield* Executor;
+      const context = yield* Effect.context<Attachments>();
+      const requests = (expected: string) =>
+        gateway.calls.filter(({ method, path }) => `${method} ${path}`.startsWith(expected)).length;
+      let kept = 0;
+      let listed = 0;
+      machine.state.whileListing = attachmentsInForce.pipe(
+        Effect.map((attached) => {
+          kept = attached.length;
+        }),
+        Effect.provideContext(context),
+      );
+      let preparing = Option.none<Fiber.Fiber<void>>();
+      gateway.switches.beforeAttachResponse = Effect.gen(function* () {
+        gateway.switches.beforeAttachResponse = Effect.void;
+        // The first Attempt on the Worker detaches what an earlier process left. It has to wait for
+        // the response. Without that wait, it detaches the new attachment within a few turns.
+        const attempt = yield* executor
+          .prepare(request)
+          .pipe(Effect.scoped, Effect.asVoid, Effect.orDie, Effect.forkDetach);
+        preparing = Option.some(attempt);
+        for (let turn = 0; turn < 60 && requests("DELETE") === 0; turn += 1)
+          yield* Clock.Clock.defaultValue().sleep(Duration.millis(5));
+        listed = requests("GET /v1/attachments");
+      });
+      const report = yield* executor.preflight(WORKER, [TEST_AGENT.brain], 1);
+      assert.deepStrictEqual(report.models, claudeModels);
+      assert.strictEqual(kept, 1, "the token works while the harness lists its models");
+      assert(Option.isSome(preparing));
+      yield* Fiber.join(preparing.value);
+      assert.isAbove(
+        requests("GET /v1/attachments"),
+        listed,
+        "the Attempt looks for leftovers once the executor has the token",
+      );
+      const left = yield* attachmentsInForce;
+      assert.deepStrictEqual(left, []);
+    }).pipe(Effect.scoped, Effect.provide(gatewayRuntime(machine, mintingProvider(), gateway)));
+  });
+
   it.effect("keeps the lists read before a harness fails, which gets no caller token", () => {
     const machine = fakeMachine();
     machine.state.models = { claude: OFFERED };
@@ -253,12 +355,30 @@ describe("model lists of an SSH Worker's preflight", () => {
         .pipe(Effect.flip);
       assert(error._tag === "WorkerCapabilityError");
       assert.strictEqual(error.capability, "toolchain");
-      assert.deepStrictEqual(error.models, Option.some(claudeModels));
+      assert.deepStrictEqual(error.progress, claudeListed);
       assert.lengthOf(
         gateway.calls.filter(({ method }) => method === "POST"),
         1,
       );
     }).pipe(Effect.scoped, Effect.provide(twoSlotRuntime(machine, gateway)));
+  });
+
+  it.effect("keeps the lists read before the Gateway refuses a login's host", () => {
+    const machine = fakeMachine();
+    machine.state.models = { claude: OFFERED, codex: ["gpt-5.6-sol"] };
+    machine.state.refusedHosts.add("chatgpt.com");
+    return Effect.gen(function* () {
+      const executor = yield* Executor;
+      const error = yield* executor
+        .preflight(WORKER, [TEST_AGENT.brain, codex], 1)
+        .pipe(Effect.flip);
+      assert(error._tag === "WorkerCapabilityError");
+      assert.strictEqual(error.capability, "gateway");
+      assert.deepStrictEqual(error.progress, claudeListed);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(gatewayRuntime(machine, mintingProvider(), fakeGateway(machine))),
+    );
   });
 
   it.effect("lists the models of a decision brain's provider, which never fails the check", () => {

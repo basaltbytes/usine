@@ -10,7 +10,12 @@ import {
   ContainerPids,
   WorkerName,
 } from "@usine/core/worker";
-import { fullPreflight, WorkerCapabilityError } from "@usine/executor";
+import {
+  ExecutorOperationError,
+  fullPreflight,
+  HarnessProgress,
+  WorkerCapabilityError,
+} from "@usine/executor";
 import { DateTime, Option, Result } from "effect";
 import { recordPreflight, unchecked, type WorkerPreflight } from "../src/worker-status.ts";
 
@@ -33,11 +38,25 @@ const summary = (preflight: WorkerPreflight) => ({
   ),
 });
 
-const notLoggedIn = (harness: Harness) =>
+const list = (harness: Harness, provider: string, model: string) =>
+  HarnessModels.make({
+    harness,
+    provider: ModelProviderId.make(provider),
+    models: [ModelId.make(model)],
+  });
+
+/** Returns each list that `preflight` has, as `<harness> <provider>: <models>`. */
+const lists = (preflight: WorkerPreflight) =>
+  preflight.harnesses.flatMap(({ models }) =>
+    models.map((each) => `${each.harness} ${each.provider}: ${each.models.join(", ")}`),
+  );
+
+const notLoggedIn = (harness: Harness, progress = Option.none<HarnessProgress>()) =>
   WorkerCapabilityError.make({
     worker,
     capability: "harness-login",
     message: `${harness} is not logged in`,
+    progress,
     cause: HarnessUnavailableError.make({ harness, capability: "login", message: "not logged in" }),
   });
 
@@ -160,18 +179,13 @@ describe("Worker preflight record", () => {
   });
 
   it("keeps each harness's models until a check of the harness replaces or drops them", () => {
-    const list = (harness: Harness, provider: string, model: string) =>
-      HarnessModels.make({
-        harness,
-        provider: ModelProviderId.make(provider),
-        models: [ModelId.make(model)],
-      });
     const opencode = brain(Harness.make("opencode"), "opencode-go/glm-5.3");
+    const openCodeGpt = brain(opencode.harness, "gpt-5.6-sol");
     const models = (preflight: WorkerPreflight) =>
       preflight.harnesses.flatMap((harness) => harness.models.flatMap((each) => each.models));
     const first = recordPreflight(
       unchecked(worker),
-      [claude, opencode],
+      [claude, openCodeGpt],
       at(8),
       Result.succeed({
         ...fullPreflight,
@@ -215,19 +229,21 @@ describe("Worker preflight record", () => {
     assert.deepStrictEqual(models(loggedOut), ["gpt-5.6-sol", "opencode-go/glm-5.3"]);
 
     // The failed check read new lists before it failed, and none for OpenCode Go.
-    const { capability, message, cause } = notLoggedIn(claude.harness);
     const relisted = recordPreflight(
       saved,
-      [brain(opencode.harness, "gpt-5.6-sol"), opencode, claude],
+      [openCodeGpt, opencode, claude],
       at(11),
       Result.fail(
-        WorkerCapabilityError.make({
-          worker,
-          capability,
-          message,
-          cause,
-          models: Option.some([list(opencode.harness, "openai", "gpt-next")]),
-        }),
+        notLoggedIn(
+          claude.harness,
+          Option.some(
+            HarnessProgress.make({
+              passed: [openCodeGpt, opencode],
+              failed: claude,
+              models: [list(opencode.harness, "openai", "gpt-next")],
+            }),
+          ),
+        ),
       ),
     );
     assert.deepStrictEqual(models(relisted), ["gpt-next"]);
@@ -241,5 +257,90 @@ describe("Worker preflight record", () => {
       [opencode],
     );
     assert.deepStrictEqual(models(decided), ["sonnet", "gpt-5.6-sol"]);
+  });
+
+  const opencode = Harness.make("opencode");
+  const openCodeGpt = brain(opencode, "gpt-new");
+  const go = brain(opencode, "opencode-go/glm-off");
+  const progress = HarnessProgress.make({
+    passed: [openCodeGpt, claude],
+    failed: go,
+    models: [list(opencode, "openai", "gpt-test"), list(claude.harness, "anthropic", "sonnet")],
+  });
+
+  it("keeps the lists of a harness that fails for a later brain, except the failed provider's", () => {
+    const failed = Result.fail(notLoggedIn(opencode, Option.some(progress)));
+    const first = recordPreflight(unchecked(worker), [openCodeGpt, claude, go], at(9), failed);
+    assert.deepStrictEqual(summary(first), {
+      prerequisites: "unchecked",
+      harnesses: [
+        "claude Passed 2026-10-20T09:00:00.000Z",
+        "opencode Failed 2026-10-20T09:00:00.000Z",
+      ],
+    });
+    const read = ["claude anthropic: sonnet", "opencode openai: gpt-test"];
+    assert.deepStrictEqual(lists(first), read);
+
+    const before = recordPreflight(
+      unchecked(worker),
+      [go, codex],
+      at(8),
+      Result.succeed({
+        ...fullPreflight,
+        models: [
+          list(opencode, "opencode-go", "opencode-go/glm-5.3"),
+          list(codex.harness, "openai", "gpt-codex"),
+        ],
+      }),
+    );
+    const later = recordPreflight(before, [openCodeGpt, claude, go, codex], at(9), failed);
+    assert.deepStrictEqual(lists(later), [read[0], "codex openai: gpt-codex", read[1]]);
+  });
+
+  it("records what passed before the Gateway or the connection failed a check", () => {
+    const before = recordPreflight(
+      unchecked(worker),
+      [go, claude],
+      at(8),
+      Result.succeed({
+        ...fullPreflight,
+        models: [
+          list(opencode, "opencode-go", "opencode-go/glm-5.3"),
+          list(claude.harness, "anthropic", "opus"),
+        ],
+      }),
+    );
+    for (const error of [
+      WorkerCapabilityError.make({
+        worker,
+        capability: "gateway",
+        message: "The forward proxy blocks a host",
+        progress: Option.some(progress),
+        cause: new Error("403"),
+      }),
+      ExecutorOperationError.make({
+        operation: "preflight",
+        message: "The connection closed",
+        progress: Option.some(progress),
+        cause: new Error("closed"),
+      }),
+    ]) {
+      const record = recordPreflight(before, [openCodeGpt, claude, go], at(9), Result.fail(error));
+      assert.deepStrictEqual(summary(record), {
+        prerequisites: "Failed 2026-10-20T09:00:00.000Z",
+        harnesses: [
+          "claude Passed 2026-10-20T09:00:00.000Z",
+          "opencode Passed 2026-10-20T09:00:00.000Z",
+        ],
+      });
+      assert.sameMembers(
+        [...lists(record)],
+        [
+          "claude anthropic: sonnet",
+          "opencode openai: gpt-test",
+          "opencode opencode-go: opencode-go/glm-5.3",
+        ],
+      );
+    }
   });
 });

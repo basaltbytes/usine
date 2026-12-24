@@ -1,0 +1,218 @@
+// @module-tag timing
+import { assert, describe, it } from "@effect/vitest";
+import { Harness } from "@usine/core/agent/brain";
+import { modelProviders } from "@usine/core/agent/provider";
+import { completes, StubStorage } from "@usine/durable/testing";
+import { Effect, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
+// The Worker's own modules read the credentials that the executor sent, as the deployed Worker does.
+import { SandboxCredentials } from "../../../cloudflare/src/api/api.ts";
+import {
+  interceptionsFor,
+  providerOutbound,
+  registrationOf,
+} from "../../../cloudflare/src/sandbox/outbound.ts";
+import { Executor } from "../../src/executor.ts";
+import { mintingProvider } from "../ssh/support.ts";
+import { fakeWorker, type ModelListStart } from "./fake-worker.ts";
+import {
+  ANTHROPIC,
+  brain,
+  executor,
+  OPENAI,
+  OWNER,
+  request,
+  SANDBOX_TEST_TIMEOUT,
+  WORKER,
+} from "./support.ts";
+
+const claude = request.agent.brain;
+const codex = brain(Harness.make("codex")).brain;
+const pi = brain(Harness.make("pi")).brain;
+
+type Worker = Effect.Success<typeof fakeWorker>;
+
+const both = (worker: Worker) =>
+  executor(worker, mintingProvider(), completes, new StubStorage(), [ANTHROPIC, OPENAI]);
+
+/** Records the providers that the sandbox reaches when each check of a harness binary starts. */
+const reachedByChecks = ({ state }: Worker) => {
+  const reached: Array<ReadonlyArray<string>> = [];
+  const { respond } = state;
+  state.respond = (sandbox, words, stdin) => {
+    if (words.includes("--version")) reached.push(sandbox.providers.at(-1) ?? []);
+    return respond(sandbox, words, stdin);
+  };
+  return reached;
+};
+
+const decodeGrant = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.toCodecJson(SandboxCredentials)),
+);
+
+/**
+ * Sends the request for models that a harness makes with the environment of `start` through the
+ * Worker's handlers for its grant. Returns the hosts that the sandbox can't reach, and the URL and
+ * key headers of each request that leaves the Worker.
+ */
+const listThroughHandlers = Effect.fn(function* (
+  { grant, environment }: ModelListStart,
+  variables: { readonly baseUrl: string; readonly token: string },
+  path: string,
+) {
+  const credentials = yield* decodeGrant(grant);
+  const interceptions = interceptionsFor(modelProviders, credentials, []);
+  const url = new URL(`${environment[variables.baseUrl] ?? ""}${path}`);
+  const target = interceptions.find(({ host }) => host === url.host);
+  assert(target !== undefined, `no handler for ${url.host}`);
+  const registration = yield* registrationOf(target);
+  assert(registration.handler === "ProviderOutbound", `${url.host} is denied`);
+  const sent: Array<readonly [string, string | null, string | null]> = [];
+  const answer = yield* providerOutbound(
+    registration.props,
+    new Request(url, {
+      headers: { authorization: `Bearer ${environment[variables.token] ?? ""}` },
+    }),
+    modelProviders,
+  ).pipe(
+    Effect.provideService(FetchHttpClient.Fetch, (input) => {
+      const { url, headers } = new Request(input);
+      sent.push([url, headers.get("x-api-key"), headers.get("authorization")]);
+      return Promise.resolve(new Response("{}"));
+    }),
+  );
+  assert.strictEqual(answer.status, 200);
+  return {
+    placeholder: environment[variables.token],
+    denied: interceptions.flatMap(({ _tag, host }) => (_tag === "Denied" ? [host] : [])),
+    sent,
+  };
+});
+
+describe(
+  "model lists of a Cloudflare Worker's preflight",
+  { timeout: SANDBOX_TEST_TIMEOUT },
+  () => {
+    it.live("reaches each provider with the provider's own key, and nothing else", () =>
+      Effect.gen(function* () {
+        const worker = yield* fakeWorker;
+        worker.state.models = { claude: ["opus"], codex: ["gpt-5.6-sol"] };
+        yield* Executor.pipe(
+          Effect.flatMap((cloudflare) => cloudflare.preflight(WORKER, [claude, codex], 1)),
+          Effect.scoped,
+          Effect.provide(both(worker)),
+        );
+        const [forClaude, forCodex] = worker.state.lists;
+        assert(forClaude !== undefined && forCodex !== undefined);
+        const anthropic = yield* listThroughHandlers(
+          forClaude,
+          { baseUrl: "ANTHROPIC_BASE_URL", token: "ANTHROPIC_API_KEY" },
+          "/v1/models",
+        );
+        assert.deepStrictEqual(anthropic, {
+          placeholder: "usine-placeholder",
+          denied: [
+            "github.com",
+            "api.github.com",
+            "openai.usine.internal",
+            "opencode-go.usine.internal",
+          ],
+          sent: [["https://api.anthropic.com/v1/models", "sk-ant-test-key", null]],
+        });
+        const openai = yield* listThroughHandlers(
+          forCodex,
+          { baseUrl: "USINE_CODEX_BASE_URL", token: "OPENAI_API_KEY" },
+          "/models",
+        );
+        assert.deepStrictEqual(openai, {
+          placeholder: "usine-placeholder",
+          denied: [
+            "github.com",
+            "api.github.com",
+            "anthropic.usine.internal",
+            "opencode-go.usine.internal",
+          ],
+          sent: [["https://api.openai.com/v1/models", null, "Bearer sk-openai-test-key"]],
+        });
+      }).pipe(Effect.scoped),
+    );
+
+    for (const failGrant of [false, true])
+      it.live(
+        `replaces the sandbox when the key can't be revoked after ${failGrant ? "a failed grant" : "a list"}`,
+        () =>
+          Effect.gen(function* () {
+            const worker = yield* fakeWorker;
+            worker.state.models = { claude: ["opus"], codex: ["gpt-5.6-sol"] };
+            worker.state.failRevoke = true;
+            worker.state.failGrant = failGrant;
+            const reached = reachedByChecks(worker);
+            const report = yield* Executor.pipe(
+              Effect.flatMap((cloudflare) => cloudflare.preflight(WORKER, [codex, claude], 1)),
+              Effect.scoped,
+              Effect.provide(both(worker)),
+            );
+            assert.deepStrictEqual(
+              report.models.map(({ harness }) => String(harness)),
+              failGrant ? [] : ["codex", "claude"],
+            );
+            assert.isTrue(
+              reached.length > 1 && reached.every((providers) => providers.length === 0),
+              "no check runs in a sandbox that can still have a key",
+            );
+            const sandbox = `/v1/sandboxes/${OWNER}.preflight`;
+            assert.deepStrictEqual(
+              worker.state.requests.filter(
+                (line) => line === `PUT ${sandbox}` || line === `DELETE ${sandbox}`,
+              ),
+              [`PUT ${sandbox}`, `DELETE ${sandbox}`, `PUT ${sandbox}`, `DELETE ${sandbox}`],
+            );
+            assert.strictEqual(worker.state.sandboxes.size, 0);
+          }).pipe(Effect.scoped),
+      );
+
+    it.live("fails when it can neither revoke a key nor replace the sandbox", () =>
+      Effect.gen(function* () {
+        const worker = yield* fakeWorker;
+        worker.state.models = { claude: ["opus"], codex: ["gpt-5.6-sol"] };
+        worker.state.failRevoke = true;
+        worker.state.failDelete = true;
+        const reached = reachedByChecks(worker);
+        const error = yield* Executor.pipe(
+          Effect.flatMap((cloudflare) => cloudflare.preflight(WORKER, [codex, claude], 1)),
+          Effect.flip,
+          Effect.scoped,
+          Effect.provide(both(worker)),
+        );
+        assert.strictEqual(error._tag, "ExecutorOperationError");
+        assert.isTrue(reached.every((providers) => providers.length === 0));
+        assert.deepStrictEqual(
+          worker.state.lists.map(({ harness }) => harness),
+          ["codex"],
+        );
+      }).pipe(Effect.scoped),
+    );
+
+    it.live("lists the models of a decision brain without a primary brain", () =>
+      Effect.gen(function* () {
+        const worker = yield* fakeWorker;
+        worker.state.models = { claude: ["opus"] };
+        const { reachable, unreachable } = yield* Effect.gen(function* () {
+          const cloudflare = yield* Executor;
+          // Pi can't run in a sandbox.
+          const unreachable = yield* cloudflare.preflight(WORKER, [], 1, "pull", [pi]);
+          assert.notInclude(worker.state.requests.join("\n"), "PUT", "it needs no sandbox");
+          const reachable = yield* cloudflare.preflight(WORKER, [], 1, "pull", [claude]);
+          return { reachable, unreachable };
+        }).pipe(Effect.scoped, Effect.provide(executor(worker, mintingProvider())));
+        assert.deepStrictEqual(unreachable.models, []);
+        assert.deepStrictEqual(
+          reachable.models.map(({ harness, provider, models }) => [harness, provider, ...models]),
+          [["claude", "anthropic", "opus"]],
+        );
+        assert.include(worker.state.requests, `DELETE /v1/sandboxes/${OWNER}.preflight`);
+        assert.strictEqual(worker.state.sandboxes.size, 0);
+      }).pipe(Effect.scoped),
+    );
+  },
+);

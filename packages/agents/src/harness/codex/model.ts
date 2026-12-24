@@ -23,6 +23,11 @@ export const listCodexModels = Effect.fn("Codex.listModels")(function* (
   connection: CodexConnection,
   client: CodexClient,
 ) {
+  yield* Effect.annotateCurrentSpan({
+    harness: Harness.make("codex"),
+    sessionId: Option.getOrUndefined(client.sessionId),
+    host: client.host._tag === "RemoteShell" ? client.host.destination : client.host._tag,
+  });
   const models: Array<CodexModel> = [];
   const cursors = new Set<string>();
   let bytes = 0;

@@ -561,9 +561,12 @@ export const stepExecutorLayer = (
             );
           yield* Effect.annotateCurrentSpan({ agents: agentNames, workers: [...wholeRoster] });
           if (checks.length === 0) {
-            yield* Effect.logDebug(
-              "The reload adds no worker, brain, or decision provider and changes no slots, so it runs no worker preflight",
-            );
+            yield* Effect.logInfo("The reload runs no worker preflight", {
+              reason:
+                "No worker has slots, a brain, or a decision provider to check before it applies",
+              workers: loaded.config.workers.map(({ name }) => name),
+              decisions: newDecisions.map(brainLabel),
+            });
             // The caller applies this worker reload after preflight succeeds.
             // @effect-diagnostics-next-line returnEffectInGen:off
             return apply([]);

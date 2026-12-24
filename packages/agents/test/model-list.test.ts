@@ -24,7 +24,7 @@ import { TestClock } from "effect/testing";
 import { inspect } from "node:util";
 import { RemoteShell } from "../src/child-host/child-host.ts";
 import type { CredentialRoute } from "../src/harness/capability.ts";
-import { type ClaudeModelInfo, ClaudeSdk } from "../src/harness/claude/sdk.ts";
+import { type ClaudeModelInfo, ClaudeSdk, claudeSdkLive } from "../src/harness/claude/sdk.ts";
 import {
   CodexAppServer,
   codexAppServerLive,
@@ -418,6 +418,103 @@ describe("the models that a preflight reads", () => {
     }),
   );
 
+  it.effect("wait for a slow Claude Code until the deadline", () =>
+    Effect.gen(function* () {
+      const answer = yield* Deferred.make<ReadonlyArray<ClaudeModelInfo>>();
+      const context = yield* Effect.context<never>();
+      const probe = preflight(claude, {
+        claude: () => answer.pipe(Deferred.await, Effect.runPromiseWith(context)),
+      });
+      const running = yield* Effect.forkChild(probe.run);
+      yield* TestClock.adjust("29 seconds");
+      assert.strictEqual(probe.closed(), 0, "the read is still open");
+      yield* Deferred.succeed(answer, [{ value: "opus" }]);
+      const readiness = yield* Fiber.join(running);
+      assert.deepStrictEqual(
+        listed(readiness),
+        Option.some(
+          HarnessModels.make({
+            harness: claude,
+            provider: anthropic.id,
+            models: modelNames(["opus"]),
+          }),
+        ),
+      );
+    }),
+  );
+
+  it.live("are none when Claude Code prints more than the limit, which stops it", () =>
+    Effect.gen(function* () {
+      const chunk = new Uint8Array(64 * 1024).fill(120);
+      let printed = 0;
+      let kills = 0;
+      const flooding = Layer.effect(
+        ChildProcessSpawner.ChildProcessSpawner,
+        Effect.map(ChildProcessSpawner.ChildProcessSpawner, (worker) =>
+          ChildProcessSpawner.make((command) => {
+            if (
+              command._tag !== "StandardCommand" ||
+              !String(command.args.at(-1)).includes("'stream-json'")
+            )
+              return worker.spawn(command);
+            return Effect.succeed(
+              ChildProcessSpawner.makeHandle({
+                pid: ChildProcessSpawner.ProcessId(3),
+                exitCode: Effect.never,
+                isRunning: Effect.succeed(true),
+                kill: () =>
+                  Effect.sync(() => {
+                    kills += 1;
+                  }),
+                stdin: Sink.drain,
+                // One line that never ends.
+                stdout: Stream.fromEffectRepeat(
+                  Effect.sync(() => {
+                    printed += chunk.length;
+                    return chunk;
+                  }).pipe(Effect.tap(() => Effect.yieldNow)),
+                ),
+                stderr: Stream.never,
+                all: Stream.empty,
+                getInputFd: () => Sink.drain,
+                getOutputFd: () => Stream.empty,
+                unref: Effect.succeed(Effect.void),
+              }),
+            );
+          }),
+        ),
+      ).pipe(Layer.provide(installed));
+      const logs = collectLogs(["Info"]);
+      const readiness = yield* Effect.gen(function* () {
+        const harnesses = yield* Harnesses;
+        const runtime = yield* harnesses.runtime(claude);
+        return yield* runtime.preflight(brainOf(claude), targetOf("api-key"));
+      }).pipe(
+        Effect.provide(
+          harnessesLayer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                flooding,
+                claudeSdkLive,
+                Layer.succeed(HostLoginLock)({ withLock: () => (effect) => effect }),
+                Layer.mock(OpenCodeServer)({}),
+                Layer.mock(CodexAppServer)({}),
+                unusedPi,
+              ),
+            ),
+            Layer.merge(logs.layer),
+          ),
+        ),
+      );
+      assert.deepStrictEqual(listed(readiness), Option.none());
+      assert.deepStrictEqual(unreadReasons(logs.records), [
+        `Child process printed more than ${4 * 1024 ** 2} bytes`,
+      ]);
+      assert.isAtMost(printed, 5 * 1024 ** 2, "nothing reads the rest");
+      assert.isAbove(kills, 0);
+    }),
+  );
+
   it.effect("are none when Claude Code doesn't answer in time", () =>
     Effect.gen(function* () {
       const probe = preflight(claude, { claude: () => Promise.race([]) });
@@ -434,12 +531,15 @@ describe("the models that a preflight reads", () => {
   const json = jsonKey;
   const initialized = ({ id }: Request) => json({ id: id ?? 0, result: {} });
   const refusing =
-    (message: string, code = -32000) =>
+    (message: string, code = -32000, data?: Schema.Json) =>
     (request: Request): ServerAnswer => ({
       lines: [
         request.method === "initialize"
           ? initialized(request)
-          : json({ id: request.id ?? 0, error: { code, message } }),
+          : json({
+              id: request.id ?? 0,
+              error: { code, message, ...(data !== undefined && { data }) },
+            }),
       ],
     });
   /** Answers `model/list` with the lines of `list`, and every other request with success. */
@@ -502,6 +602,14 @@ describe("the models that a preflight reads", () => {
       for (const answer of [
         refusing(`unexpected status 401 Unauthorized: Incorrect API key provided: ${KEY}`),
         refusing(`Refused ${KEY}`, 401),
+        refusing(`HTTP 401: ${KEY}`),
+        refusing(`HTTP status client error (401 Unauthorized) for ${KEY}`),
+        refusing(`Unauthorized API key ${KEY}`),
+        refusing(`${KEY} failed with invalid_api_key`),
+        refusing(KEY, -32000, { codexErrorInfo: "unauthorized" }),
+        refusing(KEY, -32000, {
+          codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } },
+        }),
       ]) {
         const probe = scriptedCodex(answer);
         const readiness = yield* probe.run;
@@ -509,6 +617,28 @@ describe("the models that a preflight reads", () => {
         assert.strictEqual(readiness.capability, "login");
         assert.notInclude(readiness.message, KEY);
         assert.notInclude(probe.observed(), KEY);
+      }
+    }),
+  );
+
+  it.live("are none when the app server reports another failure, even with a 401 in its text", () =>
+    Effect.gen(function* () {
+      for (const [message, data] of [
+        ["HTTP 503 after 401 ms"],
+        ["The request timed out after 401 ms"],
+        ["unexpected status 500 Internal Server Error: request 401"],
+        ["500 Internal Server Error: the proxy got 401 Unauthorized"],
+        [
+          "exceeded retry limit, last status: 401 Unauthorized",
+          { codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 503 } } },
+        ],
+      ] satisfies ReadonlyArray<readonly [string, Schema.Json?]>) {
+        const probe = scriptedCodex(refusing(message, -32000, data));
+        const readiness = yield* probe.run;
+        assert.deepStrictEqual(listed(readiness), Option.none(), message);
+        assert.deepStrictEqual(probe.reasons(), [
+          "Codex app-server refused the request with error -32000",
+        ]);
       }
     }),
   );

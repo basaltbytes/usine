@@ -11,7 +11,7 @@ import { ProjectId } from "@usine/core/project";
 import { WorkerName } from "@usine/core/worker";
 import { LoopControl } from "@usine/engine/loop-control";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
-import { Executor, ExecutorOperationError, fullPreflight } from "@usine/executor";
+import { Executor, ExecutorOperationError, fullPreflight, HarnessProgress } from "@usine/executor";
 import { Context, Effect, FileSystem, Layer, Option } from "effect";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { OperatorConfiguration } from "../src/operator/configuration/configuration.ts";
@@ -92,7 +92,8 @@ const shown = (view: ConfigurationView) =>
  * Runs the scheduler and the operator's configuration view over an instance folder with `agents`,
  * by name. Each worker's preflight returns those of its lists in `offers` whose harness and provider
  * a checked brain or decision brain uses, as an executor does. `checks` has the brains and the
- * decision brains of each preflight. A preflight without brains fails while `refusesDecisions`.
+ * decision brains of each preflight. A preflight without brains fails while `refusesDecisions`, and
+ * a preflight loses its connection at the brain `disconnectsAt`, after the brains before it.
  */
 const withAgents = <A, E, R>(
   agents: Readonly<Record<string, string>>,
@@ -102,7 +103,7 @@ const withAgents = <A, E, R>(
     readonly read: Effect.Effect<ConfigurationView>;
     readonly check: (worker: WorkerName) => Effect.Effect<void>;
     readonly checks: Array<string>;
-    readonly switches: { refusesDecisions: boolean };
+    readonly switches: { refusesDecisions: boolean; disconnectsAt: Option.Option<ModelId> };
   }) => Effect.Effect<A, E, R>,
 ) =>
   Effect.gen(function* () {
@@ -117,7 +118,7 @@ const withAgents = <A, E, R>(
       ...Object.entries(agents).map(([name, file]) => [`agents/${name}.md`, file] as const),
     ]);
     const checks: Array<string> = [];
-    const switches = { refusesDecisions: false };
+    const switches = { refusesDecisions: false, disconnectsAt: Option.none<ModelId>() };
     const executor = Layer.mock(Executor)({
       kind: "local",
       sweep: Effect.void,
@@ -134,15 +135,35 @@ const withAgents = <A, E, R>(
                 cause: new Error("offline"),
               }),
             );
-          const asked = [...brains, ...decisions];
-          const models = (offers.get(worker) ?? []).filter(({ harness, provider }) =>
-            asked.some(
-              (brain) =>
-                brain.harness === harness &&
-                Option.exists(catalog.modelProvider(brain), ({ id }) => id === provider),
-            ),
+          const listsFor = (asked: ReadonlyArray<BrainSpec>) =>
+            (offers.get(worker) ?? []).filter(({ harness, provider }) =>
+              asked.some(
+                (brain) =>
+                  brain.harness === harness &&
+                  Option.exists(catalog.modelProvider(brain), ({ id }) => id === provider),
+              ),
+            );
+          const lost = brains.findIndex(({ model }) =>
+            Option.contains(switches.disconnectsAt, model),
           );
-          return Effect.succeed({ ...fullPreflight, models });
+          const failed = brains[lost];
+          if (failed !== undefined) {
+            const passed = brains.slice(0, lost);
+            return Effect.fail(
+              ExecutorOperationError.make({
+                operation: "preflight",
+                message: "The connection closed",
+                progress: Option.some(
+                  HarnessProgress.make({ passed, failed, models: listsFor(passed) }),
+                ),
+                cause: new Error("closed"),
+              }),
+            );
+          }
+          return Effect.succeed({
+            ...fullPreflight,
+            models: listsFor([...brains, ...decisions]),
+          });
         }),
     });
     return yield* Effect.gen(function* () {
@@ -310,6 +331,62 @@ describe("agent model warnings", () => {
           assert.deepStrictEqual(shown(refused), [
             "developer: opencode opencode-go/other on local",
           ]);
+        }),
+    );
+  });
+
+  it.live("stay for one provider of a harness when a save checks a model of another", () => {
+    const offers = new Map([
+      [
+        local,
+        [
+          list(opencode, "openai", "gpt-test"),
+          list(opencode, "opencode-go", "opencode-go/glm-5.3"),
+        ],
+      ],
+    ]);
+    return withAgents(
+      { developer: agentFile("opencode gpt-next"), reviewer: agentFile("opencode gpt-test") },
+      offers,
+      ({ save, read, checks }) =>
+        Effect.gen(function* () {
+          const openai = "developer: opencode gpt-next on local";
+          const before = yield* read;
+          assert.deepStrictEqual(shown(before), [openai]);
+          checks.length = 0;
+          yield* save([["agents/reviewer.md", agentFile("opencode opencode-go/glm-next")]]);
+          assert.include(checks, "local: opencode-go/glm-next | ");
+          const saved = yield* read;
+          assert.sameMembers(shown(saved), [
+            openai,
+            "reviewer: opencode opencode-go/glm-next on local",
+          ]);
+        }),
+    );
+  });
+
+  it.live("end for a model that a check listed before it lost its connection", () => {
+    const offers = new Map([
+      [local, [list(claude, "anthropic", "sonnet"), list(codex, "openai", "gpt-codex")]],
+    ]);
+    return withAgents(
+      { developer: agentFile("claude claude-next"), reviewer: agentFile("codex gpt-next") },
+      offers,
+      ({ read, check, checks, switches }) =>
+        Effect.gen(function* () {
+          const reviewer = "reviewer: codex gpt-next on local";
+          const before = yield* read;
+          assert.sameMembers(shown(before), ["developer: claude claude-next on local", reviewer]);
+          offers.set(local, [
+            list(claude, "anthropic", "sonnet", "claude-next"),
+            list(codex, "openai", "gpt-codex", "gpt-next"),
+          ]);
+          switches.disconnectsAt = Option.some(ModelId.make("gpt-next"));
+          checks.length = 0;
+          yield* check(local);
+          assert.deepStrictEqual(checks, ["local: claude-next, gpt-next | "]);
+          const after = yield* read;
+          assert.deepStrictEqual(shown(after), [reviewer], "Codex wasn't asked again");
         }),
     );
   });
