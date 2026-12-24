@@ -310,6 +310,7 @@ To apply your changes without restarting the app, open the command palette and r
 - The modifiers are `mod`, `ctrl`, `alt`, `shift`, and `cmd`. `mod` is **Command** on macOS and **Ctrl** on Windows and Linux.
 - The key is a letter, a digit, a punctuation character, or a name: `enter`, `escape`, `space`, `tab`, `backspace`, `up`, `down`, `left`, `right`, or `f1` to `f24`.
 - A shortcut you set stops running its default command. That command keeps its other shortcuts.
+- A default shortcut can do different things on different pages, but a shortcut that you set always runs the one command that you name.
 - To remove a shortcut, set it to `null`.
 - A shortcut without `mod`, `ctrl`, `alt`, or `cmd` does nothing while you type in a field.
 - Holding a shortcut runs its command once. Only the zoom commands repeat while you hold the key.
