@@ -4,7 +4,7 @@
 use rune::{Cursor, El, Tx, col, el, memo, row, text};
 use usine_rune_core::api::types::{AgentModelsView, ModelOutcomeView, OperatorView};
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, format_cost, format_tokens};
 use crate::theme::UsineTheme;
 use crate::ui::components::{
@@ -345,6 +345,7 @@ pub(crate) fn overview_agent_models_card(
                 .cursor(Cursor::Pointer)
                 .focusable(true)
                 .hover_fill(theme.colors.accent.alpha(0.12))
+                .opens_page(ids::AGENT_OPEN.on(target_agent.as_str()))
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(ids::AGENT_OPEN.on(target_agent.as_str()), tx);
                 })

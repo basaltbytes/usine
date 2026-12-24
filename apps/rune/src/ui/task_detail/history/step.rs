@@ -1,6 +1,6 @@
 use super::StepParams;
 use super::menu::{step_edit_form, step_menu_trigger_and_popover};
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::{
     AppState, PrCompareChoice, TaskTab, day_time_label, duration_label_web, full_time_label,
 };
@@ -55,7 +55,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
     let dur_el = live_or_static_step_duration_el(run, now, state, theme);
 
     let rid_loop = run.id.clone();
-    let rid_open = run.id.clone();
+    let open_run = ids::RUN_OPEN.on(run.id.as_str());
 
     let node_glyph = if verdict.state == "Failed" {
         icon(&icons::CLOSE, 11.0)
@@ -83,6 +83,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                 .cursor(Cursor::Pointer)
                 .help(format!("Open {} run", run.loop_name))
                 .prefetch_run(&rid_loop)
+                .opens_page(ids::RUN_OPEN.on(rid_loop.as_str()))
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(ids::RUN_OPEN.on(rid_loop.as_str()), tx);
                 })
@@ -126,10 +127,14 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
             Button::new("Open run")
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    s.follow_link(ids::RUN_OPEN.on(rid_open.as_str()), tx);
+                .on_press_tx({
+                    let open_run = open_run.clone();
+                    move |s: &mut AppState, tx: &mut Tx| {
+                        s.follow_link(open_run.clone(), tx);
+                    }
                 })
                 .build(&theme.kit)
+                .opens_page(open_run)
                 .prefetch_run(&run.id)
                 .key(format!("task-step-open-run-{}", run.id)),
         )

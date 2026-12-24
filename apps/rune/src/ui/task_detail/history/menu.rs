@@ -1,5 +1,5 @@
 use crate::commands::page::{self, PageControl};
-use crate::commands::{CommandId, ids, run_page_target};
+use crate::commands::{CommandId, OpensPage, ids, run_page_target};
 use crate::state::{AppState, RunEditFormState, RunEditIntent, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
@@ -46,7 +46,7 @@ pub(super) fn step_menu_trigger_and_popover(
             .w_full()
             .gap(2.0);
 
-        let rid_drawer = run.id.clone();
+        let open_run = ids::RUN_OPEN.on(run.id.as_str());
         menu = menu.child(
             step_menu_item(
                 None,
@@ -55,11 +55,15 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme.colors.text,
                 None,
                 theme,
-                move |s: &mut AppState, tx: &mut Tx| {
-                    close_step_menu(s);
-                    s.follow_link(ids::RUN_OPEN.on(rid_drawer.as_str()), tx);
+                {
+                    let open_run = open_run.clone();
+                    move |s: &mut AppState, tx: &mut Tx| {
+                        close_step_menu(s);
+                        s.follow_link(open_run.clone(), tx);
+                    }
                 },
             )
+            .opens_page(open_run)
             .prefetch_run(&run.id),
         );
 
@@ -72,11 +76,15 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme.colors.text,
                 None,
                 theme,
-                move |s: &mut AppState, tx: &mut Tx| {
-                    close_step_menu(s);
-                    s.follow_link(run_page.clone(), tx);
+                {
+                    let run_page = run_page.clone();
+                    move |s: &mut AppState, tx: &mut Tx| {
+                        close_step_menu(s);
+                        s.follow_link(run_page.clone(), tx);
+                    }
                 },
             )
+            .opens_page(run_page)
             .prefetch_run(&run.id),
         );
 

@@ -3,7 +3,7 @@
 use rune::{El, Spring, SpringPair, Transition, Tx, col, row};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, scrim};
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, ConversationPanelView};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::overlay_surface;
@@ -87,6 +87,7 @@ fn panel_window_controls(theme: &UsineTheme) -> El {
                     s.follow_link_at_once(ids::SUPERVISOR_OPEN_PAGE, tx);
                 })
                 .build(&theme.kit)
+                .opens_page(ids::SUPERVISOR_OPEN_PAGE)
                 .key("conv-panel-popout"),
         )
         .child(

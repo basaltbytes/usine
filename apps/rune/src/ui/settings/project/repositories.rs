@@ -1,5 +1,5 @@
 use super::{ensure_project_object, form_project_name, form_project_repositories};
-use crate::commands::{ids, repository_target};
+use crate::commands::{OpensPage, ids, repository_target};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
@@ -325,6 +325,7 @@ pub(super) fn identity_and_repos_card(
                                 s.follow_link(ids::NAV_SETTINGS, tx);
                             })
                             .build(&theme.kit)
+                            .opens_page(ids::NAV_SETTINGS)
                             .key(format!("project-register-repos-link-{safe_id}")),
                     ),
             );
@@ -564,10 +565,14 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
             .icon(&icons::CHEVRON_RIGHT)
             .variant(ButtonVariant::Ghost)
             .control_size(ControlSize::Small)
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                s.follow_link(command.clone(), tx);
+            .on_press_tx({
+                let command = command.clone();
+                move |s: &mut AppState, tx: &mut Tx| {
+                    s.follow_link(command.clone(), tx);
+                }
             })
             .build(&theme.kit)
+            .opens_page(command)
             .key(format!("project-repo-configure-{safe_project}-{safe_repo}"));
             let row_el = repository_row(identity, lanes, labels, loops, action)
                 .key(format!("project-repo-summary-{safe_project}-{safe_repo}"))

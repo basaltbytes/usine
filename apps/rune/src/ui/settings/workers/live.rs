@@ -1,6 +1,6 @@
 //! What a worker is doing: status, slots, running attempts, machines, and preflight results.
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::ui::components::read::DetailPrefetch;
 use rune::{Cursor, El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
@@ -140,6 +140,7 @@ fn machine_row(safe_worker: &str, idx: usize, machine: &MachineView, theme: &Usi
             .cursor(Cursor::Pointer)
             .focusable(true)
             .prefetch_run(run_id)
+            .opens_page(ids::RUN_OPEN.on(target_run.as_str()))
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::RUN_OPEN.on(target_run.as_str()), tx);
             })
@@ -436,6 +437,7 @@ fn attempt_row(state: &AppState, entry: &RunningAttemptView, theme: &UsineTheme)
         .focusable(true)
         .hover_fill(theme.colors.hover_subtle)
         .prefetch_run(&run_id)
+        .opens_page(ids::RUN_OPEN.on(run_id.as_str()))
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(ids::RUN_OPEN.on(run_id.as_str()), tx);
         })
@@ -571,6 +573,7 @@ fn missing_worker(state: &AppState, worker_name: &str, theme: &UsineTheme) -> El
                     s.follow_link(ids::NAV_WORKERS, tx);
                 })
                 .build(&theme.kit)
+                .opens_page(ids::NAV_WORKERS)
                 .key("worker-missing-back"),
         ),
         theme,

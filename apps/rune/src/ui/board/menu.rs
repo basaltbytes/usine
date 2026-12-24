@@ -2,7 +2,7 @@
 //! submenu, and Cancel-run confirmation dialog matching
 //! `apps/web/src/features/projects/components/card/menu.tsx`.
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::ui::components::read::DetailPrefetch;
 use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use rune_kit::{
@@ -100,7 +100,7 @@ pub fn mount_card_menu(
     if run.is_some() || past_count > 0 {
         let mut runs_col = col().w_full().gap(2.0);
         if let Some(current) = run {
-            let rid = current.id.clone();
+            let open_run = ids::RUN_OPEN.on(current.id.as_str());
             runs_col = runs_col.child(
                 menu_row(
                     "card-menu-open-run",
@@ -109,11 +109,15 @@ pub fn mount_card_menu(
                     theme.colors.text,
                     None,
                     theme,
-                    move |s: &mut AppState, tx: &mut Tx| {
-                        close_menu(s);
-                        s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);
+                    {
+                        let open_run = open_run.clone();
+                        move |s: &mut AppState, tx: &mut Tx| {
+                            close_menu(s);
+                            s.follow_link(open_run.clone(), tx);
+                        }
                     },
                 )
+                .opens_page(open_run)
                 .prefetch_run(&current.id),
             );
         }
@@ -470,6 +474,7 @@ fn run_history_section(
                         .hover(theme.colors.surface)
                         .cursor(Cursor::Pointer)
                         .prefetch_run(&rid)
+                        .opens_page(ids::RUN_OPEN.on(rid.as_str()))
                         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                             close_menu(s);
                             s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);

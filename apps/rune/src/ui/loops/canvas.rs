@@ -9,7 +9,7 @@ use usine_rune_core::flow::{
     same_label, sample_rounded_polyline, split_dashed,
 };
 
-use crate::commands::{CommandId, ids};
+use crate::commands::{CommandId, OpensPage, ids};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::with_shortcut_help;
@@ -420,6 +420,7 @@ fn hud_outline_btn(
         .hover(theme.colors.surface)
         .cursor(Cursor::Pointer)
         .help(tip)
+        .opens_page(command.clone())
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(command.clone(), tx);
         })

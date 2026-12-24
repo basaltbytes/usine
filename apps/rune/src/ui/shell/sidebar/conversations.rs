@@ -5,7 +5,7 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::{ConversationListEntry, ProjectView};
 
 use super::row::{Section, TreeRow, sub_label, unread_dot};
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, CONVERSATIONS, ConversationList};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::repository_mark_with_pixels;
@@ -25,6 +25,7 @@ pub(super) fn section(state: &AppState) -> El {
                 s.run_command(ids::CONVERSATION_NEW_INSTANCE, tx);
             })
             .build(&theme.kit)
+            .opens_page(ids::CONVERSATION_NEW_INSTANCE)
             .key("nav-start-conversation")
     });
     let filter = menu::filter_button(state, ConversationList::Sidebar, ControlSize::Small);

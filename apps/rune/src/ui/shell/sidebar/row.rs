@@ -2,7 +2,7 @@
 
 use rune::{Anim, Chord, El, Icon, Key, KeyEvent, Tx, col, el, icon, row, text};
 
-use crate::commands::{CommandCall, ids};
+use crate::commands::{CommandCall, OpensPage, ids};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::keycaps;
@@ -153,9 +153,11 @@ impl TreeRow {
         command: impl Into<CommandCall>,
     ) -> El {
         let command = command.into();
+        let page = command.clone();
         self.build_with(key.into(), theme, move |s, tx| {
             s.run_command(command.clone(), tx);
         })
+        .opens_page(page)
     }
 
     pub(super) fn build_with(

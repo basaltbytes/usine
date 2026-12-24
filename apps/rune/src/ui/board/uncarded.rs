@@ -1,7 +1,7 @@
 //! Table card for project runs whose item has no card on the board, matching
 //! `apps/web/src/features/projects/components/uncarded-runs.tsx`.
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::ui::components::read::DetailPrefetch;
 use std::collections::HashSet;
 
@@ -86,7 +86,7 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
 
     for (idx, run) in runs.iter().enumerate() {
         let run_id_row = run.id.clone();
-        let run_id_btn = run.id.clone();
+        let open_run = ids::RUN_OPEN.on(run.id.as_str());
         let mut r = row()
             .key(format!("uncarded-run-row-{}", run.id))
             .w_full()
@@ -98,6 +98,7 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
             .hover(theme.colors.surface.alpha(0.55))
             .cursor(Cursor::Pointer)
             .prefetch_run(&run_id_row)
+            .opens_page(ids::RUN_OPEN.on(run_id_row.as_str()))
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::RUN_OPEN.on(run_id_row.as_str()), tx);
             })
@@ -137,10 +138,14 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
                         .variant(IconButtonVariant::GhostMuted)
                         .control_size(ControlSize::Small)
                         .label(format!("Open run {}", run.id))
-                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                            s.follow_link(ids::RUN_OPEN.on(run_id_btn.as_str()), tx);
+                        .on_press_tx({
+                            let open_run = open_run.clone();
+                            move |s: &mut AppState, tx: &mut Tx| {
+                                s.follow_link(open_run.clone(), tx);
+                            }
                         })
                         .build(&theme.kit)
+                        .opens_page(open_run)
                         .key(format!("uncarded-open-run-{}", run.id)),
                 ),
             );

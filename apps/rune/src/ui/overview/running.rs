@@ -1,5 +1,5 @@
 use super::{Origins, approval_reason, clickable_task_cell, inline_pill, now};
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, clock_label, full_time_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
@@ -265,6 +265,7 @@ fn render_running_row(
             .hover(theme.colors.surface.alpha(0.65))
             .cursor(Cursor::Pointer)
             .prefetch_run(&rid)
+            .opens_page(ids::RUN_OPEN.on(rid.as_str()))
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.run_command(ids::RUN_OPEN.on(rid.as_str()), tx);
             }),

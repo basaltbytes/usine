@@ -1,7 +1,7 @@
 use rune::{Cursor, El, Tx, col, row, text};
 
 use super::clickable_task_cell;
-use crate::commands::{ids, task_target};
+use crate::commands::{OpensPage, ids, task_target};
 use crate::state::{AppState, TaskPreview};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
@@ -74,6 +74,10 @@ pub(super) fn stalled_section(state: &AppState, theme: &UsineTheme) -> El {
                     number: origin_num,
                 })
             });
+        let command = match &run_id {
+            Some(run) => ids::RUN_OPEN.on(run.as_str()),
+            None => task_target(&project, &repo, origin_num),
+        };
         let r = table.row(
             row()
                 .prefetch_detail(hover_key)
@@ -82,11 +86,8 @@ pub(super) fn stalled_section(state: &AppState, theme: &UsineTheme) -> El {
                 .items_start()
                 .hover(theme.colors.surface.alpha(0.65))
                 .cursor(Cursor::Pointer)
+                .opens_page(command.clone())
                 .on_press_tx({
-                    let command = match &run_id {
-                        Some(run) => ids::RUN_OPEN.on(run.as_str()),
-                        None => task_target(&project, &repo, origin_num),
-                    };
                     let on_run = run_id.is_some();
                     let repo = repo.clone();
                     move |s: &mut AppState, tx: &mut Tx| {

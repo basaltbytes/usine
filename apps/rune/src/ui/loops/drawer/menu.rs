@@ -7,7 +7,7 @@ use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::StoredEntity;
 
-use crate::commands::history_target;
+use crate::commands::{OpensPage, history_target};
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::loops::{source, state::DrawerOverlay};
@@ -52,15 +52,24 @@ pub(super) fn actions(
         state.shows_view(OperatorView::ProjectConfiguration) && state.can_access_route(&history);
     let id = name.to_owned();
     let open_history = history_target(Some(project), "loop", name);
+    let history_page = open_history.clone();
     let mut menu = menu
         .container(col().w_full().gap(2.0))
-        .item(item("edit", "Edit as text", &icons::CODE, true, theme))
+        .item(item(
+            "edit",
+            "Edit as text",
+            &icons::CODE,
+            true,
+            theme,
+            |row| row,
+        ))
         .item(item(
             "history",
             "View history",
             &icons::HISTORY,
             can_view_history,
             theme,
+            |row| row.opens_page(history_page),
         ))
         .on_choose_tx(move |s: &mut AppState, _, action, tx| {
             dismiss(s);
@@ -74,7 +83,14 @@ pub(super) fn actions(
             }
         });
     if can_delete {
-        menu = menu.item(item("delete", "Delete loop", &icons::TRASH, true, theme));
+        menu = menu.item(item(
+            "delete",
+            "Delete loop",
+            &icons::TRASH,
+            true,
+            theme,
+            |row| row,
+        ));
     }
     Popover::new("drawer-actions-popover")
         .anchor_key("drawer-actions-btn")
@@ -95,6 +111,7 @@ fn item(
     glyph: &'static Icon,
     enabled: bool,
     theme: &UsineTheme,
+    wire: impl FnOnce(El) -> El,
 ) -> MenuItem {
     let ink = if !enabled {
         theme.colors.text_faint
@@ -113,7 +130,7 @@ fn item(
         .child(icon(glyph, 14.0).color(ink))
         .child(text(label.to_owned()).font(theme.kit.ty.ui).color(ink));
     if enabled {
-        content = content.hover(theme.colors.surface).cursor(Cursor::Pointer);
+        content = wire(content.hover(theme.colors.surface).cursor(Cursor::Pointer));
     }
     MenuItem::new(key, label).disabled(!enabled).visual(content)
 }

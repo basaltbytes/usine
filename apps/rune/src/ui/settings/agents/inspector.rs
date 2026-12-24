@@ -5,7 +5,7 @@ use usine_rune_core::api::types::{AgentConfigSummary, Message};
 
 use super::form::execution_section;
 use super::{harness_badge_el, stored_field};
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::slots::{Entry, InspectorSection};
 use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, icons};
@@ -197,6 +197,7 @@ fn loop_row(state: &AppState, name: &str, theme: &UsineTheme) -> El {
         .cursor(Cursor::Pointer)
         .focusable(true)
         .hover_fill(theme.colors.hover_subtle)
+        .opens_page(command.clone())
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(command.clone(), tx);
         })

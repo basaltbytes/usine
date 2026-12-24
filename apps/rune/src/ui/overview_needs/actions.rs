@@ -1,6 +1,6 @@
 use super::*;
-use crate::commands::ids;
 use crate::commands::page::{self, PageButton, Takes};
+use crate::commands::{CommandCall, OpensPage, asks_for_tab, ids};
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::stall::NoticeContext;
 use rune::Tx;
@@ -85,13 +85,42 @@ pub(super) fn open_run_button(button: Button, run_id: &str, busy: bool, theme: &
     if busy {
         return button.disabled(true).build(&theme.kit);
     }
-    let id = run_id.to_owned();
+    let open = ids::RUN_OPEN.on(run_id);
     button
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            s.run_command(ids::RUN_OPEN.on(id.as_str()), tx);
+        .on_press_tx({
+            let open = open.clone();
+            move |s: &mut AppState, tx: &mut Tx| {
+                s.run_command(open.clone(), tx);
+            }
         })
         .build(&theme.kit)
+        .opens_page(open)
         .prefetch_run(run_id)
+}
+
+/// A button that opens a page. In the tray, which is `compact`, it closes the tray too, unless the
+/// page opens in a tab behind.
+fn open_page_button(
+    button: Button,
+    page: impl Into<CommandCall>,
+    compact: bool,
+    theme: &UsineTheme,
+) -> El {
+    let page = page.into();
+    button
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Small)
+        .on_press_tx({
+            let page = page.clone();
+            move |s: &mut AppState, tx: &mut Tx| {
+                if compact && !asks_for_tab(tx) {
+                    s.notification_tray_open = false;
+                }
+                s.follow_link(page.clone(), tx);
+            }
+        })
+        .build(&theme.kit)
+        .opens_page(page)
 }
 
 /// Whether an entry asks whether to cancel its run, on Overview or in the notification tray.
@@ -378,19 +407,14 @@ fn need_actions(
                 && state.is_admin()
                 && let Some(worker) = need.worker_name()
             {
-                let target_worker = worker.to_owned();
                 actions = actions.child(
-                    button("Open worker")
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                            if compact {
-                                s.notification_tray_open = false;
-                            }
-                            s.follow_link(ids::WORKER_OPEN.on(target_worker.as_str()), tx);
-                        })
-                        .build(&theme.kit)
-                        .key(format!("{prefix}-open-worker-{need_id}")),
+                    open_page_button(
+                        button("Open worker"),
+                        ids::WORKER_OPEN.on(worker),
+                        compact,
+                        theme,
+                    )
+                    .key(format!("{prefix}-open-worker-{need_id}")),
                 );
             }
         }
@@ -399,19 +423,14 @@ fn need_actions(
                 && state.is_admin()
                 && let Some(worker) = need.worker_name()
             {
-                let target_worker = worker.to_owned();
                 actions = actions.child(
-                    button("Open worker")
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                            if compact {
-                                s.notification_tray_open = false;
-                            }
-                            s.follow_link(ids::WORKER_OPEN.on(target_worker.as_str()), tx);
-                        })
-                        .build(&theme.kit)
-                        .key(format!("{prefix}-open-worker-{need_id}")),
+                    open_page_button(
+                        button("Open worker"),
+                        ids::WORKER_OPEN.on(worker),
+                        compact,
+                        theme,
+                    )
+                    .key(format!("{prefix}-open-worker-{need_id}")),
                 );
             }
             for att in need.affected_attempts() {
@@ -433,16 +452,7 @@ fn need_actions(
         "UpgradeDrainNeed" => {
             if state.shows_view(OperatorView::Configuration) && state.is_admin() {
                 actions = actions.child(
-                    button("Settings")
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                            if compact {
-                                s.notification_tray_open = false;
-                            }
-                            s.follow_link(ids::NAV_SETTINGS, tx);
-                        })
-                        .build(&theme.kit)
+                    open_page_button(button("Settings"), ids::NAV_SETTINGS, compact, theme)
                         .key(format!("{prefix}-open-settings-{need_id}")),
                 );
             }

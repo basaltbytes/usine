@@ -3,7 +3,7 @@
 use rune::{Color, Cursor, El, ScrollSpec, Tx, col, icon, row, text};
 use rune_kit::{Placement, Popover, ScrollBar};
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{compact_empty_state, with_shortcut_help};
@@ -149,6 +149,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                 .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface.alpha(0.65))
                 .cursor(Cursor::Pointer)
+                .opens_page(ids::NAV_OVERVIEW)
                 .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
                     s.notification_tray_open = false;
                     s.tray_confirm_cancel = None;

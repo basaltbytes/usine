@@ -1,7 +1,7 @@
 //! `TaskOutputs` list and lazy dispatch helpers for step outputs, walkthrough review marks,
 //! and project git blobs.
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::ui::components::read::DetailPrefetch;
 use rune::{El, FileDialogOptions, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Markdown};
@@ -245,16 +245,20 @@ pub fn other_outputs_section(
             meta = meta.child(tone_pill("Stale", theme.colors.warning, theme));
         }
 
-        let rid = output.run_id.clone();
+        let open_run = ids::RUN_OPEN.on(output.run_id.as_str());
         let loop_name = run_loop_for(task, &output.run_id).to_owned();
         let mut right = row().gap(8.0).center_y().child(
             Button::new(format!("Run ({loop_name})"))
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);
+                .on_press_tx({
+                    let open_run = open_run.clone();
+                    move |s: &mut AppState, tx: &mut Tx| {
+                        s.follow_link(open_run.clone(), tx);
+                    }
                 })
                 .build(&theme.kit)
+                .opens_page(open_run)
                 .key(format!("task-output-run-{idx}"))
                 .prefetch_run(&output.run_id),
         );

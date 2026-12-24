@@ -6,7 +6,7 @@ use super::{
     repository_mark_with_pixels, row, short_loop_name, short_prefix, state_dot, status_display,
     task_duration_ms, text, usine_mark_running_el,
 };
-use crate::commands::{ids, task_target};
+use crate::commands::{OpensPage, ids, task_target};
 use crate::ui::components::read::DetailPrefetch;
 
 pub(super) fn task_row_memo_version(
@@ -206,6 +206,7 @@ pub(super) fn render_task_row(
             .items_start()
             .hover(theme.colors.surface.alpha(0.45))
             .cursor(Cursor::Pointer)
+            .opens_page(command.clone())
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(command.clone(), tx);
             }),
@@ -323,6 +324,7 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
                     .cursor(Cursor::Pointer)
                     .help(handoff.reason.clone())
                     .prefetch_run(&fix_id)
+                    .opens_page(ids::RUN_OPEN.on(fix_id.as_str()))
                     .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                         s.follow_link(ids::RUN_OPEN.on(fix_id.as_str()), tx);
                     })

@@ -5,7 +5,7 @@ use rune_kit::headless::{Menu, MenuItem};
 use rune_kit::{Placement, Popover};
 use usine_rune_core::api::types::OperatorView;
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::shell::{instance_name, shows_shell};
@@ -118,7 +118,15 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
     let update = updates::menu_entry(state, theme);
     let mut items = Vec::new();
     if lists_tokens(state) {
-        items.push(item("tokens", "Tokens", &icons::KEY, None, theme));
+        let tokens = |row: El| row.opens_page(ids::NAV_TOKENS);
+        items.push(item_with(
+            "tokens",
+            "Tokens",
+            &icons::KEY,
+            None,
+            theme,
+            tokens,
+        ));
     }
     items.push(item(
         "connections",
@@ -174,6 +182,18 @@ fn item(
     trailing: Option<El>,
     theme: &UsineTheme,
 ) -> MenuItem {
+    item_with(key, label, glyph, trailing, theme, |row| row)
+}
+
+/// Like [`item`], with `wire` for what its row does besides being chosen.
+fn item_with(
+    key: &str,
+    label: &str,
+    glyph: &'static Icon,
+    trailing: Option<El>,
+    theme: &UsineTheme,
+    wire: impl FnOnce(El) -> El,
+) -> MenuItem {
     let content = row()
         .w_full()
         .h(28.0)
@@ -194,7 +214,7 @@ fn item(
                 .min_w(0.0),
         )
         .children(trailing);
-    MenuItem::new(key, label).visual(content)
+    MenuItem::new(key, label).visual(wire(content))
 }
 
 fn dismiss(state: &mut AppState) {
