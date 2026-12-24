@@ -329,17 +329,19 @@ describe("OpenCode model check", () => {
         assert(readiness._tag === "HarnessUnavailableError");
         assert.strictEqual(
           readiness.message,
-          'OpenCode has no provider "anthropic" for the model "anthropic/claude-test". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.',
+          'opencode cannot run as coding-agent at local: lacks model-provider (OpenCode has no provider "anthropic" for the model "anthropic/claude-test". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.)',
         );
         assert(Option.isNone(target), "the probe doesn't start OpenCode");
       }).pipe(Effect.scoped),
   );
 
-  for (const [name, request, message] of [
+  for (const [name, request, tag, message] of [
     [
       "a provider that OpenCode doesn't list",
       withModel(childRequest, "anthropic/claude-test"),
-      'OpenCode has no provider "anthropic" for the model "anthropic/claude-test". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.',
+      // The coordinator reports this error as the Agent's configuration to fix.
+      "UnknownModelError",
+      'opencode cannot run as coding-agent at local: lacks model-provider (OpenCode has no provider "anthropic" for the model "anthropic/claude-test". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.)',
     ],
     [
       "a Go model on a gateway route whose gateway doesn't hold the plan's slot",
@@ -351,11 +353,13 @@ describe("OpenCode model check", () => {
           [OPENCODE_OPENAI_BASE_URL]: "http://llm.gw.test/openai-responses/v1",
         },
       }),
+      "PoolUnavailableError",
       'The gateway holds no OpenCode Go credential for the model "opencode-go/glm-test". Connect one for opencode-go at the gateway, and list its slot opencode-go in the worker\'s llm_providers.',
     ],
     [
       "a Go model on the api-key route",
       withModel(childRequest, "opencode-go/glm-test"),
+      "AgentResultError",
       "opencode cannot run as coding-agent at local: lacks credential-route (OpenCode reaches OpenCode Go models only through a gateway that holds the provider's credential, and the api-key route has none)",
     ],
   ] as const)
@@ -371,7 +375,7 @@ describe("OpenCode model check", () => {
         assert(Exit.isFailure(launch), "the launch fails");
         const reason = launch.cause.reasons[0];
         assert(reason?._tag === "Fail");
-        assert.strictEqual(reason.error.message, message);
+        assert.deepStrictEqual([reason.error._tag, reason.error.message], [tag, message]);
         const targets = yield* server.targets;
         assert.deepStrictEqual(targets, [], "no bridge opens");
       }).pipe(Effect.scoped),
@@ -623,13 +627,27 @@ describe("OpenCode session configuration", () => {
           unheld.message,
           'The gateway holds no OpenCode Go credential for the model "opencode-go/glm-test". Connect one for opencode-go at the gateway, and list its slot opencode-go in the worker\'s llm_providers.',
         );
+        // The environment of an Attempt whose main brain runs on OpenCode Go and whose decision
+        // brain names an OpenAI model.
+        const decision = yield* Effect.flip(
+          sessionCredential(
+            goRequest.environment,
+            BrainSpec.make({ ...goBrain, model: ModelId.make("gpt-test") }),
+            openai,
+            context("gateway-api-key"),
+          ),
+        );
+        assert.strictEqual(
+          decision.message,
+          'The gateway holds no OpenAI credential for the model "gpt-test". Connect one for openai at the gateway, and list its slot openai-responses in the worker\'s llm_providers.',
+        );
         const direct = yield* Effect.flip(
           sessionCredential({ [OPENCODE_GO_BASE_URL]: "set" }, goBrain, go, context("api-key")),
         );
         assert.include(direct.message, "only through a gateway that holds its key");
         assert.deepStrictEqual(
-          [unheld._tag, direct._tag],
-          ["PoolUnavailableError", "PoolUnavailableError"],
+          [unheld._tag, decision._tag, direct._tag],
+          ["PoolUnavailableError", "PoolUnavailableError", "PoolUnavailableError"],
           "the worker's credential or gateway needs the fix, not the Agent",
         );
       }),

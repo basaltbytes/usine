@@ -70,7 +70,7 @@ const admitInstanceSupervisor = (harnesses: HarnessCatalog, brain: BrainSpec) =>
 export const supervisorHarnesses = (harnesses: HarnessCatalog = catalog): Array<Harness> =>
   harnesses.ids.filter((harness) =>
     Result.isSuccess(
-      // The check's gateway route reaches every provider, so the model doesn't change its result.
+      // The check's gateway route reaches every provider, and a bare model ID names a listed one.
       admitInstanceSupervisor(
         harnesses,
         BrainSpec.make({ harness, model: ModelId.make("any"), effort: "medium" }),

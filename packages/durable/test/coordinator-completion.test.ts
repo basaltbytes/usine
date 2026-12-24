@@ -484,6 +484,43 @@ describe("structured completion wake-up", () => {
     }),
   );
 
+  for (const [model, decisionModel] of [
+    ["opencode-go/glm-test", "gpt-test"],
+    ["gpt-test", "opencode-go/glm-test"],
+  ] as const)
+    it.effect(
+      `falls back to the rule, without a model call, for the decision model ${decisionModel} of an OpenCode agent on ${model}`,
+      () =>
+        Effect.gen(function* () {
+          const request = requestFor("completion/other-provider");
+          const agent = Agent.make({
+            ...request.spec.agent,
+            brain: BrainSpec.make({
+              ...request.spec.agent.brain,
+              harness: Harness.make("opencode"),
+              model: ModelId.make(model),
+            }),
+            decision: Option.some(
+              DecisionBrain.make({ model: ModelId.make(decisionModel), effort: "low" }),
+            ),
+          });
+          const { decision, calls, recorded, fellBack } = yield* wake(
+            answering(retry),
+            AttemptRequest.make({
+              ...request,
+              spec: AttemptChannel.RunSpec.make({ ...request.spec, agent }),
+              gatewayCredential: Effect.succeedSome("api-key" as const),
+            }),
+            reported("Committed the fix, but the push failed."),
+          );
+
+          assert.isTrue(Option.isNone(decision));
+          assert.strictEqual(calls.length, 0);
+          assert.strictEqual(recorded.length, 0);
+          assert.isTrue(fellBack("opencode cannot run as decision-completion at local"));
+        }),
+    );
+
   it.effect("falls back to the rule on an invalid value and records its usage", () =>
     Effect.gen(function* () {
       const { decision, recorded, fellBack } = yield* wake(

@@ -12,12 +12,14 @@ import {
   CredentialRoute,
   HarnessCatalog,
   HarnessDescriptor,
+  HarnessPool,
   Lacking,
   Placement,
   requirements,
   RoleCredentials,
   RolePlacements,
   RoleSpec,
+  WorkerRequirements,
 } from "../src/harness/catalog.ts";
 
 const onOrchestrator = (role: string) =>
@@ -64,10 +66,10 @@ const reviewer = RoleSpec.make({
   output: "structured",
 });
 
-const brain = (harness: string) =>
+const brain = (harness: string, model = "test-model") =>
   BrainSpec.make({
     harness: Harness.make(harness),
-    model: ModelId.make("test/model"),
+    model: ModelId.make(model),
     effort: "high",
   });
 const local = AdmissionContext.make({ placement: "local", credential: "host-login" });
@@ -120,11 +122,7 @@ describe("brain admission", () => {
   });
 
   it("admits an OpenCode Go model only on a gateway route, with the provider in the refusal", () => {
-    const go = BrainSpec.make({
-      harness: Harness.make("opencode"),
-      model: ModelId.make("opencode-go/glm-5.3"),
-      effort: "low",
-    });
+    const go = brain("opencode", "opencode-go/glm-5.3");
     const admits = (placement: Placement, credential: CredentialRoute) =>
       admitBrain(catalog, codingAgent, go, AdmissionContext.make({ placement, credential }));
     for (const credential of ["gateway", "gateway-api-key"] as const)
@@ -144,6 +142,46 @@ describe("brain admission", () => {
       codingAgent,
       brain("opencode"),
       AdmissionContext.make({ placement: "ssh", credential: "api-key" }),
+    ).pipe(Result.isSuccess, assert);
+  });
+
+  it("refuses a model whose provider the harness doesn't list, and reads a slash as part of the model ID of a harness with one provider", () => {
+    const context = AdmissionContext.make({ placement: "ssh", credential: "api-key" });
+    const refused = admitBrain(
+      catalog,
+      codingAgent,
+      brain("opencode", "anthropic/claude-x"),
+      context,
+    );
+    assert(Result.isFailure(refused));
+    assert.deepStrictEqual(refused.failure.missing, [
+      Lacking.make({
+        capability: "model-provider",
+        reason:
+          'OpenCode has no provider "anthropic" for the model "anthropic/claude-x". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.',
+      }),
+    ]);
+    for (const harness of ["claude", "codex"])
+      admitBrain(catalog, codingAgent, brain(harness, "vendor/model"), context).pipe(
+        Result.isSuccess,
+        assert,
+      );
+  });
+
+  it("admits any model of a harness that lists no providers", () => {
+    const pi = Option.getOrThrow(catalog.get(Harness.make("pi")));
+    const own = HarnessDescriptor.make({
+      ...pi,
+      id: Harness.make("own-models"),
+      worker: WorkerRequirements.make({ ...pi.worker, credential: Option.none() }),
+      providers: [],
+      pools: [HarnessPool.make({ pool: pi.pools[0].pool, routes: [] })],
+    });
+    admitBrain(
+      HarnessCatalog.make({ descriptors: [own] }),
+      codingAgent,
+      brain("own-models"),
+      local,
     ).pipe(Result.isSuccess, assert);
   });
 

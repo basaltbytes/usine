@@ -180,6 +180,37 @@ Check the build.
       }),
   );
 
+  it.effect(
+    "refuses to save an OpenCode agent whose model names a provider that OpenCode doesn't list",
+    () =>
+      Effect.gen(function* () {
+        const instance = yield* fixture;
+        const entities = configurationEntities(
+          LoadedInstance.make({
+            ...instance,
+            agents: instance.agents.map((file) =>
+              AgentFile.make({
+                ...file,
+                harness: Harness.make("opencode"),
+                model: ModelId.make("anthropic/claude-x"),
+              }),
+            ),
+          }),
+        );
+        const error = yield* commit(
+          parser,
+          Configuration.empty,
+          zero,
+          configurationDiff([], entities),
+          metadata,
+        ).pipe(Effect.flip);
+        assert(error._tag === "ConfigurationInvalid");
+        expect(error.problems.map(({ message }) => message).join("\n")).toContain(
+          'lacks model-provider (OpenCode has no provider "anthropic" for the model "anthropic/claude-x". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.)',
+        );
+      }),
+  );
+
   it.effect("refuses a Pi coding agent on an SSH worker before storing configuration", () =>
     Effect.gen(function* () {
       const instance = yield* fixture;
