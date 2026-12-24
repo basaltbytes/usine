@@ -1,6 +1,6 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
-import { Harness } from "@usine/core/agent/brain";
+import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { modelProviders } from "@usine/core/agent/provider";
 import { completes, StubStorage } from "@usine/durable/testing";
 import { Effect, Option, Schema } from "effect";
@@ -29,6 +29,10 @@ import {
 const claude = request.agent.brain;
 const codex = brain(Harness.make("codex")).brain;
 const pi = brain(Harness.make("pi")).brain;
+/** Brains that preflight checks after `claude` without asking for the models again. */
+const otherClaudes = ["claude-unlisted", "claude-unlisted-too"].map((model) =>
+  BrainSpec.make({ ...claude, model: ModelId.make(model) }),
+);
 
 type Worker = Effect.Success<typeof fakeWorker>;
 
@@ -55,6 +59,16 @@ const sandboxesOf = ({ state }: Worker) => {
     return respond(sandbox, words, stdin);
   };
   return sandboxes;
+};
+
+/** Makes each `claude --version` leave a child process that still runs after the check. */
+const leaveChildOfClaudeCheck = ({ state }: Worker) => {
+  const { respond } = state;
+  state.respond = (sandbox, words, stdin) => {
+    if (words[0] === "claude" && words.includes("--version"))
+      sandbox.processes.add("child of claude --version");
+    return respond(sandbox, words, stdin);
+  };
 };
 
 const decodeGrant = Schema.decodeEffect(
@@ -216,6 +230,43 @@ describe(
             ],
           );
           assert.strictEqual(worker.state.sandboxes.size, 0);
+        }).pipe(Effect.scoped),
+      );
+
+    for (const [behavior, failRevoke] of [
+      ["grants no key next to a process that a check without a list left", false],
+      ["runs no check without a list in a sandbox that can still have a key", true],
+    ] as const)
+      it.live(behavior, () =>
+        Effect.gen(function* () {
+          const worker = yield* fakeWorker;
+          worker.state.models = { claude: [claude.model], codex: ["gpt-5.6-sol"] };
+          worker.state.failRevoke = failRevoke;
+          const reached = reachedByChecks(worker);
+          const sandboxes = sandboxesOf(worker);
+          leaveChildOfClaudeCheck(worker);
+          yield* Executor.pipe(
+            Effect.flatMap((cloudflare) =>
+              cloudflare.preflight(WORKER, [claude, ...otherClaudes, codex], 1),
+            ),
+            Effect.scoped,
+            Effect.provide(both(worker)),
+          );
+          assert.deepStrictEqual(
+            [...sandboxes].map(({ grants }) => grants),
+            [
+              // The child of Claude Code's own check gets only the key that Claude Code gets.
+              [{ providers: ["anthropic"], running: ["child of claude --version"] }],
+              // Both checks without a list.
+              [],
+              [{ providers: ["openai"], running: [] }],
+            ],
+          );
+          assert.deepStrictEqual(
+            reached,
+            // Node.js and the harness, for each of the four brains.
+            Array.from({ length: 8 }, () => []),
+          );
         }).pipe(Effect.scoped),
       );
 
