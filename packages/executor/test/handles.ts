@@ -1,3 +1,4 @@
+// @stub-spawner
 import { STDIN_ENVIRONMENT_PREFIX } from "@usine/agents/child-host";
 import { Deferred, Effect, Predicate, Schema, Sink, Stream } from "effect";
 import { type ChildProcess, ChildProcessSpawner } from "effect/process";
