@@ -24,6 +24,7 @@ import {
   Tracer,
 } from "effect";
 
+import { ActivityLog, activityRetentionLayer } from "../activity/activity.ts";
 import { CursorStore } from "../cursor/cursor.ts";
 import { ItemProjectionReader, ItemProjectionWriter } from "../item-projection/item-projection.ts";
 import {
@@ -173,6 +174,7 @@ export const layer = (
     EnginePersistenceError
   > = localSqliteLayer(instanceDirectory),
 ): Layer.Layer<
+  | ActivityLog
   | AttentionAcknowledgements
   | BoardMoves
   | PullRequestMerges
@@ -200,6 +202,9 @@ export const layer = (
         Layer.provide(database),
       ),
     ),
+    Layer.merge(
+      activityRetentionLayer.pipe(Layer.provide(ActivityLog.layer), Layer.provide(database)),
+    ),
     Layer.provide([NodeServices.layer, NodeCrypto.layerDigest]),
   );
 
@@ -216,6 +221,7 @@ export const observationLayer = (
     EnginePersistenceError
   > = localSqliteLayer(instanceDirectory),
 ): Layer.Layer<
+  | ActivityLog
   | AttentionAcknowledgements
   | CycleBudgets
   | ItemProjectionReader
@@ -229,6 +235,7 @@ export const observationLayer = (
   RunEngineError
 > =>
   Layer.mergeAll(
+    ActivityLog.layer,
     AttentionAcknowledgements.layer,
     CycleBudgets.layer,
     ItemProjectionReader.layer,

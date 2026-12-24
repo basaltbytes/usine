@@ -1,3 +1,4 @@
+import { type ActivityActor, type ActivityEvent, usineActor } from "@usine/core/activity";
 import { FactoryDepth, RunClosed } from "@usine/core/factory-event";
 import { jsonKey } from "@usine/core/json-key";
 import { effectMoments } from "../../database/schema.ts";
@@ -54,6 +55,8 @@ import {
   runFromRow,
   stepFromRow,
 } from "../codec.ts";
+import { memberActor } from "../../activity/model.ts";
+import { activityWrites } from "../../activity/queries.ts";
 import { attemptQueries } from "./attempts.ts";
 import { eventQueries } from "./events.ts";
 
@@ -119,6 +122,46 @@ const recordClosure = Effect.fn("FactoryEvents.recordClosure")(function* (
     .execute();
 });
 
+type ClosedState = Exclude<RunState.RunState, RunState.Open>;
+
+const failureTag = (attempt: RunSnapshot["attempts"][number] | undefined) =>
+  Option.flatMap(attempt?.outcome ?? Option.none(), (outcome) =>
+    outcome._tag === "Failed" ? Option.some(outcome.failure._tag) : Option.none(),
+  );
+
+/** Returns who closed the Run: the member who canceled it or picked its outcome, usine, or its Agent. */
+const closingActor = (state: ClosedState, closed: RunSnapshot): Option.Option<ActivityActor> => {
+  if (state._tag === "Canceled")
+    return state.reason._tag === "OperatorCanceled"
+      ? memberActor(state.reason.by)
+      : Option.some(usineActor);
+  const last = closed.attempts.at(-1);
+  // Only an outcome pick makes a Run succeed on an Attempt whose failure is resolved.
+  if (
+    state._tag === "Succeeded" &&
+    last !== undefined &&
+    Option.contains(closed.resolvedFailureAttemptId, last.id)
+  )
+    return memberActor(Option.flatMap(last.failureResolution, (resolution) => resolution.operator));
+  return Option.some({ kind: "agent", name: last?.agent ?? closed.agent.name });
+};
+
+const closingEvent = (state: ClosedState, closed: RunSnapshot): ActivityEvent => ({
+  type: "run.closed",
+  details: {
+    state: state._tag,
+    outcome: Option.getOrNull(Option.flatMap(closed.step.result, ({ outcome }) => outcome)),
+    failure: state._tag === "Failed" ? Option.getOrNull(failureTag(closed.attempts.at(-1))) : null,
+    fixRun: state._tag === "HandedOff" ? state.fixRunId : null,
+  },
+});
+
+/**
+ * Why a failed Attempt becomes resolved. An outcome pick closes the Run in the same transaction,
+ * and the activity log records that closing instead of the resolution.
+ */
+type ResolutionCause = "resolved" | "outcome-picked";
+
 const storedStateTag = jsonExtract(runs.stateJson, "$._tag");
 export const openState = inArray(storedStateTag, [...RunState.OPEN_STATE_TAGS]);
 export const unstartedState = inArray(storedStateTag, [...RunState.UNSTARTED_STATE_TAGS]);
@@ -126,6 +169,7 @@ export const unstartedState = inArray(storedStateTag, [...RunState.UNSTARTED_STA
 /** Returns the Run row queries that run on the caller's transaction. */
 export const runQueries = (database: RunDatabaseClient, record?: RecordChange) => {
   const { changedRun, changedAttempt } = changeRecorder(database, record);
+  const activity = activityWrites(database, record);
   const { attemptRows } = attemptQueries(database, record);
   const { eventRouteByRun } = eventQueries(database);
 
@@ -242,8 +286,18 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
         yield* recordMoment(runId, "handed_off");
         break;
     }
+    if (state._tag === "AwaitingCi")
+      yield* activity.appendForRun(runId, {
+        event: {
+          type: "run.waiting-for-checks",
+          details: { pullRequest: state.handoff.pullRequest, head: state.handoff.head },
+        },
+        at: yield* DateTime.now,
+        actor: Option.some(usineActor),
+      });
     if (!RunState.isOpen(state)) {
       const { snapshot: closed, subject } = yield* snapshotWithSubject(runId);
+      const closedAtTime = yield* Effect.fromOption(closed.closedAt).pipe(Effect.orDie);
       const last = closed.attempts.at(-1);
       const failure = Option.flatMap(last?.outcome ?? Option.none(), (outcome) =>
         outcome._tag === "Failed" ? Option.some(outcome.failure.message) : Option.none(),
@@ -259,7 +313,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
             loop: closed.run.loop,
             state: state._tag,
             openedAt: closed.run.openedAt,
-            closedAt: yield* Effect.fromOption(closed.closedAt).pipe(Effect.orDie),
+            closedAt: closedAtTime,
             outcome: Option.flatMap(closed.step.result, (result) => result.outcome),
             failure,
             attempts: closed.attempts.length,
@@ -276,6 +330,16 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
         },
         FactoryDepth.make(closed.factoryDepth + 1),
       );
+      yield* activity.append({
+        event: closingEvent(state, closed),
+        at: closedAtTime,
+        actor: closingActor(state, closed),
+        repository: Option.some(closed.repository),
+        itemKey: Option.some(closed.itemKey),
+        run: Option.some(runId),
+        loop: Option.some(closed.run.loop),
+        onceKey: Option.none(),
+      });
     }
     yield* changedRun(runId);
   });
@@ -291,6 +355,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     runId: RunId,
     attemptId: AttemptId,
     resolution: FailureResolution,
+    cause: ResolutionCause,
   ) {
     yield* Effect.annotateCurrentSpan({ runId, attemptId });
     yield* stopCiRerunWatch(runId);
@@ -305,6 +370,12 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
       .set({ resolvedFailureAttemptId: attemptId })
       .where(eq(runs.runId, runId))
       .execute();
+    if (cause === "resolved")
+      yield* activity.appendForRun(runId, {
+        event: { type: "run.failure-resolved", details: {} },
+        at: resolution.resolvedAt,
+        actor: memberActor(resolution.operator),
+      });
     yield* changedAttempt(attemptId);
   });
 
@@ -334,6 +405,12 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
       })
       .where(eq(runs.runId, runId))
       .execute();
+    if (Option.isSome(start) && start.value._tag !== "AfterRestart")
+      yield* activity.appendForRun(runId, {
+        event: { type: "run.retried", details: { edited: start.value._tag === "EditAndRetry" } },
+        at: yield* DateTime.now,
+        actor: memberActor(start.value.operator),
+      });
     yield* changedRun(runId);
   });
 
@@ -426,6 +503,11 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
         approver: Option.getOrNull(source.approver),
       })
       .execute();
+    yield* activity.appendForRun(runId, {
+      event: { type: "run.approved", details: {} },
+      at: approval.receivedAt,
+      actor: memberActor(source.approver),
+    });
     yield* changedRun(runId);
   });
 
@@ -462,7 +544,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
       .execute();
     const stateJson = yield* encodeRunState(RunState.Pending.make());
     const agentJson = yield* encodeAgent(submission.agent);
-    yield* database
+    const opened = yield* database
       .insert(runs)
       .values({
         runId,
@@ -476,12 +558,33 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
         agentJson: agentJson,
       })
       .onConflictDoNothing()
+      .returning({ runId: runs.runId })
       .execute();
     yield* database
       .insert(steps)
       .values({ runId, stepName: submission.step, result: null })
       .onConflictDoNothing()
       .execute();
+    if (opened.length > 0) {
+      const [again] = yield* database
+        .select({ requestedBy: runAgainEvents.requestedBy })
+        .from(runAgainEvents)
+        .where(eq(runAgainEvents.eventId, eventId))
+        .execute();
+      yield* activity.append({
+        event: { type: "run.opened", details: { approval: submission.approval === "required" } },
+        at: submission.event.receivedAt,
+        actor:
+          again === undefined
+            ? Option.some(usineActor)
+            : memberActor(Option.fromNullOr(again.requestedBy)),
+        repository: Option.some(submission.repository),
+        itemKey: Option.some(submission.itemKey),
+        run: Option.some(runId),
+        loop: Option.some(submission.loop),
+        onceKey: Option.none(),
+      });
+    }
     yield* changedRun(runId);
   });
 

@@ -1,6 +1,7 @@
 import { ItemKey } from "@usine/core/item";
+import { OperatorActor } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
-import { type Brand, Schema } from "effect";
+import { type Brand, Effect, Schema } from "effect";
 
 const LabelNames = Schema.Array(Schema.NonEmptyString);
 
@@ -33,4 +34,8 @@ export class BoardMoveRecord extends Schema.Class<
   added: LabelNames.check(Schema.isNonEmpty()),
   /** The labels requested for removal, including labels already absent. */
   removed: LabelNames,
+  /** The member who moved the task, or `None` for a move that an earlier version recorded. */
+  movedBy: Schema.OptionFromNullOr(OperatorActor).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
 }) {}

@@ -6,6 +6,7 @@ import { DateTime, Effect, FileSystem, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
+import { ActivityLog } from "../../src/activity/activity.ts";
 import { AttentionAcknowledgements } from "../../src/attention/attention.ts";
 import { BoardMoves } from "../../src/board-moves/board-moves.ts";
 import { PullRequestMerges } from "../../src/pull-request-merges/pull-request-merges.ts";
@@ -84,6 +85,7 @@ export const sqliteAdapter: PersistenceAdapter = {
     const openDeclaring = (pools: ReadonlyArray<PoolDescriptor>) =>
       Layer.fresh(
         Layer.mergeAll(
+          ActivityLog.layer,
           AttentionAcknowledgements.layer,
           BoardMoves.layer,
           PullRequestMerges.layer,

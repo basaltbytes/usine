@@ -1,6 +1,6 @@
 import type { ItemKey } from "@usine/core/item";
 import { and, asc, eq, gte } from "drizzle-orm";
-import { Context, type DateTime, Effect, Layer, Schema } from "effect";
+import { Context, type DateTime, Effect, Layer, Option, Schema } from "effect";
 import { RunDatabase } from "../database/database.ts";
 import { boardMoves } from "../database/schema.ts";
 import { EnginePersistenceError } from "../engine/error.ts";
@@ -15,6 +15,7 @@ const BoardMoveRow = Schema.Struct({
   toLane: BoardMoveRecord.fields.toLane,
   added: BoardMoveRecord.fields.added,
   removed: BoardMoveRecord.fields.removed,
+  movedBy: BoardMoveRecord.fields.movedBy,
 });
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(BoardMoveRow));
@@ -43,6 +44,7 @@ const makeBoardMoves = Effect.gen(function* () {
           toLane: move.toLane,
           addedJson: addedJson,
           removedJson: removedJson,
+          movedBy: Option.getOrNull(move.movedBy),
         })
         .execute();
       yield* Effect.logDebug("Recorded a Board move before writing its labels", {
@@ -64,6 +66,7 @@ const makeBoardMoves = Effect.gen(function* () {
           toLane: boardMoves.toLane,
           added: boardMoves.addedJson,
           removed: boardMoves.removedJson,
+          movedBy: boardMoves.movedBy,
         })
         .from(boardMoves)
         .where(and(eq(boardMoves.itemKey, itemKey), gte(boardMoves.movedAt, encodeDateTime(since))))
