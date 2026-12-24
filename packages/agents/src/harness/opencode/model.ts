@@ -1,4 +1,5 @@
 import { type BrainSpec, Harness } from "@usine/core/agent/brain";
+import type { ModelProvider } from "@usine/core/agent/provider";
 import { Effect, Option } from "effect";
 import { PoolUnavailableError, UnknownModelError, UnsupportedEffortError } from "../../runtime.ts";
 import type { ModelChoice } from "../harness.ts";
@@ -26,20 +27,13 @@ export const modelChoice = Effect.fn("OpenCode.modelChoice")(function* (brain: B
 });
 
 /**
- * Checks `brain` against the models that OpenCode lists for `choice`'s provider in directory `cwd`,
- * or in its own directory without one, which needs no provider request. Returns the session's
- * model with the reasoning variant for its effort. Fails with `UnknownModelError` for a model that
- * OpenCode doesn't list, `PoolUnavailableError` for one that it turned off, and
- * `UnsupportedEffortError` for an effort that it has no variant for.
+ * Reads the models that OpenCode lists in directory `cwd`, or in its own directory without one,
+ * which needs no provider request.
  */
-export const checkModel = Effect.fn("OpenCode.checkModel")(function* (
+export const listModels = Effect.fn("OpenCode.listModels")(function* (
   api: OpenCodeApi,
-  brain: BrainSpec,
-  choice: ModelChoice,
   cwd: Option.Option<string>,
 ) {
-  const provider = choice.provider.id;
-  yield* Effect.annotateCurrentSpan({ model: brain.model, effort: brain.effort, provider });
   const { data } = yield* api.read(
     Models,
     "launch",
@@ -49,7 +43,42 @@ export const checkModel = Effect.fn("OpenCode.checkModel")(function* (
       onSome: (directory) => `/api/model?${query("location[directory]", directory)}`,
     }),
   );
-  const model = data.find(({ providerID, id }) => providerID === provider && id === choice.model);
+  return data;
+});
+
+/** The models that OpenCode lists. */
+type ListedModels = (typeof Models.Type)["data"];
+
+/**
+ * Returns every model name that selects one of the models of `provider` in `listed`: its ID after
+ * the provider, and the ID alone for the provider that OpenCode uses without a prefix.
+ */
+export const openCodeModelNames = (
+  listed: ListedModels,
+  provider: ModelProvider,
+): ReadonlyArray<string> =>
+  listed
+    .filter(({ providerID }) => providerID === provider.id)
+    .flatMap(({ id }) =>
+      provider.id === opencode.providers[0]?.id && !id.includes("/")
+        ? [`${provider.id}/${id}`, id]
+        : [`${provider.id}/${id}`],
+    );
+
+/**
+ * Checks `brain` against `listed`, the models that OpenCode lists for `choice`'s provider. Returns
+ * the session's model with the reasoning variant for its effort. Fails with `UnknownModelError` for
+ * a model that OpenCode doesn't list, `PoolUnavailableError` for one that it turned off, and
+ * `UnsupportedEffortError` for an effort that it has no variant for.
+ */
+export const checkListedModel = Effect.fn("OpenCode.checkListedModel")(function* (
+  listed: ListedModels,
+  brain: BrainSpec,
+  choice: ModelChoice,
+) {
+  const provider = choice.provider.id;
+  yield* Effect.annotateCurrentSpan({ model: brain.model, effort: brain.effort, provider });
+  const model = listed.find(({ providerID, id }) => providerID === provider && id === choice.model);
   if (model === undefined) {
     yield* Effect.logError("OpenCode has no model for the brain", {
       model: brain.model,
@@ -89,4 +118,15 @@ export const checkModel = Effect.fn("OpenCode.checkModel")(function* (
     });
   }
   return { providerID: provider, id: choice.model, variant };
+});
+
+/** Checks `brain` as `checkListedModel` does, against the models that OpenCode lists in `cwd`. */
+export const checkModel = Effect.fn("OpenCode.checkModel")(function* (
+  api: OpenCodeApi,
+  brain: BrainSpec,
+  choice: ModelChoice,
+  cwd: Option.Option<string>,
+) {
+  const listed = yield* listModels(api, cwd);
+  return yield* checkListedModel(listed, brain, choice);
 });

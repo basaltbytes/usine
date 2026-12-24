@@ -1,6 +1,8 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { HarnessModels } from "@usine/core/agent/capability";
+import { openai } from "@usine/core/agent/provider";
 import { ChildSession } from "@usine/core/agent/session";
 import { WorkerName } from "@usine/core/worker";
 import {
@@ -81,7 +83,11 @@ const ProbeConfig = Schema.fromJsonString(
   }),
 );
 
-const preflight = (model: string, credential: CredentialRoute) =>
+const preflight = (
+  model: string,
+  credential: CredentialRoute,
+  unlistedModel: ProbeTarget["unlistedModel"] = "refuse",
+) =>
   Effect.gen(function* () {
     const server = yield* scriptedServer;
     const readiness = yield* Effect.gen(function* () {
@@ -100,6 +106,7 @@ const preflight = (model: string, credential: CredentialRoute) =>
           credential,
           worker: WorkerName.make("model-worker"),
           machine: Option.none(),
+          unlistedModel,
         }),
       );
     }).pipe(
@@ -270,6 +277,33 @@ describe("OpenCode model check", () => {
       assert(readiness._tag === "HarnessUnavailableError");
       assert.include(readiness.message, 'OpenCode has no model "gpt-missing"');
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "passes a model that OpenCode doesn't list when the caller allows it, with the list",
+    () =>
+      Effect.gen(function* () {
+        const { readiness } = yield* preflight("gpt-missing", "api-key", "allow");
+        assert(readiness._tag === "HarnessReady");
+        assert.deepStrictEqual(
+          readiness.models,
+          Option.some(
+            HarnessModels.make({
+              harness: opencode.id,
+              provider: openai.id,
+              models: ["openai/gpt-test", "gpt-test"].map((model) => ModelId.make(model)),
+            }),
+          ),
+        );
+      }),
+  );
+
+  it.effect("refuses a provider without models even when the caller allows an unlisted model", () =>
+    Effect.gen(function* () {
+      const { readiness } = yield* preflight("opencode-go/gpt-test", "gateway-api-key", "allow");
+      assert(readiness._tag === "HarnessUnavailableError");
+      assert.strictEqual(readiness.capability, "login");
+    }),
   );
 
   it.effect("refuses a session whose effort has no OpenCode variant before creating it", () =>

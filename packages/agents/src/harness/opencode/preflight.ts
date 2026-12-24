@@ -4,11 +4,11 @@ import { Effect, Option } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { isRemoteHost } from "../../child-host/child-host.ts";
 import { probeBinary } from "../../preflight/command.ts";
-import { checkedPreflight, loginUnavailable, type ProbeTarget } from "../runtime.ts";
+import { checkedPreflight, harnessModels, loginUnavailable, type ProbeTarget } from "../runtime.ts";
 import { openCodeApi } from "./api.ts";
 import { openCodeDirectories, serveConfig, serveVariables } from "./config.ts";
 import { OPENCODE_VERSION, opencode } from "./descriptor.ts";
-import { checkModel, modelChoice } from "./model.ts";
+import { checkListedModel, listModels, modelChoice, openCodeModelNames } from "./model.ts";
 import { OpenCodeServer } from "./server.ts";
 
 /**
@@ -78,7 +78,7 @@ const check = Effect.fn("OpenCodeRuntime.check")(function* (brain: BrainSpec, ta
     baseUrl: Option.none(),
   });
   // The probe has no session, so a remote host gets no environment; the script sets OpenCode's.
-  yield* Effect.scoped(
+  return yield* Effect.scoped(
     Effect.gen(function* () {
       const connection = yield* server.open({
         host: target.host,
@@ -87,7 +87,23 @@ const check = Effect.fn("OpenCodeRuntime.check")(function* (brain: BrainSpec, ta
         sessionId: Option.none(),
         command: { command: "sh", args: ["-c", PROBE_SCRIPT, "sh", config] },
       });
-      yield* checkModel(openCodeApi(connection, Option.none()), brain, choice, Option.none());
+      const listed = yield* listModels(openCodeApi(connection, Option.none()), Option.none());
+      const offered = harnessModels(
+        brain,
+        choice.provider,
+        openCodeModelNames(listed, choice.provider),
+      );
+      if (
+        target.unlistedModel === "allow" &&
+        offered.models.length > 0 &&
+        !offered.models.includes(brain.model)
+      )
+        yield* Effect.logInfo(
+          "OpenCode doesn't list the brain's model; the preflight reports its list instead of refusing the model",
+          { model: brain.model, provider: choice.provider.id, worker: target.worker },
+        );
+      else yield* checkListedModel(listed, brain, choice);
+      return offered.models.length === 0 ? Option.none() : Option.some(offered);
     }),
   ).pipe(
     Effect.catchTags({

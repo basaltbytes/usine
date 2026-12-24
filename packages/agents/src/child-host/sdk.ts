@@ -82,7 +82,9 @@ export const sdkProcessSpawner = Effect.fn("ChildHost.sdkProcessSpawner")(functi
       const generation = yield* handle.generation;
       yield* Ref.set(retained, Option.isSome(generation));
       stop = Effect.gen(function* () {
-        if (yield* lifecycle.isStopping) return;
+        // The SDK also stops the child some time after its query closes. By then, the closed scope
+        // has stopped the child.
+        if (scope.state._tag === "Closed" || (yield* lifecycle.isStopping)) return;
         yield* handle.kill();
       }).pipe(
         Effect.catch((cause) =>

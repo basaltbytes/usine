@@ -6,6 +6,33 @@ import type { SessionSpec } from "../contract.ts";
 import type { CodexClient, CodexConnection } from "./app-server.ts";
 import { decodeResponse } from "./codec.ts";
 
+/** A model of the app server's catalog. */
+type CodexModel = (typeof ModelListResponse.Type.data)[number];
+
+/** Reads every page of the app server's model catalog, with the models that Codex hides. */
+export const listCodexModels = Effect.fn("Codex.listModels")(function* (
+  connection: CodexConnection,
+  client: CodexClient,
+) {
+  const models: Array<CodexModel> = [];
+  let cursor: string | null = null;
+  do {
+    const params: ModelListParams = { cursor, includeHidden: true, limit: 100 };
+    const encodedModelListParams = yield* Schema.encodeEffect(Schema.toCodecJson(ModelListParams))(
+      params,
+    ).pipe(Effect.orDie);
+    const response = yield* connection.request("launch", "model/list", encodedModelListParams);
+    const page = yield* decodeResponse(ModelListResponse, "launch", client, "model list", response);
+    models.push(...page.data);
+    cursor = page.nextCursor ?? null;
+  } while (cursor !== null);
+  return models;
+});
+
+/** Returns every model name that `checkCodexModel` accepts from `models`. */
+export const codexModelNames = (models: ReadonlyArray<CodexModel>): ReadonlyArray<string> =>
+  models.flatMap(({ id, model }) => [id, model]);
+
 /**
  * Checks the brain of `spec` against the app server's model catalog. Returns the reasoning effort
  * to send for the model, and fails for a model or effort that Codex doesn't offer. An empty catalog,
@@ -19,18 +46,7 @@ export const checkCodexModel = Effect.fn("Codex.checkModel")(function* (
   spec: SessionSpec,
   cliVersion: Option.Option<string>,
 ) {
-  const models: Array<(typeof ModelListResponse.Type.data)[number]> = [];
-  let cursor: string | null = null;
-  do {
-    const params: ModelListParams = { cursor, includeHidden: true, limit: 100 };
-    const encodedModelListParams = yield* Schema.encodeEffect(Schema.toCodecJson(ModelListParams))(
-      params,
-    ).pipe(Effect.orDie);
-    const response = yield* connection.request("launch", "model/list", encodedModelListParams);
-    const page = yield* decodeResponse(ModelListResponse, "launch", client, "model list", response);
-    models.push(...page.data);
-    cursor = page.nextCursor ?? null;
-  } while (cursor !== null);
+  const models = yield* listCodexModels(connection, client);
   const requestedModel = spec.session.brain.model;
   const effort = spec.session.brain.effort === "off" ? "none" : spec.session.brain.effort;
   if (models.length === 0) {

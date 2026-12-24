@@ -52,6 +52,6 @@ const check = Effect.fn("PiRuntime.check")(function* (brain: BrainSpec, target: 
 export const piPreflight = Effect.gen(function* () {
   const context = yield* Effect.context<PiSdk>();
   return checkedPreflight((brain, target) =>
-    check(brain, target).pipe(Effect.provideContext(context)),
+    check(brain, target).pipe(Effect.as(Option.none()), Effect.provideContext(context)),
   );
 });

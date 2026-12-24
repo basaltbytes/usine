@@ -1,5 +1,6 @@
-import { type Brand, Schema } from "effect";
-import { Harness } from "./brain.ts";
+import { type Brand, Effect, Schema } from "effect";
+import { Harness, ModelId } from "./brain.ts";
+import { ModelProviderId } from "./provider/provider.ts";
 
 /** A harness prerequisite that the operator must provision; a missing one is never retried. */
 export const HarnessCapability = Schema.Literals(["binary", "version", "login"]);
@@ -18,6 +19,19 @@ export class HarnessUnavailableError extends Schema.TaggedError<
   message: Schema.NonEmptyString,
 }) {}
 
+/** The models of one provider that a harness offers on a Worker. */
+export class HarnessModels extends Schema.Class<
+  HarnessModels,
+  Brand.Brand<"@usine/core/agent/capability/HarnessModels">
+>("@usine/core/HarnessModels")({
+  /** The coding-agent CLI that listed the models. */
+  harness: Harness,
+  /** The provider whose models the harness listed; it lists other providers separately. */
+  provider: ModelProviderId,
+  /** Every model name that a launch of the harness accepts, aliases included. */
+  models: Schema.Array(ModelId),
+}) {}
+
 /** The result of a verify-only probe that found the harness available on the Worker. */
 export class HarnessReady extends Schema.TaggedClass<
   HarnessReady,
@@ -25,6 +39,11 @@ export class HarnessReady extends Schema.TaggedClass<
 >()("HarnessReady", {
   /** The coding-agent CLI whose prerequisites passed verification. */
   harness: Harness,
+  /** The models that the harness offers, or `None` if the probe read no list. */
+  models: Schema.Option(HarnessModels).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+    Schema.withDecodingDefaultKey(Effect.succeedNone),
+  ),
 }) {}
 
 /** The result of a harness preflight, without credentials or account identity. */

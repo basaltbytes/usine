@@ -1,11 +1,16 @@
 import { BrainSpec } from "@usine/core/agent/brain";
+import { anthropic } from "@usine/core/agent/provider";
 import { Effect, Option, Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
-import { checkedPreflight, loginUnavailable, type ProbeTarget } from "../runtime.ts";
-import { isRemoteHost } from "../../child-host/child-host.ts";
+import { checkedPreflight, harnessModels, loginUnavailable, type ProbeTarget } from "../runtime.ts";
+import { type ChildHost, isRemoteHost } from "../../child-host/child-host.ts";
 import { probeBinary, probeFailed, probeOutput } from "../../preflight/command.ts";
+import { sdkProcessSpawner } from "../../child-host/sdk.ts";
+import { HostLoginLock, SessionOperationError } from "../../runtime.ts";
 import { claude } from "./descriptor.ts";
-import { HostLoginLock } from "../../runtime.ts";
+import { claudeModelNames } from "./model.ts";
+import { AsyncInput, ClaudeSdk } from "./sdk.ts";
+
 const ClaudeAuthentication = Schema.Struct({
   loggedIn: Schema.Boolean,
   authMethod: Schema.String,
@@ -63,13 +68,74 @@ const check = Effect.fn("ClaudeRuntime.check")(function* (brain: BrainSpec, targ
     );
 });
 
+/**
+ * Lists the models that Claude Code offers on the worker, as a launch reads them. Starts Claude
+ * Code in `/` without a prompt, tools, MCP servers, or hooks, so the read sends no model request.
+ */
+const readModels = Effect.fn("ClaudeRuntime.readModels")(function* (
+  brain: BrainSpec,
+  target: ProbeTarget,
+  host: ChildHost,
+) {
+  yield* Effect.annotateCurrentSpan({ worker: target.worker, credential: target.credential });
+  const sdk = yield* ClaudeSdk;
+  const owner = yield* sdkProcessSpawner({
+    host,
+    cwd: "/",
+    sessionId: Option.none(),
+    environment: target.environment,
+  });
+  const input = new AsyncInput();
+  const query = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      sdk.open(
+        input,
+        {
+          cwd: "/",
+          env: { ...target.environment },
+          pathToClaudeCodeExecutable: "claude",
+          permissionMode: "dontAsk",
+          persistSession: false,
+          settings: { disableAllHooks: true },
+          settingSources: ["user"],
+          // A remote child without a session ID takes no environment, and the SDK adds only names
+          // for itself. The credential comes from the host's stdin environment.
+          spawnClaudeCodeProcess: (options) =>
+            owner.spawn(isRemoteHost(host) ? { ...options, env: {} } : options),
+          strictMcpConfig: true,
+          tools: [],
+        },
+        [],
+      ),
+    ),
+    (query) =>
+      Effect.sync(() => {
+        input.end();
+        query.close();
+      }),
+  );
+  const models = yield* Effect.tryPromise({
+    try: () => query.supportedModels(),
+    catch: (cause) =>
+      SessionOperationError.make({
+        operation: "launch",
+        sessionId: Option.none(),
+        message: "Claude model discovery failed",
+        cause,
+      }),
+  }).pipe(Effect.catch((error) => owner.diagnose(error).pipe(Effect.flatMap(Effect.fail))));
+  return harnessModels(brain, anthropic, claudeModelNames(models));
+}, Effect.scoped);
+
 /** Serializes host-login checks with child startup; lock waits precede the probe deadline. */
 export const claudePreflight = Effect.gen(function* () {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const context = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | ClaudeSdk>();
   const logins = yield* HostLoginLock;
-  const preflight = checkedPreflight((brain, target) =>
-    check(brain, target).pipe(
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+  const preflight = checkedPreflight(
+    (brain, target) =>
+      check(brain, target).pipe(Effect.as(Option.none()), Effect.provideContext(context)),
+    Option.some((brain, target, host) =>
+      readModels(brain, target, host).pipe(Effect.provideContext(context)),
     ),
   );
   return Effect.fn("ClaudeRuntime.preflight")(function* (brain: BrainSpec, target: ProbeTarget) {

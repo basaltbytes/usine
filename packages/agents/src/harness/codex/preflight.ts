@@ -1,15 +1,18 @@
 import { BrainSpec, Harness } from "@usine/core/agent/brain";
 import { HarnessUnavailableError } from "@usine/core/agent/capability";
+import { openai } from "@usine/core/agent/provider";
 import { Effect, Option } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { homedir } from "node:os";
-import { checkedPreflight, loginUnavailable, type ProbeTarget } from "../runtime.ts";
-import { isRemoteHost } from "../../child-host/child-host.ts";
+import { checkedPreflight, harnessModels, loginUnavailable, type ProbeTarget } from "../runtime.ts";
+import { type ChildHost, isRemoteHost } from "../../child-host/child-host.ts";
 import { probeBinary } from "../../preflight/command.ts";
 import { WorkingDirectory } from "../../runtime.ts";
-import { CodexAppServer, codexConfigArgs } from "./app-server.ts";
+import { CodexAppServer, type CodexClient, codexConfigArgs } from "./app-server.ts";
 import { initializeCodex, verifyCodexAccount } from "./account.ts";
 import { codex } from "./descriptor.ts";
+import { codexModelNames, listCodexModels } from "./model.ts";
+
 /**
  * The accepted Codex CLI versions: the installed release, then the release that recorded the Codex
  * replay fixtures.
@@ -28,8 +31,25 @@ export const unsupportedCodexVersion = (version: string): Option.Option<HarnessU
         }),
       );
 
+/** Returns a scoped connection to the worker's app server, initialized for requests. */
+const openServer = Effect.fn("CodexRuntime.openPreflightServer")(function* (
+  target: ProbeTarget,
+  host: ChildHost,
+) {
+  yield* Effect.annotateCurrentSpan({ worker: target.worker });
+  const server = yield* CodexAppServer;
+  const client: CodexClient = {
+    cwd: WorkingDirectory.make(homedir()),
+    sessionId: Option.none(),
+    environment: target.environment,
+    host,
+  };
+  const connection = yield* server.open(client);
+  yield* initializeCodex(connection);
+  return { client, connection };
+});
+
 const check = Effect.fn("CodexRuntime.check")(function* (brain: BrainSpec, target: ProbeTarget) {
-  const { host, environment } = target;
   yield* Effect.annotateCurrentSpan({
     harness: brain.harness,
     model: brain.model,
@@ -37,7 +57,7 @@ const check = Effect.fn("CodexRuntime.check")(function* (brain: BrainSpec, targe
   });
   const probe = (command: string, args: ReadonlyArray<string>) =>
     probeBinary(codex, target, command, args);
-  if (isRemoteHost(host)) yield* probe("node", ["--version"]);
+  if (isRemoteHost(target.host)) yield* probe("node", ["--version"]);
   const version = yield* probe("codex", [...codexConfigArgs, "--version"]);
   const unsupported = unsupportedCodexVersion(version);
   if (Option.isSome(unsupported)) return yield* unsupported.value;
@@ -51,14 +71,7 @@ const check = Effect.fn("CodexRuntime.check")(function* (brain: BrainSpec, targe
   }
   yield* Effect.scoped(
     Effect.gen(function* () {
-      const server = yield* CodexAppServer;
-      const connection = yield* server.open({
-        cwd: WorkingDirectory.make(homedir()),
-        sessionId: Option.none(),
-        environment,
-        host,
-      });
-      yield* initializeCodex(connection);
+      const { connection } = yield* openServer(target, target.host);
       yield* verifyCodexAccount(connection, brain.model);
     }),
   ).pipe(
@@ -66,10 +79,26 @@ const check = Effect.fn("CodexRuntime.check")(function* (brain: BrainSpec, targe
   );
 });
 
+/** Lists the models of the app server's catalog, as a launch reads them. */
+const readModels = Effect.fn("CodexRuntime.readModels")(function* (
+  brain: BrainSpec,
+  target: ProbeTarget,
+  host: ChildHost,
+) {
+  yield* Effect.annotateCurrentSpan({ worker: target.worker, credential: target.credential });
+  const { client, connection } = yield* openServer(target, host);
+  const models = yield* listCodexModels(connection, client);
+  return harnessModels(brain, openai, codexModelNames(models));
+}, Effect.scoped);
+
 /** Captures the process and account services used by Codex preflight. */
 export const codexPreflight = Effect.gen(function* () {
   const context = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | CodexAppServer>();
-  return checkedPreflight((brain, target) =>
-    check(brain, target).pipe(Effect.provideContext(context)),
+  return checkedPreflight(
+    (brain, target) =>
+      check(brain, target).pipe(Effect.as(Option.none()), Effect.provideContext(context)),
+    Option.some((brain, target, host) =>
+      readModels(brain, target, host).pipe(Effect.provideContext(context)),
+    ),
   );
 });
