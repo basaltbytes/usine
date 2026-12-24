@@ -180,9 +180,10 @@ fn session_commands_target_the_live_attempt_on_the_page_and_transcript_drawer() 
         let (mut rt, mut rx) = build_scene_runtime(scene);
         let mut expected = vec!["Cancel run", "Pause session"];
         if scene == "run-drawer" {
-            assert_eq!(commands(&mut rt, ""), ["Cancel run", "Open Closed"]);
+            let beside = ["Open Closed", "Open run page"];
+            assert_eq!(commands(&mut rt, ""), ["Cancel run", beside[0], beside[1]]);
             rt.state.run_drawer.as_mut().unwrap().tab = RunDrawerTab::Transcript;
-            expected.push("Open Closed");
+            expected.extend(beside);
         }
         assert_eq!(commands(&mut rt, ""), expected);
         rt.state.active_run.as_mut().unwrap().composer_input = TextEdit::new("Continue");
@@ -236,7 +237,10 @@ fn read_only_runs_never_offer_state_specific_actions() {
     // The board stays in reach beside the drawer.
     for (scene, expected) in [
         ("run", &["Run actions"][..]),
-        ("run-drawer", &["Run actions", "Open Closed"]),
+        (
+            "run-drawer",
+            &["Run actions", "Open Closed", "Open run page"],
+        ),
     ] {
         let (mut rt, _rx) = build_scene_runtime(scene);
         rt.state

@@ -5,6 +5,7 @@ use std::net::Ipv6Addr;
 use rune::Tx;
 use usine_rune_core::api::types::{FactoryOverview, ProjectView};
 
+use crate::commands::page_call;
 use crate::state::{AppState, Route};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -308,7 +309,7 @@ pub fn open_markdown_link(state: &mut AppState, url: &str, tx: &mut Tx) {
     if let Some(route) = resolve_in_app_route(url, state.ui_url(), projects) {
         state.close_conversation_panel();
         state.close_run_drawer();
-        state.request_navigate_tx(route, tx);
+        state.follow_link_at_once(page_call(&route), tx);
         return;
     }
     open_external_url(state, url, tx);

@@ -2,6 +2,7 @@
 //! `CiHandoffLine`, `FailureNote`, `StallNote`, `StallAction`, and `RetryButton` matching
 //! `apps/web/src/features/projects/components/card/`.
 
+use crate::commands::task_target;
 use crate::ui::components::read::DetailPrefetch;
 mod status;
 
@@ -13,7 +14,7 @@ use usine_rune_core::api::types::{
     is_settled_item_state,
 };
 
-use crate::state::{AppState, BoardDragState, BoardMovePhase, Route, full_time_label};
+use crate::state::{AppState, BoardDragState, BoardMovePhase, full_time_label};
 use crate::theme::{UsineTheme, tone_border};
 use crate::ui::board::{commit_board_move, menu::card_menu_trigger};
 use crate::ui::components::{
@@ -231,13 +232,9 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
             );
         });
     } else {
-        let repo = item.repository.clone();
-        frame = frame.on_press(move |s: &mut AppState| {
-            s.navigate(Route::TaskDetail {
-                project: pid.clone(),
-                repository: repo.clone(),
-                number: orig_num,
-            });
+        let command = task_target(&pid, &item.repository, orig_num);
+        frame = frame.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            s.follow_link(command.clone(), tx);
         });
     }
 
@@ -407,11 +404,7 @@ fn handle_card_drag(
                     || d.h <= 0.0
                     || (d.x >= 0.0 && d.x <= d.w && d.y >= 0.0 && d.y <= d.h);
                 if !d.cancelled() && inside_card {
-                    s.navigate(Route::TaskDetail {
-                        project: project_id.to_owned(),
-                        repository: item.repository.clone(),
-                        number: orig_num,
-                    });
+                    s.follow_link(task_target(project_id, &item.repository, orig_num), tx);
                 } else {
                     tx.live_only();
                 }

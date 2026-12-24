@@ -1,6 +1,6 @@
 use crate::commands::page::{self, PageControl};
-use crate::commands::{CommandId, ids};
-use crate::state::{AppState, Route, RunEditFormState, RunEditIntent, TaskState};
+use crate::commands::{CommandId, ids, run_page_target};
+use crate::state::{AppState, RunEditFormState, RunEditIntent, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::surface_card;
@@ -55,16 +55,15 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme.colors.text,
                 None,
                 theme,
-                move |s: &mut AppState| {
+                move |s: &mut AppState, tx: &mut Tx| {
                     close_step_menu(s);
-                    s.open_run_drawer(rid_drawer.clone());
+                    s.follow_link(ids::RUN_OPEN.on(rid_drawer.as_str()), tx);
                 },
             )
             .prefetch_run(&run.id),
         );
 
-        let rid_page = run.id.clone();
-        let pid = project_id.to_owned();
+        let run_page = run_page_target(Some(project_id), &run.id);
         menu = menu.child(
             step_menu_item(
                 None,
@@ -73,12 +72,9 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme.colors.text,
                 None,
                 theme,
-                move |s: &mut AppState| {
+                move |s: &mut AppState, tx: &mut Tx| {
                     close_step_menu(s);
-                    s.navigate(Route::RunDetail {
-                        project: Some(pid.clone()),
-                        run_id: rid_page.clone(),
-                    });
+                    s.follow_link(run_page.clone(), tx);
                 },
             )
             .prefetch_run(&run.id),
@@ -111,7 +107,7 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme.colors.text,
                 None,
                 theme,
-                move |s: &mut AppState| {
+                move |s: &mut AppState, _: &mut Tx| {
                     close_step_menu(s);
                     s.start_run_action(&rid, RunActionKind::Approve, "Approving…");
                 },
@@ -128,7 +124,7 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme.colors.text,
                 Some(tip),
                 theme,
-                move |s: &mut AppState| {
+                move |s: &mut AppState, _: &mut Tx| {
                     close_step_menu(s);
                     s.start_run_action(&rid, RunActionKind::Retry, "Retrying…");
                 },
@@ -145,7 +141,7 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme.colors.text,
                 None,
                 theme,
-                move |s: &mut AppState| {
+                move |s: &mut AppState, _: &mut Tx| {
                     close_step_menu(s);
                     if let Some(active) = s.active_task.as_mut() {
                         active.step_confirm_cancel = None;
@@ -178,7 +174,7 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme.colors.text,
                 None,
                 theme,
-                move |s: &mut AppState| {
+                move |s: &mut AppState, _: &mut Tx| {
                     close_step_menu(s);
                     if s.run_busy(&rid) {
                         return;
@@ -199,7 +195,7 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme.colors.text,
                 None,
                 theme,
-                move |s: &mut AppState| {
+                move |s: &mut AppState, _: &mut Tx| {
                     close_step_menu(s);
                     if let Some(active) = s.active_task.as_mut() {
                         active.step_confirm_cancel = None;
@@ -245,7 +241,7 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme.colors.text,
                 None,
                 theme,
-                move |s: &mut AppState| {
+                move |s: &mut AppState, _: &mut Tx| {
                     close_step_menu(s);
                     let action = RunActionKind::ResolveFailure {
                         attempt_id: aid.clone(),
@@ -264,7 +260,7 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme.colors.run_failed,
                 None,
                 theme,
-                move |s: &mut AppState| {
+                move |s: &mut AppState, _: &mut Tx| {
                     close_step_menu(s);
                     if let Some(active) = s.active_task.as_mut() {
                         active.step_editing = None;
@@ -320,7 +316,7 @@ fn step_menu_item(
     ink: Color,
     tip: Option<String>,
     theme: &UsineTheme,
-    on_press: impl Fn(&mut AppState) + Clone + 'static,
+    on_press: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
 ) -> El {
     let mut item = row()
         .key(key)
@@ -337,10 +333,8 @@ fn step_menu_item(
                 .color(ink),
         );
     item = match command {
-        Some(command) => item.page_press(command, label, move |s: &mut AppState, _: &mut Tx| {
-            on_press(s)
-        }),
-        None => item.on_press(on_press),
+        Some(command) => item.page_press(command, label, on_press),
+        None => item.on_press_tx(on_press),
     };
     if let Some(help) = tip {
         item = item.help(help);

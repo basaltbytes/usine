@@ -1,0 +1,546 @@
+//! The commands that open pages, and the targets that name one page of many.
+//!
+//! [`page_call`] gives the command of any page.
+
+use rune::Tx;
+use usine_rune_core::api::types::OperatorView;
+
+use super::first_party::{no_surface_over_page, primary, starts_conversations};
+use super::{Command, CommandCall, CommandId, CommandScope, Outcome, Section, Target, ids};
+use crate::state::{AppState, Destination, Route};
+use crate::ui::settings::agents::loop_project_target;
+use crate::ui::shell;
+
+const SCOPE: CommandScope = CommandScope(());
+
+pub(super) fn commands() -> Vec<Command> {
+    let mut commands = destinations();
+    commands.extend(row_commands());
+    commands.extend(settings_commands());
+    commands.extend(surface_commands());
+    commands
+}
+
+/// The command that opens `route`.
+pub(crate) fn page_call(route: &Route) -> CommandCall {
+    let project_page = |id: CommandId, project: &String| id.on(project.as_str());
+    match route {
+        Route::Overview => ids::NAV_OVERVIEW.into(),
+        Route::Board { project } => project_page(ids::NAV_BOARD, project),
+        Route::Tasks { project } => project_page(ids::NAV_TASKS, project),
+        Route::TaskDetail {
+            project,
+            repository,
+            number,
+        } => task_target(project, repository, *number),
+        Route::RunDetail { project, run_id } => run_page_target(project.as_deref(), run_id),
+        Route::Loops { project } => project_page(ids::NAV_LOOPS, project),
+        Route::Conversations => ids::NAV_CONVERSATIONS.into(),
+        Route::Setup => ids::NAV_SETUP.into(),
+        Route::NewProject => ids::PROJECT_NEW.into(),
+        Route::ProjectSettings { project } => project_page(ids::NAV_PROJECT_SETTINGS, project),
+        Route::ProjectRepository {
+            project,
+            repository,
+        } => repository_target(Some(project), repository),
+        Route::ProjectAccess { project } => project_page(ids::NAV_PROJECT_ACCESS, project),
+        Route::ProjectBinding { project, binding } => binding_target(Some(project), binding),
+        Route::ProjectHistory { project } => project_page(ids::NAV_PROJECT_HISTORY, project),
+        Route::Agents => ids::NAV_AGENTS.into(),
+        Route::AgentDetail { agent } => ids::AGENT_OPEN.on(agent.as_str()),
+        Route::Workers => ids::NAV_WORKERS.into(),
+        Route::WorkerDetail { worker } => ids::WORKER_OPEN.on(worker.as_str()),
+        Route::Plugins => ids::NAV_PLUGINS.into(),
+        Route::PluginDetail { name } => ids::PLUGIN_OPEN.on(name.as_str()),
+        Route::Members => ids::NAV_MEMBERS.into(),
+        Route::InstanceSettings => ids::NAV_SETTINGS.into(),
+        Route::NewInstanceRule => ids::RULE_NEW.into(),
+        Route::InstanceRule { rule } => ids::RULE_OPEN.on(rule.as_str()),
+        Route::InstanceRepository { repository } => repository_target(None, repository),
+        Route::InstanceAccess => ids::NAV_ACCESS.into(),
+        Route::InstanceBinding { binding } => binding_target(None, binding),
+        Route::InstanceHistory => ids::NAV_HISTORY.into(),
+        Route::Tokens => ids::NAV_TOKENS.into(),
+    }
+}
+
+fn destination(
+    id: CommandId,
+    title: &'static str,
+    subtitle: &'static str,
+    route: Route,
+    shows: fn(&AppState) -> bool,
+) -> Command {
+    Command::new(id, title, move |s, tx| {
+        s.open_page(SCOPE, route.clone(), tx);
+    })
+    .subtitle(subtitle)
+    .section(Section::Destinations)
+    .available(move |s| s.can_read_overview() && shows(s))
+    .when(no_surface_over_page)
+}
+
+fn project_page(
+    id: CommandId,
+    title: &'static str,
+    subtitle: &'static str,
+    route: fn(String) -> Route,
+    shows: fn(&AppState, &str) -> bool,
+) -> Command {
+    Command::on_target(id, move |s, project, tx| {
+        s.open_page(SCOPE, route(project.to_owned()), tx);
+    })
+    .subtitle(subtitle)
+    .section(Section::Destinations)
+    .available(AppState::can_read_overview)
+    .when(no_surface_over_page)
+    .targets(move |s| {
+        let target = |id: &str, name: &str| Target {
+            id: id.to_owned(),
+            title: format!("{name} · {title}"),
+        };
+        let mut projects: Vec<Target> = s
+            .ordered_projects()
+            .into_iter()
+            .map(|project| target(&project.project_id(), project.display_name()))
+            .collect();
+        // A page can belong to a project that Overview doesn't list. It still links to the others.
+        if let Some(open) = s.route.active_project()
+            && !projects.iter().any(|project| project.id == open)
+        {
+            let name = s.project_by_id(open).map_or(open, |p| p.display_name());
+            projects.push(target(open, name));
+        }
+        projects.retain(|project| shows(s, &project.id));
+        projects
+    })
+}
+
+/// During setup, only the instance's own pages link to one another.
+fn configures(state: &AppState) -> bool {
+    let shown = Some(OperatorView::Configuration);
+    state.shows_view(OperatorView::Configuration)
+        && (!state.in_setup() || state.route.operator_view() == shown)
+}
+
+/// An upgrade that waits links to the settings, during setup too.
+fn opens_settings(state: &AppState) -> bool {
+    let needs = state.overview.as_ref().map_or(&[][..], |o| o.needs_you());
+    let upgrade_waits = needs.iter().any(|need| need.tag() == "UpgradeDrainNeed");
+    administers(state)
+        || upgrade_waits && state.shows_view(OperatorView::Configuration) && state.is_admin()
+}
+
+fn administers(state: &AppState) -> bool {
+    configures(state) && state.is_admin()
+}
+
+fn configures_project(state: &AppState, _project: &str) -> bool {
+    state.shows_view(OperatorView::ProjectConfiguration)
+}
+
+fn destinations() -> Vec<Command> {
+    vec![
+        destination(
+            ids::NAV_OVERVIEW,
+            "Overview",
+            "Attention, active runs, and workers",
+            Route::Overview,
+            |_| true,
+        )
+        .chord(primary('1')),
+        destination(
+            ids::NAV_CONVERSATIONS,
+            "Conversations",
+            "Supervisor threads",
+            Route::Conversations,
+            AppState::shows_conversations,
+        ),
+        destination(
+            ids::NAV_SETUP,
+            "Setup",
+            "GitHub identity and providers",
+            Route::Setup,
+            |s| s.in_setup() || s.route == Route::Setup,
+        ),
+        project_page(
+            ids::NAV_BOARD,
+            "Board",
+            "Lanes and tasks",
+            |project| Route::Board { project },
+            |_, _| true,
+        ),
+        project_page(
+            ids::NAV_TASKS,
+            "Tasks",
+            "Tasks, runs, and usage",
+            |project| Route::Tasks { project },
+            |_, _| true,
+        ),
+        project_page(
+            ids::NAV_LOOPS,
+            "Loops",
+            "Triggers and pause state",
+            |project| Route::Loops { project },
+            |_, _| true,
+        ),
+        project_page(
+            ids::NAV_PROJECT_SETTINGS,
+            "Settings",
+            "Repositories and labels",
+            |project| Route::ProjectSettings { project },
+            configures_project,
+        ),
+        project_page(
+            ids::NAV_PROJECT_ACCESS,
+            "Access",
+            "Role bindings and grants",
+            |project| Route::ProjectAccess { project },
+            configures_project,
+        ),
+        project_page(
+            ids::NAV_PROJECT_HISTORY,
+            "History",
+            "Configuration revisions",
+            |project| Route::ProjectHistory { project },
+            |s, project| {
+                configures_project(s, project) && (s.is_admin() || s.can("maintain", Some(project)))
+            },
+        ),
+        destination(
+            ids::PROJECT_NEW,
+            "New project",
+            "",
+            Route::NewProject,
+            |s| !s.in_setup() && administers(s),
+        ),
+        destination(
+            ids::NAV_AGENTS,
+            "Instance · Agents",
+            "Models and personas",
+            Route::Agents,
+            administers,
+        ),
+        destination(
+            ids::NAV_WORKERS,
+            "Instance · Workers",
+            "Pools and preflight",
+            Route::Workers,
+            administers,
+        ),
+        destination(
+            ids::NAV_PLUGINS,
+            "Instance · Plugins",
+            "Installed plugins",
+            Route::Plugins,
+            administers,
+        ),
+        destination(
+            ids::NAV_MEMBERS,
+            "Instance · Members",
+            "Members and GitHub logins",
+            Route::Members,
+            |s| !s.in_setup() && s.shows_view(OperatorView::Members) && s.is_admin(),
+        ),
+        destination(
+            ids::NAV_SETTINGS,
+            "Instance · Settings",
+            "Providers, repositories, and upgrades",
+            Route::InstanceSettings,
+            opens_settings,
+        ),
+        destination(
+            ids::NAV_ACCESS,
+            "Instance · Access",
+            "Role bindings and grants",
+            Route::InstanceAccess,
+            configures,
+        ),
+        destination(
+            ids::NAV_HISTORY,
+            "Instance · History",
+            "Configuration revisions",
+            Route::InstanceHistory,
+            administers,
+        ),
+        destination(
+            ids::NAV_TOKENS,
+            "Tokens",
+            "API access tokens",
+            Route::Tokens,
+            |_| true,
+        )
+        // Without access to a project, a member still manages their own tokens.
+        .available(|s| !s.can_read_overview() || shell::lists_tokens(s)),
+    ]
+}
+
+/// A command on the item that its target names. It names no targets of its own, so the palette
+/// leaves it out: it finds tasks and runs by searching.
+fn opens<R: Outcome>(
+    id: CommandId,
+    run: impl Fn(&mut AppState, &str, &mut Tx) -> R + 'static,
+) -> Command {
+    Command::on_target(id, run)
+        .available(AppState::can_read_overview)
+        .when(no_surface_over_page)
+}
+
+/// Opens the page that `read` finds in the target.
+fn opens_route(id: CommandId, read: fn(&str) -> Option<Route>) -> Command {
+    opens(id, move |s, target, tx| {
+        if let Some(route) = read(target) {
+            s.open_page(SCOPE, route, tx);
+        }
+    })
+    .target_form(move |target| read(target).is_some())
+}
+
+/// Like [`opens_route`], for a page that only some members can access.
+fn opens_restricted(id: CommandId, read: fn(&str) -> Option<Route>) -> Command {
+    opens(id, move |s, target, tx| {
+        let Some(route) = read(target).filter(|route| s.can_access_route(route)) else {
+            return false;
+        };
+        s.open_page(SCOPE, route, tx);
+        true
+    })
+    .target_form(move |target| read(target).is_some())
+}
+
+/// Commands on one row of a list.
+fn row_commands() -> Vec<Command> {
+    vec![
+        opens_route(ids::TASK_OPEN, task_route),
+        opens(ids::RUN_OPEN, |s, target, tx| {
+            let (project, run) = run_and_project(s, target);
+            s.open_run(SCOPE, project, run, tx);
+        })
+        .target_form(names_run),
+        opens(ids::LOOP_OPEN, |s, name, tx| {
+            let Some(project) = loop_project_target(s, name) else {
+                return false;
+            };
+            let name = name.to_owned();
+            s.open_page(SCOPE, Destination::Loop { project, name }, tx);
+            true
+        }),
+        opens(ids::AGENT_OPEN, |s, agent, tx| {
+            let agent = agent.to_owned();
+            s.open_page(SCOPE, Route::AgentDetail { agent }, tx);
+        }),
+        opens(ids::WORKER_OPEN, |s, worker, tx| {
+            let worker = worker.to_owned();
+            s.open_page(SCOPE, Route::WorkerDetail { worker }, tx);
+        }),
+        opens(ids::HISTORY_OPEN, |s, target, tx| {
+            if let Some(entity) = history_entity(target) {
+                s.open_history(SCOPE, entity.project, entity.kind, entity.identifier, tx);
+            }
+        })
+        .target_form(|target| history_entity(target).is_some()),
+        opens(ids::CONVERSATION_OPEN, |s, id, tx| {
+            s.open_page(SCOPE, Destination::conversation(id), tx);
+        }),
+        Command::new(
+            ids::CONVERSATION_NEW_INSTANCE,
+            "New conversation",
+            |s, tx| {
+                s.open_page(SCOPE, s.new_instance_conversation(), tx);
+            },
+        )
+        .unlisted()
+        .available(starts_conversations)
+        .when(no_surface_over_page),
+    ]
+}
+
+/// Commands on the pages that the settings of a project or of the instance link to.
+fn settings_commands() -> Vec<Command> {
+    vec![
+        opens_restricted(ids::REPOSITORY_OPEN, repository_route),
+        opens_route(ids::BINDING_OPEN, binding_route),
+        opens(ids::BINDING_NEW, |s, login, tx| {
+            let login = (!login.is_empty()).then(|| login.to_owned());
+            s.open_page(SCOPE, Destination::NewBinding { login }, tx);
+        })
+        // Without a member, the form starts empty.
+        .default_target(|_| Some(String::new()))
+        .unlisted(),
+        opens_restricted(ids::RULE_OPEN, |rule| {
+            let rule = rule.to_owned();
+            (!rule.is_empty()).then_some(Route::InstanceRule { rule })
+        }),
+        Command::new(ids::RULE_NEW, "New rule", |s, tx| {
+            s.open_page(SCOPE, Route::NewInstanceRule, tx);
+        })
+        .unlisted()
+        .available(|s| s.can_read_overview() && s.can_access_route(&Route::NewInstanceRule))
+        .when(no_surface_over_page),
+        opens_restricted(ids::PLUGIN_OPEN, |plugin| {
+            let name = plugin.to_owned();
+            (!name.is_empty()).then_some(Route::PluginDetail { name })
+        }),
+    ]
+}
+
+/// Commands on the run drawer and the supervisor panel.
+fn surface_commands() -> Vec<Command> {
+    vec![
+        opens(ids::RUN_OPEN_PAGE, |s, target, tx| {
+            let (project, run_id) = run_and_project(s, target);
+            s.open_page(SCOPE, Route::RunDetail { project, run_id }, tx);
+        })
+        .target_form(names_run)
+        .default_target(|s| {
+            let (project, run) = s.drawer_run()?;
+            run_page_target(project.as_deref(), run).target
+        })
+        .titled(|_| "Open run page".into())
+        .section(Section::Page),
+        opens(ids::SUPERVISOR_OPEN, |s, conversation, _| {
+            s.open_supervisor(SCOPE, conversation);
+        }),
+        Command::new(
+            ids::SUPERVISOR_OPEN_PAGE,
+            "Open conversations page",
+            |s, tx| {
+                if let Some(destination) = s.panel_destination() {
+                    s.open_page(SCOPE, destination, tx);
+                }
+            },
+        )
+        .section(Section::Page)
+        .available(|s| s.can_read_overview() && s.panel_destination().is_some())
+        .when(no_surface_over_page),
+    ]
+}
+
+/// Names a run for [`ids::RUN_OPEN`] with its own project, as `core/4f2a`. Without a known
+/// project, the target starts with the slash.
+pub(crate) fn run_target(project: Option<&str>, run: &str) -> CommandCall {
+    ids::RUN_OPEN.on(format!("{}/{run}", project.unwrap_or_default()))
+}
+
+/// Names a run for [`ids::RUN_OPEN_PAGE`], in the form of [`run_target`].
+pub(crate) fn run_page_target(project: Option<&str>, run: &str) -> CommandCall {
+    ids::RUN_OPEN_PAGE.on(format!("{}/{run}", project.unwrap_or_default()))
+}
+
+fn names_run(target: &str) -> bool {
+    !target.is_empty() && !target.ends_with('/')
+}
+
+/// Reads the target that [`run_target`] writes. A run on its own is one of the project on screen.
+fn run_and_project(state: &AppState, target: &str) -> (Option<String>, String) {
+    match target.rsplit_once('/') {
+        Some((project, run)) => {
+            let project = (!project.is_empty()).then(|| project.to_owned());
+            (project, run.to_owned())
+        }
+        None => {
+            let project = state.route.active_project().map(str::to_owned);
+            (project, target.to_owned())
+        }
+    }
+}
+
+/// Names a task for [`ids::TASK_OPEN`], as `core/acme/app#142`.
+pub(crate) fn task_target(project: &str, repository: &str, number: u64) -> CommandCall {
+    ids::TASK_OPEN.on(format!("{project}/{repository}#{number}"))
+}
+
+/// Reads the target that [`task_target`] writes.
+pub(crate) fn task_route(target: &str) -> Option<Route> {
+    let (item, number) = target.rsplit_once('#')?;
+    let (project, repository) = project_and_repository(item);
+    Some(Route::TaskDetail {
+        project: project?.to_owned(),
+        repository: repository.to_owned(),
+        number: number.parse().ok()?,
+    })
+}
+
+/// Splits `core/acme/app`. The repository is the last two parts: a task of no known project goes
+/// by its repository in place of the project, which then holds a slash too.
+fn project_and_repository(target: &str) -> (Option<&str>, &str) {
+    match target.rmatch_indices('/').nth(1) {
+        Some((at, _)) => (Some(&target[..at]), &target[at + 1..]),
+        None => (None, target),
+    }
+}
+
+/// Names a repository for [`ids::REPOSITORY_OPEN`], as `core/acme/app`, or as `acme/app` for its
+/// page in the instance's settings.
+pub(crate) fn repository_target(project: Option<&str>, repository: &str) -> CommandCall {
+    ids::REPOSITORY_OPEN.on(match project {
+        Some(project) => format!("{project}/{repository}"),
+        None => repository.to_owned(),
+    })
+}
+
+fn repository_route(target: &str) -> Option<Route> {
+    let (project, repository) = project_and_repository(target);
+    let (owner, name) = repository.split_once('/')?;
+    if owner.is_empty() || name.is_empty() || project == Some("") {
+        return None;
+    }
+    let repository = repository.to_owned();
+    Some(match project {
+        Some(project) => Route::ProjectRepository {
+            project: project.to_owned(),
+            repository,
+        },
+        None => Route::InstanceRepository { repository },
+    })
+}
+
+/// Names a role binding for [`ids::BINDING_OPEN`], as `core/ada`, or as `ada` for one of the
+/// instance. One of the instance with a slash in its name starts with another slash.
+pub(crate) fn binding_target(project: Option<&str>, binding: &str) -> CommandCall {
+    ids::BINDING_OPEN.on(match project {
+        Some(project) => format!("{project}/{binding}"),
+        None if binding.contains('/') => format!("/{binding}"),
+        None => binding.to_owned(),
+    })
+}
+
+fn binding_route(target: &str) -> Option<Route> {
+    let (project, binding) = target.split_once('/').unwrap_or(("", target));
+    let binding = (!binding.is_empty()).then(|| binding.to_owned())?;
+    Some(if project.is_empty() {
+        Route::InstanceBinding { binding }
+    } else {
+        Route::ProjectBinding {
+            project: project.to_owned(),
+            binding,
+        }
+    })
+}
+
+/// Names an entity for [`ids::HISTORY_OPEN`], as `loop/core/implement@core`, or as `agent/coder`
+/// in the instance's history. There, an identifier with an `@` ends with another one.
+pub(crate) fn history_target(project: Option<&str>, kind: &str, identifier: &str) -> CommandCall {
+    ids::HISTORY_OPEN.on(match project {
+        Some(project) => format!("{kind}/{identifier}@{project}"),
+        None if identifier.contains('@') => format!("{kind}/{identifier}@"),
+        None => format!("{kind}/{identifier}"),
+    })
+}
+
+struct HistoryEntity<'a> {
+    project: Option<&'a str>,
+    kind: &'a str,
+    identifier: &'a str,
+}
+
+/// Reads the target that [`history_target`] writes.
+fn history_entity(target: &str) -> Option<HistoryEntity<'_>> {
+    let (kind, entity) = target.split_once('/')?;
+    let (identifier, project) = entity.rsplit_once('@').unwrap_or((entity, ""));
+    (!kind.is_empty() && !identifier.is_empty()).then_some(HistoryEntity {
+        project: (!project.is_empty()).then_some(project),
+        kind,
+        identifier,
+    })
+}

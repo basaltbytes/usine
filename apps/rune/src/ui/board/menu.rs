@@ -2,6 +2,7 @@
 //! submenu, and Cancel-run confirmation dialog matching
 //! `apps/web/src/features/projects/components/card/menu.tsx`.
 
+use crate::commands::ids;
 use crate::ui::components::read::DetailPrefetch;
 use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use rune_kit::{
@@ -41,8 +42,7 @@ pub fn card_menu_trigger(item: &BoardTaskView, is_open: bool, theme: &UsineTheme
         .expanded(is_open)
         .on_press(move |s: &mut AppState| {
             if s.board_ui.open_menu_item.as_deref() == Some(item_key.as_str()) {
-                s.board_ui.open_menu_item = None;
-                s.board_ui.open_menu_sub = None;
+                close_menu(s);
             } else {
                 s.board_ui.open_menu_item = Some(item_key.clone());
                 s.board_ui.open_menu_sub = None;
@@ -109,8 +109,9 @@ pub fn mount_card_menu(
                     theme.colors.text,
                     None,
                     theme,
-                    move |s: &mut AppState, _tx: &mut Tx| {
-                        s.open_run_drawer(rid.clone());
+                    move |s: &mut AppState, tx: &mut Tx| {
+                        close_menu(s);
+                        s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);
                     },
                 )
                 .prefetch_run(&current.id),
@@ -468,8 +469,9 @@ fn run_history_section(
                         .hover(theme.colors.surface)
                         .cursor(Cursor::Pointer)
                         .prefetch_run(&rid)
-                        .on_press(move |s: &mut AppState| {
-                            s.open_run_drawer(rid.clone());
+                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                            close_menu(s);
+                            s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);
                         })
                         .child(
                             text(r.loop_name.clone())

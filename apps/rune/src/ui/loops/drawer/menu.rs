@@ -7,6 +7,7 @@ use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::StoredEntity;
 
+use crate::commands::history_target;
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::loops::{source, state::DrawerOverlay};
@@ -50,6 +51,7 @@ pub(super) fn actions(
     let can_view_history =
         state.shows_view(OperatorView::ProjectConfiguration) && state.can_access_route(&history);
     let id = name.to_owned();
+    let open_history = history_target(Some(project), "loop", name);
     let mut menu = menu
         .container(col().w_full().gap(2.0))
         .item(item("edit", "Edit as text", &icons::CODE, true, theme))
@@ -60,11 +62,13 @@ pub(super) fn actions(
             can_view_history,
             theme,
         ))
-        .on_choose(move |s: &mut AppState, _, action| {
+        .on_choose_tx(move |s: &mut AppState, _, action, tx| {
             dismiss(s);
             match action {
                 "edit" => source::open(s, &id),
-                "history" => s.open_entity_history(history.clone(), "loop", &id),
+                "history" => {
+                    s.follow_link(open_history.clone(), tx);
+                }
                 "delete" => s.loops_ui.drawer_overlay = Some(DrawerOverlay::ConfirmDelete),
                 _ => {}
             }

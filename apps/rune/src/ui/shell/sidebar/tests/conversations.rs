@@ -3,8 +3,9 @@ use usine_rune_core::api::types::{Can, ConversationListEntry, TranscriptEventVie
 use usine_rune_core::commands::{ConversationCreateOrigin, ReadError};
 
 use super::*;
-use crate::state::{BoardCancelConfirm, ConversationPanelView, IssueDraft, OperationCall};
+use crate::state::{BoardCancelConfirm, IssueDraft, OperationCall};
 use crate::ui::scenes::detail::sample_run_detail;
+use crate::ui::tests::{open_page, run};
 
 fn edit_agent(rt: &mut Runtime<AppState>) {
     click(rt, "nav-agent-coding-agent");
@@ -17,8 +18,7 @@ fn unsaved_edits_hold_a_conversation_back_until_they_are_discarded() {
     let (mut rt, _rx) = mount("sidebar");
     edit_agent(&mut rt);
     let agent = rt.state.route.clone();
-    rt.state
-        .open_conversation_panel(ConversationPanelView::Thread("conv-1".to_owned()));
+    run(&mut rt.state, ids::SUPERVISOR_OPEN.on("conv-1"));
     rt.state.composer_input = TextEdit::new("Half a reply");
     refresh(&mut rt);
     assert!(rt.find("panel-conv-thread-conv-1").is_some());
@@ -26,7 +26,7 @@ fn unsaved_edits_hold_a_conversation_back_until_they_are_discarded() {
     // The panel must stay on its conversation after both ways to leave.
     command(&mut rt, 'n');
     click(&mut rt, "entity-leave-guard-stay-btn");
-    rt.update(|state, tx| state.show_conversation("conv-2".to_owned(), tx));
+    rt.update(|state, tx| assert!(state.run_command(ids::CONVERSATION_OPEN.on("conv-2"), tx)));
     refresh(&mut rt);
     click(&mut rt, "entity-leave-guard-stay-btn");
     click(&mut rt, "conv-panel-popout");
@@ -159,8 +159,7 @@ fn a_conversation_sent_from_the_panel_opens_on_the_page_that_replaced_it() {
             rt.state.active_conversation.clone().expect("conversation")
         };
         let (mut rt, _rx) = mount("sidebar");
-        rt.state
-            .open_conversation_panel(ConversationPanelView::Inbox);
+        rt.state.toggle_conversation_panel();
         rt.state.start_new_conversation_view(true);
         rt.state.new_conversation_input = TextEdit::new("Why did it stop?");
         refresh(&mut rt);
@@ -183,7 +182,9 @@ fn an_unsent_reply_survives_another_conversation_that_does_not_load() {
         ("another row", |rt| {
             click(rt, "nav-conversation-conv-2");
         }),
-        ("the page", |rt| rt.state.navigate(Route::Conversations)),
+        ("the page", |rt| {
+            open_page(&mut rt.state, Route::Conversations)
+        }),
         ("Escape from the composer", |rt| {
             command(rt, 'n');
             rt.key(KeyEvent::from(Key::Escape));
@@ -231,9 +232,8 @@ fn a_new_conversation_keeps_the_scope_it_was_written_in() {
     };
     let scope = |rt: &Runtime<AppState>| rt.state.default_new_conversation_scope();
     let write = |rt: &mut Runtime<AppState>| {
-        rt.state.navigate(board("billing"));
-        rt.state
-            .open_conversation_panel(ConversationPanelView::Inbox);
+        open_page(&mut rt.state, board("billing"));
+        rt.state.toggle_conversation_panel();
         rt.state.start_new_conversation_view(true);
         rt.state.new_conversation_input = TextEdit::new("Why did it stop?");
         refresh(rt);
@@ -248,7 +248,7 @@ fn a_new_conversation_keeps_the_scope_it_was_written_in() {
     let (mut rt, _rx) = mount("sidebar");
     write(&mut rt);
     rt.state.close_conversation_panel();
-    rt.state.navigate(board("core"));
+    open_page(&mut rt.state, board("core"));
     rt.state.start_new_conversation_view(true);
     assert_eq!(scope(&rt).as_deref(), Some("billing"));
 
@@ -258,7 +258,7 @@ fn a_new_conversation_keeps_the_scope_it_was_written_in() {
     click(&mut rt, "panel-new-conv-send");
     assert!(rt.state.new_conversation_input.text.is_empty());
     rt.state.close_conversation_panel();
-    rt.state.navigate(board("core"));
+    open_page(&mut rt.state, board("core"));
     command(&mut rt, 'n');
     let failed = BackendEvent::ConversationStartFailed {
         message: "offline".to_owned(),
@@ -306,8 +306,7 @@ fn a_conversation_that_fails_to_load_offers_a_retry_unless_it_is_gone() {
     for in_panel in [false, true] {
         if in_panel {
             click(&mut rt, "nav-overview");
-            rt.state
-                .open_conversation_panel(ConversationPanelView::Thread("conv-2".to_owned()));
+            run(&mut rt.state, ids::SUPERVISOR_OPEN.on("conv-2"));
         } else {
             click(&mut rt, "nav-conversation-conv-2");
         }
@@ -506,15 +505,14 @@ fn a_long_list_shows_the_latest_and_the_open_conversation_until_asked_for_more()
     };
     assert_eq!(listed(&rt), [0, 1, 2, 3, 4]);
     assert_eq!(node(&rt, "nav-more-conversations")["description"], "Unread");
-    rt.state
-        .open_conversation_panel(ConversationPanelView::Thread("c39".to_owned()));
+    run(&mut rt.state, ids::SUPERVISOR_OPEN.on("c39"));
     refresh(&mut rt);
     assert_eq!(listed(&rt), [0, 1, 2, 3, 4, 39]);
     assert_eq!(highlighted(&rt), ["nav-overview"]);
     rt.state.close_conversation_panel();
     refresh(&mut rt);
     assert_eq!(listed(&rt), [0, 1, 2, 3, 4]);
-    rt.update(|state, tx| state.show_conversation("c39".to_owned(), tx));
+    rt.update(|state, tx| assert!(state.run_command(ids::CONVERSATION_OPEN.on("c39"), tx)));
     refresh(&mut rt);
     assert_eq!(listed(&rt), [0, 1, 2, 3, 4, 39]);
 

@@ -10,7 +10,7 @@ use usine_rune_core::config::OperatorConfig;
 use super::{Command, CommandCall, CommandId};
 use crate::registry::Owner;
 use crate::state::{AppState, Route, scenes};
-use crate::ui::tests::{build_scene_runtime, shortcut};
+use crate::ui::tests::{build_scene_runtime, open_page, shortcut};
 
 mod presses;
 mod scripts;
@@ -239,7 +239,7 @@ fn a_chord_runs_a_page_command_while_its_page_offers_it() {
     press(&mut rt, shortcut('m'));
     assert_eq!(moves(&mut sent), 1);
 
-    rt.update(|state, _| state.navigate(Route::Overview));
+    rt.update(|state, _| open_page(state, Route::Overview));
     frame(&mut rt);
     while sent.try_recv().is_ok() {}
     press(&mut rt, shortcut('m'));
@@ -549,9 +549,9 @@ fn a_page_links_to_its_neighbours_where_overview_lists_none() {
         project: "acme/app".to_owned(),
     };
     rt.update(|state, _| {
-        state.navigate(Route::Tasks {
+        state.route = Route::Tasks {
             project: "acme/app".to_owned(),
-        });
+        };
     });
     frame(&mut rt);
     let crumb = rt
@@ -578,9 +578,12 @@ fn a_page_links_to_its_neighbours_where_overview_lists_none() {
     rt.click("need-open-settings-upgrade");
     assert_eq!(rt.state.route, Route::InstanceSettings);
     rt.update(|state, tx| {
-        state.navigate(Route::WorkerDetail {
-            worker: "local".to_owned(),
-        });
+        open_page(
+            state,
+            Route::WorkerDetail {
+                worker: "local".to_owned(),
+            },
+        );
         assert!(state.run_command("nav.workers", tx));
     });
     assert_eq!(rt.state.route, Route::Workers);
@@ -628,7 +631,7 @@ fn a_link_in_a_page_fades_and_a_key_swaps_at_once() {
     rt.invalidate();
     frame(&mut rt);
     let mut fades = |by_key: bool| {
-        rt.update(|state, _| state.navigate(Route::Overview));
+        rt.update(|state, _| open_page(state, Route::Overview));
         frame(&mut rt);
         if by_key {
             rt.key(shortcut('u'));

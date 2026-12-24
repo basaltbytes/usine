@@ -1,12 +1,13 @@
 //! Supervisor event subscriptions in Instance Settings.
 
-use rune::{El, TextEdit, col, row, text};
+use rune::{El, TextEdit, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, TextArea, TextInput};
 use serde_json::{Value, json};
 use usine_rune_core::api::types::PermissionScope;
 use usine_rune_core::flow::{field_value, with_field};
 
-use crate::state::{AppState, CreateEntityStep, HistoryUiState, Route};
+use crate::commands::{history_target, ids};
+use crate::state::{AppState, CreateEntityStep, Route};
 use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::access::scope_value;
@@ -29,7 +30,9 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
         Button::new("New rule")
             .variant(ButtonVariant::Outline)
             .disabled(busy)
-            .on_press(|s: &mut AppState| s.request_navigate(Route::NewInstanceRule))
+            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                s.follow_link(ids::RULE_NEW, tx);
+            })
             .build(&theme.kit)
             .key("new-supervisor-rule")
     });
@@ -79,20 +82,15 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
             )
             .child(status_pill(status, tone, theme));
         if state.is_admin() {
-            let history_id = rule.name.clone();
+            let history = history_target(None, "rule", &rule.name);
             let id = rule.name.clone();
             line = line
                 .child(
                     Button::new("View history")
                         .variant(ButtonVariant::GhostMuted)
                         .disabled(busy)
-                        .on_press(move |s: &mut AppState| {
-                            s.history_ui = HistoryUiState {
-                                kind_filter: Some("rule".to_owned()),
-                                identifier_filter: TextEdit::new(history_id.clone()),
-                                ..HistoryUiState::default()
-                            };
-                            s.request_navigate(Route::InstanceHistory);
+                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                            s.follow_link(history.clone(), tx);
                         })
                         .build(&theme.kit)
                         .key(format!("rule-history-{key}")),
@@ -101,8 +99,8 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
                     Button::new("Edit")
                         .variant(ButtonVariant::Outline)
                         .disabled(busy)
-                        .on_press(move |s: &mut AppState| {
-                            s.request_navigate(Route::InstanceRule { rule: id.clone() });
+                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                            s.follow_link(ids::RULE_OPEN.on(id.as_str()), tx);
                         })
                         .build(&theme.kit)
                         .key(format!("rule-edit-{key}")),
@@ -152,7 +150,7 @@ fn editor(state: &AppState, theme: &UsineTheme) -> El {
                 Button::new("Back to instance settings")
                     .variant(ButtonVariant::GhostMuted)
                     .disabled(ed.saving)
-                    .on_press(back)
+                    .on_press_tx(back)
                     .build(&theme.kit)
                     .key("rule-back"),
             ),
@@ -197,8 +195,8 @@ fn editor(state: &AppState, theme: &UsineTheme) -> El {
     )
 }
 
-fn back(state: &mut AppState) {
-    state.request_navigate(Route::InstanceSettings);
+fn back(state: &mut AppState, tx: &mut Tx) {
+    state.follow_link(ids::NAV_SETTINGS, tx);
 }
 
 fn save(state: &mut AppState) {

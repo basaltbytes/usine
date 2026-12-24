@@ -2,8 +2,8 @@ use super::{
     scene_conversations, scene_run_drawer, scene_setup, scene_task, scene_task_files,
     seed_ready_base,
 };
-use crate::state::{AppState, Route, TaskTab};
-use usine_rune_core::commands::ReadError;
+use crate::state::{AppState, Route, TaskPreview, TaskState, TaskTab};
+use usine_rune_core::commands::{ReadError, TaskKey};
 
 pub(super) fn board(state: &mut AppState) {
     seed_ready_base(state);
@@ -108,11 +108,24 @@ pub(super) fn setup_banner(state: &mut AppState) {
 
 pub(super) fn task_from_card(state: &mut AppState) {
     board(state);
-    state.navigate(Route::TaskDetail {
-        project: "core".into(),
+    let key = TaskKey {
         repository: "acme/core".into(),
         number: 142,
+    };
+    let mut task = TaskState::loading(key.clone());
+    task.preview = state.projects.get("core").and_then(|project| {
+        project.board.lanes.iter().find_map(|lane| {
+            let card = lane.items().iter().find(|card| card.number == key.number)?;
+            Some(TaskPreview::from_card(card, key.number, lane.name()))
+        })
     });
+    state.active_task = Some(task);
+    state.refresh.last_updated = None;
+    state.route = Route::TaskDetail {
+        project: "core".into(),
+        repository: key.repository,
+        number: key.number,
+    };
 }
 
 pub(super) fn board_empty(state: &mut AppState) {

@@ -1,12 +1,13 @@
-use super::sanitize_key_segment;
-use crate::state::{AppState, Route};
+use super::{follow_reference, sanitize_key_segment};
+use crate::commands::{ids, task_target};
+use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{
     PILL_GAP, Pill, PillSize, dot_mark, item_state_icon, label_pill, state_mark,
     usine_mark_running_el,
 };
-use rune::{Cursor, El, TextStyle, icon, row, text};
+use rune::{Cursor, El, TextStyle, Tx, icon, row, text};
 use usine_rune_core::api::types::is_pr_kind;
 use usine_rune_core::references::{
     ReferencePlace, ResolvedLabelRef, ResolvedRunRef, ResolvedTaskRef,
@@ -151,7 +152,7 @@ pub(super) fn build_task_chip(
         .width(content_w + gaps_w)
         .min(MAX_TASK_CHIP_WIDTH);
 
-    let project = task.project_id.clone();
+    let command = task_target(&task.project_id, &task.repository, task.number);
     let repository = task.repository.clone();
     let number = task.number;
     let preview = crate::state::TaskPreview {
@@ -189,15 +190,10 @@ pub(super) fn build_task_chip(
         .cursor(Cursor::Pointer)
         .help(tooltip.clone())
         .label(tooltip)
-        .on_press(move |s: &mut AppState| {
-            s.close_conversation_panel();
-            s.close_run_drawer();
-            s.request_navigate(Route::TaskDetail {
-                project: project.clone(),
-                repository: repository.clone(),
-                number,
-            });
-            s.supply_task_preview(&repository, number, preview.clone());
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            if follow_reference(s, command.clone(), tx) {
+                s.supply_task_preview(&repository, number, preview.clone());
+            }
         });
 
     (chip, total_w)
@@ -246,9 +242,9 @@ pub(super) fn build_run_chip(
         .help(tooltip.clone())
         .label(tooltip)
         .prefetch_run(&run_id)
-        .on_press(move |s: &mut AppState| {
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.close_conversation_panel();
-            s.open_run_drawer(run_id.clone());
+            s.follow_link(ids::RUN_OPEN.on(run_id.as_str()), tx);
         });
 
     (chip, total_w)

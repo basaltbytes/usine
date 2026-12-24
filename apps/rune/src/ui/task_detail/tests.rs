@@ -18,6 +18,7 @@ use usine_rune_core::commands::{AppCommand, BackendEvent, ReadError};
 use crate::state::{AppState, PrCompareChoice, TaskTab, scenes};
 use crate::ui::scenes::sample_run_summary;
 use crate::ui::task_detail::{available_tabs, history, resolve_active_tab};
+use crate::ui::tests::open_page;
 use crate::ui::{on_key, view as app_view};
 
 fn build_task_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
@@ -1088,11 +1089,14 @@ fn navigation_avoids_select_project_full_on_task_detail_and_uses_enter_overview(
 
     // Project "core" is already cached in the scene -> TaskDetail dispatches ONLY OpenTask.
     assert!(rt.state.project_by_id("core").is_some());
-    rt.state.navigate(crate::state::Route::TaskDetail {
-        project: "core".to_owned(),
-        repository: "acme/core".to_owned(),
-        number: 200,
-    });
+    open_page(
+        &mut rt.state,
+        crate::state::Route::TaskDetail {
+            project: "core".to_owned(),
+            repository: "acme/core".to_owned(),
+            number: 200,
+        },
+    );
     let cached_cmds = drain_commands(&mut rx);
     assert!(
         !cached_cmds.iter().any(|c| matches!(
@@ -1107,11 +1111,14 @@ fn navigation_avoids_select_project_full_on_task_detail_and_uses_enter_overview(
     )));
 
     // Uncached project -> dispatches lightweight SelectProject + OpenTask (NEVER SelectProjectFull).
-    rt.state.navigate(crate::state::Route::TaskDetail {
-        project: "unknown-proj".to_owned(),
-        repository: "acme/unknown".to_owned(),
-        number: 5,
-    });
+    open_page(
+        &mut rt.state,
+        crate::state::Route::TaskDetail {
+            project: "unknown-proj".to_owned(),
+            repository: "acme/unknown".to_owned(),
+            number: 5,
+        },
+    );
     let uncached_cmds = drain_commands(&mut rx);
     assert!(
         !uncached_cmds
@@ -1129,7 +1136,7 @@ fn navigation_avoids_select_project_full_on_task_detail_and_uses_enter_overview(
     )));
 
     // Navigating to Overview dispatches lightweight EnterOverview (NOT RefreshAll).
-    rt.state.navigate(crate::state::Route::Overview);
+    open_page(&mut rt.state, crate::state::Route::Overview);
     let overview_cmds = drain_commands(&mut rx);
     assert!(
         overview_cmds

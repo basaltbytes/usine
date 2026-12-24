@@ -1,6 +1,6 @@
 //! Configuration entity editor shell, save dispatch, mode switching, and draft management.
 
-use rune::{El, TextEdit, col, row};
+use rune::{El, TextEdit, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, CodeEditor, ControlSize};
 use serde_json::Value;
 use usine_rune_core::api::types::ConfigurationReplacement;
@@ -12,7 +12,7 @@ use super::parts::{
 };
 use super::{EditorLayout, generate_save_token, settings_card, status_pill};
 use crate::commands::page::{self, PageButton, Takes};
-use crate::commands::{before_fields, ids};
+use crate::commands::{before_fields, history_target, ids};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{loading_skeleton_panel, standard_card};
@@ -231,11 +231,14 @@ pub fn entity_editor_shell(
 
     // 2. Top editor bar with file path badge + action buttons.
     let mut actions = row().gap(8.0).center_y().flex_wrap();
-    if let Some(history_route) = config.history_route.clone()
+    if let Some(history_route) = &config.history_route
         && !ed.creating
     {
-        let kind = config.kind.clone();
-        let identifier = config.identifier.clone();
+        let history = history_target(
+            history_route.active_project(),
+            &config.kind,
+            &config.identifier,
+        );
         if let Some(revision) = ed.revisions.first() {
             actions = actions.child(revision_byline(
                 state,
@@ -250,8 +253,8 @@ pub fn entity_editor_shell(
                 .icon(&icons::HISTORY)
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Regular)
-                .on_press(move |s: &mut AppState| {
-                    s.open_entity_history(history_route.clone(), &kind, &identifier);
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    s.follow_link(history.clone(), tx);
                 })
                 .build(&theme.kit)
                 .key(format!("entity-view-history-{safe_id}")),

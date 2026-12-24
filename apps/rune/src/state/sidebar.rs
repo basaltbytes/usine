@@ -2,7 +2,6 @@
 
 use std::collections::BTreeSet;
 
-use rune::Tx;
 use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::AppCommand;
 
@@ -118,32 +117,22 @@ impl AppState {
             .is_none_or(|status| status.state != "setup-required" && status.refusal.is_none())
     }
 
-    fn request_conversation(&mut self, target: ConversationTarget, tx: &mut Tx) {
-        if self.request_destination(Destination::Conversation(target)) {
-            tx.instant();
-        }
-    }
-
-    pub fn show_conversation(&mut self, id: String, tx: &mut Tx) {
-        self.request_conversation(ConversationTarget::Existing(id), tx);
-    }
-
-    /// Opens the composer for a new conversation, scoped to the project on screen when the
-    /// member can post there.
-    pub fn compose_conversation(&mut self, tx: &mut Tx) {
+    /// The composer for a new conversation, scoped to the project on screen when the member can
+    /// post there.
+    pub fn new_conversation(&self) -> Destination {
         let scope = self
             .route
             .active_project()
             .filter(|project| self.can_converse(Some(project)))
             .map(|project| Some(project.to_owned()));
-        self.request_conversation(ConversationTarget::New { scope }, tx);
+        Destination::Conversation(ConversationTarget::New { scope })
     }
 
-    /// Opens the composer for a new conversation scoped to the whole instance when the member
-    /// can post there.
-    pub fn compose_instance_conversation(&mut self, tx: &mut Tx) {
+    /// The composer for a new conversation, scoped to the whole instance when the member can post
+    /// there.
+    pub fn new_instance_conversation(&self) -> Destination {
         let scope = self.can_converse(None).then_some(None);
-        self.request_conversation(ConversationTarget::New { scope }, tx);
+        Destination::Conversation(ConversationTarget::New { scope })
     }
 
     /// Reads the configuration that names the sidebar's agents and workers. Pages that show

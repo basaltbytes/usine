@@ -25,7 +25,7 @@ impl TaskPreview {
         }
     }
 
-    fn from_card(card: &BoardTaskView, number: u64, lane: &str) -> Self {
+    pub(crate) fn from_card(card: &BoardTaskView, number: u64, lane: &str) -> Self {
         let origin = card.items.iter().find(|i| i.number == number);
         Self {
             title: card.title.clone(),

@@ -13,7 +13,8 @@ use super::{
     DAY_MS, DurationAxis, MINUTE_MS, clamp_tooltip_pos, floating_chart_tooltip,
     parse_rfc3339_millis, push_dashed_hline, push_dot, sampled_x_indices,
 };
-use crate::state::{AppState, Route};
+use crate::commands::task_target;
+use crate::state::AppState;
 use crate::theme::UsineTheme;
 use crate::ui::statistics::{span_label, theme_fingerprint, utc_day_label};
 
@@ -604,11 +605,7 @@ pub(super) fn task_scatter_chart(
                     && let Some(project) = &pt.project_id
                 {
                     hover_click.clear();
-                    s.request_navigate(Route::TaskDetail {
-                        project: project.clone(),
-                        repository: pt.repository.clone(),
-                        number: pt.number,
-                    });
+                    s.follow_link(task_target(project, &pt.repository, pt.number), tx);
                     return;
                 }
                 tx.live_only();

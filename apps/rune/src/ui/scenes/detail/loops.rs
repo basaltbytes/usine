@@ -18,7 +18,6 @@ pub(crate) fn scene_loops(state: &mut AppState) {
     state.route = Route::Loops {
         project: "core".to_owned(),
     };
-    state.selected_loop = Some("core/implement".to_owned());
     state.capabilities = usine_rune_core::api::types::ConfigurationCapabilitiesView {
         harnesses: vec!["default".to_owned()],
         harness_details: vec![usine_rune_core::api::types::HarnessPresentationView {

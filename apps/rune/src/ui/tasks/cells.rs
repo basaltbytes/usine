@@ -1,11 +1,12 @@
 use super::{
     Align, AppState, BoardItemLink, BoardTaskView, Cursor, DefaultHasher, El, Hash, Hasher,
-    LiveText, Route, Span, TASKS, TaskRow, TaskStatus, UNPRICED_NOTE, UNTIMED_NOTE, UsineTheme,
-    col, duration_label_web, duration_placeholder, el, format_commas, format_cost, format_tokens,
+    LiveText, Span, TASKS, TaskRow, TaskStatus, Tx, UNPRICED_NOTE, UNTIMED_NOTE, UsineTheme, col,
+    duration_label_web, duration_placeholder, el, format_commas, format_cost, format_tokens,
     full_time_label, icon, is_pr_kind, item_mark_el, item_state_icon, relative_time,
     repository_mark_with_pixels, row, short_loop_name, short_prefix, state_dot, status_display,
     task_duration_ms, text, usine_mark_running_el,
 };
+use crate::commands::{ids, task_target};
 use crate::ui::components::read::DetailPrefetch;
 
 pub(super) fn task_row_memo_version(
@@ -196,22 +197,17 @@ pub(super) fn render_task_row(
     // Column 7: Estimated cost (clickable -> PoolBreakdown popover)
     let cost_col = cost_cell(t, state, theme);
 
-    let proj = project_id.to_owned();
-    let repo = t.repository.clone();
+    let command = task_target(project_id, &t.repository, origin_number);
 
     TASKS.row(
         row()
-            .prefetch_task(&repo, origin_number)
+            .prefetch_task(&t.repository, origin_number)
             .py(12.0)
             .items_start()
             .hover(theme.colors.surface.alpha(0.45))
             .cursor(Cursor::Pointer)
-            .on_press(move |s: &mut AppState| {
-                s.navigate(Route::TaskDetail {
-                    project: proj.clone(),
-                    repository: repo.clone(),
-                    number: origin_number,
-                });
+            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                s.follow_link(command.clone(), tx);
             }),
         [
             task_col,
@@ -326,7 +322,9 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
                     .cursor(Cursor::Pointer)
                     .help(handoff.reason.clone())
                     .prefetch_run(&fix_id)
-                    .on_press(move |s: &mut AppState| s.open_run_drawer(fix_id.clone()))
+                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                        s.follow_link(ids::RUN_OPEN.on(fix_id.as_str()), tx);
+                    })
                     .child(
                         text(label)
                             .font(theme.body_sm())
