@@ -59,7 +59,7 @@ const buttonVariants = cva(
       },
       visibility: {
         contextual:
-          "transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/actions:opacity-100 [@media(hover:hover)]:group-focus-within/actions:opacity-100 [@media(hover:hover)]:aria-expanded:opacity-100",
+          "transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/actions:opacity-100 [@media(hover:hover)]:group-focus-within/actions:opacity-100 [@media(hover:hover)]:group-data-popup-open/actions:opacity-100 [@media(hover:hover)]:group-has-[[aria-haspopup=menu][aria-expanded=true]]/actions:opacity-100 [@media(hover:hover)]:aria-expanded:opacity-100",
       },
       tone: {
         accent: "text-primary hover:text-primary aria-expanded:text-primary",

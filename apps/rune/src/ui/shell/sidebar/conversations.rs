@@ -122,7 +122,7 @@ fn conversation_row(
         };
     }
     let trailing = match menu::archive_button(entry, ConversationList::Sidebar, theme) {
-        Some(archive) => menu::swap_on_hover(trailing, archive),
+        Some(archive) => menu::swap_on_hover(trailing, archive, false),
         None => trailing,
     };
     let row = row

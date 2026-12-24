@@ -10,7 +10,8 @@ use usine_rune_core::api::types::{
 use super::full::scene_overview_stats;
 use super::{sample_run_summary, scene_conversations};
 use crate::state::{
-    AppState, ConversationFilter, ConversationList, ConversationMenu, Route, ScopeFilter,
+    AppState, ConversationFilter, ConversationList, ConversationMenu, ConversationPanelView, Route,
+    ScopeFilter,
 };
 
 fn project(id: &str, name: &str, repositories: &[&str], template: &ProjectView) -> ProjectView {
@@ -163,6 +164,34 @@ pub(super) fn conversations_filtered(state: &mut AppState) {
     state.toggle_conversation_filter(ConversationFilter::UNREAD);
     state.filter_conversations_by(ScopeFilter::Project("core".to_owned()));
     state.conversation_ui.menu = Some(ConversationMenu::Filter(ConversationList::Sidebar));
+}
+
+/// The panel that lists the conversations, over the page.
+fn inbox(state: &mut AppState) {
+    tree(state);
+    state.open_conversation_panel(ConversationPanelView::Inbox);
+}
+
+/// The pointer on a row of the inbox, which shows its archive button as a row of the sidebar does.
+pub(super) fn inbox_hover(state: &mut AppState) {
+    inbox(state);
+    rune::scene_hover("panel-conv-row-conv-2");
+}
+
+/// A row of the inbox with its menu open.
+pub(super) fn inbox_menu(state: &mut AppState) {
+    inbox(state);
+    state.conversation_ui.menu = Some(ConversationMenu::Row {
+        id: "conv-3".to_owned(),
+        at: PointerPress { x: 960.0, y: 290.0 },
+    });
+}
+
+/// The inbox under the filters of [`conversations_filtered`], with its filter menu open.
+pub(super) fn inbox_filtered(state: &mut AppState) {
+    conversations_filtered(state);
+    state.open_conversation_panel(ConversationPanelView::Inbox);
+    state.conversation_ui.menu = Some(ConversationMenu::Filter(ConversationList::Inbox));
 }
 
 /// The composer for a new conversation, scoped to a project.

@@ -167,7 +167,7 @@ Select your account at the bottom of the sidebar to open **Tokens**, **Connectio
 
 ### Archive and filter conversations
 
-To take a conversation out of your lists, hover over it in the sidebar and select the archive button, or right-click it in the sidebar or the supervisor inbox and select **Archive**. The conversation leaves the lists at once, and returns with an error if the server refuses. It is archived only for you and marked read. When someone posts a message or a later turn fails, it returns to your lists. To return it yourself, turn on the **Archived** filter, right-click the conversation, and select **Unarchive**.
+To take a conversation out of your lists, hover over it in the sidebar or the supervisor inbox and select the archive button, or right-click it and select **Archive**. The conversation leaves the lists at once, and returns with an error if the server refuses. It is archived only for you and marked read. When someone posts a message or a later turn fails, it returns to your lists. To return it yourself, turn on the **Archived** filter, hover over the conversation, and select the unarchive button, or right-click it and select **Unarchive**.
 
 The same menu has **Open** and **Copy link**, which copies the conversation's address in the web UI. While the menu is open, press the letter beside an entry to select it.
 

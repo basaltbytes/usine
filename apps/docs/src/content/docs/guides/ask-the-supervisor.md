@@ -119,11 +119,13 @@ If an orchestrator restart interrupts a turn, it displays **The orchestrator res
 
 ## Archive and filter conversations
 
-To take a conversation out of your list, right-click it or select the three dots on its row, and select **Archive**. The conversation leaves the list at once, and returns with an error if the server refuses. It is archived only for you and marked read. You can archive any conversation you can read. When someone posts a message or a later turn fails, the conversation returns to your list.
+To take a conversation out of your list, point to its row and select the archive button, or right-click the row or select its three dots, and select **Archive**. The conversation leaves the list at once, and returns with an error if the server refuses. It is archived only for you and marked read. You can archive any conversation you can read. When someone posts a message or a later turn fails, the conversation returns to your list.
 
-To see your archived conversations, select the filter button before **New conversation** and select **Archived**. To return a conversation to your list, open the menu on its row and select **Unarchive**.
+The same menu has **Open** and **Copy link**, which copies an address that opens the conversation. While the menu is open, press the letter beside an entry to select it.
 
-The filter button also narrows the list to **Unread** conversations, to **Instance** conversations, or to one project. Filters combine, and the button uses the accent color while one is on. Under **Unread**, a conversation you open stays in the list until you change the filters. Reloading the page clears the filters.
+To see your archived conversations, select the filter button before **New conversation** and select **Archived**. To return a conversation to your list, select the unarchive button on its row, or open the row's menu and select **Unarchive**.
+
+The filter button also narrows the list to **Unread** conversations, to **Instance** conversations, or to one project. Filters combine, and the button uses the accent color while one is on. To turn every filter off, select **Clear filters** at the end of the menu. Under **Unread**, a conversation you open stays in the list until you change the filters. Reloading the page clears the filters.
 
 ## Start turns from events
 

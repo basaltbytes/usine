@@ -173,21 +173,48 @@ fn a_filter_lists_only_its_matches_and_keeps_what_is_read_under_it() {
     assert_eq!(listed(&rt, SIDEBAR), ["conv-4"]);
 }
 
-/// Catches the archive button of a row that shows without the pointer, or archives nothing.
+/// Catches a list whose rows have no archive button, one that shows without the pointer, and a
+/// press on it that archives nothing or opens the conversation.
 #[test]
-fn a_sidebar_row_shows_its_archive_button_under_the_pointer() {
-    let (mut rt, mut rx) = mount("sidebar");
-    let button = "nav-filter-conversations-archive-conv-3";
-    assert!(group_opacity(&rt, button) < 0.1);
-    let (x, y) = rt.find("nav-conversation-conv-3").expect("row");
-    rt.pointer_move(x, y);
-    rt.settle_all();
-    rt.frame(1.0 / 60.0);
-    assert!(group_opacity(&rt, button) > 0.9);
-    click(&mut rt, button);
-    assert_eq!(requests(&mut rx), [("conv-3".to_owned(), true)]);
-    assert_eq!(listed(&rt, SIDEBAR), ["conv-1", "conv-2", "conv-4"]);
-    assert_eq!(rt.state.shown_conversation(), None, "the row did not open");
+fn a_row_of_either_list_shows_its_archive_button_under_the_pointer() {
+    for (prefix, filter) in [
+        (SIDEBAR, "nav-filter-conversations"),
+        (INBOX, "panel-conv-filter"),
+    ] {
+        let (mut rt, mut rx) = mount("sidebar");
+        if prefix == INBOX {
+            rt.state
+                .open_conversation_panel(ConversationPanelView::Inbox);
+            refresh(&mut rt);
+        }
+        let row = format!("{prefix}conv-3");
+        let button = format!("{filter}-archive-conv-3");
+        assert!(group_opacity(&rt, &button) < 0.1, "{prefix}");
+        let (x, y) = rt.find(&row).expect("row");
+        rt.pointer_move(x, y);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(group_opacity(&rt, &button) > 0.9, "{prefix}");
+        click(&mut rt, &button);
+        assert_eq!(requests(&mut rx), [("conv-3".to_owned(), true)]);
+        assert_eq!(listed(&rt, prefix), ["conv-1", "conv-2", "conv-4"]);
+        assert_eq!(rt.state.shown_conversation(), None, "{prefix} opened it");
+    }
+}
+
+/// Catches a row of the inbox that the arrow keys mark without its archive button: they move no
+/// focus, which is what shows the button of a sidebar row.
+#[test]
+fn the_arrow_keys_show_the_archive_button_of_the_inbox_row_they_mark() {
+    let (mut rt, _rx) = mount("sidebar");
+    rt.state
+        .open_conversation_panel(ConversationPanelView::Inbox);
+    refresh(&mut rt);
+    keyboard::press(&mut rt, Key::Down);
+    refresh(&mut rt);
+    let shown = ["conv-1", "conv-2", "conv-3"]
+        .map(|id| group_opacity(&rt, &format!("panel-conv-filter-archive-{id}")) > 0.9);
+    assert_eq!(shown, [false, true, false]);
 }
 
 #[test]

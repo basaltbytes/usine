@@ -122,21 +122,22 @@ pub(crate) fn archive_button(
 }
 
 /// Shows `action` in the place of `rest` while the pointer or the keyboard is on the row, which
-/// has to be a hover group.
-pub(crate) fn swap_on_hover(rest: El, action: El) -> El {
+/// has to be a hover group. `held` shows it without either. The space is the same in both states
+/// and takes no height from the action, so the row's text does not move.
+pub(crate) fn swap_on_hover(rest: El, action: El, held: bool) -> El {
+    let (rest_opacity, action_opacity) = if held { (0.0, 1.0) } else { (1.0, 0.0) };
     row()
         .min_w(HOVER_ACTION)
-        .h(HOVER_ACTION)
         .center_y()
         .justify_end()
         .shrink_by(0.0)
-        .child(rest.group_opacity(1.0, 0.0))
+        .child(rest.group_opacity(rest_opacity, 0.0))
         .child(
             row()
                 .pin(None, Some(0.0), Some(0.0), Some(0.0))
                 .center()
                 .child(action)
-                .group_opacity(0.0, 1.0),
+                .group_opacity(action_opacity, 1.0),
         )
 }
 
@@ -250,10 +251,11 @@ fn filter_menu(state: &AppState, list: ConversationList) -> Menu {
             .icon(glyph)
             .key(target)
     };
-    // Beside the sidebar's button, so that the list it filters stays in view.
+    // Beside the sidebar's button and at the right of the panel, so that the titles of the list it
+    // filters stay in view.
     let placement = match list {
         ConversationList::Sidebar => Placement::RightStart,
-        ConversationList::Inbox => Placement::BottomEnd,
+        ConversationList::Inbox => Placement::Bottom,
     };
     let menu = Menu::new(filter_key(list))
         .label(FILTER_LABEL)
