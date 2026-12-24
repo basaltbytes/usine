@@ -17,6 +17,10 @@ import {
 import { emptyListCopy, plural } from "~/features/configuration/strings";
 import { ListEmpty } from "~/features/configuration/components/list-empty";
 import { AgentModels } from "~/features/configuration/components/agent-models";
+import {
+  ModelWarningAlert,
+  ModelWarningMark,
+} from "~/features/configuration/components/model-warnings";
 import { FileError } from "~/features/configuration/components/file-error";
 import {
   ConfigurationPage,
@@ -58,7 +62,12 @@ const AgentRow = ({ agent }: AgentRowProps) => {
       <TableCell>
         <HarnessName harness={agent.harness} />
       </TableCell>
-      <TableCell variant="mono">{agent.model}</TableCell>
+      <TableCell variant="mono">
+        <span className="inline-flex items-center gap-1.5">
+          {agent.model}
+          <ModelWarningMark warnings={agent.modelWarnings} />
+        </span>
+      </TableCell>
       <TableCell className="hidden sm:table-cell">{agent.effort}</TableCell>
       <FillCell tone="muted" className="hidden whitespace-normal md:table-cell">
         {agent.loops.length === 0 ? "No loop" : agent.loops.join(", ")}
@@ -194,7 +203,13 @@ export const AgentDetail = ({ name, configuration }: AgentDetailProps) => {
   const agent = configuration.agents.find((candidate) => candidate.name === name);
   if (agent !== undefined)
     return (
-      <ConfigurationPage entity={entity} title={agent.name} file={agent.file} direct>
+      <ConfigurationPage
+        entity={entity}
+        title={agent.name}
+        file={agent.file}
+        direct
+        notice={<ModelWarningAlert warnings={agent.modelWarnings} />}
+      >
         <DetailColumns
           facts={
             <AgentFacts
