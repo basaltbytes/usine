@@ -5,6 +5,7 @@ import {
   MessageSequence,
   type Turn,
 } from "@usine/core/conversation";
+import { coreMessage } from "@usine/api/messages";
 import { Option, Schema } from "effect";
 import { isGrantable } from "../operator/operations/permissions.ts";
 import type { GrantEntry, RequestEntry } from "./permissions/permissions.ts";
@@ -33,6 +34,7 @@ export const turnView = (turn: Turn): typeof TurnView.Type => ({
   reply: turn.reply,
   queuedAt: turn.queuedAt,
   state: turn.state,
+  notice: turn.restarted === true ? coreMessage("conversation.session_restarted", {}) : null,
 });
 
 const isText = Schema.is(Schema.String);

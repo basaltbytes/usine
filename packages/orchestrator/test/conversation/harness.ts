@@ -56,7 +56,8 @@ export const brain = BrainSpec.make({
 
 /**
  * One scripted turn: its events, its answer, and a gate that holds the answer until opened. A
- * turn that `dies` dies once its gate opens instead of answering.
+ * turn that `dies` dies once its gate opens instead of answering, and one that `echoes` answers
+ * with the prompt that opened its session.
  */
 export interface Script {
   readonly events: ReadonlyArray<string>;
@@ -64,6 +65,7 @@ export interface Script {
   readonly tokens: number;
   readonly gate: Option.Option<Deferred.Deferred<void>>;
   readonly dies: boolean;
+  readonly echoes?: boolean;
 }
 
 /** Dies as a Codex session did on an operator tool whose input schema held `undefined`. */
@@ -113,7 +115,14 @@ export const scriptedHarness = (scripts: Array<Script>, starts: Array<Start>) =>
               onSome: Deferred.await,
             }).pipe(
               Effect.andThen(script.dies ? notJson : Effect.void),
-              Effect.as(SessionResult.make({ message: script.answer })),
+              Effect.as(
+                SessionResult.make({
+                  message:
+                    script.echoes === true && start._tag === "StartPrompt"
+                      ? start.text
+                      : script.answer,
+                }),
+              ),
             ),
             steer: () => Effect.void,
             interrupt: Effect.void,

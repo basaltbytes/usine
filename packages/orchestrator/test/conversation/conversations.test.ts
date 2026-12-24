@@ -630,6 +630,7 @@ describe("conversations with the supervisor", () => {
               : failed?._tag,
             lost,
           );
+          assert.isTrue(done.turns[1]?.restarted, "the failed turn still says that it restarted");
           assert.deepStrictEqual(
             done.messages.map(({ role }) => role),
             ["member", "supervisor", "member"],

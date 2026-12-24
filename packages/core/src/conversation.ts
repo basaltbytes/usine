@@ -379,6 +379,11 @@ export class Turn extends Schema.Class<Turn, Brand.Brand<"@usine/core/conversati
   /** The format that the member asked the answer to use. */
   reply: MessageFormat,
   queuedAt: Schema.DateTimeUtc,
+  /**
+   * Set when the turn started a new harness session for a conversation that had earlier messages,
+   * whose text the turn sent again.
+   */
+  restarted: Schema.optional(Schema.Literal(true)),
   state: TurnState,
 }) {}
 
@@ -400,6 +405,10 @@ const withState = <S extends TurnState>(turn: TurnFields, state: S) =>
 
 export const startTurn = (turn: QueuedTurn, at: DateTime.Utc): RunningTurn =>
   withState(turn, Running.make({ startedAt: at }));
+
+/** Records that `turn` started a new harness session and sent the earlier messages again. */
+export const restartTurn = (turn: RunningTurn): RunningTurn =>
+  withState({ ...turn, restarted: true }, turn.state);
 
 export const succeedTurn = (
   turn: RunningTurn,
