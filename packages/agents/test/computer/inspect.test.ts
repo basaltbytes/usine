@@ -1,0 +1,177 @@
+// The fake SDK's queries answer with Promises.
+// @effect-diagnostics newPromise:off
+// @effect-diagnostics asyncFunction:off
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import { assert, describe, it } from "@effect/vitest";
+import { HarnessReport } from "@usine/core/computer";
+import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { WorkerName } from "@usine/core/worker";
+import { Effect, FileSystem, Layer, Option, Schema, Stream } from "effect";
+import { LocalProcess } from "../../src/child-host/child-host.ts";
+import { catalog, HarnessCatalog } from "../../src/harness/catalog.ts";
+import { Harnesses } from "../../src/harness/registry.ts";
+import { claudeRuntime } from "../../src/harness/claude/claude.ts";
+import { ClaudeSdk } from "../../src/harness/claude/sdk.ts";
+import { CodexAppServer } from "../../src/harness/codex/app-server.ts";
+import { codexRuntime } from "../../src/harness/codex/codex.ts";
+import { type HarnessRuntime, ProbeTarget } from "../../src/harness/runtime.ts";
+import { meetsMinimum } from "../../src/harness/version.ts";
+import { HostLoginLock } from "../../src/runtime.ts";
+
+const EMAIL = "ada@example.com";
+
+/** A `claude` or `codex` on `PATH` that prints `version`, and Claude Code's login status. */
+const installed = (command: string, version: string, status = "{}") =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = yield* fs.makeTempDirectoryScoped();
+    const script = `#!/bin/sh\ncase "$*" in *--version*) echo '${version}';; *) echo '${status}';; esac\n`;
+    yield* fs.writeFileString(`${directory}/${command}`, script, { mode: 0o755 });
+    return ProbeTarget.make({
+      host: LocalProcess.make(),
+      environment: { HOME: directory, PATH: directory },
+      placement: "computer",
+      credential: "host-login",
+      worker: WorkerName.make("computer"),
+      machine: Option.none(),
+    });
+  });
+
+/** The runtime as `Harnesses` registers it, which is how a computer reaches it. */
+const registered = <E, R>(harness: string, runtime: Effect.Effect<HarnessRuntime, E, R>) =>
+  Effect.gen(function* () {
+    const opened = yield* runtime;
+    const descriptors = catalog.descriptors.filter(({ id }) => id === harness);
+    return yield* Effect.flatMap(Harnesses, ({ runtime: get }) => get(Harness.make(harness))).pipe(
+      Effect.provide(Harnesses.layerFrom(HarnessCatalog.make({ descriptors }), [opened])),
+    );
+  });
+const claudeCode = registered("claude", claudeRuntime);
+const codex = registered("codex", codexRuntime);
+
+const inspect = <E, R>(runtime: Effect.Effect<HarnessRuntime, E, R>, target: ProbeTarget) =>
+  Effect.flatMap(runtime, ({ inspect: report }) =>
+    report === undefined ? Effect.die("The harness reports nothing") : report(target),
+  );
+
+const sdk = Layer.succeed(ClaudeSdk)({
+  open: () => ({
+    close: () => undefined,
+    interrupt: () => Promise.resolve(),
+    supportedModels: () => Promise.resolve([{ value: "sonnet", displayName: "Sonnet 5.5" }]),
+    usesApiKey: () => Promise.resolve(false),
+    async *[Symbol.asyncIterator]() {
+      throw new Error("The report reads no message");
+    },
+  }),
+});
+
+const appServer = (account: Schema.Json) =>
+  Layer.succeed(CodexAppServer)({
+    stop: () => Effect.void,
+    open: () =>
+      Effect.succeed({
+        close: Effect.void,
+        notify: () => Effect.void,
+        notifications: Stream.empty,
+        request: (_operation: string, method: string) =>
+          Effect.succeed<Schema.Json>(
+            method === "account/read"
+              ? { account, requiresOpenaiAuth: true }
+              : method === "model/list"
+                ? {
+                    data: [
+                      { id: "gpt-6-astra", model: "gpt-6-astra", displayName: "GPT-6 Astra" },
+                      { id: "gpt-old", model: "gpt-old", displayName: "Old", hidden: true },
+                    ],
+                    nextCursor: null,
+                  }
+                : {},
+          ),
+      }),
+  });
+
+const run = Effect.provideService(HostLoginLock, { withLock: () => (effect) => effect });
+
+describe("the report of a member's computer", () => {
+  it.effect("names the plan, the version, and the models, and never the account's email", () =>
+    Effect.gen(function* () {
+      const claudeTarget = yield* installed(
+        "claude",
+        "2.1.400 (Claude Code)",
+        `{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"max","email":"${EMAIL}"}`,
+      );
+      const claude = yield* inspect(claudeCode, claudeTarget).pipe(Effect.provide(sdk));
+      assert.deepInclude(claude, { found: true, meetsMinimum: true, signedIn: true });
+      assert.deepStrictEqual(claude.version, Option.some("2.1.400"));
+      assert.strictEqual(Option.getOrNull(claude.signIn), "Claude Max");
+      assert.deepStrictEqual(
+        claude.models.map(({ id, label }) => `${id}: ${label}`),
+        ["sonnet: Sonnet 5.5"],
+      );
+      const codexTarget = yield* installed("codex", "codex-cli 0.177.1");
+      const chatgpt = yield* inspect(codex, codexTarget).pipe(
+        Effect.provide(appServer({ type: "chatgpt", email: EMAIL, planType: "plus" })),
+      );
+      assert.strictEqual(Option.getOrNull(chatgpt.signIn), "ChatGPT Plus");
+      assert.deepStrictEqual(
+        chatgpt.models.map(({ label }) => label),
+        ["GPT-6 Astra"],
+      );
+      const sent = yield* Schema.encodeEffect(
+        HarnessReport.pipe(Schema.Array, Schema.toCodecJson, Schema.fromJsonString),
+      )([claude, chatgpt]);
+      assert.notInclude(sent, EMAIL);
+    }).pipe(run, Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped),
+  );
+
+  it.effect("tells a missing, an old, and a signed-out harness apart", () =>
+    Effect.gen(function* () {
+      const old = yield* installed("claude", "2.0.9 (Claude Code)");
+      const outdated = yield* inspect(claudeCode, old);
+      assert.deepInclude(outdated, { found: true, meetsMinimum: false, signedIn: false });
+      const out = yield* installed("codex", "codex-cli 0.177.1");
+      const signedOut = yield* inspect(codex, out);
+      assert.deepInclude(signedOut, { found: true, meetsMinimum: true, signedIn: false });
+      // `out` has no `claude` on its PATH.
+      const missing = yield* inspect(claudeCode, out);
+      assert.deepInclude(missing, { found: false, meetsMinimum: false });
+    }).pipe(
+      Effect.provide([sdk, appServer(null)]),
+      run,
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+      Effect.scoped,
+    ),
+  );
+
+  it.effect("refuses a turn on a harness older than the minimum, and takes a newer one", () =>
+    Effect.gen(function* () {
+      const brain = BrainSpec.make({
+        harness: Harness.make("codex"),
+        model: ModelId.make("gpt-6-astra"),
+        effort: "low",
+      });
+      const runtime = yield* codex;
+      const newer = yield* installed("codex", "codex-cli 9.0.0");
+      const ready = yield* runtime.preflight(brain, newer);
+      assert.strictEqual(ready._tag, "HarnessReady");
+      const older = yield* installed("codex", "codex-cli 0.100.0");
+      const refused = yield* runtime.preflight(brain, older);
+      assert(refused._tag === "HarnessUnavailableError");
+      assert.include(refused.message, "Codex 0.100.0. Update it to 0.164.0 or later.");
+    }).pipe(
+      Effect.provide(appServer({ type: "chatgpt", email: EMAIL, planType: "plus" })),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+      Effect.scoped,
+    ),
+  );
+
+  it("accepts the minimum version and later ones", () => {
+    assert.isTrue(meetsMinimum("codex-cli 0.164.0", "0.164.0"));
+    assert.isTrue(meetsMinimum("codex-cli 1.0.0", "0.164.0"));
+    assert.isTrue(meetsMinimum("codex-cli 0.164.10", "0.164.9"));
+    assert.isFalse(meetsMinimum("codex-cli 0.163.99", "0.164.0"));
+    assert.isFalse(meetsMinimum("codex-cli 0.164.0-beta.1", "0.164.0"));
+    assert.isFalse(meetsMinimum("unknown", "0.164.0"));
+  });
+});

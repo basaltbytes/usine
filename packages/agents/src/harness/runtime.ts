@@ -12,6 +12,7 @@ import { type Brand, Effect, Option, Schema } from "effect";
 import { admitBrain, AdmissionContext } from "./admission.ts";
 import { codingAgent } from "./launch.ts";
 import type { HarnessCatalog } from "./harness.ts";
+import { supervisor } from "./supervisor/role.ts";
 import { CredentialRoute, Placement } from "./capability.ts";
 import { ChildHost } from "../child-host/child-host.ts";
 import { SessionOperationError } from "../runtime.ts";
@@ -106,7 +107,10 @@ export const openWithTools =
 export const loginUnavailable = (brain: BrainSpec, message: string) =>
   HarnessUnavailableError.make({ harness: brain.harness, capability: "login", message });
 
-/** Checks a worker's coding-agent brain against the dispatched runtime's catalog. */
+/**
+ * Checks a worker's coding-agent brain, or the supervisor brain of a member's computer, against
+ * the dispatched runtime's catalog.
+ */
 export const admitPreflight = Effect.fn("HarnessAdmission.preflight")(function* (
   catalog: HarnessCatalog,
   brain: BrainSpec,
@@ -120,7 +124,7 @@ export const admitPreflight = Effect.fn("HarnessAdmission.preflight")(function* 
   return yield* Effect.fromResult(
     admitBrain(
       catalog,
-      codingAgent,
+      target.placement === "computer" ? supervisor : codingAgent,
       brain,
       AdmissionContext.make({ placement: target.placement, credential: target.credential }),
     ),
