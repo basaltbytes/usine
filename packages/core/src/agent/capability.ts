@@ -23,7 +23,10 @@ export class HarnessUnavailableError extends Schema.TaggedError<
 export class HarnessModels extends Schema.Class<
   HarnessModels,
   Brand.Brand<"@usine/core/agent/capability/HarnessModels">
->("@usine/core/HarnessModels")({
+>(
+  // Stryker disable next-line StringLiteral: The identifier only names the schema. The fields validate the list.
+  "@usine/core/HarnessModels",
+)({
   /** The coding-agent CLI that listed the models. */
   harness: Harness,
   /** The provider whose models the harness listed; it lists other providers separately. */
