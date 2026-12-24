@@ -1,5 +1,10 @@
 import { Harnesses } from "@usine/agents/harness/node";
-import { awaitMachineShell, machineChecksFor, harnessCredentialGap } from "./checks.ts";
+import {
+  awaitMachineShell,
+  machineChecksFor,
+  harnessCredentialGap,
+  type VerifyMachine,
+} from "./checks.ts";
 import { machineReuseFor } from "./reuse.ts";
 import { machineStartsFor } from "./starts.ts";
 import { machineHolds, machineStatusOf, type Held } from "./holds.ts";
@@ -29,6 +34,7 @@ import {
   MachineGrant,
   MachineHold,
   MachineUnavailableError,
+  fullPreflight,
   type PreflightReport,
   WorkerCapabilityError,
   WorkerMachines,
@@ -75,12 +81,7 @@ export interface ProvisionedMachinesOptions {
     endpoint: MachineEndpoint,
     hostKey: PinnedHostKey,
   ) => SshMachine;
-  /** The machine preflight of `sshMachinePreflightFor`. */
-  readonly verifyMachine: (
-    machine: SshMachine,
-    brains: ReadonlyArray<BrainSpec>,
-    maxConcurrentAttempts: number,
-  ) => Effect.Effect<PreflightReport, ExecutorError>;
+  readonly verifyMachine: VerifyMachine;
   readonly prepareContainers: (
     machine: SshMachine,
   ) => Effect.Effect<void, ExecutorOperationError | WorkerCapabilityError>;
@@ -362,12 +363,13 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
       run: Pick<Run, "id" | "loop">,
       attemptId: AttemptId,
       brains: ReadonlyArray<BrainSpec>,
+      decisions: ReadonlyArray<BrainSpec> = [],
     ) {
       const runId = run.id;
       yield* Effect.annotateCurrentSpan({ worker, runId, attemptId });
       const entry = yield* options.attemptEntry(worker, attemptId);
       const driver = yield* drivers.forEntry(entry);
-      const reused = yield* reuse.take(entry, run, attemptId, brains, driver);
+      const reused = yield* reuse.take(entry, run, attemptId, brains, decisions, driver);
       if (Option.isSome(reused)) return reused.value;
       yield* Effect.gen(function* () {
         const earlier = yield* driver.list(instance, Option.some(worker));
@@ -463,7 +465,7 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
       const prepared = yield* ready.pipe(
         Effect.flatMap((machine) =>
           update(hold, (current) => ({ ...current, state: "preparing" })).pipe(
-            Effect.andThen(checkMachine(machine, brains)),
+            Effect.andThen(checkMachine(machine, brains, decisions)),
             Effect.tap(() =>
               options.prepareContainers(machine).pipe(
                 Effect.catchTag("ExecutorOperationError", (error) =>
@@ -965,15 +967,12 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
       },
     );
     return {
-      degraded: Option.none(),
+      ...fullPreflight,
       deferred: Option.some(
         Option.isSome(machineReuseOf(provisioner.value))
           ? "Checked before every attempt while machine reuse is enabled."
           : `Checked on the first machine, then every ${provisioner.value.timings.machineCheckInterval} seconds when a machine is created.`,
       ),
-      missingImage: Option.none(),
-      containerLimits: Option.none(),
-      findings: [],
       gatewayUpgrade,
     } satisfies PreflightReport;
   });

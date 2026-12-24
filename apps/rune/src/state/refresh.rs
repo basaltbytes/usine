@@ -7,7 +7,7 @@ use rune::{Tx, WakeKey};
 use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::{AppCommand, BackendEvent, ReadError, ServerPhase, TaskKey};
 
-use super::{AppState, Route};
+use super::{AppState, EditorSlot, Route};
 
 const REFRESH_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_5246);
 const MINUTE: f64 = 60.0;
@@ -222,6 +222,10 @@ impl AppState {
                     && matches!(route, Route::TaskDetail { project: id, .. } if id == project))
         };
         let access = matches!(route, Route::ProjectAccess { .. } | Route::InstanceAccess);
+        let editor = self.editor(match route {
+            Route::Loops { .. } => EditorSlot::LoopSource,
+            _ => EditorSlot::Settings,
+        });
         let result = match event {
             Event::OverviewLoaded(_) | Event::OverviewShellLoaded(_) if overview => {
                 (Source::Overview, None)
@@ -314,10 +318,7 @@ impl AppState {
                 kind,
                 identifier,
                 result,
-            } if config
-                && *kind == self.entity_editor.kind
-                && *identifier == self.entity_editor.identifier =>
-            {
+            } if config && *kind == editor.kind && *identifier == editor.identifier => {
                 (Source::Entity, failure(result))
             }
             Event::PluginsLoaded(result)

@@ -125,7 +125,7 @@ const runtimesWith = (complete: HarnessRuntime["complete"]) => {
   const calls: Array<SessionSpec> = [];
   const runtimes = catalog.ids.map((id): HarnessRuntime => ({
     id,
-    preflight: checkedPreflight(() => Effect.void),
+    preflight: checkedPreflight(() => Effect.succeedNone),
     stop: () => Effect.void,
     open: () => Effect.die(new Error("The test opens no session")),
     complete: (spec, prompt, output) =>
@@ -304,7 +304,7 @@ const seamWith = (
   );
   const runtimes = catalog.ids.map((id): HarnessRuntime => ({
     id,
-    preflight: checkedPreflight(() => Effect.void),
+    preflight: checkedPreflight(() => Effect.succeedNone),
     stop: () => Effect.void,
     open: () => Effect.die(new Error("The test opens no session")),
     complete,

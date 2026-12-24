@@ -4,15 +4,15 @@ use std::rc::Rc;
 
 use rune::{El, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
-use usine_rune_core::api::types::{ConfigurationRevisionSummary, ConfigurationWrite};
+use usine_rune_core::api::types::{
+    ConfigurationDraft, ConfigurationRevisionSummary, ConfigurationWrite,
+};
 use usine_rune_core::commands::AppCommand;
 
 use super::diagnostics::render_quarantine_banner;
+use super::shell::save_entity;
 use super::text::save_step_label;
-use super::{
-    EntityEditorConfig, dispatch_entity_save, field_block, generate_save_token,
-    render_write_error_banner,
-};
+use super::{EntityEditorConfig, field_block, generate_save_token, render_write_error_banner};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, usine_mark_running_el};
@@ -23,6 +23,7 @@ const YIELD_FIRST: f32 = 1000.0;
 
 /// The reason an entity could not be read, with a way to read it again.
 pub(super) fn load_error_notice(config: &EntityEditorConfig, err: &str, theme: &UsineTheme) -> El {
+    let slot = config.slot;
     let safe_id = config.safe_id();
     let retry_kind = config.kind.clone();
     let retry_id = config.identifier.clone();
@@ -47,8 +48,9 @@ pub(super) fn load_error_notice(config: &EntityEditorConfig, err: &str, theme: &
                     .variant(ButtonVariant::Outline)
                     .control_size(ControlSize::Regular)
                     .on_press(move |s: &mut AppState| {
-                        s.entity_editor.loading = true;
-                        s.entity_editor.load_error = None;
+                        let ed = s.editor_mut(slot);
+                        ed.loading = true;
+                        ed.load_error = None;
                         s.send(AppCommand::LoadConfigurationEntity {
                             kind: retry_kind.clone(),
                             identifier: retry_id.clone(),
@@ -107,20 +109,14 @@ pub(super) fn problem_notices(
     editable: bool,
     theme: &UsineTheme,
 ) -> Vec<El> {
-    let ed = &state.entity_editor;
+    let ed = state.editor(config.slot);
     let mut notices = Vec::new();
     if let Some(quarantine) = ed.entity.as_ref().and_then(|e| e.quarantine.as_ref()) {
         notices.push(render_quarantine_banner(quarantine, theme));
     }
 
     if let Some(err) = &ed.write_error {
-        notices.push(render_write_error_banner(
-            state,
-            &config.kind,
-            &config.identifier,
-            err,
-            theme,
-        ));
+        notices.push(render_write_error_banner(state, config, err, theme));
     }
 
     if editable {
@@ -151,7 +147,8 @@ pub(super) fn delete_confirmation(
     config: &EntityEditorConfig,
     theme: &UsineTheme,
 ) -> El {
-    let ed = &state.entity_editor;
+    let slot = config.slot;
+    let ed = state.editor(slot);
     let safe_id = config.safe_id();
     let refs_text = if config.references.is_empty() {
         "No loops or projects reference this entity.".to_owned()
@@ -175,7 +172,7 @@ pub(super) fn delete_confirmation(
                 .placeholder("Why is this entity being deleted?")
                 .width(None)
                 .read_only(ed.deleting)
-                .on_edit(|s: &mut AppState| &mut s.entity_editor.delete_message)
+                .on_edit(move |s: &mut AppState| &mut s.editor_mut(slot).delete_message)
                 .build(&theme.kit)
                 .key(format!("entity-delete-message-{safe_id}")),
             theme,
@@ -189,8 +186,8 @@ pub(super) fn delete_confirmation(
                         .variant(ButtonVariant::Ghost)
                         .control_size(ControlSize::Regular)
                         .disabled(ed.deleting)
-                        .on_press(|s: &mut AppState| {
-                            s.entity_editor.confirm_delete = false;
+                        .on_press(move |s: &mut AppState| {
+                            s.editor_mut(slot).confirm_delete = false;
                         })
                         .build(&theme.kit)
                         .key(format!("entity-delete-keep-{safe_id}")),
@@ -205,13 +202,15 @@ pub(super) fn delete_confirmation(
                     .control_size(ControlSize::Regular)
                     .disabled(ed.deleting)
                     .on_press(move |s: &mut AppState| {
+                        let ed = s.editor_mut(slot);
                         let message = {
-                            let trimmed = s.entity_editor.delete_message.text.trim();
+                            let trimmed = ed.delete_message.text.trim();
                             (!trimmed.is_empty()).then(|| trimmed.to_owned())
                         };
                         let save = generate_save_token();
-                        s.entity_editor.deleting = true;
-                        s.entity_editor.write_error = None;
+                        ed.deleting = true;
+                        ed.save_id = Some(save.clone());
+                        ed.write_error = None;
                         s.send(AppCommand::DeleteConfigurationEntity {
                             kind: del_kind.clone(),
                             identifier: del_id.clone(),
@@ -238,13 +237,12 @@ pub(super) fn save_action(
     config: &EntityEditorConfig,
     on_save: impl Fn(&mut AppState) + 'static,
 ) -> SaveAction {
-    let save_kind = config.kind.clone();
-    let save_id = config.identifier.clone();
-    let text_mode = state.entity_editor.text_mode;
+    let slot = config.slot;
+    let text_mode = state.editor(slot).text_mode;
     Rc::new(move |s: &mut AppState| {
         if text_mode {
-            let raw = s.entity_editor.source_input.text.clone();
-            dispatch_entity_save(s, &save_kind, &save_id, None, Some(raw));
+            let text = s.editor(slot).source_input.text.clone();
+            save_entity(s, slot, ConfigurationDraft::Source { text });
         } else {
             on_save(s);
         }
@@ -258,7 +256,7 @@ pub(super) fn save_progress(
     theme: &UsineTheme,
 ) -> El {
     let progress_text = state
-        .entity_editor
+        .editor(config.slot)
         .save_progress
         .as_deref()
         .map(save_step_label)
@@ -283,11 +281,13 @@ pub(super) fn save_progress(
 
 /// The change note stored with the next revision.
 pub(super) fn change_note_input(state: &AppState, config: &EntityEditorConfig, kit: &Kit) -> El {
-    TextInput::new(&state.entity_editor.commit_message)
+    let slot = config.slot;
+    let ed = state.editor(slot);
+    TextInput::new(&ed.commit_message)
         .placeholder("Change note")
         .width(None)
-        .read_only(state.entity_editor.saving)
-        .on_edit(|s: &mut AppState| &mut s.entity_editor.commit_message)
+        .read_only(ed.saving)
+        .on_edit(move |s: &mut AppState| &mut s.editor_mut(slot).commit_message)
         .build(kit)
         .key(format!("entity-commit-message-{}", config.safe_id()))
 }

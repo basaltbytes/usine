@@ -1,22 +1,28 @@
 // @module-tag timing
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
+import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { HarnessModels } from "@usine/core/agent/capability";
+import { anthropic, openai } from "@usine/core/agent/provider";
 import { AttemptId } from "@usine/core/attempt";
 import {
   MachineAttemptLimit,
   MachineMaxAge,
   ProvisionerReuse,
+  ProvisionerSeconds,
+  ProvisionerTimings,
   WorkerRoot,
 } from "@usine/core/worker";
-import { Effect, Fiber, Option } from "effect";
+import { Effect, Fiber, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
-import { Executor, WorkerMachines } from "../../../src/executor.ts";
+import { Executor, HarnessProgress, WorkerMachines } from "../../../src/executor.ts";
 import type { SshWorkerAddress } from "../../../src/ssh/model.ts";
 import { SshWorkers } from "../../../src/ssh/ssh.ts";
 import { attemptTag } from "../../../src/ssh/provisioner/model.ts";
 import { sharedHarnesses } from "../harnesses.ts";
 import { fakeMachine, request, TEST_AGENT, WORKER } from "../support.ts";
 import {
+  KEY,
   MACHINE_RUN,
   boxdAddress,
   boatAddress,
@@ -25,6 +31,7 @@ import {
   sink,
 } from "./fixtures.ts";
 import { fakeProviders } from "./fake-providers.ts";
+import { hetznerSettings } from "./support.ts";
 
 const policy = ProvisionerReuse.make({
   attempts: MachineAttemptLimit.make(2),
@@ -40,6 +47,21 @@ const reuseAddress = (address: SshWorkerAddress): SshWorkerAddress => {
     ...address,
     machine: { ...address.machine, provisioner: { ...provisioner, reuse: Option.some(policy) } },
   };
+};
+/** `hetznerAddress` with an API key for Anthropic and one for OpenAI. */
+const twoKeyAddress: SshWorkerAddress = {
+  ...hetznerAddress,
+  machine: {
+    _tag: "Provisioned",
+    provisioner: hetznerSettings({
+      network: Option.none(),
+      timings: ProvisionerTimings.make({ sshWait: ProvisionerSeconds.make(1) }),
+      apiKeys: {
+        [anthropic.id]: Redacted.make(KEY),
+        [openai.id]: Redacted.make("sk-openai-for-reuse-tests"),
+      },
+    }),
+  },
 };
 const machineFixture = () => {
   const machine = fakeMachine();
@@ -365,13 +387,43 @@ it.live("assigns an idle machine to only one of two concurrent attempts", () => 
 it.live("requires container isolation before enabling machine reuse", () => {
   const machine = machineFixture();
   machine.state.docker = "absent";
+  machine.state.models = { claude: ["opus"], codex: ["gpt-5.6-sol"] };
   const providers = fakeProviders();
+  const decision = BrainSpec.make({
+    harness: Harness.make("codex"),
+    model: ModelId.make("gpt-5.6-sol"),
+    effort: "low",
+  });
   return Effect.gen(function* () {
     const machines = yield* WorkerMachines;
     const failure = yield* machines
-      .create(WORKER, MACHINE_RUN, request.attemptId, [])
+      .create(WORKER, MACHINE_RUN, request.attemptId, [TEST_AGENT.brain], [decision])
       .pipe(Effect.flip);
-    assert.strictEqual(failure._tag, "WorkerCapabilityError");
+    assert(failure._tag === "WorkerCapabilityError");
+    assert.strictEqual(failure.capability, "container");
+    assert.deepStrictEqual(
+      failure.progress,
+      Option.some(
+        HarnessProgress.make({
+          passed: [TEST_AGENT.brain],
+          decisions: [decision],
+          failed: Option.none(),
+          models: [
+            HarnessModels.make({
+              harness: TEST_AGENT.brain.harness,
+              provider: anthropic.id,
+              models: [ModelId.make("opus")],
+            }),
+            HarnessModels.make({
+              harness: decision.harness,
+              provider: openai.id,
+              models: [decision.model],
+            }),
+          ],
+        }),
+      ),
+      "the harness checks finished before the refusal",
+    );
     assert.strictEqual(providers.hetzner.servers.size, 0);
     assert.strictEqual(
       (yield* machines.starts)[0]?.count,
@@ -380,7 +432,7 @@ it.live("requires container isolation before enabling machine reuse", () => {
     );
   }).pipe(
     Effect.scoped,
-    Effect.provide(runtimeOf(machine, providers, reuseAddress(hetznerAddress))),
+    Effect.provide(runtimeOf(machine, providers, reuseAddress(twoKeyAddress))),
   );
 });
 

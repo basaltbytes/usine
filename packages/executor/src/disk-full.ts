@@ -1,6 +1,6 @@
 import type { WorkerName } from "@usine/core/worker";
 import { Effect, Predicate } from "effect";
-import { type ExecutorError, WorkerCapabilityError } from "./executor.ts";
+import { type ExecutorError, progressOf, WorkerCapabilityError } from "./executor.ts";
 
 /** What Node, Git, Docker, and Podman print when a write fails because the disk is full. */
 const DISK_FULL = /ENOSPC|no space left on device/iu;
@@ -47,6 +47,7 @@ export const classifyDiskFull = <A, R>(
             worker,
             capability: "disk",
             message: `Worker "${worker}" ran out of disk space: ${error.message}`,
+            progress: progressOf(error),
             cause: error,
           }),
         ),

@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use rune::{El, col, row, text};
+use rune::{Cursor, El, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde_json::Value;
 use usine_rune_core::api::types::{
@@ -15,6 +15,7 @@ use crate::commands::ids;
 use crate::commands::page::{self, PageButton, Takes};
 use crate::state::{AppState, day_time_label};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::{INSPECTOR_PILL_MAX_W, Pill};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::status_pill;
 
@@ -275,6 +276,30 @@ pub(super) fn workers_snapshot(
 // ---------------------------------------------------------------------------
 // Visual Building Blocks (Preflight Pill & Button)
 // ---------------------------------------------------------------------------
+
+/// A pill that fills in a detected provider when pressed.
+pub(super) fn provider_suggestion(
+    key: String,
+    text: String,
+    label: String,
+    disabled: bool,
+    on_press: impl Fn(&mut AppState) + 'static,
+    theme: &UsineTheme,
+) -> El {
+    let pill = Pill::choice(text, false, theme)
+        .max_w(INSPECTOR_PILL_MAX_W)
+        .build(theme)
+        .key(key)
+        .role("button")
+        .label(label);
+    if disabled {
+        pill.opacity(0.5)
+    } else {
+        pill.cursor(Cursor::Pointer)
+            .focusable(true)
+            .on_press(on_press)
+    }
+}
 
 pub(super) fn preflight_summary_pill(state: &AppState, worker: &str, theme: &UsineTheme) -> El {
     let preflight = Preflight::of(state, worker);

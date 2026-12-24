@@ -373,7 +373,13 @@ export const ErrorNotification = GeneratedErrorNotification.mapFields(
     turnId,
   }),
 );
-export { RateLimitWindow } from "./generated.ts";
+export {
+  HttpConnectionFailedCodexErrorInfo,
+  RateLimitWindow,
+  ResponseStreamConnectionFailedCodexErrorInfo,
+  ResponseStreamDisconnectedCodexErrorInfo,
+  ResponseTooManyFailedAttemptsCodexErrorInfo,
+} from "./generated.ts";
 export const RateLimitsUpdated = AccountRateLimitsUpdatedNotification.mapFields(
   ({ rateLimits }) => ({
     rateLimits: rateLimits.mapFields(({ limitId, limitName, primary, secondary }) => ({

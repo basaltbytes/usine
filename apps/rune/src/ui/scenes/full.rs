@@ -6,7 +6,7 @@ mod configuration;
 mod plugins;
 mod statistics;
 
-use crate::state::{AppState, Route};
+use crate::state::{AppState, EntityEditorState, Route};
 use crate::ui::scenes::seed_ready_base;
 pub(crate) use access::{scene_access, scene_members, scene_project_access, scene_tokens};
 use configuration::{
@@ -20,7 +20,7 @@ pub(crate) use statistics::scene_overview_stats;
 use usine_rune_core::api::types::{
     ConfigFileError, ConfigurationEntityKey, ConfigurationEntityView, ConfigurationRevisionChange,
     ConfigurationRevisionSummary, ConfigurationRevisionView, FactoryOverview, GitHubIdentityView,
-    LabelStateView, PermissionGrant, PermissionScope, ProviderAccepts, ProviderEntryView,
+    LabelStateView, Message, PermissionGrant, PermissionScope, ProviderAccepts, ProviderEntryView,
     ProviderLoginView, ProviderStatusView, ProviderTargetView, RepositoryConfigView,
     RepositoryLabelView, RepositoryLaneConfigView, RepositoryLaneSourceView, StatisticsWindow,
     UpgradeOutcomeView, UpgradeView,
@@ -132,7 +132,7 @@ fn seed_full_mode_base(state: &mut AppState) {
 }
 
 pub(super) fn load_editor_entity(
-    state: &mut AppState,
+    ed: &mut EntityEditorState,
     kind: &str,
     identifier: &str,
     value: Value,
@@ -140,20 +140,22 @@ pub(super) fn load_editor_entity(
     number: u64,
     editing: bool,
 ) {
-    state.entity_editor.reset();
-    state.entity_editor.kind = kind.to_owned();
-    state.entity_editor.identifier = identifier.to_owned();
-    state.entity_editor.editing = editing;
-    state.entity_editor.form_value = value.clone();
-    state.entity_editor.source_input = TextEdit::new(text.clone());
-    state.entity_editor.entity = Some(ConfigurationEntityView {
-        key: ConfigurationEntityKey::new(kind, identifier),
-        value,
-        text,
-        number,
-        quarantine: None,
-        can: None,
-    });
+    *ed = EntityEditorState {
+        kind: kind.to_owned(),
+        identifier: identifier.to_owned(),
+        editing,
+        form_value: value.clone(),
+        source_input: TextEdit::new(text.clone()),
+        entity: Some(ConfigurationEntityView {
+            key: ConfigurationEntityKey::new(kind, identifier),
+            value,
+            text,
+            number,
+            quarantine: None,
+            can: None,
+        }),
+        ..Default::default()
+    };
 }
 
 /// 2. Project Settings with loaded `project` entity, lanes, repositories, and GitHub labels.
@@ -246,7 +248,7 @@ release_branches:
 "
     .to_owned();
     load_editor_entity(
-        state,
+        &mut state.entity_editor,
         "project",
         "core",
         project_val,
@@ -320,7 +322,7 @@ You own end-to-end feature implementation across `acme/core` and `acme/cli`.
         "---\nharness: primary-harness\nmodel: primary-model-v2\neffort: high\n---\n\n{persona}"
     );
     load_editor_entity(
-        state,
+        &mut state.entity_editor,
         "agent",
         "coding-agent",
         agent_val,
@@ -370,7 +372,7 @@ pub(crate) fn scene_file_error(state: &mut AppState) {
         project: "core".into(),
     };
     load_editor_entity(
-        state,
+        &mut state.loops_ui.source,
         "loop",
         "core/review",
         Value::Null,
@@ -378,8 +380,9 @@ pub(crate) fn scene_file_error(state: &mut AppState) {
         18,
         true,
     );
-    state.entity_editor.text_mode = true;
-    if let Some(entity) = &mut state.entity_editor.entity {
+    let ed = &mut state.loops_ui.source;
+    ed.text_mode = true;
+    if let Some(entity) = &mut ed.entity {
         entity.quarantine = Some(ConfigFileError {
             file: "loops/core/review.md".into(),
             stage: "expression".into(),
@@ -387,6 +390,31 @@ pub(crate) fn scene_file_error(state: &mut AppState) {
             expression: Some("issue.number >".into()),
             ..Default::default()
         });
+    }
+}
+
+/// Agents roster whose first agent runs models that no worker offers; its page has the sentences.
+pub(crate) fn scene_agent_model_warning(state: &mut AppState) {
+    scene_agent_detail(state);
+    state.route = Route::Agents;
+    if let Some(agent) = state
+        .configuration
+        .as_mut()
+        .and_then(|configuration| configuration.agents.first_mut())
+    {
+        agent.model_warnings = ["primary-model-v2", "primary-model-mini"]
+            .map(|model| Message {
+                code: "usine.agent_model_not_offered".to_owned(),
+                data: json!({
+                    "model": model,
+                    "harness": agent.harness,
+                    "workers": "local, eu-hetzner-1",
+                }),
+                message: format!(
+                    "No connected worker offers {model}. Checked: local, eu-hetzner-1."
+                ),
+            })
+            .to_vec();
     }
 }
 
@@ -467,7 +495,7 @@ root: /var/lib/usine
 "
     .to_owned();
     load_editor_entity(
-        state,
+        &mut state.entity_editor,
         "worker",
         "eu-hetzner-1",
         worker_val,
@@ -532,7 +560,7 @@ tracing:
 "
     .to_owned();
     load_editor_entity(
-        state,
+        &mut state.entity_editor,
         "settings",
         "instance",
         settings_val,

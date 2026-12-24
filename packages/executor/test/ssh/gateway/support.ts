@@ -90,11 +90,18 @@ export const gatewayAddress = (
 const SentAttachRequest = Schema.Struct({
   worker: Schema.String,
   repository: Schema.String,
-  credential: Schema.TaggedStruct("InstallationCredential", {
-    token: Schema.String,
-  }),
+  credential: Schema.Union([
+    Schema.TaggedStruct("InstallationCredential", { token: Schema.String }),
+    Schema.TaggedStruct("AnonymousCredential", {}),
+  ]),
   expiresAt: Schema.String,
 });
+
+/** Returns the installation token in an attach or renew request, or `None` if it has none. */
+export const sentToken = ({ body }: Pick<AdminCall, "body">): Option.Option<string> =>
+  Option.flatMap(body, ({ credential }) =>
+    credential._tag === "InstallationCredential" ? Option.some(credential.token) : Option.none(),
+  );
 
 interface AdminCall {
   readonly method: string;
@@ -138,6 +145,7 @@ export const openCodeGoProviders = (key: string): LlmProviders => ({
  * connection.
  *
  * - `calls` records each request the executor sent, before the admin API handles it.
+ * - `beforeAttachResponse` runs once an attachment is stored, before the executor gets its response.
  * - A detach of an attachment in `refusedDetaches` returns a server error.
  * - While `reportsProviders` is false, the provider list returns 404.
  * - While `reportsSlots` is false, the provider list omits the slots the Gateway serves, as a
@@ -159,6 +167,7 @@ export const fakeGateway = (
 ) => {
   const calls: Array<AdminCall> = [];
   const switches = {
+    beforeAttachResponse: Effect.void,
     refusedDetaches: new Set<string>(),
     reportsProviders: true,
     reportsSlots: true,
@@ -319,6 +328,8 @@ export const fakeGateway = (
             ),
             Effect.orDie,
           );
+          if (request.method === "POST" && path === "/v1/attachments")
+            yield* switches.beforeAttachResponse;
           return HttpServerResponse.toClientResponse(response, { request });
         }).pipe(Effect.scoped, Effect.provide(services), tracked),
       );

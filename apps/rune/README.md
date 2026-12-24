@@ -8,6 +8,8 @@ In **Instance > Settings**, edit the supervisor persona, set a daily event turn 
 
 The [configuration editor](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) shows line numbers, file errors, and the latest change. Inspect the gutter at different widths with the debug scenes `editor-9`, `editor-99`, and `editor-1000`. Use `editor-file-error` for a failing expression and `editor-changed-by` for the revision author and relative time.
 
+The agents list marks an agent whose model no connected worker offers, and the agent's inspector has the server's sentence. Inspect both with `--scene agent-model-warning`: select the marked row to open the inspector.
+
 Configuration forms preserve keys that the server supplies even when the desktop app has no control for them. Changing a worker kind removes settings specific to the previous kind.
 
 [Factory setup](../docs/src/content/docs/guides/use-the-desktop-app.md#set-up-a-local-instance) suggests the GitHub App owner, lists fixes for each access problem, and lets you recheck GitHub access. It warns when a personal token lacks workflow access and shows supervisor readiness above the optional form.

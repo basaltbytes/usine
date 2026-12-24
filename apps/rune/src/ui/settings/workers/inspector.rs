@@ -7,7 +7,7 @@ use super::helpers::workers_snapshot;
 use super::live::logins_section;
 use super::summary::worker_facts_section;
 use crate::slots::{Entry, InspectorSection};
-use crate::state::{AppState, Route};
+use crate::state::{AppState, EditorSlot, Route};
 use crate::ui::settings::editor::{
     EntityEditorConfig, can_replace_open, entity_entries, shows_source,
 };
@@ -39,6 +39,7 @@ fn open_config(state: &AppState) -> Option<EntityEditorConfig> {
 pub(super) fn config(state: &AppState, worker: &str) -> EntityEditorConfig {
     let is_admin = state.is_admin();
     EntityEditorConfig {
+        slot: EditorSlot::Settings,
         title: worker.to_owned(),
         subtitle: None,
         file_path: Some(format!("usine.yaml › workers › {worker}")),

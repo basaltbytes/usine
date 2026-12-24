@@ -1,14 +1,7 @@
 import type { SshCommand } from "@usine/agents/child-host";
 import { admitBrain, AdmissionContext, catalog, codingAgent } from "@usine/agents/harness";
 import { Harnesses } from "@usine/agents/harness/node";
-import {
-  ApiKeyCredential,
-  CreateSandbox,
-  ProviderGrant,
-  SandboxCredentials,
-  type SandboxName,
-  sandboxName,
-} from "@usine/cloudflare";
+import { CreateSandbox, type SandboxName, sandboxName } from "@usine/cloudflare";
 import { harnessEnvironment, SANDBOX_HOME } from "@usine/cloudflare/harness";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import { AttemptId } from "@usine/core/attempt";
@@ -53,15 +46,19 @@ import {
   type ExecutorOperation,
   ExecutorOperationError,
   fullPreflight,
+  type PreflightImage,
   logPreflightFailure,
   WorkerCapabilityError,
 } from "../executor.ts";
-import { agentsHarnessProbe, verifyHarnessReadiness } from "../harness-preflight.ts";
+import { keepingProgress, verifyHarnessReadiness } from "../harness-preflight.ts";
+import { keyedLockFor } from "../keyed-lock.ts";
 import { cacheDirectoryName, CheckoutDisposition } from "../provision.ts";
 import { remoteCommandsFor } from "../remote/commands.ts";
 import { renewableCredential } from "../renewable-credential.ts";
 import type { SandboxRequestError } from "./client.ts";
 import { CloudflareWorkers, cloudflareWorkersFor, type CloudflareWorker } from "./workers.ts";
+import { credentialsFor, noCredentials } from "./credentials.ts";
+import { preflightProbeFor, sandboxProbe } from "./probe.ts";
 import type { CloudflareExecutorOptions, CloudflareWorkerAddress } from "./model.ts";
 
 /** The sandbox directory with the cached clone under `repos` and the checkout under `attempts`. */
@@ -156,27 +153,6 @@ const brainGap = (
   );
 };
 
-/** Returns the sandbox credentials of a running Attempt: `github` and every provider key of `address`. */
-const credentialsFor = (
-  address: CloudflareWorkerAddress,
-  github: Redacted.Redacted<string>,
-  issuedAt: DateTime.Utc,
-) =>
-  SandboxCredentials.make({
-    issuedAt,
-    github: Option.some(github),
-    providers: address.providers.map(({ provider, apiKey }) =>
-      ProviderGrant.make({ provider, credential: ApiKeyCredential.make({ key: apiKey }) }),
-    ),
-  });
-
-/**
- * Returns the credentials of a sandbox that runs no Attempt: a preflight's, or one that usine
- * keeps. Its outbound handlers refuse GitHub and every provider.
- */
-const noCredentials = (issuedAt: DateTime.Utc) =>
-  SandboxCredentials.make({ issuedAt, github: Option.none(), providers: [] });
-
 /** The message of the `InfraFailure` of an Attempt whose sandbox the platform stops. */
 const DRAIN_MESSAGE =
   "Cloudflare is stopping the attempt's sandbox, whose disk a new container won't have; the attempt salvaged its checkout, and the next attempt resumes from the salvage";
@@ -223,6 +199,28 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
       worker: CloudflareWorker,
       harness: Option.Option<Harness> = Option.none(),
     ) => harnessEnvironment(worker.providers, harness);
+
+    /**
+     * Revokes the credentials of the sandbox `name`. Returns whether the Worker confirmed it, and
+     * logs a failure.
+     */
+    const revokeCredentials = (
+      worker: CloudflareWorker,
+      name: SandboxName,
+      fields: Readonly<Record<string, string>>,
+      remains: string,
+    ) =>
+      issueTime.pipe(
+        Effect.flatMap((issuedAt) => worker.client.credentials(name, noCredentials(issuedAt))),
+        Effect.tap(() => Effect.logInfo("Revoked the sandbox's credentials", fields)),
+        Effect.tapError((error) =>
+          Effect.logError(`Could not revoke the sandbox's credentials; ${remains}`, {
+            ...fields,
+            message: error.message,
+          }),
+        ),
+        Effect.isSuccess,
+      );
 
     /** Returns the credential kind the outbound handlers inject for `harness`. */
     const gatewayCredential = (
@@ -417,6 +415,17 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
       yield* Effect.logInfo("Created the sandbox without credentials", fields);
     });
 
+    const preflightProbe = preflightProbeFor({
+      harnesses,
+      issueTime,
+      environmentOf: (worker, harness) => sandboxEnvironment(worker, Option.some(harness)),
+      revoke: revokeCredentials,
+      destroy: destroySandbox,
+      create: (worker, name) => createSandbox("preflight", worker, name, PREFLIGHT_ATTEMPT),
+    });
+    // The preflights of a Worker share the name of their sandbox, so they run one at a time.
+    const preflights = yield* keyedLockFor<SandboxName>();
+
     /**
      * Gives the Attempt's existing sandbox a new installation token and the provider keys, and
      * publishes a new token before each expiry until the caller's scope closes. Then revokes the
@@ -434,22 +443,15 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
       const fields = { worker: worker.address.name, sandbox: name, attemptId, repository };
       yield* Effect.annotateCurrentSpan(fields);
       yield* Effect.addFinalizer(() =>
-        issueTime.pipe(
-          Effect.flatMap((issuedAt) => worker.client.credentials(name, noCredentials(issuedAt))),
-          Effect.tap(() => Effect.logInfo("Revoked the sandbox's credentials", fields)),
-          Effect.tapError((error) =>
-            Effect.logError(
-              "Could not revoke the sandbox's credentials; the installation token expires within the hour",
-              { ...fields, message: error.message },
-            ),
-          ),
-          Effect.ignore,
-        ),
+        revokeCredentials(worker, name, fields, "the installation token expires within the hour"),
       );
       const publish = (token: Redacted.Redacted<string>) =>
         issueTime.pipe(
           Effect.flatMap((issuedAt) =>
-            worker.client.credentials(name, credentialsFor(worker.address, token, issuedAt)),
+            worker.client.credentials(
+              name,
+              credentialsFor(worker.address, Option.some(token), issuedAt),
+            ),
           ),
           Effect.mapError(operationError(operation)),
         );
@@ -579,6 +581,8 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
       workerName: WorkerName,
       brains: ReadonlyArray<BrainSpec>,
       _maxConcurrentAttempts: number,
+      _image?: PreflightImage,
+      decisions: ReadonlyArray<BrainSpec> = [],
     ) {
       yield* Effect.annotateCurrentSpan({ worker: workerName });
       const worker = yield* workerFor("preflight", workerName);
@@ -607,16 +611,22 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
         const gap = brainGap(address, brain);
         if (Option.isSome(gap)) return yield* gap.value;
       }
-      if (distinct.length > 0) {
+      const reachable = decisions.filter((brain) => Option.isNone(brainGap(address, brain)));
+      if (reachable.length < decisions.length)
+        yield* Effect.logInfo(
+          "The preflight reads no models for the decision brains that the sandbox can't run",
+          { worker: workerName, decisions: decisions.length, reachable: reachable.length },
+        );
+      const checkInSandbox = Effect.suspend(() => {
         const name = sandboxName(worker.owner, PREFLIGHT_ATTEMPT);
-        yield* Effect.scoped(
+        return Effect.scoped(
           Effect.gen(function* () {
             yield* claim(name);
             yield* Effect.addFinalizer(() =>
               destroySandbox(worker, name, "preflight checked the image").pipe(
                 Effect.tapError((error) =>
                   Effect.logWarning(
-                    "Could not destroy the preflight sandbox; the next start reconciles it",
+                    "Could not destroy the preflight sandbox; the next preflight or start destroys it",
                     {
                       worker: workerName,
                       message: error.message,
@@ -626,16 +636,21 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
                 Effect.ignore,
               ),
             );
+            // The Worker would reuse a sandbox that an earlier preflight couldn't destroy, with the
+            // processes that still run in it.
+            yield* destroySandbox(worker, name, "each preflight starts in a new sandbox");
             yield* createSandbox("preflight", worker, name, PREFLIGHT_ATTEMPT);
-            yield* verifyHarnessReadiness(
-              workerName,
-              Option.none(),
-              distinct,
-              agentsHarnessProbe(harnesses, worker.shellFor(name), {}, "api-key", "sandbox"),
+            const { probe, confirmNoKey } = yield* preflightProbe(worker, name);
+            return yield* keepingProgress((finished) =>
+              verifyHarnessReadiness(workerName, Option.none(), distinct, probe, {
+                decisions: reachable,
+                finished,
+              }).pipe(Effect.tap(() => confirmNoKey)),
             );
           }),
-        );
-      }
+        ).pipe(preflights.withLock(name));
+      });
+      const models = distinct.length + reachable.length === 0 ? [] : yield* checkInSandbox;
       yield* Effect.logInfo("Cloudflare Worker preflight verified", {
         worker: workerName,
         workerUrl: address.workerUrl.origin,
@@ -644,7 +659,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
         providers: worker.providers.join(","),
       });
       // Each Attempt has a sandbox of its own, so none shares a machine with another.
-      return fullPreflight;
+      return { ...fullPreflight, models };
     }, logPreflightFailure);
 
     /**
@@ -803,7 +818,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
                   request.worker,
                   Option.none(),
                   [request.agent.brain],
-                  agentsHarnessProbe(harnesses, worker.shellFor(name), {}, "api-key", "sandbox"),
+                  sandboxProbe(harnesses, worker, name),
                 ),
               ),
             ),

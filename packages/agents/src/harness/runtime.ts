@@ -1,19 +1,20 @@
-import { BrainSpec, Harness } from "@usine/core/agent/brain";
+import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
+  HarnessModels,
   HarnessReadiness,
   HarnessReady,
   HarnessUnavailableError,
 } from "@usine/core/agent/capability";
-import type { Scope } from "effect";
+import type { ModelProvider } from "@usine/core/agent/provider";
 import type { AgentSessionError } from "../runtime.ts";
 import { MachineId, WorkerName } from "@usine/core/worker";
-import { type Brand, Effect, Option, Schema } from "effect";
+import { type Brand, Effect, Option, Schema, type Scope } from "effect";
 import { admitBrain, AdmissionContext } from "./admission.ts";
 import { codingAgent } from "./launch.ts";
 import type { HarnessCatalog } from "./harness.ts";
 import { CredentialRoute, Placement } from "./capability.ts";
 import { ChildHost } from "../child-host/child-host.ts";
-import { SessionOperationError } from "../runtime.ts";
+import { type SessionOperation, SessionOperationError } from "../runtime.ts";
 import type { ContinuationPolicy } from "./continuation.ts";
 import type {
   Completion,
@@ -25,6 +26,27 @@ import type {
 } from "./contract.ts";
 import { type HostToolServices, type HostToolSet, hostToolSet, noHostTools } from "./tools.ts";
 import type { Tool, Toolkit } from "effect/ai";
+
+/**
+ * What a probe does with the models that the harness lists.
+ *
+ * - `refuse-unlisted`, for an Attempt's preparation: reads no list apart from the checks, and fails
+ *   if the checks read one without the brain's model.
+ * - `report`, for a Worker's preflight: returns the list. A model outside a list that has other
+ *   models of its provider passes.
+ * - `allow-unlisted`: as `report`, but reads no list apart from the checks.
+ * - `report-only`: returns the list without checking the brain's model and effort.
+ */
+export const ModelPolicy = Schema.Literals([
+  "refuse-unlisted",
+  "report",
+  "allow-unlisted",
+  "report-only",
+]);
+export type ModelPolicy = typeof ModelPolicy.Type;
+
+/** Returns the host that a harness lists its models through until the scope closes, or `None`. */
+export type ModelHost = Effect.Effect<Option.Option<ChildHost>, never, Scope.Scope>;
 
 /** Where and how to check a brain without starting a prompt. */
 export class ProbeTarget extends Schema.Class<
@@ -39,6 +61,17 @@ export class ProbeTarget extends Schema.Class<
   credential: CredentialRoute,
   worker: WorkerName,
   machine: Schema.Option(MachineId),
+  /**
+   * Acquires the host through which Claude Code or Codex lists its models: `host`, with the
+   * credential of the attempt's sessions if they don't use the host's login. Runs only after the
+   * checks pass, and only for a `modelPolicy` that reads the list. Without it, neither lists any.
+   */
+  modelHost: Schema.declare((value): value is ModelHost => Effect.isEffect(value), {
+    expected: "an effect that acquires a ChildHost",
+  }).pipe(Schema.withConstructorDefault(Effect.succeed<ModelHost>(Effect.succeedNone))),
+  modelPolicy: ModelPolicy.pipe(
+    Schema.withConstructorDefault(Effect.succeed("refuse-unlisted" as const)),
+  ),
 }) {}
 
 /**
@@ -100,6 +133,23 @@ export const openWithTools =
 export const loginUnavailable = (brain: BrainSpec, message: string) =>
   HarnessUnavailableError.make({ harness: brain.harness, capability: "login", message });
 
+/**
+ * Returns the models of `provider` that the harness of `brain` listed under `names`, each once.
+ * Leaves out a name that no agent can set, such as a blank one.
+ */
+export const harnessModels = (
+  brain: BrainSpec,
+  provider: ModelProvider,
+  names: ReadonlyArray<string>,
+): HarnessModels =>
+  HarnessModels.make({
+    harness: brain.harness,
+    provider: provider.id,
+    models: [...new Set(names)].flatMap((name) =>
+      Option.toArray(Schema.decodeOption(ModelId)(name)),
+    ),
+  });
+
 /** Checks a worker's coding-agent brain against the dispatched runtime's catalog. */
 export const admitPreflight = Effect.fn("HarnessAdmission.preflight")(function* (
   catalog: HarnessCatalog,
@@ -137,12 +187,79 @@ export const admitPreflight = Effect.fn("HarnessAdmission.preflight")(function* 
   );
 });
 
-/** Applies the shared preflight deadline and reports capability gaps without retrying them. */
-export const checkedPreflight = <R>(
+/** The time a harness has to list its models, after its preflight checks passed. */
+const MODELS_TIMEOUT = "30 seconds";
+
+/**
+ * Lists the models that a harness offers through `host`. Its errors must have no text that the
+ * harness sent, which can repeat a credential. Fails with `HarnessUnavailableError` if the harness
+ * reports that its credential was refused.
+ */
+type ReadModels<R> = (
+  brain: BrainSpec,
+  target: ProbeTarget,
+  host: ChildHost,
+) => Effect.Effect<HarnessModels, HarnessUnavailableError | SessionOperationError, R>;
+
+/**
+ * Returns the models that `readModels` lists through the target's model host. A list that is empty,
+ * fails, or takes longer than `MODELS_TIMEOUT` is `None`, which the log explains: an unread list is
+ * no capability gap, unless the credential was refused.
+ */
+const listedModels = <R>(brain: BrainSpec, target: ProbeTarget, readModels: ReadModels<R>) => {
+  const fields = {
+    harness: brain.harness,
+    worker: target.worker,
+    credential: target.credential,
+  };
+  const unread = (reason: string, operation: SessionOperation = "launch") =>
+    Effect.logInfo("Preflight read no model list from the harness", {
+      ...fields,
+      operation,
+      reason,
+    }).pipe(Effect.as(Option.none<HarnessModels>()));
+  const read = (host: ChildHost) =>
+    readModels(brain, target, host).pipe(
+      Effect.timeout(MODELS_TIMEOUT),
+      Effect.flatMap((listed) =>
+        listed.models.length === 0
+          ? unread(`${brain.harness} listed no models`)
+          : Effect.logInfo("Read the models that the harness offers", {
+              ...fields,
+              provider: listed.provider,
+              models: listed.models.length,
+            }).pipe(Effect.as(Option.some(listed))),
+      ),
+      Effect.catchTags({
+        TimeoutError: () => unread(`no answer within ${MODELS_TIMEOUT}`),
+        SessionOperationError: ({ message, operation }) => unread(message, operation),
+      }),
+    );
+  return target.modelHost.pipe(
+    Effect.flatMap(
+      Option.match({ onNone: () => unread("the target has no host to list them"), onSome: read }),
+    ),
+    Effect.scoped,
+  );
+};
+
+const readsList = (policy: ModelPolicy): boolean => policy === "report" || policy === "report-only";
+
+/**
+ * Applies the shared preflight deadline and reports capability gaps without retrying them.
+ * `check` returns the models that it had to list for its checks, or `None`. If the target's
+ * `modelPolicy` reads the list, `readModels` then lists them if `check` didn't.
+ */
+export const checkedPreflight = <R, R2 = never>(
   check: (
     brain: BrainSpec,
     target: ProbeTarget,
-  ) => Effect.Effect<void, HarnessUnavailableError | SessionOperationError, R>,
+  ) => Effect.Effect<
+    Option.Option<HarnessModels>,
+    HarnessUnavailableError | SessionOperationError,
+    R
+  >,
+  readModels: Option.Option<ReadModels<R2>> = Option.none(),
 ) =>
   Effect.fn("HarnessRuntime.preflight")(
     function* (brain: BrainSpec, target: ProbeTarget) {
@@ -153,19 +270,10 @@ export const checkedPreflight = <R>(
         host: target.host._tag,
         placement: target.placement,
         credential: target.credential,
+        modelPolicy: target.modelPolicy,
         ...Option.match(target.machine, { onNone: () => ({}), onSome: (machine) => ({ machine }) }),
       });
-      yield* check(brain, target);
-      yield* Effect.logInfo("Worker harness verified", {
-        harness: brain.harness,
-        model: brain.model,
-        worker: target.worker,
-        credential: target.credential,
-      });
-      return HarnessReady.make({ harness: brain.harness });
-    },
-    (effect, brain) =>
-      effect.pipe(
+      const checked = yield* check(brain, target).pipe(
         Effect.timeout("60 seconds"),
         Effect.catchTag("TimeoutError", (cause) =>
           SessionOperationError.make({
@@ -175,6 +283,21 @@ export const checkedPreflight = <R>(
             cause,
           }),
         ),
+      );
+      yield* Effect.logInfo("Worker harness verified", {
+        harness: brain.harness,
+        model: brain.model,
+        worker: target.worker,
+        credential: target.credential,
+      });
+      const models =
+        Option.isNone(checked) && Option.isSome(readModels) && readsList(target.modelPolicy)
+          ? yield* listedModels(brain, target, readModels.value)
+          : checked;
+      return HarnessReady.make({ harness: brain.harness, models });
+    },
+    (effect, brain) =>
+      effect.pipe(
         Effect.tapError((error) =>
           Effect.logError("Worker harness preflight failed", {
             harness: brain.harness,

@@ -1,15 +1,20 @@
 import { BrainSpec, Harness } from "@usine/core/agent/brain";
 import { HarnessUnavailableError } from "@usine/core/agent/capability";
-import { Effect, Option } from "effect";
+import { openai } from "@usine/core/agent/provider";
+import { MessageSizeMib } from "@usine/core/worker";
+import { Effect, Option, Schema, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { homedir } from "node:os";
-import { checkedPreflight, loginUnavailable, type ProbeTarget } from "../runtime.ts";
-import { isRemoteHost } from "../../child-host/child-host.ts";
+import { checkedPreflight, harnessModels, loginUnavailable, type ProbeTarget } from "../runtime.ts";
+import { type ChildHost, isRemoteHost } from "../../child-host/child-host.ts";
 import { probeBinary } from "../../preflight/command.ts";
 import { WorkingDirectory } from "../../runtime.ts";
 import { CodexAppServer, codexConfigArgs } from "./app-server.ts";
+import { type CodexClient, CodexRequestRefused } from "./connection.ts";
 import { initializeCodex, verifyCodexAccount } from "./account.ts";
 import { codex } from "./descriptor.ts";
+import { codexModelNames, listCodexModels } from "./model.ts";
+
 /**
  * The accepted Codex CLI versions: the installed release, then the release that recorded the Codex
  * replay fixtures.
@@ -28,8 +33,48 @@ export const unsupportedCodexVersion = (version: string): Option.Option<HarnessU
         }),
       );
 
+/** The longest line that the app server can send to a preflight, which holds it in memory. */
+const PREFLIGHT_FRAME = MessageSizeMib.make(4);
+
+/**
+ * Returns a scoped connection to the worker's app server, initialized for requests, and discards
+ * its notifications.
+ */
+const openServer = Effect.fn("CodexRuntime.openPreflightServer")(function* (
+  target: ProbeTarget,
+  { host, serverText }: Required<Pick<CodexClient, "host" | "serverText">>,
+) {
+  yield* Effect.annotateCurrentSpan({ worker: target.worker });
+  const server = yield* CodexAppServer;
+  const client: CodexClient = {
+    cwd: WorkingDirectory.make(homedir()),
+    sessionId: Option.none(),
+    environment: target.environment,
+    host,
+    protocolFrameMib: PREFLIGHT_FRAME,
+    serverText,
+  };
+  const connection = yield* server.open(client);
+  // A failed connection also fails the request that waits on it, which reports the error. The log
+  // leaves out the message, which can have text from the app server.
+  yield* connection.notifications.pipe(
+    Stream.runDrain,
+    Effect.tapError(({ _tag, operation }) =>
+      Effect.logInfo("The notifications of a preflight's Codex app-server ended with an error", {
+        harness: codex.id,
+        worker: target.worker,
+        errorTag: _tag,
+        operation,
+      }),
+    ),
+    Effect.ignore,
+    Effect.forkScoped,
+  );
+  yield* initializeCodex(connection);
+  return { client, connection };
+});
+
 const check = Effect.fn("CodexRuntime.check")(function* (brain: BrainSpec, target: ProbeTarget) {
-  const { host, environment } = target;
   yield* Effect.annotateCurrentSpan({
     harness: brain.harness,
     model: brain.model,
@@ -37,7 +82,7 @@ const check = Effect.fn("CodexRuntime.check")(function* (brain: BrainSpec, targe
   });
   const probe = (command: string, args: ReadonlyArray<string>) =>
     probeBinary(codex, target, command, args);
-  if (isRemoteHost(host)) yield* probe("node", ["--version"]);
+  if (isRemoteHost(target.host)) yield* probe("node", ["--version"]);
   const version = yield* probe("codex", [...codexConfigArgs, "--version"]);
   const unsupported = unsupportedCodexVersion(version);
   if (Option.isSome(unsupported)) return yield* unsupported.value;
@@ -51,14 +96,10 @@ const check = Effect.fn("CodexRuntime.check")(function* (brain: BrainSpec, targe
   }
   yield* Effect.scoped(
     Effect.gen(function* () {
-      const server = yield* CodexAppServer;
-      const connection = yield* server.open({
-        cwd: WorkingDirectory.make(homedir()),
-        sessionId: Option.none(),
-        environment,
-        host,
+      const { connection } = yield* openServer(target, {
+        host: target.host,
+        serverText: "report",
       });
-      yield* initializeCodex(connection);
       yield* verifyCodexAccount(connection, brain.model);
     }),
   ).pipe(
@@ -66,10 +107,41 @@ const check = Effect.fn("CodexRuntime.check")(function* (brain: BrainSpec, targe
   );
 });
 
+const isRefused = Schema.is(CodexRequestRefused);
+
+/**
+ * Lists the models of the app server's catalog, as a launch reads them. Fails with
+ * `HarnessUnavailableError` if the credential of `host` was refused.
+ */
+const readModels = Effect.fn("CodexRuntime.readModels")(
+  function* (brain: BrainSpec, target: ProbeTarget, host: ChildHost) {
+    yield* Effect.annotateCurrentSpan({ worker: target.worker, credential: target.credential });
+    const { client, connection } = yield* openServer(target, { host, serverText: "withhold" });
+    const models = yield* listCodexModels(connection, client);
+    return harnessModels(brain, openai, codexModelNames(models));
+  },
+  (effect, brain) =>
+    effect.pipe(
+      Effect.scoped,
+      Effect.catchIf(
+        ({ cause }) => isRefused(cause) && cause.reason === "authentication",
+        () =>
+          loginUnavailable(
+            brain,
+            "OpenAI refused the credential that Codex uses on the worker. Check the API key, or connect ChatGPT again.",
+          ),
+      ),
+    ),
+);
+
 /** Captures the process and account services used by Codex preflight. */
 export const codexPreflight = Effect.gen(function* () {
   const context = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | CodexAppServer>();
-  return checkedPreflight((brain, target) =>
-    check(brain, target).pipe(Effect.provideContext(context)),
+  return checkedPreflight(
+    (brain, target) =>
+      check(brain, target).pipe(Effect.as(Option.none()), Effect.provideContext(context)),
+    Option.some((brain, target, host) =>
+      readModels(brain, target, host).pipe(Effect.provideContext(context)),
+    ),
   );
 });
