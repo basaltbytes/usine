@@ -30,6 +30,8 @@ The scheduler snapshots each loop’s tools and budget when preparing an attempt
 
 Each turn reads the supervisor brain and persona from the same instance settings snapshot. The prompt places the admin's Markdown before the data block and the member's message. Resumed sessions and turns that report permission outcomes receive the current persona, including an explicit reset when the admin clears it.
 
+A turn with earlier messages and no session to reopen starts a new harness session. `Conversations` then puts the earlier member messages and answers before the prompt (`conversation/earlier.ts`), one JSON line each, for every placement and harness. The newest lines are kept whole up to 100,000 characters, and the text says how many older messages it leaves out. The stored turn has `restarted`, which `turnView` returns as the notice `conversation.session_restarted`.
+
 ## Orchestrator credentials
 
 `Conversations.unreadCount` counts unread conversations in scopes the caller can read. The SQLite store groups counts by scope and uses the same read markers and unread rules as the inbox list. It skips loading message previews and turn records for the count.

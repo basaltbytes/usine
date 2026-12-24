@@ -22,6 +22,16 @@ Ask the supervisor about runs, tasks, and repository source code for a project o
 
 To stop an active turn, clear the input box and select the square **Stop** button. To cancel a queued turn, select **Cancel turn** on its row and confirm.
 
+## Continue after a new session
+
+Each turn continues the harness session that the previous turn saved. When no saved session can be reopened, for example because the saved session was removed or the supervisor now runs in another directory, the turn starts a new session. usine then sends the supervisor the earlier messages of the conversation with your new message, and a line above the turn says so:
+
+> The supervisor started a new session. Earlier messages were sent again, without tool results.
+
+The supervisor reads each earlier message with its author, and each earlier answer. It doesn't read the results of earlier tool calls or the content of earlier attachments, only the attachments' names. If a later turn needs one of those files, attach it again.
+
+usine sends the newest messages, up to 100,000 characters in total, and tells the supervisor how many older messages it left out.
+
 ## Attach images and files
 
 Paste a screenshot into the message box, drop files onto it, or select **Attach files**. You can attach up to eight files totaling 2 MiB per message, including the first message in a conversation. Select a filename to remove it before sending.
