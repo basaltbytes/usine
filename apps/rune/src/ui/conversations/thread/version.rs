@@ -91,6 +91,7 @@ pub(super) fn turn_memo_version(
     turn.turn_id.hash(&mut hasher);
     turn.message_sequence.hash(&mut hasher);
     turn.queued_at.hash(&mut hasher);
+    turn.notice.hash(&mut hasher);
     turn.optimistic.hash(&mut hasher);
     turn.queued_after_earlier.hash(&mut hasher);
     (state.conversation_ui.confirm_cancel_turn.as_deref() == Some(turn.turn_id.as_str()))

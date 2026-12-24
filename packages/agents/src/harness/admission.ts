@@ -62,9 +62,10 @@ export const routePool = (
  * Checks what `role` requires of `brain` at `context`, without IO or inspecting secret values.
  * `reopens` adds what reopening a saved conversation needs. A refusal lists every missing
  * capability, placement, or credential route with the reason that the role or the harness
- * descriptor gives for it, including a route that can't reach the provider of the brain's model. A
- * harness that can't list only the `read` tools that a role keeps is admitted with all its own
- * tools, and the admission says why in `ownToolsKept`.
+ * descriptor gives for it, including a model whose provider the harness doesn't list, and a route
+ * that can't reach the provider of the brain's model. A harness that lists no providers takes any
+ * model. A harness that can't list only the `read` tools that a role keeps is admitted with all its
+ * own tools, and the admission says why in `ownToolsKept`.
  */
 export const admitBrain = (
   catalog: HarnessCatalog,
@@ -86,6 +87,9 @@ export const admitBrain = (
     );
   } else {
     const adapter = descriptor.value;
+    const choice = adapter.providerOf(brain.model);
+    if (Result.isFailure(choice) && adapter.providers.length > 0)
+      missing.push(Lacking.make({ capability: "model-provider", reason: choice.failure.message }));
     if (!role.placement.placements.includes(placement)) {
       // The refusal names a placement that the role runs at, which this context lacks.
       missing.push(
@@ -114,7 +118,7 @@ export const admitBrain = (
         );
       } else {
         const unreachable = Option.filter(
-          Result.getSuccess(adapter.providerOf(brain.model)),
+          Result.getSuccess(choice),
           ({ provider }) => !adapter.reaches(provider, placement, credential),
         );
         if (Option.isSome(unreachable))

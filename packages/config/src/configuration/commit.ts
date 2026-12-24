@@ -1,4 +1,8 @@
-import { brainAdmissionProblems, supervisorAdmissionProblems } from "../instance/admission.ts";
+import {
+  type BrainRefusal,
+  storedBrainRefusals,
+  supervisorAdmissionProblems,
+} from "../instance/admission.ts";
 import { GitHubLabelName } from "@usine/core/label";
 import { qualifyingProject } from "@usine/core/project";
 import { Array as Arr, Effect, Equal, Option, Result, Schema } from "effect";
@@ -69,14 +73,13 @@ export const configurationWarnings = (
   );
 
 /**
- * Validates the complete `entities` candidate with `parser`, including schemas, CEL, and
- * references. Returns a loaded snapshot or `ConfigurationInvalid` with collected diagnostics;
- * performs no storage writes.
+ * Validates `entities` like `validateConfiguration`, and returns the snapshot with the
+ * `toleratedRefusals` of its agents: a stored configuration loads with them, and a save doesn't.
  */
-export const validateConfiguration = (
+export const validateStoredConfiguration = (
   parser: ConfigParser["Service"],
   entities: ReadonlyArray<ConfigurationEntity>,
-): Effect.Effect<LoadedInstance, ConfigurationInvalid> =>
+) =>
   Effect.gen(function* () {
     const problems: Array<ConfigFileError> = [];
     const singleton = entities.filter(({ key }) => key.kind === "settings");
@@ -241,11 +244,15 @@ export const validateConfiguration = (
       if (Result.isFailure(parsed)) problems.push(parsed.failure);
       else agents.push(parsed.success);
     }
-    if (Result.isSuccess(config))
+    const toleratedRefusals: Array<BrainRefusal> = [];
+    if (Result.isSuccess(config)) {
+      const { tolerated, rejected } = storedBrainRefusals(config.success, agents);
+      toleratedRefusals.push(...tolerated);
       problems.push(
-        ...brainAdmissionProblems(config.success, agents),
+        ...rejected.map(({ problem }) => problem),
         ...supervisorAdmissionProblems(config.success),
       );
+    }
     const references = Result.isSuccess(config)
       ? Option.some(referenceIndex(config.success, agents))
       : Option.none();
@@ -279,7 +286,7 @@ export const validateConfiguration = (
     }
     if (Arr.isArrayNonEmpty(problems)) return yield* ConfigurationInvalid.make({ problems });
 
-    return LoadedInstance.make({
+    const instance = LoadedInstance.make({
       config: config.success,
       agents,
       loops,
@@ -287,13 +294,26 @@ export const validateConfiguration = (
       quarantinedLoops: [],
       warnings: yield* configurationWarnings(parser, config.success, loops),
     });
+    return { instance, toleratedRefusals };
   });
+
+/**
+ * Validates the complete `entities` candidate with `parser`, including schemas, CEL, and
+ * references. Returns a loaded snapshot or `ConfigurationInvalid` with collected diagnostics;
+ * performs no storage writes.
+ */
+export const validateConfiguration = (
+  parser: ConfigParser["Service"],
+  entities: ReadonlyArray<ConfigurationEntity>,
+): Effect.Effect<LoadedInstance, ConfigurationInvalid> =>
+  validateStoredConfiguration(parser, entities).pipe(Effect.map(({ instance }) => instance));
 
 /**
  * Validates and applies changes without storage or clock access.
  * Rejects a mismatched revision with `StaleRevision`. Invalid before values, positions,
- * schemas, expressions, or references fail with `ConfigurationInvalid`, as do exe.dev workers
- * and schedule loops that set `repository` and match multiple repositories.
+ * schemas, expressions, or references fail with `ConfigurationInvalid`, as do exe.dev workers,
+ * agents whose model their harness rejects, and schedule loops that set `repository` and match
+ * multiple repositories.
  *
  * @param parser - The parser used to validate the candidate configuration.
  * @param current - The snapshot to which changes apply.
@@ -310,14 +330,17 @@ export const commit = (
   metadata: Pick<ConfigurationRevision, "actor" | "time" | "message" | "saver">,
 ) =>
   apply(parser, current, expected, changes, metadata).pipe(
-    Effect.flatMap((result) => {
-      const problems = Option.match(result.configuration.instance, {
+    Effect.flatMap(({ committed, toleratedRefusals }) => {
+      const problems = Option.match(committed.configuration.instance, {
         onNone: () => [],
         onSome: ({ config, loops }) => {
-          const errors = config.workers
-            .filter(({ kind }) => kind === "exe.dev")
-            .map(({ name }) => problem(`worker:${name}`, exeDevWorkerRefusal(name)));
-          for (const { key, before } of result.revision.changes) {
+          const errors = [
+            ...config.workers
+              .filter(({ kind }) => kind === "exe.dev")
+              .map(({ name }) => problem(`worker:${name}`, exeDevWorkerRefusal(name))),
+            ...toleratedRefusals.map(({ problem }) => problem),
+          ];
+          for (const { key, before } of committed.revision.changes) {
             if (
               key.kind === "rule" &&
               Option.isNone(before) &&
@@ -346,7 +369,7 @@ export const commit = (
       });
       return Arr.isArrayNonEmpty(problems)
         ? Effect.fail(ConfigurationInvalid.make({ problems }))
-        : Effect.succeed(result);
+        : Effect.succeed(committed);
     }),
   );
 
@@ -366,10 +389,10 @@ const withoutInstanceLabels = (
   });
 
 /**
- * Applies changes like `commit`, but accepts exe.dev workers, skips changes of the instance
- * labels of earlier versions, and moves `settings.poll_interval` and `webhooks` to the `github`
- * plugin's entry. Use it for revisions that the store already accepted, such as those
- * stored before the store refused exe.dev workers.
+ * Applies changes like `commit`, but accepts exe.dev workers and agents whose model their harness
+ * rejects, skips changes of the instance labels of earlier versions, and moves
+ * `settings.poll_interval` and `webhooks` to the `github` plugin's entry. Use it for revisions that
+ * the store already accepted, such as those stored before the store refused exe.dev workers.
  */
 export const replay = (
   parser: ConfigParser["Service"],
@@ -387,7 +410,7 @@ export const replay = (
       withoutInstanceLabels(stored),
     ),
     metadata,
-  );
+  ).pipe(Effect.map(({ committed }) => committed));
 
 const apply = (
   parser: ConfigParser["Service"],
@@ -397,8 +420,11 @@ const apply = (
   metadata: Pick<ConfigurationRevision, "actor" | "time" | "message" | "saver">,
 ): Effect.Effect<
   {
-    readonly configuration: Configuration;
-    readonly revision: ConfigurationRevision;
+    readonly committed: {
+      readonly configuration: Configuration;
+      readonly revision: ConfigurationRevision;
+    };
+    readonly toleratedRefusals: ReadonlyArray<BrainRefusal>;
   },
   StaleRevision | ConfigurationInvalid
 > =>
@@ -516,11 +542,11 @@ const apply = (
       ...unregistered,
     ];
     for (const { entity } of kept) entities.delete(entity.key.key);
-    const validated = yield* validateConfiguration(parser, [
+    const validated = yield* validateStoredConfiguration(parser, [
       ...[...entities.values()].filter(({ key }) => key.kind !== "worker"),
       ...ordered,
     ]);
-    const instance = LoadedInstance.make({ ...validated, quarantinedLoops: kept });
+    const instance = LoadedInstance.make({ ...validated.instance, quarantinedLoops: kept });
     if (
       Option.isSome(current.instance) &&
       current.instance.value.config.version === 2 &&
@@ -537,14 +563,17 @@ const apply = (
     const number = ConfigurationRevisionNumber.make(current.number + 1);
     const canonicalEntities = configurationEntities(instance);
     return {
-      configuration: Configuration.make({ number, instance: Option.some(instance) }),
-      revision: ConfigurationRevision.make({
-        ...metadata,
-        number,
-        changes: configurationDiff(before, [
-          ...canonicalEntities,
-          ...kept.map(({ entity }) => entity),
-        ]),
-      }),
+      committed: {
+        configuration: Configuration.make({ number, instance: Option.some(instance) }),
+        revision: ConfigurationRevision.make({
+          ...metadata,
+          number,
+          changes: configurationDiff(before, [
+            ...canonicalEntities,
+            ...kept.map(({ entity }) => entity),
+          ]),
+        }),
+      },
+      toleratedRefusals: validated.toleratedRefusals,
     };
   });

@@ -272,6 +272,7 @@ export const withPendingPost = (
         place: instancePlace,
         ranOn: null,
         state: Queued.make({}),
+        notice: null,
       },
     ],
   };

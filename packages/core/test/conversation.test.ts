@@ -53,6 +53,7 @@ import {
   moveToInstance,
   placed,
   posted,
+  restartTurn,
   resumePoint,
   startTurn,
   StoredAttachment,
@@ -424,6 +425,81 @@ it.effect("reads a conversation stored before places as one on the instance", ()
       createdAt: "2026-11-17T09:00:00.000Z",
     });
     assert.deepStrictEqual(stored.place, instancePlace);
+  }),
+);
+
+it.effect("keeps the record of a new harness session through its end and storage", () =>
+  Effect.gen(function* () {
+    const codec = Schema.toCodecJson(Turn);
+    const started = running("t1", 1);
+    const failure = TurnError.make({ message: "The harness did not start" });
+    for (const [turn, restarted] of [
+      [restartTurn(started, "starting"), "starting"],
+      [restartTurn(started, "replayed"), "replayed"],
+      [restartTurn(started, "omitted"), "omitted"],
+      // A turn stored before turns had the record.
+      [started, undefined],
+    ] as const)
+      for (const next of [
+        turn,
+        failTurn(turn, at(2), failure, usage(10)),
+        cancelTurn(turn, at(2), OperatorLogin.make("ada"), usage(10)),
+      ]) {
+        const stored = yield* Schema.encodeEffect(codec)(next);
+        const restored = yield* Schema.decodeEffect(codec)(stored);
+        assert.strictEqual(restored.restarted, restarted);
+        assert.deepStrictEqual(restored, next);
+      }
+  }),
+);
+
+it.effect("refuses the record of a new harness session on a turn that never started", () =>
+  Effect.gen(function* () {
+    const codec = Schema.toCodecJson(Turn);
+    const first = queued("t1", 1);
+    assert(isQueued(first));
+    const { computer, name } = laptop;
+    const waiting = awaitComputer(first, { computer, name }, at(2));
+    const canceled = cancelTurn(first, at(2), OperatorLogin.make("ada"), Option.none());
+    for (const turn of [first, waiting, canceled]) {
+      assert.throws(() => Turn.make({ ...turn, restarted: "starting" }));
+      const stored = yield* Schema.encodeEffect(codec)(turn).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.Json))),
+      );
+      const refused = yield* Schema.decodeEffect(codec)({
+        ...stored,
+        restarted: "starting",
+      }).pipe(Effect.flip);
+      assert.include(refused.message, "A turn that never started");
+    }
+  }),
+);
+
+it.effect("refuses a succeeded turn whose new harness session was never confirmed", () =>
+  Effect.gen(function* () {
+    const codec = Schema.toCodecJson(Turn);
+    const session = HarnessSession.make({ id: HarnessSessionId.make("saved"), cwd: "/saved" });
+    const started = running("t1", 1);
+    assert.throws(() =>
+      succeedTurn(restartTurn(started, "starting"), at(2), session, Option.none()),
+    );
+    for (const turn of [
+      started,
+      restartTurn(started, "replayed"),
+      restartTurn(started, "omitted"),
+    ]) {
+      const succeeded = succeedTurn(turn, at(2), session, usage(10));
+      const stored = yield* Schema.encodeEffect(codec)(succeeded).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.Json))),
+      );
+      const restored = yield* Schema.decodeEffect(codec)(stored);
+      assert.deepStrictEqual(restored, succeeded);
+      const refused = yield* Schema.decodeEffect(codec)({
+        ...stored,
+        restarted: "starting",
+      }).pipe(Effect.flip);
+      assert.include(refused.message, "A turn that succeeded");
+    }
   }),
 );
 

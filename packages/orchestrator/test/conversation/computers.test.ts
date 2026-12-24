@@ -19,6 +19,7 @@ import {
   HarnessSession,
   HarnessSessionId,
   RoleSession,
+  SessionStarted,
   SessionTokensUpdated,
   TextOutput,
   TokenCount,
@@ -135,7 +136,16 @@ const connect = (member: TurnMember, admitted: Effect.Effect<boolean> = Effect.s
         agent: supervisorAgent,
         brain: seat.brain,
       });
+      const reference = HarnessSession.make({
+        id: HarnessSessionId.make("laptop-session"),
+        cwd: "/laptop",
+      });
       const usage = SessionTokensUpdated.make({ session, totalTokens: TokenCount.make(tokens) });
+      yield* say({
+        _tag: "TurnEmitted",
+        turn: seat.turn,
+        event: SessionStarted.make({ session, harnessSession: Option.some(reference) }),
+      });
       yield* say({
         _tag: "TurnEmitted",
         turn: seat.turn,
@@ -146,10 +156,7 @@ const connect = (member: TurnMember, admitted: Effect.Effect<boolean> = Effect.s
         _tag: "TurnAnswered",
         turn: seat.turn,
         message: text,
-        session: HarnessSession.make({
-          id: HarnessSessionId.make("laptop-session"),
-          cwd: "/laptop",
-        }),
+        session: reference,
         usage: Option.some(usage),
       });
       return { seat, run };
@@ -221,13 +228,14 @@ describe("a conversation on a member's computer", () => {
         const events = yield* service.events(id, 0, 100);
         assert.deepStrictEqual(
           events.map(({ event }) => event._tag),
-          ["TextOutput", "SessionTokensUpdated"],
+          ["SessionStarted", "TextOutput", "SessionTokensUpdated"],
         );
 
         yield* service.post(id, message("And?"), as(ada));
         const second = yield* computer.answer("Again", 60);
         const saved = Option.getOrThrow(second.seat.saved);
         assert.deepStrictEqual([saved.id, saved.cwd], ["laptop-session", "/laptop"]);
+        assert.notInclude(second.run.prompt, "<usine-earlier-messages>");
         yield* lastState(id, "Succeeded");
         assert.strictEqual(starts.length, 0, "the instance's own harness ran nothing");
         assert.strictEqual(observed.length, 2, "both turns had the member's tools");
@@ -239,6 +247,13 @@ describe("a conversation on a member's computer", () => {
         );
         assert.strictEqual(lastText(moved), "From the instance");
         assert.strictEqual(starts[0]?._tag, "StartPrompt", "a change of place opens a new session");
+        assert.strictEqual(moved.turns.at(-1)?.restarted, "replayed");
+
+        yield* service.post(id, { ...message("And back"), ...onLaptop }, as(ada));
+        const back = yield* computer.answer("On the laptop", 10);
+        assert.include(back.run.prompt, "From the instance", "the new session gets the messages");
+        const last = yield* lastState(id, "Succeeded");
+        assert.strictEqual(last.turns.at(-1)?.restarted, "replayed");
       }).pipe(asOperator, Effect.provide(layer));
     }).pipe(Effect.scoped),
   );
@@ -591,6 +606,34 @@ describe("a turn that can't run on its computer", () => {
 });
 
 describe("the limits of a turn on a computer", () => {
+  it.live("fails a turn that answers without a harness session, and runs the next one", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const { layer } = yield* conversations(store, { scripts: [] });
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const computer = yield* connect(ada);
+        const { conversation } = yield* service.start(
+          { ...request("Hello"), message: { ...message("Hello"), ...onLaptop } },
+          as(ada),
+        );
+        const { seat } = yield* computer.openSeat;
+        const session = HarnessSession.make({ id: HarnessSessionId.make("none"), cwd: "/laptop" });
+        yield* computer.say({
+          _tag: "TurnAnswered",
+          turn: seat.turn,
+          message: "Hi",
+          session,
+          usage: Option.none(),
+        });
+        yield* lastState(conversation.id, "Failed");
+        yield* service.post(conversation.id, message("Again"), as(ada));
+        yield* computer.answer("Hi", 10);
+        yield* lastState(conversation.id, "Succeeded");
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
   /** Runs a turn with `tools` on ada's computer, once the computer opened its seat. */
   const runTurn = Effect.fn(function* (
     computer: Effect.Success<ReturnType<typeof connect>>,

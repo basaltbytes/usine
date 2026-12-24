@@ -597,7 +597,7 @@ export class HarnessCatalog extends Schema.Class<
   /**
    * Returns the provider whose slot or API key a session of `brain` uses: the provider that its
    * model names. `None` for a harness without worker credential routes, such as Pi, an unknown harness,
-   * or a model that names none of the harness's providers, which the harness refuses at launch.
+   * or a model that names none of the harness's providers, which admission refuses.
    */
   modelProvider(brain: Pick<BrainSpec, "harness" | "model">): Option.Option<ModelProvider> {
     return Option.flatMap(

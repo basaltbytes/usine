@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Attachment, AuthMember};
+use super::{Attachment, AuthMember, Message};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ConversationStatusView {
@@ -327,6 +327,9 @@ pub struct TurnView {
     pub reply: String,
     pub queued_at: String,
     pub state: Value,
+    /// The sentence shown above the turn, such as that the supervisor started a new session.
+    #[serde(default)]
+    pub notice: Option<Message>,
 }
 
 impl TurnView {

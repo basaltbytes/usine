@@ -62,7 +62,7 @@ curl --fail-with-body https://usine.example.com/api/conversations \
   }'
 ```
 
-The conversation keeps that place for later messages. To change it, send `place` again, or `{ "_tag": "Instance" }` to return to the instance's supervisor. The change applies from that message's turn on. A turn that runs in another place than the one before it starts a new harness session.
+The conversation keeps that place for later messages. To change it, send `place` again, or `{ "_tag": "Instance" }` to return to the instance's supervisor. The change applies from that message's turn on. A turn that runs in another place than the one before it starts a new harness session, which gets the [earlier messages](/guides/ask-the-supervisor/) again without tool results.
 
 Only your turns run on your computer. When another member posts in the same conversation, their turn runs on the instance. So do the turns that [supervisor rules](/guides/ask-the-supervisor/#start-turns-from-events) start.
 

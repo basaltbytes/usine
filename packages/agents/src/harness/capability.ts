@@ -54,7 +54,7 @@ export const isGatewayRoute = (route: CredentialRoute): boolean =>
 const Requirement = Schema.Union([
   Capability,
   Placement,
-  Schema.Literals(["credential-route", "registered-harness"]),
+  Schema.Literals(["credential-route", "model-provider", "registered-harness"]),
 ]);
 
 export class Lacking extends Schema.Class<Lacking, Brand.Brand<"@usine/agents/harness/Lacking">>(

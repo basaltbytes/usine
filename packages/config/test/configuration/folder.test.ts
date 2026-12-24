@@ -32,6 +32,25 @@ it.effect(
       expect(instanceLabels.problems.map(({ file, message }) => ({ file, message }))).toEqual([
         { file: "usine.yaml", message: INSTANCE_LABELS_MESSAGE },
       ]);
+      yield* fs.writeFileString(`${root}/usine.yaml`, exported);
+      const agent = yield* fs.readFileString(`${root}/agents/developer.md`);
+      yield* fs.writeFileString(
+        `${root}/agents/developer.md`,
+        agent
+          .replace("harness: codex", "harness: opencode")
+          .replace(/^model: .*$/mu, "model: anthropic/claude-x"),
+      );
+      const unlisted = yield* folder.load(root).pipe(Effect.flip);
+      expect(unlisted.problems.map(({ message }) => message)).toEqual(
+        ["local", "fallback"].map((worker) =>
+          expect.stringMatching(
+            new RegExp(
+              `^Agent "developer" on worker "${worker}": .*lacks model-provider \\(OpenCode has no provider "anthropic"`,
+              "u",
+            ),
+          ),
+        ),
+      );
       const withoutLoops = LoadedInstance.make({ ...original, loops: [] });
       yield* folder.export(root, withoutLoops);
       yield* fs.remove(`${root}/projects`, { recursive: true });

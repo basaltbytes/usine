@@ -34,6 +34,7 @@ import {
   StandingGrantId,
   WritePermission,
 } from "@usine/core/permission-request";
+import { Message as CatalogMessage } from "@usine/core/message";
 import { ProjectId } from "@usine/core/project";
 import { Effect, Schema } from "effect";
 
@@ -123,6 +124,11 @@ export const TurnView = Schema.Struct({
   /** Where the turn ran and with whose sign-in, or null before it starts. */
   ranOn: Schema.NullOr(RanOn),
   state: TurnState,
+  /**
+   * What a client shows above the turn, such as that the supervisor started a new session and
+   * whether it got the earlier messages again; null for most turns.
+   */
+  notice: Schema.NullOr(CatalogMessage),
 }).annotate({ title: "Turn" });
 
 /** The most characters of a conversation's last message that the list shows. */

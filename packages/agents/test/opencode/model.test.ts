@@ -329,17 +329,19 @@ describe("OpenCode model check", () => {
         assert(readiness._tag === "HarnessUnavailableError");
         assert.strictEqual(
           readiness.message,
-          'OpenCode has no provider "anthropic" for the model "anthropic/claude-test". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.',
+          'opencode cannot run as coding-agent at local: lacks model-provider (OpenCode has no provider "anthropic" for the model "anthropic/claude-test". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.)',
         );
         assert(Option.isNone(target), "the probe doesn't start OpenCode");
       }).pipe(Effect.scoped),
   );
 
-  for (const [name, request, message] of [
+  for (const [name, request, tag, message] of [
     [
       "a provider that OpenCode doesn't list",
       withModel(childRequest, "anthropic/claude-test"),
-      'OpenCode has no provider "anthropic" for the model "anthropic/claude-test". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.',
+      // The coordinator reports this error as the Agent's configuration to fix.
+      "UnknownModelError",
+      'opencode cannot run as coding-agent at local: lacks model-provider (OpenCode has no provider "anthropic" for the model "anthropic/claude-test". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.)',
     ],
     [
       "a Go model on a gateway route whose gateway doesn't hold the plan's slot",
@@ -351,11 +353,19 @@ describe("OpenCode model check", () => {
           [OPENCODE_OPENAI_BASE_URL]: "http://llm.gw.test/openai-responses/v1",
         },
       }),
+      "PoolUnavailableError",
       'The gateway holds no OpenCode Go credential for the model "opencode-go/glm-test". Connect one for opencode-go at the gateway, and list its slot opencode-go in the worker\'s llm_providers.',
+    ],
+    [
+      "an OpenAI model on a gateway route whose gateway holds only the plan's slot",
+      withModel(goRequest, "gpt-test"),
+      "PoolUnavailableError",
+      'The gateway holds no OpenAI credential for the model "gpt-test". Connect one for openai at the gateway, and list its slot openai-responses in the worker\'s llm_providers.',
     ],
     [
       "a Go model on the api-key route",
       withModel(childRequest, "opencode-go/glm-test"),
+      "AgentResultError",
       "opencode cannot run as coding-agent at local: lacks credential-route (OpenCode reaches OpenCode Go models only through a gateway that holds the provider's credential, and the api-key route has none)",
     ],
   ] as const)
@@ -371,7 +381,7 @@ describe("OpenCode model check", () => {
         assert(Exit.isFailure(launch), "the launch fails");
         const reason = launch.cause.reasons[0];
         assert(reason?._tag === "Fail");
-        assert.strictEqual(reason.error.message, message);
+        assert.deepStrictEqual([reason.error._tag, reason.error.message], [tag, message]);
         const targets = yield* server.targets;
         assert.deepStrictEqual(targets, [], "no bridge opens");
       }).pipe(Effect.scoped),

@@ -4,7 +4,7 @@ import { SqliteClient } from "@effect/sql-sqlite-node";
 import { SqlClient } from "effect/sql";
 import { assert, expect, it } from "@effect/vitest";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
-import { Context, Effect, FileSystem, Layer, Option, Schema } from "effect";
+import { Context, Effect, FileSystem, Layer, Logger, Option, Schema } from "effect";
 import { LoadedInstance } from "../../src/instance/instance.ts";
 import {
   ConfigParser,
@@ -22,6 +22,7 @@ import { InstancePath } from "../../src/file.ts";
 import { writeYaml } from "../../src/yaml/writer.ts";
 import {
   commit,
+  configurationDiff,
   configurationEntities,
   Configuration,
   ConfigurationChange,
@@ -815,4 +816,82 @@ it.live("reverts a revision over a history that holds an exe.dev worker", () =>
     const written = yield* revisions;
     expect(written).toEqual([1, 2, 3, 4, 5]);
   }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "warns on each read of a stored agent whose model names an unlisted provider or no model",
+  () =>
+    Effect.gen(function* () {
+      const sqlite = SqliteClient.layer({ filename: ":memory:" });
+      const services = yield* Layer.build(
+        sqliteConfigurationLayer.pipe(Layer.provide(testParserLayer), Layer.provideMerge(sqlite)),
+      );
+      const store = Context.get(services, ConfigurationStore);
+      const sql = Context.get(services, SqlClient.SqlClient);
+      const setup = yield* parser.parseUsineYaml(
+        InstancePath.make("usine.yaml"),
+        `version: 1
+repos: []
+workers:
+  - name: pool
+    kind: ssh
+    root: /srv/usine
+    provisioner:
+      provider: boxd
+      token_env: BOXD_API_KEY
+      snapshot: usine-attempt
+`,
+      );
+      const agent = yield* parser.parseAgentFile(
+        InstancePath.make("agents/developer.md"),
+        "---\nharness: opencode\nmodel: gpt-test\neffort: high\n---\nImplement the issue.\n",
+      );
+      const instance = LoadedInstance.make({
+        config: setup,
+        agents: [agent],
+        loops: [],
+        warnings: [],
+        invalidAgents: [],
+        quarantinedLoops: [],
+      });
+      const changes = configurationDiff([], configurationEntities(instance));
+      yield* store.commit({ expected: zero, changes, ...metadata });
+      const warnings: Array<unknown> = [];
+      const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+        if (logLevel === "Warn") warnings.push(message);
+      });
+      const read = store.read.pipe(Effect.withLogger(logger));
+      yield* read;
+      expect(warnings).toEqual([]);
+
+      // Earlier versions saved the agent with either model.
+      const rejected = [
+        {
+          model: "anthropic/claude-x",
+          reason:
+            'OpenCode has no provider "anthropic" for the model "anthropic/claude-x". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.',
+        },
+        { model: "openai/", reason: 'The model "openai/" names no model after its provider' },
+      ];
+      let stored = "gpt-test";
+      for (const { model, reason } of rejected) {
+        yield* sql`UPDATE usine_configuration_entities SET value = replace(value, ${stored}, ${model}) WHERE key = 'agent:developer'`;
+        stored = model;
+        warnings.length = 0;
+        const { instance: loaded } = yield* read;
+        assert(Option.isSome(loaded));
+        expect(loaded.value.agents.map((agent) => agent.model)).toEqual([model]);
+        expect(warnings).toEqual([
+          [
+            "Loaded a stored agent whose model the harness rejects; usine refuses every save until you change its model or harness, or remove it",
+            {
+              revision: 1,
+              agent: "developer",
+              worker: "pool",
+              message: `Agent "developer" on worker "pool": opencode cannot run as coding-agent at container: lacks model-provider (${reason})`,
+            },
+          ],
+        ]);
+      }
+    }).pipe(Effect.scoped, Effect.timeout("10 seconds")),
 );

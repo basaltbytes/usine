@@ -179,6 +179,12 @@ export const computerPlacement = (
       yield* Ref.update(registered.bytes, (sent) => sent + result.text.length);
       yield* link.send({ _tag: "ToolReturned", turn: turn.id, call: called.call, ...result });
     });
+    const outOfTurn = failed(
+      AgentResultError.make({
+        sessionId,
+        message: "The computer answered out of turn. Update usine on it.",
+      }),
+    );
     const calls = yield* Semaphore.make(LINK_MAX_CALLS);
     const callWithin = Effect.fnUntraced(function* (
       called: Extract<TurnMessage, { readonly _tag: "ToolCalled" }>,
@@ -206,6 +212,7 @@ export const computerPlacement = (
       usage: request.usage,
       tools: tools.map(definitionOf),
     });
+    let started = false;
     while (true) {
       const message = yield* Effect.option(Queue.take(registered.messages));
       if (Option.isNone(message)) return yield* lost;
@@ -221,12 +228,15 @@ export const computerPlacement = (
         case "TurnEmitted":
           if (value.event._tag === "SessionTokensUpdated")
             yield* Ref.set(spent, Option.some(value.event));
+          if (value.event._tag === "SessionStarted") started = true;
           yield* observe(value.event);
           break;
         case "ToolCalled":
           yield* Effect.forkScoped(callWithin(value));
           break;
         case "TurnAnswered":
+          // Every harness reports its session before it answers.
+          if (!started) return yield* outOfTurn;
           return {
             message: value.message,
             // A session is reopened only on the computer that saved it.
@@ -243,12 +253,7 @@ export const computerPlacement = (
             value.usage,
           );
         default:
-          return yield* failed(
-            AgentResultError.make({
-              sessionId,
-              message: "The computer answered out of turn. Update usine on it.",
-            }),
-          );
+          return yield* outOfTurn;
       }
     }
   }, Effect.scoped);

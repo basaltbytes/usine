@@ -2,21 +2,29 @@ import {
   admitBrain,
   AdmissionContext,
   admitSupervisor,
+  type BrainRefused,
   catalog,
   codingAgent,
   type HarnessCatalog,
 } from "@usine/agents/harness";
 import { BrainSpec, type Harness, ModelId } from "@usine/core/agent/brain";
-import { Option, Result } from "effect";
+import { Array as Arr, Option, Result } from "effect";
 import type { AgentFile } from "../agent.ts";
 import type { UsineConfig } from "../factory.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
 
-/** Returns role and placement refusals for the configured agents on every worker. */
-export const brainAdmissionProblems = (
+/** The refusal of an agent's brain on a worker that can't run it. */
+export interface BrainRefusal {
+  readonly agent: AgentFile["name"];
+  readonly worker: UsineConfig["workers"][number]["name"];
+  readonly missing: BrainRefused["missing"];
+  readonly problem: ConfigFileError;
+}
+
+const brainRefusals = (
   config: UsineConfig,
   agents: ReadonlyArray<AgentFile>,
-): Array<ConfigFileError> =>
+): Array<BrainRefusal> =>
   agents.flatMap((file) =>
     config.workers.flatMap((worker) => {
       const brain = file.agent.brain;
@@ -45,15 +53,44 @@ export const brainAdmissionProblems = (
       return Result.isSuccess(admitted)
         ? []
         : [
-            ConfigFileError.make({
-              file: InstancePath.make(`agents/${file.name}.md`),
-              stage: "schema",
-              expression: Option.none(),
-              message: `Agent "${file.name}" on worker "${worker.name}": ${admitted.failure.message}`,
-            }),
+            {
+              agent: file.name,
+              worker: worker.name,
+              missing: admitted.failure.missing,
+              problem: ConfigFileError.make({
+                file: InstancePath.make(`agents/${file.name}.md`),
+                stage: "schema",
+                expression: Option.none(),
+                message: `Agent "${file.name}" on worker "${worker.name}": ${admitted.failure.message}`,
+              }),
+            },
           ];
     }),
   );
+
+/**
+ * Returns the refusals of the configured agents on every worker: for a role, placement, or
+ * credential route, or for a model whose provider the harness doesn't list.
+ */
+export const brainAdmissionProblems = (
+  config: UsineConfig,
+  agents: ReadonlyArray<AgentFile>,
+): Array<ConfigFileError> => brainRefusals(config, agents).map(({ problem }) => problem);
+
+/**
+ * Splits the refusals of the configured agents on every worker into those that a stored
+ * configuration tolerates and those that reject it. A refusal only for the agent's model is
+ * tolerated: earlier versions stored such agents, so the configuration still loads, and the agent
+ * fails worker preflight.
+ */
+export const storedBrainRefusals = (config: UsineConfig, agents: ReadonlyArray<AgentFile>) => {
+  const [tolerated, rejected] = Arr.partition(brainRefusals(config, agents), (refusal) =>
+    refusal.missing.every(({ capability }) => capability === "model-provider")
+      ? Result.succeed(refusal)
+      : Result.fail(refusal),
+  );
+  return { tolerated, rejected };
+};
 
 /**
  * Checks `brain` as the instance's supervisor. The supervisor runs on the orchestrator with the
@@ -70,7 +107,7 @@ const admitInstanceSupervisor = (harnesses: HarnessCatalog, brain: BrainSpec) =>
 export const supervisorHarnesses = (harnesses: HarnessCatalog = catalog): Array<Harness> =>
   harnesses.ids.filter((harness) =>
     Result.isSuccess(
-      // The check's gateway route reaches every provider, so the model doesn't change its result.
+      // The check's gateway route reaches every provider, and a bare model ID names a listed one.
       admitInstanceSupervisor(
         harnesses,
         BrainSpec.make({ harness, model: ModelId.make("any"), effort: "medium" }),
