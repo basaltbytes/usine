@@ -10,6 +10,7 @@ pub(crate) mod review;
 mod run;
 mod setup;
 mod sidebar;
+mod tabs;
 
 use serde_json::json;
 use usine_rune_core::api::types::{
@@ -133,6 +134,14 @@ static SCENES: &[SceneEntry] = &[
         "sidebar-conversations-filtered",
         sidebar::conversations_filtered,
     ),
+    ("tabs", tabs::tabs),
+    ("tabs-one", tabs::one),
+    ("tabs-hover", tabs::hover),
+    ("tabs-many", tabs::many),
+    ("tabs-menu", tabs::menu),
+    ("tabs-unsaved", tabs::unsaved),
+    ("tabs-breadcrumbs", tabs::breadcrumbs),
+    ("tabs-breadcrumbs-narrow", tabs::breadcrumbs_narrow),
     ("inbox-hover", sidebar::inbox_hover),
     ("inbox-menu", sidebar::inbox_menu),
     ("inbox-filtered", sidebar::inbox_filtered),

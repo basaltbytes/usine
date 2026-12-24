@@ -6,6 +6,9 @@ mod saved;
 mod scroll;
 mod titles;
 
+#[cfg(test)]
+mod tests;
+
 use std::cell::Cell;
 use std::cmp::Reverse;
 use std::fmt;
