@@ -155,6 +155,25 @@ mod tests {
         }
     }
 
+    /// Catches a palette that opens behind a screen without the shell, or that stays open after the
+    /// member loses access, and blocks the shortcut unseen.
+    #[test]
+    fn a_palette_that_the_window_does_not_show_leaves_the_shortcut_working() {
+        for scene in ["first-launch", "browser-sign-in", "sidebar"] {
+            let (mut rt, _rx) = mount_scene(scene, (1360.0, 860.0), AppState::assume_app_badge);
+            press(&mut rt, shortcut('k'));
+            let in_shell = scene == "sidebar";
+            assert_eq!(rt.state.palette_open, in_shell, "{scene}");
+            if in_shell {
+                rt.state.session_loaded = true;
+                rt.state.session_permissions.clear();
+                frame(&mut rt);
+            }
+            press(&mut rt, shortcut(','));
+            assert!(shows_dialog(&rt), "{scene}");
+        }
+    }
+
     /// Catches a press on the switch that also counts as one on its row, which moves it back.
     #[test]
     fn a_press_on_the_label_or_on_the_switch_moves_the_switch_once() {
@@ -218,6 +237,17 @@ mod tests {
         let loaded = BackendEvent::OperatorConfigLoaded(Ok(config));
         rt.update(|s, tx| s.apply_backend_event(loaded, tx));
         frame(rt);
+    }
+
+    /// Catches a dialog that closes at every edit of `config.json` or reload of a script.
+    #[test]
+    fn the_dialog_stays_open_while_a_row_remains() {
+        let (mut rt, _rx) = mount_scene("app-settings", (1360.0, 860.0), |_| {});
+        arrange(&mut rt, json!({ "app_settings": ["app-badge"] }));
+        assert!(shows_dialog(&rt));
+        rt.state.remove_owner(&Owner::Script("acme".to_owned()));
+        frame(&mut rt);
+        assert!(shows_dialog(&rt));
     }
 
     /// Catches a dialog that comes back by itself when an edit of `config.json` or a script brings

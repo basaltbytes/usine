@@ -110,12 +110,12 @@ fn actions() -> Vec<Command> {
         Command::new(ids::PALETTE_OPEN, "Search", |s, _| palette::toggle(s))
             .unlisted()
             .chord(primary('k'))
-            .available(AppState::can_read_overview)
+            .available(shows_toolbar)
             .when(|s, _| s.palette_open || !shell::dialog_blocks_palette(s)),
     ]
 }
 
-/// Whether the window shows the toolbar with its controls.
+/// Whether the window shows the toolbar with its controls. Only then does it draw the palette.
 fn shows_toolbar(state: &AppState) -> bool {
     shell::shows_shell(state) && state.can_read_overview()
 }
@@ -127,7 +127,7 @@ pub(super) fn starts_conversations(state: &AppState) -> bool {
 /// Whether a key can open another page. It would close a dialog or form without asking. A press
 /// on a control beside the form is deliberate, so commands stay available to it.
 pub(super) fn no_surface_over_page(state: &AppState, _tx: &Tx) -> bool {
-    !state.palette_open && !shell::dialog_open(state)
+    !(state.palette_open && shows_toolbar(state)) && !shell::dialog_open(state)
 }
 
 /// Commands on one row of a list, or on the lists themselves.

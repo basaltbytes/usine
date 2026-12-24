@@ -341,7 +341,10 @@ describe("Operator desk", () => {
       }),
   );
 
-  /** Catches a total of only the last Attempt or the first session, and a partly priced Run. */
+  /**
+   * Catches a total of only the last Attempt or the first session, and a Run that counts as priced
+   * with an unpriced session or before its first report.
+   */
   it.effect("sums every session of every Attempt and prices only the Runs with every price", () => {
     const retried = summary("running-retried", 1, RunState.Running.make(), "11:00:00", [
       Attempt.make({
@@ -355,7 +358,13 @@ describe("Operator desk", () => {
         ),
         id: AttemptId.make("running-retried-first"),
       }),
-      attempt("running-retried", "11:11:00", Option.none()),
+      Attempt.make({
+        ...attempt("running-retried", "11:11:00", Option.none()),
+        number: AttemptNumber.make(2),
+      }),
+    ]);
+    const unreported = summary("running-unreported", 2, RunState.Running.make(), "11:00:00", [
+      attempt("running-unreported", "11:01:00", Option.none()),
     ]);
     const sessions = new Map<string, Parameters<typeof sessionReports>[1]>([
       ["running-retried-first", [{ tokens: 1_000, usd: 1, pool: "apiKeys" }]],
@@ -373,12 +382,12 @@ describe("Operator desk", () => {
       const { usage } = yield* (yield* OperatorObservation).desk;
       assert.deepStrictEqual(
         [usage.measured, usage.tokens, usage.cost?.priced, usage.cost?.usd, usage.cost?.estimate],
-        [3, 31_000, 2, 11, true],
+        [4, 31_000, 2, 11, true],
       );
     }).pipe(
       Effect.provide(
         deskLayer({
-          runs: [retried],
+          runs: [retried, unreported],
           unconfirmed: [],
           reports: (attemptId) =>
             Effect.succeed(sessionReports(attemptId, sessions.get(attemptId) ?? [])),

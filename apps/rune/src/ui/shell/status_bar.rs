@@ -217,8 +217,10 @@ mod tests {
             for grant in &mut s.session_permissions {
                 grant.permission = "read".to_owned();
             }
+            s.desk.usage.tokens = 1_000;
         });
         assert!(member.find("status-running").is_some());
+        assert!(member.find("status-usage").is_some());
         assert!(member.find("status-slots").is_none(), "Workers needs admin");
 
         let essential = mount("overview-stats", |s| {
@@ -235,7 +237,8 @@ mod tests {
         assert!(without_access.find("status-needs-you").is_none());
     }
 
-    /// Catches a partial cost shown as the total, and a cost that stays after the last run ends.
+    /// Catches a partial cost shown as the total, a total shown as partial because the usage of a
+    /// run couldn't be read, and a cost that stays after the last run ends.
     #[test]
     fn an_unpriced_run_makes_the_cost_a_minimum_until_the_last_run_ends() {
         let label = |rt: &Runtime<AppState>| {
@@ -256,8 +259,15 @@ mod tests {
         assert_eq!(label(&rt).as_deref(), Some(total));
 
         desk(&mut rt, |desk| {
-            let cost = desk.usage.cost.as_mut().expect("cost");
-            (cost.estimate, cost.priced) = (false, 1);
+            desk.usage.measured = 1;
+            desk.usage.cost.as_mut().expect("cost").priced = 1;
+        });
+        let without_unread = "~$3.42, 1.24M tokens, 1 running run";
+        assert_eq!(label(&rt).as_deref(), Some(without_unread));
+
+        desk(&mut rt, |desk| {
+            desk.usage.measured = 2;
+            desk.usage.cost.as_mut().expect("cost").estimate = false;
         });
         let minimum = "at least $3.42, 1.24M tokens, 2 running runs";
         assert_eq!(label(&rt).as_deref(), Some(minimum));
