@@ -3,7 +3,7 @@
 use rune::{El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{ConfigFileError, ReloadPreflightCause};
-use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
+use usine_rune_core::commands::ConfigurationWriteError;
 
 use super::shell::{reload_entity_from_latest, source_language};
 use super::{EntityEditorConfig, format_agent_markdown, status_pill, unified_diff_view};
@@ -126,7 +126,7 @@ pub fn render_write_error_banner(
                                     ),
                             )
                             .child(
-                                Button::new(if ed.create_probing {
+                                Button::new(if ed.create_probe.is_some() {
                                     "Refreshing…"
                                 } else {
                                     "Refresh head & retry"
@@ -136,16 +136,10 @@ pub fn render_write_error_banner(
                                 .control_size(ControlSize::Regular)
                                 .disabled(
                                     ed.saving
-                                        || ed.create_probing,
+                                        || ed.create_probe.is_some(),
                                 )
                                 .on_press(move |s: &mut AppState| {
-                                    let ed = s.editor_mut(slot);
-                                    ed.create_probing = true;
-                                    ed.create_probe_error = None;
-                                    s.send(AppCommand::ProbeConfigurationEntity {
-                                        kind: k.clone(),
-                                        identifier: id.clone(),
-                                    });
+                                    s.probe_entity_name(k.clone(), id.clone());
                                 })
                                 .build(&theme.kit)
                                 .key(format!("entity-create-conflict-refresh-{safe_id}")),

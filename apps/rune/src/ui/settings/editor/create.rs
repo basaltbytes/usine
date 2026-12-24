@@ -2,7 +2,6 @@
 
 use rune::{El, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
-use usine_rune_core::commands::AppCommand;
 
 use super::{
     EditorLayout, EntityEditorConfig, entity_editor_shell, field_block, settings_card,
@@ -32,28 +31,19 @@ pub fn create_entity_panel(
 
     match ed.create_step {
         CreateEntityStep::Name => {
+            let probing = ed.create_probe.is_some();
             let trimmed = ed.create_name_input.text.trim().to_owned();
-            let can_continue = !trimmed.is_empty() && !ed.create_probing;
-            let probe_kind_submit = kind.to_owned();
-            let probe_kind_btn = kind.to_owned();
+            let can_continue = !trimmed.is_empty() && !probing;
+            let submit_kind = kind.to_owned();
+            let continue_kind = kind.to_owned();
 
             let input = TextInput::new(&ed.create_name_input)
                 .placeholder(name_placeholder.to_owned())
                 .width(None)
                 .invalid(ed.create_probe_error.is_some())
-                .read_only(ed.create_probing)
+                .read_only(probing)
                 .on_edit(|s: &mut AppState| &mut s.entity_editor.create_name_input)
-                .on_submit(move |s: &mut AppState, _| {
-                    let id = s.entity_editor.create_name_input.text.trim().to_owned();
-                    if !id.is_empty() && !s.entity_editor.create_probing {
-                        s.entity_editor.create_probing = true;
-                        s.entity_editor.create_probe_error = None;
-                        s.send(AppCommand::ProbeConfigurationEntity {
-                            kind: probe_kind_submit.clone(),
-                            identifier: id,
-                        });
-                    }
-                })
+                .on_submit(move |s: &mut AppState, _| submit_name(s, &submit_kind))
                 .build(&theme.kit)
                 .key(format!("create-entity-name-{safe_kind}"));
 
@@ -72,33 +62,19 @@ pub fn create_entity_panel(
                         .gap(8.0)
                         .center_y()
                         .child(
-                            Button::new(if ed.create_probing {
-                                "Checking…"
-                            } else {
-                                "Continue"
-                            })
-                            .variant(ButtonVariant::Contrast)
-                            .control_size(ControlSize::Regular)
-                            .disabled(!can_continue)
-                            .on_press(move |s: &mut AppState| {
-                                let id = s.entity_editor.create_name_input.text.trim().to_owned();
-                                if !id.is_empty() {
-                                    s.entity_editor.create_probing = true;
-                                    s.entity_editor.create_probe_error = None;
-                                    s.send(AppCommand::ProbeConfigurationEntity {
-                                        kind: probe_kind_btn.clone(),
-                                        identifier: id,
-                                    });
-                                }
-                            })
-                            .build(&theme.kit)
-                            .key(format!("create-entity-continue-{safe_kind}")),
+                            Button::new(if probing { "Checking…" } else { "Continue" })
+                                .variant(ButtonVariant::Contrast)
+                                .control_size(ControlSize::Regular)
+                                .disabled(!can_continue)
+                                .on_press(move |s: &mut AppState| submit_name(s, &continue_kind))
+                                .build(&theme.kit)
+                                .key(format!("create-entity-continue-{safe_kind}")),
                         )
                         .child(
                             Button::new("Cancel")
                                 .variant(ButtonVariant::Ghost)
                                 .control_size(ControlSize::Regular)
-                                .disabled(ed.create_probing)
+                                .disabled(probing)
                                 .on_press(on_cancel)
                                 .build(&theme.kit)
                                 .key(format!("create-entity-cancel-{safe_kind}")),
@@ -160,6 +136,14 @@ pub fn create_entity_panel(
                     state, &cfg, layout, None, form_body, on_save, theme,
                 ))
         }
+    }
+}
+
+fn submit_name(state: &mut AppState, kind: &str) {
+    let ed = &state.entity_editor;
+    let name = ed.create_name_input.text.trim().to_owned();
+    if !name.is_empty() && ed.create_probe.is_none() {
+        state.probe_entity_name(kind.to_owned(), name);
     }
 }
 

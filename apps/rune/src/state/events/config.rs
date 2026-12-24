@@ -68,67 +68,68 @@ impl AppState {
         };
         let ed = self.editor_mut(slot);
         if let Some(entity) = ed.conflict_latest.as_ref().or(ed.entity.as_ref())
-            && entity.key == change.key
             && entity.number == change.head
         {
             ed.revisions = change.revisions;
         }
     }
 
-    /// Only the settings pages create an entity through an editor. The editor has no identifier
-    /// until the first probe returns, so the kind alone names it.
+    /// Only the settings pages create an entity through an editor. The editor takes the name from
+    /// the reply, so a reply for a name that it no longer waits for is ignored.
     pub(super) fn on_configuration_entity_probed(
         &mut self,
         kind: String,
         identifier: String,
         result: Result<ConfigurationEntityProbe, String>,
     ) {
-        if self.entity_editor.creating && self.entity_editor.kind == kind {
-            self.entity_editor.create_probing = false;
-            match result {
-                Ok(ConfigurationEntityProbe::Available { head, template }) => {
-                    let ed = &mut self.entity_editor;
-                    ed.reset_check();
-                    if ed.dirty && ed.identifier != identifier && !ed.text_mode {
-                        for field in ["name", "id"] {
-                            if template.value[field] == identifier
-                                && ed.form_value[field] == ed.identifier
-                            {
-                                ed.form_value[field] = identifier.clone().into();
-                            }
+        let ed = &mut self.entity_editor;
+        if !ed.creating || ed.kind != kind || ed.create_probe.as_ref() != Some(&identifier) {
+            tracing::info!(kind, identifier, "Ignored the result of an old name check");
+            return;
+        }
+        ed.create_probe = None;
+        match result {
+            Ok(ConfigurationEntityProbe::Available { head, template }) => {
+                ed.reset_check();
+                if ed.dirty && ed.identifier != identifier && !ed.text_mode {
+                    for field in ["name", "id"] {
+                        if template.value[field] == identifier
+                            && ed.form_value[field] == ed.identifier
+                        {
+                            ed.form_value[field] = identifier.clone().into();
                         }
-                        ed.changed();
                     }
-                    ed.identifier = identifier;
-                    ed.create_template = Some(template);
-                    if !ed.dirty {
-                        ed.restore_template();
-                    }
-                    self.entity_editor.create_head = Some(head);
-                    self.entity_editor.create_probe_error = None;
-                    self.entity_editor.write_error = None;
-                    self.entity_editor.create_step = CreateEntityStep::Form;
+                    ed.changed();
                 }
-                Ok(ConfigurationEntityProbe::Exists(_)) => {
-                    let msg = format!("A {kind} named \"{identifier}\" already exists.");
-                    self.entity_editor.create_probe_error = Some(msg.clone());
-                    if self.entity_editor.create_step == CreateEntityStep::Form {
-                        self.entity_editor.write_error = Some(ConfigurationWriteError::Other {
-                            status: Some(409),
-                            code: Some("AlreadyExists".to_owned()),
-                            message: msg,
-                        });
-                    }
+                ed.identifier = identifier;
+                ed.create_template = Some(template);
+                if !ed.dirty {
+                    ed.restore_template();
                 }
-                Err(err) => {
-                    self.entity_editor.create_probe_error = Some(err.clone());
-                    if self.entity_editor.create_step == CreateEntityStep::Form {
-                        self.entity_editor.write_error = Some(ConfigurationWriteError::Other {
-                            status: None,
-                            code: None,
-                            message: err,
-                        });
-                    }
+                ed.create_head = Some(head);
+                ed.create_probe_error = None;
+                ed.write_error = None;
+                ed.create_step = CreateEntityStep::Form;
+            }
+            Ok(ConfigurationEntityProbe::Exists(_)) => {
+                let msg = format!("A {kind} named \"{identifier}\" already exists.");
+                ed.create_probe_error = Some(msg.clone());
+                if ed.create_step == CreateEntityStep::Form {
+                    ed.write_error = Some(ConfigurationWriteError::Other {
+                        status: Some(409),
+                        code: Some("AlreadyExists".to_owned()),
+                        message: msg,
+                    });
+                }
+            }
+            Err(err) => {
+                ed.create_probe_error = Some(err.clone());
+                if ed.create_step == CreateEntityStep::Form {
+                    ed.write_error = Some(ConfigurationWriteError::Other {
+                        status: None,
+                        code: None,
+                        message: err,
+                    });
                 }
             }
         }
@@ -263,16 +264,20 @@ impl AppState {
         }
     }
 
-    /// Closes the source of a loop that was saved or deleted, and reads the loops again. Returns
-    /// whether it closed.
+    /// Closes the source of a loop that was saved or deleted, reads the loops again, and opens the
+    /// page that the source held back. Returns whether it closed.
     fn finish_loop_repair(&mut self, slot: Option<EditorSlot>) -> bool {
         if slot == Some(EditorSlot::LoopSource)
             && let Route::Loops { project } = &self.route
         {
+            let held = self.loops_ui.source.leave_guard.take();
             self.loops_ui.source.reset();
             self.send(AppCommand::FetchFlowProject {
                 project: project.clone(),
             });
+            if let Some(destination) = held {
+                self.open_destination(destination);
+            }
             return true;
         }
         false

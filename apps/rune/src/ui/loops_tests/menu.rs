@@ -1,9 +1,9 @@
 use rune::{Key, KeyEvent, Mods};
 use usine_rune_core::api::types::{
-    ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView, FactoryOverview,
-    PermissionGrant, PermissionScope,
+    ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView,
+    ConfigurationRevisionSummary, FactoryOverview, PermissionGrant, PermissionScope,
 };
-use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigSection};
+use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigSection, EntityRevisions};
 
 use super::{build_loops_runtime, click_key};
 use crate::state::{AppState, Route};
@@ -62,6 +62,28 @@ fn editing_loop_tools_writes_the_full_source_and_reloads_the_form() {
     rt.frame(0.1);
     assert!(rt.find("flow-loop-drawer").is_none());
     assert!(rt.find("entity-view-history-loop-core_implement").is_some());
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::EntityRevisionsLoaded(EntityRevisions {
+                key: ConfigurationEntityKey::new("loop", ID),
+                head: 42,
+                revisions: vec![ConfigurationRevisionSummary {
+                    number: 42,
+                    actor: Some("Alex".into()),
+                    time: "2026-12-10T17:48:00Z".into(),
+                    message: None,
+                    entities: vec![],
+                }],
+            }),
+            tx,
+        )
+    });
+    rt.frame(0.1);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Changed by Alex ·"))
+    );
     rt.key(KeyEvent::from(Key::Escape));
     rt.frame(0.1);
     click_key(&mut rt, "entity-source-textarea-loop-core_implement");

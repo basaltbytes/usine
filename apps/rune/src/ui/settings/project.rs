@@ -299,7 +299,7 @@ pub fn new_project_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Ve
         move |s: &mut AppState| {
             let proj_id = s.entity_editor.identifier.clone();
             let payload = build_project_json(&s.entity_editor.form_value, &proj_id);
-            dispatch_entity_save(s, "project", &proj_id, Some(payload), None);
+            dispatch_entity_save(s, payload);
         },
         |s: &mut AppState| {
             s.entity_editor.reset();
@@ -364,7 +364,7 @@ pub fn settings_view(
         form_body,
         move |s: &mut AppState| {
             let payload = build_project_json(&s.entity_editor.form_value, &project_for_save);
-            dispatch_entity_save(s, "project", &project_for_save, Some(payload), None);
+            dispatch_entity_save(s, payload);
         },
         theme,
     );
@@ -722,7 +722,7 @@ mod tests {
         let (mut rt, _rx) = lane_editor();
         let form = rt.state.entity_editor.form_value.clone();
         let (x, y) = drag_above(&mut rt, 2, 0);
-        super::dispatch_entity_save(&mut rt.state, "project", "core", Some(form.clone()), None);
+        super::dispatch_entity_save(&mut rt.state, form.clone());
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
         rt.settle_all();

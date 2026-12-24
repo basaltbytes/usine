@@ -713,6 +713,28 @@ fn quarantined_loop_repairs_and_deletes_use_the_loaded_revision() {
     };
     use usine_rune_core::commands::BackendEvent;
 
+    let deleted = |rt: &mut Runtime<AppState>, identifier: &str| {
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::ConfigurationEntityDeleted {
+                    kind: "loop".into(),
+                    identifier: identifier.into(),
+                    result: Ok(ConfigurationRevisionView {
+                        number: 43,
+                        actor: None,
+                        time: "2026-12-10T10:00:00Z".into(),
+                        message: None,
+                        entities: vec![ConfigurationEntityKey::new("loop", identifier)],
+                        changes: Vec::new(),
+                        can: None,
+                    }),
+                },
+                tx,
+            );
+        });
+        rt.frame(0.1);
+    };
+
     for delete in [false, true] {
         let (mut rt, mut rx) = build_loops_runtime("loops");
         let name = "core/broken";
@@ -769,27 +791,17 @@ fn quarantined_loop_repairs_and_deletes_use_the_loaded_revision() {
                 identifier, write, ..
             }) if identifier == name && write.expected == 42)
             );
+            deleted(&mut rt, name);
+            assert!(rt.find("entity-source-textarea-loop-core_broken").is_none());
+            assert!(rt.state.loops_ui.source.kind.is_empty());
+            assert!(
+                std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd| matches!(
+                    cmd, AppCommand::FetchFlowProject { project } if project == "core"
+                ))
+            );
         } else {
             assert!(rt.find("entity-delete-arm-loop-core_broken").is_none());
-            rt.update(|s, tx| {
-                s.apply_backend_event(
-                    BackendEvent::ConfigurationEntityDeleted {
-                        kind: "loop".into(),
-                        identifier: "core/other".into(),
-                        result: Ok(ConfigurationRevisionView {
-                            number: 43,
-                            actor: None,
-                            time: "2026-12-10T10:00:00Z".into(),
-                            message: None,
-                            entities: vec![ConfigurationEntityKey::new("loop", "core/other")],
-                            changes: Vec::new(),
-                            can: None,
-                        }),
-                    },
-                    tx,
-                );
-            });
-            rt.frame(0.1);
+            deleted(&mut rt, "core/other");
             click_key(&mut rt, "entity-source-textarea-loop-core_broken");
             rt.paste("Inspect this issue");
             click_key(&mut rt, "entity-save-loop-core_broken");

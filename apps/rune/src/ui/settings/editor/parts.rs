@@ -4,7 +4,9 @@ use std::rc::Rc;
 
 use rune::{El, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
-use usine_rune_core::api::types::{ConfigurationRevisionSummary, ConfigurationWrite};
+use usine_rune_core::api::types::{
+    ConfigurationDraft, ConfigurationRevisionSummary, ConfigurationWrite,
+};
 use usine_rune_core::commands::AppCommand;
 
 use super::diagnostics::render_quarantine_banner;
@@ -235,13 +237,11 @@ pub(super) fn save_action(
     on_save: impl Fn(&mut AppState) + 'static,
 ) -> SaveAction {
     let slot = config.slot;
-    let save_kind = config.kind.clone();
-    let save_id = config.identifier.clone();
     let text_mode = state.editor(slot).text_mode;
     Rc::new(move |s: &mut AppState| {
         if text_mode {
-            let raw = s.editor(slot).source_input.text.clone();
-            save_entity(s, slot, &save_kind, &save_id, None, Some(raw));
+            let text = s.editor(slot).source_input.text.clone();
+            save_entity(s, slot, ConfigurationDraft::Source { text });
         } else {
             on_save(s);
         }

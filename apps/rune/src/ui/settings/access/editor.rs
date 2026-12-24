@@ -27,7 +27,6 @@ pub(super) fn binding_create_panel(
     let identifier = state.entity_editor.identifier.clone();
     let default_proj = project.map(ToOwned::to_owned);
     let save_proj = default_proj.clone();
-    let save_id = identifier.clone();
 
     let form = binding_form_body(state, &identifier, project, theme);
 
@@ -62,14 +61,10 @@ pub(super) fn binding_create_panel(
         "",
         form,
         move |s: &mut AppState| {
-            let id = if save_id.is_empty() {
-                s.entity_editor.identifier.clone()
-            } else {
-                save_id.clone()
-            };
+            let id = s.entity_editor.identifier.clone();
             let value = serialize_binding_value(s, &id, save_proj.as_deref());
             s.entity_editor.form_value = value.clone();
-            dispatch_entity_save(s, "binding", &id, Some(value), None);
+            dispatch_entity_save(s, value);
         },
         |s: &mut AppState| {
             s.entity_editor.reset();
@@ -123,7 +118,7 @@ pub(super) fn binding_detail_page(
         move |s: &mut AppState| {
             let value = serialize_binding_value(s, &save_binding, save_project.as_deref());
             s.entity_editor.form_value = value.clone();
-            dispatch_entity_save(s, "binding", &save_binding, Some(value), None);
+            dispatch_entity_save(s, value);
         },
         theme,
     )

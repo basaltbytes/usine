@@ -58,7 +58,7 @@ impl AppState {
             && self.loops_ui.has_unsaved_changes();
         let edited = EditorSlot::ALL
             .into_iter()
-            .find(|slot| self.editor(*slot).has_unsaved_changes());
+            .find(|slot| self.leaving_loses_edits(*slot));
         if !loops && edited.is_none() {
             return false;
         }

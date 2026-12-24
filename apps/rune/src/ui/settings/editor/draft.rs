@@ -34,7 +34,10 @@ pub fn poll_draft(state: &mut AppState, now: f64, tx: &mut Tx) {
                 };
                 tx.wake_at_key(key, due);
             }
-            DraftCheck::Waiting(due) if now >= due => check(state, slot, false),
+            DraftCheck::Waiting(due) if now >= due => {
+                let request = send_draft(state, slot);
+                state.editor_mut(slot).draft_check = DraftCheck::Checking(request);
+            }
             _ => {}
         }
     }
@@ -45,11 +48,14 @@ pub(super) fn toggle(state: &mut AppState, slot: EditorSlot) {
     if !ed.dirty && !ed.text_mode && !ed.source_input.text.is_empty() {
         ed.text_mode = true;
     } else {
-        check(state, slot, true);
+        let request = send_draft(state, slot);
+        state.editor_mut(slot).draft_check = DraftCheck::Switching(request);
     }
 }
 
-fn check(state: &mut AppState, slot: EditorSlot, switch: bool) {
+/// Sends the draft of `slot` to the server, which checks it and returns both of its
+/// representations. Returns the ID of the request.
+fn send_draft(state: &mut AppState, slot: EditorSlot) -> String {
     let ed = state.editor(slot);
     let id = &ed.identifier;
     let form = &ed.form_value;
@@ -83,17 +89,20 @@ fn check(state: &mut AppState, slot: EditorSlot, switch: bool) {
         ConfigurationDraft::Form { value }
     };
     let request = generate_save_token();
+    tracing::info!(
+        request,
+        ?slot,
+        kind = ed.kind,
+        identifier = id,
+        "Sent a draft to check"
+    );
     state.send(AppCommand::CheckConfigurationDraft {
         request: request.clone(),
         kind: ed.kind.clone(),
         identifier: id.clone(),
         draft,
     });
-    state.editor_mut(slot).draft_check = if switch {
-        DraftCheck::Switching(request)
-    } else {
-        DraftCheck::Checking(request)
-    };
+    request
 }
 
 pub fn apply_draft(
@@ -101,23 +110,32 @@ pub fn apply_draft(
     request: String,
     result: Result<ConfigurationDraftView, String>,
 ) {
-    let found =
-        EditorSlot::ALL
-            .into_iter()
-            .find_map(|slot| match &state.editor(slot).draft_check {
-                DraftCheck::Switching(id) if *id == request => Some((slot, true)),
-                DraftCheck::Checking(id) if *id == request => Some((slot, false)),
-                _ => None,
-            });
-    let Some((slot, switch)) = found else {
+    let slot = EditorSlot::ALL.into_iter().find(|slot| {
+        matches!(
+            &state.editor(*slot).draft_check,
+            DraftCheck::Checking(id) | DraftCheck::Switching(id) if *id == request
+        )
+    });
+    let Some(slot) = slot else {
+        tracing::info!(request, "Ignored the result of an old draft check");
         return;
     };
     let ed = state.editor_mut(slot);
+    let switch = matches!(ed.draft_check, DraftCheck::Switching(_));
     ed.draft_check = DraftCheck::Idle;
     ed.draft_error = None;
     match result {
-        Err(err) => ed.draft_error = Some(err),
+        Err(err) => {
+            tracing::info!(request, ?slot, "The draft check failed");
+            ed.draft_error = Some(err);
+        }
         Ok(view) => {
+            tracing::info!(
+                request,
+                ?slot,
+                problems = view.problems.len(),
+                "Checked the draft"
+            );
             ed.draft_problems = view.problems;
             if switch {
                 if ed.text_mode {

@@ -203,7 +203,8 @@ pub struct EntityEditorState {
     pub draft_error: Option<String>,
     pub draft_problems: Vec<ConfigProblem>,
     pub create_name_input: TextEdit,
-    pub create_probing: bool,
+    /// The name whose check is pending.
+    pub create_probe: Option<String>,
     pub create_probe_error: Option<String>,
     pub create_head: Option<u64>,
     pub create_project_scope: Option<String>,
@@ -247,7 +248,7 @@ impl Default for EntityEditorState {
             draft_error: None,
             draft_problems: Vec::new(),
             create_name_input: TextEdit::default(),
-            create_probing: false,
+            create_probe: None,
             create_probe_error: None,
             create_head: None,
             create_project_scope: None,
@@ -470,6 +471,25 @@ impl AppState {
             let ed = self.editor(*slot);
             ed.kind == kind && ed.identifier == identifier
         })
+    }
+
+    /// Returns whether leaving the page would lose the edits in `slot`. The source of a loop closes
+    /// with its page, so its edits are at risk until the server accepts them.
+    pub(super) fn leaving_loses_edits(&self, slot: EditorSlot) -> bool {
+        let ed = self.editor(slot);
+        match slot {
+            EditorSlot::Settings => ed.has_unsaved_changes(),
+            EditorSlot::LoopSource => ed.dirty,
+        }
+    }
+
+    /// Checks whether `identifier` is free for the entity that the settings editor creates. The
+    /// editor accepts only the reply for this name.
+    pub(crate) fn probe_entity_name(&mut self, kind: String, identifier: String) {
+        let ed = &mut self.entity_editor;
+        ed.create_probe = Some(identifier.clone());
+        ed.create_probe_error = None;
+        self.send(AppCommand::ProbeConfigurationEntity { kind, identifier });
     }
 
     /// Returns the editor whose unsaved edits hold a navigation back, and where it goes.

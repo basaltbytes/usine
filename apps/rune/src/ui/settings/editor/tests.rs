@@ -87,13 +87,7 @@ fn editor(state: &AppState) -> El {
             None,
             form,
             |s: &mut AppState| {
-                super::dispatch_entity_save(
-                    s,
-                    "agent",
-                    "developer",
-                    Some(json!({ "model": "model-2" })),
-                    None,
-                );
+                super::dispatch_entity_save(s, json!({ "model": "model-2" }));
             },
             theme,
         ))
@@ -382,7 +376,7 @@ fn create_entity_panel_probes_name_and_primitives_toggle_and_select() {
 
     assert!(rt.state.entity_editor.persona_preview);
     assert!(rt.state.entity_editor.dirty);
-    assert!(rt.state.entity_editor.create_probing);
+    assert!(rt.find("create-entity-continue-agent").is_some());
     let cmd = rx.try_recv().expect("expected ProbeConfigurationEntity");
     assert!(matches!(
         cmd,

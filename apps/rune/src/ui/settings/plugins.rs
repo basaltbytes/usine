@@ -439,10 +439,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             "tracker",
             "Lowercase letters, numbers, and hyphens. Stored under plugins.<name> in usine.yaml.",
             plugin_form_body(state, &id, None, theme),
-            |s: &mut AppState| {
-                let plugin_id = s.entity_editor.identifier.clone();
-                save_plugin_form(s, &plugin_id);
-            },
+            save_plugin_form,
             |s: &mut AppState| s.entity_editor.reset(),
             theme,
         );
@@ -728,14 +725,13 @@ pub fn detail_view(
                 theme,
             ));
     } else {
-        let plugin_for_save = name.to_owned();
         page_body = page_body.child(entity_editor_shell(
             state,
             &cfg,
             EditorLayout::Page(navigation),
             Some(read_body),
             plugin_form_body(state, name, plugin, theme),
-            move |s: &mut AppState| save_plugin_form(s, &plugin_for_save),
+            save_plugin_form,
             theme,
         ));
     }

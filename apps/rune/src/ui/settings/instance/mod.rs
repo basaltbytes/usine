@@ -64,7 +64,7 @@ pub fn settings_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<E
             let value =
                 serialize_settings_value(&s.entity_editor.form_value, &s.entity_editor.form_inputs);
             s.entity_editor.form_value = value.clone();
-            dispatch_entity_save(s, "settings", "instance", Some(value), None);
+            dispatch_entity_save(s, value);
         },
         theme,
     );

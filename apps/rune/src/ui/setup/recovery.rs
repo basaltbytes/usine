@@ -112,7 +112,7 @@ pub(super) fn supervisor(state: &AppState, theme: &UsineTheme) -> El {
         |s| {
             let ed = &s.entity_editor;
             let value = instance::serialize_settings_value(&ed.form_value, &ed.form_inputs);
-            editor::dispatch_entity_save(s, "settings", "instance", Some(value), None);
+            editor::dispatch_entity_save(s, value);
         },
         theme,
     )

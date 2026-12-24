@@ -3,7 +3,7 @@
 use rune::{El, TextEdit, col, row};
 use rune_kit::{Button, ButtonVariant, CodeEditor, ControlSize};
 use serde_json::Value;
-use usine_rune_core::api::types::ConfigurationReplacement;
+use usine_rune_core::api::types::{ConfigurationDraft, ConfigurationReplacement};
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 
 use super::parts::{
@@ -79,28 +79,18 @@ pub fn field_problem<'a>(state: &'a AppState, path_prefix: &str) -> Option<&'a s
     None
 }
 
-/// Saves an entity from the form of a settings page: see [`save_entity`].
-pub fn dispatch_entity_save(
-    state: &mut AppState,
-    kind: &str,
-    identifier: &str,
-    value: Option<Value>,
-    text: Option<String>,
-) {
-    save_entity(state, EditorSlot::Settings, kind, identifier, value, text);
+/// Saves the entity of the settings pages from its form: see [`save_entity`].
+pub fn dispatch_entity_save(state: &mut AppState, value: Value) {
+    save_entity(
+        state,
+        EditorSlot::Settings,
+        ConfigurationDraft::Form { value },
+    );
 }
 
-/// Dispatches `AppCommand::SaveConfigurationEntity` for `(kind, identifier)` using the `expected`
-/// revision of the editor in `slot`, optional `commit_message`, and a freshly generated 16-char
-/// hex `save` token, and begins polling `PollConfigurationWrites`.
-pub(super) fn save_entity(
-    state: &mut AppState,
-    slot: EditorSlot,
-    kind: &str,
-    identifier: &str,
-    value: Option<Value>,
-    text: Option<String>,
-) {
+/// Saves `draft` as the entity that is open in `slot`, against the revision and with the change
+/// note of that editor, and starts polling the progress of the save.
+pub(super) fn save_entity(state: &mut AppState, slot: EditorSlot, draft: ConfigurationDraft) {
     let ed = state.editor_mut(slot);
     let expected = if ed.creating {
         ed.create_head.unwrap_or(0)
@@ -111,15 +101,20 @@ pub(super) fn save_entity(
         let trimmed = ed.commit_message.text.trim();
         (!trimmed.is_empty()).then(|| trimmed.to_owned())
     };
+    let (value, text) = match draft {
+        ConfigurationDraft::Form { value } => (Some(value), None),
+        ConfigurationDraft::Source { text } => (None, Some(text)),
+    };
     let save_token = generate_save_token();
     ed.reset_check();
     ed.saving = true;
     ed.save_id = Some(save_token.clone());
     ed.save_progress = None;
     ed.write_error = None;
+    let (kind, identifier) = (ed.kind.clone(), ed.identifier.clone());
     state.send(AppCommand::SaveConfigurationEntity {
-        kind: kind.to_owned(),
-        identifier: identifier.to_owned(),
+        kind,
+        identifier,
         replacement: ConfigurationReplacement {
             expected,
             value,
@@ -153,7 +148,8 @@ pub(super) fn reload_entity_from_latest(state: &mut AppState, config: &EntityEdi
     }
 }
 
-pub(super) fn discard_entity_draft(state: &mut AppState, slot: EditorSlot, direct_edit: bool) {
+/// Restores the stored entity, or the template of a new one.
+pub(super) fn discard_edits(state: &mut AppState, slot: EditorSlot) {
     let ed = state.editor_mut(slot);
     ed.reset_check();
     if let Some(entity) = ed.entity.clone() {
@@ -168,9 +164,12 @@ pub(super) fn discard_entity_draft(state: &mut AppState, slot: EditorSlot, direc
     ed.write_error = None;
     ed.conflict_latest = None;
     ed.conflict_deleted = false;
-    if !direct_edit && !ed.creating {
-        ed.editing = false;
-    }
+}
+
+/// Discards the edits and shows the stored entity read-only again.
+fn cancel_editing(state: &mut AppState, slot: EditorSlot) {
+    discard_edits(state, slot);
+    state.editor_mut(slot).editing = false;
 }
 
 /// Renders the shared Configuration Entity Editor Shell:
@@ -301,7 +300,7 @@ pub fn entity_editor_shell(
                     .variant(ButtonVariant::Ghost)
                     .control_size(ControlSize::Regular)
                     .disabled(ed.saving)
-                    .on_press(move |s: &mut AppState| discard_entity_draft(s, slot, false))
+                    .on_press(move |s: &mut AppState| cancel_editing(s, slot))
                     .build(&theme.kit)
                     .key(format!("entity-cancel-edit-{safe_id}")),
             );
@@ -424,7 +423,11 @@ pub fn entity_editor_shell(
 
     // 7. Bottom Save bar when editing.
     if show_editor && !ed.confirm_delete {
-        let direct = config.direct_edit;
+        let discard = if config.direct_edit || ed.creating {
+            discard_edits
+        } else {
+            cancel_editing
+        };
         let save_title = if ed.creating {
             "Create"
         } else if config.kind == "plugin" {
@@ -467,7 +470,7 @@ pub fn entity_editor_shell(
                             .variant(ButtonVariant::Ghost)
                             .control_size(ControlSize::Regular)
                             .disabled(ed.saving)
-                            .on_press(move |s: &mut AppState| discard_entity_draft(s, slot, direct))
+                            .on_press(move |s: &mut AppState| discard(s, slot))
                             .build(&theme.kit)
                             .key(format!("entity-discard-{safe_id}")),
                     )

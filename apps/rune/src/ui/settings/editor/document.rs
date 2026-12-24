@@ -10,7 +10,7 @@ use super::parts::{
     SaveAction, change_note_input, delete_confirmation, load_error_notice, problem_notices,
     revision_byline, save_action, save_progress,
 };
-use super::shell::{discard_entity_draft, source_language};
+use super::shell::{discard_edits, source_language};
 use crate::commands::page::{self, PageButton, Takes};
 use crate::commands::{before_fields, ids};
 use crate::slots::{Entry, InspectorSection, Slot};
@@ -471,7 +471,7 @@ fn change_footer(state: &AppState, config: &EntityEditorConfig, kit: &Kit) -> El
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Regular)
                 .disabled(state.editor(slot).saving)
-                .on_press(move |s: &mut AppState| discard_entity_draft(s, slot, true))
+                .on_press(move |s: &mut AppState| discard_edits(s, slot))
                 .build(kit)
                 .key(format!("entity-discard-{}", config.safe_id())),
         )

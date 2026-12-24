@@ -190,7 +190,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                 let agent_id = s.entity_editor.identifier.clone();
                 let payload =
                     build_agent_json(&s.entity_editor.form_value, &agent_id, &s.capabilities);
-                dispatch_entity_save(s, "agent", &agent_id, Some(payload), None);
+                dispatch_entity_save(s, payload);
             },
             |s: &mut AppState| {
                 s.entity_editor.reset();

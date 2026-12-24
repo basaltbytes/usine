@@ -203,9 +203,8 @@ fn back(state: &mut AppState) {
 }
 
 fn save(state: &mut AppState) {
-    let id = state.entity_editor.identifier.clone();
     let value = state.entity_editor.form_value.clone();
-    dispatch_entity_save(state, "rule", &id, Some(value), None);
+    dispatch_entity_save(state, value);
 }
 
 fn rule_form(state: &AppState, disabled: bool, theme: &UsineTheme) -> El {

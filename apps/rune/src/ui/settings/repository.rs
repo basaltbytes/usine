@@ -649,7 +649,7 @@ fn repository_detail_page(
         form_body,
         move |s: &mut AppState| {
             let payload = build_repository_json(&s.entity_editor.form_value, &repo_for_save);
-            dispatch_entity_save(s, "repository", &repo_for_save, Some(payload), None);
+            dispatch_entity_save(s, payload);
         },
         theme,
     );
