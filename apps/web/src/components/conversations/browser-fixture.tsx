@@ -12,11 +12,6 @@ import { routeTree } from "~/route-tree.gen";
 
 type Answer = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
-let answer: Answer = () => Promise.reject(new Error("The test has no conversation browser"));
-
-// The operator client keeps the `fetch` it first sees, so this one forwards to each test's server.
-globalThis.fetch = (input, init) => answer(input, init);
-
 type Visit = {
   readonly path: string;
   readonly session: Session;
@@ -24,7 +19,10 @@ type Visit = {
   readonly overview: FactoryOverview;
 };
 
-/** Returns a browser for one test, whose requests a new fake conversation server answers. */
+/**
+ * Returns a browser for one test, whose requests a new fake conversation server answers. It
+ * replaces the global `fetch` until `close`.
+ */
 export const conversationBrowser = () => {
   let overview: FactoryOverview = taskOverview();
   const { server, fetch } = conversationServer(async (url) => {
@@ -33,7 +31,9 @@ export const conversationBrowser = () => {
       ? encodedResponse(Schema.Array(Schema.Never), [])
       : Response.json(read);
   });
-  answer = fetch;
+  let answer: Answer = fetch;
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = (input, init) => answer(input, init);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const host = document.createElement("div");
   document.body.append(host);
@@ -76,9 +76,11 @@ export const conversationBrowser = () => {
       return router;
     },
     leave,
+    /** Leaves the page, removes it from the document, and restores the previous `fetch`. */
     close: () => {
       leave();
       host.remove();
+      globalThis.fetch = previousFetch;
     },
   };
 };

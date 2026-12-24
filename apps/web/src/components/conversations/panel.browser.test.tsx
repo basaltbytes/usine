@@ -216,7 +216,7 @@ it("marks unread rows and counts them, moves with j and k, and marks a conversat
   await expect.poll(() => server.reads.get(conversationId)).toBe(2);
 });
 
-it("starts a conversation from the middle of its button on a 320px touch screen", async () => {
+it("shows the unread count clear of the filter button and starts a conversation on a 320px touch screen", async () => {
   server.conversations.set(conversationId, answeredConversation());
   server.conversations.set("c-2", secondConversation());
   await page.viewport(320, 840);
@@ -225,7 +225,16 @@ it("starts a conversation from the middle of its button on a 320px touch screen"
   try {
     expect(matchMedia("(pointer: coarse)").matches).toBe(true);
     const router = await mount("/tokens?conversation=inbox");
-    await expect.element(list().getByText("2 unread")).toBeVisible();
+    const count = list().getByText("2 unread");
+    await expect.element(count).toBeVisible();
+    const filter = list().getByRole("button", { name: "Filter conversations" });
+    await expect.element(filter).toBeVisible();
+    const countOverlapsFilter = () => {
+      const a = count.element().getBoundingClientRect();
+      const b = filter.element().getBoundingClientRect();
+      return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    };
+    await expect.poll(countOverlapsFilter).toBe(false);
     const start = list().getByRole("button", { name: "New conversation" });
     await expect.element(start).toBeVisible();
     const hit = () => {

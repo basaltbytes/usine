@@ -7,6 +7,7 @@ import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { memoryConversationStoreLayer } from "../../src/conversation/memory.ts";
 import { sqliteConversationStoreLayer } from "../../src/conversation/sqlite/store.ts";
 import { ConversationStore } from "../../src/conversation/store.ts";
+import { conversationArchiveContract } from "./archive/contract.ts";
 import {
   conversationOf,
   conversationStoreContract,
@@ -42,7 +43,10 @@ const sqliteAdapter: StoreAdapter = {
   }).pipe(Effect.provide(NodeServices.layer), Effect.orDie),
 };
 
-for (const adapter of [memoryAdapter, sqliteAdapter]) conversationStoreContract(adapter);
+for (const adapter of [memoryAdapter, sqliteAdapter]) {
+  conversationStoreContract(adapter);
+  conversationArchiveContract(adapter);
+}
 
 it.effect("stores no archive when its read marker can't be written", () =>
   Effect.gen(function* () {
