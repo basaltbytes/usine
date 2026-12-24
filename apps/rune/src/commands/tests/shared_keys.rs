@@ -9,13 +9,26 @@ use super::*;
 
 const LIST: CommandId = CommandId::new("acme.list");
 
-/// Registers one command for the Overview and one for the other pages, both on ⌘J.
+/// Another spelling of `mod+j` on this platform.
+const ALIAS: &str = if cfg!(target_os = "macos") {
+    "cmd+j"
+} else {
+    "ctrl+j"
+};
+
+/// Registers one command for the Overview and one for the other pages, both on ⌘J, which each
+/// spells its own way.
 fn share_a_key(rt: &mut Runtime<AppState>, said: &Said) {
     let commands = &mut rt.state.commands;
     let list = says(LIST, "List", said).chord(chord("mod+j"));
     commands.register_for(acme(), list.when(|s, _| s.route == Route::Overview));
-    let sync = says(SYNC, "Synced", said).chord(chord("mod+j"));
+    let sync = says(SYNC, "Synced", said).chord(chord(ALIAS));
     commands.register_for(acme(), sync.when(|s, _| s.route != Route::Overview));
+}
+
+/// The key that the hints of a command show.
+fn hint(rt: &Runtime<AppState>, id: CommandId) -> Option<String> {
+    Some(rt.state.commands.chord(id)?.label())
 }
 
 fn go(rt: &mut Runtime<AppState>, route: Route) {
@@ -24,16 +37,15 @@ fn go(rt: &mut Runtime<AppState>, route: Route) {
 }
 
 /// Catches a key that always runs the command registered first, a second command that is reported
-/// as a mistake, and one that shows no key.
+/// as a mistake or lost because it spells the key another way, and one that shows no key.
 #[test]
 fn a_shared_key_runs_the_command_that_applies() {
     let said = Said::default();
     let (mut rt, _sent) = open("overview", Value::Null);
     share_a_key(&mut rt, &said);
-    let commands = &rt.state.commands;
-    assert_eq!(commands.unresolved_in_code(), []);
+    assert_eq!(rt.state.commands.unresolved_in_code(), []);
     for id in [LIST, SYNC] {
-        assert_eq!(commands.chord(id.clone()), Some(chord("mod+j")), "{id}");
+        assert_eq!(hint(&rt, id.clone()), Some(chord("mod+j").label()), "{id}");
     }
     assert_eq!(hears(&mut rt, 'j', &said), ["List"]);
     go(&mut rt, Route::Workers);
@@ -66,6 +78,67 @@ fn a_key_of_the_operator_hides_every_default_that_shares_it() {
     }
 }
 
+/// Catches a hint for a default that a script's key hides, and one that stays lost once the script
+/// frees the key.
+#[test]
+fn a_key_of_a_script_hides_the_hints_of_every_default_that_shares_it() {
+    let said = Said::default();
+    let (mut rt, mut sent) = open("overview", Value::Null);
+    share_a_key(&mut rt, &said);
+    let refresh = CommandId::new("view.refresh");
+    rt.state.commands.bind(acme(), chord("mod+j"), refresh);
+    assert_eq!(hears(&mut rt, 'j', &said), NOTHING);
+    assert!(refreshed(&mut sent));
+    for id in [LIST, SYNC] {
+        assert_eq!(hint(&rt, id.clone()), None, "{id}");
+    }
+    rt.state.commands.unbind(&acme(), &chord("mod+j"));
+    for id in [LIST, SYNC] {
+        assert_eq!(hint(&rt, id.clone()), Some(chord("mod+j").label()), "{id}");
+    }
+}
+
+/// Catches a palette row that shows the second key of its command, because another command that
+/// was registered before it shares that key.
+#[test]
+fn a_command_shows_the_first_key_it_declares() {
+    let said = Said::default();
+    let (mut rt, _sent) = open("overview", Value::Null);
+    let commands = &mut rt.state.commands;
+    commands.register_for(acme(), says(LIST, "List", &said).chord(chord("mod+j")));
+    let sync = says(SYNC, "Synced", &said).chord(chord("mod+u"));
+    commands.register_for(acme(), sync.chord(chord("mod+j")));
+    press(&mut rt, shortcut('k'));
+    for (id, keys) in [(LIST, "mod+j"), (SYNC, "mod+u")] {
+        let shown = shortcut_of(&rt, &format!("palette-item-{id}"));
+        assert_eq!(shown, chord(keys).label(), "{id}");
+    }
+}
+
+/// Catches an account menu that shows no key for a command that has one, on screen or to a screen
+/// reader.
+#[test]
+fn the_account_menu_shows_the_keys_of_its_commands() {
+    let said = Said::default();
+    let (mut rt, _sent) = open("sidebar-account-menu", Value::Null);
+    let items = [
+        ("nav.tokens", "sidebar-account-menu-item-tokens"),
+        ("connections.open", "sidebar-account-menu-item-connections"),
+    ];
+    for (id, _) in items {
+        let command = says(CommandId::new(id), "Acme", &said).chord(chord("mod+j"));
+        rt.state.commands.register_for(acme(), command);
+    }
+    rt.invalidate();
+    frame(&mut rt);
+    for (id, item) in items {
+        assert_eq!(shortcut_of(&rt, item), chord("mod+j").label(), "{id}");
+        let mut inside = rt.elements().into_iter();
+        let cap = inside.any(|e| e.path.contains(item) && e.text.as_deref() == Some("J"));
+        assert!(cap, "{id}");
+    }
+}
+
 /// Catches a held key that goes on with another command once the first one changed the page.
 #[test]
 fn a_held_shared_key_stays_with_the_command_it_ran() {
@@ -84,17 +157,19 @@ fn a_held_shared_key_stays_with_the_command_it_ran() {
     assert_eq!(said.take(), ["Synced"; 4], "a new press");
 }
 
-/// Catches a key in a field that runs the command of another surface, or that is swallowed when no
-/// command applies. ⌥Enter adds a line to the field, and ⌘Enter leaves its text alone.
-#[test]
-fn a_field_keeps_a_shared_key_unless_the_command_around_it_applies() {
-    let said = Said::default();
+/// The commands of [`share_in_a_field`] whose `when` holds.
+type Applies = Rc<RefCell<Vec<CommandId>>>;
+
+const SAVE: CommandId = CommandId::new("editor.save");
+
+/// Focuses a field that lets the keys of [`SAVE`] through. [`SYNC`], registered before it, has the
+/// same keys: ⌘Enter, which leaves the text of the field alone, and ⌥Enter, which adds a line.
+fn share_in_a_field(said: &Said) -> (Runtime<AppState>, Applies) {
     let (mut rt, _sent) = open("agent-detail-unsaved", Value::Null);
-    let save = CommandId::new("editor.save");
-    let applies: Rc<RefCell<Vec<CommandId>>> = Rc::default();
-    for (id, text) in [(SYNC, "Synced"), (save.clone(), "Saved")] {
+    let applies = Applies::default();
+    for (id, text) in [(SYNC, "Synced"), (SAVE, "Saved")] {
         let applies = applies.clone();
-        let command = says(id.clone(), text, &said)
+        let command = says(id.clone(), text, said)
             .chord(chord("mod+enter"))
             .chord(chord("alt+enter"))
             .when(move |_, _| applies.borrow().contains(&id));
@@ -104,28 +179,73 @@ fn a_field_keeps_a_shared_key_unless_the_command_around_it_applies() {
     frame(&mut rt);
     rt.click(PERSONA);
     frame(&mut rt);
-    let mut option_enter = command_enter();
-    option_enter.mods = Mods {
+    (rt, applies)
+}
+
+fn option_enter() -> KeyEvent {
+    let mut enter = command_enter();
+    enter.mods = Mods {
         alt: true,
         ..Mods::default()
     };
-    let lines = |rt: &Runtime<AppState>| {
-        let persona = rt.state.entity_editor.form_value["persona"].as_str();
-        persona.expect("persona").matches('\n').count()
-    };
+    enter
+}
 
-    for ids in [vec![], vec![SYNC], vec![SYNC, save.clone()]] {
+fn lines(rt: &Runtime<AppState>) -> usize {
+    let persona = rt.state.entity_editor.form_value["persona"].as_str();
+    persona.expect("persona").matches('\n').count()
+}
+
+/// Catches a key in a field that runs the command of another surface, or that is swallowed when no
+/// command applies.
+#[test]
+fn a_field_keeps_a_shared_key_unless_the_command_around_it_applies() {
+    let said = Said::default();
+    let (mut rt, applies) = share_in_a_field(&said);
+    for ids in [vec![], vec![SYNC], vec![SYNC, SAVE]] {
         let before = lines(&rt);
         applies.replace(ids.clone());
-        press(&mut rt, option_enter.clone());
+        press(&mut rt, option_enter());
         assert_eq!(lines(&rt), before + 1, "{ids:?}");
         press(&mut rt, command_enter());
         assert_eq!(said.take(), NOTHING, "{ids:?}");
     }
     let before = lines(&rt);
-    applies.replace(vec![save]);
-    press(&mut rt, option_enter);
+    applies.replace(vec![SAVE]);
+    press(&mut rt, option_enter());
     press(&mut rt, command_enter());
     assert_eq!(said.take(), ["Saved", "Saved"]);
     assert_eq!(lines(&rt), before);
+}
+
+/// Catches a held key that saves and then adds lines to the field, and a new press that still
+/// counts as the command of the press before it.
+#[test]
+fn a_field_gets_no_repeats_of_a_press_that_ran_a_command() {
+    let said = Said::default();
+    let (mut rt, applies) = share_in_a_field(&said);
+    let before = lines(&rt);
+    applies.replace(vec![SAVE]);
+    hold(&mut rt, &option_enter());
+    assert_eq!(said.take(), ["Saved"]);
+    assert_eq!(lines(&rt), before);
+
+    applies.replace(vec![SYNC]);
+    press(&mut rt, option_enter());
+    assert_eq!(said.take(), NOTHING);
+    assert_eq!(lines(&rt), before + 1);
+}
+
+/// Catches a field that loses the repeats of one key to the command that another key ran.
+#[test]
+fn a_field_gets_the_repeats_once_the_modifier_changes() {
+    let said = Said::default();
+    let (mut rt, applies) = share_in_a_field(&said);
+    let before = lines(&rt);
+    applies.replace(vec![SAVE]);
+    press(&mut rt, command_enter());
+    rt.repeat_key(option_enter());
+    frame(&mut rt);
+    assert_eq!(said.take(), ["Saved"]);
+    assert_eq!(lines(&rt), before + 1);
 }

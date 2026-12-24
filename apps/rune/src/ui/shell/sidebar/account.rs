@@ -1,13 +1,14 @@
 //! The account row at the foot of the sidebar and the menu it opens.
 
-use rune::{Cursor, El, Icon, Span, Tx, icon, row, text};
+use rune::{Chord, Cursor, El, Icon, Span, Tx, icon, row, text};
 use rune_kit::headless::{Menu, MenuItem};
 use rune_kit::{Placement, Popover};
 use usine_rune_core::api::types::OperatorView;
 
-use crate::commands::ids;
+use crate::commands::{CommandId, ids};
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::keycaps;
 use crate::ui::shell::{instance_name, shows_shell};
 use crate::ui::{connections, updates};
 
@@ -116,40 +117,46 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         return;
     }
     let update = updates::menu_entry(state, theme);
-    let mut items = Vec::new();
+    let item = |key: &str, label: &str, glyph: &'static Icon, trailing, command: CommandId| {
+        let chord = state.commands.chord(command.clone());
+        (item(key, label, glyph, trailing, chord, theme), command)
+    };
+    let mut entries = Vec::new();
     if lists_tokens(state) {
-        items.push(item("tokens", "Tokens", &icons::KEY, None, theme));
+        entries.push(item("tokens", "Tokens", &icons::KEY, None, ids::NAV_TOKENS));
     }
-    items.push(item(
+    entries.push(item(
         "connections",
         "Connections…",
         &icons::SERVER,
         None,
-        theme,
+        ids::CONNECTIONS_OPEN,
     ));
-    items.push(item(
+    entries.push(item(
         "updates",
         update.label,
         update.glyph,
         update.notice.or(update.version),
-        theme,
+        ids::UPDATES_OPEN,
     ));
     if lists_sign_out(state) {
-        items.push(item("sign-out", "Sign out", &icons::SIGN_OUT, None, theme));
+        entries.push(item(
+            "sign-out",
+            "Sign out",
+            &icons::SIGN_OUT,
+            None,
+            ids::ACCOUNT_SIGN_OUT,
+        ));
     }
+    let (items, commands): (Vec<_>, Vec<_>) = entries.into_iter().unzip();
     let menu = menu(state)
         .container(rune::col().w_full().gap(2.0))
         .items(items)
-        .on_choose_tx(|s: &mut AppState, _, action, tx: &mut Tx| {
+        .on_choose_tx(move |s: &mut AppState, index, _, tx: &mut Tx| {
             dismiss(s);
-            let command = match action {
-                "tokens" => ids::NAV_TOKENS,
-                "connections" => ids::CONNECTIONS_OPEN,
-                "updates" => ids::UPDATES_OPEN,
-                "sign-out" => ids::ACCOUNT_SIGN_OUT,
-                _ => return,
-            };
-            s.run_command(command, tx);
+            if let Some(command) = commands.get(index) {
+                s.run_command(command.clone(), tx);
+            }
         });
     Popover::new("sidebar-account-popover")
         .label("Account")
@@ -172,6 +179,7 @@ fn item(
     label: &str,
     glyph: &'static Icon,
     trailing: Option<El>,
+    shortcut: Option<Chord>,
     theme: &UsineTheme,
 ) -> MenuItem {
     let content = row()
@@ -193,8 +201,13 @@ fn item(
                 .shrink()
                 .min_w(0.0),
         )
-        .children(trailing);
-    MenuItem::new(key, label).visual(content)
+        .children(trailing)
+        .children(shortcut.map(|chord| keycaps(chord, theme)));
+    let item = MenuItem::new(key, label).visual(content);
+    match shortcut {
+        Some(chord) => item.shortcut(chord.label()),
+        None => item,
+    }
 }
 
 fn dismiss(state: &mut AppState) {

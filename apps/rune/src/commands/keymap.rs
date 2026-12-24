@@ -92,6 +92,9 @@ pub(super) struct Keymap {
     /// The bindings in effect: the operator's, those from code, then the default ones. Only a
     /// default chord can hold several commands, in the order of registration.
     bindings: Vec<(Chord, Vec<CommandCall>)>,
+    /// The chords in effect of each command, with the one to show first. The default ones are in
+    /// the order that the command declares them.
+    hints: Vec<(CommandCall, Chord)>,
     /// The default chords that have no effect, though nothing overrides them.
     skipped_defaults: Vec<SkippedBinding>,
 }
@@ -173,6 +176,10 @@ impl Keymap {
         self.bindings = layer(&mut self.operator.iter());
         let code = layer(&mut self.code.iter().map(|(_, binding)| binding));
         self.bindings.extend(code);
+        let set = self.bindings.iter();
+        self.hints = set
+            .flat_map(|(chord, calls)| calls.iter().map(|call| (call.clone(), *chord)))
+            .collect();
 
         self.skipped_defaults.clear();
         let mut defaults: Vec<(Chord, Vec<CommandCall>)> = Vec::new();
@@ -192,6 +199,7 @@ impl Keymap {
                     });
                     continue;
                 }
+                self.hints.push((call.clone(), *chord));
                 let shared = defaults
                     .iter_mut()
                     .find(|(other, _)| same_keys(chord, other));
@@ -205,9 +213,9 @@ impl Keymap {
     }
 
     pub(super) fn chord(&self, call: &CommandCall) -> Option<Chord> {
-        let mut bindings = self.bindings.iter();
-        let bound = bindings.find(|(_, calls)| calls.contains(call));
-        bound.map(|(chord, _)| *chord)
+        let mut hints = self.hints.iter();
+        let hint = hints.find(|(shown, _)| shown == call);
+        hint.map(|(_, chord)| *chord)
     }
 
     pub(super) fn resolve(&self, ev: &KeyEvent, tx: &Tx) -> Option<(Chord, &[CommandCall])> {
