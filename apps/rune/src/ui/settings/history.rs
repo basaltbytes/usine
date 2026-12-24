@@ -701,7 +701,7 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
         }
     }
 
-    settings_page(&format!("history-scroll-{scope_slug}"), body, theme)
+    settings_page(state, &format!("history-scroll-{scope_slug}"), body, theme)
 }
 
 /// Renders `Route::ProjectHistory`.

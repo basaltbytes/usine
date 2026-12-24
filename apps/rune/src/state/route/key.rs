@@ -1,0 +1,53 @@
+use super::Route;
+
+/// What makes two routes the same page. A page has at most one tab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TabKey {
+    Overview,
+    Board(String),
+    Tasks(String),
+    /// The repository in lower case, and the number. The project doesn't matter.
+    Task(String, u64),
+    Run(String),
+    Loops,
+    Conversations,
+    Settings,
+}
+
+impl Route {
+    pub fn tab_key(&self) -> TabKey {
+        match self {
+            Self::Overview => TabKey::Overview,
+            Self::Board { project } => TabKey::Board(project.clone()),
+            Self::Tasks { project } => TabKey::Tasks(project.clone()),
+            Self::TaskDetail {
+                repository, number, ..
+            } => TabKey::Task(repository.to_ascii_lowercase(), *number),
+            Self::RunDetail { run_id, .. } => TabKey::Run(run_id.clone()),
+            Self::Loops { .. } => TabKey::Loops,
+            Self::Conversations => TabKey::Conversations,
+            Self::Setup
+            | Self::NewProject
+            | Self::ProjectSettings { .. }
+            | Self::ProjectRepository { .. }
+            | Self::ProjectAccess { .. }
+            | Self::ProjectBinding { .. }
+            | Self::ProjectHistory { .. }
+            | Self::Agents
+            | Self::AgentDetail { .. }
+            | Self::Workers
+            | Self::WorkerDetail { .. }
+            | Self::Plugins
+            | Self::PluginDetail { .. }
+            | Self::Members
+            | Self::InstanceSettings
+            | Self::NewInstanceRule
+            | Self::InstanceRule { .. }
+            | Self::InstanceRepository { .. }
+            | Self::InstanceAccess
+            | Self::InstanceBinding { .. }
+            | Self::InstanceHistory
+            | Self::Tokens => TabKey::Settings,
+        }
+    }
+}

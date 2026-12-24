@@ -194,7 +194,7 @@ pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El
         .child(create_token_card(state, theme))
         .child(active_tokens_card(state, theme));
 
-    settings_page("tokens-scroll", body, theme)
+    settings_page(state, "tokens-scroll", body, theme)
 }
 
 // ---------------------------------------------------------------------------

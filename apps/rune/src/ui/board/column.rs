@@ -19,7 +19,9 @@ use crate::state::{AppState, LanePage, TrackedBoardMove};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::board::card::{BoardCardParams, board_card, task_stall};
 use crate::ui::board::flow::{LaneFlow, flow_arrow};
-use crate::ui::components::{Pill, compact_empty_state, panel_card, project_label_chip};
+use crate::ui::components::{
+    Pill, compact_empty_state, keep_scroll, panel_card, project_label_chip,
+};
 
 /// Fixed logical width of an expanded Kanban column. Four of them and a folded rail fit a 1440 pt
 /// window beside the sidebar.
@@ -241,18 +243,22 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
         };
     }
 
-    let cards_scroll = col()
-        .key(scroll_key)
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .scroll_edge_fade(20.0)
-        .child(cards_col)
-        .scroll_bar_styled(theme.scroll_bar());
+    let cards_scroll = keep_scroll(
+        col()
+            .key(scroll_key.clone())
+            .w_full()
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .scroll_edge_fade(20.0)
+            .child(cards_col),
+        &scroll_key,
+        state,
+    )
+    .scroll_bar_styled(theme.scroll_bar());
 
     let lid_for_rect = lane.id().to_owned();
     let mut column = col()

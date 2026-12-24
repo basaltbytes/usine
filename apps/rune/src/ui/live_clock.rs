@@ -519,6 +519,7 @@ fn poll_toast_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     state.last_clock = now;
     crate::ui::settings::editor::poll_draft(state, now, tx);
+    state.poll_workspace(now, tx);
 
     if !state.frame_remembered
         && !state.is_scene_fixture

@@ -12,7 +12,7 @@ use super::helpers::{
 };
 use super::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};
 use super::status::WorkerStatus;
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, day_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Column, DataTable, data_table, empty_state, slot_bars};
@@ -109,6 +109,7 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
         .cursor(Cursor::Pointer)
         .focusable(true)
         .hover_fill(theme.colors.hover_subtle)
+        .opens_page(ids::WORKER_OPEN.on(nav_name.as_str()))
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(ids::WORKER_OPEN.on(nav_name.as_str()), tx);
         });
@@ -275,7 +276,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             |s: &mut AppState, _| s.entity_editor.reset(),
             theme,
         );
-        return settings_page("workers-create-scroll", panel, theme);
+        return settings_page(state, "workers-create-scroll", panel, theme);
     }
 
     let (workers, removed_workers) = workers_snapshot(state);
@@ -365,5 +366,5 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         content = content.child(removed_workers_card(state, removed_workers, theme));
     }
 
-    settings_page("workers-list-scroll", content, theme)
+    settings_page(state, "workers-list-scroll", content, theme)
 }

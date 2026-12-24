@@ -4,7 +4,7 @@ use rune::TextEdit;
 use usine_rune_core::api::types::{RunAgainResult, RunDetailView, RunGitHubChangesView};
 use usine_rune_core::commands::AttentionTarget;
 
-use crate::state::{AppState, Route};
+use crate::state::{AppState, Route, RunEditFormState, TabKey};
 
 impl AppState {
     pub(super) fn on_run_github_changes_loaded(
@@ -12,24 +12,31 @@ impl AppState {
         run_id: String,
         result: Result<RunGitHubChangesView, String>,
     ) {
-        let matches_active = self.active_run.as_ref().is_some_and(|rs| {
-            rs.detail.as_ref().is_some_and(|d| d.run.id == run_id)
-                || self.run_drawer.as_ref().is_some_and(|d| d.run_id == run_id)
-                || matches!(&self.route, Route::RunDetail { run_id: r, .. } if *r == run_id)
-        });
-        if matches_active && let Some(rs) = self.active_run.as_mut() {
-            match result {
-                Ok(changes) => {
-                    rs.github_changes = Some(changes);
-                    rs.github_changes_error = None;
-                }
-                Err(err) => {
-                    rs.github_changes_error = Some(err);
-                }
-            }
-            rs.detail_revision = rs.detail_revision.wrapping_add(1);
-            self.rebuild_active_run_document_cache();
+        let kept = self.with_kept_run(&run_id, |s| s.show_github_changes(result.clone()));
+        let matches_active = !kept
+            && self.active_run.as_ref().is_some_and(|rs| {
+                rs.detail.as_ref().is_some_and(|d| d.run.id == run_id)
+                    || self.run_drawer.as_ref().is_some_and(|d| d.run_id == run_id)
+                    || matches!(&self.route, Route::RunDetail { run_id: r, .. } if *r == run_id)
+            });
+        if matches_active {
+            self.show_github_changes(result);
         }
+    }
+
+    fn show_github_changes(&mut self, result: Result<RunGitHubChangesView, String>) {
+        let Some(run) = &mut self.active_run else {
+            return;
+        };
+        match result {
+            Ok(changes) => {
+                run.github_changes = Some(changes);
+                run.github_changes_error = None;
+            }
+            Err(err) => run.github_changes_error = Some(err),
+        }
+        run.detail_revision = run.detail_revision.wrapping_add(1);
+        self.rebuild_active_run_document_cache();
     }
 
     pub(super) fn on_intervene_finished(
@@ -38,9 +45,7 @@ impl AppState {
         clear_draft: bool,
         error: Option<String>,
     ) {
-        if let Some(rs) = self.active_run.as_mut()
-            && rs.detail.as_ref().is_some_and(|d| d.run.id == run_id)
-        {
+        if let Some(rs) = self.run_for_update(&run_id) {
             rs.composer_sending = false;
             match error {
                 None => {
@@ -66,9 +71,7 @@ impl AppState {
         before: u64,
         error: &str,
     ) {
-        if let Some(run) = &mut self.active_run
-            && run.detail.as_ref().is_some_and(|d| d.run.id == run_id)
-        {
+        if let Some(run) = self.run_for_update(run_id) {
             run.reader.page_failed(attempt_id, before);
         }
         self.push_toast(format!("Load earlier transcript: {error}"), true);
@@ -95,9 +98,28 @@ impl AppState {
             if let Some(run) = self.kept_run_mut(&detail.run.id) {
                 run.merge_inactive_tail(detail);
             }
-        } else if !prepend_earlier {
-            self.keep_run(crate::state::RunState::from_detail(detail));
+        } else {
+            let run_id = detail.run.id.clone();
+            let reloaded = self.with_kept_run(&run_id, |s| {
+                s.apply_run_loaded(
+                    detail.clone(),
+                    append_tail,
+                    prepend_earlier,
+                    earlier_attempt_id,
+                );
+            });
+            if !reloaded && !prepend_earlier {
+                self.keep_run(crate::state::RunState::from_detail(detail));
+            }
         }
+    }
+
+    /// The forms that repeat the step `run_id`, on the pages of its tasks.
+    fn step_forms(&mut self, run_id: &str) -> impl Iterator<Item = &mut RunEditFormState> {
+        self.all_tasks()
+            .filter_map(|task| task.step_editing.as_mut())
+            .filter(move |(run, _)| run == run_id)
+            .map(|(_, form)| form)
     }
 
     pub(super) fn on_run_action_finished(
@@ -123,9 +145,7 @@ impl AppState {
             }
             drawer.action_error = error.clone();
         }
-        if let Some(rs) = self.active_run.as_mut()
-            && rs.detail.as_ref().is_some_and(|d| d.run.id == run_id)
-        {
+        if let Some(rs) = self.run_for_update(&run_id) {
             rs.pending_action = None;
             rs.confirm_cancel = false;
             if let Some(form) = rs.editing.as_mut() {
@@ -138,7 +158,7 @@ impl AppState {
             }
             rs.action_error = error.clone();
         }
-        if let Some(active) = self.active_task.as_mut() {
+        for active in self.all_tasks() {
             if active.step_confirm_cancel.as_deref() == Some(run_id.as_str()) {
                 active.step_confirm_cancel = None;
             }
@@ -185,18 +205,13 @@ impl AppState {
                 form.submitting = false;
             }
         }
-        if let Some(rs) = self.active_run.as_mut()
-            && rs.detail.as_ref().is_some_and(|d| d.run.id == run_id)
-        {
+        if let Some(rs) = self.run_for_update(&run_id) {
             rs.pending_action = None;
             if let Some(form) = rs.editing.as_mut() {
                 form.submitting = false;
             }
         }
-        if let Some(active) = self.active_task.as_mut()
-            && let Some((edit_rid, form)) = active.step_editing.as_mut()
-            && *edit_rid == run_id
-        {
+        for form in self.step_forms(&run_id) {
             form.submitting = false;
         }
         match result {
@@ -215,28 +230,26 @@ impl AppState {
                     drawer.cycle_blocked = false;
                     drawer.action_error = None;
                 }
-                if let Some(rs) = self.active_run.as_mut()
-                    && rs.detail.as_ref().is_some_and(|d| d.run.id == run_id)
-                {
+                if let Some(rs) = self.run_for_update(&run_id) {
                     rs.editing = None;
                     rs.cycle_blocked = false;
                     rs.action_error = None;
                 }
-                if let Some(active) = self.active_task.as_mut()
-                    && active
-                        .step_editing
-                        .as_ref()
-                        .is_some_and(|(edit_rid, _)| *edit_rid == run_id)
-                {
-                    active.step_editing = None;
+                for task in self.all_tasks() {
+                    task.step_editing.take_if(|(run, _)| *run == run_id);
                 }
                 self.push_toast("Opened a new run".to_owned(), false);
                 if open_on_claim {
-                    if matches!(self.route, Route::RunDetail { .. }) {
-                        self.navigate(Route::RunDetail {
+                    // A run page shows the new run in the place of the old one, in its own tab.
+                    let asked = self
+                        .tab_showing(&TabKey::Run(run_id))
+                        .filter(|_| self.run_drawer.is_none());
+                    if let Some(tab) = asked {
+                        let route = Route::RunDetail {
                             project,
                             run_id: new_run_id,
-                        });
+                        };
+                        self.replace_page_in(tab, route);
                     } else {
                         self.open_project_run(new_run_id, project);
                     }
@@ -251,9 +264,7 @@ impl AppState {
                 {
                     drawer.cycle_blocked = true;
                 }
-                if let Some(rs) = self.active_run.as_mut()
-                    && rs.detail.as_ref().is_some_and(|d| d.run.id == run_id)
-                {
+                if let Some(rs) = self.run_for_update(&run_id) {
                     rs.cycle_blocked = true;
                 }
                 self.push_toast(
@@ -277,18 +288,13 @@ impl AppState {
                         form.error = Some(msg.clone());
                     }
                 }
-                if let Some(rs) = self.active_run.as_mut()
-                    && rs.detail.as_ref().is_some_and(|d| d.run.id == run_id)
-                {
+                if let Some(rs) = self.run_for_update(&run_id) {
                     rs.action_error = Some(msg.clone());
                     if let Some(form) = rs.editing.as_mut() {
                         form.error = Some(msg.clone());
                     }
                 }
-                if let Some(active) = self.active_task.as_mut()
-                    && let Some((edit_rid, form)) = active.step_editing.as_mut()
-                    && *edit_rid == run_id
-                {
+                for form in self.step_forms(&run_id) {
                     form.error = Some(msg.clone());
                 }
                 self.push_toast(format!("Run again: {msg}"), true);

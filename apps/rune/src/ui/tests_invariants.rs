@@ -299,19 +299,19 @@ const MOTION_ALLOW: &[AllowRow] = &[
         "route/switch",
         "top-level route navigation intentionally swaps screens immediately via tx.instant()",
     )
-    .max(2),
+    .max(3),
     AllowRow::new(
         "pop-out",
         "page-container/",
         "route/switch",
         "top-level route navigation intentionally unmounts the outgoing screen immediately via tx.instant()",
     )
-    .max(2),
+    .max(3),
     AllowRow::new(
-        "jump",
-        "toolbar/leading",
+        "text-swap",
+        "title/label",
         "route/switch",
-        "rune-kit Toolbar leading slot resizes instantaneously to fit the new route's breadcrumb trail",
+        "the selected tab names the new page as the page swaps via tx.instant()",
     )
     .max(2),
 ];

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use usine_rune_core::api::types::PermissionScope;
 use usine_rune_core::flow::{field_value, with_field};
 
-use crate::commands::{history_target, ids, rule_target};
+use crate::commands::{OpensPage, history_target, ids, rule_target};
 use crate::state::{AppState, CreateEntityStep, EditorSlot, Route};
 use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;
@@ -34,6 +34,7 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
                 s.follow_link(ids::RULE_NEW, tx);
             })
             .build(&theme.kit)
+            .opens_page(ids::RULE_NEW)
             .key("new-supervisor-rule")
     });
     let mut body = col().w_full().gap(12.0).child(
@@ -89,20 +90,28 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
                     Button::new("View history")
                         .variant(ButtonVariant::GhostMuted)
                         .disabled(busy)
-                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                            s.follow_link(history.clone(), tx);
+                        .on_press_tx({
+                            let history = history.clone();
+                            move |s: &mut AppState, tx: &mut Tx| {
+                                s.follow_link(history.clone(), tx);
+                            }
                         })
                         .build(&theme.kit)
+                        .opens_page(history)
                         .key(format!("rule-history-{key}")),
                 )
                 .child(
                     Button::new("Edit")
                         .variant(ButtonVariant::Outline)
                         .disabled(busy)
-                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                            s.follow_link(open.clone(), tx);
+                        .on_press_tx({
+                            let open = open.clone();
+                            move |s: &mut AppState, tx: &mut Tx| {
+                                s.follow_link(open.clone(), tx);
+                            }
                         })
                         .build(&theme.kit)
+                        .opens_page(open)
                         .key(format!("rule-edit-{key}")),
                 );
         }
@@ -129,6 +138,7 @@ pub(crate) fn rule_view(state: &AppState, theme: &UsineTheme) -> El {
         .shrink()
         .min_h(0.0)
         .child(settings_page(
+            state,
             "rule-editor-scroll",
             editor(state, theme),
             theme,
@@ -152,6 +162,7 @@ fn editor(state: &AppState, theme: &UsineTheme) -> El {
                     .disabled(ed.saving)
                     .on_press_tx(back)
                     .build(&theme.kit)
+                    .opens_page(ids::NAV_SETTINGS)
                     .key("rule-back"),
             ),
         );

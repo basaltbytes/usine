@@ -9,8 +9,8 @@ use usine_rune_core::flow::{FlowStream, project_loops, project_quarantined, shor
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Callout, Pill, described_label_chip, empty_state, label_pill, mono_chip, standard_card,
-    status_badge, tone_pill,
+    Callout, Pill, described_label_chip, empty_state, keep_scroll, label_pill, mono_chip,
+    standard_card, status_badge, tone_pill,
 };
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{LoopsViewMode, open_loop_drawer, open_new_loop_modal};
@@ -70,17 +70,21 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         content = content.child(q_section);
     }
 
-    col()
-        .key("loops-list-view")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .child(content)
-        .scroll_bar_styled(theme.scroll_bar())
+    keep_scroll(
+        col()
+            .key("loops-list-view")
+            .w_full()
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(content),
+        "loops-list-view",
+        state,
+    )
+    .scroll_bar_styled(theme.scroll_bar())
 }
 
 fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &UsineTheme) -> El {

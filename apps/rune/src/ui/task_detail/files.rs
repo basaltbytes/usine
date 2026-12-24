@@ -103,6 +103,31 @@ pub fn review_state_label(state: Option<&str>) -> &'static str {
     }
 }
 
+fn pull_requests(task: &TaskView) -> Vec<&TaskItemView> {
+    let items = task.items.iter();
+    items.filter(|item| item.is_pull_request()).collect()
+}
+
+/// The pull request whose files the tab shows.
+pub fn shown_pull_request<'a>(
+    task: &'a TaskView,
+    task_state: &TaskState,
+) -> Option<&'a TaskItemView> {
+    let prs = pull_requests(task);
+    let selected = task_state.selected_pr_files;
+    let expanded = |pr: &&&TaskItemView| task_state.expanded_pr_changes.contains(&pr.number);
+    prs.iter()
+        .find(|pr| Some(pr.number) == selected)
+        .or_else(|| prs.iter().rev().find(expanded))
+        .or(prs.last())
+        .copied()
+}
+
+/// The key of the diff of a pull request.
+pub fn diff_key(pull_number: u64) -> String {
+    format!("pr-diff-view-{pull_number}")
+}
+
 /// Renders the full-height bounded `Files` tab for pull requests linked to `task`.
 pub fn view(
     state: &AppState,
@@ -111,22 +136,9 @@ pub fn view(
     project_id: &str,
     theme: &UsineTheme,
 ) -> El {
-    let prs: Vec<&TaskItemView> = task
-        .items
-        .iter()
-        .filter(|item| item.is_pull_request())
-        .collect();
+    let prs = pull_requests(task);
 
-    let Some(&active_pr) = task_state
-        .selected_pr_files
-        .and_then(|num| prs.iter().find(|pr| pr.number == num))
-        .or_else(|| {
-            prs.iter()
-                .rev()
-                .find(|pr| task_state.expanded_pr_changes.contains(&pr.number))
-        })
-        .or_else(|| prs.last())
-    else {
+    let Some(active_pr) = shown_pull_request(task, task_state) else {
         return col()
             .key("task-files-tab")
             .w_full()

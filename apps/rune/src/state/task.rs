@@ -219,6 +219,10 @@ impl WalkthroughUiState {
     }
 }
 
+pub(super) fn merge_head_moved(head: &str) -> String {
+    format!("Head moved to {head:.7} while you confirmed")
+}
+
 #[derive(Debug)]
 pub struct TaskState {
     pub etag: Option<String>,
@@ -303,6 +307,15 @@ impl TaskState {
         }
     }
 
+    /// Closes what is open over the page.
+    pub(super) fn close_popovers(&mut self) {
+        self.move_menu_open = false;
+        self.confirm_merge_pr = None;
+        self.step_menu_run = None;
+        self.step_confirm_cancel = None;
+        self.walkthrough.picker_open = false;
+    }
+
     pub fn loaded(
         key: TaskKey,
         task: TaskView,
@@ -329,6 +342,56 @@ impl TaskState {
                 number: 0,
             })
         }
+    }
+
+    /// Takes a new read of the task, and keeps how the operator left the page.
+    pub(super) fn reloaded(
+        self,
+        key: TaskKey,
+        task: TaskView,
+        item: Option<ItemView>,
+        merge: Option<PullRequestMergeCheckView>,
+    ) -> Self {
+        let mut next = Self {
+            key,
+            item: item.or(self.item),
+            merge: merge.clone().or(self.merge),
+            loading: false,
+            load_error: None,
+            preview: None,
+            ..self
+        };
+        if let Some(merge) = merge {
+            next.merges.insert(merge.pull_request, merge);
+        }
+        if let Some((pull, confirmed_head)) = &next.confirm_merge_pr {
+            let open = task
+                .items
+                .iter()
+                .find(|i| i.number == *pull && i.is_pull_request() && i.is_open());
+            let head = open
+                .and_then(|i| i.pull_request.as_ref())
+                .map(|pr| &pr.head);
+            if head != Some(confirmed_head) {
+                next.merge_error = head.map(|head| merge_head_moved(head)).or(next.merge_error);
+                next.confirm_merge_pr = None;
+            }
+        }
+        if let Some(pull) = next.merging_pr {
+            let still_open = task
+                .items
+                .iter()
+                .any(|i| i.number == pull && i.is_pull_request() && i.is_open());
+            if !still_open || task.merges.iter().any(|m| m.pull_request == pull) {
+                next.merging_pr = None;
+            }
+        }
+        // The new read has the heads that the files are compared with.
+        for files in next.pr_files.values_mut() {
+            files.stale_head = false;
+        }
+        next.task = Some(task);
+        next
     }
 
     /// Builds or refreshes the virtualized [`DiffState`] for `pull_number` from `changes`,

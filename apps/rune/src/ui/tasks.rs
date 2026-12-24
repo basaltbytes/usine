@@ -24,7 +24,7 @@ use crate::state::{
 };
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
-    Column, DataTable, Pill, data_table, empty_state, item_mark_el, item_state_icon,
+    Column, DataTable, Pill, data_table, empty_state, item_mark_el, item_state_icon, keep_scroll,
     loading_skeleton_panel, page_frame, page_header, page_scroll, repository_mark_with_pixels,
     state_dot, usine_mark_running_el,
 };
@@ -90,7 +90,9 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         None => all_rows,
     };
 
-    let query = state.tasks_filter.text.trim().to_ascii_lowercase();
+    let filter = state.tasks_filter.get(&*pid).cloned().unwrap_or_default();
+    let (edited, cleared) = (pid.to_string(), pid.to_string());
+    let query = filter.text.trim().to_ascii_lowercase();
     let filtered_located: Vec<(TaskRow<'_>, TaskLocation)> = if query.is_empty() {
         repo_rows
     } else {
@@ -136,14 +138,16 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                 .color(theme.colors.text_muted)
         }),
         Some(
-            TextInput::new(&state.tasks_filter)
+            TextInput::new(&filter)
                 .placeholder("Filter tasks…")
                 .leading_icon(&icons::SEARCH)
                 .clear_button()
                 .clear_button_label("Clear filter")
                 .width(Some(320.0))
-                .on_edit(|s: &mut AppState| &mut s.tasks_filter)
-                .on_action(|s: &mut AppState, _| s.tasks_filter = rune::TextEdit::default())
+                .on_edit(move |s: &mut AppState| s.tasks_filter.entry(edited.clone()).or_default())
+                .on_action(move |s: &mut AppState, _| {
+                    s.tasks_filter.remove(&cleared);
+                })
                 .build(&theme.kit)
                 .key("tasks-filter-input"),
         ),
@@ -157,6 +161,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
             &project.repositories,
             selected_repo,
             theme,
+            false,
             |state, project, repository, _| select_repository(state, project, repository),
         )
     });
@@ -171,7 +176,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         } else {
             empty_state(&icons::TASKS, "No matching tasks", "", None, theme)
         };
-        return page_scroll("tasks-scroll", content.child(empty), theme);
+        return page_scroll(state, "tasks-scroll", content.child(empty), theme);
     }
 
     // Mount any active pool-breakdown popover during `view()` because virtualized row builders run
@@ -314,17 +319,21 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
             },
         );
 
-    let scroll = col()
-        .key("tasks-scroll")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .child(table_body)
-        .scroll_bar_styled(theme.scroll_bar());
+    let scroll = keep_scroll(
+        col()
+            .key("tasks-scroll")
+            .w_full()
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(table_body),
+        "tasks-scroll",
+        state,
+    )
+    .scroll_bar_styled(theme.scroll_bar());
 
     col()
         .key("tasks-page")
@@ -361,6 +370,7 @@ pub(super) fn repository_filter_strip(
     repositories: &[String],
     selected: Option<&str>,
     theme: &UsineTheme,
+    opens_page: bool,
     on_select: fn(&mut AppState, &str, Option<&str>, &mut Tx),
 ) -> El {
     let mut strip = row()
@@ -376,6 +386,7 @@ pub(super) fn repository_filter_strip(
         None,
         selected.is_none(),
         theme,
+        opens_page,
         move |s, tx| on_select(s, &pid_all, None, tx),
     ));
 
@@ -388,6 +399,7 @@ pub(super) fn repository_filter_strip(
             Some(repo),
             active,
             theme,
+            opens_page,
             move |s, tx| on_select(s, &pid_repo, Some(&repo_val), tx),
         ));
     }
@@ -400,7 +412,8 @@ fn repo_filter_pill(
     repo_mark: Option<&str>,
     active: bool,
     theme: &UsineTheme,
-    on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
+    opens_page: bool,
+    on_press: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
 ) -> El {
     let mut pill = Pill::choice(repo_mark.unwrap_or("All"), active, theme);
     if let Some(repo) = repo_mark {
@@ -411,10 +424,16 @@ fn repo_filter_pill(
             theme,
         ));
     }
-    pill.build(theme)
+    let pill = pill
+        .build(theme)
         .key(format!("tasks-repo-pill-{}", repo_mark.unwrap_or("all")))
-        .cursor(Cursor::Pointer)
-        .on_press_tx(on_press)
+        .cursor(Cursor::Pointer);
+    let pill = if opens_page {
+        pill.on_middle_press(on_press.clone())
+    } else {
+        pill
+    };
+    pill.on_press_tx(on_press)
 }
 
 fn totals_line(totals: &TaskTotals, theme: &UsineTheme) -> El {
@@ -984,7 +1003,9 @@ mod tests {
     #[test]
     fn clearing_the_tasks_filter_restores_hidden_rows() {
         let mut rt = build_tasks_runtime();
-        rt.state.tasks_filter = rune::TextEdit::new("no matching task");
+        rt.state
+            .tasks_filter
+            .insert("core".to_owned(), rune::TextEdit::new("no matching task"));
         rt.invalidate();
         rt.frame(1.0 / 60.0);
         assert!(rt.find("task-row-acme/core#142").is_none());

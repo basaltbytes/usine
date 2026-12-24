@@ -19,7 +19,7 @@ use usine_rune_core::flow::{
     read_lanes, same_label,
 };
 
-use crate::state::{Destination, EntityEditorState};
+use crate::state::EntityEditorState;
 
 pub use crate::ui::loops::actions::{
     close_loop_drawer, discard_flow_changes, edit_loop_field_and_check, edit_loop_full_and_check,
@@ -60,13 +60,6 @@ pub enum ApprovalMode {
     None,
     Required,
     Condition,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PendingLeave {
-    To(Destination),
-    LoopSource(String),
-    ViewMode(LoopsViewMode),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,7 +202,6 @@ pub struct LoopsUiState {
     // Modals
     pub new_loop: Option<NewLoopModalState>,
     pub preview: Option<PreviewModalState>,
-    pub leave_guard: Option<PendingLeave>,
 
     /// The editor of a loop's source. It takes the place of the loops while its kind is `loop`.
     pub source: EntityEditorState,
@@ -278,7 +270,6 @@ impl Default for LoopsUiState {
             check_errors: HashMap::new(),
             new_loop: None,
             preview: None,
-            leave_guard: None,
             source: EntityEditorState::default(),
         }
     }
@@ -300,7 +291,6 @@ impl LoopsUiState {
         self.trigger_add_picker = None;
         self.new_loop = None;
         self.preview = None;
-        self.leave_guard = None;
         self.space_held = false;
         self.live_hover.clear();
     }
@@ -327,6 +317,7 @@ impl LoopsUiState {
         self.writing_sheet_open = false;
         self.labels_section_expanded.clear();
         self.clear_transient_overlays();
+        self.source.reset();
         self.viewport_initialized_for = None;
         self.loop_problems.clear();
         self.check_errors.clear();

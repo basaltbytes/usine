@@ -12,8 +12,8 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::AppCommand;
 
-use crate::commands::ids;
 use crate::commands::page::{self, PageControl};
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, BoardMovePhase, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
@@ -265,6 +265,7 @@ pub fn view(
             &project.repositories,
             Some(&task.repository),
             theme,
+            true,
             |state, project, repository, tx| {
                 select_repository(state, project, repository);
                 state.follow_link(ids::NAV_TASKS.on(project), tx);
@@ -487,6 +488,7 @@ fn opened_by_line(opened_by: &TaskOpenedByView, theme: &UsineTheme) -> El {
             .cursor(Cursor::Pointer)
             .help(format!("Open originating run {}", opened_by.run_id))
             .prefetch_run(&rid)
+            .opens_page(ids::RUN_OPEN.on(rid.as_str()))
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);
             }),
@@ -556,6 +558,7 @@ pub fn opened_issues_section(task: &TaskView, theme: &UsineTheme) -> Option<El> 
             .cursor(Cursor::Pointer)
             .help(format!("Open run {}", link.run_id))
             .prefetch_run(&rid)
+            .opens_page(ids::RUN_OPEN.on(rid.as_str()))
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);
             });

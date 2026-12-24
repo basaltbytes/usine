@@ -11,7 +11,7 @@ use crate::commands::ids;
 use crate::slots::InspectorSection;
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::with_shortcut_help;
+use crate::ui::components::{keep_scroll, with_shortcut_help};
 
 const WIDTH: f32 = 320.0;
 const MIN_WIDTH: f32 = 260.0;
@@ -301,6 +301,7 @@ pub(crate) fn sections(
     key: &str,
     sections: impl Iterator<Item = InspectorSection>,
     footer: Option<El>,
+    state: &AppState,
     theme: &UsineTheme,
 ) -> El {
     let divided = sections.enumerate().map(|(i, section)| {
@@ -320,8 +321,8 @@ pub(crate) fn sections(
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(col().w_full().pt(4.0).pb(24.0).children(divided))
-        .scroll_bar_styled(theme.scroll_bar());
+        .child(col().w_full().pt(4.0).pb(24.0).children(divided));
+    let list = keep_scroll(list, key, state).scroll_bar_styled(theme.scroll_bar());
     let footer = footer.map(|footer| footer_bar("inspector-footer", footer.px(16.0), theme));
     col().w_full().h_full().child(list).children(footer)
 }

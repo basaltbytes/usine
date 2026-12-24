@@ -309,7 +309,7 @@ pub fn new_project_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Ve
         theme,
     );
 
-    settings_page("new-project-scroll", content, theme)
+    settings_page(state, "new-project-scroll", content, theme)
         .scroll_drag_auto_scroll(DragAutoScroll::default().on_pointer_drag(true))
 }
 
@@ -391,6 +391,7 @@ pub fn settings_view(
         .min_h(0.0)
         .child(
             settings_page(
+                state,
                 &format!("project-settings-scroll-{project}"),
                 page_content,
                 theme,

@@ -203,8 +203,7 @@ const MENU_ICON: f32 = 14.0;
 /// the entry while the menu is open.
 fn row_menu(state: &AppState, entry: &ConversationListEntry, at: PointerPress) -> Menu {
     let id = &entry.conversation.id;
-    let item = |label: &str, glyph: &'static Icon, access: char, command: CommandId| {
-        let call = command.on(id.clone());
+    let item = |label: &str, glyph: &'static Icon, access: char, call: CommandCall| {
         MenuItem::new(label)
             .key(label.to_lowercase().replace(' ', "-"))
             .icon(glyph)
@@ -215,20 +214,22 @@ fn row_menu(state: &AppState, entry: &ConversationListEntry, at: PointerPress) -
                 s.run_command(call.clone(), tx);
             })
     };
+    let open = ids::CONVERSATION_OPEN.on(id.as_str());
     let menu = context_menu(row_menu_key(id), el(), Some(at))
         .label(entry.conversation.title.clone())
+        .item(item("Open", &icons::CONVERSATIONS, 'o', open.clone()))
         .item(item(
-            "Open",
-            &icons::CONVERSATIONS,
-            'o',
-            ids::CONVERSATION_OPEN,
+            "Open in new tab",
+            &icons::EXTERNAL_SQUARE,
+            't',
+            ids::TAB_OPEN.on(open.to_string()),
         ));
     let menu = if state.server.url.is_some() {
         menu.item(item(
             "Copy link",
             &icons::LINK,
             'c',
-            ids::CONVERSATION_COPY_LINK,
+            ids::CONVERSATION_COPY_LINK.on(id.as_str()),
         ))
     } else {
         menu
@@ -236,8 +237,12 @@ fn row_menu(state: &AppState, entry: &ConversationListEntry, at: PointerPress) -
     match archive_entry(entry) {
         Some(archive) => {
             let access = archive.label.chars().next().unwrap_or('a');
-            menu.separator()
-                .item(item(archive.label, archive.glyph, access, archive.command))
+            menu.separator().item(item(
+                archive.label,
+                archive.glyph,
+                access,
+                archive.command.on(id.as_str()),
+            ))
         }
         None => menu,
     }

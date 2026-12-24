@@ -307,9 +307,9 @@ pub fn open_markdown_link(state: &mut AppState, url: &str, tx: &mut Tx) {
         .as_ref()
         .map_or(&[][..], FactoryOverview::projects);
     if let Some(route) = resolve_in_app_route(url, state.ui_url(), projects) {
-        state.close_conversation_panel();
-        state.close_run_drawer();
-        state.follow_link_at_once(page_call(&route), tx);
+        if state.follow_from_cover(page_call(&route), tx) {
+            tx.instant();
+        }
         return;
     }
     open_external_url(state, url, tx);

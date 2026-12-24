@@ -17,7 +17,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError, ServerSnapshot};
 
-use super::{AppState, Destination, Route};
+use super::{AppState, Destination, OpenIn};
 
 /// Active breakdown tab inside Overview Run Statistics.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -210,7 +210,6 @@ pub struct EntityEditorState {
     pub create_head: Option<u64>,
     pub create_project_scope: Option<String>,
     pub create_member_prefill: Option<String>,
-    pub leave_guard: Option<Destination>,
 }
 
 impl Default for EntityEditorState {
@@ -254,7 +253,6 @@ impl Default for EntityEditorState {
             create_head: None,
             create_project_scope: None,
             create_member_prefill: None,
-            leave_guard: None,
         }
     }
 }
@@ -488,16 +486,6 @@ impl AppState {
             .find(|slot| self.editor(*slot).save_id.as_deref() == Some(save))
     }
 
-    /// Returns whether leaving the page would lose the edits in `slot`. The source of a loop closes
-    /// with its page, so its edits are at risk until the server accepts them.
-    pub(super) fn leaving_loses_edits(&self, slot: EditorSlot) -> bool {
-        let ed = self.editor(slot);
-        match slot {
-            EditorSlot::Settings => ed.has_unsaved_changes(),
-            EditorSlot::LoopSource => ed.dirty,
-        }
-    }
-
     /// Checks whether `identifier` is free for the entity that the settings editor creates. The
     /// editor accepts only the reply for this name.
     pub(crate) fn probe_entity_name(&mut self, kind: String, identifier: String) {
@@ -505,23 +493,6 @@ impl AppState {
         ed.create_probe = Some(identifier.clone());
         ed.create_probe_error = None;
         self.send(AppCommand::ProbeConfigurationEntity { kind, identifier });
-    }
-
-    /// Returns the editor whose unsaved edits hold a navigation back.
-    pub fn held_editor(&self) -> Option<EditorSlot> {
-        EditorSlot::ALL
-            .into_iter()
-            .find(|slot| self.editor(*slot).leave_guard.is_some())
-    }
-
-    pub(super) fn open_entity_history(&mut self, route: Route, kind: &str, identifier: &str) {
-        self.history_ui = HistoryUiState {
-            project: route.active_project().map(str::to_owned),
-            kind_filter: Some(kind.to_owned()),
-            identifier_filter: TextEdit::new(identifier.to_owned()),
-            ..Default::default()
-        };
-        self.request_navigate(route);
     }
 
     /// Returns cached pre-parsed [`ScatterPlotData`] for `view` enriched with task titles and
@@ -541,10 +512,9 @@ impl AppState {
         })
     }
 
-    /// Switches instance folder or connection, opening `LeaveGuard` when leaving `Route::Loops` or
-    /// a dirty configuration entity editor with unsaved edits.
+    /// Switches instance folder or connection, after a confirmation when a tab has unsaved edits.
     pub fn request_connection_switch(&mut self, switch: PendingConnectionSwitch) {
-        if !self.request_destination(Destination::ConnectionSwitch(switch)) {
+        if !self.request_destination(Destination::ConnectionSwitch(switch), OpenIn::Current) {
             self.connections_modal_open = false;
             self.add_remote_error = None;
             self.renaming_connection_id = None;
@@ -553,6 +523,7 @@ impl AppState {
 
     /// Executes a deferred or unguarded connection switch immediately.
     pub fn execute_connection_switch(&mut self, switch: PendingConnectionSwitch) {
+        self.save_workspace();
         match switch {
             PendingConnectionSwitch::SwitchInstance(dir) => self.switch_instance(dir),
             PendingConnectionSwitch::AddLocalConnection { instance_dir, name } => {
@@ -573,8 +544,7 @@ impl AppState {
         }
     }
 
-    /// Switches instance directory, opening `LeaveGuard` when leaving `Route::Loops` or a dirty
-    /// configuration entity editor with unsaved edits.
+    /// Switches instance directory, after a confirmation when a tab has unsaved edits.
     pub fn request_switch_instance(&mut self, dir: PathBuf) {
         self.request_connection_switch(PendingConnectionSwitch::SwitchInstance(dir));
     }

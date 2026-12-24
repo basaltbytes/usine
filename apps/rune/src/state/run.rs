@@ -59,6 +59,14 @@ impl RunState {
             && (!self.reader.restoring() || self.selected_attempt.as_deref() == latest)
     }
 
+    /// Closes what is open over the page.
+    pub(super) fn close_popovers(&mut self) {
+        self.confirm_cancel = false;
+        self.usage_open = false;
+        self.actions_more_open = false;
+        self.resume_popover_session = None;
+    }
+
     pub(super) fn cap_transcript(&mut self) {
         if let Some(d) = self.detail.as_mut()
             && d.transcript.len() > MAX_TRANSCRIPT_EVENTS

@@ -3,7 +3,7 @@
 use rune::{Chord, ChordKey, ChordMod, Tx};
 use usine_rune_core::commands::AppCommand;
 
-use super::{Command, CommandId, CommandScope, PageTarget, Section, Target, ids, pages};
+use super::{Command, CommandId, CommandScope, PageTarget, Section, Target, ids, pages, tabs};
 use crate::state::{AppState, ConversationFilter, ScopeFilter};
 use crate::ui::components::open_external_url;
 use crate::ui::conversations::menu::{FILTER_LABEL, scope_filters};
@@ -23,6 +23,8 @@ pub(super) fn commands() -> Vec<Command> {
     commands.extend(row_commands());
     commands.extend(loop_commands());
     commands.extend(page_commands());
+    let tabs = tabs::commands(&commands);
+    commands.extend(tabs);
     commands
 }
 
@@ -41,6 +43,7 @@ fn actions() -> Vec<Command> {
         Command::new(ids::CONVERSATION_NEW, "New conversation", |s, tx| {
             s.open_page(CommandScope(()), s.new_conversation(), tx);
         })
+        .opens_page()
         .chord(primary('n'))
         .available(starts_conversations)
         .when(no_surface_over_page),
@@ -98,7 +101,7 @@ fn actions() -> Vec<Command> {
 }
 
 /// Whether the window shows the toolbar with its controls.
-fn shows_toolbar(state: &AppState) -> bool {
+pub(super) fn shows_toolbar(state: &AppState) -> bool {
     shell::shows_shell(state) && state.can_read_overview()
 }
 

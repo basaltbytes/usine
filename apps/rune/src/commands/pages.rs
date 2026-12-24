@@ -2,7 +2,7 @@
 //!
 //! [`page_call`] gives the command of any page.
 
-use rune::Tx;
+use rune::{ChordMod, Tx};
 use usine_rune_core::api::types::OperatorView;
 
 use super::first_party::{no_surface_over_page, primary, starts_conversations};
@@ -74,6 +74,7 @@ fn destination(
     Command::new(id, title, move |s, tx| {
         s.open_page(SCOPE, route.clone(), tx);
     })
+    .opens_page()
     .subtitle(subtitle)
     .section(Section::Destinations)
     .available(move |s| s.can_read_overview() && shows(s))
@@ -90,6 +91,7 @@ fn project_page(
     Command::on_target(id, move |s, project, tx| {
         s.open_page(SCOPE, route(project.to_owned()), tx);
     })
+    .opens_page()
     .subtitle(subtitle)
     .section(Section::Destinations)
     .available(AppState::can_read_overview)
@@ -148,7 +150,7 @@ fn destinations() -> Vec<Command> {
             Route::Overview,
             |_| true,
         )
-        .chord(primary('1')),
+        .chord(primary('o').with(ChordMod::Shift)),
         destination(
             ids::NAV_CONVERSATIONS,
             "Conversations",
@@ -278,7 +280,7 @@ fn destinations() -> Vec<Command> {
 /// A command on the item that its target names. It names no targets of its own, so the palette
 /// leaves it out: it finds tasks and runs by searching. By default it reads any target that isn't
 /// empty.
-fn opens<R: Outcome>(
+fn on_item<R: Outcome>(
     id: CommandId,
     run: impl Fn(&mut AppState, &str, &mut Tx) -> R + 'static,
 ) -> Command {
@@ -286,6 +288,14 @@ fn opens<R: Outcome>(
         .target_form(|target| !target.is_empty())
         .available(AppState::can_read_overview)
         .when(no_surface_over_page)
+}
+
+/// Like [`on_item`], for a command that opens a page.
+fn opens<R: Outcome>(
+    id: CommandId,
+    run: impl Fn(&mut AppState, &str, &mut Tx) -> R + 'static,
+) -> Command {
+    on_item(id, run).opens_page()
 }
 
 /// Opens the page that `read` finds in the target.
@@ -352,6 +362,7 @@ fn row_commands() -> Vec<Command> {
                 s.open_page(SCOPE, s.new_instance_conversation(), tx);
             },
         )
+        .opens_page()
         .unlisted()
         .available(starts_conversations)
         .when(no_surface_over_page),
@@ -381,6 +392,7 @@ fn settings_commands() -> Vec<Command> {
         Command::new(ids::RULE_NEW, "New rule", |s, tx| {
             s.open_page(SCOPE, Route::NewInstanceRule, tx);
         })
+        .opens_page()
         .unlisted()
         .available(|s| s.can_read_overview() && s.can_access_route(&Route::NewInstanceRule))
         .when(no_surface_over_page),
@@ -405,7 +417,7 @@ fn surface_commands() -> Vec<Command> {
         })
         .titled(|_| "Open run page".into())
         .section(Section::Page),
-        opens(ids::SUPERVISOR_OPEN, |s, conversation, _| {
+        on_item(ids::SUPERVISOR_OPEN, |s, conversation, _| {
             s.open_supervisor(SCOPE, conversation);
         }),
         Command::new(
@@ -417,6 +429,7 @@ fn surface_commands() -> Vec<Command> {
                 }
             },
         )
+        .opens_page()
         .section(Section::Page)
         .available(|s| s.can_read_overview() && s.panel_destination().is_some())
         .when(no_surface_over_page),

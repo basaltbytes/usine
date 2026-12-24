@@ -13,8 +13,18 @@ fn edit_agent(rt: &mut Runtime<AppState>) {
     refresh(rt);
 }
 
+/// Asserts that the edits of the agent wait in a tab of their own.
+fn keeps_agent_edits(rt: &mut Runtime<AppState>, agent: &Route) {
+    assert!(rt.find("leave-guard-stay-btn").is_none());
+    click(rt, "nav-agent-coding-agent");
+    assert_eq!(rt.state.route, *agent);
+    assert!(rt.state.entity_editor.has_unsaved_changes());
+}
+
+/// Catches a conversation that costs the operator the edits of the page under it, or a reply that
+/// is lost on the way from the panel.
 #[test]
-fn unsaved_edits_hold_a_conversation_back_until_they_are_discarded() {
+fn a_conversation_opens_beside_unsaved_edits() {
     let (mut rt, _rx) = mount("sidebar");
     edit_agent(&mut rt);
     let agent = rt.state.route.clone();
@@ -23,32 +33,19 @@ fn unsaved_edits_hold_a_conversation_back_until_they_are_discarded() {
     refresh(&mut rt);
     assert!(rt.find("panel-conv-thread-conv-1").is_some());
 
-    // The panel must stay on its conversation after both ways to leave.
     command(&mut rt, 'n');
-    click(&mut rt, "entity-leave-guard-stay-btn");
-    rt.update(|state, tx| assert!(state.run_command(ids::CONVERSATION_OPEN.on("conv-2"), tx)));
-    refresh(&mut rt);
-    click(&mut rt, "entity-leave-guard-stay-btn");
-    click(&mut rt, "conv-panel-popout");
-    click(&mut rt, "entity-leave-guard-stay-btn");
-    assert_eq!(rt.state.route, agent);
-    assert!(rt.find("panel-conv-thread-conv-1").is_some());
-    assert_eq!(rt.state.composer_input.text, "Half a reply");
-
-    rt.state.close_conversation_panel();
-    refresh(&mut rt);
-    click(&mut rt, "nav-conversation-conv-2");
-    click(&mut rt, "entity-leave-guard-discard-btn");
-    assert_eq!(highlighted(&rt), ["nav-conversation-conv-2"]);
-
-    edit_agent(&mut rt);
-    command(&mut rt, 'n');
-    click(&mut rt, "entity-leave-guard-discard-btn");
     assert_eq!(highlighted(&rt), ["nav-new-conversation"]);
+    keeps_agent_edits(&mut rt, &agent);
+    click(&mut rt, "nav-conversation-conv-2");
+    assert_eq!(highlighted(&rt), ["nav-conversation-conv-2"]);
+    keeps_agent_edits(&mut rt, &agent);
+    click(&mut rt, "nav-conversation-conv-1");
+    assert_eq!(rt.state.composer_input.text, "Half a reply");
+    assert_eq!(rt.state.workspace.len(), 2);
 }
 
 #[test]
-fn unsaved_edits_hold_back_the_conversation_that_a_run_drawer_starts() {
+fn the_conversation_that_a_run_drawer_starts_opens_beside_unsaved_edits() {
     let (mut rt, _rx) = mount("sidebar");
     let conversation = {
         let (rt, _rx) = mount("conversations");
@@ -62,14 +59,12 @@ fn unsaved_edits_hold_back_the_conversation_that_a_run_drawer_starts() {
         origin: ConversationCreateOrigin::RunDrawer,
     };
     apply(&mut rt, created);
-    assert_eq!(rt.state.route, agent);
-    assert!(rt.state.entity_editor.has_unsaved_changes());
-    click(&mut rt, "entity-leave-guard-discard-btn");
     assert_eq!(highlighted(&rt), ["nav-conversation-conv-1"]);
+    keeps_agent_edits(&mut rt, &agent);
 }
 
 #[test]
-fn unsaved_edits_hold_back_the_conversation_of_an_allowed_call() {
+fn the_conversation_of_an_allowed_call_opens_beside_unsaved_edits() {
     let (mut rt, _rx) = mount("access");
     rt.state.entity_editor.start_create("binding", None, None);
     rt.state.entity_editor.changed();
@@ -80,13 +75,13 @@ fn unsaved_edits_hold_back_the_conversation_of_an_allowed_call() {
     };
     let open = rt.elements().iter().find_map(call).expect("allowed call");
     click(&mut rt, &open);
-    assert_eq!(rt.state.route, Route::InstanceAccess);
-    assert_eq!(rt.state.conversation_ui.selected_conversation_id, None);
-    assert!(rt.find("entity-leave-guard-stay-btn").is_some());
+    assert_eq!(rt.state.route, Route::Conversations);
+    assert!(rt.state.entity_editor.has_unsaved_changes());
+    assert_eq!(rt.state.workspace.len(), 2);
 }
 
 #[test]
-fn unsaved_edits_hold_back_the_page_of_a_run_in_the_drawer() {
+fn the_page_of_a_run_in_the_drawer_opens_beside_unsaved_edits_where_it_was_read() {
     let (mut rt, _rx) = mount("sidebar");
     edit_agent(&mut rt);
     let agent = rt.state.route.clone();
@@ -132,18 +127,10 @@ fn unsaved_edits_hold_back_the_page_of_a_run_in_the_drawer() {
     };
     assert!((offset(&rt, "run-drawer-transcript-scroll") + 12.0).abs() < 1.0);
     press(&mut rt, "run-drawer-expand");
-    press(&mut rt, "entity-leave-guard-stay-btn");
-    assert_eq!(rt.state.route, agent);
-    assert!(rt.state.entity_editor.has_unsaved_changes());
-    assert!(rt.find("run-drawer-expand").is_some());
-
-    press(&mut rt, "run-drawer-expand");
-    press(&mut rt, "entity-leave-guard-discard-btn");
     assert!(matches!(&rt.state.route, Route::RunDetail { run_id, .. } if run_id == "run-31"));
     assert!(rt.find("run-drawer-expand").is_none());
     assert!((offset(&rt, "run-detail-scroll") + 12.0).abs() < 1.0);
-    click(&mut rt, "nav-overview");
-    assert_eq!(rt.state.route, Route::Overview);
+    keeps_agent_edits(&mut rt, &agent);
 }
 
 #[test]
@@ -423,8 +410,9 @@ fn page_shortcuts_wait_for_an_open_dialog() {
             keys.filter(|key| key.starts_with(dialog)).count() > 0
         };
         assert!(is_open(&rt), "{dialog}");
-        for key in ['n', '1'] {
-            command(&mut rt, key);
+        for key in [shortcut('n'), shifted('o')] {
+            rt.key(key);
+            refresh(&mut rt);
             assert_eq!(rt.state.route, route, "{dialog}");
             assert!(is_open(&rt), "{dialog}");
         }
@@ -448,7 +436,8 @@ fn page_shortcuts_work_after_the_server_withdraws_an_open_dialog() {
     project.can.get_or_insert_default().create_issue = Can::denied();
     refresh(&mut rt);
     assert!(rt.find("issue-title").is_none());
-    command(&mut rt, '1');
+    rt.key(shifted('o'));
+    refresh(&mut rt);
     assert_eq!(rt.state.route, Route::Overview);
 }
 

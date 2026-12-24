@@ -4,7 +4,7 @@ use rune::{El, Tx, col, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::OperatorView;
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, page_header, page_scroll};
@@ -37,6 +37,7 @@ pub(super) fn page_not_shown_view(state: &AppState, view: OperatorView, theme: &
                             s.run_command(ids::NAV_OVERVIEW, tx);
                         })
                         .build(&theme.kit)
+                        .opens_page(ids::NAV_OVERVIEW)
                         .key("page-not-shown-overview-btn"),
                 ),
                 theme,
@@ -69,9 +70,10 @@ pub(super) fn no_project_access(state: &AppState, theme: &UsineTheme) -> El {
                     s.run_command(ids::NAV_TOKENS, tx);
                 })
                 .build(&theme.kit)
+                .opens_page(ids::NAV_TOKENS)
                 .key("no-access-tokens"),
         );
-    page_scroll("no-project-access", content, theme)
+    page_scroll(state, "no-project-access", content, theme)
 }
 
 pub(super) fn access_restricted_view(theme: &UsineTheme) -> El {
@@ -96,6 +98,7 @@ pub(super) fn access_restricted_view(theme: &UsineTheme) -> El {
                             s.run_command(ids::NAV_OVERVIEW, tx);
                         })
                         .build(&theme.kit)
+                        .opens_page(ids::NAV_OVERVIEW)
                         .key("access-restricted-overview-btn"),
                 ),
                 theme,

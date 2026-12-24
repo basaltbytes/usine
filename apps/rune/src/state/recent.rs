@@ -1,7 +1,9 @@
-//! The active detail occupies one reserved place. Inactive entries are ordered oldest first.
+//! The active detail occupies one reserved place. Inactive entries are ordered oldest first. An
+//! entry that has a tab stays as long as the tab.
 
-use super::{AppState, Route, RunState, TaskState};
+use super::{AppState, Route, RunState, TabKey, TaskState};
 use std::collections::VecDeque;
+use usine_rune_core::api::types::{RunDetailView, TaskView};
 use usine_rune_core::commands::{AppCommand, DetailKey, TaskKey};
 
 const TASKS: usize = 8;
@@ -15,6 +17,20 @@ pub(super) struct Recent {
 
 fn run_id(state: &RunState) -> Option<&str> {
     state.detail.as_ref().map(|d| d.run.id.as_str())
+}
+
+/// Takes the entries that were used longest ago, until `room` are left without a tab.
+fn trim<T>(entries: &mut VecDeque<T>, room: usize, has_tab: impl Fn(&T) -> bool) -> Vec<T> {
+    let mut extra = entries.iter().filter(|entry| !has_tab(entry)).count();
+    extra = extra.saturating_sub(room);
+    let mut taken = Vec::new();
+    while extra > 0
+        && let Some(at) = entries.iter().position(|entry| !has_tab(entry))
+    {
+        taken.extend(entries.remove(at));
+        extra -= 1;
+    }
+    taken
 }
 
 impl AppState {
@@ -35,37 +51,79 @@ impl AppState {
         .then(RunState::loading);
     }
 
+    /// The task on screen, and the tasks that are kept.
+    pub(super) fn all_tasks(&mut self) -> impl Iterator<Item = &mut TaskState> {
+        self.active_task.iter_mut().chain(&mut self.recent.tasks)
+    }
+
+    /// The loaded task `key`, with the case of the repository left out.
+    pub(super) fn loaded_task(&self, key: &TaskKey) -> Option<&TaskView> {
+        let mut entries = self.active_task.iter().chain(&self.recent.tasks);
+        let entry = entries.find(|entry| {
+            entry.key.number == key.number
+                && entry.key.repository.eq_ignore_ascii_case(&key.repository)
+        })?;
+        entry.task.as_ref()
+    }
+
+    pub(super) fn take_kept_task(&mut self, key: &TaskKey) -> Option<TaskState> {
+        let at = self.recent.tasks.iter().position(|t| t.key == *key)?;
+        self.recent.tasks.remove(at)
+    }
+
+    /// The loaded run `id`.
+    pub(super) fn loaded_run(&self, id: &str) -> Option<&RunDetailView> {
+        let mut entries = self.active_run.iter().chain(&self.recent.runs);
+        entries.find(|r| run_id(r) == Some(id))?.detail.as_ref()
+    }
+
+    /// The run `id`, on screen or kept.
+    pub(super) fn run_for_update(&mut self, id: &str) -> Option<&mut RunState> {
+        let mut entries = self.active_run.iter_mut().chain(&mut self.recent.runs);
+        entries.find(|r| run_id(r) == Some(id))
+    }
+
+    /// Runs `update` with the kept run `id` in the place of the run on screen. Returns whether
+    /// there is such a run.
+    pub(super) fn with_kept_run(&mut self, id: &str, update: impl FnOnce(&mut Self)) -> bool {
+        let Some(at) = self.recent.runs.iter().position(|r| run_id(r) == Some(id)) else {
+            return false;
+        };
+        let Some(kept) = self.recent.runs.remove(at) else {
+            return false;
+        };
+        let on_screen = self.active_run.replace(kept);
+        update(self);
+        if let Some(mut kept) = std::mem::replace(&mut self.active_run, on_screen) {
+            kept.cap_transcript();
+            self.recent.runs.insert(at, kept);
+        }
+        true
+    }
+
     pub(super) fn interrupt_reviews(&mut self) {
-        for task in self.active_task.iter_mut().chain(&mut self.recent.tasks) {
+        for task in self.all_tasks() {
             task.review.interrupt();
         }
     }
 
     pub(super) fn task_for_question(&mut self, request: u64) -> Option<&mut TaskState> {
-        self.active_task
-            .iter_mut()
-            .chain(&mut self.recent.tasks)
+        self.all_tasks()
             .find(|t| t.review.sending() == Some(request))
     }
 
     pub(super) fn task_for_update(&mut self, key: &TaskKey) -> Option<&mut TaskState> {
-        self.active_task
-            .iter_mut()
-            .chain(&mut self.recent.tasks)
-            .find(|entry| entry.key == *key)
+        self.all_tasks().find(|entry| entry.key == *key)
     }
 
     pub(super) fn task_for_output(&mut self, run_id: &str, name: &str) -> Option<&mut TaskState> {
-        self.active_task
-            .iter_mut()
-            .chain(&mut self.recent.tasks)
-            .find(|entry| {
-                entry.task.as_ref().is_some_and(|t| {
-                    t.outputs
-                        .iter()
-                        .any(|o| o.run_id == run_id && o.name == name)
-                })
+        self.all_tasks().find(|entry| {
+            entry.task.as_ref().is_some_and(|t| {
+                t.outputs
+                    .iter()
+                    .any(|o| o.run_id == run_id && o.name == name)
             })
+        })
     }
 
     pub(super) fn task_for_pull(
@@ -73,17 +131,14 @@ impl AppState {
         repository: &str,
         number: u64,
     ) -> Option<&mut TaskState> {
-        self.active_task
-            .iter_mut()
-            .chain(&mut self.recent.tasks)
-            .find(|entry| {
-                entry.key.repository == repository
-                    && (entry.key.number == number
-                        || entry
-                            .task
-                            .as_ref()
-                            .is_some_and(|t| t.items.iter().any(|i| i.number == number)))
-            })
+        self.all_tasks().find(|entry| {
+            entry.key.repository == repository
+                && (entry.key.number == number
+                    || entry
+                        .task
+                        .as_ref()
+                        .is_some_and(|t| t.items.iter().any(|i| i.number == number)))
+        })
     }
 
     pub(super) fn keep_task(&mut self, entry: TaskState) {
@@ -100,18 +155,14 @@ impl AppState {
             && entry.task.is_some()
         {
             entry.review.leave();
+            entry.close_popovers();
             self.keep_task(entry);
         }
     }
 
     pub(super) fn select_task(&mut self, key: &TaskKey) {
         if self.active_task.as_ref().is_none_or(|t| t.key != *key) {
-            let kept = self
-                .recent
-                .tasks
-                .iter()
-                .position(|t| t.key == *key)
-                .and_then(|i| self.recent.tasks.remove(i));
+            let kept = self.take_kept_task(key);
             self.leave_task();
             self.refresh.last_updated = kept.as_ref().and_then(|t| t.updated.clone());
             self.active_task = Some(kept.unwrap_or_else(|| TaskState::loading(key.clone())));
@@ -146,9 +197,10 @@ impl AppState {
 
     pub(super) fn leave_run(&mut self) {
         self.remember_run();
-        if let Some(entry) = self.active_run.take()
+        if let Some(mut entry) = self.active_run.take()
             && entry.detail.is_some()
         {
+            entry.close_popovers();
             self.keep_run(entry);
         }
     }
@@ -183,16 +235,28 @@ impl AppState {
         }
     }
 
-    fn trim_recent(&mut self) {
-        if self.recent.tasks.len() + usize::from(self.active_task.is_some()) > TASKS
-            && let Some(task) = self.recent.tasks.pop_front()
-        {
-            self.send(AppCommand::ForgetDetail(DetailKey::Task(task.key)));
-        }
-        if self.recent.runs.len() + usize::from(self.active_run.is_some()) > RUNS
-            && let Some(run) = self.recent.runs.pop_front().and_then(|r| r.detail)
-        {
-            self.send(AppCommand::ForgetDetail(DetailKey::Run(run.run.id)));
+    /// Forgets the tasks and runs without a tab that were used longest ago.
+    pub(super) fn trim_recent(&mut self) {
+        let pages: Vec<TabKey> = self
+            .workspace
+            .tabs()
+            .iter()
+            .filter_map(|tab| Some(self.tab_route(tab.id)?.tab_key()))
+            .collect();
+        let has_tab = |key: TabKey| pages.contains(&key);
+        let room = TASKS - usize::from(self.active_task.is_some());
+        let tasks = trim(&mut self.recent.tasks, room, |task| {
+            let repository = task.key.repository.to_ascii_lowercase();
+            has_tab(TabKey::Task(repository, task.key.number))
+        });
+        let room = RUNS - usize::from(self.active_run.is_some());
+        let runs = trim(&mut self.recent.runs, room, |run| {
+            run_id(run).is_some_and(|id| has_tab(TabKey::Run(id.to_owned())))
+        });
+        let tasks = tasks.into_iter().map(|task| DetailKey::Task(task.key));
+        let runs = runs.into_iter().filter_map(|run| run.detail);
+        for key in tasks.chain(runs.map(|run| DetailKey::Run(run.run.id))) {
+            self.send(AppCommand::ForgetDetail(key));
         }
     }
 

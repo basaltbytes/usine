@@ -12,7 +12,7 @@ use super::parts::{
 };
 use super::{EditorLayout, generate_save_token, settings_card, status_pill};
 use crate::commands::page::{self, PageButton, Takes};
-use crate::commands::{before_fields, history_target, ids};
+use crate::commands::{OpensPage, before_fields, history_target, ids};
 use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{loading_skeleton_panel, standard_card};
@@ -267,10 +267,14 @@ pub fn entity_editor_shell(
                 .icon(&icons::HISTORY)
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Regular)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    s.follow_link(history.clone(), tx);
+                .on_press_tx({
+                    let history = history.clone();
+                    move |s: &mut AppState, tx: &mut Tx| {
+                        s.follow_link(history.clone(), tx);
+                    }
                 })
                 .build(&theme.kit)
+                .opens_page(history)
                 .key(format!("entity-view-history-{safe_id}")),
         );
     }
@@ -444,7 +448,7 @@ pub fn entity_editor_shell(
         let takes = page::takes(ids::EDITOR_SAVE, save_title, ed.saving, replace);
         let save = save_action(state, config, on_save);
         if takes == Takes::Yes {
-            root = before_fields(root, ids::EDITOR_SAVE);
+            root = before_fields(root, [ids::EDITOR_SAVE]);
         }
 
         let mut footer = standard_card(theme).key(format!("entity-save-bar-{safe_id}"));

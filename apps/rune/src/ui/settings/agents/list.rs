@@ -1,6 +1,6 @@
 use super::form::agent_form_body;
 use super::{build_agent_json, effort_tone, harness_badge_el};
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Column, data_table, empty_state, surface_card};
@@ -53,6 +53,7 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
             .cursor(Cursor::Pointer)
             .focusable(true)
             .hover_fill(theme.colors.run_failed.alpha(0.14))
+            .opens_page(ids::AGENT_OPEN.on(target_name.as_str()))
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::AGENT_OPEN.on(target_name.as_str()), tx);
             })
@@ -143,6 +144,7 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                 .cursor(Cursor::Pointer)
                 .focusable(true)
                 .hover_fill(theme.colors.hover_subtle)
+                .opens_page(ids::AGENT_OPEN.on(target.as_str()))
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(ids::AGENT_OPEN.on(target.as_str()), tx);
                 }),
@@ -217,7 +219,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             |s: &mut AppState, _| s.entity_editor.reset(),
             theme,
         );
-        return settings_page("agents-create-scroll", panel, theme);
+        return settings_page(state, "agents-create-scroll", panel, theme);
     }
 
     let valid_agents: &[AgentConfigSummary] = state
@@ -282,5 +284,5 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         content = content.child(agents_table_card(state, valid_agents, theme));
     }
 
-    settings_page("agents-list-scroll", content, theme)
+    settings_page(state, "agents-list-scroll", content, theme)
 }

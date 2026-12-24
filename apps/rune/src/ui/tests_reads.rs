@@ -254,8 +254,8 @@ fn setup_banner_waits_for_confirmation_before_discarding_settings_edits() {
     });
     click(&mut rt, "finish-setup");
     assert_eq!(rt.state.route, Route::InstanceSettings);
-    assert!(shows(&rt, "Unsaved changes"));
-    click(&mut rt, "entity-leave-guard-discard-btn");
+    assert!(shows(&rt, "Discard unsaved changes?"));
+    click(&mut rt, "leave-guard-discard-btn");
     assert_eq!(rt.state.route, Route::Setup);
 }
 

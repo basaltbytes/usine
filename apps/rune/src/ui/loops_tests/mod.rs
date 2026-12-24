@@ -11,8 +11,8 @@ use rune::{Env, Key, KeyEvent, MagnifyEvent, Mods, Runtime, WheelEvent};
 use tokio::sync::mpsc;
 use usine_rune_core::commands::AppCommand;
 
-use crate::state::{AppState, Destination, Route, scenes};
-use crate::ui::loops::{LoopsViewMode, PendingLeave};
+use crate::state::{AppState, PendingLeave, Route, scenes};
+use crate::ui::loops::LoopsViewMode;
 use crate::ui::{on_key, view};
 
 fn build_loops_runtime(
@@ -315,31 +315,20 @@ fn clicking_label_node_opens_label_form_and_applying_color_marks_dirty() {
 }
 
 #[test]
-fn switching_flow_to_list_or_leaving_route_while_dirty_triggers_leave_guard() {
+fn a_dirty_flow_stays_in_its_tab_and_asks_before_the_list_replaces_it() {
     let (mut rt, _rx) = build_loops_runtime("loops-drawer");
 
     // Make drafts dirty by removing a skip-label chip in Triggers
     click_key(&mut rt, "drawer-trig-without-rm-blocked");
     assert!(rt.state.loops_ui.has_unsaved_changes());
 
-    // 1. Attempt to navigate away via sidebar Overview button -> intercepted by LeaveGuard
+    // 1. Another page opens in a tab of its own, and the edits wait in theirs.
     click_key(&mut rt, "nav-overview");
-    assert_eq!(
-        rt.state.route,
-        Route::Loops {
-            project: "core".to_owned()
-        },
-        "sidebar navigation while dirty must stay on Loops until LeaveGuard is confirmed"
-    );
-    assert_eq!(
-        rt.state.loops_ui.leave_guard,
-        Some(PendingLeave::To(Destination::Route(Route::Overview)))
-    );
-    assert!(rt.find("leave-guard-discard-btn").is_some());
-
-    // Keep editing closes LeaveGuard without discarding
-    click_key(&mut rt, "leave-guard-stay-btn");
-    assert!(rt.state.loops_ui.leave_guard.is_none());
+    assert_eq!(rt.state.route, Route::Overview);
+    assert!(rt.state.leave_guard.is_none());
+    assert_eq!(rt.state.workspace.len(), 2);
+    click_key(&mut rt, "nav-loops-core");
+    assert_eq!(rt.state.workspace.len(), 2);
     assert!(rt.state.loops_ui.has_unsaved_changes());
 
     // 2. Click List segment of Flow | List switch -> triggers LeaveGuard for ViewMode(List)
@@ -358,7 +347,7 @@ fn switching_flow_to_list_or_leaving_route_while_dirty_triggers_leave_guard() {
     rt.frame(1.0 / 60.0);
 
     assert_eq!(
-        rt.state.loops_ui.leave_guard,
+        rt.state.leave_guard,
         Some(PendingLeave::ViewMode(LoopsViewMode::List)),
         "switching Flow -> List while dirty must open LeaveGuard"
     );

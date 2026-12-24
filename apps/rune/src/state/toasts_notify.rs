@@ -380,6 +380,7 @@ impl AppState {
 
         tx.instant();
         self.request_navigate(target);
+        self.sync_workspace(tx);
     }
 }
 

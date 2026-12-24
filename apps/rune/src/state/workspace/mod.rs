@@ -1,0 +1,317 @@
+//! The open tabs. [`AppState::route`] stays the page on screen: the selected tab points at it, and
+//! every other tab holds the route of its own page.
+
+mod pages;
+mod saved;
+mod scroll;
+mod titles;
+
+use std::cell::Cell;
+use std::cmp::Reverse;
+use std::fmt;
+
+use rune::{PointerPress, Tx};
+use rune_kit::shell::TabDragState;
+use usine_rune_core::config::{SavedWorkspace, WorkspaceMemory};
+
+pub(crate) use scroll::Offsets;
+
+use super::{Destination, Route};
+use crate::ui::shell::tabs::STRIP;
+
+/// How many closed tabs can open again.
+const CLOSED: usize = 10;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TabId(u64);
+
+impl fmt::Display for TabId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// Where a page opens that no tab shows yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenIn {
+    /// In the place of the page on screen.
+    Current,
+    /// In a tab after the current one, which is then selected.
+    NewTab,
+    /// In a tab after the current one, which stays selected.
+    Behind,
+}
+
+#[derive(Clone, Debug)]
+pub enum TabPage {
+    /// The page is [`AppState::route`](super::AppState::route).
+    OnScreen,
+    Parked(Route),
+}
+
+#[derive(Debug)]
+pub struct Tab {
+    pub id: TabId,
+    /// The last title that the data of the app gave this page. Empty until there is one.
+    pub title: String,
+    /// Orders the tabs by when they were selected. Zero for a tab that never was.
+    selected_at: u64,
+    page: TabPage,
+    offsets: Offsets,
+    /// What the page opens on the first time it is selected, when its route doesn't tell.
+    opens: Option<Destination>,
+    /// How often the tab rang.
+    pub rings: u32,
+}
+
+impl Tab {
+    fn replace_page(&mut self) {
+        self.title.clear();
+        self.offsets = Offsets::default();
+        self.opens = None;
+    }
+}
+
+struct ClosedTab {
+    tab: Tab,
+    /// Its place among the tabs.
+    at: usize,
+}
+
+pub struct Workspace {
+    tabs: Vec<Tab>,
+    selected: TabId,
+    /// The tab closed last is at the end.
+    closed: Vec<ClosedTab>,
+    pub drag: TabDragState,
+    /// The tab whose context menu is open, and where.
+    pub menu: Option<(TabId, PointerPress)>,
+    last_id: u64,
+    selections: u64,
+    /// How wide the strip was drawn. It changes without a handler.
+    strip_width: Cell<f32>,
+    /// What the strip was scrolled for: the selected tab, the number of tabs, and the width.
+    revealed: Option<(TabId, usize, f32)>,
+    /// Where the command that runs now opens its page, when its caller said so.
+    pub(crate) open_in: Option<OpenIn>,
+    /// Whether the open palette puts the page that is chosen in a new tab.
+    pub(crate) palette_opens_tab: bool,
+    /// Whether the user opened a page. Before the saved tabs come back, that page stays selected.
+    pub(super) page_opened: bool,
+    /// Whether a full Overview read arrived. A shell without the attention list doesn't count.
+    overview_read: bool,
+    /// Whether the saved tabs are back, so that saving can't lose them.
+    restored: bool,
+    memory: Option<WorkspaceMemory>,
+    /// The positions of the page that this handler leaves, until they are read from the screen.
+    left: Option<scroll::PagePositions>,
+    /// Whether this handler selected a tab whose page goes back to its positions.
+    restore_positions: bool,
+    /// What was saved last, with every scroll position left out.
+    saved_pages: SavedWorkspace,
+    /// When to save the positions that changed.
+    save_at: Option<f64>,
+}
+
+impl Default for Workspace {
+    fn default() -> Self {
+        Self::after(0, None)
+    }
+}
+
+impl Workspace {
+    /// One tab, with an ID that no earlier tab had.
+    fn after(last_id: u64, memory: Option<WorkspaceMemory>) -> Self {
+        let id = TabId(last_id + 1);
+        Self {
+            tabs: vec![Tab {
+                id,
+                title: String::new(),
+                selected_at: 1,
+                page: TabPage::OnScreen,
+                offsets: Offsets::default(),
+                opens: None,
+                rings: 0,
+            }],
+            selected: id,
+            closed: Vec::new(),
+            drag: TabDragState::default(),
+            menu: None,
+            last_id: id.0,
+            selections: 1,
+            strip_width: Cell::new(0.0),
+            revealed: None,
+            open_in: None,
+            palette_opens_tab: false,
+            page_opened: false,
+            overview_read: false,
+            restored: false,
+            memory,
+            left: None,
+            restore_positions: false,
+            saved_pages: SavedWorkspace::default(),
+            save_at: None,
+        }
+    }
+
+    /// Forgets the tabs of the instance. The saved tabs of every connection stay.
+    pub(super) fn reset(&mut self) {
+        *self = Self::after(self.last_id, self.memory.take());
+    }
+
+    pub(crate) fn set_strip_width(&self, width: f32) {
+        self.strip_width.set(width);
+    }
+
+    /// Scrolls the strip to the selected tab when either changed.
+    fn reveal_selected(&mut self, tx: &mut Tx) {
+        let shown = (self.selected, self.tabs.len(), self.strip_width.get());
+        if self.revealed != Some(shown) {
+            self.revealed = Some(shown);
+            tx.scroll_into_view_in(format!("{STRIP}-scroll"), format!("t-{}", self.selected));
+        }
+    }
+
+    pub fn tabs(&self) -> &[Tab] {
+        &self.tabs
+    }
+
+    pub fn selected(&self) -> TabId {
+        self.selected
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.tabs.len()
+    }
+
+    pub fn has_closed(&self) -> bool {
+        !self.closed.is_empty()
+    }
+
+    pub fn position(&self, id: TabId) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.id == id)
+    }
+
+    /// The place of the selected tab.
+    pub fn selected_position(&self) -> usize {
+        self.position(self.selected).unwrap_or_default()
+    }
+
+    pub fn tab_at(&self, position: usize) -> Option<TabId> {
+        self.tabs.get(position).map(|tab| tab.id)
+    }
+
+    fn tab(&self, id: TabId) -> Option<&Tab> {
+        self.tabs.iter().find(|tab| tab.id == id)
+    }
+
+    fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {
+        self.tabs.iter_mut().find(|tab| tab.id == id)
+    }
+
+    fn selected_tab(&self) -> Option<&Tab> {
+        self.tab(self.selected)
+    }
+
+    fn new_tab(&mut self, route: Route, opens: Option<Destination>) -> Tab {
+        self.last_id += 1;
+        Tab {
+            id: TabId(self.last_id),
+            title: String::new(),
+            selected_at: 0,
+            page: TabPage::Parked(route),
+            offsets: Offsets::default(),
+            opens,
+            rings: 0,
+        }
+    }
+
+    /// Puts a tab after the selected one.
+    fn insert_next(&mut self, route: Route, opens: Option<Destination>) -> TabId {
+        let tab = self.new_tab(route, opens);
+        let id = tab.id;
+        self.tabs.insert(self.selected_position() + 1, tab);
+        id
+    }
+
+    /// Selects `id`: the tab that was selected keeps `left`, the route it showed.
+    fn select(&mut self, id: TabId, left: Route) {
+        if id == self.selected {
+            return;
+        }
+        let before = self.selected;
+        if let Some(tab) = self.tab_mut(before) {
+            tab.page = TabPage::Parked(left);
+        }
+        self.selections += 1;
+        let now = self.selections;
+        if let Some(tab) = self.tab_mut(id) {
+            tab.page = TabPage::OnScreen;
+            tab.selected_at = now;
+            self.selected = id;
+        }
+    }
+
+    fn insert(&mut self, tab: Tab, at: usize) {
+        self.tabs.insert(at.min(self.tabs.len()), tab);
+    }
+
+    /// Forgets what the selected tab kept of the page before.
+    fn replace_page(&mut self) {
+        let selected = self.selected;
+        self.restore_positions = false;
+        if let Some(tab) = self.tab_mut(selected) {
+            tab.replace_page();
+        }
+    }
+
+    /// Changes the page of a tab that isn't selected. Returns the page before.
+    fn replace_parked(&mut self, id: TabId, route: Route) -> Option<Route> {
+        let tab = self.tab_mut(id)?;
+        let TabPage::Parked(page) = &mut tab.page else {
+            return None;
+        };
+        let left = std::mem::replace(page, route);
+        tab.replace_page();
+        Some(left)
+    }
+
+    /// Takes a tab that isn't selected out of the strip.
+    fn remove(&mut self, id: TabId) -> Option<Tab> {
+        let at = self.position(id).filter(|_| id != self.selected)?;
+        Some(self.tabs.remove(at))
+    }
+
+    fn remember_closed(&mut self, closed: ClosedTab) {
+        self.closed.push(closed);
+        if self.closed.len() > CLOSED {
+            self.closed.remove(0);
+        }
+    }
+
+    /// The tab that was selected last, leaving out `closing`. Among tabs that never were, the one
+    /// closest to the selected tab.
+    fn used_before(&self, closing: &[TabId]) -> Option<TabId> {
+        let from = self.selected_position();
+        let kept = self.tabs.iter().enumerate();
+        kept.filter(|(_, tab)| !closing.contains(&tab.id))
+            .max_by_key(|(at, tab)| (tab.selected_at, Reverse(at.abs_diff(from))))
+            .map(|(_, tab)| tab.id)
+    }
+
+    /// Moves a tab by one place. Returns whether it had room.
+    pub(crate) fn move_tab(&mut self, position: usize, right: bool) -> bool {
+        let to = if right {
+            position.checked_add(1)
+        } else {
+            position.checked_sub(1)
+        };
+        match to.filter(|to| position.max(*to) < self.tabs.len()) {
+            Some(to) => {
+                self.tabs.swap(position, to);
+                true
+            }
+            None => false,
+        }
+    }
+}

@@ -2,6 +2,7 @@
 
 mod admin;
 mod config;
+mod connections;
 mod incoming;
 mod run;
 mod task;
@@ -14,7 +15,7 @@ use usine_rune_core::commands::{
 
 use crate::ui::live_clock::arm_wake_if_needed;
 
-use super::{AppState, BoardMovePhase, LanePage, Route, SetupRead};
+use super::{AppState, BoardMovePhase, LanePage, Route, SetupRead, TabKey};
 
 const MAX_LOG_LINES: usize = 400;
 
@@ -79,6 +80,7 @@ impl AppState {
                         .or_insert_with(|| project.clone());
                 }
                 self.overview = Some(overview);
+                self.on_full_overview();
                 if was_empty {
                     tx.instant();
                 }
@@ -322,11 +324,11 @@ impl AppState {
                 loop_entities,
                 ..
             } => {
-                let matches_route = matches!(
-                    &self.route,
-                    Route::Loops { project: active } if active == &project
+                let shown = matches!(
+                    self.page_in_tab(&TabKey::Loops),
+                    Some(Route::Loops { project: shown }) if *shown == project
                 );
-                if matches_route {
+                if shown {
                     self.loops_ui.hydrate_from_entities(
                         &project,
                         head_number,
@@ -470,8 +472,9 @@ impl AppState {
                 folded_lanes,
                 folded_sidebar,
                 reader,
-                workspace: _,
+                workspace,
             } => {
+                self.on_workspace_memory(workspace);
                 self.sidebar_ui.folded = folded_sidebar;
                 self.reader_memory = reader;
                 self.board_ui.fold_overrides = folded_lanes.into_iter().collect();
@@ -580,13 +583,19 @@ impl AppState {
                 identifier,
                 save,
                 result,
-            } => self.on_configuration_entity_saved(kind, identifier, save, result),
+            } => {
+                self.on_configuration_entity_saved(kind, identifier, save, result);
+                self.release_held();
+            }
             BackendEvent::ConfigurationEntityDeleted {
                 kind,
                 identifier,
                 save,
                 result,
-            } => self.on_configuration_entity_deleted(kind, identifier, save, result),
+            } => {
+                self.on_configuration_entity_deleted(kind, identifier, save, result);
+                self.release_held();
+            }
             BackendEvent::ConfigurationWritesLoaded(writes) => {
                 self.on_configuration_writes_loaded(writes);
             }
@@ -667,28 +676,12 @@ impl AppState {
                 active_connection_id,
                 running_connection_id,
                 keychain_status,
-            } => {
-                let was_loaded = self.connections_loaded;
-                let prev_effective_id = self.effective_connection_id().map(ToOwned::to_owned);
-                let grew = connections.len() > self.connections.len();
-                self.connections_loaded = true;
-                self.connections = connections;
-                self.active_connection_id = active_connection_id;
-                self.running_connection_id = running_connection_id;
-                self.keychain_status = keychain_status;
-                let next_effective_id = self.effective_connection_id();
-                let next_is_none = next_effective_id.is_none();
-                let target_changed = next_effective_id != prev_effective_id.as_deref();
-                if (was_loaded || prev_effective_id.is_some()) && target_changed {
-                    self.reset_instance_state();
-                    if self.connections.is_empty() && next_is_none {
-                        self.connections_modal_open = false;
-                    }
-                }
-                if grew && self.add_remote_error.is_some() {
-                    self.add_remote_error = None;
-                }
-            }
+            } => self.on_connections_updated(
+                connections,
+                active_connection_id,
+                running_connection_id,
+                keychain_status,
+            ),
             BackendEvent::AuthInfoLoaded(info) => {
                 self.auth_info = Some(info);
             }
@@ -759,6 +752,7 @@ impl AppState {
             self.anchor_unclocked_toasts(tx.clock());
             crate::ui::live_clock::sync_toast_wake(self, tx);
         }
+        self.sync_workspace(tx);
         self.sync_dock_badge();
         self.sync_refresh_wake(tx);
         arm_wake_if_needed(self, tx);

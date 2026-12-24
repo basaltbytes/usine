@@ -109,6 +109,13 @@ fn page_titles_actions_and_content_align_at_both_widths() {
             let main = keyed(&elements, "main-pane");
             let toolbar = keyed(&elements, "toolbar");
             let mut title_top = bottom(toolbar) + 21.0;
+            if let Some(path) = elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some("breadcrumbs"))
+            {
+                assert_eq!(path.rect[1], bottom(toolbar) + 1.0, "{context}");
+                title_top += path.rect[3];
+            }
             if scene == "setup-banner" {
                 let banner = keyed(&elements, "setup-banner");
                 assert_eq!(banner.rect[1], bottom(toolbar) + 1.0, "{context}");
@@ -179,7 +186,7 @@ fn page_titles_actions_and_content_align_at_both_widths() {
             ) {
                 let tab = elements
                     .iter()
-                    .find(|e| e.role == "tab")
+                    .find(|e| e.role == "tab" && !e.path.contains("/tabs-list/"))
                     .expect("first settings tab");
                 let label = elements
                     .iter()
@@ -804,6 +811,13 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
         theme.mono_table(),
         theme.heading_lg(),
         theme.heading_xl(),
+        // A tab of Rune Kit.
+        TextStyle {
+            size: 13.0,
+            line_height: 16.0,
+            tracking: 0.0,
+            ..ty.ui_medium
+        },
         // The key beside an entry of a Rune Kit menu.
         TextStyle {
             line_height: 11.0,
@@ -819,8 +833,10 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
             for el in &elements {
                 // Rune Kit gives its menus a scroll bar that the theme can't style.
                 let kit_scroll_bar = el.path.contains("-menu/") && el.path.contains("/scroll-bar/");
+                let kit_tab_line = el.path.contains("/tabs-list/") && el.path.ends_with("/line");
                 if (el.fill.a > 0.0 || el.border_color.is_some())
                     && !kit_scroll_bar
+                    && !kit_tab_line
                     && ![0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 999.0].contains(&el.radius)
                 {
                     violations

@@ -17,7 +17,9 @@ mod tests;
 use crate::state::{AppState, TaskState, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::Callout;
-use crate::ui::components::{compact_empty_state, loading_skeleton_panel, standard_card};
+use crate::ui::components::{
+    compact_empty_state, keep_scroll, loading_skeleton_panel, standard_card,
+};
 use crate::ui::task_detail::outputs;
 use controls::{reset_banner_view, stale_banner_view};
 use rune::{Color, El, Icon, ScrollSpec, Tx, col, row, text};
@@ -193,18 +195,22 @@ pub fn toggle_file_reviewed(
     });
 }
 
-fn single_column_walkthrough(content: El, theme: &UsineTheme) -> El {
-    let scroll = col()
-        .key("walkthrough-sections-scroll")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .child(content.w_full().px(24.0).pt(16.0).pb(24.0).gap(16.0))
-        .scroll_bar_styled(theme.scroll_bar());
+fn single_column_walkthrough(state: &AppState, content: El, theme: &UsineTheme) -> El {
+    let scroll = keep_scroll(
+        col()
+            .key("walkthrough-sections-scroll")
+            .w_full()
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(content.w_full().px(24.0).pt(16.0).pb(24.0).gap(16.0)),
+        "walkthrough-sections-scroll",
+        state,
+    )
+    .scroll_bar_styled(theme.scroll_bar());
 
     col()
         .key("task-walkthrough-tab")
@@ -217,7 +223,7 @@ fn single_column_walkthrough(content: El, theme: &UsineTheme) -> El {
 
 /// Renders the complete `Walkthrough` tab body.
 pub fn view(
-    _state: &AppState,
+    state: &AppState,
     project_id: &str,
     task: &TaskView,
     task_state: &TaskState,
@@ -227,6 +233,7 @@ pub fn view(
 ) -> El {
     let Some(selected) = outputs::selected_walkthrough(walkthroughs, task_state) else {
         return single_column_walkthrough(
+            state,
             col().child(compact_empty_state("No walkthrough available.", theme)),
             theme,
         );
@@ -259,6 +266,7 @@ pub fn view(
             })
             .unwrap_or_else(|| "Output retention removed this walkthrough's content.".to_owned());
         return single_column_walkthrough(
+            state,
             col().child(
                 Callout::info()
                     .title("This walkthrough was removed")
@@ -279,6 +287,7 @@ pub fn view(
                 inner = inner.child(banner);
             }
             single_column_walkthrough(
+                state,
                 inner.child(loading_skeleton_panel("Loading walkthrough…", 4, theme)),
                 theme,
             )
@@ -300,6 +309,7 @@ pub fn view(
                 inner = inner.child(banner);
             }
             single_column_walkthrough(
+                state,
                 inner.child(
                     Callout::danger()
                         .title("Could not load the walkthrough")
@@ -376,36 +386,44 @@ pub fn view(
 
                 left_inner = left_inner.child(section::sections_rail_view(&ctx));
 
-                let left_scroll = col()
-                    .key("walkthrough-sections-scroll")
-                    .grow(1.0)
-                    .shrink()
-                    .min_w(0.0)
-                    .h_full()
-                    .min_h(0.0)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .child(left_inner)
-                    .scroll_bar_styled(theme.scroll_bar());
+                let left_scroll = keep_scroll(
+                    col()
+                        .key("walkthrough-sections-scroll")
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .h_full()
+                        .min_h(0.0)
+                        .scroll(ScrollSpec {
+                            stick_bottom: false,
+                        })
+                        .child(left_inner),
+                    "walkthrough-sections-scroll",
+                    state,
+                )
+                .scroll_bar_styled(theme.scroll_bar());
 
-                let right_scroll = col()
-                    .key("walkthrough-nav-scroll")
-                    .w(268.0)
-                    .h_full()
-                    .min_h(0.0)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .child(
-                        col()
-                            .key("walkthrough-nav-rail")
-                            .w_full()
-                            .pt(16.0)
-                            .pb(24.0)
-                            .child(nav::walkthrough_nav_view(&ctx)),
-                    )
-                    .scroll_bar_styled(theme.scroll_bar());
+                let right_scroll = keep_scroll(
+                    col()
+                        .key("walkthrough-nav-scroll")
+                        .w(268.0)
+                        .h_full()
+                        .min_h(0.0)
+                        .scroll(ScrollSpec {
+                            stick_bottom: false,
+                        })
+                        .child(
+                            col()
+                                .key("walkthrough-nav-rail")
+                                .w_full()
+                                .pt(16.0)
+                                .pb(24.0)
+                                .child(nav::walkthrough_nav_view(&ctx)),
+                        ),
+                    "walkthrough-nav-scroll",
+                    state,
+                )
+                .scroll_bar_styled(theme.scroll_bar());
 
                 col()
                     .key("task-walkthrough-tab")
@@ -440,6 +458,7 @@ pub fn view(
                     inner = inner.child(banner);
                 }
                 single_column_walkthrough(
+                    state,
                     inner.child(
                         Callout::danger()
                             .title(title)
@@ -458,6 +477,7 @@ pub fn view(
                     inner = inner.child(banner);
                 }
                 single_column_walkthrough(
+                    state,
                     inner.child(
                         Callout::danger()
                             .title("Unreadable walkthrough")
@@ -477,6 +497,7 @@ pub fn view(
                 inner = inner.child(banner);
             }
             single_column_walkthrough(
+                state,
                 inner.child(
                     standard_card(theme)
                         .key("task-walkthrough-load-card")

@@ -351,6 +351,8 @@ fn collect_layout_violations(elements: &[ElementInfo], vw: f32, vh: f32) -> Vec<
                 || k.contains("chart")
                 || k.contains("mermaid")
                 || k.contains("spark")
+                // A tab of Rune Kit draws its close button over the end of its title, which fades.
+                || k == "pill" && parent.path.contains("/tabs-list/")
         }) || kids.len() < 2
         {
             continue;

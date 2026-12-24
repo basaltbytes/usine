@@ -11,11 +11,8 @@ use usine_rune_core::walkthrough::{
     reconcile_review_state,
 };
 
+use crate::state::task::merge_head_moved;
 use crate::state::{AppState, Route, TaskState};
-
-fn merge_head_moved(head: &str) -> String {
-    format!("Head moved to {head:.7} while you confirmed")
-}
 
 impl AppState {
     pub(super) fn on_task_loaded(
@@ -26,99 +23,70 @@ impl AppState {
         merge: Option<PullRequestMergeCheckView>,
         etag: Option<String>,
     ) {
-        let route_match = match &self.route {
-            Route::TaskDetail {
-                project,
-                repository,
-                number,
-            } if *repository == key.repository
-                && (*number == key.number || *number == task.number) =>
-            {
-                Some(project.clone())
-            }
-            _ => None,
+        let canonical = TaskKey {
+            repository: task.repository.clone(),
+            number: task.number,
         };
-        if let Some(project) = route_match {
-            let canonical_key = TaskKey {
-                repository: task.repository.clone(),
-                number: task.number,
-            };
-            if task.number != key.number || task.repository != key.repository {
-                self.route = Route::TaskDetail {
-                    project,
-                    repository: canonical_key.repository.clone(),
-                    number: canonical_key.number,
-                };
-            }
-            let mut next = match self.active_task.take() {
-                Some(prev)
-                    if prev.key == key
-                        || prev.key == canonical_key
-                        || prev.task.as_ref().is_some_and(|t| {
-                            t.repository == task.repository && t.number == task.number
-                        }) =>
-                {
-                    TaskState {
-                        key: canonical_key,
-                        task: Some(task),
-                        item: item.or(prev.item),
-                        merge: merge.clone().or(prev.merge),
-                        loading: false,
-                        load_error: None,
-                        ..prev
-                    }
-                }
-                _ => TaskState::loaded(canonical_key, task, item, merge.clone()),
-            };
-            if let Some(m) = merge {
-                next.merges.insert(m.pull_request, m);
-            }
-            if let Some((pr_num, expected_head)) = &next.confirm_merge_pr
-                && let Some(t) = &next.task
-            {
-                let current_open_head = t
-                    .items
-                    .iter()
-                    .find(|i| i.number == *pr_num && i.is_pull_request() && i.is_open())
-                    .and_then(|i| i.pull_request.as_ref())
-                    .map(|pr| pr.head.as_str());
-                if current_open_head != Some(expected_head.as_str()) {
-                    next.confirm_merge_pr = None;
-                    if let Some(head) = current_open_head {
-                        next.merge_error = Some(merge_head_moved(head));
-                    }
-                }
-            }
-            if let Some(pr_num) = next.merging_pr
-                && let Some(t) = &next.task
-            {
-                let still_open = t
-                    .items
-                    .iter()
-                    .any(|i| i.number == pr_num && i.is_pull_request() && i.is_open());
-                if !still_open || t.merges.iter().any(|m| m.pull_request == pr_num) {
-                    next.merging_pr = None;
-                }
-            }
-            // Clear stale_head markers now that the task snapshot has refreshed.
-            for entry in next.pr_files.values_mut() {
-                entry.stale_head = false;
-            }
-            next.preview = None;
-            next.etag = etag;
+        if canonical != key {
+            self.rename_task(&key, &canonical);
+        }
+        let on_screen = matches!(
+            &self.route,
+            Route::TaskDetail { repository, number, .. }
+                if *repository == canonical.repository && *number == canonical.number
+        );
+        let kept = if on_screen {
+            self.active_task.take().filter(|shown| {
+                let read = shown.task.as_ref();
+                shown.key == key
+                    || shown.key == canonical
+                    || read.is_some_and(|read| {
+                        read.repository == task.repository && read.number == task.number
+                    })
+            })
+        } else {
+            let renamed = self.take_kept_task(&key);
+            self.take_kept_task(&canonical).or(renamed)
+        };
+        let mut next = match kept {
+            Some(kept) => kept.reloaded(canonical, task, item, merge),
+            None => TaskState::loaded(canonical, task, item, merge),
+        };
+        next.etag = etag;
+        if on_screen {
             next.updated.clone_from(&self.refresh.last_updated);
             self.active_task = Some(next);
             self.ensure_active_task_tab_loaded();
         } else {
-            let canonical = TaskKey {
-                repository: task.repository.clone(),
-                number: task.number,
-            };
-            let mut entry = TaskState::loaded(canonical, task, item, merge);
-            entry.etag = etag;
-            entry.updated = Some(super::super::refresh::local_time());
-            self.keep_task(entry);
+            next.updated = Some(super::super::refresh::local_time());
+            self.keep_task(next);
         }
+    }
+
+    /// Gives the tab of the task `old` the name that the server uses. A task that has a tab under
+    /// that name keeps it, and the renamed one closes.
+    fn rename_task(&mut self, old: &TaskKey, new: &TaskKey) {
+        let tabs = self.workspace.tabs().iter().map(|tab| tab.id);
+        let renamed = tabs.filter_map(|id| match self.tab_route(id)? {
+            Route::TaskDetail {
+                project,
+                repository,
+                number,
+            } if *repository == old.repository && *number == old.number => {
+                let route = Route::TaskDetail {
+                    project: project.clone(),
+                    repository: new.repository.clone(),
+                    number: new.number,
+                };
+                Some((id, route))
+            }
+            _ => None,
+        });
+        let Some((id, route)) = renamed.last() else {
+            return;
+        };
+        tracing::info!(?old, ?new, "The server names the task of a tab differently");
+        self.rename_page(id, route);
     }
 
     pub(super) fn on_task_item_loaded(&mut self, key: TaskKey, item: ItemView) {
@@ -129,9 +97,7 @@ impl AppState {
     }
 
     pub(super) fn on_task_load_failed(&mut self, key: TaskKey, error: ReadError) {
-        if let Some(active) = self.active_task.as_mut()
-            && active.key == key
-        {
+        if let Some(active) = self.task_for_update(&key) {
             active.loading = false;
             active.load_error = Some(error);
         }
@@ -241,28 +207,31 @@ impl AppState {
         part: String,
         result: Result<String, String>,
     ) {
-        if part == "result"
-            && let Some(active) = self.active_task.as_mut()
-        {
-            let cache = active.run_texts.entry(run_id).or_default();
-            cache.loading = false;
-            match result {
-                Ok(text) => {
-                    cache.text = Some(text);
-                    cache.error = None;
-                }
-                Err(err) => {
-                    cache.error = Some(err);
+        if part == "result" {
+            // Several tasks can show the same run. Only a task that asked for its text waits.
+            for task in self.all_tasks() {
+                let Some(cache) = task.run_texts.get_mut(&run_id) else {
+                    continue;
+                };
+                cache.loading = false;
+                match &result {
+                    Ok(text) => {
+                        cache.text = Some(text.clone());
+                        cache.error = None;
+                    }
+                    Err(err) => cache.error = Some(err.clone()),
                 }
             }
         } else if part == "task"
             && let Ok(text) = result
-            && let Some(active) = self.active_task.as_mut()
-            && let Some((edit_rid, form)) = active.step_editing.as_mut()
-            && *edit_rid == run_id
-            && form.task_edit.text.is_empty()
         {
-            form.task_edit = TextEdit::new(text);
+            let forms = self
+                .all_tasks()
+                .filter_map(|task| task.step_editing.as_mut())
+                .filter(|(run, form)| *run == run_id && form.task_edit.text.is_empty());
+            for (_, form) in forms {
+                form.task_edit = TextEdit::new(text.clone());
+            }
         }
     }
 
@@ -344,7 +313,8 @@ impl AppState {
     }
 
     pub(super) fn on_project_blob_loaded(&mut self, sha: String, result: Result<String, String>) {
-        if let Some(active) = self.active_task.as_mut() {
+        let theme = self.theme.clone();
+        for active in self.all_tasks() {
             let belongs = active.walkthrough.file_blobs.contains_key(&sha)
                 || active.outputs_cache.values().any(|c| {
                     c.decoded_walkthrough
@@ -365,18 +335,22 @@ impl AppState {
                         })
                 });
             if belongs {
-                let blob = active.walkthrough.file_blobs.entry(sha).or_default();
+                let blob = active
+                    .walkthrough
+                    .file_blobs
+                    .entry(sha.clone())
+                    .or_default();
                 blob.loading = false;
-                match result {
+                match &result {
                     Ok(text) => {
-                        blob.text = Some(text);
+                        blob.text = Some(text.clone());
                         blob.failed = false;
                     }
                     Err(_) => {
                         blob.failed = true;
                     }
                 }
-                active.recompute_open_file_diffs(&self.theme);
+                active.recompute_open_file_diffs(&theme);
             }
         }
     }

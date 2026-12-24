@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use rune::{Cursor, El, Shape, canvas_with, canvas_with_live, col, el, memo, row, text};
+use rune::{Cursor, El, Shape, Tx, canvas_with, canvas_with_live, col, el, memo, row, text};
 use usine_rune_core::api::types::{
     BoardTaskView, FactoryOverview, ProjectView, StatisticsView, StatisticsWindow,
 };
@@ -547,6 +547,22 @@ pub(super) fn task_scatter_chart(
         let hover_leave = hover.clone();
         let hover_click = hover.clone();
 
+        let open_point = move |s: &mut AppState, tx: &mut Tx| {
+            let hit = match tx.press_point() {
+                Some(p) => hit_test_scatter(&click_points, p.x, p.y, p.w, p.h),
+                None => hover_click.hovered.get(),
+            };
+            if let Some(idx) = hit
+                && let Some(pt) = click_points.get(idx)
+                && let Some(project) = &pt.project_id
+            {
+                hover_click.clear();
+                s.follow_link(task_target(project, &pt.repository, pt.number), tx);
+                return;
+            }
+            tx.live_only();
+        };
+
         let plot_wrap = el()
             .key("stats-scatter-plot-wrap")
             .grow(1.0)
@@ -595,21 +611,8 @@ pub(super) fn task_scatter_chart(
                 }
                 tx.live_only();
             })
-            .on_background_press_tx(move |s: &mut AppState, tx| {
-                let hit = match tx.press_point() {
-                    Some(p) => hit_test_scatter(&click_points, p.x, p.y, p.w, p.h),
-                    None => hover_click.hovered.get(),
-                };
-                if let Some(idx) = hit
-                    && let Some(pt) = click_points.get(idx)
-                    && let Some(project) = &pt.project_id
-                {
-                    hover_click.clear();
-                    s.follow_link(task_target(project, &pt.repository, pt.number), tx);
-                    return;
-                }
-                tx.live_only();
-            })
+            .on_middle_press(open_point.clone())
+            .on_background_press_tx(open_point)
             .child(base_canvas)
             .child(overlay)
             .child(tooltip);

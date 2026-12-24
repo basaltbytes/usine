@@ -11,7 +11,7 @@ mod events;
 mod formatting;
 mod operations;
 mod operator_config;
-mod preview;
+pub(crate) mod preview;
 mod reader;
 mod recent;
 mod refresh;
@@ -22,6 +22,7 @@ mod settings;
 mod sidebar;
 mod task;
 mod toasts_notify;
+mod workspace;
 
 #[cfg(test)]
 mod tests;
@@ -68,7 +69,7 @@ pub use conversations::{
     ConversationFilter, ConversationList, ConversationMenu, ConversationPanelState,
     ConversationPanelView, ConversationUiState, ScopeFilter,
 };
-pub use destination::{ConversationTarget, Destination};
+pub use destination::{ConversationTarget, Destination, PendingLeave};
 pub use formatting::{
     clock_label, clock_seconds_label, day_time_label, duration_label_web, elapsed_label,
     format_cost, format_duration_ms, format_tokens, full_time_label, machine_provider_label,
@@ -76,7 +77,7 @@ pub use formatting::{
 };
 pub use operations::{OperationCall, OperationStatus};
 pub use preview::TaskPreview;
-pub use route::Route;
+pub use route::{Route, TabKey};
 pub use run::{
     AttemptCacheFingerprint, DisclosureState, OutlineSelection, ReaderDocumentCacheKey,
     RunDrawerState, RunDrawerTab, RunEditFormState, RunEditIntent, RunState,
@@ -93,6 +94,7 @@ pub use task::{
     compute_cached_file_diff,
 };
 pub use toasts_notify::{TOAST_ERROR_SECS, TOAST_INFO_SECS, ToastPayload};
+pub use workspace::{OpenIn, Tab, TabId, Workspace};
 
 #[derive(Default)]
 pub enum SetupRead {
@@ -160,7 +162,11 @@ pub struct AppState {
     pub sidebar: PaneState,
     pub sidebar_ui: SidebarUiState,
     pub inspector: Inspector,
+    /// The page on screen.
     pub route: Route,
+    pub workspace: Workspace,
+    /// What the dialog about unsaved edits holds back.
+    pub leave_guard: Option<PendingLeave>,
     pub overview: Option<FactoryOverview>,
     pub desk: DeskView,
     /// Lightweight `X-Usine-View: board` project projections (used by Board and metadata lookups).
@@ -224,7 +230,8 @@ pub struct AppState {
     pub providers_error: Option<String>,
     pub api_key_inputs: HashMap<String, TextEdit>,
     pub provider_code_input: TextEdit,
-    pub tasks_filter: TextEdit,
+    /// The text filter of each project's **Tasks**.
+    pub tasks_filter: HashMap<String, TextEdit>,
     pub tasks_repository_filter: HashMap<String, String>,
     pub tasks_pool_popover: Option<String>,
     pub commands: Commands,

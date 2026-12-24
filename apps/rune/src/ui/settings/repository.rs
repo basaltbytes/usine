@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::{ConfigProjectView, LabelStateView, RepositoryConfigView};
 use usine_rune_core::flow::parse_hex_rgb;
 
-use crate::commands::ids;
+use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, rgb};
 use crate::ui::components::{
@@ -389,6 +389,7 @@ fn facts_and_labels_section(
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .hover_fill(theme.colors.accent.alpha(0.14))
+                    .opens_page(settings.clone())
                     .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                         s.follow_link(settings.clone(), tx);
                     })
@@ -408,6 +409,7 @@ fn facts_and_labels_section(
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .hover_fill(theme.colors.hover_subtle)
+                    .opens_page(board.clone())
                     .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                         s.follow_link(board.clone(), tx);
                     })
@@ -445,6 +447,7 @@ fn facts_and_labels_section(
                         .role("link")
                         .cursor(Cursor::Pointer)
                         .focusable(true)
+                        .opens_page(command.clone())
                         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                             s.follow_link(command.clone(), tx);
                         }),
@@ -685,7 +688,7 @@ fn repository_detail_page(
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(settings_page(&scroll_key, page_content, theme))
+        .child(settings_page(state, &scroll_key, page_content, theme))
 }
 
 // ---------------------------------------------------------------------------

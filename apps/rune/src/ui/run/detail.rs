@@ -9,11 +9,12 @@ use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use usine_rune_core::api::types::RunDetailView;
 use usine_rune_core::transcript::ReaderDocument;
 
-use crate::commands::task_target;
+use crate::commands::{OpensPage, task_target};
 use crate::state::{AppState, OutlineSelection, RunState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    item_mark_el, loading_skeleton_panel, open_external_url, page_frame, page_header, worker_pill,
+    item_mark_el, keep_scroll, loading_skeleton_panel, open_external_url, page_frame, page_header,
+    worker_pill,
 };
 use crate::ui::run::outline;
 use crate::ui::run::parts::{
@@ -163,6 +164,7 @@ fn workspace_header(
                 .radius(theme.kit.radius.sm)
                 .hover(theme.colors.surface.alpha(0.65))
                 .cursor(Cursor::Pointer)
+                .opens_page(command.clone())
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(command.clone(), tx);
                 })
@@ -446,17 +448,21 @@ fn task_document_pane(
             .child(content),
     );
 
-    col()
-        .key("run-workspace-task-scroll")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .child(row().w_full().justify_center().child(inner))
-        .scroll_bar_styled(theme.scroll_bar())
+    keep_scroll(
+        col()
+            .key("run-workspace-task-scroll")
+            .w_full()
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(row().w_full().justify_center().child(inner)),
+        "run-workspace-task-scroll",
+        state,
+    )
+    .scroll_bar_styled(theme.scroll_bar())
 }
 
 fn event_document_pane(
@@ -490,17 +496,21 @@ fn event_document_pane(
             theme,
         ));
 
-    col()
-        .key("run-workspace-event-scroll")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .child(row().w_full().justify_center().child(inner))
-        .scroll_bar_styled(theme.scroll_bar())
+    keep_scroll(
+        col()
+            .key("run-workspace-event-scroll")
+            .w_full()
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(row().w_full().justify_center().child(inner)),
+        "run-workspace-event-scroll",
+        state,
+    )
+    .scroll_bar_styled(theme.scroll_bar())
 }
 
 #[allow(clippy::too_many_arguments)]

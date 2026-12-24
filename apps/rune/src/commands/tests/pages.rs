@@ -250,7 +250,7 @@ fn a_link_to_a_loop_opens_its_drawer_before_and_after_the_loops_load() {
     }
 }
 
-/// Catches a page that the confirmation holds back and then forgets, with its drawer or its form.
+/// Catches a page that the confirmation holds back and then forgets, with its form.
 #[test]
 fn a_page_held_back_by_unsaved_changes_opens_after_discard() {
     let held = |scene, open_page: fn(&mut Runtime<AppState>)| {
@@ -262,26 +262,11 @@ fn a_page_held_back_by_unsaved_changes_opens_after_discard() {
         open_page(&mut rt);
         frame(&mut rt);
         assert_eq!(rt.state.route, before);
-        rt.click("entity-leave-guard-discard-btn");
+        rt.click("leave-guard-discard-btn");
         frame(&mut rt);
         assert!(!rt.state.entity_editor.dirty);
         rt
     };
-    let rt = held("board", |rt| rt.click("board-card-acme/core#142"));
-    let task = Route::TaskDetail {
-        project: "core".to_owned(),
-        repository: "acme/core".to_owned(),
-        number: 142,
-    };
-    assert_eq!(rt.state.route, task);
-
-    let rt = held("agent-detail", |rt| {
-        rt.click("agent-ref-loop-coding-agent-0");
-    });
-    assert!(matches!(rt.state.route, Route::Loops { .. }));
-    let drawer = rt.state.loops_ui.drawer_loop.as_deref();
-    assert_eq!(drawer, Some("core/implement"));
-
     let rt = held("members", |rt| rt.click("member-add-binding-1002"));
     assert_eq!(rt.state.route, Route::InstanceAccess);
     let form = &rt.state.entity_editor;

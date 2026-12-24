@@ -130,6 +130,7 @@ pub fn view(
                 theme,
             );
             return page_scroll(
+                state,
                 "task-detail-scroll",
                 col()
                     .child(header)
@@ -226,7 +227,7 @@ pub fn view(
     };
 
     content = content.child(tab_body);
-    page_scroll("task-detail-scroll", content, theme)
+    page_scroll(state, "task-detail-scroll", content, theme)
 }
 
 #[allow(clippy::too_many_arguments)]

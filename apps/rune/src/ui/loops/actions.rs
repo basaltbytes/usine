@@ -10,11 +10,10 @@ use usine_rune_core::flow::{
     label_slot, plan_flow_saves,
 };
 
-use crate::state::{AppState, Route};
+use crate::state::{AppState, PendingLeave, Route};
 use crate::ui::loops::state::{
     ApprovalMode, DRAWER_WIDTH, DrawerEditorMode, LabelFormState, LoopsUiState, LoopsViewMode,
-    NewLoopModalState, PendingLeave, PreviewModalState, REVEAL_MARGIN, ZOOM_MAX, ZOOM_MIN,
-    ZOOM_STEP,
+    NewLoopModalState, PreviewModalState, REVEAL_MARGIN, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP,
 };
 
 impl LoopsUiState {
@@ -544,14 +543,14 @@ pub fn request_view_mode(state: &mut AppState, mode: LoopsViewMode) {
         return;
     }
     if state.loops_ui.has_unsaved_changes() {
-        state.loops_ui.leave_guard = Some(PendingLeave::ViewMode(mode));
+        state.hold(PendingLeave::ViewMode(mode));
     } else {
         set_view_mode(state, mode);
     }
 }
 
 /// Switches the view without checking for unsaved edits.
-pub(super) fn set_view_mode(state: &mut AppState, mode: LoopsViewMode) {
+pub(crate) fn set_view_mode(state: &mut AppState, mode: LoopsViewMode) {
     state.loops_ui.view_mode = mode;
     state.loops_ui.open_moment = None;
     state.loops_ui.open_label = None;
@@ -595,7 +594,7 @@ pub(crate) fn shows_flow(state: &AppState) -> bool {
 /// Whether a dialog, a popover, or the writing sheet is open over the canvas.
 pub(crate) fn covers_flow(state: &AppState) -> bool {
     let ui = &state.loops_ui;
-    ui.leave_guard.is_some()
+    state.leave_guard.is_some()
         || ui.preview.is_some()
         || ui.new_loop.is_some()
         || ui.open_label.is_some()
@@ -622,8 +621,8 @@ pub fn handle_key_up(state: &mut AppState, ev: &KeyEvent) -> bool {
 }
 
 fn handle_escape_cascade(state: &mut AppState) -> bool {
-    if state.loops_ui.leave_guard.is_some() {
-        state.loops_ui.leave_guard = None;
+    if state.leave_guard.is_some() {
+        state.keep_editing();
         return true;
     }
     if state.loops_ui.preview.is_some() {
