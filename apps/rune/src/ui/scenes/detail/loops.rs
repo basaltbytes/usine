@@ -473,7 +473,7 @@ pub(crate) fn scene_loops_source(state: &mut AppState) {
     let id = "core/implement";
     let (stored, _) = &state.loops_ui.stored_loops[id];
     crate::ui::scenes::full::load_editor_entity(
-        state,
+        &mut state.loops_ui.source,
         "loop",
         id,
         stored.value.clone(),
@@ -481,7 +481,7 @@ pub(crate) fn scene_loops_source(state: &mut AppState) {
         stored.number,
         true,
     );
-    state.entity_editor.text_mode = true;
+    state.loops_ui.source.text_mode = true;
 }
 
 pub(crate) fn scene_loops_label_edit(state: &mut AppState) {

@@ -20,7 +20,7 @@ pub(crate) use self::repos::repository_picker;
 use self::repos::unassigned_repositories_card;
 use self::status::{readonly_settings_body, runtime_status_card};
 use self::upgrades::server_upgrades_card;
-use crate::state::{AppState, Route};
+use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::UsineTheme;
 use crate::ui::settings::editor::{
     EditorLayout, EntityEditorConfig, dispatch_entity_save, entity_editor_shell, settings_page,
@@ -40,6 +40,7 @@ pub(crate) use self::upgrades::{release_ref, upgrade_compare_url};
 pub fn settings_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El {
     let is_admin = state.is_admin();
     let cfg = EntityEditorConfig {
+        slot: EditorSlot::Settings,
         title: "Instance settings".to_owned(),
         subtitle: None,
         file_path: Some("usine.yaml".to_owned()),
@@ -63,7 +64,7 @@ pub fn settings_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<E
             let value =
                 serialize_settings_value(&s.entity_editor.form_value, &s.entity_editor.form_inputs);
             s.entity_editor.form_value = value.clone();
-            dispatch_entity_save(s, "settings", "instance", Some(value), None);
+            dispatch_entity_save(s, value);
         },
         theme,
     );

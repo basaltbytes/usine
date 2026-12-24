@@ -7,7 +7,7 @@ use super::clear_lane_inputs;
 
 pub(super) fn move_lane(state: &mut AppState, from: usize, to: usize) {
     let editor = &mut state.entity_editor;
-    if editor.saving || from == to {
+    if editor.is_writing() || from == to {
         return;
     }
     let Some(lanes) = editor

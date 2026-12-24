@@ -1,15 +1,15 @@
 //! Cloudflare sandbox worker form cards and LLM provider env-var editor.
 
-use rune::{Cursor, TextEdit, col, row, text};
+use rune::{TextEdit, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, TextInput};
 use serde_json::{Value, json};
 
 use super::form_fields::nested_text_field;
-use super::helpers::{CLOUDFLARE_INSTANCE_TYPES, dynamic_api_key_providers};
+use super::helpers::{CLOUDFLARE_INSTANCE_TYPES, dynamic_api_key_providers, provider_suggestion};
 use super::serialize::{ensure_worker_object, get_path_str};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{INSPECTOR_PILL_MAX_W, Pill, compact_empty_state, surface_card};
+use crate::ui::components::{compact_empty_state, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     FormSection, choice_pills, field_block, field_problem, status_pill,
@@ -17,7 +17,7 @@ use crate::ui::settings::editor::{
 
 fn llm_providers_section(state: &AppState, worker_name: &str, theme: &UsineTheme) -> FormSection {
     let ed = &state.entity_editor;
-    let busy = ed.saving;
+    let busy = ed.is_writing();
     let safe_w = sanitize_key_segment(worker_name);
 
     let existing: Vec<(String, String)> = ed
@@ -100,21 +100,18 @@ fn llm_providers_section(state: &AppState, worker_name: &str, theme: &UsineTheme
         for (idx, (id, label)) in suggested.into_iter().enumerate() {
             let pid_k = pid_key.clone();
             let chosen = id.clone();
-            chips = chips.child(
-                Pill::choice(format!("{label} ({id})"), false, theme)
-                    .max_w(INSPECTOR_PILL_MAX_W)
-                    .build(theme)
-                    .key(format!("worker-cf-prov-sug-{safe_w}-{idx}"))
-                    .role("button")
-                    .label(format!("Select provider {label}"))
-                    .cursor(Cursor::Pointer)
-                    .focusable(true)
-                    .on_press(move |s: &mut AppState| {
-                        s.entity_editor
-                            .form_inputs
-                            .insert(pid_k.clone(), TextEdit::new(chosen.clone()));
-                    }),
-            );
+            chips = chips.child(provider_suggestion(
+                format!("worker-cf-prov-sug-{safe_w}-{idx}"),
+                format!("{label} ({id})"),
+                format!("Select provider {label}"),
+                busy,
+                move |s: &mut AppState| {
+                    s.entity_editor
+                        .form_inputs
+                        .insert(pid_k.clone(), TextEdit::new(chosen.clone()));
+                },
+                theme,
+            ));
         }
         rows = rows.child(chips);
     }
@@ -223,7 +220,7 @@ pub(super) fn cloudflare_sections(
     theme: &UsineTheme,
 ) -> [FormSection; 2] {
     let ed = &state.entity_editor;
-    let busy = ed.saving;
+    let busy = ed.is_writing();
     let safe_w = sanitize_key_segment(worker_name);
 
     let current_itype = get_path_str(&ed.form_value, &["instance_type"]);

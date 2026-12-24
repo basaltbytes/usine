@@ -253,7 +253,9 @@ async fn hold_reads() -> (String, mpsc::UnboundedReceiver<String>) {
 
 #[tokio::test]
 async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
-    use crate::api::types::{ChangeTarget, ConfigurationReplacement, EditAndRetryRequest};
+    use crate::api::types::{
+        ChangeTarget, ConfigurationReplacement, ConfigurationWrite, EditAndRetryRequest,
+    };
     use crate::commands::RunActionKind;
     use std::time::Duration;
 
@@ -297,8 +299,17 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                 value: Some(json!({})),
                 text: None,
                 message: None,
-                save: None,
+                save: Some("save-1".into()),
                 position: None,
+            },
+        },
+        AppCommand::DeleteConfigurationEntity {
+            kind: "worker".into(),
+            identifier: "test".into(),
+            write: ConfigurationWrite {
+                expected: 17,
+                message: None,
+                save: Some("save-2".into()),
             },
         },
         AppCommand::SaveLoopText {
@@ -339,7 +350,12 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
         if yaml {
             actor.active_view.enter_loops(Some("main".into()));
         }
-        let config = matches!(command, AppCommand::SaveConfigurationEntity { .. });
+        let sent = match &command {
+            AppCommand::SaveConfigurationEntity { replacement, .. } => replacement.save.clone(),
+            AppCommand::DeleteConfigurationEntity { write, .. } => write.save.clone(),
+            _ => None,
+        };
+        let config = sent.is_some();
         if config {
             actor
                 .active_view
@@ -428,6 +444,9 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                         AppCommand::SaveConfigurationEntity { .. },
                         BackendEvent::ConfigurationEntitySaved { result: Ok(_), .. }
                     ) | (
+                        AppCommand::DeleteConfigurationEntity { .. },
+                        BackendEvent::ConfigurationEntityDeleted { result: Ok(_), .. }
+                    ) | (
                         AppCommand::RunAgainUnchanged { .. },
                         BackendEvent::RunAgainFinished { result: Ok(_), .. }
                     ) | (
@@ -437,6 +456,12 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                 )),
                 "{command:?}: {events:?}"
             );
+            let finished = events.iter().find_map(|event| match event {
+                BackendEvent::ConfigurationEntitySaved { save, .. }
+                | BackendEvent::ConfigurationEntityDeleted { save, .. } => save.clone(),
+                _ => None,
+            });
+            assert_eq!(finished, sent);
             assert_eq!(actor.config_save_in_flight, 0);
             if matches!(command, AppCommand::RunAction { .. }) {
                 actor.handle_change_notice(ChangeNotice {

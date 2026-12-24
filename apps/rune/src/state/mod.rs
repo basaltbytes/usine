@@ -82,9 +82,9 @@ pub use run::{
     RunDrawerState, RunDrawerTab, RunEditFormState, RunEditIntent, RunState,
 };
 pub use settings::{
-    AccessUiState, ConfigCatalogState, CreateEntityStep, EntityEditorState, HistoryUiState,
-    MembersUiState, PendingConnectionSwitch, StatisticsBreakdownTab, StatisticsUiState,
-    TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
+    AccessUiState, ConfigCatalogState, CreateEntityStep, EditorSlot, EntityEditorState,
+    HistoryUiState, MembersUiState, PendingConnectionSwitch, StatisticsBreakdownTab,
+    StatisticsUiState, TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
 };
 pub use sidebar::{CONVERSATIONS, RUNNING, SidebarUiState};
 pub use task::{

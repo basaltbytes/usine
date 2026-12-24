@@ -151,6 +151,20 @@ pub enum CreateEntityStep {
     Form,
 }
 
+/// An entity editor of the app. Each slot keeps its own [`EntityEditorState`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorSlot {
+    /// The editor of the settings pages.
+    Settings,
+    /// The editor of a loop's source on **Loops**.
+    LoopSource,
+}
+
+impl EditorSlot {
+    /// The source comes first: it is only open while **Loops** is on screen.
+    pub const ALL: [Self; 2] = [Self::LoopSource, Self::Settings];
+}
+
 /// Shared state for viewing, creating, editing, saving, conflict-resolving, and deleting
 /// configuration entities across settings, agents, workers, repositories, projects, and bindings.
 #[derive(Clone, Debug)]
@@ -173,6 +187,7 @@ pub struct EntityEditorState {
     pub lane_rects: HashMap<usize, [f32; 4]>,
     pub lane_drop_slot: Option<usize>,
     pub saving: bool,
+    /// The ID of the pending save or deletion.
     pub save_id: Option<String>,
     pub save_progress: Option<String>,
     pub write_error: Option<ConfigurationWriteError>,
@@ -189,7 +204,8 @@ pub struct EntityEditorState {
     pub draft_error: Option<String>,
     pub draft_problems: Vec<ConfigProblem>,
     pub create_name_input: TextEdit,
-    pub create_probing: bool,
+    /// The name whose check is pending.
+    pub create_probe: Option<String>,
     pub create_probe_error: Option<String>,
     pub create_head: Option<u64>,
     pub create_project_scope: Option<String>,
@@ -233,7 +249,7 @@ impl Default for EntityEditorState {
             draft_error: None,
             draft_problems: Vec::new(),
             create_name_input: TextEdit::default(),
-            create_probing: false,
+            create_probe: None,
             create_probe_error: None,
             create_head: None,
             create_project_scope: None,
@@ -246,6 +262,12 @@ impl Default for EntityEditorState {
 impl EntityEditorState {
     pub fn has_unsaved_changes(&self) -> bool {
         self.dirty && !self.saving
+    }
+
+    /// Whether a save or a deletion is pending. The fields are read-only until the server answers,
+    /// because the answer can close the editor.
+    pub fn is_writing(&self) -> bool {
+        self.saving || self.deleting
     }
 
     pub fn reset_check(&mut self) {
@@ -436,6 +458,62 @@ pub struct ConfigCatalogState {
 }
 
 impl AppState {
+    pub fn editor(&self, slot: EditorSlot) -> &EntityEditorState {
+        match slot {
+            EditorSlot::Settings => &self.entity_editor,
+            EditorSlot::LoopSource => &self.loops_ui.source,
+        }
+    }
+
+    pub fn editor_mut(&mut self, slot: EditorSlot) -> &mut EntityEditorState {
+        match slot {
+            EditorSlot::Settings => &mut self.entity_editor,
+            EditorSlot::LoopSource => &mut self.loops_ui.source,
+        }
+    }
+
+    /// Returns the editor that `(kind, identifier)` is open in.
+    pub(super) fn editor_for(&self, kind: &str, identifier: &str) -> Option<EditorSlot> {
+        EditorSlot::ALL.into_iter().find(|slot| {
+            let ed = self.editor(*slot);
+            ed.kind == kind && ed.identifier == identifier
+        })
+    }
+
+    /// Returns the editor that waits for the save or the deletion with the ID `save`.
+    pub(super) fn editor_of_write(&self, save: Option<&str>) -> Option<EditorSlot> {
+        let save = save?;
+        EditorSlot::ALL
+            .into_iter()
+            .find(|slot| self.editor(*slot).save_id.as_deref() == Some(save))
+    }
+
+    /// Returns whether leaving the page would lose the edits in `slot`. The source of a loop closes
+    /// with its page, so its edits are at risk until the server accepts them.
+    pub(super) fn leaving_loses_edits(&self, slot: EditorSlot) -> bool {
+        let ed = self.editor(slot);
+        match slot {
+            EditorSlot::Settings => ed.has_unsaved_changes(),
+            EditorSlot::LoopSource => ed.dirty,
+        }
+    }
+
+    /// Checks whether `identifier` is free for the entity that the settings editor creates. The
+    /// editor accepts only the reply for this name.
+    pub(crate) fn probe_entity_name(&mut self, kind: String, identifier: String) {
+        let ed = &mut self.entity_editor;
+        ed.create_probe = Some(identifier.clone());
+        ed.create_probe_error = None;
+        self.send(AppCommand::ProbeConfigurationEntity { kind, identifier });
+    }
+
+    /// Returns the editor whose unsaved edits hold a navigation back.
+    pub fn held_editor(&self) -> Option<EditorSlot> {
+        EditorSlot::ALL
+            .into_iter()
+            .find(|slot| self.editor(*slot).leave_guard.is_some())
+    }
+
     pub(super) fn open_entity_history(&mut self, route: Route, kind: &str, identifier: &str) {
         self.history_ui = HistoryUiState {
             project: route.active_project().map(str::to_owned),

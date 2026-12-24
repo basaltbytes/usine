@@ -15,15 +15,15 @@ pub(super) fn mount_entity_leave_guard_dialog(
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) {
-    if state.entity_editor.leave_guard.is_none() {
+    let Some(slot) = state.held_editor() else {
         return;
-    }
+    };
 
     let footer = dialog_footer(vec![
         Button::new("Stay")
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Regular)
-            .on_press(|s: &mut AppState| s.entity_editor.leave_guard = None)
+            .on_press(move |s: &mut AppState| s.editor_mut(slot).leave_guard = None)
             .build(&theme.kit)
             .key("entity-leave-guard-stay-btn"),
         Button::new("Discard & leave")
@@ -38,7 +38,7 @@ pub(super) fn mount_entity_leave_guard_dialog(
         .open(true)
         .fit()
         .body_padded(true)
-        .on_close(|s: &mut AppState| s.entity_editor.leave_guard = None)
+        .on_close(move |s: &mut AppState| s.editor_mut(slot).leave_guard = None)
         .child(
             text("You have unsaved configuration changes. Leaving this page will discard them.")
                 .font(theme.kit.ty.ui)

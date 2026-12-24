@@ -89,13 +89,13 @@ fn an_unsaved_source_holds_back_a_loop_of_the_same_project() {
         click(&mut rt, "entity-source-textarea-loop-core_implement");
         rt.paste("# Mine");
         frame(&mut rt);
-        let text = rt.state.entity_editor.source_input.text.clone();
+        let text = rt.state.loops_ui.source.source_input.text.clone();
         assert!(text.contains("# Mine"));
 
         call(&mut rt, REVIEW);
         click(&mut rt, "entity-leave-guard-stay-btn");
-        assert_eq!(rt.state.entity_editor.source_input.text, text);
-        assert!(rt.state.entity_editor.has_unsaved_changes());
+        assert_eq!(rt.state.loops_ui.source.source_input.text, text);
+        assert!(rt.state.loops_ui.source.has_unsaved_changes());
 
         call(&mut rt, REVIEW);
         click(&mut rt, "entity-leave-guard-discard-btn");

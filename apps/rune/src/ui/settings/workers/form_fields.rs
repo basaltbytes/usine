@@ -1,16 +1,16 @@
 //! Shared worker form field controls: nested text field, provisioner API keys editor, and timings.
 
-use rune::{Cursor, El, TextEdit, col, row, text};
+use rune::{El, TextEdit, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, TextInput};
 use serde_json::{Map, Value, json};
 
-use super::helpers::dynamic_api_key_providers;
+use super::helpers::{dynamic_api_key_providers, provider_suggestion};
 use super::serialize::{
     ensure_worker_object, get_path, get_path_str, invalid_numeric_message, set_nested_value,
 };
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{INSPECTOR_PILL_MAX_W, Pill, surface_card};
+use crate::ui::components::surface_card;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{field_block, field_problem, status_pill};
 
@@ -28,7 +28,7 @@ pub(super) fn nested_text_field(
     theme: &UsineTheme,
 ) -> El {
     let ed = &state.entity_editor;
-    let busy = ed.saving;
+    let busy = ed.is_writing();
     let joined = path.join(".");
     let input_key = format!("worker.{joined}");
     let current = get_path_str(&ed.form_value, path);
@@ -98,7 +98,7 @@ pub(super) fn provisioner_api_keys_editor(
     theme: &UsineTheme,
 ) -> El {
     let ed = &state.entity_editor;
-    let busy = ed.saving;
+    let busy = ed.is_writing();
     let safe_w = sanitize_key_segment(worker_name);
 
     let existing: Vec<(String, String)> = get_path(&ed.form_value, &["provisioner", "api_keys"])
@@ -172,21 +172,18 @@ pub(super) fn provisioner_api_keys_editor(
         for (idx, (id, label)) in suggested.into_iter().enumerate() {
             let pid_k = pid_key.clone();
             let chosen = id.clone();
-            chips = chips.child(
-                Pill::choice(format!("{label} ({id})"), false, theme)
-                    .max_w(INSPECTOR_PILL_MAX_W)
-                    .build(theme)
-                    .key(format!("worker-prov-apikey-sug-{safe_w}-{idx}"))
-                    .role("button")
-                    .label(format!("Select provider {label}"))
-                    .cursor(Cursor::Pointer)
-                    .focusable(true)
-                    .on_press(move |s: &mut AppState| {
-                        s.entity_editor
-                            .form_inputs
-                            .insert(pid_k.clone(), TextEdit::new(chosen.clone()));
-                    }),
-            );
+            chips = chips.child(provider_suggestion(
+                format!("worker-prov-apikey-sug-{safe_w}-{idx}"),
+                format!("{label} ({id})"),
+                format!("Select provider {label}"),
+                busy,
+                move |s: &mut AppState| {
+                    s.entity_editor
+                        .form_inputs
+                        .insert(pid_k.clone(), TextEdit::new(chosen.clone()));
+                },
+                theme,
+            ));
         }
         rows = rows.child(chips);
     }
