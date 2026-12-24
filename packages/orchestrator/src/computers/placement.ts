@@ -140,7 +140,7 @@ export const computerPlacement = (
           // The link goes on reading when it waits to add a message of this turn.
           yield* Queue.shutdown(messages);
           // The computer stops the turn even when the turn has no bytes left.
-          yield* Effect.flatMap(linkFrame({ _tag: "CloseSeat", turn: turn.id }), link.send);
+          if ((yield* Ref.get(registered.bytes)) <= LINK_MAX_TURN_BYTES) yield* Effect.flatMap(linkFrame({ _tag: "CloseSeat", turn: turn.id }), link.send);
         }),
     );
     yield* sendWithin(linked, {
