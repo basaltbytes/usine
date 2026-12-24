@@ -32,6 +32,8 @@ export const turnView = (turn: Turn): typeof TurnView.Type => ({
   message: turn.message,
   reply: turn.reply,
   queuedAt: turn.queuedAt,
+  place: turn.place,
+  ranOn: Option.getOrNull(turn.ranOn),
   state: turn.state,
 });
 

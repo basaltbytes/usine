@@ -1,0 +1,244 @@
+import { AgentCapacityError, AgentResultError, WorkingDirectory } from "@usine/agents/runtime";
+import {
+  hostToolSet,
+  type HostToolSet,
+  LinkedComputer,
+  type RunSupervisorTurn,
+  type SeatRequest,
+  type SupervisorPlacementService,
+  type SupervisorReply,
+  SupervisorSeat,
+  type SupervisorTurn,
+  SupervisorTurnError,
+  SupervisorUnavailable,
+} from "@usine/agents/supervisor";
+import type { BrainSpec } from "@usine/core/agent/brain";
+import {
+  type AgentSessionEvent,
+  HarnessSession,
+  SessionTokensUpdated,
+} from "@usine/core/agent/session";
+import type { ComputerName, HarnessReport } from "@usine/core/computer";
+import type { Turn } from "@usine/core/conversation";
+import type { TurnMessage } from "@usine/api/computer/link";
+import { WorkerName } from "@usine/core/worker";
+import { type Cause, Effect, Option, Queue, Ref, type Schema } from "effect";
+import type { ComputerLink } from "./link.ts";
+
+/** The worker name that a turn on a member's computer carries in logs. */
+const COMPUTER_WORKER = WorkerName.make("computer");
+
+/** The failure of a turn whose computer went away. */
+export const disconnectedMessage = (name: ComputerName) =>
+  `${name} disconnected before the answer was complete.`;
+
+const unavailable = (message: string) => SupervisorUnavailable.make({ message });
+
+/** Why the harness of `report` can't run a turn on `name`, or `None` when it can. */
+const harnessRefusal = (name: ComputerName, report: HarnessReport): Option.Option<string> => {
+  const { harness, found, meetsMinimum, minimumVersion, signedIn } = report;
+  if (!found) return Option.some(`${harness} isn't installed on ${name}.`);
+  if (!meetsMinimum)
+    return Option.some(`${harness} on ${name} is older than ${minimumVersion}. Update it there.`);
+  return signedIn ? Option.none() : Option.some(`${harness} isn't signed in on ${name}.`);
+};
+
+/**
+ * The supervisor placement of `turn`, which runs `brain`, on the computer of its member, over that computer's open
+ * `link`. The computer's own usine process runs the harness there; this side sends it the turn,
+ * runs the tool calls that it forwards, and passes on its events. When the link closes, the turn
+ * fails.
+ */
+export const computerPlacement = (
+  link: ComputerLink,
+  turn: Pick<Turn, "id" | "conversation">,
+  brain: BrainSpec,
+): SupervisorPlacementService<"computer"> => {
+  const nameNow = Effect.map(Ref.get(link.computer), ({ name }) => name);
+
+  const open = Effect.fn("SupervisorComputerLink.open")(function* (request: SeatRequest) {
+    yield* Effect.annotateCurrentSpan({
+      computer: link.id,
+      turn: turn.id,
+      harness: request.harness,
+      sources: request.sources.length,
+    });
+    const name = yield* nameNow;
+    const messages = yield* Effect.acquireRelease(
+      Effect.gen(function* () {
+        const queue = yield* Queue.unbounded<TurnMessage, Cause.Done>();
+        // A link that closed before this turn registered has no one left to end its queue.
+        if (!link.isOpen()) yield* Queue.end(queue);
+        else link.turns.set(turn.id, { messages: queue, sources: request.sources });
+        return queue;
+      }),
+      () =>
+        Effect.gen(function* () {
+          link.turns.delete(turn.id);
+          yield* link.send({ _tag: "CloseSeat", turn: turn.id });
+        }),
+    );
+    yield* link.send({
+      _tag: "OpenSeat",
+      turn: turn.id,
+      conversation: turn.conversation,
+      session: request.conversation,
+      brain,
+      saved: request.saved,
+      sources: request.sources.map(({ repository, revision }) => ({ repository, revision })),
+      attachments: request.attachments.map(({ reference }) => reference),
+    });
+    const answer = yield* Queue.take(messages).pipe(
+      Effect.mapError(() => unavailable(disconnectedMessage(name))),
+    );
+    if (answer._tag === "SeatRefused") {
+      yield* Effect.logWarning("A computer refused a supervisor turn", {
+        computer: link.id,
+        turn: turn.id,
+        reason: answer.message,
+      });
+      return yield* unavailable(answer.message);
+    }
+    if (answer._tag !== "SeatOpened")
+      return yield* unavailable(`${name} answered out of turn. Update usine on it.`);
+    yield* Effect.logInfo("Opened a supervisor turn on a member's computer", {
+      computer: link.id,
+      turn: turn.id,
+      harness: request.harness,
+      restored: answer.restored,
+    });
+    return SupervisorSeat.make({
+      host: LinkedComputer.make({ name }),
+      placement: "computer",
+      worker: COMPUTER_WORKER,
+      cwd: WorkingDirectory.make(answer.cwd),
+      environment: {},
+      credential: "host-login",
+      restored: answer.restored,
+    });
+  });
+
+  const run = Effect.fn("SupervisorComputerLink.run")(function* (
+    request: SupervisorTurn,
+    { tools }: HostToolSet,
+    observe: (event: AgentSessionEvent) => Effect.Effect<void>,
+  ) {
+    yield* Effect.annotateCurrentSpan({ computer: link.id, turn: turn.id, tools: tools.length });
+    const sessionId = Option.some(request.session);
+    const spent = yield* Ref.make(request.usage);
+    const failed = Effect.fnUntraced(function* (
+      reason: AgentCapacityError | AgentResultError,
+      reported: Option.Option<SessionTokensUpdated> = Option.none(),
+    ) {
+      const last = yield* Ref.get(spent);
+      return yield* SupervisorTurnError.make({
+        sessionId: request.session,
+        reason,
+        usage: Option.orElse(reported, () => last),
+        message: reason.message,
+      });
+    });
+    const lost = Effect.flatMap(nameNow, (name) =>
+      failed(AgentResultError.make({ sessionId, message: disconnectedMessage(name) })),
+    );
+    const registered = link.turns.get(turn.id);
+    if (registered === undefined) return yield* lost;
+    const call = Effect.fn("SupervisorComputerLink.call")(function* (
+      called: Extract<TurnMessage, { readonly _tag: "ToolCalled" }>,
+    ) {
+      yield* Effect.annotateCurrentSpan({ turn: turn.id, tool: called.tool });
+      const tool = tools.find(({ name }) => name === called.tool);
+      const result =
+        tool === undefined
+          ? { isError: true, text: `This turn has no tool ${called.tool}` }
+          : yield* tool.call(called.input, called.callId);
+      yield* link.send({ _tag: "ToolReturned", turn: turn.id, call: called.call, ...result });
+    });
+    yield* link.send({
+      _tag: "RunTurn",
+      turn: turn.id,
+      prompt: request.message,
+      usage: request.usage,
+      tools: tools.map(({ name, group, description, parameters }) => ({
+        name,
+        ...(group === undefined ? {} : { group }),
+        description,
+        // SAFETY: a JSON Schema document is a JSON object; the frame's schema checks it.
+        parameters: parameters as Record<string, Schema.Json>,
+      })),
+    });
+    const events: Array<AgentSessionEvent> = [];
+    while (true) {
+      const message = yield* Effect.option(Queue.take(registered.messages));
+      if (Option.isNone(message)) return yield* lost;
+      const { value } = message;
+      switch (value._tag) {
+        case "TurnEmitted":
+          events.push(value.event);
+          if (value.event._tag === "SessionTokensUpdated")
+            yield* Ref.set(spent, Option.some(value.event));
+          yield* observe(value.event);
+          break;
+        case "ToolCalled":
+          yield* Effect.forkScoped(call(value));
+          break;
+        case "TurnAnswered":
+          return {
+            message: value.message,
+            // A session is reopened only on the computer that saved it.
+            saved: HarnessSession.make({ ...value.session, computer: Option.some(link.id) }),
+            usage: value.usage,
+            events,
+          } satisfies SupervisorReply;
+        case "TurnFailed":
+          return yield* failed(
+            Option.match(value.limit, {
+              onNone: () => AgentResultError.make({ sessionId, message: value.message }),
+              onSome: ({ resetsAt }) =>
+                AgentCapacityError.make({ sessionId, message: value.message, resetsAt }),
+            }),
+            value.usage,
+          );
+        default:
+          return yield* failed(
+            AgentResultError.make({
+              sessionId,
+              message: "The computer answered out of turn. Update usine on it.",
+            }),
+          );
+      }
+    }
+  }, Effect.scoped);
+  const runTurn: RunSupervisorTurn = (request, tools, observe) =>
+    Effect.isEffect(tools)
+      ? Effect.flatMap(hostToolSet(tools), (bound) => run(request, bound, observe))
+      : run(request, tools, observe);
+
+  const connected = Effect.map(nameNow, (name) =>
+    link.isOpen() ? Option.none() : Option.some(unavailable(`${name} isn't connected.`)),
+  );
+  return {
+    kind: "computer",
+    tools: "read",
+    // Only the turns of the computer's own member get this placement.
+    refusal: () => Option.none(),
+    unavailable: connected,
+    checked: connected,
+    brainUnavailable: Effect.fn("SupervisorComputerLink.brainUnavailable")(function* ({
+      harness,
+    }: BrainSpec) {
+      const { name, harnesses } = yield* Ref.get(link.computer);
+      const report = harnesses.find((candidate) => candidate.harness === harness);
+      return Option.map(
+        report === undefined
+          ? Option.some(`${name} can't run ${harness}.`)
+          : harnessRefusal(name, report),
+        unavailable,
+      );
+    }),
+    open,
+    run: runTurn,
+    // The harness saves its sessions in its own home on the computer.
+    save: () => Effect.void,
+  };
+};

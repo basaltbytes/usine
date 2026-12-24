@@ -3,7 +3,11 @@ import type { NativeSession, Start } from "@usine/agents/harness/contract";
 import { Harnesses } from "@usine/agents/harness/registry";
 import type { HarnessRuntime } from "@usine/agents/harness/node";
 import { ExecShell } from "@usine/agents/child-host";
-import { SupervisorSeat, type SupervisorPlacementService } from "@usine/agents/supervisor";
+import {
+  runSupervisorTurn,
+  SupervisorSeat,
+  type SupervisorPlacementService,
+} from "@usine/agents/supervisor";
 import { WorkerName } from "@usine/core/worker";
 import { WorkingDirectory, SessionResult } from "@usine/agents/runtime";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
@@ -45,6 +49,7 @@ export const available: SupervisorPlacementService = {
   checked: Effect.succeedNone,
   brainUnavailable: () => Effect.succeedNone,
   open: () => Effect.succeed(seat),
+  run: runSupervisorTurn,
   save: () => Effect.void,
 };
 

@@ -28,7 +28,9 @@ import type {
   PermissionRequestId,
 } from "@usine/core/permission-request";
 import { Context, type Effect, type Option } from "effect";
+import type { ComputerNotFound } from "../computers/computers.ts";
 import type { Actor } from "./permissions/acting.ts";
+import type { PlaceRequest } from "./places.ts";
 import type {
   NotGrantable,
   PermissionRequestNotFound,
@@ -46,6 +48,7 @@ import type {
   SupervisorNotReady,
   SupervisorStatus,
   TurnNotFound,
+  TurnNotWaiting,
   UnknownProject,
 } from "./model.ts";
 
@@ -74,6 +77,10 @@ export interface MessageRequest {
   readonly format: MessageFormat;
   readonly body: MessageBody;
   readonly reply: MessageFormat;
+  /** Where the conversation's turns run from this message on; absent keeps its place. */
+  readonly place?: PlaceRequest | undefined;
+  /** Set for a message that usine posts for a rule. */
+  readonly automatic?: true | undefined;
 }
 
 /** What a member sends to start a conversation. */
@@ -147,12 +154,14 @@ export class Conversations extends Context.Service<
       | AccessDenied
       | SupervisorNotReady
       | UnknownProject
+      | ComputerNotFound
       | ConversationStoreError
       | InvalidAttachment
     >;
     readonly upload: (
       id: ConversationId,
       file: AttachmentUpload,
+      member: GitHubUserId,
     ) => Effect.Effect<
       Attachment,
       | AccessDenied
@@ -188,10 +197,11 @@ export class Conversations extends Context.Service<
       | AccessDenied
       | ConversationNotFound
       | SupervisorNotReady
+      | ComputerNotFound
       | ConversationStoreError
     >;
     /**
-     * Cancels a queued turn, or stops a running one and keeps its events. Returns the turn once
+     * Cancels a queued or waiting turn, or stops a running one and keeps its events. Returns the turn once
      * its end is stored: canceled, or the state it reached first.
      */
     readonly cancel: (
@@ -201,6 +211,23 @@ export class Conversations extends Context.Service<
     ) => Effect.Effect<
       Turn,
       AccessDenied | ConversationNotFound | TurnNotFound | ConversationStoreError | TurnConflict
+    >;
+    /**
+     * Queues a turn that waits for a computer to run on the instance instead. Needs `operate`, and
+     * a supervisor on the instance that the caller can post to. The conversation keeps its place.
+     */
+    readonly move: (
+      id: ConversationId,
+      turn: TurnId,
+      by: OperatorLogin,
+    ) => Effect.Effect<
+      Turn,
+      | AccessDenied
+      | ConversationNotFound
+      | TurnNotFound
+      | TurnNotWaiting
+      | SupervisorNotReady
+      | ConversationStoreError
     >;
     /**
      * Applies `by`'s answer to a permission request of the conversation once, as

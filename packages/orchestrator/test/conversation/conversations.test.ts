@@ -111,13 +111,13 @@ describe("conversations with the supervisor", () => {
           assert.deepStrictEqual(file.data, image.data);
           yield* until(id, (turns) => turns[0]?.state._tag === "Succeeded");
           const viewerOnly = Effect.provideService(RequestPermissions, viewer);
-          const denied = yield* service.upload(id, logFile).pipe(viewerOnly, Effect.flip);
+          const denied = yield* service.upload(id, logFile, ada.id).pipe(viewerOnly, Effect.flip);
           assert.strictEqual(denied._tag, "AccessDenied");
           const hidden = yield* service
             .attachment(id, file.reference.id)
             .pipe(Effect.provideService(RequestPermissions, []), Effect.flip);
           assert.strictEqual(hidden._tag, "ConversationNotFound");
-          const ref = yield* service.upload(id, { ...logFile, mediaType: "image/png" });
+          const ref = yield* service.upload(id, { ...logFile, mediaType: "image/png" }, ada.id);
           assert.strictEqual(ref.mediaType, "application/octet-stream");
           const follow = (attachment: typeof ref) => ({
             ...message("Read"),
@@ -756,6 +756,7 @@ describe("conversations with the supervisor", () => {
         checked: Effect.succeedSome(missing),
         brainUnavailable: () => Effect.die("A sandbox that can't run checks no credential"),
         open: () => Effect.die("The test opens no sandbox"),
+        run: () => Effect.die("The test opens no sandbox"),
         save: () => Effect.die("The test opens no sandbox"),
       };
       const setups: ReadonlyArray<[Setup, string]> = [
@@ -773,7 +774,7 @@ describe("conversations with the supervisor", () => {
           );
           const refused = yield* service.start(request("Hello"), as(ada)).pipe(Effect.flip);
           assert.strictEqual(refused._tag, "SupervisorNotReady");
-          const upload = yield* service.upload(id, logFile).pipe(Effect.flip);
+          const upload = yield* service.upload(id, logFile, ada.id).pipe(Effect.flip);
           assert.strictEqual(upload._tag, "SupervisorNotReady");
           assert.strictEqual(upload.message, reason);
         }).pipe(asOperator, Effect.provide(layer));
@@ -969,7 +970,7 @@ describe("the supervisor on an instance with a local worker", () => {
           assert.strictEqual(refusedStart._tag, "SupervisorNotReady");
           assert.strictEqual(refusedStart.message, reason);
           const id = answered.conversation.id;
-          const refusedUpload = yield* service.upload(id, logFile).pipe(Effect.flip);
+          const refusedUpload = yield* service.upload(id, logFile, ada.id).pipe(Effect.flip);
           assert.strictEqual(refusedUpload._tag, "SupervisorNotReady");
           assert.strictEqual(refusedUpload.message, reason);
           const refusedPost = yield* service

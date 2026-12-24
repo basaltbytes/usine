@@ -1,7 +1,13 @@
 import type { OperatorLogin } from "@usine/core/operator";
 import type { ConfigurationEntityId } from "@usine/core/configuration";
-import { SupervisorPlacement } from "@usine/agents/supervisor";
-import { AccessDenied, type Permission, permits, RequestPermissions } from "@usine/core/access";
+import {
+  AccessDenied,
+  type GitHubUserId,
+  type Permission,
+  permits,
+  RequestPermissions,
+} from "@usine/core/access";
+import { instancePlace, type Place } from "@usine/core/computer";
 import {
   anchorOf,
   AttachmentId,
@@ -17,6 +23,7 @@ import {
   isOpen,
   MemberPost,
   TurnId,
+  turnPlace,
   defaultFormat,
 } from "@usine/core/conversation";
 import { EnginePersistenceError } from "@usine/engine/engine";
@@ -27,12 +34,8 @@ import type { ConversationRequest, MessageRequest, Poster } from "./service.ts";
 import { storedAttachment } from "./attachments.ts";
 import type { EventJournal } from "./events/events.ts";
 import type { EventMessage } from "./events/plan.ts";
-import {
-  InvalidAttachment,
-  SupervisorNotReady,
-  type SupervisorStatus,
-  UnknownProject,
-} from "./model.ts";
+import type { Places } from "./places.ts";
+import { InvalidAttachment, UnknownProject } from "./model.ts";
 import {
   ConversationNotFound,
   type ConversationStore,
@@ -60,31 +63,11 @@ export interface QueuedMessage {
 export const posting = Effect.fn("Conversations.posting")(function* (
   store: ConversationStore["Service"],
   instances: CurrentInstance["Service"],
-  status: Effect.Effect<SupervisorStatus>,
+  places: Pick<Places, "placeOf" | "requireAt" | "hasComputer">,
 ) {
-  const placement = yield* SupervisorPlacement;
   const digest = yield* Digest.Digest;
   const newId = (yield* SecureRandom.SecureRandom).uuidV4();
   const now = DateTime.now;
-  const requireReady = Effect.gen(function* () {
-    const current = yield* status;
-    if (current._tag === "SupervisorReady") return;
-    yield* Effect.logInfo("Supervisor message refused: setup required", {
-      reason: current.reason,
-    });
-    return yield* SupervisorNotReady.make({ message: current.reason });
-  });
-  /** Refuses a member whom the supervisor's placement doesn't admit, before anything is stored. */
-  const requireAdmitted = Effect.gen(function* () {
-    const grants = yield* RequestPermissions;
-    const refusal = placement.refusal(grants);
-    if (Option.isNone(refusal)) return;
-    yield* Effect.logInfo("Supervisor message refused: the placement doesn't admit the member", {
-      placement: placement.kind,
-      reason: refusal.value.message,
-    });
-    return yield* SupervisorNotReady.make({ message: refusal.value.message });
-  });
   const requireOn = Effect.fn("Conversations.requireOn")(function* (
     permission: Permission,
     conversation: Conversation,
@@ -169,15 +152,39 @@ export const posting = Effect.fn("Conversations.posting")(function* (
         )
       : Effect.succeed([]);
 
+  /**
+   * Returns the place that `message` sets for the conversation, if any. Refuses a message whose
+   * turn can't run at its place, which is `current` without one.
+   */
+  const placeFor = Effect.fn("Conversations.placeFor")(function* (
+    { automatic, place: requested }: MessageRequest,
+    current: Place,
+    member: GitHubUserId,
+  ) {
+    const place = yield* Effect.transposeOption(
+      Option.map(Option.fromUndefinedOr(requested), (request) => places.placeOf(request, member)),
+    );
+    yield* places.requireAt(
+      automatic === true
+        ? instancePlace
+        : turnPlace(
+            Option.getOrElse(place, () => current),
+            member,
+          ),
+    );
+    return place;
+  });
   const upload = Effect.fn("Conversations.upload")(function* (
     id: ConversationId,
     input: AttachmentUpload,
+    member: GitHubUserId,
   ) {
     yield* Effect.annotateCurrentSpan({ conversation: id });
     const record = yield* readable(id);
     yield* requireOn("operate", record.conversation);
-    yield* requireReady;
-    yield* requireAdmitted;
+    // A member with a computer can choose it in the message that the upload is for.
+    const { place } = record.conversation;
+    if (!(yield* places.hasComputer(member))) yield* places.requireAt(turnPlace(place, member));
     const file = yield* makeFile(id, input);
     yield* store.upload(id, file);
     yield* Effect.logInfo("Stored conversation attachment", {
@@ -212,8 +219,8 @@ export const posting = Effect.fn("Conversations.posting")(function* (
       if (!config.projects.some(({ id }) => id === project))
         return yield* UnknownProject.make({ message: `Project ${project} doesn't exist.` });
     }
-    yield* requireReady;
-    yield* requireAdmitted;
+    const { place: _requested, ...message } = request.message;
+    const place = yield* placeFor(request.message, instancePlace, member.id);
     const anchor = yield* Effect.transposeOption(
       Option.map(request.anchor, ({ kind, reference }) => anchorOf(kind, reference)),
     ).pipe(Effect.provideService(Digest.Digest, digest));
@@ -268,9 +275,10 @@ export const posting = Effect.fn("Conversations.posting")(function* (
         turn: turnId,
         member,
         credential,
-        ...request.message,
+        ...message,
         body,
         at,
+        place,
       }),
       attachments,
     );
@@ -293,8 +301,8 @@ export const posting = Effect.fn("Conversations.posting")(function* (
     yield* Effect.annotateCurrentSpan({ conversation: id, member: member.login });
     const record = yield* readable(id);
     yield* requireOn("operate", record.conversation);
-    yield* requireReady;
-    yield* requireAdmitted;
+    const { place: _requested, ...content } = message;
+    const place = yield* placeFor(message, record.conversation.place, member.id);
     yield* filesFor(id, message.body);
     const newTurn = yield* newId;
     const turnId = TurnId.make(newTurn);
@@ -305,8 +313,9 @@ export const posting = Effect.fn("Conversations.posting")(function* (
         turn: turnId,
         member,
         credential,
-        ...message,
+        ...content,
         at,
+        place,
       }),
     );
 
@@ -372,6 +381,7 @@ export const posting = Effect.fn("Conversations.posting")(function* (
             "AccessDenied",
             "SupervisorNotReady",
             "UnknownProject",
+            "ComputerNotFound",
             "ConversationNotFound",
             "InvalidAttachment",
           ],

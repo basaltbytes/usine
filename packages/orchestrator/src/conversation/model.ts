@@ -174,6 +174,12 @@ export class TurnNotFound extends Schema.TaggedError<
   turn: TurnId,
 }) {}
 
+/** Only a turn that waits for a computer can move to the instance. */
+export class TurnNotWaiting extends Schema.TaggedError<
+  TurnNotWaiting,
+  Brand.Brand<"@usine/orchestrator/conversation/model/TurnNotWaiting">
+>("@usine/orchestrator/TurnNotWaiting")("TurnNotWaiting", { turn: TurnId }) {}
+
 /** A project scope that the instance doesn't configure. */
 export class UnknownProject extends Schema.TaggedError<
   UnknownProject,

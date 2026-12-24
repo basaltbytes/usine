@@ -1,7 +1,6 @@
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import type { Start } from "@usine/agents/harness/contract";
 import {
-  runSupervisorTurn,
   SupervisorPlacement,
   type SupervisorPlacementService,
   type SupervisorSeat,
@@ -25,6 +24,8 @@ import { ProjectId } from "@usine/core/project";
 import { CommitSha } from "@usine/core/repository";
 import { Effect, Layer, Option, Ref } from "effect";
 import { Toolkit } from "effect/ai";
+import { computersLayer } from "../../src/computers/computers.ts";
+import { memoryComputerStoreLayer } from "../../src/computers/memory.ts";
 import { TurnAccess, TurnAccessError, type TurnRequests } from "../../src/conversation/access.ts";
 import {
   type ConversationRequest,
@@ -94,7 +95,7 @@ const access = (
           grants: turnGrants(scope, current),
           needsYou: ['{"_tag":"ApprovalNeed","runId":"run-1"}'],
           needsTotal: 3,
-          run: (turn, observe) =>
+          run: (run, turn, observe) =>
             Effect.gen(function* () {
               const { message, seat } = turn;
               observed.push({ message, seat, outcomes: requests.outcomes });
@@ -102,7 +103,7 @@ const access = (
               yield* Effect.forEach(pending, (call, index) =>
                 requests.call(call, Option.some(`call-${index}`)).pipe(Effect.orDie),
               );
-              return yield* runSupervisorTurn(turn, Toolkit.empty, observe);
+              return yield* run(turn, Toolkit.empty, observe);
             }),
         };
       }),
@@ -151,6 +152,7 @@ export const conversations = (
     const current = yield* Ref.make(loaded);
     const layer = conversationsLayer.pipe(
       Layer.provideMerge(permissionsLayer),
+      Layer.provideMerge(computersLayer.pipe(Layer.provide(memoryComputerStoreLayer))),
       Layer.provide(
         Layer.mergeAll(
           store,

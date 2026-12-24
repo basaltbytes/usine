@@ -1,5 +1,6 @@
 import type { Harnesses, UnknownHarnessError } from "@usine/agents/harness/registry";
 import type {
+  RunSupervisorTurn,
   SupervisorReply,
   SupervisorTurn,
   SupervisorTurnError,
@@ -48,11 +49,12 @@ export interface MemberTurns {
   /** How many needs-you entries the turn can read in all. */
   readonly needsTotal: number;
   /**
-   * Runs `turn` with the read operator tools that the turn's grants and the posting token's
+   * Runs `turn` through `run`, its placement's runner, with the read operator tools that the turn's grants and the posting token's
    * operation ceiling allow, and the operator tools that need more than `read`, whose calls go to
    * the turn's requests.
    */
   readonly run: (
+    run: RunSupervisorTurn,
     turn: SupervisorTurn,
     observe: (event: AgentSessionEvent) => Effect.Effect<void>,
   ) => Effect.Effect<SupervisorReply, SupervisorTurnError | UnknownHarnessError, Harnesses>;
