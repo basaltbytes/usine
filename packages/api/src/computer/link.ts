@@ -34,8 +34,11 @@ export const LINK_MAX_CALLS = 16;
 /** How many bytes the frames of one turn can have, in both directions together. More fails the turn. */
 export const LINK_MAX_TURN_BYTES = 256 * 1024 * 1024;
 
-/** How many turns can be open on one computer at once. */
+/** How many turns can run on one computer at once. The next ones wait until one ends. */
 export const LINK_MAX_TURNS = 16;
+
+/** How long a computer has to open a turn's seat, downloads included. */
+export const LINK_OPEN_MINUTES = 10;
 
 /** How many source archives one computer can download at once. */
 export const LINK_MAX_DOWNLOADS = 4;
@@ -81,6 +84,7 @@ const SessionMissing = Schema.TaggedStruct("SessionMissing", turn);
 /** The computer can't run the turn, such as with a harness that isn't signed in. */
 const SeatRefused = Schema.TaggedStruct("SeatRefused", { ...turn, message: Schema.NonEmptyString });
 
+/** The turn's harness reported `event`. The instance reads the turn's usage only from these. */
 const TurnEmitted = Schema.TaggedStruct("TurnEmitted", { ...turn, event: AgentSessionEvent });
 
 /** The harness called a tool, which runs on the instance. */
@@ -94,13 +98,10 @@ const ToolCalled = Schema.TaggedStruct("ToolCalled", {
   callId: Schema.OptionFromNullOr(Schema.String),
 });
 
-const usage = Schema.OptionFromNullOr(SessionTokensUpdated);
-
 const TurnAnswered = Schema.TaggedStruct("TurnAnswered", {
   ...turn,
   message: Schema.String,
   session: HarnessSession,
-  usage,
 });
 
 const TurnFailed = Schema.TaggedStruct("TurnFailed", {
@@ -110,7 +111,6 @@ const TurnFailed = Schema.TaggedStruct("TurnFailed", {
   limit: Schema.OptionFromNullOr(
     Schema.Struct({ resetsAt: Schema.OptionFromNullOr(Schema.DateTimeUtc) }),
   ),
-  usage,
 });
 
 /** What the computer says about one of its turns. */
@@ -155,8 +155,11 @@ export const ProtocolMismatch = Schema.TaggedStruct("ProtocolMismatch", {
 
 /** The instance ended the link for good. The computer doesn't open it again by itself. */
 const LinkEnded = Schema.TaggedStruct("LinkEnded", {
-  /** `replaced` by another process with this computer's ID, or `removed` by the member. */
-  reason: Schema.Literals(["replaced", "removed"]),
+  /**
+   * `replaced` by another process with this computer's ID, `removed` by the member, or `limit` for
+   * a new computer of a member who has `MAX_COMPUTERS`.
+   */
+  reason: Schema.Literals(["replaced", "removed", "limit"]),
 });
 
 const CheckHarnesses = Schema.TaggedStruct("CheckHarnesses", {});
@@ -179,7 +182,8 @@ const RunTurn = Schema.TaggedStruct("RunTurn", {
   prompt: Schema.NonEmptyString,
   /** Whether the harness resumes the `saved` session of `OpenSeat`, or starts a new one. */
   resume: Schema.Boolean,
-  usage,
+  /** The usage of the earlier turns, which the turn's own reports continue. */
+  usage: Schema.OptionFromNullOr(SessionTokensUpdated),
   tools: Schema.Array(ToolDefinition),
 });
 

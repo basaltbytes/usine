@@ -58,9 +58,16 @@ const limitOf = ({ reason }: SupervisorTurnError) =>
   reason._tag === "AgentCapacityError" ? Option.some({ resetsAt: reason.resetsAt }) : Option.none();
 
 /**
+ * How many turns this computer keeps: those that run, and as many that wait for one that stops. The
+ * instance sends the next turn as soon as one answered, which is before its harness has stopped.
+ */
+const MAX_KEPT_TURNS = 2 * LINK_MAX_TURNS;
+
+/**
  * Runs the turns that the instance sends over one link, which stop when the scope closes. Turns of
- * different conversations run at once; a turn waits until the previous one of its conversation
- * released the conversation's directory. It refuses a turn beyond `LINK_MAX_TURNS`.
+ * different conversations run at once, up to `LINK_MAX_TURNS`, and the next ones wait; a turn also
+ * waits until the previous one of its conversation released the conversation's directory. It
+ * refuses a turn beyond `MAX_KEPT_TURNS`.
  */
 export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnPlace, send: Send) {
   const { seats, downloads, instance } = place;
@@ -178,15 +185,9 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnP
         Effect.exit,
       );
       if (Exit.isSuccess(reply)) {
-        const { message, saved: reopened, usage: spent } = reply.value;
+        const { message, saved: session } = reply.value;
         yield* Effect.logInfo("A supervisor turn answered", { turn });
-        return yield* send({
-          _tag: "TurnAnswered",
-          turn,
-          message,
-          session: reopened,
-          usage: spent,
-        });
+        return yield* send({ _tag: "TurnAnswered", turn, message, session });
       }
       const failure = Cause.findErrorOption(reply.cause);
       const ended = Option.filter(failure, Schema.is(SupervisorTurnError));
@@ -199,7 +200,6 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnP
           onSome: ({ message }) => message,
         }),
         limit: Option.flatMap(ended, limitOf),
-        usage: Option.flatMap(ended, ({ usage: spent }) => spent),
       });
     },
     Effect.scoped,
@@ -209,23 +209,7 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnP
   /** Runs the turn of `request` until it ends or the instance closes it. */
   const start = (request: OpenSeat, opened: OpenTurn) =>
     execute(request, opened).pipe(
-      slots.withPermitsIfAvailable(1),
-      Effect.flatMap((ran) =>
-        Option.isSome(ran)
-          ? Effect.void
-          : Effect.logWarning("Refused a turn beyond the limit of this computer", {
-              turn: request.turn,
-              limit: LINK_MAX_TURNS,
-            }).pipe(
-              Effect.andThen(
-                send({
-                  _tag: "SeatRefused",
-                  turn: request.turn,
-                  message: `The computer already runs ${LINK_MAX_TURNS} turns. Try again when one ends.`,
-                }),
-              ),
-            ),
-      ),
+      slots.withPermit,
       Effect.raceFirst(Deferred.await(opened.closed)),
       Effect.ensuring(Effect.sync(() => open.delete(request.turn))),
     );
@@ -238,6 +222,17 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnP
           turn: request.turn,
           conversation: request.conversation,
         });
+      if (open.size >= MAX_KEPT_TURNS) {
+        yield* Effect.logWarning("Refused a turn beyond the limit of this computer", {
+          turn: request.turn,
+          limit: MAX_KEPT_TURNS,
+        });
+        return yield* send({
+          _tag: "SeatRefused",
+          turn: request.turn,
+          message: "The computer has too many turns. Try again when one ends.",
+        });
+      }
       const opened: OpenTurn = {
         closed: yield* Deferred.make<void>(),
         run: yield* Queue.dropping<RunTurn>(1),

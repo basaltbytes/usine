@@ -8,7 +8,7 @@ import {
   LINK_PROTOCOL,
   LINK_SILENCE_MILLIS,
 } from "@usine/api/computer/link";
-import type { ComputerId, ComputerName } from "@usine/core/computer";
+import { type ComputerId, type ComputerName, MAX_COMPUTERS } from "@usine/core/computer";
 import { Clock, Duration, Effect, Option, Queue, Random, Redacted, Ref } from "effect";
 import { Socket } from "effect/socket";
 import type { ServerOrigin } from "../deployment.ts";
@@ -33,6 +33,7 @@ const endedMessage = {
   replaced: "Another usine process connected as this computer, so this one stopped.",
   removed:
     "A member removed this computer from the instance. Start usine computer again to add it back.",
+  limit: `You already have ${MAX_COMPUTERS} computers on this instance. Remove one, then start usine computer again.`,
 } as const;
 
 /** Fails when the instance ends the link for good; every other message is the link's own. */

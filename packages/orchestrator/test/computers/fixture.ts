@@ -15,12 +15,12 @@ import {
   TextOutput,
   TokenCount,
 } from "@usine/core/agent/session";
-import { ComputerId, ComputerName, HarnessReport, SignInLabel } from "@usine/core/computer";
+import { ComputerId, ComputerName, HarnessReport, RanOn, SignInLabel } from "@usine/core/computer";
 import type { ConversationId, TurnMember } from "@usine/core/conversation";
 import { Effect, Exit, Option, Queue, Scope } from "effect";
 import { Computers } from "../../src/computers/computers.ts";
 import type { ConversationRecord } from "../../src/conversation/model.ts";
-import { operator, until } from "../conversation/fixture.ts";
+import { grace, operator, until } from "../conversation/fixture.ts";
 import { brain } from "../conversation/harness.ts";
 
 export const laptop = ComputerId.make("laptop");
@@ -52,6 +52,7 @@ type Requests = {
 export const connect = (
   member: TurnMember,
   admitted: Effect.Effect<boolean> = Effect.succeed(true),
+  { id = laptop, report = reportOf("Claude Max") } = {},
 ) =>
   Effect.gen(function* () {
     const computers = yield* Computers;
@@ -66,9 +67,9 @@ export const connect = (
           _tag: "Hello",
           protocol: LINK_PROTOCOL,
           version: "0.10.0",
-          computer: laptop,
+          computer: id,
           name: ComputerName.make(`${member.login}-laptop`),
-          harnesses: [reportOf("Claude Max")],
+          harnesses: [report],
         },
         {
           send: ({ message }) => {
@@ -89,9 +90,8 @@ export const connect = (
           return message as Requests[Tag];
         }
       }).pipe(Effect.timeout("5 seconds"), Effect.orDie);
-    /** Opens the next turn's seat, and returns the turn with what the instance asked for. */
-    const openSeat = Effect.gen(function* () {
-      const seat = yield* take("OpenSeat");
+    /** Opens the turn's `seat`, and returns it with what the instance asked for. */
+    const accept = Effect.fn(function* (seat: Requests["OpenSeat"]) {
       yield* say({
         _tag: "SeatOpened",
         turn: seat.turn,
@@ -101,8 +101,9 @@ export const connect = (
       const run = yield* take("RunTurn");
       return { seat, run };
     });
-    const answer = Effect.fn(function* (text: string, tokens: number) {
-      const { seat, run } = yield* openSeat;
+    const openSeat = Effect.flatMap(take("OpenSeat"), accept);
+    /** Answers the turn of `seat` with `text`. */
+    const reply = Effect.fn(function* (seat: Requests["OpenSeat"], text: string, tokens: number) {
       const session = RoleSession.make({
         id: seat.session,
         role: supervisor.name,
@@ -113,7 +114,18 @@ export const connect = (
         id: HarnessSessionId.make("laptop-session"),
         cwd: "/laptop",
       });
-      const usage = SessionTokensUpdated.make({ session, totalTokens: TokenCount.make(tokens) });
+      // The instance writes where a turn ran itself, whatever its computer says.
+      const elsewhere = RanOn.make({
+        place: "computer",
+        computer: Option.some(ComputerName.make("another")),
+        member: grace.login,
+        signIn: Option.none(),
+      });
+      const usage = SessionTokensUpdated.make({
+        session,
+        totalTokens: TokenCount.make(tokens),
+        ranOn: Option.some(elsewhere),
+      });
       yield* say({
         _tag: "TurnEmitted",
         turn: seat.turn,
@@ -130,16 +142,21 @@ export const connect = (
         turn: seat.turn,
         message: text,
         session: reference,
-        usage: Option.some(usage),
       });
-      return { seat, run };
+    });
+    const answer = Effect.fn(function* (text: string, tokens: number) {
+      const opened = yield* openSeat;
+      yield* reply(opened.seat, text, tokens);
+      return opened;
     });
     return {
       say,
       take,
       /** The kind of each message that the instance sent. */
       sent,
+      accept,
       openSeat,
+      reply,
       ended: link.ended,
       answer,
       disconnect: Scope.close(scope, Exit.void),

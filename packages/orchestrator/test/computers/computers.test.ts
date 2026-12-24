@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import type { GitHubUserId } from "@usine/core/access";
 import { changeBusLayer } from "@usine/core/changes";
-import { ComputerName } from "@usine/core/computer";
+import { ComputerId, ComputerName } from "@usine/core/computer";
 import { CommitSha } from "@usine/core/repository";
 import { Deferred, Effect, Fiber, Layer, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
@@ -186,6 +186,65 @@ describe("a member's computers", () => {
     ),
   );
 
+  it.effect("takes a report that it didn't ask for only every 10 seconds", () =>
+    Effect.gen(function* () {
+      const computers = yield* Computers;
+      const computer = yield* connect(ada);
+      const say = (signIn: string) =>
+        computer.say({ _tag: "HarnessesChecked", harnesses: [reportOf(signIn)] });
+      const expectReport = Effect.fn(function* (signIn: string) {
+        const { computer: stored } = yield* computers.get(ada.id, laptop);
+        assert.deepStrictEqual(stored.harnesses, [reportOf(signIn)]);
+      });
+      yield* say("Claude Pro");
+      yield* TestClock.adjust("9 seconds");
+      yield* say("API key");
+      yield* expectReport("Claude Pro");
+      // A member who signed in and checks again doesn't wait.
+      const checking = yield* computers.check(ada.id, laptop).pipe(Effect.forkScoped);
+      yield* computer.take("CheckHarnesses");
+      yield* say("Claude Max");
+      yield* Fiber.join(checking);
+      yield* expectReport("Claude Max");
+      yield* say("API key");
+      yield* expectReport("Claude Max");
+      yield* TestClock.adjust("10 seconds");
+      yield* say("API key");
+      yield* expectReport("API key");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        computersLayer.pipe(Layer.provide(Layer.merge(memoryComputerStoreLayer, changeBusLayer))),
+      ),
+    ),
+  );
+
+  it.effect("keeps at most 20 computers of a member", () =>
+    Effect.gen(function* () {
+      const computers = yield* Computers;
+      const idOf = (index: number) => ComputerId.make(`computer-${index}`);
+      const open = (id: ComputerId) =>
+        Effect.flatMap(connect(ada, Effect.succeed(true), { id }), ({ disconnect }) => disconnect);
+      yield* Effect.forEach(
+        Array.from({ length: 20 }, (_, index) => idOf(index)),
+        open,
+      );
+      const refused = yield* Effect.flip(open(idOf(20)));
+      assert.strictEqual(refused._tag, "TooManyComputers");
+      yield* open(idOf(0));
+      yield* connect(grace);
+      yield* computers.remove(ada.id, idOf(0));
+      yield* open(idOf(20));
+      const kept = yield* computers.list(ada.id);
+      assert.lengthOf(kept, 20);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        computersLayer.pipe(Layer.provide(Layer.merge(memoryComputerStoreLayer, changeBusLayer))),
+      ),
+    ),
+  );
+
   it.live("reads the sources of an open turn only, and only for that computer's member", () =>
     Effect.gen(function* () {
       const store = yield* memoryStore;
@@ -220,7 +279,6 @@ describe("a member's computers", () => {
           turn: seat.turn,
           message: "Stopped",
           limit: Option.none(),
-          usage: Option.none(),
         });
         yield* computer.take("CloseSeat");
         yield* expectReadable(ada.id, false);

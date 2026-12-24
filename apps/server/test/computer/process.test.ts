@@ -70,16 +70,15 @@ const listen = Effect.fn(function* (
   return ServerOrigin.make(origin);
 });
 
-/** A computer whose turns wait for a check that never ends; `checks` counts them. */
-const waitingPlace = (checks: Array<string>, inspect: TurnPlace["seats"]["inspect"]) =>
+/** A computer whose turns wait for a check that never ends, which `checking` runs first. */
+const waitingPlace = (
+  inspect: TurnPlace["seats"]["inspect"],
+  checking: Effect.Effect<unknown> = Effect.void,
+) =>
   ({
     seats: {
       inspect,
-      brainUnavailable: ({ model }) =>
-        Effect.suspend(() => {
-          checks.push(model);
-          return Effect.never;
-        }),
+      brainUnavailable: () => Effect.andThen(checking, Effect.never),
       open: () => Effect.die("No turn passes its check"),
     },
     downloads: { hold: () => Effect.die("No turn passes its check") },
@@ -98,30 +97,34 @@ const openSeat = (id: string): TurnRequest => ({
 });
 
 describe("the turns of a computer", () => {
-  it.live("open once each, and only as many at once as the computer runs", () =>
-    Effect.gen(function* () {
-      const checks: Array<string> = [];
-      const sent = yield* Queue.unbounded<ComputerMessage>();
-      const { receive } = yield* linkTurns(waitingPlace(checks, Effect.succeed([])), (message) =>
-        Effect.asVoid(Queue.offer(sent, message)),
-      );
-      const ids = Array.from({ length: LINK_MAX_TURNS }, (_, index) => `turn-${index}`);
-      yield* Effect.forEach(ids, (id) => receive(openSeat(id)));
-      yield* receive(openSeat("turn-0"));
-      yield* receive(openSeat("one-more"));
-      const refused = yield* Queue.take(sent);
-      assert(refused._tag === "SeatRefused");
-      assert.strictEqual(refused.turn, TurnId.make("one-more"));
-      assert.lengthOf(checks, LINK_MAX_TURNS, "the second request for turn-0 starts nothing");
+  it.live(
+    "open once each, wait for a place beyond those that run, and are refused beyond that",
+    () =>
+      Effect.gen(function* () {
+        const checks = yield* Queue.unbounded<"check">();
+        const sent = yield* Queue.unbounded<ComputerMessage>();
+        const { receive } = yield* linkTurns(
+          waitingPlace(Effect.succeed([]), Queue.offer(checks, "check")),
+          (message) => Effect.asVoid(Queue.offer(sent, message)),
+        );
+        const expectNoCheck = Effect.map(Queue.size(checks), (more) => assert.strictEqual(more, 0));
+        const ids = Array.from({ length: 2 * LINK_MAX_TURNS }, (_, index) => `turn-${index}`);
+        yield* Effect.forEach(ids, (id) => receive(openSeat(id)));
+        yield* receive(openSeat("turn-0"));
+        yield* receive(openSeat("one-more"));
+        const refused = yield* Queue.take(sent);
+        assert(refused._tag === "SeatRefused");
+        assert.strictEqual(refused.turn, TurnId.make("one-more"));
+        yield* Effect.replicateEffect(Queue.take(checks), LINK_MAX_TURNS);
+        yield* expectNoCheck;
 
-      yield* receive({ _tag: "CloseSeat", turn: TurnId.make("turn-0") });
-      yield* Effect.sleep("10 millis");
-      yield* receive(openSeat("later"));
-      yield* Effect.sleep("10 millis");
-      assert.lengthOf(checks, LINK_MAX_TURNS + 1, "a closed turn makes room for another");
-      const more = yield* Queue.size(sent);
-      assert.strictEqual(more, 0);
-    }).pipe(Effect.scoped, platform),
+        // A closed turn makes room for one of the half that waits.
+        yield* receive({ _tag: "CloseSeat", turn: TurnId.make("turn-0") });
+        yield* Queue.take(checks);
+        yield* expectNoCheck;
+        const more = yield* Queue.size(sent);
+        assert.strictEqual(more, 0);
+      }).pipe(Effect.scoped, platform),
   );
 });
 
@@ -151,7 +154,7 @@ it.live("a computer forwards only so many tool calls of a turn at once", () =>
       credential: "host-login",
       restored: false,
     });
-    const place = waitingPlace([], Effect.succeed([]));
+    const place = waitingPlace(Effect.succeed([]));
     const sent = yield* Queue.unbounded<ComputerMessage>();
     const { receive } = yield* linkTurns(
       {
@@ -222,12 +225,36 @@ describe("the link that a computer opens", () => {
       const instance = yield* instanceAt(origin, token);
       yield* keepLinked(
         { origin, token, id: laptopId, name: ComputerName.make("Laptop"), version: "0.0.0-test" },
-        waitingPlace([], Effect.succeed([])),
+        waitingPlace(Effect.succeed([])),
         instance,
       ).pipe(Effect.forkScoped);
       yield* Queue.take(greeted);
       const again = yield* Queue.take(greeted).pipe(Effect.timeout("4 seconds"));
       assert.strictEqual(again, "Hello", "the computer closed the link and opened another");
+    }).pipe(Effect.scoped, platform),
+  );
+
+  it.live("ends with what to do when its member has too many computers", () =>
+    Effect.gen(function* () {
+      const origin = yield* listen(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const socket = yield* Effect.orDie(request.upgrade);
+          const pull = yield* Socket.readerString(socket);
+          const { write } = yield* socket.writer;
+          yield* pull;
+          const ended = yield* encodeInstanceFrame({ _tag: "LinkEnded", reason: "limit" });
+          yield* write(ended);
+          return yield* Effect.forever(pull);
+        }).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty())),
+      );
+      const instance = yield* instanceAt(origin, token);
+      const ended = yield* keepLinked(
+        { origin, token, id: laptopId, name: ComputerName.make("Laptop"), version: "0.0.0-test" },
+        waitingPlace(Effect.succeed([])),
+        instance,
+      ).pipe(Effect.flip);
+      assert.include(ended.message, "You already have 20 computers on this instance. Remove one");
     }).pipe(Effect.scoped, platform),
   );
 
@@ -262,7 +289,7 @@ describe("the link that a computer opens", () => {
       const inspect = Effect.as(Effect.sleep("40 seconds"), []);
       const linked = yield* keepLinked(
         { origin, token, id: laptopId, name: ComputerName.make("Laptop"), version: "0.0.0-test" },
-        waitingPlace([], inspect),
+        waitingPlace(inspect),
         instance,
       ).pipe(Effect.forkScoped);
       const next = (tag: ComputerMessage["_tag"]) =>

@@ -3,8 +3,9 @@ import { InstanceScope, PermissionGrant, permits, RequestPermissions } from "@us
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
 import { type SupervisorPlacementService, SupervisorUnavailable } from "@usine/agents/supervisor";
-import { instancePlace } from "@usine/core/computer";
+import { HarnessReport, instancePlace } from "@usine/core/computer";
 import { DateTime, Deferred, Effect, Layer, Option, Ref } from "effect";
+import { TestClock } from "effect/testing";
 import { Computers } from "../../src/computers/computers.ts";
 import { Conversations } from "../../src/conversation/conversations.ts";
 import { ConversationStore } from "../../src/conversation/store.ts";
@@ -255,7 +256,6 @@ describe("a conversation on a member's computer", () => {
             turn: seat.turn,
             message: "You've hit your session limit",
             limit: Option.some({ resetsAt }),
-            usage: Option.none(),
           });
           const failed = yield* lastState(conversation.id, "Failed");
           const state = failed.turns[0]?.state;
@@ -413,6 +413,73 @@ describe("a turn that can't run on its computer", () => {
         yield* service.cancel(conversation.id, waiting.id, grace.login);
         const done = yield* lastState(conversation.id, "Succeeded");
         assert.strictEqual(lastText(done), "For Grace");
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "fails when the computer doesn't open its seat in 10 minutes, and the next one runs",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* memoryStore;
+        const { layer } = yield* conversations(store, { scripts: [script("For Grace")] });
+        yield* Effect.gen(function* () {
+          const service = yield* Conversations;
+          const computer = yield* connect(ada);
+          const { conversation } = yield* service.start(
+            { ...request("Hello"), message: { ...message("Hello"), ...onLaptop } },
+            as(ada),
+          );
+          yield* computer.take("OpenSeat");
+          yield* service.post(conversation.id, message("And me"), as(grace));
+          yield* TestClock.adjust("599 seconds");
+          const before = yield* service.read(conversation.id);
+          assert.strictEqual(before.turns[0]?.state._tag, "Running");
+          yield* TestClock.adjust("1 second");
+          const { turns } = yield* TestClock.withLive(lastState(conversation.id, "Succeeded"));
+          const state = turns[0]?.state;
+          assert(state?._tag === "Failed" && state.failure._tag === "TurnError");
+          assert.strictEqual(
+            state.failure.message,
+            "ada-laptop wasn't ready for this turn after 10 minutes. Try again.",
+          );
+          yield* computer.take("CloseSeat");
+        }).pipe(asOperator, Effect.provide(layer));
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("fails before the computer hears of it when its harness still can't run", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const { layer } = yield* conversations(store, { scripts: [] });
+      const signedOut = HarnessReport.make({
+        ...reportOf("Claude Max"),
+        signedIn: false,
+        signIn: Option.none(),
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const computer = yield* connect(ada, Effect.succeed(true), { report: signedOut });
+        const { conversation } = yield* service.start(
+          { ...request("Hello"), message: { ...message("Hello"), ...onLaptop } },
+          as(ada),
+        );
+        yield* computer.take("CheckHarnesses");
+        yield* computer.say({ _tag: "HarnessesChecked", harnesses: [signedOut] });
+        const { turns } = yield* lastState(conversation.id, "Failed");
+        const state = turns[0]?.state;
+        assert(state?._tag === "Failed" && state.failure._tag === "TurnError");
+        assert.strictEqual(state.failure.message, "Claude Code isn't signed in on ada-laptop.");
+        assert.notInclude(computer.sent, "OpenSeat");
+
+        // The member signs in, so the computer's next report is another one.
+        yield* service.post(conversation.id, message("Again"), as(ada));
+        yield* computer.take("CheckHarnesses");
+        yield* computer.say({ _tag: "HarnessesChecked", harnesses: [reportOf("Claude Pro")] });
+        yield* computer.answer("Hi", 10);
+        const answered = yield* lastState(conversation.id, "Succeeded");
+        const ranOn = Option.getOrThrow(answered.turns[1]?.ranOn ?? Option.none());
+        assert.strictEqual(Option.getOrNull(ranOn.signIn), "Claude Pro");
       }).pipe(asOperator, Effect.provide(layer));
     }).pipe(Effect.scoped),
   );
@@ -583,7 +650,6 @@ describe("an answer of a computer", () => {
           turn: seat.turn,
           message: "Hi",
           session,
-          usage: Option.none(),
         });
         yield* lastState(conversation.id, "Failed");
         yield* service.post(conversation.id, message("Again"), as(ada));

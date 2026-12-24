@@ -57,8 +57,8 @@ it.effect("takes the largest report that a computer can send, and nothing larger
       problem: "p".repeat(500),
       models: models(200),
     };
-    const reports = yield* decode(Array.from({ length: 16 }, () => largest));
-    assert.lengthOf(reports, 16);
+    const reports = yield* decode(Array.from({ length: 8 }, () => largest));
+    assert.lengthOf(reports, 8);
     const larger = [
       { version: "9".repeat(101) },
       { minimumVersion: "2".repeat(101) },
@@ -68,7 +68,7 @@ it.effect("takes the largest report that a computer can send, and nothing larger
       { models: [{ id: "m", label: "l".repeat(201) }] },
     ];
     for (const change of larger) yield* Effect.flip(decode([{ ...largest, ...change }]));
-    yield* Effect.flip(decode(Array.from({ length: 17 }, () => largest)));
+    yield* Effect.flip(decode(Array.from({ length: 9 }, () => largest)));
   }),
 );
 

@@ -7,7 +7,7 @@ import type { SupervisorSource } from "@usine/agents/supervisor";
 import type { GitHubUserId } from "@usine/core/access";
 import type { ComputerId } from "@usine/core/computer";
 import type { TurnId } from "@usine/core/conversation";
-import { type Cause, type Deferred, Effect, type Queue, type Ref } from "effect";
+import { type Cause, type Deferred, Effect, type Option, type Queue, type Ref } from "effect";
 import type { Computer } from "./store.ts";
 
 /**
@@ -57,6 +57,13 @@ export interface LinkedTurn {
   readonly sources: ReadonlyArray<SupervisorSource>;
 }
 
+/** The reports that the instance asked a link for, and when it took the last one. */
+export interface Reporting {
+  /** How many checks the computer hasn't answered. */
+  readonly asked: number;
+  readonly lastAt: Option.Option<number>;
+}
+
 /** The open link of one computer. */
 export interface ComputerLink extends LinkChannel {
   readonly member: GitHubUserId;
@@ -64,6 +71,9 @@ export interface ComputerLink extends LinkChannel {
   /** The computer with its current name and its last report. */
   readonly computer: Ref.Ref<Computer>;
   readonly turns: Map<TurnId, LinkedTurn>;
+  /** The turns that have a place on the computer, from before they start until they end. */
+  readonly places: Set<TurnId>;
+  readonly reporting: Ref.Ref<Reporting>;
   /** Whether the link still takes turns. */
   readonly isOpen: () => boolean;
   /** Completes when the instance ends the link. */

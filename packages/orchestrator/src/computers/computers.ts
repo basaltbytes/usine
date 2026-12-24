@@ -1,12 +1,18 @@
-import type { Hello, ComputerMessage } from "@usine/api/computer/link";
+import { type Hello, type ComputerMessage, LINK_MAX_TURNS } from "@usine/api/computer/link";
 import type { SupervisorSource } from "@usine/agents/supervisor";
 import type { GitHubUserId } from "@usine/core/access";
 import { ChangeBus } from "@usine/core/changes";
-import { ComputerId, type ComputerName, type HarnessReport } from "@usine/core/computer";
+import {
+  ComputerId,
+  type ComputerName,
+  type HarnessReport,
+  MAX_COMPUTERS,
+} from "@usine/core/computer";
 import type { TurnId } from "@usine/core/conversation";
 import type { CommitSha, RepositoryName } from "@usine/core/repository";
 import {
   type Brand,
+  Clock,
   Context,
   DateTime,
   Deferred,
@@ -26,6 +32,7 @@ import {
   type LinkedTurn,
   type LinkEnd,
   linkFrame,
+  type Reporting,
 } from "./link.ts";
 import {
   type Computer,
@@ -53,14 +60,23 @@ export class ComputerNotConnected extends Schema.TaggedError<
   computer: ComputerId,
 }) {}
 
+/** The member already has `MAX_COMPUTERS`, so the instance takes no new one. */
+export class TooManyComputers extends Schema.TaggedError<
+  TooManyComputers,
+  Brand.Brand<"@usine/orchestrator/computers/computers/TooManyComputers">
+>("@usine/orchestrator/TooManyComputers")("TooManyComputers", {
+  computer: ComputerId,
+  message: Schema.NonEmptyString,
+}) {}
+
 /** A stored computer, and whether its link is open. */
 export interface ComputerEntry {
   readonly computer: Computer;
   readonly connected: boolean;
 }
 
-/** Which computer connected. */
-export interface Connection {
+/** Which computer can take a turn that waited for it. */
+export interface Vacancy {
   readonly member: GitHubUserId;
   readonly computer: ComputerId;
 }
@@ -76,6 +92,9 @@ export interface OpenedLink {
 
 /** How long a computer has to check its harnesses again. */
 const CHECK_TIMEOUT = "60 seconds";
+
+/** How soon after a report the instance takes another one that it didn't ask for, in milliseconds. */
+const REPORT_INTERVAL = 10_000;
 
 /**
  * Members' computers and their open links. Everything here is per member: a computer ID means the
@@ -108,14 +127,14 @@ export class Computers extends Context.Service<
     ) => Effect.Effect<ComputerEntry, ComputerNotFound | ComputerNotConnected | ComputerStoreError>;
     /**
      * Opens the link of the computer that said `hello`, which `channel` reaches, until the scope
-     * closes. It ends an older link of the same computer. Closing the scope fails the turns
-     * that run there.
+     * closes. It ends an older link of the same computer, and refuses a new computer of a member
+     * who has `MAX_COMPUTERS`. Closing the scope fails the turns that run there.
      */
     readonly connect: (
       member: GitHubUserId,
       hello: Hello,
       channel: LinkChannel,
-    ) => Effect.Effect<OpenedLink, ComputerStoreError, Scope.Scope>;
+    ) => Effect.Effect<OpenedLink, ComputerStoreError | TooManyComputers, Scope.Scope>;
     /**
      * The open link of a computer, if it is connected and its token passes its check now. Ends a
      * link whose token doesn't.
@@ -124,8 +143,16 @@ export class Computers extends Context.Service<
       member: GitHubUserId,
       id: ComputerId,
     ) => Effect.Effect<Option.Option<ComputerLink>>;
-    /** Each computer that connects from now on. */
-    readonly connections: Effect.Effect<PubSub.Subscription<Connection>, never, Scope.Scope>;
+    /**
+     * Takes a place on the computer of `link` for `turn`, before the turn starts. Returns the
+     * effect that gives it back, or `None` while the computer runs as many turns as it can.
+     */
+    readonly takePlace: (
+      link: ComputerLink,
+      turn: TurnId,
+    ) => Effect.Effect<Option.Option<Effect.Effect<void>>>;
+    /** Each computer that, from now on, connects or has a place again after it was full. */
+    readonly vacancies: Effect.Effect<PubSub.Subscription<Vacancy>, never, Scope.Scope>;
     /** The source that an open turn of the computer reads, or `None` when no turn does. */
     readonly source: (
       member: GitHubUserId,
@@ -142,7 +169,7 @@ export const computersLayer = Layer.effect(
   Effect.gen(function* () {
     const store = yield* ComputerStore;
     const bus = yield* ChangeBus;
-    const connected = yield* Effect.acquireRelease(PubSub.unbounded<Connection>(), PubSub.shutdown);
+    const vacant = yield* Effect.acquireRelease(PubSub.unbounded<Vacancy>(), PubSub.shutdown);
     /** The open links, which only the synchronous steps below change. */
     const links = new Map<string, ComputerLink>();
     /** The checks that wait for each link's next report. */
@@ -211,6 +238,16 @@ export const computersLayer = Layer.effect(
       yield* notify(link.member);
     }, changes.withPermit);
 
+    /** Whether to take a report that arrives now: one that a check asked for, or a late enough one. */
+    const takesReport = Effect.fnUntraced(function* (link: ComputerLink) {
+      const now = yield* Clock.currentTimeMillis;
+      return yield* Ref.modify(link.reporting, ({ asked, lastAt }): readonly [boolean, Reporting] =>
+        asked === 0 && Option.exists(lastAt, (at) => now - at < REPORT_INTERVAL)
+          ? [false, { asked, lastAt }]
+          : [true, { asked: Math.max(0, asked - 1), lastAt: Option.some(now) }],
+      );
+    });
+
     const receive = (link: ComputerLink) => (message: ComputerMessage, bytes: number) => {
       switch (message._tag) {
         case "Ping":
@@ -220,7 +257,14 @@ export const computersLayer = Layer.effect(
             computer: link.id,
           });
         case "HarnessesChecked":
-          return report(link, message.harnesses);
+          return Effect.flatMap(takesReport(link), (takes) =>
+            takes
+              ? report(link, message.harnesses)
+              : Effect.logWarning("Ignored a report that followed another one too soon", {
+                  member: link.member,
+                  computer: link.id,
+                }),
+          );
         default: {
           const turn = link.turns.get(message.turn);
           return turn === undefined
@@ -318,6 +362,10 @@ export const computersLayer = Layer.effect(
         const waiting = checks.get(link.value) ?? new Set();
         checks.set(link.value, waiting);
         waiting.add(reported);
+        yield* Ref.update(link.value.reporting, (reporting) => ({
+          ...reporting,
+          asked: reporting.asked + 1,
+        }));
         yield* Effect.flatMap(linkFrame({ _tag: "CheckHarnesses" }), link.value.send);
         yield* Deferred.await(reported).pipe(
           Effect.timeoutOrElse({
@@ -334,6 +382,18 @@ export const computersLayer = Layer.effect(
         const key = computerKey(member, id);
         const open = Effect.gen(function* () {
           const at = yield* DateTime.now;
+          const all = yield* store.list(member);
+          if (all.length >= MAX_COMPUTERS && !all.some((computer) => computer.id === id)) {
+            yield* Effect.logWarning("Refused a computer beyond those that a member can have", {
+              member,
+              computer: id,
+              limit: MAX_COMPUTERS,
+            });
+            return yield* TooManyComputers.make({
+              computer: id,
+              message: `The member already has ${MAX_COMPUTERS} computers`,
+            });
+          }
           const computer = yield* store.see({ member, id, name, harnesses, at });
           const link: ComputerLink = {
             ...channel,
@@ -341,6 +401,8 @@ export const computersLayer = Layer.effect(
             id,
             computer: yield* Ref.make(computer),
             turns: new Map<TurnId, LinkedTurn>(),
+            places: new Set<TurnId>(),
+            reporting: yield* Ref.make<Reporting>({ asked: 0, lastAt: Option.none() }),
             isOpen: () => links.get(key) === link,
             end: yield* Deferred.make<LinkEnd>(),
           };
@@ -361,7 +423,7 @@ export const computersLayer = Layer.effect(
           harnesses: harnesses.map((report) => report.harness).join(", "),
         });
         yield* notify(member);
-        yield* PubSub.publish(connected, { member, computer: id });
+        yield* PubSub.publish(vacant, { member, computer: id });
         return { name: computer.name, receive: receive(link), ended: Deferred.await(link.end) };
       }),
       link: Effect.fn("Computers.link")(function* (member, id) {
@@ -381,7 +443,30 @@ export const computersLayer = Layer.effect(
         }).pipe(changes.withPermit);
         return Option.none();
       }),
-      connections: PubSub.subscribe(connected),
+      takePlace: Effect.fn("Computers.takePlace")(function* (link, turn) {
+        const { member, id, places } = link;
+        yield* Effect.annotateCurrentSpan({ member, computer: id, turn });
+        if (places.size >= LINK_MAX_TURNS) {
+          yield* Effect.logInfo("A turn waits: its computer runs as many as it can", {
+            computer: id,
+            turn,
+            limit: LINK_MAX_TURNS,
+          });
+          return Option.none();
+        }
+        places.add(turn);
+        return Option.some(
+          Effect.suspend(() => {
+            const full = places.size >= LINK_MAX_TURNS;
+            places.delete(turn);
+            // The turns that wait for a link that closed run when the computer connects again.
+            return full && link.isOpen()
+              ? Effect.asVoid(PubSub.publish(vacant, { member, computer: id }))
+              : Effect.void;
+          }),
+        );
+      }),
+      vacancies: PubSub.subscribe(vacant),
       source: Effect.fn("Computers.source")(function* (member, id, repository, revision) {
         yield* Effect.annotateCurrentSpan({ member, computer: id, repository, revision });
         return Option.flatMap(linkOf(member, id), ({ turns }) =>

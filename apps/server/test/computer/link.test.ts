@@ -17,7 +17,14 @@ import { StoreFailed } from "@usine/api/errors";
 import { apiError } from "@usine/api/messages";
 import { administratorPermissions, PermissionGrant } from "@usine/core/access";
 import { Harness } from "@usine/core/agent/brain";
-import { ComputerName, HarnessReport, instancePlace } from "@usine/core/computer";
+import {
+  ComputerId,
+  ComputerName,
+  HarnessReport,
+  instancePlace,
+  MAX_COMPUTERS,
+  SignInLabel,
+} from "@usine/core/computer";
 import { MessageCode } from "@usine/core/message";
 import { OperationName, PluginName } from "@usine/core/plugin";
 import { PluginOperations } from "@usine/orchestrator/plugins/operations";
@@ -69,8 +76,25 @@ const operator = (["read", "operate"] as const).map((permission) =>
   PermissionGrant.make({ permission, scope: alpha }),
 );
 
+/** The report of a Codex that can run turns. */
+const ready = HarnessReport.make({
+  harness: Harness.make("codex"),
+  found: true,
+  version: Option.some("0.177.1"),
+  minimumVersion: "0.164.0",
+  meetsMinimum: true,
+  signedIn: true,
+  signIn: Option.some(SignInLabel.make("ChatGPT Plus")),
+  problem: Option.none(),
+  models: [],
+});
+
 /** The link of a computer that a test speaks for, without a harness. */
-const openLink = Effect.fn(function* (origin: string, token: Redacted.Redacted<string>) {
+const openLink = Effect.fn(function* (
+  origin: string,
+  token: Redacted.Redacted<string>,
+  computer = laptopId,
+) {
   const socket = yield* Socket.makeWebSocket(`${origin.replace("http", "ws")}${LINK_PATH}`, {
     headers: { authorization: `Bearer ${Redacted.value(token)}` },
   });
@@ -91,20 +115,21 @@ const openLink = Effect.fn(function* (origin: string, token: Redacted.Redacted<s
     Effect.flatMap(encodeComputerFrame(message), (frame) => write(frame));
   const take = (tag: InstanceMessage["_tag"]) =>
     Queue.take(inbox).pipe(Effect.repeat({ until: ({ _tag }) => _tag === tag }));
-  const hello = send({
+  const greet = send({
     _tag: "Hello",
     protocol: LINK_PROTOCOL,
     version: "0.0.0-test",
-    computer: laptopId,
+    computer,
     name: ComputerName.make("Laptop"),
-    harnesses: [],
-  }).pipe(Effect.andThen(take("Welcome")));
+    harnesses: [ready],
+  });
+  const hello = Effect.andThen(greet, take("Welcome"));
   /** Waits until the instance closes the link with `code`. */
   const closesWith = (code: number) =>
     Effect.map(Deferred.await(closed), (actual) => assert.strictEqual(actual, code));
   /** The kinds of the messages that the link got and the test didn't take. */
   const received = Effect.map(Queue.clear(inbox), (messages) => messages.map(({ _tag }) => _tag));
-  return { write, send, take, hello, closed, closesWith, received };
+  return { write, send, take, greet, hello, closed, closesWith, received };
 });
 
 const recheck = OperationName.make("tool.recheck");
@@ -399,17 +424,7 @@ it.live(
       );
       const checking = yield* client.computer.checkComputer({ params }).pipe(Effect.forkScoped);
       yield* link.take("CheckHarnesses");
-      const report = HarnessReport.make({
-        harness: Harness.make("codex"),
-        found: true,
-        version: Option.some("0.177.1"),
-        minimumVersion: "0.164.0",
-        meetsMinimum: true,
-        signedIn: false,
-        signIn: Option.none(),
-        problem: Option.none(),
-        models: [],
-      });
+      const report = HarnessReport.make({ ...ready, signedIn: false, signIn: Option.none() });
       yield* link.send({ _tag: "HarnessesChecked", harnesses: [report] });
       const checked = yield* Fiber.join(checking);
       assert.deepStrictEqual(checked.harnesses, [report]);
@@ -439,6 +454,25 @@ describe("the limits of a computer's link", () => {
         }
         yield* TestClock.adjust(Duration.millis(LINK_PING_MILLIS));
         yield* silent.closesWith(4003);
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  it.live(
+    "refuses the 21st computer of a member, and says why",
+    () =>
+      Effect.gen(function* () {
+        const { origin, signIn } = yield* serve;
+        const { token } = yield* signIn(alice);
+        for (let index = 0; index < MAX_COMPUTERS; index += 1) {
+          const link = yield* openLink(origin, token, ComputerId.make(`computer-${index}`));
+          yield* link.hello;
+        }
+        const refused = yield* openLink(origin, token, ComputerId.make("one-more"));
+        yield* refused.greet;
+        const ended = yield* refused.take("LinkEnded");
+        assert.deepInclude(ended, { reason: "limit" });
+        yield* refused.closesWith(4001);
       }).pipe(Effect.scoped, platform),
     TIMEOUT,
   );

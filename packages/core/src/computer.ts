@@ -40,6 +40,9 @@ export type SignInLabel = typeof SignInLabel.Type;
 /** The label of a harness that uses an API key. */
 export const API_KEY_SIGN_IN = SignInLabel.make("API key");
 
+/** The most computers that a member can have on an instance. */
+export const MAX_COMPUTERS = 20;
+
 /** The most characters of a model's name in a report. */
 export const MAX_MODEL_NAME = 200;
 
@@ -47,7 +50,7 @@ export const MAX_MODEL_NAME = 200;
 export const MAX_REPORTED_MODELS = 200;
 
 /** The most harnesses that a computer reports. */
-export const MAX_REPORTED_HARNESSES = 16;
+export const MAX_REPORTED_HARNESSES = 8;
 
 /** A model that a computer's harness offers. */
 export class OfferedModel extends Schema.Class<

@@ -68,7 +68,7 @@ import {
   Stream,
   SynchronizedRef,
 } from "effect";
-import { Computers, type Connection } from "../computers/computers.ts";
+import { Computers, type Vacancy } from "../computers/computers.ts";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
 import { visibleRepository } from "../operator/access.ts";
 import { TurnAccess } from "./access.ts";
@@ -217,8 +217,8 @@ export const conversationsLayer = Layer.effect(
       }),
     );
     const places = yield* resolvePlaces(configured, status, access);
-    // Before the first turn can wait, so that no connection falls between the two.
-    const connections = yield* (yield* Computers).connections;
+    // Before the first turn can wait, so that no vacancy falls between the two.
+    const vacancies = yield* (yield* Computers).vacancies;
     const { readable, requireOn, start, post, postEvent, upload, attachment, filesFor } =
       yield* posting(store, instances, places);
     /** The repositories in `scope` that `grants` can read, whose source the turn mounts. */
@@ -626,7 +626,8 @@ export const conversationsLayer = Layer.effect(
 
     /**
      * Runs the conversation's turns in message order until none is left, or until the next one
-     * waits for its member's computer, which holds the turns after it.
+     * waits for its member's computer, which holds the turns after it. The computer isn't connected
+     * then, or runs as many turns as it can.
      */
     const drain = Effect.fn("Conversations.drain")(function* (id: ConversationId) {
       while (true) {
@@ -667,25 +668,29 @@ export const conversationsLayer = Layer.effect(
         yield* SynchronizedRef.update(workers, (all) =>
           new Map(all).set(id, { pending: false, active: Option.some(active) }),
         );
-        const running = yield* begin(record.value, pending, place.success.ranOn);
-        if (Option.isNone(running)) {
-          yield* SynchronizedRef.update(workers, (all) =>
-            new Map(all).set(id, { pending: all.get(id)?.pending ?? false, active: Option.none() }),
-          );
-          continue;
-        }
-        const end = yield* runTurn(record.value, running.value, place.success, active);
-        yield* Deferred.succeed(active.ended, end);
-        // A member can answer the turn's requests while it runs; its end then queues the report.
-        yield* permissions.followUp(end).pipe(
-          Effect.catchTags({
-            ConversationStoreError: ({ operation }) =>
-              Effect.logError("Follow-up turn not queued; the next start retries", { operation }),
-            PermissionStoreError: ({ operation }) =>
-              Effect.logError("Follow-up turn not queued; the next start retries", { operation }),
-            ConversationNotFound: () => Effect.void,
-          }),
+        const end = yield* begin(record.value, pending, place.success.ranOn).pipe(
+          Effect.flatMap(
+            Option.match({
+              onNone: () => Effect.succeedNone,
+              onSome: (running) =>
+                Effect.asSome(runTurn(record.value, running, place.success, active)),
+            }),
+          ),
+          Effect.ensuring(place.success.release),
         );
+        if (Option.isSome(end)) {
+          yield* Deferred.succeed(active.ended, end.value);
+          // A member can answer the turn's requests while it runs; its end then queues the report.
+          yield* permissions.followUp(end.value).pipe(
+            Effect.catchTags({
+              ConversationStoreError: ({ operation }) =>
+                Effect.logError("Follow-up turn not queued; the next start retries", { operation }),
+              PermissionStoreError: ({ operation }) =>
+                Effect.logError("Follow-up turn not queued; the next start retries", { operation }),
+              ConversationNotFound: () => Effect.void,
+            }),
+          );
+        }
         yield* SynchronizedRef.update(workers, (all) =>
           new Map(all).set(id, { pending: all.get(id)?.pending ?? false, active: Option.none() }),
         );
@@ -719,9 +724,9 @@ export const conversationsLayer = Layer.effect(
         );
       });
 
-    /** Runs the turns that wait for the computer that connected. */
+    /** Runs the turns that wait for a computer that connected, or that has a place again. */
     const resumeWaiting = Effect.fn("Conversations.resumeWaiting")(
-      function* ({ member, computer }: Connection) {
+      function* ({ member, computer }: Vacancy) {
         yield* Effect.annotateCurrentSpan({ member, computer });
         const waiting = (yield* store.open).filter(
           (turn) =>
@@ -729,7 +734,7 @@ export const conversationsLayer = Layer.effect(
         );
         for (const conversation of new Set(waiting.map((turn) => turn.conversation)))
           yield* wake(conversation);
-        yield* Effect.logInfo("A computer connected; its waiting turns run", {
+        yield* Effect.logInfo("A computer takes turns again; those that wait for it start", {
           computer,
           turns: waiting.length,
         });
@@ -774,7 +779,7 @@ export const conversationsLayer = Layer.effect(
       Effect.withSpan("Conversations.recover"),
     );
     yield* recover;
-    yield* Stream.fromSubscription(connections).pipe(
+    yield* Stream.fromSubscription(vacancies).pipe(
       Stream.runForEach(resumeWaiting),
       Effect.forkScoped,
     );

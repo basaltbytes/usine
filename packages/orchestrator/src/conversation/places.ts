@@ -10,12 +10,12 @@ import {
   SupervisorUnavailable,
 } from "@usine/agents/supervisor";
 import { type GitHubUserId, type PermissionGrant, RequestPermissions } from "@usine/core/access";
-import type { BrainSpec } from "@usine/core/agent/brain";
+import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import { ComputerPlace, instancePlace, type Place, RanOn } from "@usine/core/computer";
 import type { Turn } from "@usine/core/conversation";
-import { Effect, Option, Ref, Result } from "effect";
-import { type ComputerStoreError, Computers } from "../computers/computers.ts";
-import { computerPlacement } from "../computers/placement.ts";
+import { Effect, Option, Result } from "effect";
+import { type ComputerLink, type ComputerStoreError, Computers } from "../computers/computers.ts";
+import { computerPlacement, harnessRefusal, lastReport } from "../computers/placement.ts";
 import type { TurnAccess } from "./access.ts";
 import {
   AwaitsComputer,
@@ -34,6 +34,8 @@ export interface TurnPlacement {
   readonly placement: AnySupervisorPlacement;
   readonly brain: Effect.Effect<BrainSpec, SupervisorUnavailable>;
   readonly ranOn: RanOn;
+  /** Gives back the turn's place on its computer, once the turn ended or won't start. */
+  readonly release: Effect.Effect<void>;
 }
 
 /** What a member reads when their credential has less access than they have. */
@@ -61,6 +63,29 @@ export const resolvePlaces = Effect.fn("Conversations.places")(function* (
   const onInstance = yield* SupervisorPlacement;
   const computers = yield* Computers;
   const { catalog } = yield* Harnesses;
+
+  /**
+   * The last report of `harness` on the computer of `link`. When that report refuses the harness,
+   * the computer checks it again first, since its member can have signed in or updated it.
+   */
+  const reportOf = Effect.fn("Conversations.harnessReport")(function* (
+    link: ComputerLink,
+    label: string,
+    harness: Harness,
+  ) {
+    const last = yield* lastReport(link, harness);
+    if (Option.isNone(harnessRefusal(last.name, label, last.report))) return last;
+    yield* computers.check(link.member, link.id).pipe(
+      Effect.catch((error) =>
+        Effect.logInfo("A computer didn't check its harness again; using its last report", {
+          computer: link.id,
+          harness,
+          reason: error._tag,
+        }),
+      ),
+    );
+    return yield* lastReport(link, harness);
+  });
 
   /**
    * Why `turn` can't run on its member's computer with the credential that posted it, or `None`
@@ -105,6 +130,7 @@ export const resolvePlaces = Effect.fn("Conversations.places")(function* (
           member: member.login,
           signIn: Option.none(),
         }),
+        release: Effect.void,
       } satisfies TurnPlacement;
     const { brain, computer: id } = place;
     // A post checks this too, but the conversation's place can change before the store adds the
@@ -120,9 +146,14 @@ export const resolvePlaces = Effect.fn("Conversations.places")(function* (
           member: member.login,
           signIn: Option.none(),
         }),
+        release: Effect.void,
       } satisfies TurnPlacement;
     const link = yield* computers.link(member.id, id);
-    if (Option.isNone(link)) {
+    const taken = yield* Option.match(link, {
+      onNone: () => Effect.succeedNone,
+      onSome: (open) => computers.takePlace(open, turn.id),
+    });
+    if (Option.isNone(link) || Option.isNone(taken)) {
       const computerName = yield* computers.get(member.id, id).pipe(
         Effect.map(({ computer }) => computer.name),
         Effect.catchTags({
@@ -143,17 +174,21 @@ export const resolvePlaces = Effect.fn("Conversations.places")(function* (
       );
       return yield* AwaitsComputer.make({ computer: id, computerName });
     }
-    const { name, harnesses } = yield* Ref.get(link.value.computer);
-    const report = harnesses.find(({ harness }) => harness === brain.harness);
+    const label = Option.match(catalog.get(brain.harness), {
+      onNone: () => brain.harness,
+      onSome: (descriptor) => descriptor.label,
+    });
+    const { name, report } = yield* reportOf(link.value, label, brain.harness);
     return {
-      placement: computerPlacement(link.value, turn, brain),
+      placement: computerPlacement(link.value, turn, brain, label),
       brain: Effect.succeed(brain),
       ranOn: RanOn.make({
         place: "computer",
         computer: Option.some(name),
         member: member.login,
-        signIn: Option.flatMap(Option.fromUndefinedOr(report), ({ signIn }) => signIn),
+        signIn: Option.flatMap(report, ({ signIn }) => signIn),
       }),
+      release: taken.value,
     } satisfies TurnPlacement;
   });
 

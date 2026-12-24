@@ -14,24 +14,20 @@ import {
   SupervisorTurnError,
   SupervisorUnavailable,
 } from "@usine/agents/supervisor";
-import type { BrainSpec } from "@usine/core/agent/brain";
-import {
-  type AgentSessionEvent,
-  HarnessSession,
-  SessionTokensUpdated,
-} from "@usine/core/agent/session";
+import type { BrainSpec, Harness } from "@usine/core/agent/brain";
+import { type AgentSessionEvent, HarnessSession } from "@usine/core/agent/session";
 import type { ComputerName, HarnessReport } from "@usine/core/computer";
 import type { Turn } from "@usine/core/conversation";
 import {
   LINK_MAX_CALLS,
   LINK_MAX_TURN_BYTES,
-  LINK_MAX_TURNS,
+  LINK_OPEN_MINUTES,
   type ToolDefinition,
   type TurnMessage,
   type TurnRequest,
 } from "@usine/api/computer/link";
 import { WorkerName } from "@usine/core/worker";
-import { type Cause, Effect, Option, Queue, Ref, type Schema, Semaphore } from "effect";
+import { type Cause, Duration, Effect, Option, Queue, Ref, type Schema, Semaphore } from "effect";
 import { type ComputerLink, type LinkedTurn, linkFrame } from "./link.ts";
 
 /** The worker name that a turn on a member's computer carries in logs. */
@@ -46,14 +42,30 @@ const disconnectedMessage = (name: ComputerName) =>
 
 const unavailable = (message: string) => SupervisorUnavailable.make({ message });
 
-/** Why the harness of `report` can't run a turn on `name`, or `None` when it can. */
-const harnessRefusal = (name: ComputerName, report: HarnessReport): Option.Option<string> => {
-  const { harness, found, meetsMinimum, minimumVersion, signedIn } = report;
-  if (!found) return Option.some(`${harness} isn't installed on ${name}.`);
+/**
+ * Why the harness `label`, with its last `report`, can't run a turn on the computer `name`, or
+ * `None` when it can.
+ */
+export const harnessRefusal = (
+  name: ComputerName,
+  label: string,
+  report: Option.Option<HarnessReport>,
+): Option.Option<string> => {
+  if (Option.isNone(report)) return Option.some(`${name} can't run ${label}.`);
+  const { found, meetsMinimum, minimumVersion, problem, signedIn } = report.value;
+  if (!found) return Option.some(`${label} isn't installed on ${name}.`);
   if (!meetsMinimum)
-    return Option.some(`${harness} on ${name} is older than ${minimumVersion}. Update it there.`);
-  return signedIn ? Option.none() : Option.some(`${harness} isn't signed in on ${name}.`);
+    return Option.some(`${label} on ${name} is older than ${minimumVersion}. Update it there.`);
+  if (signedIn) return Option.none();
+  return Option.orElse(problem, () => Option.some(`${label} isn't signed in on ${name}.`));
 };
+
+/** The last report of `harness` on the computer of `link`. */
+export const lastReport = (link: ComputerLink, harness: Harness) =>
+  Effect.map(Ref.get(link.computer), ({ name, harnesses }) => ({
+    name,
+    report: Option.fromUndefinedOr(harnesses.find((report) => report.harness === harness)),
+  }));
 
 const definitionOf = ({ name, group, description, parameters }: HostTool): ToolDefinition => {
   const definition = {
@@ -66,15 +78,16 @@ const definitionOf = ({ name, group, description, parameters }: HostTool): ToolD
 };
 
 /**
- * The supervisor placement of `turn`, which runs `brain`, on the computer of its member, over that computer's open
- * `link`. The computer's own usine process runs the harness there; this side sends it the turn,
- * runs the tool calls that it forwards, and passes on its events. When the link closes, the turn
- * fails.
+ * The supervisor placement of `turn`, which runs `brain` with the harness `label`, on the computer
+ * of its member, over that computer's open `link`. The computer's own usine process runs the
+ * harness there; this side sends it the turn, runs the tool calls that it forwards, and passes on
+ * its events. When the link closes, the turn fails.
  */
 export const computerPlacement = (
   link: ComputerLink,
   turn: Pick<Turn, "id" | "conversation">,
   brain: BrainSpec,
+  label: string,
 ): SupervisorPlacementService<"computer"> => {
   const nameNow = Effect.map(Ref.get(link.computer), ({ name }) => name);
 
@@ -104,6 +117,13 @@ export const computerPlacement = (
     yield* Queue.end(linked.messages);
   });
 
+  const brainUnavailable = Effect.fn("SupervisorComputerLink.brainUnavailable")(function* ({
+    harness,
+  }: BrainSpec) {
+    const { name, report } = yield* lastReport(link, harness);
+    return Option.map(harnessRefusal(name, label, report), unavailable);
+  });
+
   const open = Effect.fn("SupervisorComputerLink.open")(function* (request: SeatRequest) {
     yield* Effect.annotateCurrentSpan({
       computer: link.id,
@@ -112,6 +132,16 @@ export const computerPlacement = (
       sources: request.sources.length,
     });
     const name = yield* nameNow;
+    const refusal = yield* brainUnavailable(brain);
+    if (Option.isSome(refusal)) {
+      yield* Effect.logWarning("Kept a turn from a computer whose harness can't run it", {
+        computer: link.id,
+        turn: turn.id,
+        harness: request.harness,
+        reason: refusal.value.message,
+      });
+      return yield* refusal.value;
+    }
     const linked = yield* Effect.acquireRelease(
       Effect.gen(function* () {
         const registered: LinkedTurn = {
@@ -121,17 +151,6 @@ export const computerPlacement = (
         };
         // A link that closed before this turn registered has no one left to end its messages.
         if (!link.isOpen()) return yield* unavailable(disconnectedMessage(name));
-        // The computer has the same limit, but the instance can't rely on it.
-        if (link.turns.size >= LINK_MAX_TURNS) {
-          yield* Effect.logWarning("Refused a turn beyond the limit of a computer's link", {
-            computer: link.id,
-            turn: turn.id,
-            limit: LINK_MAX_TURNS,
-          });
-          return yield* unavailable(
-            `${name} already runs ${LINK_MAX_TURNS} turns. Try again when one ends.`,
-          );
-        }
         link.turns.set(turn.id, registered);
         return registered;
       }),
@@ -156,6 +175,21 @@ export const computerPlacement = (
     });
     const answer = yield* Queue.take(linked.messages).pipe(
       Effect.mapError(() => unavailable(disconnectedMessage(name))),
+      Effect.timeoutOrElse({
+        duration: Duration.minutes(LINK_OPEN_MINUTES),
+        orElse: () =>
+          Effect.logWarning("A computer didn't open a turn's seat in time", {
+            computer: link.id,
+            turn: turn.id,
+            minutes: LINK_OPEN_MINUTES,
+          }).pipe(
+            Effect.andThen(
+              unavailable(
+                `${name} wasn't ready for this turn after ${LINK_OPEN_MINUTES} minutes. Try again.`,
+              ),
+            ),
+          ),
+      }),
     );
     if (answer._tag === "SeatRefused") {
       yield* Effect.logWarning("A computer refused a supervisor turn", {
@@ -191,16 +225,13 @@ export const computerPlacement = (
   ) {
     yield* Effect.annotateCurrentSpan({ computer: link.id, turn: turn.id, tools: tools.length });
     const sessionId = Option.some(request.session);
+    /** The last usage that the turn's events reported, or else that of the earlier turns. */
     const spent = yield* Ref.make(request.usage);
-    const failed = Effect.fnUntraced(function* (
-      reason: AgentCapacityError | AgentResultError,
-      reported: Option.Option<SessionTokensUpdated> = Option.none(),
-    ) {
-      const last = yield* Ref.get(spent);
+    const failed = Effect.fnUntraced(function* (reason: AgentCapacityError | AgentResultError) {
       return yield* SupervisorTurnError.make({
         sessionId: request.session,
         reason,
-        usage: Option.orElse(reported, () => last),
+        usage: yield* Ref.get(spent),
         message: reason.message,
       });
     });
@@ -288,7 +319,7 @@ export const computerPlacement = (
             message: value.message,
             // A session is reopened only on the computer that saved it.
             saved: HarnessSession.make({ ...value.session, computer: Option.some(link.id) }),
-            usage: value.usage,
+            usage: yield* Ref.get(spent),
           } satisfies SupervisorAnswer;
         case "SessionMissing":
           if (Option.isNone(request.saved)) return yield* outOfTurn;
@@ -303,7 +334,6 @@ export const computerPlacement = (
               onSome: ({ resetsAt }) =>
                 AgentCapacityError.make({ sessionId, message: value.message, resetsAt }),
             }),
-            value.usage,
           );
         default:
           return yield* outOfTurn;
@@ -325,18 +355,7 @@ export const computerPlacement = (
     refusal: () => Option.none(),
     unavailable: connected,
     checked: connected,
-    brainUnavailable: Effect.fn("SupervisorComputerLink.brainUnavailable")(function* ({
-      harness,
-    }: BrainSpec) {
-      const { name, harnesses } = yield* Ref.get(link.computer);
-      const report = harnesses.find((candidate) => candidate.harness === harness);
-      return Option.map(
-        report === undefined
-          ? Option.some(`${name} can't run ${harness}.`)
-          : harnessRefusal(name, report),
-        unavailable,
-      );
-    }),
+    brainUnavailable,
     open,
     run: runTurn,
     // The harness saves its sessions in its own home on the computer.

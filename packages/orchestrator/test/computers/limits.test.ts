@@ -18,7 +18,16 @@ import {
   request,
 } from "../conversation/fixture.ts";
 import { brain, scriptedHarness } from "../conversation/harness.ts";
-import { asOperator, connect, laptop, lastState, onLaptop, reportOf, textOf } from "./fixture.ts";
+import {
+  asOperator,
+  connect,
+  laptop,
+  lastState,
+  onLaptop,
+  register,
+  reportOf,
+  textOf,
+} from "./fixture.ts";
 
 describe("the limits of a turn on a computer", () => {
   /** Runs a turn with `tools` on ada's computer, once the computer opened its seat. */
@@ -32,7 +41,7 @@ describe("the limits of a turn on a computer", () => {
     const link = yield* Effect.flatMap(computers.link(ada.id, laptop), Effect.fromOption);
     const turn = TurnId.make("turn-1");
     const conversation = ConversationId.make("conversation-1");
-    const placement = computerPlacement(link, { id: turn, conversation }, brain);
+    const placement = computerPlacement(link, { id: turn, conversation }, brain, "Claude Code");
     const session = AgentSessionId.make("conversation-1");
     const { harness, model } = brain;
     const opening = yield* placement
@@ -152,7 +161,7 @@ describe("the limits of a turn on a computer", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("opens only so many turns, whatever the computer accepts, and more as others end", () =>
+  it.live("starts only so many turns, and has the others wait until one ends", () =>
     Effect.gen(function* () {
       const store = yield* memoryStore;
       const { layer } = yield* conversations(store, { scripts: [] });
@@ -178,20 +187,48 @@ describe("the limits of a turn on a computer", () => {
         );
         assert(first !== undefined);
         const beyond = yield* start;
-        const { turns } = yield* lastState(beyond.conversation, "Failed");
-        const state = turns[0]?.state;
-        assert(state?._tag === "Failed" && state.failure._tag === "TurnError");
-        assert.strictEqual(
-          state.failure.message,
-          "ada-laptop already runs 16 turns. Try again when one ends.",
-        );
-        const opened = computer.sent.filter((tag) => tag === "OpenSeat");
-        assert.lengthOf(opened, LINK_MAX_TURNS, "the computer never heard of the last turn");
+        const last = yield* start;
+        yield* lastState(beyond.conversation, "Waiting");
+        yield* lastState(last.conversation, "Waiting");
+        const seats = () => computer.sent.filter((tag) => tag === "OpenSeat").length;
+        assert.strictEqual(seats(), LINK_MAX_TURNS, "the computer hears of no turn that waits");
 
         yield* service.cancel(first.conversation, first.turn, grace.login);
-        const later = yield* start;
         yield* computer.answer("Hi", 10);
-        yield* lastState(later.conversation, "Succeeded");
+        yield* computer.answer("Hi", 10);
+        yield* lastState(beyond.conversation, "Succeeded");
+        yield* lastState(last.conversation, "Succeeded");
+        assert.strictEqual(seats(), LINK_MAX_TURNS + 2);
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("starts all of the turns that waited for a computer, as places become free", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const { layer } = yield* conversations(store, { scripts: [] });
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        yield* register(ada);
+        const waiting = yield* Effect.replicateEffect(
+          service.start(
+            {
+              ...request("Hello"),
+              anchor: Option.none(),
+              message: { ...message("Hello"), ...onLaptop },
+            },
+            as(ada),
+          ),
+          LINK_MAX_TURNS + 4,
+        );
+        for (const { conversation } of waiting) yield* lastState(conversation.id, "Waiting");
+        const computer = yield* connect(ada);
+        for (const count of [LINK_MAX_TURNS, 4]) {
+          const seats = yield* Effect.replicateEffect(computer.take("OpenSeat"), count);
+          for (const seat of seats) yield* computer.accept(seat);
+          for (const seat of seats) yield* computer.reply(seat, "Hi", 10);
+        }
+        for (const { conversation } of waiting) yield* lastState(conversation.id, "Succeeded");
       }).pipe(asOperator, Effect.provide(layer));
     }).pipe(Effect.scoped),
   );
