@@ -211,7 +211,7 @@ SSH machine providers include Hetzner Cloud, Boat, and boxd. The worker schemas 
 
 ## Supervisor turns on a computer
 
-A `Conversation` and each `Turn` have a `place`. `turnPlace(place, member)` returns the place of a member's turn: a `ComputerPlace` only for the computer's own member, and the instance for everyone else. A turn whose computer isn't connected is `Waiting`; `awaitComputer`, `moveToInstance`, and `startTurn` are its transitions, and `isOpen` counts it with the queued and running turns. `HarnessSession.computer` names the computer that saved a session, so a turn in another place opens a new one. `LimitReached` is the `TurnFailure` of a harness's usage limit, with its reset time.
+A `Conversation` and each `Turn` have a `place`. `turnPlace(place, member)` returns the place of a member's turn: a `ComputerPlace` only for the computer's own member, and the instance for everyone else. A follow-up turn keeps the place of the turn that it reports on. A turn whose computer can't take it yet is `Waiting`; `awaitComputer`, `moveToInstance`, and `startTurn` are its transitions, and `isOpen` counts it with the queued and running turns. `HarnessSession.computer` names the computer that saved a session, so a turn in another place opens a new one. `LimitReached` is the `TurnFailure` of a harness's usage limit, with its reset time.
 
 ## Supervisor event rules
 
