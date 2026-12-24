@@ -100,18 +100,24 @@ fn editing_loop_tools_writes_the_full_source_and_reloads_the_form() {
     rt.paste(&edited);
     rt.frame(0.1);
     click_key(&mut rt, "entity-save-loop-core_implement");
-    assert!(
-        matches!(rx.try_recv(), Ok(AppCommand::SaveConfigurationEntity {
-        kind, identifier, replacement,
-    }) if kind == "loop" && identifier == ID && replacement.expected == 42
-        && replacement.value.is_none() && replacement.text.as_ref() == Some(&edited))
-    );
+    let Ok(AppCommand::SaveConfigurationEntity {
+        kind,
+        identifier,
+        replacement,
+    }) = rx.try_recv()
+    else {
+        panic!("expected the save of the loop");
+    };
+    assert_eq!((kind.as_str(), identifier.as_str()), ("loop", ID));
+    assert_eq!((replacement.expected, replacement.value), (42, None));
+    assert_eq!(replacement.text.as_ref(), Some(&edited));
 
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::ConfigurationEntitySaved {
                 kind: "loop".into(),
                 identifier: ID.into(),
+                save: replacement.save,
                 result: Ok(serde_json::from_str(r#"{"number":43}"#).unwrap()),
             },
             tx,

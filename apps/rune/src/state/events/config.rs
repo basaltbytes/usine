@@ -83,7 +83,7 @@ impl AppState {
         result: Result<ConfigurationEntityProbe, String>,
     ) {
         let ed = &mut self.entity_editor;
-        if !ed.creating || ed.kind != kind || ed.create_probe.as_ref() != Some(&identifier) {
+        if ed.kind != kind || ed.create_probe.as_ref() != Some(&identifier) {
             tracing::info!(kind, identifier, "Ignored the result of an old name check");
             return;
         }
@@ -135,16 +135,28 @@ impl AppState {
         }
     }
 
+    /// Only the editor that sent the save changes. Another editor may have opened the same entity
+    /// since then: it keeps its edits, and reads the stored entity again.
     pub(super) fn on_configuration_entity_saved(
         &mut self,
         kind: String,
         identifier: String,
+        save: Option<String>,
         result: Result<ConfigurationRevisionView, ConfigurationWriteError>,
     ) {
         if kind == "repository" {
             self.config_catalog.adding_repo = false;
         }
-        let slot = self.editor_for(&kind, &identifier);
+        let slot = self.editor_of_write(save.as_deref());
+        let open = self.editor_for(&kind, &identifier);
+        if slot.is_none() && open.is_some() {
+            tracing::info!(
+                kind,
+                identifier,
+                save,
+                "The open editor didn't send this save"
+            );
+        }
         match result {
             Ok(rev) => {
                 let mut was_creating = false;
@@ -220,7 +232,10 @@ impl AppState {
                     } else {
                         self.send(AppCommand::LoadConfigurationEntity { kind, identifier });
                     }
-                } else if slot.is_some() {
+                } else if let Some(open) = open {
+                    if open == EditorSlot::LoopSource {
+                        self.fetch_loops();
+                    }
                     self.send(AppCommand::LoadConfigurationEntity { kind, identifier });
                 } else if self.route == Route::InstanceSettings
                     && kind == "repository"
@@ -267,14 +282,10 @@ impl AppState {
     /// Closes the source of a loop that was saved or deleted, reads the loops again, and opens the
     /// page that the source held back. Returns whether it closed.
     fn finish_loop_repair(&mut self, slot: Option<EditorSlot>) -> bool {
-        if slot == Some(EditorSlot::LoopSource)
-            && let Route::Loops { project } = &self.route
-        {
+        if slot == Some(EditorSlot::LoopSource) && matches!(self.route, Route::Loops { .. }) {
             let held = self.loops_ui.source.leave_guard.take();
             self.loops_ui.source.reset();
-            self.send(AppCommand::FetchFlowProject {
-                project: project.clone(),
-            });
+            self.fetch_loops();
             if let Some(destination) = held {
                 self.open_destination(destination);
             }
@@ -283,17 +294,43 @@ impl AppState {
         false
     }
 
+    /// Reads the loops of the project on **Loops** again.
+    fn fetch_loops(&self) {
+        if let Route::Loops { project } = &self.route {
+            self.send(AppCommand::FetchFlowProject {
+                project: project.clone(),
+            });
+        }
+    }
+
+    /// The editor that sent the deletion closes, and so does one without edits. Another editor may
+    /// have edits that were made since then: it keeps them.
     pub(super) fn on_configuration_entity_deleted(
         &mut self,
         kind: String,
         identifier: String,
+        save: Option<String>,
         result: Result<ConfigurationRevisionView, ConfigurationWriteError>,
     ) {
-        let slot = self.editor_for(&kind, &identifier);
+        let slot = self.editor_of_write(save.as_deref());
         match result {
             Ok(rev) => {
-                if let Some(slot) = slot {
-                    let ed = self.editor_mut(slot);
+                self.push_toast(
+                    format!("Deleted {kind} {identifier} (rev #{})", rev.number),
+                    false,
+                );
+                let open = self.editor_for(&kind, &identifier);
+                if slot.is_none() && open.is_some_and(|open| self.editor(open).dirty) {
+                    tracing::info!(
+                        kind,
+                        identifier,
+                        save,
+                        "Kept the edits of an editor that didn't send this deletion"
+                    );
+                    return;
+                }
+                if let Some(open) = open {
+                    let ed = self.editor_mut(open);
                     ed.deleting = false;
                     ed.confirm_delete = false;
                     ed.delete_message = TextEdit::default();
@@ -301,11 +338,7 @@ impl AppState {
                     ed.write_error = None;
                     ed.entity = None;
                 }
-                self.push_toast(
-                    format!("Deleted {kind} {identifier} (rev #{})", rev.number),
-                    false,
-                );
-                if self.finish_loop_repair(slot) {
+                if self.finish_loop_repair(open) {
                     return;
                 }
                 let fallback = match (&self.route, kind.as_str()) {
@@ -355,6 +388,7 @@ impl AppState {
                 let is_stale = matches!(err, ConfigurationWriteError::StaleRevision { .. });
                 if let Some(slot) = slot {
                     let ed = self.editor_mut(slot);
+                    ed.save_id = None;
                     ed.deleting = false;
                     ed.write_error = Some(err.clone());
                     if is_stale {

@@ -713,12 +713,13 @@ fn quarantined_loop_repairs_and_deletes_use_the_loaded_revision() {
     };
     use usine_rune_core::commands::BackendEvent;
 
-    let deleted = |rt: &mut Runtime<AppState>, identifier: &str| {
+    let deleted = |rt: &mut Runtime<AppState>, identifier: &str, save: Option<String>| {
         rt.update(|s, tx| {
             s.apply_backend_event(
                 BackendEvent::ConfigurationEntityDeleted {
                     kind: "loop".into(),
                     identifier: identifier.into(),
+                    save,
                     result: Ok(ConfigurationRevisionView {
                         number: 43,
                         actor: None,
@@ -786,12 +787,14 @@ fn quarantined_loop_repairs_and_deletes_use_the_loaded_revision() {
         if delete {
             click_key(&mut rt, "entity-delete-arm-loop-core_broken");
             click_key(&mut rt, "entity-delete-confirm-loop-core_broken");
-            assert!(
-                matches!(rx.try_recv(), Ok(AppCommand::DeleteConfigurationEntity {
+            let Ok(AppCommand::DeleteConfigurationEntity {
                 identifier, write, ..
-            }) if identifier == name && write.expected == 42)
-            );
-            deleted(&mut rt, name);
+            }) = rx.try_recv()
+            else {
+                panic!("expected the deletion of the loop");
+            };
+            assert_eq!((identifier.as_str(), write.expected), (name, 42));
+            deleted(&mut rt, name, write.save);
             assert!(rt.find("entity-source-textarea-loop-core_broken").is_none());
             assert!(rt.state.loops_ui.source.kind.is_empty());
             assert!(
@@ -801,7 +804,7 @@ fn quarantined_loop_repairs_and_deletes_use_the_loaded_revision() {
             );
         } else {
             assert!(rt.find("entity-delete-arm-loop-core_broken").is_none());
-            deleted(&mut rt, "core/other");
+            deleted(&mut rt, "core/other", None);
             click_key(&mut rt, "entity-source-textarea-loop-core_broken");
             rt.paste("Inspect this issue");
             click_key(&mut rt, "entity-save-loop-core_broken");

@@ -140,9 +140,8 @@ pub fn create_entity_panel(
 }
 
 fn submit_name(state: &mut AppState, kind: &str) {
-    let ed = &state.entity_editor;
-    let name = ed.create_name_input.text.trim().to_owned();
-    if !name.is_empty() && ed.create_probe.is_none() {
+    let name = state.entity_editor.create_name_input.text.trim().to_owned();
+    if !name.is_empty() {
         state.probe_entity_name(kind.to_owned(), name);
     }
 }

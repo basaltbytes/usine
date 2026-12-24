@@ -209,6 +209,7 @@ pub(super) fn delete_confirmation(
                         };
                         let save = generate_save_token();
                         ed.deleting = true;
+                        ed.save_id = Some(save.clone());
                         ed.write_error = None;
                         s.send(AppCommand::DeleteConfigurationEntity {
                             kind: del_kind.clone(),

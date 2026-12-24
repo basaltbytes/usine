@@ -1172,6 +1172,28 @@ mod tests {
             AppCommand::ProbeConfigurationEntity { kind, identifier }
                 if kind == "plugin" && identifier == "source-sync"
         ));
+        assert!(rt.find("entity-save-plugin-source-sync").is_none());
+
+        rt.update(|s, rtx| {
+            s.apply_backend_event(
+                BackendEvent::ConfigurationEntityProbed {
+                    kind: "plugin".to_owned(),
+                    identifier: "source-sync".to_owned(),
+                    result: Ok(ConfigurationEntityProbe::Available {
+                        head: 12,
+                        template: Box::new(ConfigurationDraftView {
+                            key: ConfigurationEntityKey::new("plugin", "source-sync"),
+                            value: json!({}),
+                            text: "{}".into(),
+                            problems: vec![],
+                        }),
+                    }),
+                },
+                rtx,
+            );
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("entity-save-plugin-source-sync").is_some());
     }
 
     #[test]

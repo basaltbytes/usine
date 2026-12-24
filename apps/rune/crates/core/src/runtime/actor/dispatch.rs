@@ -299,11 +299,14 @@ impl RuntimeActor {
                     });
                 }
                 AppCommand::SaveConfigurationEntity {
-                    kind, identifier, ..
+                    kind,
+                    identifier,
+                    replacement,
                 } => {
                     self.sink.emit(BackendEvent::ConfigurationEntitySaved {
                         kind,
                         identifier,
+                        save: replacement.save,
                         result: Err(ConfigurationWriteError::offline(
                             "Local server is not running",
                         )),
@@ -313,17 +316,21 @@ impl RuntimeActor {
                     self.sink.emit(BackendEvent::ConfigurationEntitySaved {
                         kind: "repository".to_owned(),
                         identifier: repository,
+                        save: None,
                         result: Err(ConfigurationWriteError::offline(
                             "Local server is not running",
                         )),
                     });
                 }
                 AppCommand::DeleteConfigurationEntity {
-                    kind, identifier, ..
+                    kind,
+                    identifier,
+                    write,
                 } => {
                     self.sink.emit(BackendEvent::ConfigurationEntityDeleted {
                         kind,
                         identifier,
+                        save: write.save,
                         result: Err(ConfigurationWriteError::offline(
                             "Local server is not running",
                         )),

@@ -713,7 +713,7 @@ mod tests {
             };
             assert_eq!((kind.as_str(), identifier.as_str()), ("agent", "beta"));
             assert_eq!(replacement.value.expect("agent json")["name"], "beta");
-            replacement.expected
+            (replacement.expected, replacement.save)
         };
 
         submit(&mut rt, "alpha");
@@ -751,13 +751,15 @@ mod tests {
             },
         );
         assert_eq!(rt.state.entity_editor.form_value, form);
-        assert_eq!(create(&mut rt), 12);
+        let (expected, save) = create(&mut rt);
+        assert_eq!(expected, 12);
 
         apply(
             &mut rt,
             BackendEvent::ConfigurationEntitySaved {
                 kind: "agent".into(),
                 identifier: "beta".into(),
+                save,
                 result: Err(ConfigurationWriteError::StaleRevision {
                     expected: 12,
                     current: 14,
@@ -771,6 +773,30 @@ mod tests {
         apply(&mut rt, probed("agent", "alpha", available("alpha", 13)));
         assert!(rt.state.entity_editor.write_error.is_some());
         apply(&mut rt, probed("agent", "beta", available("beta", 15)));
-        assert_eq!(create(&mut rt), 15);
+        let (expected, save) = create(&mut rt);
+        assert_eq!(expected, 15);
+
+        // The check that a save overtakes can find the agent that the save created.
+        apply(
+            &mut rt,
+            BackendEvent::ConfigurationEntitySaved {
+                kind: "agent".into(),
+                identifier: "beta".into(),
+                save,
+                result: Err(ConfigurationWriteError::StaleRevision {
+                    expected: 15,
+                    current: 16,
+                    message: "Head moved".into(),
+                }),
+            },
+        );
+        rt.settle_all();
+        rt.click("entity-create-conflict-refresh-agent-beta");
+        rt.frame(0.1);
+        create(&mut rt);
+        let exists = ConfigurationEntityProbe::Exists(Box::new(entity("beta")));
+        apply(&mut rt, probed("agent", "beta", Ok(exists)));
+        assert!(rt.state.entity_editor.saving);
+        assert!(rt.state.entity_editor.write_error.is_none());
     }
 }

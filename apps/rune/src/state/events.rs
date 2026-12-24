@@ -576,13 +576,15 @@ impl AppState {
             BackendEvent::ConfigurationEntitySaved {
                 kind,
                 identifier,
+                save,
                 result,
-            } => self.on_configuration_entity_saved(kind, identifier, result),
+            } => self.on_configuration_entity_saved(kind, identifier, save, result),
             BackendEvent::ConfigurationEntityDeleted {
                 kind,
                 identifier,
+                save,
                 result,
-            } => self.on_configuration_entity_deleted(kind, identifier, result),
+            } => self.on_configuration_entity_deleted(kind, identifier, save, result),
             BackendEvent::ConfigurationWritesLoaded(writes) => {
                 self.on_configuration_writes_loaded(writes);
             }

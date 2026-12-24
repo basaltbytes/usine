@@ -4,24 +4,29 @@ use rune::{Key, KeyEvent, Runtime, TextEdit, Tx};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::{
-    ConfigProblem, ConfigurationDraftView, ConfigurationEntityKey, ConfigurationEntityView,
-    ConfigurationReplacement, EntityConfigProblem, FactoryOverview,
+    ConfigProblem, ConfigurationDraft, ConfigurationDraftView, ConfigurationEntityKey,
+    ConfigurationEntityView, ConfigurationReplacement, EntityConfigProblem, FactoryOverview,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigurationWriteError};
 
 use super::{build_loops_runtime, click_key};
 use crate::state::{AppState, EditorSlot, EntityEditorState, PendingConnectionSwitch, Route};
 use crate::ui::live_clock::poll_live_timers;
+use crate::ui::loops::LoopsViewMode;
 use crate::ui::on_key;
 use crate::ui::tests::shortcut;
 
 const LOOP: &str = "core/implement";
 const AGENT: &str = "coding-agent";
 const LOOP_EDIT: &str = "---\nagent: coding-agent\n---\nEdited loop.";
+const NEXT_EDIT: &str = "---\nagent: coding-agent\n---\nNext edit of the loop.";
 const AGENT_EDIT: &str = "---\nharness: primary-harness\n---\nEdited agent.";
 const SAVE: &str = "entity-save-loop-core_implement";
 const SAVE_AGENT: &str = "entity-save-agent-coding-agent";
 const TEXTAREA: &str = "entity-source-textarea-loop-core_implement";
+const TEXTAREA_AGENT: &str = "entity-source-textarea-agent-coding-agent";
+const NOTE: &str = "entity-commit-message-loop-core_implement";
+const NOTE_AGENT: &str = "entity-commit-message-agent-coding-agent";
 const ERROR_CARD: &str = "entity-invalid-card-loop-core_implement";
 const STAY: &str = "entity-leave-guard-stay-btn";
 const DISCARD: &str = "entity-leave-guard-discard-btn";
@@ -29,6 +34,15 @@ const DISCARD: &str = "entity-leave-guard-discard-btn";
 fn edit(ed: &mut EntityEditorState, text: &str) {
     ed.source_input = TextEdit::new(text);
     ed.changed();
+}
+
+/// Replaces the text of a field on screen, as the operator does.
+fn paste(rt: &mut Runtime<AppState>, field: &str, text: &str) {
+    click_key(rt, field);
+    rt.key(shortcut('a'));
+    rt.paste(text);
+    rt.frame(0.1);
+    rt.settle_all();
 }
 
 fn apply(rt: &mut Runtime<AppState>, event: BackendEvent) {
@@ -55,22 +69,26 @@ fn loaded(kind: &str, identifier: &str) -> BackendEvent {
 fn open(rt: &mut Runtime<AppState>, slot: EditorSlot, kind: &str, identifier: &str) {
     rt.state.editor_mut(slot).open_for(kind, identifier, true);
     apply(rt, loaded(kind, identifier));
-    rt.state.editor_mut(slot).text_mode = true;
+    rt.update(|s, _| s.editor_mut(slot).text_mode = true);
 }
 
 /// Opens the source of a loop with unsaved edits, while an agent has unsaved edits too.
 fn both_edited() -> (Runtime<AppState>, UnboundedReceiver<AppCommand>) {
     let (mut rt, rx) = build_loops_runtime("loops-source");
+    let loops = rt.state.route.clone();
     open(&mut rt, EditorSlot::Settings, "agent", AGENT);
     rt.update(|s, _| {
         let Some(FactoryOverview::Ready { web_pages, .. }) = s.overview.as_mut() else {
             panic!("expected a ready factory");
         };
         *web_pages = "all".into();
-        edit(&mut s.loops_ui.source, LOOP_EDIT);
-        edit(&mut s.entity_editor, AGENT_EDIT);
     });
-    rt.frame(0.1);
+    show(&mut rt, &agent_page());
+    paste(&mut rt, TEXTAREA_AGENT, AGENT_EDIT);
+    paste(&mut rt, NOTE_AGENT, "Agent note");
+    show(&mut rt, &loops);
+    paste(&mut rt, TEXTAREA, LOOP_EDIT);
+    paste(&mut rt, NOTE, "Loop note");
     (rt, rx)
 }
 
@@ -109,18 +127,20 @@ fn save(
     save
 }
 
-fn saved(kind: &str, identifier: &str) -> BackendEvent {
+fn saved(kind: &str, identifier: &str, sent: &ConfigurationReplacement) -> BackendEvent {
     BackendEvent::ConfigurationEntitySaved {
         kind: kind.into(),
         identifier: identifier.into(),
+        save: sent.save.clone(),
         result: Ok(serde_json::from_value(json!({ "number": 43 })).unwrap()),
     }
 }
 
-fn refused(kind: &str, identifier: &str) -> BackendEvent {
+fn refused(kind: &str, identifier: &str, sent: &ConfigurationReplacement) -> BackendEvent {
     BackendEvent::ConfigurationEntitySaved {
         kind: kind.into(),
         identifier: identifier.into(),
+        save: sent.save.clone(),
         result: Err(ConfigurationWriteError::ConfigurationInvalid {
             message: "Invalid configuration".into(),
             problems: vec![EntityConfigProblem {
@@ -144,8 +164,10 @@ fn a_save_changes_only_the_editor_that_holds_the_entity() {
     let (mut rt, mut rx) = both_edited();
     let (kind, identifier, sent) = save(&mut rt, &mut rx, SAVE);
     assert_eq!((kind.as_str(), identifier.as_str()), ("loop", LOOP));
-    assert_eq!((sent.text.as_deref(), sent.value), (Some(LOOP_EDIT), None));
-    apply(&mut rt, saved("loop", LOOP));
+    assert_eq!(sent.text.as_deref(), Some(LOOP_EDIT));
+    assert_eq!(sent.message.as_deref(), Some("Loop note"));
+    assert!(sent.value.is_none());
+    apply(&mut rt, saved("loop", LOOP, &sent));
     assert!(rt.find(TEXTAREA).is_none());
     assert!(rt.state.entity_editor.has_unsaved_changes());
     assert_eq!(rt.state.entity_editor.source_input.text, AGENT_EDIT);
@@ -155,9 +177,11 @@ fn a_save_changes_only_the_editor_that_holds_the_entity() {
     show(&mut rt, &agent_page());
     let (kind, identifier, sent) = save(&mut rt, &mut rx, SAVE_AGENT);
     assert_eq!((kind.as_str(), identifier.as_str()), ("agent", AGENT));
-    assert_eq!((sent.text.as_deref(), sent.value), (Some(AGENT_EDIT), None));
+    assert_eq!(sent.text.as_deref(), Some(AGENT_EDIT));
+    assert_eq!(sent.message.as_deref(), Some("Agent note"));
+    assert!(sent.value.is_none());
     assert_eq!(sent.expected, 7);
-    apply(&mut rt, saved("agent", AGENT));
+    apply(&mut rt, saved("agent", AGENT, &sent));
     assert!(!rt.state.entity_editor.dirty);
     show(&mut rt, &loops);
     assert!(rt.find(TEXTAREA).is_some());
@@ -206,9 +230,9 @@ fn an_editor_shows_only_the_step_of_its_own_save() {
 /// Catches a refused save that drops the text, or that reports the error in another editor.
 #[test]
 fn a_refused_save_keeps_the_text_and_shows_the_error_in_the_source() {
-    let (mut rt, _rx) = both_edited();
-    click_key(&mut rt, SAVE);
-    apply(&mut rt, refused("loop", LOOP));
+    let (mut rt, mut rx) = both_edited();
+    let (.., sent) = save(&mut rt, &mut rx, SAVE);
+    apply(&mut rt, refused("loop", LOOP, &sent));
     assert!(rt.find(ERROR_CARD).is_some());
     assert!(rt.find(TEXTAREA).is_some());
     assert_eq!(rt.state.loops_ui.source.source_input.text, LOOP_EDIT);
@@ -216,24 +240,25 @@ fn a_refused_save_keeps_the_text_and_shows_the_error_in_the_source() {
     assert!(rt.state.entity_editor.write_error.is_none());
 }
 
-/// Catches a source that closes before the server answers its save.
+/// Catches a source that closes before the server answers its save, or that changes meanwhile.
 #[test]
 fn leaving_during_a_save_waits_for_the_server() {
     let leave_during_save = || {
         let (mut rt, mut rx) = build_loops_runtime("loops-source");
-        rt.update(|s, _| edit(&mut s.loops_ui.source, LOOP_EDIT));
-        rt.frame(0.1);
-        save(&mut rt, &mut rx, SAVE);
+        paste(&mut rt, TEXTAREA, LOOP_EDIT);
+        let (.., sent) = save(&mut rt, &mut rx, SAVE);
+        paste(&mut rt, TEXTAREA, NEXT_EDIT);
+        assert_eq!(rt.state.loops_ui.source.source_input.text, LOOP_EDIT);
         let loops = rt.state.route.clone();
         rt.update(|s, _| s.request_navigate(Route::Overview));
         rt.frame(0.1);
         assert_eq!(rt.state.route, loops);
         assert!(rt.find(STAY).is_some());
-        (rt, rx, loops)
+        (rt, rx, loops, sent)
     };
 
-    let (mut rt, mut rx, loops) = leave_during_save();
-    apply(&mut rt, refused("loop", LOOP));
+    let (mut rt, mut rx, loops, sent) = leave_during_save();
+    apply(&mut rt, refused("loop", LOOP, &sent));
     assert_eq!(rt.state.route, loops);
     click_key(&mut rt, STAY);
     rt.settle_all();
@@ -241,10 +266,156 @@ fn leaving_during_a_save_waits_for_the_server() {
     let (.., retry) = save(&mut rt, &mut rx, SAVE);
     assert_eq!(retry.text.as_deref(), Some(LOOP_EDIT));
 
-    let (mut rt, _rx, _) = leave_during_save();
-    apply(&mut rt, saved("loop", LOOP));
+    let (mut rt, _rx, _, sent) = leave_during_save();
+    apply(&mut rt, saved("loop", LOOP, &sent));
     assert_eq!(rt.state.route, Route::Overview);
     assert!(rt.state.held_navigation().is_none());
+    assert!(is_closed(&rt.state.loops_ui.source));
+}
+
+/// Catches a settings page that keeps the operator while its save is pending.
+#[test]
+fn leaving_a_settings_page_doesnt_wait_for_its_save() {
+    let (mut rt, mut rx) = both_edited();
+    rt.update(|s, _| s.loops_ui.source.reset());
+    show(&mut rt, &agent_page());
+    save(&mut rt, &mut rx, SAVE_AGENT);
+    rt.update(|s, _| s.request_navigate(Route::Overview));
+    assert_eq!(rt.state.route, Route::Overview);
+}
+
+/// Leaves **Loops** and discards the edits, then opens the source of the loop again.
+fn leave_and_reopen(rt: &mut Runtime<AppState>) {
+    let loops = rt.state.route.clone();
+    rt.update(|s, _| s.request_navigate(Route::Overview));
+    rt.frame(0.1);
+    if rt.find(DISCARD).is_some() {
+        click_key(rt, DISCARD);
+    }
+    assert_eq!(rt.state.route, Route::Overview);
+    rt.update(|s, _| s.request_navigate(loops));
+    open(rt, EditorSlot::LoopSource, "loop", LOOP);
+    rt.frame(0.1);
+    rt.settle_all();
+}
+
+/// Asserts that the source still shows `NEXT_EDIT`, without an error.
+fn keeps_next_edit(rt: &Runtime<AppState>) {
+    assert!(matches!(rt.state.route, Route::Loops { .. }));
+    assert!(rt.find(TEXTAREA).is_some());
+    assert!(rt.find(ERROR_CARD).is_none());
+    assert!(rt.state.loops_ui.source.dirty);
+    assert_eq!(rt.state.loops_ui.source.source_input.text, NEXT_EDIT);
+}
+
+/// Catches the result of an earlier save that closes a draft made since then, opens the page that
+/// the draft holds back, or ends the save of the draft.
+#[test]
+fn a_late_save_keeps_the_next_draft() {
+    for result in [saved, refused] {
+        let reopened = || {
+            let (mut rt, mut rx) = build_loops_runtime("loops-source");
+            paste(&mut rt, TEXTAREA, LOOP_EDIT);
+            let (.., old) = save(&mut rt, &mut rx, SAVE);
+            leave_and_reopen(&mut rt);
+            paste(&mut rt, TEXTAREA, NEXT_EDIT);
+            (rt, rx, old)
+        };
+
+        let (mut rt, _rx, old) = reopened();
+        apply(&mut rt, result("loop", LOOP, &old));
+        keeps_next_edit(&rt);
+
+        let (mut rt, _rx, old) = reopened();
+        rt.update(|s, _| s.request_navigate(Route::Overview));
+        rt.frame(0.1);
+        apply(&mut rt, result("loop", LOOP, &old));
+        keeps_next_edit(&rt);
+        assert!(rt.find(STAY).is_some());
+        assert!(rt.state.held_navigation().is_some());
+
+        let (mut rt, mut rx, old) = reopened();
+        let (.., next) = save(&mut rt, &mut rx, SAVE);
+        apply(&mut rt, result("loop", LOOP, &old));
+        keeps_next_edit(&rt);
+        assert!(rt.state.loops_ui.source.saving);
+        apply(&mut rt, saved("loop", LOOP, &next));
+        assert!(is_closed(&rt.state.loops_ui.source));
+    }
+}
+
+/// Catches a source without edits, or a flow, that still shows the text from before a late save.
+#[test]
+fn a_late_save_updates_a_source_without_edits() {
+    let (mut rt, mut rx) = build_loops_runtime("loops-source");
+    paste(&mut rt, TEXTAREA, LOOP_EDIT);
+    let (.., old) = save(&mut rt, &mut rx, SAVE);
+    leave_and_reopen(&mut rt);
+    while rx.try_recv().is_ok() {}
+    apply(&mut rt, saved("loop", LOOP, &old));
+    assert!(rt.find(TEXTAREA).is_some());
+    let sent: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    assert!(sent.iter().any(|command| matches!(
+        command, AppCommand::LoadConfigurationEntity { kind, identifier }
+            if kind == "loop" && identifier == LOOP
+    )));
+    assert!(
+        sent.iter()
+            .any(|command| matches!(command, AppCommand::FetchFlowProject { .. }))
+    );
+}
+
+/// Catches the result of an earlier deletion that erases a draft made since then, and a deletion
+/// that leaves the source of the deleted loop open.
+#[test]
+fn a_late_deletion_keeps_the_next_draft() {
+    let delete = |rt: &mut Runtime<AppState>, rx: &mut UnboundedReceiver<AppCommand>| {
+        rt.update(|s, _| s.loops_ui.view_mode = LoopsViewMode::List);
+        rt.frame(0.1);
+        rt.settle_all();
+        while rx.try_recv().is_ok() {}
+        click_key(rt, "entity-delete-arm-loop-core_implement");
+        rt.settle_all();
+        click_key(rt, "entity-delete-confirm-loop-core_implement");
+        let Ok(AppCommand::DeleteConfigurationEntity { write, .. }) = rx.try_recv() else {
+            panic!("expected the deletion of the loop");
+        };
+        write.save
+    };
+    let deleted = |save: &Option<String>, refused: bool| BackendEvent::ConfigurationEntityDeleted {
+        kind: "loop".into(),
+        identifier: LOOP.into(),
+        save: save.clone(),
+        result: if refused {
+            Err(ConfigurationWriteError::offline("Connection reset"))
+        } else {
+            Ok(serde_json::from_value(json!({ "number": 43 })).unwrap())
+        },
+    };
+
+    for refused in [false, true] {
+        let (mut rt, mut rx) = build_loops_runtime("loops-source");
+        let old = delete(&mut rt, &mut rx);
+        leave_and_reopen(&mut rt);
+        paste(&mut rt, TEXTAREA, NEXT_EDIT);
+        rt.update(|s, _| s.request_navigate(Route::Overview));
+        rt.frame(0.1);
+        apply(&mut rt, deleted(&old, refused));
+        keeps_next_edit(&rt);
+        assert!(rt.state.loops_ui.source.write_error.is_none());
+        assert!(rt.state.held_navigation().is_some());
+    }
+
+    let (mut rt, mut rx) = build_loops_runtime("loops-source");
+    let old = delete(&mut rt, &mut rx);
+    leave_and_reopen(&mut rt);
+    apply(&mut rt, deleted(&old, false));
+    assert!(is_closed(&rt.state.loops_ui.source));
+
+    let (mut rt, mut rx) = build_loops_runtime("loops-source");
+    paste(&mut rt, TEXTAREA, LOOP_EDIT);
+    let own = delete(&mut rt, &mut rx);
+    apply(&mut rt, deleted(&own, false));
     assert!(is_closed(&rt.state.loops_ui.source));
 }
 
@@ -321,7 +492,8 @@ fn a_source_closes_with_its_page() {
 }
 
 /// Catches a check that never runs, that runs on every key press, or that the other editor delays,
-/// and a result applied to the editor that is open instead of the one that asked for it.
+/// a check of the text in the other editor, and a result that goes to the wrong editor or replaces
+/// the text.
 #[test]
 fn each_editor_checks_its_own_draft() {
     let (mut rt, mut rx) = build_loops_runtime("loops-source");
@@ -333,8 +505,8 @@ fn each_editor_checks_its_own_draft() {
                     request,
                     kind,
                     identifier,
-                    ..
-                } => Some((kind, identifier, request)),
+                    draft: ConfigurationDraft::Source { text },
+                } => Some((kind, identifier, text, request)),
                 _ => None,
             })
             .collect::<Vec<_>>()
@@ -350,22 +522,27 @@ fn each_editor_checks_its_own_draft() {
         rt.update(|s, _| edit(&mut s.entity_editor, AGENT_EDIT));
         rt.frame(0.0);
         assert_eq!(requests(), []);
-        [(0.2, "loop", loop_id), (0.1, "agent", agent)].map(|(wait, kind, identifier)| {
+        [
+            (0.2, "loop", loop_id, LOOP_EDIT),
+            (0.1, "agent", agent, AGENT_EDIT),
+        ]
+        .map(|(wait, kind, identifier, text)| {
             let wake = rt.next_wake().expect("a check is due").as_secs_f64();
             assert!((wake - wait).abs() < 0.01, "{kind} is due in {wake} s");
             rt.frame(wake + 0.001);
             let sent = requests();
             assert_eq!(sent.len(), 1, "{kind}: {sent:?}");
-            let (sent_kind, sent_identifier, request) = sent[0].clone();
+            let (sent_kind, sent_identifier, sent_text, request) = sent[0].clone();
             assert_eq!((&*sent_kind, &*sent_identifier), (kind, identifier));
+            assert_eq!(sent_text, text);
             request
         })
     };
     let checked = |rt: &mut Runtime<AppState>, kind: &str, identifier: &str, request: &str| {
         let result = Ok(ConfigurationDraftView {
             key: ConfigurationEntityKey::new(kind, identifier),
-            value: Value::Null,
-            text: String::new(),
+            value: json!({ "name": identifier }),
+            text: "Text from the server.".into(),
             problems: vec![ConfigProblem {
                 message: "Incomplete sequence".into(),
                 ..Default::default()
@@ -391,20 +568,31 @@ fn each_editor_checks_its_own_draft() {
     assert_eq!(problems(&rt), [1, 0]);
     checked(&mut rt, "agent", "reviewer-agent", &new_agent);
     assert_eq!(problems(&rt), [1, 1]);
+    for (slot, text) in [
+        (EditorSlot::LoopSource, LOOP_EDIT),
+        (EditorSlot::Settings, AGENT_EDIT),
+    ] {
+        assert!(rt.state.editor(slot).text_mode);
+        assert_eq!(rt.state.editor(slot).source_input.text, text);
+    }
+    assert!(rt.find("entity-source-textarea-loop-core_review").is_some());
 }
 
 /// Catches a result that goes to an entity of another kind with the same name.
 #[test]
 fn a_result_goes_to_the_entity_of_its_kind() {
-    let (mut rt, _rx) = build_loops_runtime("loops-source");
-    open(&mut rt, EditorSlot::Settings, "agent", LOOP);
-    rt.update(|s, _| edit(&mut s.loops_ui.source, LOOP_EDIT));
-    apply(&mut rt, refused("agent", LOOP));
-    assert!(rt.state.entity_editor.write_error.is_some());
-    assert!(rt.state.loops_ui.source.write_error.is_none());
-    apply(&mut rt, saved("agent", LOOP));
-    assert!(rt.state.loops_ui.source.has_unsaved_changes());
-    assert!(rt.find(TEXTAREA).is_some());
+    for (kind, conflicts) in [("agent", [true, false]), ("loop", [false, true])] {
+        let (mut rt, _rx) = build_loops_runtime("loops-source");
+        open(&mut rt, EditorSlot::Settings, "agent", LOOP);
+        rt.update(|s, _| {
+            edit(&mut s.loops_ui.source, LOOP_EDIT);
+            edit(&mut s.entity_editor, AGENT_EDIT);
+        });
+        apply(&mut rt, loaded(kind, LOOP));
+        let changed = [EditorSlot::Settings, EditorSlot::LoopSource]
+            .map(|slot| rt.state.editor(slot).conflict_latest.is_some());
+        assert_eq!(changed, conflicts, "{kind}");
+    }
 }
 
 /// Catches a refresh warning about an entity that isn't on the page.

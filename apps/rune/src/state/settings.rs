@@ -187,6 +187,7 @@ pub struct EntityEditorState {
     pub lane_rects: HashMap<usize, [f32; 4]>,
     pub lane_drop_slot: Option<usize>,
     pub saving: bool,
+    /// The ID of the pending save or deletion.
     pub save_id: Option<String>,
     pub save_progress: Option<String>,
     pub write_error: Option<ConfigurationWriteError>,
@@ -471,6 +472,14 @@ impl AppState {
             let ed = self.editor(*slot);
             ed.kind == kind && ed.identifier == identifier
         })
+    }
+
+    /// Returns the editor that waits for the save or the deletion with the ID `save`.
+    pub(super) fn editor_of_write(&self, save: Option<&str>) -> Option<EditorSlot> {
+        let save = save?;
+        EditorSlot::ALL
+            .into_iter()
+            .find(|slot| self.editor(*slot).save_id.as_deref() == Some(save))
     }
 
     /// Returns whether leaving the page would lose the edits in `slot`. The source of a loop closes

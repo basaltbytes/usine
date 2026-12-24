@@ -111,6 +111,8 @@ pub(super) fn save_entity(state: &mut AppState, slot: EditorSlot, draft: Configu
     ed.save_id = Some(save_token.clone());
     ed.save_progress = None;
     ed.write_error = None;
+    // The save tells whether the name is free, so a pending check of the name no longer matters.
+    ed.create_probe = None;
     let (kind, identifier) = (ed.kind.clone(), ed.identifier.clone());
     state.send(AppCommand::SaveConfigurationEntity {
         kind,

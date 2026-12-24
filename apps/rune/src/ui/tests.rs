@@ -2388,6 +2388,7 @@ fn c2_c3_instance_settings_navigation_providers_refresh_and_repo_head_sync() {
             BackendEvent::ConfigurationEntitySaved {
                 kind: "repository".to_owned(),
                 identifier: "acme/new-repo".to_owned(),
+                save: None,
                 result: Ok(ConfigurationRevisionView {
                     number: 19,
                     actor: Some("operator".to_owned()),
@@ -2427,6 +2428,7 @@ fn c2_c3_instance_settings_navigation_providers_refresh_and_repo_head_sync() {
             BackendEvent::ConfigurationEntitySaved {
                 kind: "repository".to_owned(),
                 identifier: "acme/another".to_owned(),
+                save: None,
                 result: Ok(ConfigurationRevisionView {
                     number: 20,
                     actor: Some("operator".to_owned()),
@@ -2641,6 +2643,7 @@ fn m1_m4_entity_editor_delete_create_conflicts_and_dirty_leave_guard() {
             BackendEvent::ConfigurationEntityDeleted {
                 kind: "agent".to_owned(),
                 identifier: "coding-agent".to_owned(),
+                save: Some("delete".to_owned()),
                 result: Err(ConfigurationWriteError::StaleRevision {
                     expected: 18,
                     current: 21,
@@ -2651,6 +2654,7 @@ fn m1_m4_entity_editor_delete_create_conflicts_and_dirty_leave_guard() {
         );
         true
     }
+    rt.state.entity_editor.save_id = Some("delete".to_owned());
     rt.poll = Some(deliver_delete_stale);
     rt.frame(1.0 / 60.0);
     rt.poll = None;
@@ -2704,6 +2708,7 @@ fn m1_m4_entity_editor_delete_create_conflicts_and_dirty_leave_guard() {
             BackendEvent::ConfigurationEntitySaved {
                 kind: "agent".to_owned(),
                 identifier: "brand-new".to_owned(),
+                save: Some("create".to_owned()),
                 result: Err(ConfigurationWriteError::StaleRevision {
                     expected: 21,
                     current: 24,
@@ -2714,6 +2719,7 @@ fn m1_m4_entity_editor_delete_create_conflicts_and_dirty_leave_guard() {
         );
         true
     }
+    rt.state.entity_editor.save_id = Some("create".to_owned());
     rt.poll = Some(deliver_create_stale);
     rt.frame(1.0 / 60.0);
     rt.poll = None;
