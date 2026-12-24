@@ -51,6 +51,6 @@ If an active attempt cannot be confirmed stopped, its checkout and worker slot r
 
 A provider capacity refusal (such as a subscription rate limit, or Claude Code switching to usage credits when [`settings.allow_usage_credits`](/reference/configuration/settings/#usage-credits) is disabled) pauses the run with **Provider at capacity** instead of failing it. The run waits until the provider's reported reset time, or backs off after 5, 15, 30, and then every 60 minutes.
 
-Refusals apply per **capacity group**: the harness, model, and credential source (the gateway when it supplies the provider's credential, or the individual worker otherwise). Other runs needing the same group wait without occupying worker slots while one probe attempt tests the group at each retry window; once a probe succeeds, waiting runs resume. Runs using a different harness, model, or credential source continue unaffected.
+Refusals apply per **capacity group**: the harness, model, and credential source (the gateway when it holds the credential of the model's provider, or the individual worker otherwise). Other runs needing the same group wait without occupying worker slots while one probe attempt tests the group at each retry window; once a probe succeeds, waiting runs resume. Runs using a different harness, model, or credential source continue unaffected.
 
 **Needs attention** lists one entry per capacity group with its waiting run count and next retry time. Select **Retry** on any waiting run to test the group immediately, or **Cancel run** to stop waiting.

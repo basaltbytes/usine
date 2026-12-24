@@ -12,11 +12,8 @@ import type { AgentFile } from "../agent.ts";
 import type { UsineConfig } from "../factory.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
 
-/** Returns role and placement refusals for the configured agents on every worker. */
-export const brainAdmissionProblems = (
-  config: UsineConfig,
-  agents: ReadonlyArray<AgentFile>,
-): Array<ConfigFileError> =>
+/** Returns the refusal of each agent's brain on each worker that can't run it, with its problem. */
+const brainRefusals = (config: UsineConfig, agents: ReadonlyArray<AgentFile>) =>
   agents.flatMap((file) =>
     config.workers.flatMap((worker) => {
       const brain = file.agent.brain;
@@ -45,14 +42,39 @@ export const brainAdmissionProblems = (
       return Result.isSuccess(admitted)
         ? []
         : [
-            ConfigFileError.make({
-              file: InstancePath.make(`agents/${file.name}.md`),
-              stage: "schema",
-              expression: Option.none(),
-              message: `Agent "${file.name}" on worker "${worker.name}": ${admitted.failure.message}`,
-            }),
+            {
+              missing: admitted.failure.missing,
+              problem: ConfigFileError.make({
+                file: InstancePath.make(`agents/${file.name}.md`),
+                stage: "schema",
+                expression: Option.none(),
+                message: `Agent "${file.name}" on worker "${worker.name}": ${admitted.failure.message}`,
+              }),
+            },
           ];
     }),
+  );
+
+/**
+ * Returns the refusals of the configured agents on every worker: for a role, placement, or
+ * credential route, or for a model whose provider the harness doesn't list.
+ */
+export const brainAdmissionProblems = (
+  config: UsineConfig,
+  agents: ReadonlyArray<AgentFile>,
+): Array<ConfigFileError> => brainRefusals(config, agents).map(({ problem }) => problem);
+
+/**
+ * Returns `brainAdmissionProblems` without those of an agent refused only for its model's
+ * provider. Earlier versions stored such agents, so a stored configuration that holds one still
+ * loads, and the agent fails worker preflight.
+ */
+export const storedBrainAdmissionProblems = (
+  config: UsineConfig,
+  agents: ReadonlyArray<AgentFile>,
+): Array<ConfigFileError> =>
+  brainRefusals(config, agents).flatMap(({ missing, problem }) =>
+    missing.every(({ capability }) => capability === "model-provider") ? [] : [problem],
   );
 
 /**

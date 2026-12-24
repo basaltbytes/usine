@@ -16,7 +16,7 @@ Each worker accepts `paused` (default `false`), which keeps new attempts off the
 
 `updateYaml` and `updateFrontmatter` change one path in the YAML tree and keep comments, key order, and the Markdown body. Files use snake_case keys (`ci_poll_interval`, `max_concurrent_attempts`); decoded types use camelCase (`ciPollInterval`, `maxConcurrentAttempts`). The schema does the rename, so edits keep snake_case.
 
-Agent files and agent configuration values validate their harness ID against `@usine/agents/harness`. An unregistered ID fails schema validation before the agent enters the roster. Configuration import and edits also check each coding-agent brain against every configured worker through `admitBrain`. Unsupported placements or credential routes reject the configuration with the agent, worker, role, and the reason from the role or the harness descriptor.
+Agent files and agent configuration values validate their harness ID against `@usine/agents/harness`. An unregistered ID fails schema validation before the agent enters the roster. Configuration import and edits also check each coding-agent brain against every configured worker through `admitBrain`. Unsupported placements or credential routes, and a model whose provider the harness doesn't list, reject the configuration with the agent, worker, role, and the reason from the role or the harness descriptor. A stored configuration refused only for such a model still loads, because earlier versions saved it: the agent fails worker preflight, and saves are refused until its model or harness changes.
 
 `settings.supervisor_persona` is optional, nonblank Markdown. It decodes to `Settings.supervisorPersona` and shares the revision history of the instance settings.
 

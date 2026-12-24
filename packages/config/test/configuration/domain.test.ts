@@ -26,6 +26,7 @@ import {
   ConfigurationEntity,
   ConfigurationEntityKey,
   ConfigurationEntityId,
+  replay,
   validateConfiguration,
 } from "../../src/configuration/store.ts";
 import { fixture, initialChanges, metadata, parser, zero } from "./support.ts";
@@ -181,13 +182,30 @@ Check the build.
   );
 
   it.effect(
-    "refuses to save an OpenCode agent whose model names a provider that OpenCode doesn't list",
+    "refuses to save an OpenCode agent whose model names a provider that OpenCode doesn't list, and still reads one that an earlier version stored",
     () =>
       Effect.gen(function* () {
         const instance = yield* fixture;
+        // Each machine gets the provisioner's OpenAI key, so only the model's provider is refused.
+        const config = yield* parser.parseUsineYaml(
+          InstancePath.make("usine.yaml"),
+          `version: 1
+repos: []
+workers:
+  - name: pool
+    kind: ssh
+    root: /srv/usine
+    provisioner:
+      provider: boxd
+      token_env: BOXD_API_KEY
+      snapshot: usine-attempt
+`,
+        );
         const entities = configurationEntities(
           LoadedInstance.make({
             ...instance,
+            config,
+            loops: [],
             agents: instance.agents.map((file) =>
               AgentFile.make({
                 ...file,
@@ -197,17 +215,22 @@ Check the build.
             ),
           }),
         );
-        const error = yield* commit(
-          parser,
-          Configuration.empty,
-          zero,
-          configurationDiff([], entities),
-          metadata,
-        ).pipe(Effect.flip);
-        assert(error._tag === "ConfigurationInvalid");
-        expect(error.problems.map(({ message }) => message).join("\n")).toContain(
-          'lacks model-provider (OpenCode has no provider "anthropic" for the model "anthropic/claude-x". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.)',
+        const changes = configurationDiff([], entities);
+        const error = yield* commit(parser, Configuration.empty, zero, changes, metadata).pipe(
+          Effect.flip,
         );
+        assert(error._tag === "ConfigurationInvalid");
+        expect(error.problems.map(({ file, message }) => ({ file, message }))).toEqual([
+          {
+            file: "agents/developer.md",
+            message:
+              'Agent "developer" on worker "pool": opencode cannot run as coding-agent at container: lacks model-provider (OpenCode has no provider "anthropic" for the model "anthropic/claude-x". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.)',
+          },
+        ]);
+        const stored = yield* validateConfiguration(parser, entities);
+        expect(stored.agents.map(({ model }) => model)).toEqual(["anthropic/claude-x"]);
+        const replayed = yield* replay(parser, Configuration.empty, zero, changes, metadata);
+        expect(Option.isSome(replayed.configuration.instance)).toBe(true);
       }),
   );
 

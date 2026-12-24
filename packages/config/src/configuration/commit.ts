@@ -1,4 +1,8 @@
-import { brainAdmissionProblems, supervisorAdmissionProblems } from "../instance/admission.ts";
+import {
+  brainAdmissionProblems,
+  storedBrainAdmissionProblems,
+  supervisorAdmissionProblems,
+} from "../instance/admission.ts";
 import { GitHubLabelName } from "@usine/core/label";
 import { qualifyingProject } from "@usine/core/project";
 import { Array as Arr, Effect, Equal, Option, Result, Schema } from "effect";
@@ -243,7 +247,7 @@ export const validateConfiguration = (
     }
     if (Result.isSuccess(config))
       problems.push(
-        ...brainAdmissionProblems(config.success, agents),
+        ...storedBrainAdmissionProblems(config.success, agents),
         ...supervisorAdmissionProblems(config.success),
       );
     const references = Result.isSuccess(config)
@@ -292,8 +296,9 @@ export const validateConfiguration = (
 /**
  * Validates and applies changes without storage or clock access.
  * Rejects a mismatched revision with `StaleRevision`. Invalid before values, positions,
- * schemas, expressions, or references fail with `ConfigurationInvalid`, as do exe.dev workers
- * and schedule loops that set `repository` and match multiple repositories.
+ * schemas, expressions, or references fail with `ConfigurationInvalid`, as do exe.dev workers,
+ * agents whose harness doesn't list their model's provider, and schedule loops that set
+ * `repository` and match multiple repositories.
  *
  * @param parser - The parser used to validate the candidate configuration.
  * @param current - The snapshot to which changes apply.
@@ -313,10 +318,14 @@ export const commit = (
     Effect.flatMap((result) => {
       const problems = Option.match(result.configuration.instance, {
         onNone: () => [],
-        onSome: ({ config, loops }) => {
-          const errors = config.workers
-            .filter(({ kind }) => kind === "exe.dev")
-            .map(({ name }) => problem(`worker:${name}`, exeDevWorkerRefusal(name)));
+        onSome: ({ config, agents, loops }) => {
+          const errors = [
+            ...config.workers
+              .filter(({ kind }) => kind === "exe.dev")
+              .map(({ name }) => problem(`worker:${name}`, exeDevWorkerRefusal(name))),
+            // Validation, which also reads stored configurations, lets an unlisted provider pass.
+            ...brainAdmissionProblems(config, agents),
+          ];
           for (const { key, before } of result.revision.changes) {
             if (
               key.kind === "rule" &&
@@ -366,10 +375,10 @@ const withoutInstanceLabels = (
   });
 
 /**
- * Applies changes like `commit`, but accepts exe.dev workers, skips changes of the instance
- * labels of earlier versions, and moves `settings.poll_interval` and `webhooks` to the `github`
- * plugin's entry. Use it for revisions that the store already accepted, such as those
- * stored before the store refused exe.dev workers.
+ * Applies changes like `commit`, but accepts exe.dev workers and agents whose harness doesn't list
+ * their model's provider, skips changes of the instance labels of earlier versions, and moves
+ * `settings.poll_interval` and `webhooks` to the `github` plugin's entry. Use it for revisions that
+ * the store already accepted, such as those stored before the store refused exe.dev workers.
  */
 export const replay = (
   parser: ConfigParser["Service"],
