@@ -83,7 +83,7 @@ export interface HarnessRuntime {
    * Reports the harness of a member's computer without a model call or a sign-in. Absent for a
    * harness that doesn't run there.
    */
-  readonly inspect?: (target: ProbeTarget) => Effect.Effect<HarnessReport>;
+  readonly inspect?: ((target: ProbeTarget) => Effect.Effect<HarnessReport>) | undefined;
 }
 
 /** Opens a native session that serves `tools`, already bound to the opening role's handlers. */

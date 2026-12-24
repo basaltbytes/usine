@@ -6,7 +6,7 @@ import { Array as Arr, Duration, Effect, FileSystem, Option } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { allowlistedEnvironment, collectOutput } from "../child-command.ts";
 import { HOST_ENVIRONMENT_ALLOWLIST, harnessDefaults } from "../child-environment.ts";
-import { makeProcessSeats } from "./process.ts";
+import { processSeats } from "./process.ts";
 
 /** The worker name of a member's computer in login locks and logs. */
 const COMPUTER_WORKER = WorkerName.make("computer");
@@ -108,7 +108,7 @@ export const makeComputerSeats = Effect.fn("SupervisorComputer.make")(function* 
 ) {
   const harnesses = yield* Harnesses;
   const environment = yield* computerEnvironment(options);
-  const seats = yield* makeProcessSeats({
+  const seats = yield* processSeats({
     worker: COMPUTER_WORKER,
     root: `${options.root}/conversations`,
     environment,

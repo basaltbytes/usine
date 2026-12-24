@@ -88,8 +88,9 @@ const connect = (member: TurnMember) =>
       Effect.gen(function* () {
         while (true) {
           const sent = yield* Queue.take(inbox);
+          if (sent._tag !== tag) continue;
           // SAFETY: the tag of `sent` is `Tag`, which indexes its own message.
-          if (sent._tag === tag) return sent as Requests[Tag];
+          return sent as Requests[Tag];
         }
       }).pipe(Effect.timeout("5 seconds"), Effect.orDie);
     /** Opens the next turn's seat, and returns the turn with what the instance asked for. */

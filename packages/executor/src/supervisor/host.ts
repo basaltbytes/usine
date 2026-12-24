@@ -9,7 +9,7 @@ import type { WorkerName } from "@usine/core/worker";
 import { Effect, Layer, Option } from "effect";
 import { allowlistedEnvironment } from "../child-command.ts";
 import { HOST_ENVIRONMENT_ALLOWLIST } from "../child-environment.ts";
-import { makeProcessSeats } from "./process.ts";
+import { processSeats } from "./process.ts";
 
 /** Where the supervisor runs on this host, and whose login it shares. */
 export interface HostPlacementOptions {
@@ -45,7 +45,7 @@ export const hostPlacementLayer = (options: HostPlacementOptions) =>
     SupervisorPlacement,
     Effect.gen(function* () {
       const environment = yield* allowlistedEnvironment(HOST_ENVIRONMENT_ALLOWLIST);
-      const { brainUnavailable, open } = yield* makeProcessSeats({
+      const { brainUnavailable, open } = yield* processSeats({
         ...options,
         environment,
         placement: "orchestrator",

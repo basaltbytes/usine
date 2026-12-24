@@ -8,32 +8,16 @@ import {
 } from "@usine/agents/supervisor";
 import { type GitHubUserId, RequestPermissions } from "@usine/core/access";
 import type { BrainSpec } from "@usine/core/agent/brain";
-import {
-  ComputerId,
-  ComputerName,
-  ComputerPlace,
-  instancePlace,
-  type Place,
-  RanOn,
-} from "@usine/core/computer";
+import { ComputerPlace, instancePlace, type Place, RanOn } from "@usine/core/computer";
 import type { Turn } from "@usine/core/conversation";
-import { type Brand, Effect, Option, Ref, Result, Schema } from "effect";
+import { Effect, Option, Ref, Result } from "effect";
 import { type ComputerStoreError, Computers } from "../computers/computers.ts";
 import { computerPlacement } from "../computers/placement.ts";
-import { SupervisorNotReady, type SupervisorStatus } from "./model.ts";
+import { AwaitsComputer, SupervisorNotReady, type SupervisorStatus } from "./model.ts";
 import { ConversationStoreError } from "./store.ts";
 
 /** Where a member asks a conversation's turns to run. */
 export type PlaceRequest = typeof PlacePayload.Type;
-
-/** A turn's place can't take it now: its member's computer isn't connected. */
-export class AwaitsComputer extends Schema.TaggedError<
-  AwaitsComputer,
-  Brand.Brand<"@usine/orchestrator/conversation/places/AwaitsComputer">
->("@usine/orchestrator/AwaitsComputer")("AwaitsComputer", {
-  computer: ComputerId,
-  computerName: ComputerName,
-}) {}
 
 /** Where one turn runs, which harness and model run it, and what its record says about it. */
 export interface TurnPlacement {
@@ -50,7 +34,7 @@ const storeError = ({ operation, cause }: ComputerStoreError) =>
  * at startup, which runs `configured`, or the computer of the turn's member, which runs the brain
  * that they chose there. Past `resolve`, a turn runs the same way everywhere.
  */
-export const makePlaces = Effect.fn("Conversations.places")(function* (
+export const resolvePlaces = Effect.fn("Conversations.places")(function* (
   configured: Effect.Effect<BrainSpec, SupervisorUnavailable>,
   status: Effect.Effect<SupervisorStatus>,
 ) {
@@ -159,4 +143,4 @@ export const makePlaces = Effect.fn("Conversations.places")(function* (
         .pipe(Effect.mapBoth({ onSuccess: (all) => all.length > 0, onFailure: storeError })),
   };
 });
-export type Places = Effect.Success<ReturnType<typeof makePlaces>>;
+export type Places = Effect.Success<ReturnType<typeof resolvePlaces>>;

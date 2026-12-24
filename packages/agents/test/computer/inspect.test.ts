@@ -60,7 +60,7 @@ const sdk = Layer.succeed(ClaudeSdk)({
     interrupt: () => Promise.resolve(),
     supportedModels: () => Promise.resolve([{ value: "sonnet", displayName: "Sonnet 5.5" }]),
     usesApiKey: () => Promise.resolve(false),
-    async *[Symbol.asyncIterator]() {
+    [Symbol.asyncIterator]: () => {
       throw new Error("The report reads no message");
     },
   }),

@@ -3,22 +3,15 @@ import type { ServerOrigin } from "../deployment.ts";
 import type { ComputerId } from "@usine/core/computer";
 import { type Attachment, type ConversationId, StoredAttachment } from "@usine/core/conversation";
 import type { ReadSourceArchive } from "@usine/executor/supervisor";
-import { type Brand, Effect, Option, type Redacted, Schema, Stream } from "effect";
+import { Effect, Option, type Redacted, Schema, Stream } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-
-/** A request to the instance that didn't return what the computer asked for. */
-export class InstanceRequestError extends Schema.TaggedError<
-  InstanceRequestError,
-  Brand.Brand<"@usine/server/computer/instance/InstanceRequestError">
->("@usine/server/InstanceRequestError")("InstanceRequestError", {
-  message: Schema.NonEmptyString,
-}) {}
+import { InstanceRequestError } from "./errors.ts";
 
 /** The body of a refusal by usine, which an answer of a proxy in between doesn't have. */
 const Refusal = Schema.Struct({ code: Schema.NonEmptyString, message: Schema.NonEmptyString });
 
 /** What a computer reads from its instance over HTTPS, beside its link. */
-export const makeInstance = Effect.fn("Computer.instance")(function* (
+export const instanceAt = Effect.fn("Computer.instance")(function* (
   origin: ServerOrigin,
   token: Redacted.Redacted<string>,
 ) {
@@ -69,4 +62,4 @@ export const makeInstance = Effect.fn("Computer.instance")(function* (
   return { attachment, sources, refusal };
 });
 
-export type Instance = Effect.Success<ReturnType<typeof makeInstance>>;
+export type Instance = Effect.Success<ReturnType<typeof instanceAt>>;

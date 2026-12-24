@@ -1,6 +1,6 @@
 // SDK hooks and permission callbacks require native Promises.
 // @effect-diagnostics asyncFunction:off -- the SDK awaits the permission callback as a promise.
-import type { CanUseTool, HookCallback } from "@anthropic-ai/claude-agent-sdk";
+import type { CanUseTool, HookCallback, PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { Option, Predicate, Schema } from "effect";
 // Resolving links under the working directory needs the host's file system, inside the callbacks.
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the SDK's promise callbacks run outside Effect.
@@ -73,7 +73,7 @@ export const refusedCall = async (
   cwd: string,
   servers: ReadonlyArray<Pick<ClaudeToolServer, "name">>,
   name: string,
-  input: unknown,
+  input: PreToolUseHookInput["tool_input"],
 ): Promise<Option.Option<string>> => {
   if (servers.some((server) => name.startsWith(`mcp__${server.name}__`))) return Option.none();
   const outside = Option.some(
@@ -110,6 +110,12 @@ export const refusedCall = async (
   return allowed ? Option.none() : outside;
 };
 
+/** What Claude Code asks before each call of a confined session. */
+export interface Confinement {
+  readonly canUseTool: CanUseTool;
+  readonly preToolUse: HookCallback;
+}
+
 /**
  * The callbacks that limit a Claude Code session to reading `cwd` and calling the tools of
  * `servers`. Claude Code asks `canUseTool` about a call that no rule allows, and runs the hook
@@ -118,7 +124,7 @@ export const refusedCall = async (
 export const confinement = (
   cwd: string,
   servers: ReadonlyArray<Pick<ClaudeToolServer, "name">>,
-): { readonly canUseTool: CanUseTool; readonly preToolUse: HookCallback } => ({
+): Confinement => ({
   canUseTool: async (name, input) =>
     Option.match(await refusedCall(cwd, servers, name, input), {
       onNone: () => ({ behavior: "allow", updatedInput: input }),

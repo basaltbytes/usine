@@ -66,13 +66,13 @@ const turn = (brain: BrainSpec) =>
     Toolkit.empty,
   );
 
-const codexResponses: Readonly<Record<string, Schema.Json>> = {
-  "account/read": { account: { type: "chatgpt", planType: "plus" }, requiresOpenaiAuth: true },
-  "config/read": { config: { mcp_servers: { "team.files": { command: "files" } } } },
-  "model/list": { data: [{ id: "gpt-6-astra", model: "gpt-6-astra" }], nextCursor: null },
-  "thread/start": { thread: { id: "thread-1" }, model: "gpt-6-astra", modelProvider: "openai" },
-  "turn/start": { turn: { id: "turn-1" } },
-};
+const codexResponses = new Map<string, Schema.Json>([
+  ["account/read", { account: { type: "chatgpt", planType: "plus" }, requiresOpenaiAuth: true }],
+  ["config/read", { config: { mcp_servers: { "team.files": { command: "files" } } } }],
+  ["model/list", { data: [{ id: "gpt-6-astra", model: "gpt-6-astra" }], nextCursor: null }],
+  ["thread/start", { thread: { id: "thread-1" }, model: "gpt-6-astra", modelProvider: "openai" }],
+  ["turn/start", { turn: { id: "turn-1" } }],
+]);
 
 describe("a supervisor session on a member's computer", () => {
   it.effect("keeps Claude Code's permission checks and loads none of the member's settings", () =>
@@ -138,7 +138,7 @@ describe("a supervisor session on a member's computer", () => {
               request: (_operation: string, method: string, params: Schema.Json) =>
                 Effect.sync(() => {
                   requests.set(method, params);
-                  return codexResponses[method] ?? {};
+                  return codexResponses.get(method) ?? {};
                 }),
               notifications: Stream.make(
                 {

@@ -1,5 +1,9 @@
-import type { SessionSpec } from "../contract.ts";
-import type { ClaudeQueryOptions } from "./sdk.ts";
+import type { HookCallbackMatcher } from "@anthropic-ai/claude-agent-sdk";
+import { Option } from "effect";
+import { startReference } from "../adapter.ts";
+import type { SessionSpec, Start } from "../contract.ts";
+import { confinement } from "./confine.ts";
+import type { ClaudeQueryOptions, ClaudeToolServer } from "./sdk.ts";
 
 /** The options that select the brain, checkout, and environment of every Claude Code launch. */
 export const brainOptions = (
@@ -32,4 +36,57 @@ export const brainOptions = (
         effort: effort === "minimal" ? "low" : effort,
         thinking: { type: "adaptive" },
       };
+};
+
+/** Claude Code's tools that read and search files, which a role that keeps only `read` tools lists. */
+const READ_TOOLS = ["Read", "Grep", "Glob"];
+
+const sessionOptions = (spec: SessionSpec, start: Start, sessionId: string): ClaudeQueryOptions => {
+  const options: ClaudeQueryOptions = {
+    ...brainOptions(spec),
+    allowDangerouslySkipPermissions: true,
+    permissionMode: "bypassPermissions",
+    persistSession: true,
+    ...Option.match(startReference(start), {
+      onNone: () => ({ sessionId }),
+      onSome: (saved) => ({ resume: saved.id }),
+    }),
+    // Flag settings take precedence over the Worker user's settings file.
+    settings: { attribution: { commit: "", pr: "" } },
+  };
+  switch (spec.admitted.role.nativeTools) {
+    case "all":
+      return options;
+    case "read":
+      return { ...options, tools: READ_TOOLS, strictMcpConfig: true };
+    case "none":
+      return { ...options, tools: [], strictMcpConfig: true };
+  }
+};
+
+/**
+ * Returns the SDK options; each launch supplies the shared process callback. A role that closes
+ * native tools gets no built-in tool, and a role that keeps only `read` tools gets only Claude
+ * Code's read and search tools; neither gets an MCP server beyond its usine tools. `boundary` runs
+ * around every tool call. On a member's computer, Claude Code keeps its permission checks, which
+ * `confinement` answers.
+ */
+export const launchOptions = (
+  spec: SessionSpec,
+  start: Start,
+  sessionId: string,
+  servers: ReadonlyArray<ClaudeToolServer>,
+  boundary: HookCallbackMatcher,
+): ClaudeQueryOptions => {
+  const options = sessionOptions(spec, start, sessionId);
+  if (spec.admitted.context.placement !== "computer")
+    return { ...options, hooks: { PreToolUse: [boundary], PostToolUse: [boundary] } };
+  const { canUseTool, preToolUse } = confinement(spec.cwd, servers);
+  const { allowDangerouslySkipPermissions: _skipped, ...asking } = options;
+  return {
+    ...asking,
+    permissionMode: "default",
+    canUseTool,
+    hooks: { PreToolUse: [{ hooks: [preToolUse] }, boundary], PostToolUse: [boundary] },
+  };
 };

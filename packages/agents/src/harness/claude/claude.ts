@@ -17,7 +17,7 @@ import { serveClaudeTools } from "./tools.ts";
 import type { HostToolSet } from "../tools.ts";
 // SDK hooks, transactions, and async iterators require Promise callbacks.
 // @effect-diagnostics asyncFunction:off
-import type { HookCallback, HookCallbackMatcher } from "@anthropic-ai/claude-agent-sdk";
+import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import { Harness } from "@usine/core/agent/brain";
 import type { BillingPool } from "@usine/core/agent/pool";
 import {
@@ -66,9 +66,8 @@ import { sessionConversation } from "../conversation/conversation.ts";
 import { claudeSessionMeter, claudeTokenMeter, type RestoredUsage } from "../usage.ts";
 import { structuredCompletion } from "../completion.ts";
 import { claudeCompletion } from "./completion.ts";
-import { confinement } from "./confine.ts";
 import { checkClaudeModel } from "./model.ts";
-import { brainOptions } from "./options.ts";
+import { launchOptions } from "./options.ts";
 import { claudeProviderFailures } from "./provider.ts";
 import {
   apiRetryMessage,
@@ -119,42 +118,6 @@ const operationError = (
     message,
     cause,
   });
-
-/** Claude Code's tools that read and search files, which a role that keeps only `read` tools lists. */
-const READ_TOOLS = ["Read", "Grep", "Glob"];
-
-/**
- * Returns the SDK options; each launch supplies the shared process callback. A role that closes
- * native tools gets no built-in tool, and a role that keeps only `read` tools gets only Claude
- * Code's read and search tools; neither gets an MCP server beyond its usine tools. On a member's
- * computer, Claude Code keeps its permission checks, which `confinement` answers.
- */
-const optionsFor = (spec: SessionSpec, start: Start, sessionId: string): ClaudeQueryOptions => {
-  const options: ClaudeQueryOptions = {
-    ...brainOptions(spec),
-    ...(spec.admitted.context.placement === "computer"
-      ? { permissionMode: "default" as const }
-      : {
-          allowDangerouslySkipPermissions: true,
-          permissionMode: "bypassPermissions" as const,
-        }),
-    persistSession: true,
-    ...Option.match(startReference(start), {
-      onNone: () => ({ sessionId }),
-      onSome: (saved) => ({ resume: saved.id }),
-    }),
-    // Flag settings take precedence over the Worker user's settings file.
-    settings: { attribution: { commit: "", pr: "" } },
-  };
-  switch (spec.admitted.role.nativeTools) {
-    case "all":
-      return options;
-    case "read":
-      return { ...options, tools: READ_TOOLS, strictMcpConfig: true };
-    case "none":
-      return { ...options, tools: [], strictMcpConfig: true };
-  }
-};
 
 /**
  * The delays before each relaunch after a Claude process loses the login refresh lock; Claude's
@@ -519,25 +482,10 @@ const makeClaudeSessions = Effect.gen(function* () {
             ),
           ),
     });
-    const pause: HookCallbackMatcher = { hooks: [pauseAtBoundary], timeout: 86_400 };
-    const confined =
-      spec.admitted.context.placement === "computer"
-        ? Option.some(confinement(spec.cwd, server))
-        : Option.none();
-    const options: ClaudeQueryOptions = {
-      ...optionsFor(spec, start, reference.id),
-      ...Option.match(confined, {
-        onNone: () => ({}),
-        onSome: ({ canUseTool }) => ({ canUseTool }),
-      }),
-      hooks: {
-        PreToolUse: Option.match(confined, {
-          onNone: () => [pause],
-          onSome: ({ preToolUse }) => [{ hooks: [preToolUse] }, pause],
-        }),
-        PostToolUse: [pause],
-      },
-    };
+    const options = launchOptions(spec, start, reference.id, server, {
+      hooks: [pauseAtBoundary],
+      timeout: 86_400,
+    });
     yield* checkContinuationHome(spec, start, home, defaultHome);
     yield* policy.journal.started(reference);
     // Login-lock retries finish before the session starts.

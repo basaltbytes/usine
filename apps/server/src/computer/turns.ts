@@ -42,7 +42,7 @@ const limitOf = ({ reason }: SupervisorTurnError) =>
  * different conversations run at once; a turn waits until the previous one of its conversation
  * released the conversation's directory.
  */
-export const makeTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnPlace, send: Send) {
+export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnPlace, send: Send) {
   const { seats, downloads, instance } = place;
   const scope = yield* Effect.scope;
   const open = new Map<TurnId, OpenTurn & { readonly fiber: Fiber.Fiber<void> }>();

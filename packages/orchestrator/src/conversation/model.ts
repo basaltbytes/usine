@@ -1,4 +1,5 @@
 import { GitHubUserId } from "@usine/core/access";
+import { ComputerId, ComputerName } from "@usine/core/computer";
 import {
   Conversation,
   ConversationId,
@@ -186,4 +187,13 @@ export class UnknownProject extends Schema.TaggedError<
   Brand.Brand<"@usine/orchestrator/conversation/model/UnknownProject">
 >("@usine/orchestrator/UnknownProject")("UnknownProject", {
   message: Schema.NonEmptyString,
+}) {}
+
+/** A turn's place can't take it now: its member's computer isn't connected. */
+export class AwaitsComputer extends Schema.TaggedError<
+  AwaitsComputer,
+  Brand.Brand<"@usine/orchestrator/conversation/model/AwaitsComputer">
+>("@usine/orchestrator/AwaitsComputer")("AwaitsComputer", {
+  computer: ComputerId,
+  computerName: ComputerName,
 }) {}

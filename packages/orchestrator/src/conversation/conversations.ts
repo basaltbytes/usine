@@ -75,7 +75,7 @@ import { TurnAccess } from "./access.ts";
 import { type TurnInput, turnPrompt } from "./context.ts";
 import { Conversations, SupervisorSourceTrees } from "./service.ts";
 import { Permissions } from "./permissions/permissions.ts";
-import { makePlaces, type TurnPlacement } from "./places.ts";
+import { resolvePlaces, type TurnPlacement } from "./places.ts";
 import { ConversationStore } from "./store.ts";
 import {
   type ConversationRecord,
@@ -236,7 +236,7 @@ export const conversationsLayer = Layer.effect(
         onSome: Effect.succeed,
       }),
     );
-    const places = yield* makePlaces(configured, status);
+    const places = yield* resolvePlaces(configured, status);
     // Before the first turn can wait, so that no connection falls between the two.
     const connections = yield* (yield* Computers).connections;
     const { readable, requireOn, start, post, postEvent, upload, attachment, filesFor } =

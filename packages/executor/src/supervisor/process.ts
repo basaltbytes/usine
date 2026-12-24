@@ -64,7 +64,7 @@ export const copyTree = (from: string, to: string) =>
  * source while the turn runs. The harness keeps its own saved sessions. `brainUnavailable` runs the
  * preflight that local attempts run.
  */
-export const makeProcessSeats = Effect.fn("SupervisorProcess.make")(function* (
+export const processSeats = Effect.fn("SupervisorProcess.make")(function* (
   options: ProcessSeatOptions,
 ) {
   const fs = yield* FileSystem.FileSystem;

@@ -11,15 +11,14 @@ import {
 import type { HttpServerError } from "effect/http";
 import { UiOrigin } from "@usine/config/factory";
 import { ReleaseVersion, UpgradeChannel } from "@usine/core/upgrade";
+import { ComputerCommand, parseComputerCommand } from "./computer/command.ts";
 import { ConfigCommand, parseConfigCommand } from "./configuration/command.ts";
 import { tmpdir } from "node:os";
 // volatileRoots and volatileRoot synchronously normalize paths for CLI validation.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { resolve } from "node:path";
 import { isUnder } from "./path.ts";
-import { Harness } from "@usine/core/agent/brain";
 import { WorkflowRerun, WorkflowRunId } from "@usine/core/ci";
-import { ComputerId, ComputerName } from "@usine/core/computer";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import {
@@ -284,20 +283,6 @@ export class McpCommand extends Schema.TaggedClass<
 >()("McpCommand", {
   /** The instance to serve; `None` serves the running instance of the current folder. */
   origin: Schema.Option(UiOrigin),
-}) {}
-
-/** Runs the supervisor turns of a member on this computer, for the instance at `origin`. */
-export class ComputerCommand extends Schema.TaggedClass<
-  ComputerCommand,
-  Brand.Brand<"@usine/server/cli/ComputerCommand">
->()("ComputerCommand", {
-  origin: ServerOrigin,
-  id: Schema.Option(ComputerId),
-  name: Schema.Option(ComputerName),
-  /** The folder for the computer's files; `None` is one per instance in the home folder. */
-  data: Schema.Option(Schema.NonEmptyString),
-  /** The binaries that replace those on the login shell's `PATH`. */
-  binaries: Schema.ReadonlyMap(Harness, Schema.NonEmptyString),
 }) {}
 
 export class CreateIssueCommand extends Schema.TaggedClass<
@@ -694,47 +679,14 @@ const createIssueCommandOf = (args: ReadonlyArray<string>) =>
     ),
   );
 
-const COMPUTER_FLAGS = ["--id", "--name", "--data", "--claude", "--codex"] as const;
-const isComputerFlag = Schema.is(Schema.Literals(COMPUTER_FLAGS));
-
-const computerCommandOf = (args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const [url, ...flags] = args;
-    if (url === undefined || url.startsWith("-"))
-      return yield* usageError("Pass the URL of the instance: usine computer <instance-url>");
-    const values = new Map<(typeof COMPUTER_FLAGS)[number], string>();
-    for (let index = 0; index < flags.length; index += 1) {
-      const [flag = "", joined] = (flags[index] ?? "").split(/=(.*)/su, 2);
-      const value = joined ?? flags[(index += 1)];
-      if (!isComputerFlag(flag) || value === undefined || value === "" || values.has(flag))
-        return yield* usageError();
-      values.set(flag, value);
-    }
-    const origin = yield* decodeUiOrigin("<instance-url>", url);
-    const decoded = <A>(
-      flag: (typeof COMPUTER_FLAGS)[number],
-      decode: (value: string) => Effect.Effect<A, Schema.SchemaError>,
-    ) =>
-      Effect.transposeOption(
-        Option.map(Option.fromUndefinedOr(values.get(flag)), (value) =>
-          decode(value).pipe(Effect.mapError(({ message }) => usageError(`${flag}: ${message}`))),
+const computerCommandOf = ([url, ...flags]: ReadonlyArray<string>) =>
+  url === undefined || url.startsWith("-")
+    ? Effect.fail(usageError("Pass the URL of the instance: usine computer <instance-url>"))
+    : Effect.flatMap(decodeUiOrigin("<instance-url>", url), (origin) =>
+        parseComputerCommand(ServerOrigin.make(origin), flags).pipe(
+          Effect.mapError(({ message }) => usageError(message)),
         ),
       );
-    const id = yield* decoded("--id", Schema.decodeEffect(ComputerId));
-    const name = yield* decoded("--name", Schema.decodeEffect(ComputerName));
-    const claude = values.get("--claude");
-    const codex = values.get("--codex");
-    return ComputerCommand.make({
-      origin: ServerOrigin.make(origin),
-      id,
-      name,
-      data: Option.fromUndefinedOr(values.get("--data")),
-      binaries: new Map([
-        ...(claude === undefined ? [] : [[Harness.make("claude"), resolve(claude)] as const]),
-        ...(codex === undefined ? [] : [[Harness.make("codex"), resolve(codex)] as const]),
-      ]),
-    });
-  });
 
 const rerunCommandOf = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {

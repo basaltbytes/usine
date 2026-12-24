@@ -4,7 +4,6 @@ import { ComputerId, ComputerName } from "@usine/core/computer";
 import { hostLoginLockLayer } from "@usine/executor/host-login-lock";
 import { makeComputerSeats, makeSourceDownloads } from "@usine/executor/supervisor";
 import {
-  type Brand,
   Config,
   Effect,
   FileSystem,
@@ -18,15 +17,11 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { hostname } from "node:os";
-import { type ComputerCommand, packageVersion } from "../cli.ts";
-import { makeInstance } from "./instance.ts";
+import { packageVersion } from "../cli.ts";
+import type { ComputerCommand } from "./command.ts";
+import { ComputerStartError } from "./errors.ts";
+import { instanceAt } from "./instance.ts";
 import { keepLinked } from "./link.ts";
-
-/** `usine computer` can't start. */
-export class ComputerStartError extends Schema.TaggedError<
-  ComputerStartError,
-  Brand.Brand<"@usine/server/computer/cli/ComputerStartError">
->("@usine/server/ComputerStartError")("ComputerStartError", { message: Schema.NonEmptyString }) {}
 
 /** Reads the token from the first line of standard input, so it never shows in a process list. */
 const readToken = Effect.gen(function* () {
@@ -111,7 +106,7 @@ export const computerCommand = Effect.fnUntraced(
       onSome: Effect.succeed,
     });
     yield* Effect.logInfo("Starting usine computer", { origin, computer: id, name, data: root });
-    const instance = yield* makeInstance(origin, token);
+    const instance = yield* instanceAt(origin, token);
     const seats = yield* makeComputerSeats({ root, binaries: command.binaries }).pipe(
       Effect.mapError(({ message }) =>
         ComputerStartError.make({ message: `Can't use the harness binaries: ${message}` }),

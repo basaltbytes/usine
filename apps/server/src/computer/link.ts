@@ -9,17 +9,12 @@ import {
   LINK_SILENCE_MILLIS,
 } from "@usine/api/computer/link";
 import type { ComputerId, ComputerName } from "@usine/core/computer";
-import { type Brand, Clock, Duration, Effect, Option, Random, Redacted, Ref, Schema } from "effect";
+import { Clock, Duration, Effect, Option, Random, Redacted, Ref, Schema } from "effect";
 import { Socket } from "effect/socket";
 import type { ServerOrigin } from "../deployment.ts";
 import type { Instance } from "./instance.ts";
-import { isTurnRequest, makeTurns, type TurnPlace } from "./turns.ts";
-
-/** The instance refused the computer or ended its link for good. */
-export class ComputerLinkEnded extends Schema.TaggedError<
-  ComputerLinkEnded,
-  Brand.Brand<"@usine/server/computer/link/ComputerLinkEnded">
->("@usine/server/ComputerLinkEnded")("ComputerLinkEnded", { message: Schema.NonEmptyString }) {}
+import { ComputerLinkEnded } from "./errors.ts";
+import { isTurnRequest, linkTurns, type TurnPlace } from "./turns.ts";
 
 /** Which computer the process is, and how it reaches the instance. */
 export interface LinkOptions {
@@ -91,7 +86,7 @@ const converse = Effect.fn("ComputerLink.connect")(function* (
     name: options.name,
     harnesses,
   });
-  const turns = yield* makeTurns(place, send);
+  const turns = yield* linkTurns(place, send);
   const openedAt = yield* Clock.currentTimeMillis;
   const heardAt = yield* Ref.make(openedAt);
 

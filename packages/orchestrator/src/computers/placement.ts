@@ -1,6 +1,7 @@
 import { AgentCapacityError, AgentResultError, WorkingDirectory } from "@usine/agents/runtime";
 import {
   hostToolSet,
+  type HostTool,
   type HostToolSet,
   LinkedComputer,
   type RunSupervisorTurn,
@@ -20,7 +21,7 @@ import {
 } from "@usine/core/agent/session";
 import type { ComputerName, HarnessReport } from "@usine/core/computer";
 import type { Turn } from "@usine/core/conversation";
-import type { TurnMessage } from "@usine/api/computer/link";
+import type { ToolDefinition, TurnMessage } from "@usine/api/computer/link";
 import { WorkerName } from "@usine/core/worker";
 import { type Cause, Effect, Option, Queue, Ref, type Schema } from "effect";
 import type { ComputerLink } from "./link.ts";
@@ -29,7 +30,7 @@ import type { ComputerLink } from "./link.ts";
 const COMPUTER_WORKER = WorkerName.make("computer");
 
 /** The failure of a turn whose computer went away. */
-export const disconnectedMessage = (name: ComputerName) =>
+const disconnectedMessage = (name: ComputerName) =>
   `${name} disconnected before the answer was complete.`;
 
 const unavailable = (message: string) => SupervisorUnavailable.make({ message });
@@ -41,6 +42,16 @@ const harnessRefusal = (name: ComputerName, report: HarnessReport): Option.Optio
   if (!meetsMinimum)
     return Option.some(`${harness} on ${name} is older than ${minimumVersion}. Update it there.`);
   return signedIn ? Option.none() : Option.some(`${harness} isn't signed in on ${name}.`);
+};
+
+const definitionOf = ({ name, group, description, parameters }: HostTool): ToolDefinition => {
+  const definition = {
+    name,
+    description,
+    // SAFETY: a JSON Schema document is a JSON object; the frame's schema checks it.
+    parameters: parameters as Record<string, Schema.Json>,
+  };
+  return group === undefined ? definition : { ...definition, group };
 };
 
 /**
@@ -159,13 +170,7 @@ export const computerPlacement = (
       turn: turn.id,
       prompt: request.message,
       usage: request.usage,
-      tools: tools.map(({ name, group, description, parameters }) => ({
-        name,
-        ...(group === undefined ? {} : { group }),
-        description,
-        // SAFETY: a JSON Schema document is a JSON object; the frame's schema checks it.
-        parameters: parameters as Record<string, Schema.Json>,
-      })),
+      tools: tools.map(definitionOf),
     });
     const events: Array<AgentSessionEvent> = [];
     while (true) {
