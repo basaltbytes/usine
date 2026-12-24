@@ -3,6 +3,7 @@
 
 mod drawer;
 mod menu;
+mod source;
 
 use std::path::PathBuf;
 
