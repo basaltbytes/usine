@@ -20,6 +20,12 @@ const ClaudeAuthentication = Schema.Struct({
 const decodeClaudeAuthentication = Schema.decodeUnknownOption(
   Schema.fromJsonString(ClaudeAuthentication),
 );
+/** The part of the SDK's model list that a preflight reads. The SDK doesn't check Claude Code's answer. */
+const decodeModelNames = Schema.decodeUnknownOption(
+  Schema.Array(
+    Schema.Struct({ value: Schema.String, resolvedModel: Schema.optionalKey(Schema.String) }),
+  ),
+);
 const CLAUDE_AUTH_STATUS = ["auth", "status", "--json"];
 
 const check = Effect.fn("ClaudeRuntime.check")(function* (brain: BrainSpec, target: ProbeTarget) {
@@ -76,7 +82,8 @@ const withoutCause = ({ operation, sessionId, message }: SessionOperationError) 
 /**
  * Lists the models that Claude Code offers on the worker, as a launch reads them. Starts Claude
  * Code in `/` without a prompt, tools, MCP servers, or hooks, so the read sends no model request.
- * Fails if Claude Code prints more than `MAX_PROTOCOL_LINE_BYTES`, far above its answer.
+ * Fails if Claude Code prints more than `MAX_PROTOCOL_LINE_BYTES`, far above its answer, or if its
+ * answer isn't a model list.
  */
 const readModels = Effect.fn("ClaudeRuntime.readModels")(
   function* (brain: BrainSpec, target: ProbeTarget, host: ChildHost) {
@@ -125,7 +132,15 @@ const readModels = Effect.fn("ClaudeRuntime.readModels")(
           cause,
         }),
     }).pipe(Effect.catch((error) => owner.diagnose(error).pipe(Effect.flatMap(Effect.fail))));
-    return harnessModels(brain, anthropic, claudeModelNames(models));
+    const decoded = decodeModelNames(models);
+    if (Option.isNone(decoded))
+      return yield* SessionOperationError.make({
+        operation: "launch",
+        sessionId: Option.none(),
+        message: "Claude returned an invalid model list",
+        cause: undefined,
+      });
+    return harnessModels(brain, anthropic, claudeModelNames(decoded.value));
   },
   Effect.scoped,
   Effect.mapError(withoutCause),

@@ -192,7 +192,14 @@ describe("harness readiness on a Worker", () => {
       assert.strictEqual(lost.message, "The connection closed");
       assert.deepStrictEqual(
         lost.progress,
-        Option.some(HarnessProgress.make({ passed: [claude], failed: codex, models: [models] })),
+        Option.some(
+          HarnessProgress.make({
+            passed: [claude],
+            decisions: [],
+            failed: Option.some(codex),
+            models: [models],
+          }),
+        ),
       );
       const full = yield* classifyDiskFull(
         WorkerName.make("lost-worker"),

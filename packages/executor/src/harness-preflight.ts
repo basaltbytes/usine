@@ -6,8 +6,9 @@ import type { BrainSpec } from "@usine/core/agent/brain";
 import type { HarnessModels, HarnessReadiness } from "@usine/core/agent/capability";
 import type { ModelProviderId } from "@usine/core/agent/provider";
 import type { MachineId, WorkerName } from "@usine/core/worker";
-import { Array as Arr, Effect, Option } from "effect";
+import { Array as Arr, Effect, Option, Ref } from "effect";
 import {
+  type ExecutorError,
   ExecutorOperationError,
   HarnessProgress,
   logPreflightFailure,
@@ -26,7 +27,7 @@ export type HarnessProbe = (
   login: ProbeRequest,
 ) => Effect.Effect<HarnessReadiness, ExecutorOperationError | WorkerCapabilityError>;
 
-/** Returns `error` of a harness probe with `progress`, what the checks finished before it. */
+/** Returns `error` of a preflight with `progress`, what its harness checks finished before it. */
 const withProgress = (
   error: ExecutorOperationError | WorkerCapabilityError,
   progress: Option.Option<HarnessProgress>,
@@ -46,6 +47,32 @@ const withProgress = (
         cause: error.cause,
       });
 
+const lacksProgress = (
+  error: ExecutorError,
+): error is ExecutorOperationError | WorkerCapabilityError =>
+  error._tag !== "CredentialUnavailableError" && Option.isNone(error.progress);
+
+/** What the harness checks of a running preflight finished; `None` before the first one. */
+export type FinishedChecks = Ref.Ref<Option.Option<HarnessProgress>>;
+
+/**
+ * Runs the checks of a Worker's preflight, which record in `finished` each harness check that they
+ * finish. An error of a later check, or of a deadline that stopped the harness checks, gets that
+ * record as its `progress`.
+ */
+export const keepingProgress = Effect.fnUntraced(function* <A, R>(
+  checks: (finished: FinishedChecks) => Effect.Effect<A, ExecutorError, R>,
+) {
+  const finished = yield* Ref.make(Option.none<HarnessProgress>());
+  return yield* checks(finished).pipe(
+    Effect.catchIf(lacksProgress, (error) =>
+      Ref.get(finished).pipe(
+        Effect.flatMap((progress) => Effect.fail(withProgress(error, progress))),
+      ),
+    ),
+  );
+});
+
 /** Returns the last list that `lists` has for each harness and provider. */
 const latestModels = (lists: ReadonlyArray<HarnessModels>): ReadonlyArray<HarnessModels> => [
   ...new Map(lists.map((list) => [`${list.harness} ${list.provider}`, list] as const)).values(),
@@ -58,9 +85,12 @@ const listedProvider = (brain: BrainSpec): Option.Option<ModelProviderId> =>
 /**
  * Which model lists a readiness check returns: `skip`, for an Attempt's preparation, or, for a
  * Worker's preflight, the lists of the checked brains' providers and of the providers of
- * `decisions`, the brains of the Agents' decision sessions.
+ * `decisions`, the brains of the Agents' decision sessions. The check records in `finished` what it
+ * finished, for a preflight that `keepingProgress` runs.
  */
-export type ModelListing = "skip" | { readonly decisions: ReadonlyArray<BrainSpec> };
+export type ModelListing =
+  | "skip"
+  | { readonly decisions: ReadonlyArray<BrainSpec>; readonly finished?: FinishedChecks };
 
 /**
  * Probes each distinct brain on `worker`, or on its provisioned `machine` if `Some`, and fails with
@@ -97,11 +127,24 @@ export const verifyHarnessReadiness = Effect.fn("Executor.verifyHarnessReadiness
   };
   const lists: Array<HarnessModels> = [];
   const passed: Array<BrainSpec> = [];
+  const askedDecisions: Array<BrainSpec> = [];
+  /** Returns what the check finished until now, or before `failed`. */
+  const progress = (failed: Option.Option<BrainSpec>) =>
+    HarnessProgress.make({
+      passed: [...passed],
+      decisions: [...askedDecisions],
+      failed,
+      models: latestModels(lists),
+    });
   /** Returns what the check finished before `failed`, or `None` if it lists no models. */
   const progressBefore = (failed: BrainSpec) =>
-    listing === "skip"
-      ? Option.none<HarnessProgress>()
-      : Option.some(HarnessProgress.make({ passed, failed, models: latestModels(lists) }));
+    listing === "skip" ? Option.none() : Option.some(failed).pipe(progress, Option.some);
+  /** Records what the check finished until now, if the caller keeps it. */
+  const recordFinished = Effect.suspend(() =>
+    listing === "skip" || listing.finished === undefined
+      ? Effect.void
+      : Ref.set(listing.finished, Option.none().pipe(progress, Option.some)),
+  );
   for (const brain of distinct) {
     const asks = listing !== "skip" && firstToAsk(brain);
     if (listing !== "skip" && !asks)
@@ -126,6 +169,7 @@ export const verifyHarnessReadiness = Effect.fn("Executor.verifyHarnessReadiness
       });
     passed.push(brain);
     lists.push(...Option.toArray(result.models));
+    yield* recordFinished;
     yield* Effect.logInfo("Worker harness preflight verified", {
       worker,
       harness: brain.harness,
@@ -171,6 +215,8 @@ export const verifyHarnessReadiness = Effect.fn("Executor.verifyHarnessReadiness
       ),
       Effect.catch((error) => unread(error.message)),
     );
+    askedDecisions.push(brain);
+    yield* recordFinished;
   }
   return latestModels(lists);
 }, logPreflightFailure);

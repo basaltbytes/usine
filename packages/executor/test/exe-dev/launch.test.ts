@@ -5,7 +5,7 @@ import { HarnessModels } from "@usine/core/agent/capability";
 import { anthropic } from "@usine/core/agent/provider";
 import type { AttemptRequest } from "@usine/durable/attempt-runtime";
 import { completes, type StubParent, StubStorage } from "@usine/durable/testing";
-import { Deferred, Effect, Fiber, Schema } from "effect";
+import { Deferred, Effect, Fiber, Option, Schema } from "effect";
 import { CheckoutRequest, Executor } from "../../src/executor.ts";
 import {
   ATTEMPT_ID,
@@ -200,6 +200,19 @@ describe("exe.dev launch", () => {
             (command) => remoteLine(command) === "exec 'claude' '--version'",
           ).length,
           1,
+        );
+        ssh.state.claudeModels = ["sonnet"];
+        ssh.state.failIntegration = true;
+        const refused = yield* executor
+          .preflight(WORKER, [TEST_AGENT.brain], 1, "pull", [TEST_AGENT.brain])
+          .pipe(Effect.flip);
+        assert(refused._tag === "WorkerCapabilityError");
+        assert.strictEqual(refused.capability, "credentials");
+        assert(Option.isSome(refused.progress), "the harnesses finished their checks");
+        assert.deepStrictEqual(refused.progress.value.passed, [TEST_AGENT.brain]);
+        assert.deepStrictEqual(
+          refused.progress.value.models.map(({ models }) => models.map(String)),
+          [["sonnet"]],
         );
         ssh.state.claudeLoggedIn = false;
         const error = yield* executor.prepare(request).pipe(Effect.scoped, Effect.flip);

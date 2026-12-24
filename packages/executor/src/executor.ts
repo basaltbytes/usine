@@ -67,7 +67,7 @@ export const writerLoginFor = (kind: WorkerKind, writer: WriterLogin): WriterLog
   }
 };
 
-/** What a Worker's harness checks finished before a later check failed. */
+/** What a Worker's harness checks finished before a check of its preflight failed. */
 export class HarnessProgress extends Schema.Class<
   HarnessProgress,
   Brand.Brand<"@usine/executor/executor/HarnessProgress">
@@ -77,13 +77,21 @@ export class HarnessProgress extends Schema.Class<
    * one's provider, so a provider without an entry in `models` has a list that couldn't be read.
    */
   passed: Schema.Array(BrainSpec),
-  /** The brain whose check failed. The brains after it weren't checked. */
-  failed: BrainSpec,
-  /** The lists that the harnesses of the passed brains gave, as in `PreflightReport`. */
+  /**
+   * The brains of decision sessions whose provider's models the check asked for, with or without a
+   * list in `models`.
+   */
+  decisions: Schema.Array(BrainSpec),
+  /**
+   * The brain whose check failed. The brains after it weren't checked. `None` if another check
+   * failed, or if a deadline stopped the checks.
+   */
+  failed: Schema.Option(BrainSpec),
+  /** The lists that the harnesses of `passed` and `decisions` gave, as in `PreflightReport`. */
   models: Schema.Array(HarnessModels),
 }) {}
 
-/** `None` if the error isn't from a harness check, or the check asked no harness for its models. */
+/** `None` if the preflight finished no harness check, or asked no harness for its models. */
 const progress = Schema.Option(HarnessProgress).pipe(
   Schema.withConstructorDefault(Effect.succeedNone),
 );
@@ -175,7 +183,7 @@ export const ExecutorError = Schema.Union([
 ]);
 export type ExecutorError = typeof ExecutorError.Type;
 
-/** Returns what the harness checks finished before `error`, if it's from one of them. */
+/** Returns what the harness checks finished before `error`, if they finished any. */
 export const progressOf = (error: ExecutorError): Option.Option<HarnessProgress> =>
   error._tag === "CredentialUnavailableError" ? Option.none() : error.progress;
 

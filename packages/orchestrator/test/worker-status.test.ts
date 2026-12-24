@@ -239,7 +239,8 @@ describe("Worker preflight record", () => {
           Option.some(
             HarnessProgress.make({
               passed: [openCodeGpt, opencode],
-              failed: claude,
+              decisions: [],
+              failed: Option.some(claude),
               models: [list(opencode.harness, "openai", "gpt-next")],
             }),
           ),
@@ -264,7 +265,8 @@ describe("Worker preflight record", () => {
   const go = brain(opencode, "opencode-go/glm-off");
   const progress = HarnessProgress.make({
     passed: [openCodeGpt, claude],
-    failed: go,
+    decisions: [],
+    failed: Option.some(go),
     models: [list(opencode, "openai", "gpt-test"), list(claude.harness, "anthropic", "sonnet")],
   });
 
@@ -295,6 +297,45 @@ describe("Worker preflight record", () => {
     );
     const later = recordPreflight(before, [openCodeGpt, claude, go, codex], at(9), failed);
     assert.deepStrictEqual(lists(later), [read[0], "codex openai: gpt-codex", read[1]]);
+  });
+
+  it("updates the lists of decision brains when a check after every harness fails", () => {
+    const before = recordPreflight(
+      unchecked(worker),
+      [claude, go],
+      at(8),
+      Result.succeed({
+        ...fullPreflight,
+        models: [
+          list(claude.harness, "anthropic", "opus"),
+          list(opencode, "openai", "gpt-old"),
+          list(opencode, "opencode-go", "opencode-go/glm-5.3"),
+        ],
+      }),
+    );
+    const failed = WorkerCapabilityError.make({
+      worker,
+      capability: "credentials",
+      message: "The integration isn't ready",
+      progress: Option.some(
+        HarnessProgress.make({
+          passed: [claude, go],
+          // Its harness gave no list.
+          decisions: [openCodeGpt],
+          failed: Option.none(),
+          models: [
+            list(claude.harness, "anthropic", "sonnet"),
+            list(opencode, "opencode-go", "opencode-go/glm-next"),
+          ],
+        }),
+      ),
+      cause: new Error("exit code 1"),
+    });
+    const record = recordPreflight(before, [claude, go], at(9), Result.fail(failed), [openCodeGpt]);
+    assert.deepStrictEqual(lists(record), [
+      "claude anthropic: sonnet",
+      "opencode opencode-go: opencode-go/glm-next",
+    ]);
   });
 
   it("records what passed before the Gateway or the connection failed a check", () => {

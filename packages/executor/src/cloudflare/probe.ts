@@ -3,7 +3,7 @@ import type { SandboxName } from "@usine/cloudflare";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import { type DateTime, Effect, Option, Ref } from "effect";
 import type { ExecutorOperationError } from "../executor.ts";
-import { agentsHarnessProbe, type HarnessProbe } from "../harness-preflight.ts";
+import { agentsHarnessProbe, type HarnessProbe, type ProbeRequest } from "../harness-preflight.ts";
 import { redactedValues, sendingShell } from "../remote/commands.ts";
 import { listingCredentials } from "./credentials.ts";
 import type { CloudflareWorker } from "./workers.ts";
@@ -42,37 +42,66 @@ export interface PreflightSandbox {
     fields: Readonly<Record<string, string>>,
     remains: string,
   ) => Effect.Effect<boolean>;
-  /** Destroys the sandbox and creates one without credentials under its name. */
-  readonly replace: (
+  /** Destroys the sandbox, with every process in it. */
+  readonly destroy: (
     worker: CloudflareWorker,
     name: SandboxName,
     reason: string,
   ) => Effect.Effect<void, ExecutorOperationError>;
+  /** Creates the sandbox without credentials. */
+  readonly create: (
+    worker: CloudflareWorker,
+    name: SandboxName,
+  ) => Effect.Effect<void, ExecutorOperationError>;
+}
+
+/** What earlier probes of a preflight left in its sandbox. */
+interface SandboxUse {
+  /** Whether a probe ran commands in it, whose processes can still run. */
+  readonly probed: boolean;
+  /** Whether it got a provider's key, so that no other probe can use it. */
+  readonly granted: boolean;
+  /** Whether it can still hold a key: from the grant until a confirmed revocation or destruction. */
+  readonly keyed: boolean;
+}
+
+const UNUSED: SandboxUse = { probed: false, granted: false, keyed: false };
+
+/** The probe of a preflight's brains in its sandbox, and the check that ends the preflight. */
+interface PreflightProbe {
+  readonly probe: HarnessProbe;
+  /**
+   * Destroys the sandbox if it can still hold a provider's key, and fails if the Worker doesn't
+   * confirm it. A preflight runs it after its last probe, before it passes.
+   */
+  readonly confirmNoKey: Effect.Effect<void, ExecutorOperationError>;
 }
 
 /**
  * Returns a function that gives the probe of a preflight's brains in its sandbox, in which only a
- * model list gets a credential. If the Worker didn't confirm that it revoked the last one, the next
- * probe replaces the sandbox before it runs a command there, and fails if it can't.
+ * model list gets a credential. The end of a command's stream doesn't show that its processes
+ * ended, and they could use the key of a later grant. So a probe that lists models starts in a
+ * sandbox that ran no other probe, and no probe runs in a sandbox that had a key: the probe
+ * replaces the sandbox first, and fails if it can't.
  */
 export const preflightProbeFor = ({
   harnesses,
   issueTime,
   environmentOf,
   revoke,
-  replace,
+  destroy,
+  create,
 }: PreflightSandbox) => {
   /**
    * Gives the sandbox `name` the key of the provider of `brain`'s model until the scope closes, and
    * returns its shell with the environment of the Attempt's sessions. The sandbox can't reach
-   * GitHub or another provider. `keyed` is true from the grant until the Worker confirms the
-   * revocation. Returns `None`, with the reason logged, if the grant fails.
+   * GitHub or another provider. Returns `None`, with the reason logged, if the grant fails.
    */
   const acquireModelHost = Effect.fn("CloudflareExecutor.acquireModelHost")(function* (
     worker: CloudflareWorker,
     name: SandboxName,
     brain: BrainSpec,
-    keyed: Ref.Ref<boolean>,
+    use: Ref.Ref<SandboxUse>,
   ) {
     const fields = { worker: worker.address.name, sandbox: name, harness: brain.harness };
     yield* Effect.annotateCurrentSpan(fields);
@@ -87,11 +116,13 @@ export const preflightProbeFor = ({
     }
     // Registered first, because a request that fails here can still reach the sandbox.
     yield* Effect.addFinalizer(() =>
-      revoke(worker, name, fields, "the preflight runs no other command in this sandbox").pipe(
-        Effect.flatMap((revoked) => Ref.set(keyed, !revoked)),
+      revoke(worker, name, fields, "the preflight destroys the sandbox before another check").pipe(
+        Effect.flatMap((revoked) =>
+          Ref.update(use, (current) => ({ ...current, keyed: !revoked })),
+        ),
       ),
     );
-    yield* Ref.set(keyed, true);
+    yield* Ref.update(use, (current) => ({ ...current, granted: true, keyed: true }));
     const granted = yield* worker.client.credentials(name, credentials.value).pipe(
       Effect.tapError((error) =>
         Effect.logInfo(
@@ -112,16 +143,47 @@ export const preflightProbeFor = ({
   });
 
   return Effect.fnUntraced(function* (worker: CloudflareWorker, name: SandboxName) {
-    const keyed = yield* Ref.make(false);
-    const probe = sandboxProbe(harnesses, worker, name, (brain) =>
-      acquireModelHost(worker, name, brain, keyed),
+    const use = yield* Ref.make(UNUSED);
+    const probeInSandbox = sandboxProbe(harnesses, worker, name, (brain) =>
+      acquireModelHost(worker, name, brain, use),
     );
-    const withoutKey = Effect.gen(function* () {
-      if (!(yield* Ref.get(keyed))) return;
-      yield* replace(worker, name, "it can still hold a provider's key");
-      yield* Ref.set(keyed, false);
+    /** Replaces the sandbox if a probe with `modelPolicy` can't run in it. */
+    const isolate = Effect.fn("CloudflareExecutor.isolatePreflightProbe")(function* ({
+      modelPolicy,
+    }: ProbeRequest) {
+      yield* Effect.annotateCurrentSpan({ worker: worker.address.name, sandbox: name });
+      const { probed, granted } = yield* Ref.get(use);
+      const listsModels = modelPolicy === "report" || modelPolicy === "report-only";
+      if (!granted && !(probed && listsModels)) return;
+      yield* destroy(
+        worker,
+        name,
+        granted
+          ? "an earlier harness check had a provider's key in it"
+          : "a harness gets a provider's key only in a sandbox that ran no other check",
+      );
+      // If the creation fails, the next probe has no sandbox to run in and creates one first.
+      yield* Ref.update(use, (current) => ({ ...current, granted: true, keyed: false }));
+      yield* create(worker, name);
+      yield* Ref.set(use, UNUSED);
     });
-    return ((brain, login) =>
-      withoutKey.pipe(Effect.andThen(probe(brain, login)))) satisfies HarnessProbe;
+    const probe: HarnessProbe = (brain, request) =>
+      isolate(request).pipe(
+        Effect.andThen(Ref.update(use, (current) => ({ ...current, probed: true }))),
+        Effect.andThen(probeInSandbox(brain, request)),
+      );
+    const confirmNoKey = Effect.gen(function* () {
+      if (!(yield* Ref.get(use)).keyed) return;
+      yield* destroy(worker, name, "it can still hold a provider's key").pipe(
+        Effect.tapError((error) =>
+          Effect.logError(
+            "The preflight sandbox can still hold a provider's key, because the Worker confirmed neither the revocation nor the destruction",
+            { worker: worker.address.name, sandbox: name, message: error.message },
+          ),
+        ),
+      );
+      yield* Ref.update(use, (current) => ({ ...current, keyed: false }));
+    }).pipe(Effect.withSpan("CloudflareExecutor.confirmNoKey"));
+    return { probe, confirmNoKey } satisfies PreflightProbe;
   });
 };

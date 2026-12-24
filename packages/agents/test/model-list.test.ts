@@ -60,19 +60,19 @@ const Request = Schema.fromJsonString(
 );
 type Request = typeof Request.Type;
 
-/** What the scripted app server prints for a request, and its stderr if it then exits. */
+/** What a scripted harness prints for a request, and its stderr if it then exits. */
 interface ServerAnswer {
   readonly lines: ReadonlyArray<string>;
   readonly stderr?: string;
 }
 
-/** The handle of an app server that `answer` scripts, until its stdin closes. */
-const appServerHandle = Effect.fn("FakeCodex.appServer")(function* (
+/** The handle of a harness whose output `answer` scripts for each input line, until stdin closes. */
+const scriptedHandle = Effect.fn("FakeHarness.scripted")(function* (
   stdin: ChildProcess.CommandOptions["stdin"],
-  answer: (request: Request) => ServerAnswer,
+  answer: (line: string) => Effect.Effect<ServerAnswer, Schema.SchemaError>,
 ) {
   const input = Predicate.hasProperty(stdin, "stream") ? stdin.stream : stdin;
-  if (!Stream.isStream(input)) return yield* Effect.die("the app server has no input stream");
+  if (!Stream.isStream(input)) return yield* Effect.die("the harness has no input stream");
   const exited = yield* Deferred.make<{ readonly code: number; readonly stderr: string }>();
   const exit = (code: number, stderr = "") => Deferred.succeed(exited, { code, stderr });
   const stdout = input.pipe(
@@ -80,10 +80,8 @@ const appServerHandle = Effect.fn("FakeCodex.appServer")(function* (
     Stream.splitLines,
     // The first line has the host's environment.
     Stream.drop(1),
-    Stream.mapEffect((line) => Schema.decodeEffect(Request)(line)),
-    Stream.filter(({ id }) => id !== undefined),
-    Stream.mapEffect((request) => {
-      const { lines, stderr } = answer(request);
+    Stream.mapEffect(answer),
+    Stream.mapEffect(({ lines, stderr }) => {
       const printed = lines.map((line) => `${line}\n`).join("");
       return stderr === undefined
         ? Effect.succeed(printed)
@@ -115,6 +113,17 @@ const appServerHandle = Effect.fn("FakeCodex.appServer")(function* (
     unref: Effect.succeed(Effect.void),
   });
 });
+
+/** The handle of an app server that `answer` scripts, until its stdin closes. */
+const appServerHandle = (
+  stdin: ChildProcess.CommandOptions["stdin"],
+  answer: (request: Request) => ServerAnswer,
+) =>
+  scriptedHandle(stdin, (line) =>
+    Schema.decodeEffect(Request)(line).pipe(
+      Effect.map((request) => (request.id === undefined ? { lines: [] } : answer(request))),
+    ),
+  );
 
 /** A worker with every harness installed, whose Claude Code has a login. */
 const installed = Layer.succeed(ChildProcessSpawner.ChildProcessSpawner)(
@@ -313,6 +322,49 @@ const scriptedCodex = (answer: (request: Request) => ServerAnswer) => {
   };
 };
 
+/** Runs the preflight of Claude Code through the real SDK, which gets the process `started`. */
+const claudeProcess = (
+  started: (
+    command: ChildProcess.StandardCommand,
+  ) => Effect.Effect<ChildProcessSpawner.ChildProcessHandle>,
+) => {
+  const logs = collectLogs(["Info"]);
+  const spawner = Layer.effect(
+    ChildProcessSpawner.ChildProcessSpawner,
+    Effect.map(ChildProcessSpawner.ChildProcessSpawner, (worker) =>
+      ChildProcessSpawner.make((command) =>
+        command._tag === "StandardCommand" && String(command.args.at(-1)).includes("'stream-json'")
+          ? started(command)
+          : worker.spawn(command),
+      ),
+    ),
+  ).pipe(Layer.provide(installed));
+  const run = Effect.gen(function* () {
+    const harnesses = yield* Harnesses;
+    const runtime = yield* harnesses.runtime(claude);
+    return yield* runtime.preflight(brainOf(claude), targetOf("api-key"));
+  }).pipe(
+    Effect.provide(
+      harnessesLayer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            spawner,
+            claudeSdkLive,
+            Layer.succeed(HostLoginLock)({ withLock: () => (effect) => effect }),
+            Layer.mock(OpenCodeServer)({}),
+            Layer.mock(CodexAppServer)({}),
+            unusedPi,
+          ),
+        ),
+        Layer.merge(logs.layer),
+      ),
+    ),
+  );
+  return { run, reasons: () => unreadReasons(logs.records) };
+};
+
+const ControlRequest = Schema.fromJsonString(Schema.Struct({ request_id: Schema.String }));
+
 const listed = (readiness: HarnessReadiness) => {
   assert(readiness._tag === "HarnessReady", "the preflight passes");
   return readiness.models;
@@ -448,70 +500,68 @@ describe("the models that a preflight reads", () => {
       const chunk = new Uint8Array(64 * 1024).fill(120);
       let printed = 0;
       let kills = 0;
-      const flooding = Layer.effect(
-        ChildProcessSpawner.ChildProcessSpawner,
-        Effect.map(ChildProcessSpawner.ChildProcessSpawner, (worker) =>
-          ChildProcessSpawner.make((command) => {
-            if (
-              command._tag !== "StandardCommand" ||
-              !String(command.args.at(-1)).includes("'stream-json'")
-            )
-              return worker.spawn(command);
-            return Effect.succeed(
-              ChildProcessSpawner.makeHandle({
-                pid: ChildProcessSpawner.ProcessId(3),
-                exitCode: Effect.never,
-                isRunning: Effect.succeed(true),
-                kill: () =>
-                  Effect.sync(() => {
-                    kills += 1;
-                  }),
-                stdin: Sink.drain,
-                // One line that never ends.
-                stdout: Stream.fromEffectRepeat(
-                  Effect.sync(() => {
-                    printed += chunk.length;
-                    return chunk;
-                  }).pipe(Effect.tap(() => Effect.yieldNow)),
-                ),
-                stderr: Stream.never,
-                all: Stream.empty,
-                getInputFd: () => Sink.drain,
-                getOutputFd: () => Stream.empty,
-                unref: Effect.succeed(Effect.void),
+      const probe = claudeProcess(() =>
+        Effect.succeed(
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(3),
+            exitCode: Effect.never,
+            isRunning: Effect.succeed(true),
+            kill: () =>
+              Effect.sync(() => {
+                kills += 1;
               }),
-            );
+            stdin: Sink.drain,
+            // One line that never ends.
+            stdout: Stream.fromEffectRepeat(
+              Effect.sync(() => {
+                printed += chunk.length;
+                return chunk;
+              }).pipe(Effect.tap(() => Effect.yieldNow)),
+            ),
+            stderr: Stream.never,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+            unref: Effect.succeed(Effect.void),
           }),
         ),
-      ).pipe(Layer.provide(installed));
-      const logs = collectLogs(["Info"]);
-      const readiness = yield* Effect.gen(function* () {
-        const harnesses = yield* Harnesses;
-        const runtime = yield* harnesses.runtime(claude);
-        return yield* runtime.preflight(brainOf(claude), targetOf("api-key"));
-      }).pipe(
-        Effect.provide(
-          harnessesLayer.pipe(
-            Layer.provide(
-              Layer.mergeAll(
-                flooding,
-                claudeSdkLive,
-                Layer.succeed(HostLoginLock)({ withLock: () => (effect) => effect }),
-                Layer.mock(OpenCodeServer)({}),
-                Layer.mock(CodexAppServer)({}),
-                unusedPi,
-              ),
-            ),
-            Layer.merge(logs.layer),
-          ),
-        ),
       );
+      const readiness = yield* probe.run;
       assert.deepStrictEqual(listed(readiness), Option.none());
-      assert.deepStrictEqual(unreadReasons(logs.records), [
+      assert.deepStrictEqual(probe.reasons(), [
         `Child process printed more than ${4 * 1024 ** 2} bytes`,
       ]);
       assert.isAtMost(printed, 5 * 1024 ** 2, "nothing reads the rest");
       assert.isAbove(kills, 0);
+    }),
+  );
+
+  it.live("are none when Claude Code answers with something other than a model list", () =>
+    Effect.gen(function* () {
+      const answers: ReadonlyArray<Schema.Json> = [[null], {}, [{ value: "opus" }, { value: 5 }]];
+      for (const models of answers) {
+        const probe = claudeProcess(({ options }) =>
+          scriptedHandle(options.stdin, (line) =>
+            Schema.decodeEffect(ControlRequest)(line).pipe(
+              Effect.map(({ request_id }) => ({
+                lines: [
+                  jsonKey({
+                    type: "control_response",
+                    response: {
+                      subtype: "success",
+                      request_id,
+                      response: { commands: [], models, account: {} },
+                    },
+                  }),
+                ],
+              })),
+            ),
+          ),
+        );
+        const readiness = yield* probe.run;
+        assert.deepStrictEqual(listed(readiness), Option.none());
+        assert.deepStrictEqual(probe.reasons(), ["Claude returned an invalid model list"]);
+      }
     }),
   );
 
@@ -604,6 +654,11 @@ describe("the models that a preflight reads", () => {
         refusing(`Refused ${KEY}`, 401),
         refusing(`HTTP 401: ${KEY}`),
         refusing(`HTTP status client error (401 Unauthorized) for ${KEY}`),
+        refusing(`401 unauthorized: ${KEY}`),
+        refusing(`HTTP 401: ${KEY}`, -32000, { codexErrorInfo: {} }),
+        refusing(`HTTP 401: ${KEY}`, -32000, {
+          codexErrorInfo: { httpConnectionFailed: { httpStatusCode: null } },
+        }),
         refusing(`Unauthorized API key ${KEY}`),
         refusing(`${KEY} failed with invalid_api_key`),
         refusing(KEY, -32000, { codexErrorInfo: "unauthorized" }),
@@ -626,6 +681,7 @@ describe("the models that a preflight reads", () => {
       for (const [message, data] of [
         ["HTTP 503 after 401 ms"],
         ["The request timed out after 401 ms"],
+        ["line 401 Column 3: invalid data"],
         ["unexpected status 500 Internal Server Error: request 401"],
         ["500 Internal Server Error: the proxy got 401 Unauthorized"],
         [

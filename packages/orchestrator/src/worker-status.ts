@@ -235,7 +235,7 @@ const withModels = (
  *
  * An unavailable harness fails that harness, and any other failure fails the prerequisites. With
  * the failure's `progress`, the harnesses of the brains that passed before it pass, and the lists
- * of their providers replace the earlier ones. An unavailable harness also loses the list of the
+ * of their providers, and of the decision brains' that it asked for, replace the earlier ones. An unavailable harness also loses the list of the
  * failed brain's provider, unless an earlier brain read it. A provider that the preflight didn't
  * reach keeps its list. Without `progress`, no harness was asked for its models: the harnesses of
  * `brains` before the unavailable one pass, and that one loses its models.
@@ -305,7 +305,7 @@ export const recordPreflight = (
               [unavailable],
               failed,
             ),
-            [...finished.passed, finished.failed],
+            [...finished.passed, ...finished.decisions, ...Option.toArray(finished.failed)],
             finished.models,
           ),
       }),
@@ -319,7 +319,7 @@ export const recordPreflight = (
       onSome: (finished) =>
         withModels(
           withCheck(previous.harnesses, harnessesOf(finished.passed), passed),
-          finished.passed,
+          [...finished.passed, ...finished.decisions],
           finished.models,
         ),
     }),

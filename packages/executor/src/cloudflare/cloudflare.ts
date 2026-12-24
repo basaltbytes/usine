@@ -50,7 +50,8 @@ import {
   logPreflightFailure,
   WorkerCapabilityError,
 } from "../executor.ts";
-import { verifyHarnessReadiness } from "../harness-preflight.ts";
+import { keepingProgress, verifyHarnessReadiness } from "../harness-preflight.ts";
+import { keyedLockFor } from "../keyed-lock.ts";
 import { cacheDirectoryName, CheckoutDisposition } from "../provision.ts";
 import { remoteCommandsFor } from "../remote/commands.ts";
 import { renewableCredential } from "../renewable-credential.ts";
@@ -419,11 +420,11 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
       issueTime,
       environmentOf: (worker, harness) => sandboxEnvironment(worker, Option.some(harness)),
       revoke: revokeCredentials,
-      replace: (worker, name, reason) =>
-        destroySandbox(worker, name, reason).pipe(
-          Effect.andThen(createSandbox("preflight", worker, name, PREFLIGHT_ATTEMPT)),
-        ),
+      destroy: destroySandbox,
+      create: (worker, name) => createSandbox("preflight", worker, name, PREFLIGHT_ATTEMPT),
     });
+    // The preflights of a Worker share the name of their sandbox, so they run one at a time.
+    const preflights = yield* keyedLockFor<SandboxName>();
 
     /**
      * Gives the Attempt's existing sandbox a new installation token and the provider keys, and
@@ -625,7 +626,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
               destroySandbox(worker, name, "preflight checked the image").pipe(
                 Effect.tapError((error) =>
                   Effect.logWarning(
-                    "Could not destroy the preflight sandbox; the next start reconciles it",
+                    "Could not destroy the preflight sandbox; the next preflight or start destroys it",
                     {
                       worker: workerName,
                       message: error.message,
@@ -635,13 +636,19 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
                 Effect.ignore,
               ),
             );
+            // The Worker would reuse a sandbox that an earlier preflight couldn't destroy, with the
+            // processes that still run in it.
+            yield* destroySandbox(worker, name, "each preflight starts in a new sandbox");
             yield* createSandbox("preflight", worker, name, PREFLIGHT_ATTEMPT);
-            const probe = yield* preflightProbe(worker, name);
-            return yield* verifyHarnessReadiness(workerName, Option.none(), distinct, probe, {
-              decisions: reachable,
-            });
+            const { probe, confirmNoKey } = yield* preflightProbe(worker, name);
+            return yield* keepingProgress((finished) =>
+              verifyHarnessReadiness(workerName, Option.none(), distinct, probe, {
+                decisions: reachable,
+                finished,
+              }).pipe(Effect.tap(() => confirmNoKey)),
+            );
           }),
-        );
+        ).pipe(preflights.withLock(name));
       });
       const models = distinct.length + reachable.length === 0 ? [] : yield* checkInSandbox;
       yield* Effect.logInfo("Cloudflare Worker preflight verified", {

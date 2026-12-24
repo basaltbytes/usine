@@ -12,7 +12,11 @@ import {
   WorkerCapabilityError,
   type WorkerCapability,
 } from "../executor.ts";
-import { type HarnessProbe, verifyHarnessReadiness } from "../harness-preflight.ts";
+import {
+  type FinishedChecks,
+  type HarnessProbe,
+  verifyHarnessReadiness,
+} from "../harness-preflight.ts";
 import { verifyLinuxMemory } from "../memory-preflight.ts";
 import type { RemoteCommands } from "../remote/commands.ts";
 import { loginFiles } from "../remote/container.ts";
@@ -97,7 +101,8 @@ const containerLogins = Effect.fn("SshExecutor.containerLogins")(function* (
  * brains are probed in a container from the image; without, as the SSH user, which the report
  * gives as degraded. With a container runtime, the report gives as a finding a kernel log that
  * the SSH user can't read. Each runtime synchronizes its login checks. The report has the models of
- * the providers of `brains` and `decisions`, as `verifyHarnessReadiness` returns them.
+ * the providers of `brains` and `decisions`, as `verifyHarnessReadiness` returns them. Records the
+ * finished harness checks in `finished`, for a caller that can stop the checks.
  */
 export const sshMachinePreflightFor = (
   catalog: HarnessCatalog,
@@ -111,6 +116,7 @@ export const sshMachinePreflightFor = (
     maxConcurrentAttempts: number,
     image: PreflightImage = "pull",
     decisions: ReadonlyArray<BrainSpec> = [],
+    finished?: FinishedChecks,
   ) {
     const worker = machine.address.name;
     const host = machine.shell.destination;
@@ -235,6 +241,7 @@ export const sshMachinePreflightFor = (
     const probe = (shell: RemoteHost) =>
       verifyHarnessReadiness(worker, machine.provisioned, brains, harnessProbe(machine, shell), {
         decisions,
+        ...(finished !== undefined && { finished }),
       });
     const models = yield* Match.valueTags(containerCheck, {
       Container: ({ settings, image: attemptImage }) =>

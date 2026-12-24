@@ -152,6 +152,8 @@ export const runningSandbox = (
   paths: new Set(paths),
   commands: [],
   stops: 0,
+  processes: new Set(),
+  grants: [],
 });
 
 /** Returns `runtime`, which can't cancel a parent task while `refusing` is true. */

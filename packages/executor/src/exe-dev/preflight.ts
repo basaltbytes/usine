@@ -11,7 +11,12 @@ import {
   WorkerCapabilityError,
   type WorkerCapability,
 } from "../executor.ts";
-import { agentsHarnessProbe, verifyHarnessReadiness } from "../harness-preflight.ts";
+import {
+  agentsHarnessProbe,
+  type FinishedChecks,
+  keepingProgress,
+  verifyHarnessReadiness,
+} from "../harness-preflight.ts";
 import { verifyLinuxMemory } from "../memory-preflight.ts";
 import type { ExeDevCommands } from "./commands.ts";
 import { HomePath, type ExeDevExecutorOptions, type VmState } from "./model.ts";
@@ -93,12 +98,12 @@ export const preflightFor = Effect.fn("ExeDevExecutor.preflightFor")(function* (
   ): Effect.Effect<A, WorkerCapabilityError> =>
     effect.pipe(Effect.mapError((cause) => capabilityError(worker, capability, message, cause)));
 
-  const preflight = Effect.fn("ExeDevExecutor.preflight")(function* (
+  const verifyWorker = Effect.fnUntraced(function* (
     worker: WorkerName,
     brains: ReadonlyArray<BrainSpec>,
     maxConcurrentAttempts: number,
-    _image?: PreflightImage,
-    decisions: ReadonlyArray<BrainSpec> = [],
+    decisions: ReadonlyArray<BrainSpec>,
+    finished: FinishedChecks,
   ) {
     const vm = yield* resolveVm(worker).pipe(
       Effect.catchTag("ExecutorOperationError", (cause) =>
@@ -131,7 +136,7 @@ export const preflightFor = Effect.fn("ExeDevExecutor.preflightFor")(function* (
       Option.none(),
       brains,
       harnessProbe(commands.childHost(vm.sshDest)),
-      { decisions },
+      { decisions, finished },
     );
 
     for (const integration of options.githubIntegrations) {
@@ -156,7 +161,21 @@ export const preflightFor = Effect.fn("ExeDevExecutor.preflightFor")(function* (
       integrations: options.githubIntegrations.length,
     });
     return { ...fullPreflight, models };
-  }, logPreflightFailure);
+  });
+
+  const preflight = Effect.fn("ExeDevExecutor.preflight")(
+    (
+      worker: WorkerName,
+      brains: ReadonlyArray<BrainSpec>,
+      maxConcurrentAttempts: number,
+      _image?: PreflightImage,
+      decisions: ReadonlyArray<BrainSpec> = [],
+    ) =>
+      keepingProgress((finished) =>
+        verifyWorker(worker, brains, maxConcurrentAttempts, decisions, finished),
+      ),
+    logPreflightFailure,
+  );
 
   const vmFor = Effect.fn("ExeDevExecutor.vmFor")(function* (worker: WorkerName) {
     const cached = (yield* Ref.get(workers)).get(worker);

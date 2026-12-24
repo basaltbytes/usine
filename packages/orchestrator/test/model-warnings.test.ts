@@ -154,7 +154,12 @@ const withAgents = <A, E, R>(
                 operation: "preflight",
                 message: "The connection closed",
                 progress: Option.some(
-                  HarnessProgress.make({ passed, failed, models: listsFor(passed) }),
+                  HarnessProgress.make({
+                    passed,
+                    decisions: [],
+                    failed: Option.some(failed),
+                    models: listsFor(passed),
+                  }),
                 ),
                 cause: new Error("closed"),
               }),

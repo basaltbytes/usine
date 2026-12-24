@@ -99,6 +99,8 @@ interface FakeSshState {
   claudeLoggedIn: boolean;
   /** The models that the VM's Claude Code lists; `undefined` if it lists none. */
   claudeModels: ReadonlyArray<string> | undefined;
+  /** Whether exe.dev's test of the GitHub integration fails. */
+  failIntegration: boolean;
   /** The remote operation that hangs until its SSH client is killed. */
   hangPreparation: "none" | "clone" | "checkout";
   parked: boolean;
@@ -152,6 +154,7 @@ export const fakeSsh = (sweepMode: SweepMode = "valid") => {
     failWorktreeRm: false,
     claudeLoggedIn: true,
     claudeModels: undefined,
+    failIntegration: false,
     hangPreparation: "none",
     parked: false,
     failAttach: false,
@@ -174,6 +177,8 @@ export const fakeSsh = (sweepMode: SweepMode = "valid") => {
           line,
           state.claudeModels === undefined ? {} : { claude: state.claudeModels },
         );
+      if (state.failIntegration && plainArgs(command).join(" ").includes("integrations test"))
+        return oneShotHandle("", 1, "the integration has no access");
       if (state.failStop && line.startsWith("exec 'sh' '-c'")) {
         return oneShotHandle("", 255, "remote stop request lost");
       }

@@ -19,6 +19,12 @@ import { startChildProcess, childProcessCommand } from "../../child-host/node.ts
 import { boundedLines, previewLine } from "../../child-host/lines.ts";
 import { ChildProcessLost, processError, stopChildProcess } from "../../child-host/process.ts";
 import { pendingRequests } from "../../child-host/requests.ts";
+import {
+  HttpConnectionFailedCodexErrorInfo,
+  ResponseStreamConnectionFailedCodexErrorInfo,
+  ResponseStreamDisconnectedCodexErrorInfo,
+  ResponseTooManyFailedAttemptsCodexErrorInfo,
+} from "../../protocol/codex/codex.ts";
 import { ChildSessionLifecycle, SessionOperationError } from "../../runtime.ts";
 
 import { CODEX_SANDBOX_BASE_URL, CODEX_SANDBOX_PROVIDER } from "./descriptor.ts";
@@ -53,9 +59,35 @@ const RpcErrorResponse = Schema.Struct({
 });
 type RpcError = (typeof RpcErrorResponse.Type)["error"];
 
+/** The reason phrases of the HTTP errors that a provider or a proxy answers with. */
+const REASON_PHRASES = {
+  400: "Bad Request",
+  401: "Unauthorized",
+  402: "Payment Required",
+  403: "Forbidden",
+  404: "Not Found",
+  405: "Method Not Allowed",
+  407: "Proxy Authentication Required",
+  408: "Request Timeout",
+  409: "Conflict",
+  413: "(?:Payload|Content) Too Large",
+  422: "Unprocessable (?:Entity|Content)",
+  429: "Too Many Requests",
+  500: "Internal Server Error",
+  501: "Not Implemented",
+  502: "Bad Gateway",
+  503: "Service Unavailable",
+  504: "Gateway Timeout",
+};
+/** A status with its reason phrase, such as `401 Unauthorized` or `401: Unauthorized`. */
+const PHRASED_STATUS = Object.entries(REASON_PHRASES)
+  .map(([status, phrase]) => String.raw`${status}[\s:(-]+${phrase}`)
+  .join("|");
 /** The HTTP status in an error message: after `HTTP` or `status`, or before its reason phrase. */
-const HTTP_STATUS =
-  /\b(?:(?:HTTP|http)(?:\/[\d.]+)?|[Ss]tatus(?: code)?)[ :=]+([1-5]\d{2})\b|\b([1-5]\d{2}) [A-Z][a-z]+/u;
+const HTTP_STATUS = new RegExp(
+  String.raw`\b(?:HTTP(?:/[\d.]+)?|status(?: code)?)[ :=]+([1-5]\d{2})\b|\b(?=(?:${PHRASED_STATUS})\b)(\d{3})`,
+  "iu",
+);
 /** A message without a status that reports a refused credential. */
 const UNAUTHORIZED = /^\s*unauthorized\b/iu;
 /** OpenAI's error code for a refused API key. */
@@ -65,21 +97,29 @@ const decodeErrorData = Schema.decodeUnknownOption(
   Schema.Struct({
     codexErrorInfo: Schema.Union([
       Schema.Literal("unauthorized"),
-      Schema.Record(Schema.String, Schema.Struct({ httpStatusCode: Schema.Finite })),
+      HttpConnectionFailedCodexErrorInfo,
+      ResponseStreamConnectionFailedCodexErrorInfo,
+      ResponseStreamDisconnectedCodexErrorInfo,
+      ResponseTooManyFailedAttemptsCodexErrorInfo,
     ]),
   }),
 );
+
+/** Returns the HTTP status in the `codexErrorInfo` of an error's `data`, if it has one. */
+const reportedStatus = (data: RpcError["data"]): Option.Option<number> =>
+  Option.flatMap(decodeErrorData(data), ({ codexErrorInfo }) =>
+    codexErrorInfo === "unauthorized"
+      ? Option.some(401)
+      : Option.fromNullishOr(Object.values(codexErrorInfo)[0]?.httpStatusCode),
+  );
 
 /**
  * Returns the HTTP status that `error` reports: in its data, as its code, or else the first one in
  * its message. Another number in the message, such as a duration, is no status.
  */
 const httpStatusOf = ({ code, message, data }: RpcError): Option.Option<number> => {
-  const info = Option.map(decodeErrorData(data), ({ codexErrorInfo }) => codexErrorInfo);
-  if (Option.isSome(info))
-    return info.value === "unauthorized"
-      ? Option.some(401)
-      : Option.fromUndefinedOr(Object.values(info.value)[0]?.httpStatusCode);
+  const reported = reportedStatus(data);
+  if (Option.isSome(reported)) return reported;
   if (code >= 100 && code < 600) return Option.some(code);
   const [, named, phrased] = HTTP_STATUS.exec(message) ?? [];
   return Option.map(Option.fromUndefinedOr(named ?? phrased), Number);

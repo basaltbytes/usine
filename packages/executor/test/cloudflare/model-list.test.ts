@@ -3,7 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Harness } from "@usine/core/agent/brain";
 import { modelProviders } from "@usine/core/agent/provider";
 import { completes, StubStorage } from "@usine/durable/testing";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 // The Worker's own modules read the credentials that the executor sent, as the deployed Worker does.
 import { SandboxCredentials } from "../../../cloudflare/src/api/api.ts";
@@ -14,7 +14,7 @@ import {
 } from "../../../cloudflare/src/sandbox/outbound.ts";
 import { Executor } from "../../src/executor.ts";
 import { mintingProvider } from "../ssh/support.ts";
-import { fakeWorker, type ModelListStart } from "./fake-worker.ts";
+import { type FakeSandbox, fakeWorker, type ModelListStart } from "./fake-worker.ts";
 import {
   ANTHROPIC,
   brain,
@@ -44,6 +44,17 @@ const reachedByChecks = ({ state }: Worker) => {
     return respond(sandbox, words, stdin);
   };
   return reached;
+};
+
+/** Collects each sandbox that runs a command, in the order of their first commands. */
+const sandboxesOf = ({ state }: Worker) => {
+  const sandboxes = new Set<FakeSandbox>();
+  const { respond } = state;
+  state.respond = (sandbox, words, stdin) => {
+    sandboxes.add(sandbox);
+    return respond(sandbox, words, stdin);
+  };
+  return sandboxes;
 };
 
 const decodeGrant = Schema.decodeEffect(
@@ -165,9 +176,129 @@ describe(
               worker.state.requests.filter(
                 (line) => line === `PUT ${sandbox}` || line === `DELETE ${sandbox}`,
               ),
-              [`PUT ${sandbox}`, `DELETE ${sandbox}`, `PUT ${sandbox}`, `DELETE ${sandbox}`],
+              [
+                `DELETE ${sandbox}`,
+                `PUT ${sandbox}`,
+                `DELETE ${sandbox}`,
+                `PUT ${sandbox}`,
+                // The check that no key is left, and the preflight's own cleanup.
+                `DELETE ${sandbox}`,
+                `DELETE ${sandbox}`,
+              ],
             );
             assert.strictEqual(worker.state.sandboxes.size, 0);
+          }).pipe(Effect.scoped),
+      );
+
+    for (const survivor of ["harness", "child"] as const)
+      it.live(`grants no key to a sandbox where a ${survivor} of another check still runs`, () =>
+        Effect.gen(function* () {
+          const worker = yield* fakeWorker;
+          worker.state.models = { claude: ["opus"], codex: ["gpt-5.6-sol"] };
+          worker.state.survivor = survivor;
+          const sandboxes = sandboxesOf(worker);
+          const report = yield* Executor.pipe(
+            Effect.flatMap((cloudflare) =>
+              cloudflare.preflight(WORKER, [claude], 1, "pull", [codex]),
+            ),
+            Effect.scoped,
+            Effect.provide(both(worker)),
+          );
+          assert.deepStrictEqual(
+            report.models.map(({ harness }) => String(harness)),
+            ["claude", "codex"],
+          );
+          assert.deepStrictEqual(
+            [...sandboxes].flatMap(({ grants }) => grants),
+            [
+              { providers: ["anthropic"], running: [] },
+              { providers: ["openai"], running: [] },
+            ],
+          );
+          assert.strictEqual(worker.state.sandboxes.size, 0);
+        }).pipe(Effect.scoped),
+      );
+
+    it.live("doesn't reuse the sandbox that an earlier preflight couldn't destroy", () =>
+      Effect.gen(function* () {
+        const worker = yield* fakeWorker;
+        worker.state.models = { claude: ["opus"], codex: ["gpt-5.6-sol"] };
+        worker.state.survivor = "child";
+        const sandboxes = sandboxesOf(worker);
+        yield* Effect.gen(function* () {
+          const cloudflare = yield* Executor;
+          worker.state.failDelete = true;
+          yield* cloudflare.preflight(WORKER, [claude], 1);
+          assert.strictEqual(worker.state.sandboxes.size, 1);
+          const refused = yield* Effect.flip(cloudflare.preflight(WORKER, [codex], 1));
+          assert.strictEqual(refused._tag, "ExecutorOperationError");
+          worker.state.failDelete = false;
+          yield* cloudflare.preflight(WORKER, [codex], 1);
+        }).pipe(Effect.scoped, Effect.provide(both(worker)));
+        assert.deepStrictEqual(
+          [...sandboxes].flatMap(({ grants }) => grants),
+          [
+            { providers: ["anthropic"], running: [] },
+            { providers: ["openai"], running: [] },
+          ],
+        );
+      }).pipe(Effect.scoped),
+    );
+
+    it.live("runs one preflight of a Worker at a time, because they share a sandbox name", () =>
+      Effect.gen(function* () {
+        const worker = yield* fakeWorker;
+        worker.state.models = { claude: ["opus"], codex: ["gpt-5.6-sol"] };
+        const sandboxes = sandboxesOf(worker);
+        const reports = yield* Executor.pipe(
+          Effect.flatMap((cloudflare) =>
+            Effect.forEach([claude, codex], (each) => cloudflare.preflight(WORKER, [each], 1), {
+              concurrency: "unbounded",
+            }),
+          ),
+          Effect.scoped,
+          Effect.provide(both(worker)),
+        );
+        assert.deepStrictEqual(
+          reports.map(({ models }) => models.map(({ harness }) => String(harness))),
+          [["claude"], ["codex"]],
+        );
+        assert.deepStrictEqual(
+          [...sandboxes].map(({ grants }) => grants.length),
+          [1, 1],
+        );
+      }).pipe(Effect.scoped),
+    );
+
+    for (const decisions of [[], [claude]])
+      it.live(
+        `fails when a key can be left after the last list, with ${decisions.length} decision brains`,
+        () =>
+          Effect.gen(function* () {
+            const worker = yield* fakeWorker;
+            worker.state.models = { claude: ["opus"], codex: ["gpt-5.6-sol"] };
+            worker.state.failRevoke = true;
+            worker.state.failDelete = true;
+            const error = yield* Executor.pipe(
+              Effect.flatMap((cloudflare) =>
+                cloudflare.preflight(WORKER, [codex], 1, "pull", decisions),
+              ),
+              Effect.flip,
+              Effect.scoped,
+              Effect.provide(both(worker)),
+            );
+            assert(error._tag === "ExecutorOperationError");
+            assert.deepStrictEqual(
+              worker.state.lists.map(({ harness }) => harness),
+              ["codex"],
+            );
+            assert(Option.isSome(error.progress));
+            assert.deepStrictEqual(error.progress.value.passed, [codex]);
+            assert.deepStrictEqual(error.progress.value.failed, Option.none());
+            assert.deepStrictEqual(
+              error.progress.value.models.map(({ harness }) => String(harness)),
+              ["codex"],
+            );
           }).pipe(Effect.scoped),
       );
 

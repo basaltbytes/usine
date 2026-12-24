@@ -71,7 +71,12 @@ describe("cloudflare Worker", { timeout: SANDBOX_TEST_TIMEOUT }, () => {
 
         assert.deepStrictEqual(
           worker.state.requests.filter((line) => line.startsWith("DELETE")),
-          [`DELETE /v1/sandboxes/${OWNER}.preflight`, `DELETE /v1/sandboxes/${SANDBOX}`],
+          [
+            // Before the preflight creates its sandbox, and after its checks.
+            `DELETE /v1/sandboxes/${OWNER}.preflight`,
+            `DELETE /v1/sandboxes/${OWNER}.preflight`,
+            `DELETE /v1/sandboxes/${SANDBOX}`,
+          ],
         );
         assert.strictEqual(worker.state.sandboxes.size, 0);
         // The credentials are revoked before the destroy, so a sandbox whose destroy fails holds none.

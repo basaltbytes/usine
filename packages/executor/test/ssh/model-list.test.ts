@@ -58,7 +58,12 @@ const codex = BrainSpec.make({
 
 /** The progress of a preflight whose Codex check fails after Claude Code listed its models. */
 const claudeListed = Option.some(
-  HarnessProgress.make({ passed: [TEST_AGENT.brain], failed: codex, models: claudeModels }),
+  HarnessProgress.make({
+    passed: [TEST_AGENT.brain],
+    decisions: [],
+    failed: Option.some(codex),
+    models: claudeModels,
+  }),
 );
 
 /** Returns the calls that started a harness to list its models. */
@@ -152,6 +157,7 @@ describe("model lists of an SSH Worker's preflight", () => {
     }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, fakeProviders(), hetznerAddress)));
   });
 
+  const OPENAI_KEY = "sk-openai-for-provisioned-tests";
   /** A provisioned Worker whose Attempts get an API key for Anthropic and one for OpenAI. */
   const twoKeyAddress = {
     ...hetznerAddress,
@@ -162,7 +168,7 @@ describe("model lists of an SSH Worker's preflight", () => {
         timings: ProvisionerTimings.make({ sshWait: ProvisionerSeconds.make(1) }),
         apiKeys: {
           [anthropic.id]: Redacted.make(KEY),
-          [openai.id]: Redacted.make("sk-openai-for-provisioned-tests"),
+          [openai.id]: Redacted.make(OPENAI_KEY),
         },
       }),
     },
@@ -183,6 +189,11 @@ describe("model lists of an SSH Worker's preflight", () => {
       assert(Option.isSome(checked));
       assert.deepStrictEqual(checked.value.models, [...claudeModels, ...codexModels]);
       assert.deepStrictEqual(checked.value.decisions, [codex]);
+      assert.deepStrictEqual(
+        listCalls(machine).map(({ stdinEnvironment }) => stdinEnvironment),
+        [{ ANTHROPIC_API_KEY: KEY }, { CODEX_HOME: TEMPORARY_HOME, OPENAI_API_KEY: OPENAI_KEY }],
+        "each harness gets the key of its own provider only",
+      );
       yield* machines.release(hold);
     }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, fakeProviders(), twoKeyAddress)));
   });
@@ -199,6 +210,34 @@ describe("model lists of an SSH Worker's preflight", () => {
       assert(error._tag === "WorkerCapabilityError");
       assert.strictEqual(error.capability, "machine");
       assert.deepStrictEqual(error.progress, claudeListed);
+    }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, fakeProviders(), twoKeyAddress)));
+  });
+
+  it.live("keeps the lists read before the check of a new machine times out", () => {
+    const machine = fakeMachine();
+    machine.state.models = { claude: OFFERED };
+    // The machine answers no command after Claude Code started to list its models.
+    machine.state.whileListing = Effect.sync(() => {
+      machine.state.stalled = true;
+    });
+    return Effect.gen(function* () {
+      const machines = yield* WorkerMachines;
+      const error = yield* machines
+        .create(WORKER, MACHINE_RUN, request.attemptId, [TEST_AGENT.brain, codex])
+        .pipe(Effect.flip);
+      assert(error._tag === "WorkerCapabilityError");
+      assert.strictEqual(error.message, "Machine preflight timed out");
+      assert.deepStrictEqual(
+        error.progress,
+        Option.some(
+          HarnessProgress.make({
+            passed: [TEST_AGENT.brain],
+            decisions: [],
+            failed: Option.none(),
+            models: claudeModels,
+          }),
+        ),
+      );
     }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, fakeProviders(), twoKeyAddress)));
   });
 

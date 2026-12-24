@@ -233,8 +233,14 @@ describe(
             checked.length > 0 && checked.every((providers) => providers?.length === 0),
             "the checks have no credential",
           );
-          const [sandbox] = sandboxes;
-          assert.deepStrictEqual(sandbox?.providers, [[], ["openai"], [], ["anthropic"], []]);
+          assert.deepStrictEqual(
+            [...sandboxes].map(({ providers }) => providers),
+            [
+              [[], ["openai"], []],
+              [[], ["anthropic"], []],
+            ],
+            "each harness lists its models in a sandbox of its own",
+          );
           assert.strictEqual(worker.state.sandboxes.size, 0);
 
           worker.state.failGrant = true;

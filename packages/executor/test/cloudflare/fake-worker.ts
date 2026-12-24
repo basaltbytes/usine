@@ -52,6 +52,13 @@ export interface FakeSandbox {
   readonly commands: Array<string>;
   /** The number of `stop` requests it received. */
   stops: number;
+  /** The harnesses that listed their models and have a process that still runs. */
+  readonly processes: Set<string>;
+  /** Each grant of provider keys, with the harnesses that had a running process then. */
+  readonly grants: Array<{
+    readonly providers: ReadonlyArray<string>;
+    readonly running: ReadonlyArray<string>;
+  }>;
 }
 
 /** A harness that started to list its models. */
@@ -89,7 +96,12 @@ export interface FakeWorkerState {
   failGrant: boolean;
   /** Whether the Worker fails to publish credentials without a key, as a revocation does. */
   failRevoke: boolean;
-  /** Whether the Worker fails each `DELETE`, as when it can't reach the sandbox's storage. */
+  /**
+   * What stays of a harness that listed its models after its stdin ends: nothing, the harness
+   * itself, whose exit the stream then doesn't report, or a child process of it.
+   */
+  survivor: "none" | "harness" | "child";
+  /** Whether the Worker fails each `DELETE` of a sandbox, as when it can't reach the sandbox's storage. */
   failDelete: boolean;
   /** Overrides the response to a command; return `None` for the default. */
   respond: (
@@ -190,6 +202,11 @@ const publish = (
   sandbox.github.push(Option.getOrNull(Option.map(credentials.github, Redacted.value)));
   sandbox.providers.push(credentials.providers.map(({ provider }) => provider));
   sandbox.issued.push(issuedAt);
+  if (credentials.providers.length > 0)
+    sandbox.grants.push({
+      providers: credentials.providers.map(({ provider }) => provider),
+      running: [...sandbox.processes],
+    });
   return Option.none();
 };
 
@@ -235,6 +252,7 @@ const serveExec = (
   let line = "";
   let stdin = "";
   let lists = false;
+  let harness = "";
   let started = Option.none<ModelListStart>();
   const answer = () => {
     const inputs = stdin.split("\n");
@@ -283,7 +301,7 @@ const serveExec = (
       if (message._tag === "ExecStart") {
         line = message.command;
         sandbox.commands.push(line);
-        const [harness = ""] = commandWords(line);
+        [harness = ""] = commandWords(line);
         lists = startsModelList(line) && Object.hasOwn(state.models, harness);
         if (lists) {
           const start: ModelListStart = {
@@ -294,11 +312,14 @@ const serveExec = (
             environment: {},
           };
           state.lists.push(start);
+          sandbox.processes.add(harness);
           started = Option.some(start);
           const process = ProcessId.make("0123456789abcdef0123456789abcdef");
           socket.send(encodeServerMessage(Started.make({ process })));
         } else if (!commandWords(line).includes("cat")) finish();
       } else if (lists) {
+        if (state.survivor === "harness") return;
+        if (state.survivor === "none") sandbox.processes.delete(harness);
         socket.send(encodeServerMessage(Exited.make({ exitCode: 0 })));
         socket.close(1000);
       } else finish();
@@ -322,6 +343,7 @@ export const fakeWorker = Effect.gen(function* () {
     lists: [],
     failGrant: false,
     failRevoke: false,
+    survivor: "none",
     failDelete: false,
     respond: () => Option.none(),
   };
@@ -368,6 +390,8 @@ export const fakeWorker = Effect.gen(function* () {
               paths: new Set(),
               commands: [],
               stops: 0,
+              processes: new Set(),
+              grants: [],
             } satisfies FakeSandbox);
           const refused = publish(existing, created.credentials);
           if (Option.isSome(refused)) return json(response, 409, refused.value);
@@ -375,6 +399,8 @@ export const fakeWorker = Effect.gen(function* () {
           state.sandboxes.set(name, existing);
           return json(response, 200, summaryOf(existing));
         }
+        if (request.method === "DELETE" && sandbox === undefined)
+          return json(response, 200, { destroyed: false });
         if (sandbox === undefined) return json(response, 404, { _tag: "SandboxNotFound", name });
         if (request.method === "GET" && action === undefined)
           return json(response, 200, summaryOf(sandbox));
