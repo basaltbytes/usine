@@ -31,6 +31,7 @@ import {
   grace,
   markdownAnswer,
   queued,
+  waiting,
   reportedUsage,
   running,
   stepEvents,
@@ -638,6 +639,24 @@ it("cancels a queued turn from its own row after a confirmation", async () => {
   expect(server.requests).not.toContain(
     `POST /api/conversations/${conversationId}/turns/t-1/cancel`,
   );
+});
+
+it("names the computer that a turn waits for, and cancels the turn from its row", async () => {
+  server.conversations.set(
+    conversationId,
+    conversationOf([
+      { turn: "t-1", member: ada, text: "First question", minute: 1, state: waiting("Laptop", 1) },
+      { turn: "t-2", member: ada, text: "Second question", minute: 2, state: queued },
+    ]),
+  );
+  await mount(`/tokens?conversation=${conversationId}`);
+  await expect.element(messages().getByText("Waiting for Laptop to connect")).toBeVisible();
+  await expect.element(messages().getByText("Queued after the turn before it")).toBeVisible();
+  await messages().getByRole("button", { name: "Cancel turn" }).first().click();
+  await messages().getByRole("button", { name: "Confirm cancel" }).click();
+  await expect
+    .poll(() => server.requests)
+    .toContain(`POST /api/conversations/${conversationId}/turns/t-1/cancel`);
 });
 
 it("folds a finished turn's 40 tool calls into one line that counts the failed one and opens to the calls", async () => {

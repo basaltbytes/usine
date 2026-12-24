@@ -184,7 +184,7 @@ describe("usine CLI", () => {
         ["https://usine.example/path"],
         ["https://usine.example", "https://other.example"],
         ["https://usine.example", "--name"],
-        ["https://usine.example", "--id", "laptop"],
+        ["https://usine.example", "--id", "my laptop"],
         ["https://usine.example", "--token", "secret"],
       ])
         assert.strictEqual(

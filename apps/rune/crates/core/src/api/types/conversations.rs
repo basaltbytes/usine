@@ -172,7 +172,7 @@ impl TurnFailureView {
             .unwrap_or("Unknown");
         match tag {
             "Interrupted" => Self::Interrupted,
-            "TurnError" => Self::TurnError {
+            "TurnError" | "LimitReached" => Self::TurnError {
                 message: value
                     .get("message")
                     .and_then(Value::as_str)
@@ -760,6 +760,17 @@ mod tests {
                     message: "model refused".to_owned()
                 },
             }
+        );
+        assert_eq!(
+            TurnFailureView::from_value(&json!({
+                "_tag": "LimitReached",
+                "message": "usage limit reached",
+                "resetsAt": null
+            })),
+            TurnFailureView::TurnError {
+                message: "usage limit reached".to_owned()
+            },
+            "a usage limit shows the harness's message, not its tag"
         );
         assert_eq!(
             TurnStateView::from_value(&json!({
