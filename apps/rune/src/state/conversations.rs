@@ -54,8 +54,8 @@ pub struct ConversationUiState {
     pub filter: ConversationFilter,
     pub menu: Option<ConversationMenu>,
     pub pending: PendingListChanges,
-    /// The panel's conversation when the palette opened and closed the panel.
-    pub palette_thread: Option<String>,
+    /// What the panel showed when the palette opened and closed the panel.
+    pub palette_panel: Option<ConversationPanelView>,
     pub new_files: super::DraftFiles,
     pub reply_files: HashMap<String, super::DraftFiles>,
     pub previews: HashMap<String, Result<rune::Image, String>>,
@@ -97,7 +97,7 @@ impl Default for ConversationUiState {
             filter: Default::default(),
             menu: None,
             pending: Default::default(),
-            palette_thread: None,
+            palette_panel: None,
             new_files: Default::default(),
             reply_files: HashMap::new(),
             previews: HashMap::new(),
@@ -279,7 +279,7 @@ impl AppState {
     }
 
     /// Opens the slide-over `ConversationPanel` at `view` over the active route.
-    pub fn open_conversation_panel(&mut self, view: ConversationPanelView) {
+    pub(super) fn open_conversation_panel(&mut self, view: ConversationPanelView) {
         self.notification_tray_open = false;
         self.tray_confirm_cancel = None;
         self.palette_open = false;
@@ -411,18 +411,16 @@ impl AppState {
         }
     }
 
-    /// Opens the page on what the slide-over `ConversationPanel` shows.
-    pub fn pop_out_conversation_panel(&mut self) {
-        let destination = match &self.conversation_panel.view {
+    /// What the Conversations page opens on to go on with the open panel, or with the one that the
+    /// palette closed.
+    pub fn panel_destination(&self) -> Option<Destination> {
+        Some(match self.commanded_panel()? {
             ConversationPanelView::New => Destination::Conversation(ConversationTarget::New {
                 scope: Some(self.default_new_conversation_scope()),
             }),
-            ConversationPanelView::Thread(id) => {
-                Destination::Conversation(ConversationTarget::Existing(id.clone()))
-            }
+            ConversationPanelView::Thread(id) => Destination::conversation(id),
             ConversationPanelView::Inbox => Destination::Route(Route::Conversations),
-        };
-        self.request_destination(destination);
+        })
     }
 
     pub fn conversation_projects(&self) -> impl Iterator<Item = &ProjectView> {

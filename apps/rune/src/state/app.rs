@@ -122,7 +122,6 @@ impl AppState {
             review_requests: Default::default(),
             agents: Vec::new(),
             refresh: Default::default(),
-            selected_loop: None,
             loops_ui: crate::ui::loops::LoopsUiState::default(),
             statistics: StatisticsUiState::default(),
             entity_editor: EntityEditorState::default(),
@@ -242,7 +241,6 @@ impl AppState {
         self.agents.clear();
         self.refresh.stop_polling("instance reset");
         self.refresh = Default::default();
-        self.selected_loop = None;
         self.loops_ui = crate::ui::loops::LoopsUiState::default();
         self.statistics.clear_hovers();
         self.statistics = StatisticsUiState::default();

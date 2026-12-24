@@ -98,6 +98,10 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
 
 [Check when a page last updated](../docs/src/content/docs/guides/use-the-desktop-app.md#check-when-a-page-last-updated) explains refresh warnings, retries, and how to finish GitHub setup.
 
+### Commands that open pages
+
+A control that opens a page runs a command, so a key and a script can do the same. The palette lists the commands of the pages in the navigation, and of the run or conversation that a drawer or panel shows. It leaves out commands on one item, such as `repository.open`, and those marked `unlisted`, such as `rule.new`. `page_call` in `src/commands/pages.rs` gives the command of each `Route`. In a page, run it with `AppState::follow_link`, which fades to the next page. The state methods that open a page take a `CommandScope`, which only `crate::commands` can create. `src/commands/tests/controls.rs` lists controls with the command that each one runs. Add a row there for a new control.
+
 ### Page layout
 
 Use `ui::components::page_header` for the page heading, optional mark, metadata, and actions. Use `page_scroll` for scrolling pages and `page_frame` for fixed headers. Every non-split page uses the available content width and places navigation tabs directly below the heading. The headless tests in `src/ui/tests_design.rs` and its submodules check the registered scenes at 1360 × 860 and 960 × 620, stationary settings tabs, and light-theme rendering.

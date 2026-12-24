@@ -436,7 +436,7 @@ pub struct ConfigCatalogState {
 }
 
 impl AppState {
-    pub fn open_entity_history(&mut self, route: Route, kind: &str, identifier: &str) {
+    pub(super) fn open_entity_history(&mut self, route: Route, kind: &str, identifier: &str) {
         self.history_ui = HistoryUiState {
             project: route.active_project().map(str::to_owned),
             kind_filter: Some(kind.to_owned()),

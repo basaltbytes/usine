@@ -308,7 +308,10 @@ pub(crate) fn scene_run_drawer(state: &mut AppState) {
     state.route = Route::Board {
         project: "core".to_owned(),
     };
-    state.run_drawer = Some(crate::state::RunDrawerState::new("run-142".to_owned()));
+    state.run_drawer = Some(crate::state::RunDrawerState::new(
+        "run-142".to_owned(),
+        Some("core".to_owned()),
+    ));
 }
 
 pub(crate) fn scene_notification_tray(state: &mut AppState) {

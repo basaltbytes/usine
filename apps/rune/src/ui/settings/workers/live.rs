@@ -1,7 +1,8 @@
 //! What a worker is doing: status, slots, running attempts, machines, and preflight results.
 
+use crate::commands::ids;
 use crate::ui::components::read::DetailPrefetch;
-use rune::{Cursor, El, col, el, icon, row, text};
+use rune::{Cursor, El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{
     MachineView, PreflightCheckView, RunningAttemptView, WorkerConfigurationView,
@@ -12,7 +13,7 @@ use super::helpers::{
 };
 use super::status::WorkerStatus;
 use crate::slots::InspectorSection;
-use crate::state::{AppState, Route, day_time_label, elapsed_label};
+use crate::state::{AppState, day_time_label, elapsed_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
     Callout, Column, DataTable, Pill, brand_mark_el, compact_empty_state, data_table, empty_state,
@@ -139,8 +140,8 @@ fn machine_row(safe_worker: &str, idx: usize, machine: &MachineView, theme: &Usi
             .cursor(Cursor::Pointer)
             .focusable(true)
             .prefetch_run(run_id)
-            .on_press(move |s: &mut AppState| {
-                s.open_run_drawer(target_run.clone());
+            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                s.follow_link(ids::RUN_OPEN.on(target_run.as_str()), tx);
             })
     } else if let Some(att_id) = machine.attempt_id.as_deref() {
         let short: String = att_id.chars().take(8).collect();
@@ -435,7 +436,9 @@ fn attempt_row(state: &AppState, entry: &RunningAttemptView, theme: &UsineTheme)
         .focusable(true)
         .hover_fill(theme.colors.hover_subtle)
         .prefetch_run(&run_id)
-        .on_press(move |s: &mut AppState| s.open_run_drawer(run_id.clone()))
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            s.follow_link(ids::RUN_OPEN.on(run_id.as_str()), tx);
+        })
         .child(usine_mark_running_el(12.0, theme))
         .children(entry.item.as_ref().map(|item| {
             text(format!("#{}", item.number))
@@ -564,7 +567,9 @@ fn missing_worker(state: &AppState, worker_name: &str, theme: &UsineTheme) -> El
             Button::new("See all workers")
                 .variant(ButtonVariant::Outline)
                 .control_size(ControlSize::Regular)
-                .on_press(|s: &mut AppState| s.request_navigate(Route::Workers))
+                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                    s.follow_link(ids::NAV_WORKERS, tx);
+                })
                 .build(&theme.kit)
                 .key("worker-missing-back"),
         ),

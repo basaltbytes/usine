@@ -14,9 +14,11 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 
+use crate::commands::ids;
 use crate::state::{AppState, scenes};
 use crate::ui::live_clock::poll_live_timers;
 use crate::ui::scenes::demo_brain;
+use crate::ui::tests::run;
 use crate::ui::{on_key, view};
 
 fn build_invariant_runtime(
@@ -378,7 +380,7 @@ fn run_drawer_open_close_recording() -> motion_gate::Recording {
     r.idle(1.0);
     r.step();
     r.act("open run drawer", |rt| {
-        rt.state.open_run_drawer("run-142".to_owned());
+        run(&mut rt.state, ids::RUN_OPEN.on("run-142"));
         rt.invalidate();
     });
     r.play(0.9);

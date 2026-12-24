@@ -1,5 +1,6 @@
 use super::StepParams;
 use super::menu::{step_edit_form, step_menu_trigger_and_popover};
+use crate::commands::ids;
 use crate::state::{
     AppState, PrCompareChoice, TaskTab, day_time_label, duration_label_web, full_time_label,
 };
@@ -82,7 +83,9 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                 .cursor(Cursor::Pointer)
                 .help(format!("Open {} run", run.loop_name))
                 .prefetch_run(&rid_loop)
-                .on_press(move |s: &mut AppState| s.open_run_drawer(rid_loop.clone()))
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    s.follow_link(ids::RUN_OPEN.on(rid_loop.as_str()), tx);
+                })
                 .child(
                     text(short_loop_name(&run.loop_name).to_owned())
                         .font(theme.kit.ty.ui_medium)
@@ -123,7 +126,9 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
             Button::new("Open run")
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
-                .on_press(move |s: &mut AppState| s.open_run_drawer(rid_open.clone()))
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    s.follow_link(ids::RUN_OPEN.on(rid_open.as_str()), tx);
+                })
                 .build(&theme.kit)
                 .prefetch_run(&run.id)
                 .key(format!("task-step-open-run-{}", run.id)),
@@ -400,7 +405,9 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
     if let Some((edit_rid, form)) = &task_state.step_editing
         && edit_rid == &run.id
     {
-        card = card.child(step_edit_form(state, run, form, theme, overlays));
+        card = card.child(step_edit_form(
+            state, run, form, project_id, theme, overlays,
+        ));
     }
 
     card

@@ -3,7 +3,8 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::commands::{DetailKey, ReadError, TaskKey};
 
 use super::{Callout, page_header, page_scroll};
-use crate::state::{AppState, Route};
+use crate::commands::ids;
+use crate::state::AppState;
 use crate::theme::UsineTheme;
 
 pub fn loading_page(state: &AppState, key: &str, title: &str, panel: El, theme: &UsineTheme) -> El {
@@ -51,17 +52,12 @@ pub fn task_error(
 ) -> El {
     let (title, message, action) = match error {
         ReadError::NotFound => {
-            let target = project.to_owned();
+            let board = ids::NAV_BOARD.on(project);
             let button = Button::new("Back to the board")
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Regular)
                 .on_press_tx(move |state: &mut AppState, tx| {
-                    state.request_navigate_tx(
-                        Route::Board {
-                            project: target.clone(),
-                        },
-                        tx,
-                    );
+                    state.follow_link_at_once(board.clone(), tx);
                 })
                 .build(&theme.kit)
                 .key("task-back-to-board");
@@ -106,7 +102,7 @@ pub fn conversation_error(id: &str, in_panel: bool, error: &ReadError, theme: &U
 }
 
 fn retry(key: &'static str, theme: &UsineTheme) -> El {
-    retry_with(key, theme, |state| state.navigate(state.route.clone()))
+    retry_with(key, theme, AppState::reload_page)
 }
 
 fn retry_with(

@@ -199,7 +199,6 @@ pub struct AppState {
     review_requests: rune::machine::Seq,
     pub agents: Vec<String>,
     pub refresh: refresh::RefreshStatus,
-    pub selected_loop: Option<String>,
     pub loops_ui: crate::ui::loops::LoopsUiState,
     pub statistics: StatisticsUiState,
     pub entity_editor: EntityEditorState,

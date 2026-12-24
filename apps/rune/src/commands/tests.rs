@@ -10,9 +10,13 @@ use usine_rune_core::config::OperatorConfig;
 use super::{Command, CommandCall, CommandId};
 use crate::registry::Owner;
 use crate::state::{AppState, Route, scenes};
-use crate::ui::tests::{build_scene_runtime, shortcut};
+use crate::ui::tests::{build_scene_runtime, open_page, shortcut};
 
+mod controls;
+mod loops;
+mod pages;
 mod presses;
+mod refusals;
 mod scripts;
 
 type Sent = mpsc::UnboundedReceiver<AppCommand>;
@@ -239,7 +243,7 @@ fn a_chord_runs_a_page_command_while_its_page_offers_it() {
     press(&mut rt, shortcut('m'));
     assert_eq!(moves(&mut sent), 1);
 
-    rt.update(|state, _| state.navigate(Route::Overview));
+    rt.update(|state, _| open_page(state, Route::Overview));
     frame(&mut rt);
     while sent.try_recv().is_ok() {}
     press(&mut rt, shortcut('m'));
@@ -383,72 +387,6 @@ fn every_command_that_the_palette_lists_can_be_bound() {
     }
 }
 
-/// Catches a control that acts by itself, so that its key and a command that takes its place do
-/// something else.
-#[test]
-fn every_control_runs_the_command_that_a_key_would_run() {
-    let controls = [
-        ("sidebar", "sidebar-toggle", "sidebar.toggle"),
-        ("sidebar", "toolbar-palette", "palette.open"),
-        ("sidebar", "toolbar-conversations", "supervisor.toggle"),
-        ("sidebar", "toolbar-notifications", "tray.toggle"),
-        ("sidebar", "toolbar-open-browser", "browser.open"),
-        (
-            "sidebar-account-menu",
-            "sidebar-account-menu-item-tokens",
-            "nav.tokens",
-        ),
-        (
-            "sidebar-account-menu",
-            "sidebar-account-menu-item-connections",
-            "connections.open",
-        ),
-        (
-            "sidebar-account-menu",
-            "sidebar-account-menu-item-settings",
-            "settings.open",
-        ),
-        (
-            "sidebar-account-menu",
-            "sidebar-account-menu-item-updates",
-            "updates.open",
-        ),
-        (
-            "sidebar-account-menu",
-            "sidebar-account-menu-item-sign-out",
-            "account.sign-out",
-        ),
-        ("no-project-access", "nav-tokens", "nav.tokens"),
-        ("no-project-access", "no-access-tokens", "nav.tokens"),
-        (
-            "notification-tray",
-            "notification-tray-view-all",
-            "nav.overview",
-        ),
-        ("setup-banner", "finish-setup", "nav.setup"),
-        ("run", "breadcrumb-run-task", "task.open"),
-        ("loops", "flow-zoom-in", "flow.zoom-in"),
-        ("loops", "flow-zoom-out", "flow.zoom-out"),
-        ("loops", "flow-zoom-fit", "flow.fit"),
-    ];
-    let script = Owner::Script("acme".to_owned());
-    for (scene, control, id) in controls {
-        let (mut rt, mut sent) = open(scene, Value::Null);
-        rt.state.server.url = Some("http://127.0.0.1:4000".to_owned());
-        let id = CommandId::try_from(id.to_owned()).expect("id");
-        let refresh = |state: &mut AppState| state.send(AppCommand::RefreshAll);
-        rt.state
-            .commands
-            .register_for(script.clone(), Command::new(id, "", move |s, _| refresh(s)));
-        rt.invalidate();
-        frame(&mut rt);
-        let route = rt.state.route.clone();
-        rt.click(control);
-        assert!(refreshed(&mut sent), "{scene}: {control}");
-        assert_eq!(rt.state.route, route, "{scene}: {control}");
-    }
-}
-
 /// Catches a dismissal that only a pointer can reach: triage by one key.
 #[test]
 fn a_bound_key_dismisses_the_first_entry_that_allows_it() {
@@ -554,9 +492,9 @@ fn a_page_links_to_its_neighbours_where_overview_lists_none() {
         project: "acme/app".to_owned(),
     };
     rt.update(|state, _| {
-        state.navigate(Route::Tasks {
+        state.route = Route::Tasks {
             project: "acme/app".to_owned(),
-        });
+        };
     });
     frame(&mut rt);
     let crumb = rt
@@ -583,9 +521,12 @@ fn a_page_links_to_its_neighbours_where_overview_lists_none() {
     rt.click("need-open-settings-upgrade");
     assert_eq!(rt.state.route, Route::InstanceSettings);
     rt.update(|state, tx| {
-        state.navigate(Route::WorkerDetail {
-            worker: "local".to_owned(),
-        });
+        open_page(
+            state,
+            Route::WorkerDetail {
+                worker: "local".to_owned(),
+            },
+        );
         assert!(state.run_command("nav.workers", tx));
     });
     assert_eq!(rt.state.route, Route::Workers);
@@ -633,7 +574,7 @@ fn a_link_in_a_page_fades_and_a_key_swaps_at_once() {
     rt.invalidate();
     frame(&mut rt);
     let mut fades = |by_key: bool| {
-        rt.update(|state, _| state.navigate(Route::Overview));
+        rt.update(|state, _| open_page(state, Route::Overview));
         frame(&mut rt);
         if by_key {
             rt.key(shortcut('u'));

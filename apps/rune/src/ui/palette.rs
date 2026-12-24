@@ -30,7 +30,8 @@ pub(crate) fn toggle(state: &mut AppState) {
     state.sign_out_confirm_open = false;
     state.notification_tray_open = false;
     state.tray_confirm_cancel = None;
-    state.conversation_ui.palette_thread = state.panel_conversation().map(str::to_owned);
+    let panel = &state.conversation_panel;
+    state.conversation_ui.palette_panel = panel.open.then(|| panel.view.clone());
     state.close_conversation_panel();
     state.tasks_pool_popover = None;
     state.board_ui.open_menu_item = None;

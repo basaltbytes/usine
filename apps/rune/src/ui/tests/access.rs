@@ -6,7 +6,9 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 
 use super::{build_scene_runtime, collect_visible_text};
+use crate::commands::ids;
 use crate::state::{AppState, Route, RunDrawerTab, RunState};
+use crate::ui::tests::{open_page, run};
 
 fn click(rt: &mut Runtime<AppState>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
@@ -324,7 +326,7 @@ fn switching_runs_blocks_a_stale_cancel_confirmation_even_when_cancel_is_allowed
     let mut detail = rt.state.active_run.take().unwrap().detail.unwrap();
     detail.run.id = "run-143".into();
     detail.run.can.cancel = Can::allowed();
-    rt.state.open_run_drawer(detail.run.id.clone());
+    run(&mut rt.state, ids::RUN_OPEN.on(detail.run.id.clone()));
     rt.state.active_run = Some(RunState::from_detail(detail));
     click(&mut rt, "run-drawer-confirm-cancel");
     assert!(
@@ -489,7 +491,7 @@ fn every_link_in_the_trail_opens_a_page() {
     for (route, expected) in routes.into_iter().zip([1, 0]) {
         let (mut rt, _rx) = build_scene_runtime("overview");
         reader(&mut rt.state);
-        rt.state.navigate(route.clone());
+        open_page(&mut rt.state, route.clone());
         refresh(&mut rt);
         let links: Vec<String> = rt
             .elements()
