@@ -6,6 +6,7 @@ import type {
 } from "@usine/core/attempt/salvage";
 import { Agent } from "@usine/core/agent";
 import { BrainSpec } from "@usine/core/agent/brain";
+import { HarnessModels } from "@usine/core/agent/capability";
 import { ChildSessionBudget } from "@usine/core/agent/session";
 import { AttemptTask, AttemptId, type StopReason } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
@@ -66,6 +67,35 @@ export const writerLoginFor = (kind: WorkerKind, writer: WriterLogin): WriterLog
   }
 };
 
+/** What a Worker's harness checks finished before a check of its preflight failed. */
+export class HarnessProgress extends Schema.Class<
+  HarnessProgress,
+  Brand.Brand<"@usine/executor/executor/HarnessProgress">
+>("@usine/executor/HarnessProgress")({
+  /**
+   * The brains that passed, in the order of the checks. The check asked for the models of each
+   * one's provider, so a provider without an entry in `models` has a list that couldn't be read.
+   */
+  passed: Schema.Array(BrainSpec),
+  /**
+   * The brains of decision sessions whose provider's models the check asked for, with or without a
+   * list in `models`.
+   */
+  decisions: Schema.Array(BrainSpec),
+  /**
+   * The brain whose check failed. The brains after it weren't checked. `None` if another check
+   * failed, or if a deadline stopped the checks.
+   */
+  failed: Schema.Option(BrainSpec),
+  /** The lists that the harnesses of `passed` and `decisions` gave, as in `PreflightReport`. */
+  models: Schema.Array(HarnessModels),
+}) {}
+
+/** `None` if the preflight finished no harness check, or asked no harness for its models. */
+const progress = Schema.Option(HarnessProgress).pipe(
+  Schema.withConstructorDefault(Effect.succeedNone),
+);
+
 export class ExecutorOperationError extends Schema.TaggedError<
   ExecutorOperationError,
   Brand.Brand<"@usine/executor/executor/ExecutorOperationError">
@@ -74,6 +104,7 @@ export class ExecutorOperationError extends Schema.TaggedError<
   operation: ExecutorOperation,
   /** An operator-facing summary without the Worker name. Not part of the contract; branch on `operation`. */
   message: Schema.NonEmptyString,
+  progress,
   /** The underlying failure, for example an `Error` with the command's stderr, or a timeout. */
   cause: Schema.Defect(),
 }) {}
@@ -124,6 +155,7 @@ export class WorkerCapabilityError extends Schema.TaggedError<
    *   network, server type, or location doesn't exist there.
    */
   capability: WorkerCapability,
+  progress,
   message: Schema.NonEmptyString,
   /** The observed value, for example unrecognized `git --version` output or the harness readiness report. */
   cause: Schema.Defect(),
@@ -150,6 +182,10 @@ export const ExecutorError = Schema.Union([
   WorkerCapabilityError,
 ]);
 export type ExecutorError = typeof ExecutorError.Type;
+
+/** Returns what the harness checks finished before `error`, if they finished any. */
+export const progressOf = (error: ExecutorError): Option.Option<HarnessProgress> =>
+  error._tag === "CredentialUnavailableError" ? Option.none() : error.progress;
 
 /**
  * When a preflight downloads the Attempt image of a Worker that runs Attempts in containers.
@@ -200,6 +236,11 @@ export interface PreflightReport {
    * if the Worker has no Gateway or its Gateway matches.
    */
   readonly gatewayUpgrade: Option.Option<string>;
+  /**
+   * The models that the harnesses of the checked brains offer, one list per harness and provider.
+   * A harness that keeps no list, such as Pi, or whose list couldn't be read has none.
+   */
+  readonly models: ReadonlyArray<HarnessModels>;
 }
 
 /** The report of a Worker that runs Attempts as designed, without containers. */
@@ -210,6 +251,7 @@ export const fullPreflight: PreflightReport = {
   containerLimits: Option.none(),
   findings: [],
   gatewayUpgrade: Option.none(),
+  models: [],
 };
 
 /** Logs each preflight failure at error level. */
@@ -441,13 +483,16 @@ export class Executor extends Context.Service<
     /**
      * Verifies Git, enough memory for `maxConcurrentAttempts` concurrent Attempts, and each brain
      * in `brains`. Never installs tools or logs in. An SSH Worker pulls its Attempt image when
-     * `image` is `pull`, the default.
+     * `image` is `pull`, the default. For each of `decisions`, the brains of the Agents' decision
+     * sessions, the report also has the models of its provider. A failure to list those never fails
+     * the preflight.
      */
     readonly preflight: (
       worker: WorkerName,
       brains: ReadonlyArray<BrainSpec>,
       maxConcurrentAttempts: number,
       image?: PreflightImage,
+      decisions?: ReadonlyArray<BrainSpec>,
     ) => Effect.Effect<PreflightReport, ExecutorError>;
     /**
      * Verifies the Agent's brain, then acquires the checkout and credential in the caller's scope.
@@ -496,6 +541,8 @@ export class MachineCheck extends Schema.Class<
   Brand.Brand<"@usine/executor/executor/MachineCheck">
 >("@usine/executor/MachineCheck")({
   brains: Schema.Array(BrainSpec),
+  /** The decision brains whose providers' models the check read, as in `Executor.preflight`. */
+  decisions: Schema.Array(BrainSpec).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
   /**
    * The limits of each Attempt container that the Worker's machines get until the next check,
    * or `None` if the machine has no Docker.
@@ -505,6 +552,8 @@ export class MachineCheck extends Schema.Class<
   findings: Schema.Array(Schema.String),
   /** Why the Worker's Gateway needs an upgrade, as in `PreflightReport`. */
   gatewayUpgrade: Schema.Option(Schema.String),
+  /** The models that the harnesses offer on the machine, as in `PreflightReport`. */
+  models: Schema.Array(HarnessModels),
 }) {}
 
 /** A machine that a provisioned Worker created for an Attempt and holds until `release`. */
@@ -562,6 +611,7 @@ export class WorkerMachines extends Context.Service<
       run: Pick<Run, "id" | "loop">,
       attemptId: AttemptId,
       brains: ReadonlyArray<BrainSpec>,
+      decisions?: ReadonlyArray<BrainSpec>,
     ) => Effect.Effect<MachineGrant, MachineUnavailableError | WorkerCapabilityError>;
     /**
      * Holds the machine of `attemptId`, an Attempt from before a restart on `worker`, until

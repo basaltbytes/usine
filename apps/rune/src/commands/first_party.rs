@@ -7,7 +7,7 @@ use super::{Command, CommandId, CommandScope, PageTarget, Section, Target, ids, 
 use crate::state::{AppState, ConversationFilter, ScopeFilter};
 use crate::ui::components::open_external_url;
 use crate::ui::conversations::menu::{FILTER_LABEL, scope_filters};
-use crate::ui::{connections, loops, notification_tray, palette, shell, updates};
+use crate::ui::{app_settings, connections, loops, notification_tray, palette, shell, updates};
 
 const fn key(c: char) -> Chord {
     Chord::new(ChordKey::Char(c))
@@ -63,12 +63,30 @@ fn actions() -> Vec<Command> {
             connections::open_connections_modal(s);
         })
         .unlisted(),
+        Command::new(ids::SETTINGS_OPEN, "Settings…", |s, _| {
+            app_settings::open(s);
+        })
+        .subtitle("This app")
+        .chord(primary(','))
+        .available(app_settings::has_rows)
+        .when(no_surface_over_page),
+        Command::new(ids::APP_BADGE_TOGGLE, "", |s, _| s.toggle_app_badge())
+            .titled(|s| {
+                let title = if s.app_badge_on() {
+                    "Hide app badge"
+                } else {
+                    "Show app badge"
+                };
+                title.into()
+            })
+            .available(AppState::supports_app_badge),
         Command::new(ids::UPDATES_OPEN, "Updates…", |s, _| {
             updates::open_updates_modal(s);
         })
         .when(no_surface_over_page),
         Command::new(ids::ACCOUNT_SIGN_OUT, "Sign out", |s, _| {
             s.sidebar_ui.account_menu_open = false;
+            s.app_settings_open = false;
             s.sign_out_confirm_open = true;
         })
         .available(shell::can_sign_out)
@@ -92,12 +110,12 @@ fn actions() -> Vec<Command> {
         Command::new(ids::PALETTE_OPEN, "Search", |s, _| palette::toggle(s))
             .unlisted()
             .chord(primary('k'))
-            .available(AppState::can_read_overview)
+            .available(shows_toolbar)
             .when(|s, _| s.palette_open || !shell::dialog_blocks_palette(s)),
     ]
 }
 
-/// Whether the window shows the toolbar with its controls.
+/// Whether the window shows the toolbar with its controls. Only then does it draw the palette.
 fn shows_toolbar(state: &AppState) -> bool {
     shell::shows_shell(state) && state.can_read_overview()
 }
@@ -109,7 +127,7 @@ pub(super) fn starts_conversations(state: &AppState) -> bool {
 /// Whether a key can open another page. It would close a dialog or form without asking. A press
 /// on a control beside the form is deliberate, so commands stay available to it.
 pub(super) fn no_surface_over_page(state: &AppState, _tx: &Tx) -> bool {
-    !state.palette_open && !shell::dialog_open(state)
+    !(state.palette_open && shows_toolbar(state)) && !shell::dialog_open(state)
 }
 
 /// Commands on one row of a list, or on the lists themselves.

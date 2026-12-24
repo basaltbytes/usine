@@ -22,6 +22,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { boardOverview } from "~/lib/projects/fixture";
+import { emptyDeskJson } from "~/lib/desk/browser-fixture";
 import { emptyStatisticsFixture, emptyRunStatisticsFixture } from "~/lib/desk/fixture";
 import { completion } from "~/lib/needs-you/fixture";
 import { routeTree } from "~/route-tree.gen";
@@ -119,7 +120,7 @@ it.each([390])(
       );
     await commands.statisticsResponses(
       overviewJson,
-      '{"running":[],"notMoving":[],"lastOutcomes":[],"workers":[],"polls":[]}',
+      emptyDeskJson,
       { "7d": statistics("7d"), "30d": statistics("30d"), all: statistics("all") },
       { "7d": runStatistics("7d"), "30d": runStatistics("30d"), all: runStatistics("all") },
     );

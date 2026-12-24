@@ -324,6 +324,7 @@ impl FetchCtx {
                 self.emit(BackendEvent::ConfigurationEntitySaved {
                     kind: kind.clone(),
                     identifier: identifier.clone(),
+                    save: replacement.save,
                     result: mapped,
                 });
                 if succeeded {
@@ -358,6 +359,7 @@ impl FetchCtx {
                 self.emit(BackendEvent::ConfigurationEntitySaved {
                     kind: "repository".to_owned(),
                     identifier: repository,
+                    save: None,
                     result: mapped,
                 });
                 if succeeded {
@@ -382,6 +384,7 @@ impl FetchCtx {
                 self.emit(BackendEvent::ConfigurationEntityDeleted {
                     kind: kind.clone(),
                     identifier: identifier.clone(),
+                    save: write.save,
                     result: mapped,
                 });
                 if succeeded {

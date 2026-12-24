@@ -5,7 +5,9 @@ import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { codexConfigArgs } from "@usine/agents/codex";
 import { unsupportedCodexVersion } from "@usine/agents/preflight";
-import { Harness } from "@usine/core/agent/brain";
+import { Harness, ModelId } from "@usine/core/agent/brain";
+import { HarnessModels } from "@usine/core/agent/capability";
+import type { ModelProviderId } from "@usine/core/agent/provider";
 import type { AttemptSalvage } from "@usine/core/attempt/salvage";
 import { CloudflareImageName, WorkerName } from "@usine/core/worker";
 import {
@@ -21,7 +23,12 @@ import { SHELL_ENVIRONMENT } from "../../src/cloudflare/shell/environment.ts";
 import { CheckoutRequest, Executor, WorkerCapabilityError } from "../../src/executor.ts";
 import { keptCheckoutRecovery } from "../../src/provision.ts";
 import { COMMIT_AUTHOR, mintingProvider, TOKEN_PREFIX } from "../ssh/support.ts";
-import { ACCESS_CLIENT_ID, ACCESS_CLIENT_SECRET, fakeWorker } from "./fake-worker.ts";
+import {
+  ACCESS_CLIENT_ID,
+  ACCESS_CLIENT_SECRET,
+  type FakeSandbox,
+  fakeWorker,
+} from "./fake-worker.ts";
 import {
   ANTHROPIC,
   brain,
@@ -145,7 +152,8 @@ describe(
         const codex = CheckoutRequest.make({ ...request, agent: brain(Harness.make("codex")) });
         const probes: Array<{ sandbox: string; words: ReadonlyArray<string> }> = [];
         worker.state.respond = (sandbox, words) => {
-          if (words[0] === "codex") probes.push({ sandbox: sandbox.name, words });
+          if (words[0] === "codex" && words.includes("--version"))
+            probes.push({ sandbox: sandbox.name, words });
           return Option.none();
         };
         const refused = yield* Effect.gen(function* () {
@@ -180,6 +188,103 @@ describe(
           [`PUT /v1/sandboxes/${SANDBOX}`],
         );
         assert.isFalse(worker.state.sandboxes.has(SANDBOX));
+      }).pipe(Effect.scoped),
+    );
+
+    it.live("lists the models of a harness with only its provider's key, after its checks", () =>
+      Effect.gen(function* () {
+        const worker = yield* fakeWorker;
+        worker.state.models = { codex: ["gpt-5.6-sol"], claude: ["opus"] };
+        const credentials = mintingProvider();
+        const sandboxes = new Set<FakeSandbox>();
+        const checked: Array<ReadonlyArray<string> | undefined> = [];
+        worker.state.respond = (sandbox, words) => {
+          sandboxes.add(sandbox);
+          if (words.includes("--version")) checked.push(sandbox.providers.at(-1));
+          return Option.none();
+        };
+        const codex = brain(Harness.make("codex")).brain;
+        const listOf = (harness: string, provider: ModelProviderId, model: string) =>
+          HarnessModels.make({
+            harness: Harness.make(harness),
+            provider,
+            models: [ModelId.make(model)],
+          });
+        yield* Effect.gen(function* () {
+          const cloudflare = yield* Executor;
+          const check = cloudflare.preflight(WORKER, [codex], 1, "pull", [request.agent.brain]);
+          const report = yield* check;
+          assert.deepStrictEqual(report.models, [
+            listOf("codex", OPENAI.provider, "gpt-5.6-sol"),
+            listOf("claude", ANTHROPIC.provider, "opus"),
+          ]);
+          assert.deepStrictEqual(
+            worker.state.lists.map(({ harness, github, providers }) => ({
+              harness,
+              github,
+              providers,
+            })),
+            [
+              { harness: "codex", github: null, providers: ["openai"] },
+              { harness: "claude", github: null, providers: ["anthropic"] },
+            ],
+          );
+          assert.isTrue(
+            checked.length > 0 && checked.every((providers) => providers?.length === 0),
+            "the checks have no credential",
+          );
+          assert.deepStrictEqual(
+            [...sandboxes].map(({ providers }) => providers),
+            [
+              [[], ["openai"], []],
+              [[], ["anthropic"], []],
+            ],
+            "each harness lists its models in a sandbox of its own",
+          );
+          assert.strictEqual(worker.state.sandboxes.size, 0);
+
+          worker.state.failGrant = true;
+          const ungranted = yield* check;
+          assert.deepStrictEqual(ungranted.models, []);
+          assert.lengthOf(worker.state.lists, 2, "a refused grant starts no harness");
+          assert.isTrue(
+            checked.every((providers) => providers?.length === 0),
+            "a grant that failed is revoked before the next check",
+          );
+          worker.state.failGrant = false;
+
+          sandboxes.clear();
+          worker.state.models = {};
+          const unread = yield* check;
+          assert.deepStrictEqual(unread.models, []);
+          const [failed] = sandboxes;
+          assert.deepStrictEqual(failed?.providers.at(-1), [], "a failed list revokes the key");
+          assert.strictEqual(worker.state.sandboxes.size, 0);
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            executor(worker, credentials, completes, new StubStorage(), [ANTHROPIC, OPENAI]),
+          ),
+        );
+        assert.deepStrictEqual(credentials.minted, []);
+      }).pipe(Effect.scoped),
+    );
+
+    it.live("destroys the preflight's sandbox when a harness check fails", () =>
+      Effect.gen(function* () {
+        const worker = yield* fakeWorker;
+        worker.state.respond = (_sandbox, words) =>
+          words[0] === "claude"
+            ? Option.some({ stdout: "", stderr: "claude: not found", exitCode: 127 })
+            : Option.none();
+        const error = yield* Executor.pipe(
+          Effect.flatMap((cloudflare) => cloudflare.preflight(WORKER, [request.agent.brain], 1)),
+          Effect.flip,
+          Effect.scoped,
+          Effect.provide(executor(worker, mintingProvider())),
+        );
+        assert.strictEqual(error._tag, "WorkerCapabilityError");
+        assert.strictEqual(worker.state.sandboxes.size, 0);
       }).pipe(Effect.scoped),
     );
 

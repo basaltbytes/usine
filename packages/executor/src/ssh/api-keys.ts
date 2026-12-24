@@ -1,4 +1,4 @@
-import { type HarnessCatalog } from "@usine/agents/harness";
+import type { HarnessCatalog, HarnessCredential, HarnessDescriptor } from "@usine/agents/harness";
 import type { BrainSpec } from "@usine/core/agent/brain";
 import type { ModelProvider } from "@usine/core/agent/provider";
 import type { AttemptId } from "@usine/core/attempt";
@@ -77,6 +77,37 @@ export const machineCredentialRoute = (
       ? "api-key"
       : "host-login";
 
+/** A harness that gets a provider API key, and the recipe of its configuration. */
+interface KeyedHarness extends ProvisionedApiKey {
+  readonly descriptor: HarnessDescriptor;
+  readonly credential: HarnessCredential;
+}
+
+/** Returns the harness of `brain` with its key, on the `api-key` route of `machineCredentialRoute`. */
+export const keyedHarness = (
+  catalog: HarnessCatalog,
+  machine: SshMachine,
+  brain: BrainSpec,
+): Option.Option<KeyedHarness> =>
+  Option.flatMap(catalog.get(brain.harness), (descriptor) =>
+    Option.map(
+      Option.all({
+        credential: descriptor.worker.credential,
+        provisioned: provisionedApiKey(catalog, machine, brain),
+      }),
+      ({ credential, provisioned }) => ({ descriptor, credential, ...provisioned }),
+    ),
+  );
+
+/**
+ * Returns the configuration files, the variables, and the secrets that authenticate a harness with
+ * its key. `home` is the directory of its configuration, or `""` if it needs none.
+ */
+export const renderApiKey = ({ credential, provider, key }: KeyedHarness, home: string) => ({
+  ...credential.apiKey.render(credential.apiKeyBaseUrl(provider), home),
+  secrets: { [credential.apiKey.tokenVariable]: key },
+});
+
 /** Adds the provisioner's API key for `brain`'s model, and its attempt configuration. */
 export const withApiKeys = Effect.fn("SshExecutor.withApiKeys")(function* (
   catalog: HarnessCatalog,
@@ -89,17 +120,8 @@ export const withApiKeys = Effect.fn("SshExecutor.withApiKeys")(function* (
   brain: Option.Option<BrainSpec>,
 ) {
   yield* Effect.annotateCurrentSpan({ attemptId, worker: machine.address.name });
-  const keyed = Option.toArray(brain).flatMap((spec) =>
-    Option.toArray(catalog.get(spec.harness)).flatMap((descriptor) =>
-      Option.toArray(provisionedApiKey(catalog, machine, spec)).flatMap(({ provider, key }) =>
-        Option.toArray(descriptor.worker.credential).map((credential) => ({
-          descriptor,
-          credential,
-          provider,
-          key,
-        })),
-      ),
-    ),
+  const keyed = Option.toArray(
+    Option.flatMap(brain, (spec) => keyedHarness(catalog, machine, spec)),
   );
   if (keyed.length === 0) {
     yield* Effect.logDebug("No attempt API keys to inject", {
@@ -108,8 +130,9 @@ export const withApiKeys = Effect.fn("SshExecutor.withApiKeys")(function* (
     });
     return access;
   }
-  const wirings = yield* Effect.forEach(keyed, ({ descriptor, credential, provider }) =>
+  const wirings = yield* Effect.forEach(keyed, (harness) =>
     Effect.gen(function* () {
+      const { descriptor, credential } = harness;
       const homes = yield* Effect.forEach(Option.toArray(credential.home), () =>
         Effect.gen(function* () {
           const home = attemptHomeIn(machine.workerDirectory, attemptId, descriptor.id);
@@ -130,17 +153,15 @@ export const withApiKeys = Effect.fn("SshExecutor.withApiKeys")(function* (
           };
         }),
       );
-      const wiring = credential.apiKey.render(
-        credential.apiKeyBaseUrl(provider),
-        homes[0]?.home ?? "",
-      );
+      const wiring = renderApiKey(harness, homes[0]?.home ?? "");
       if (wiring.files.length > 0)
         yield* writeMachineFiles(commands, operation, machine.shell, wiring.files);
       return { wiring, held: homes.filter(({ held }) => held).map(({ home }) => home) };
     }),
   );
-  const secrets = Object.fromEntries(
-    keyed.map(({ credential, key }) => [credential.apiKey.tokenVariable, key]),
+  const secrets: Readonly<Record<string, Redacted.Redacted<string>>> = Object.assign(
+    {},
+    ...wirings.map(({ wiring }) => wiring.secrets),
   );
   yield* Effect.logInfo("Prepared attempt API-key wiring", {
     attemptId,

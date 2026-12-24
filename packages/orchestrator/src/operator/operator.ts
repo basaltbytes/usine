@@ -523,10 +523,10 @@ export class OperatorObservation extends Context.Service<
     Layer.provide(
       Layer.mergeAll(
         TaskReader.withOverview,
-        OperatorDesk.layer,
+        OperatorDesk.layer.pipe(Layer.provide(RunUsageReader.layer)),
         OperatorConfiguration.layer,
-        // The Run pages and statistics share the overview's usage reader, so each ended Attempt's
-        // reports are read once. Walkthrough reviews find their output through the Run pages.
+        // The desk, Run pages, and statistics share the overview's usage reader, so each ended
+        // Attempt's reports are read once. Walkthrough reviews find their output through the Run pages.
         WalkthroughReviews.layer.pipe(
           Layer.provideMerge(RunPages.layer.pipe(Layer.provide(RunUsageReader.layer))),
         ),

@@ -23,7 +23,7 @@ Create an instance-level agent that loops can reference for repository work.
    Record blockers on the issue or pull request. Do not merge.
    ```
 
-4. Select **Save** and resolve any validation or preflight errors before assigning the agent to a loop.
+4. Select **Save** and resolve any validation or preflight errors before assigning the agent to a loop. A [model warning](/reference/configuration/agents/#model-warnings) doesn't prevent the save.
 
 ## Check the result
 

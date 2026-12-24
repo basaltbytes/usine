@@ -21,7 +21,7 @@ use serde_json::Value;
 
 use crate::registry::{Owner, Registered, Registry};
 use crate::state::AppState;
-use crate::ui::{overview, settings, shell};
+use crate::ui::{app_settings, overview, settings, shell};
 
 type Read<T> = Box<dyn Fn(&AppState) -> T>;
 
@@ -115,10 +115,18 @@ impl<T> Slot<T> {
         &'a self,
         state: &'a AppState,
     ) -> impl Iterator<Item = (&'a str, T)> + 'a {
-        self.arranged()
-            .into_iter()
-            .filter(|entry| (entry.visible)(state))
+        self.shown(state)
             .map(|entry| (entry.id.as_ref(), (entry.content)(state)))
+    }
+
+    /// Whether the slot has an entry to draw.
+    pub(crate) fn shows_any(&self, state: &AppState) -> bool {
+        self.shown(state).next().is_some()
+    }
+
+    fn shown<'a>(&'a self, state: &'a AppState) -> impl Iterator<Item = &'a Entry<T>> + 'a {
+        let entries = self.arranged().into_iter();
+        entries.filter(|entry| (entry.visible)(state))
     }
 
     fn arranged(&self) -> Vec<&Entry<T>> {
@@ -159,6 +167,8 @@ pub struct Slots {
     pub worker_inspector: Slot<Vec<InspectorSection>>,
     /// The page under the Overview header. An entry is a section with its own heading.
     pub overview: Slot<El>,
+    /// The dialog with the preferences of the app on this computer. An entry is one row.
+    pub app_settings: Slot<El>,
 }
 
 impl Default for Slots {
@@ -170,19 +180,21 @@ impl Default for Slots {
             agent_inspector: Slot::with(settings::agents::inspector_entries()),
             worker_inspector: Slot::with(settings::workers::inspector_entries()),
             overview: Slot::with(overview::entries()),
+            app_settings: Slot::with(app_settings::entries()),
         }
     }
 }
 
 impl Slots {
     /// Each slot under its name in `config.json`.
-    fn named(&mut self) -> [(&'static str, &mut dyn AnySlot); 5] {
+    fn named(&mut self) -> [(&'static str, &mut dyn AnySlot); 6] {
         [
             ("sidebar", &mut self.sidebar),
             ("status_bar", &mut self.status_bar),
             ("inspector.agent", &mut self.agent_inspector),
             ("inspector.worker", &mut self.worker_inspector),
             ("overview", &mut self.overview),
+            ("app_settings", &mut self.app_settings),
         ]
     }
 

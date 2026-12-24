@@ -270,7 +270,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                 }
                 let payload =
                     build_worker_json(&s.entity_editor.form_value, &wid, WorkerMode::Create);
-                dispatch_entity_save(s, "worker", &wid, Some(payload), None);
+                dispatch_entity_save(s, payload);
             },
             |s: &mut AppState, _| s.entity_editor.reset(),
             theme,

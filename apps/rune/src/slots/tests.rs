@@ -60,7 +60,7 @@ fn headings(rt: &Runtime<AppState>) -> Vec<String> {
     texts.into_iter().map(|(_, text)| text).collect()
 }
 
-const DEFAULT: [&str; 4] = ["connection", "running", "needs-you", "slots"];
+const DEFAULT: [&str; 5] = ["connection", "running", "needs-you", "slots", "usage"];
 
 /// Catches a layout that only orders or only hides, and one that stays after the operator
 /// deletes it from the file.
@@ -226,7 +226,7 @@ fn an_entry_that_a_script_replaced_comes_back_in_its_place() {
     refresh(&mut rt);
     assert_eq!(
         status_bar(&rt),
-        ["running", "connection", "needs-you", "slots"]
+        ["running", "connection", "needs-you", "slots", "usage"]
     );
     rt.state.remove_owner(&acme);
     refresh(&mut rt);
@@ -245,7 +245,14 @@ fn three_dots_in_a_list_stand_for_every_entry_it_does_not_name() {
     let entry = Entry::new("acme.builds", |_: &AppState| StatusItem::new("3 builds"));
     rt.state.slots.status_bar.register(entry);
     refresh(&mut rt);
-    let all = ["slots", "running", "needs-you", "acme.builds", "connection"];
+    let all = [
+        "slots",
+        "running",
+        "needs-you",
+        "usage",
+        "acme.builds",
+        "connection",
+    ];
     assert_eq!(status_bar(&rt), all);
     assert_eq!(rt.state.toast_count(), 0);
 

@@ -313,6 +313,52 @@ describe("sandbox outbound handlers", () => {
     }),
   );
 
+  it.live("authenticates a preflight's model list, and denies GitHub and other providers", () =>
+    Effect.gen(function* () {
+      const interceptions = interceptionsFor(
+        modelProviders,
+        SandboxCredentials.make({
+          issuedAt,
+          github: Option.none(),
+          providers: [
+            ProviderGrant.make({
+              provider: openai.id,
+              credential: ApiKeyCredential.make({ key: Redacted.make("sk-openai-key") }),
+            }),
+          ],
+        }),
+        [],
+      );
+      expect(interceptions.map(({ _tag, host }) => `${_tag}:${host}`)).toEqual([
+        "Denied:github.com",
+        "Denied:api.github.com",
+        "Denied:anthropic.usine.internal",
+        "Provider:openai.usine.internal",
+        "Denied:opencode-go.usine.internal",
+      ]);
+      const granted = interceptions.find(({ _tag }) => _tag === "Provider");
+      assert(granted !== undefined);
+      const registration = yield* registrationOf(granted);
+      assert(registration.handler === "ProviderOutbound");
+      const sent: Array<readonly [string, string | null]> = [];
+      const answer = yield* providerOutbound(
+        registration.props,
+        new Request(`http://${sandboxHost(openai.id)}/v1/models`, {
+          headers: { authorization: "Bearer usine-placeholder" },
+        }),
+        modelProviders,
+      ).pipe(
+        Effect.provideService(FetchHttpClient.Fetch, (input) => {
+          const upstream = new Request(input);
+          sent.push([upstream.url, upstream.headers.get("authorization")]);
+          return Promise.resolve(new Response("{}"));
+        }),
+      );
+      expect(answer.status).toBe(200);
+      expect(sent).toEqual([["https://api.openai.com/v1/models", "Bearer sk-openai-key"]]);
+    }),
+  );
+
   it("adds the API key only to the provider's routes in the catalog", () => {
     const key = ApiKeyCredential.make({ key: Redacted.make("sk-key") });
     const forward = (provider: ModelProvider, method: string, path: string) =>

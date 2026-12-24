@@ -3,6 +3,9 @@
 import { harnessesLive } from "@usine/agents/harness/node";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
+import { ModelId } from "@usine/core/agent/brain";
+import { HarnessModels } from "@usine/core/agent/capability";
+import { anthropic } from "@usine/core/agent/provider";
 import { ChildSessionBudget } from "@usine/core/agent/session";
 import { AttemptId } from "@usine/core/attempt";
 import { SalvageRef } from "@usine/core/attempt/salvage";
@@ -23,7 +26,7 @@ import {
 } from "./support.ts";
 
 it.live(
-  "reads custom credential homes in local preflight and attempt children",
+  "reads custom credential homes in local preflight, with its model list, and attempt children",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -46,11 +49,16 @@ it.live(
           `#!/bin/sh
 test -f "$CLAUDE_CONFIG_DIR/settings.json" || exit 1
 test -f "$CODEX_HOME/auth.json" || exit 1
-if [ "$1" = '--version' ]; then
-  printf '%s\\n' '2.1.311 (Claude Code)'
-else
-  printf '%s\\n' '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}'
-fi
+case "$*" in
+  --version) printf '%s\\n' '2.1.311 (Claude Code)' ;;
+  *stream-json*)
+    IFS= read -r request
+    id=$(printf '%s' "$request" | sed -n 's/.*"request_id":"\\([^"]*\\)".*/\\1/p')
+    printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"commands":[],"models":[{"value":"opus","displayName":"Opus","description":"Opus"}],"account":{}}}}\\n' "$id"
+    cat > /dev/null
+    ;;
+  *) printf '%s\\n' '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}' ;;
+esac
 `,
           { mode: 0o700 },
         );
@@ -112,7 +120,14 @@ fi
         });
         yield* Effect.gen(function* () {
           const executor = yield* Executor;
-          yield* executor.preflight(request.worker, [selected.agent.brain], 1);
+          const report = yield* executor.preflight(request.worker, [selected.agent.brain], 1);
+          assert.deepStrictEqual(report.models, [
+            HarnessModels.make({
+              harness: selected.agent.brain.harness,
+              provider: anthropic.id,
+              models: [ModelId.make("opus")],
+            }),
+          ]);
           const prepared = yield* executor.prepare(request);
           yield* prepared.launch({
             append: () => Effect.void,

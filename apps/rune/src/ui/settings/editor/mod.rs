@@ -20,7 +20,7 @@ mod text;
 mod tests;
 
 pub use self::create::{create_entity_panel, entity_editor_placeholder};
-pub use self::diagnostics::render_write_error_banner;
+use self::diagnostics::render_write_error_banner;
 pub use self::diff::{
     DiffLine, DiffLineKind, compute_line_diff, format_revision_value, unified_diff_view,
 };

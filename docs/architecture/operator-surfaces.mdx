@@ -158,6 +158,7 @@ The list has ten entry kinds ([need.ts][]): `ApprovalNeed`, `RunFailureNeed`, `P
 - `lastOutcomes`: the 10 runs with the latest recorded close times, whenever they opened (`RunReader.closed`). A run canceled before any attempt closes when canceled; one superseded or revoked before any attempt is left out.
 - `workers`: each worker's slots, leased slots, and last preflight result from the scheduler's `WorkerStatus` ([worker-status.ts][]): the newest failed check of its prerequisites and harnesses, else the newest passed one. In setup mode, declared workers show their slots, none in use, and no preflight.
 - `polls`: each repository's last completed poll in this process, kept across a cycle that fails for it (`PollCycle.repositoryPolls`).
+- `usage`: the tokens and cost so far of the runs in `running`, over every attempt of each run (`RunUsageReader`). A run whose usage can't be read is left out with a warning.
 
 ### Statistics
 
@@ -211,7 +212,7 @@ The drawer summarizes one run ([run-drawer.tsx][]): a header with facts, worker 
 
 On the run page, the composer under the reader while an attempt runs ([workspace.tsx][]) sends `OperatorMessage` to the parent or a child. Pause session sends `Interrupt`; Release child and Release parent send `Release`, and Release parent appears only while the parent is held or paused ([session-composer.tsx][]). The run page stores each reader's position in browser storage ([remember.tsx][]).
 
-The scheduler keeps each worker's last preflight in memory ([worker-status.ts][]), from startup or any reload, refused or not. A harness that reports itself unavailable fails that harness and passes the ones checked before it; any other failure fails the worker's prerequisites.
+The scheduler keeps each worker's last preflight in memory ([worker-status.ts][]), from startup or any reload, refused or not. A harness that reports itself unavailable fails that harness and passes the ones checked before it; any other failure fails the worker's prerequisites. It also keeps the models that each harness listed. A preflight that reads a list replaces the harness's earlier one, and the agents' `modelWarnings` in the configuration views compare each agent's model with the lists of the workers that aren't paused.
 
 Under the run's facts, the run page and drawer show the newest attempt's worker and the attempts' total duration, counting while one runs; the run page adds tokens, expandable per pool and session ([header.tsx][], [usage.tsx][]). The outline shows each attempt's start reason, folds a session's consecutive turns into one entry, and keeps blockers, questions, operator input, connectivity notices, and outcomes separate ([outline.tsx][]). A red count steps through what the run ended with or the operator must read, a grey one through tool failures the agent recovered from ([navigation/model.ts][]).
 

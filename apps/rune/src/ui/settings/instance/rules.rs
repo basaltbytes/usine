@@ -7,7 +7,7 @@ use usine_rune_core::api::types::PermissionScope;
 use usine_rune_core::flow::{field_value, with_field};
 
 use crate::commands::{history_target, ids, rule_target};
-use crate::state::{AppState, CreateEntityStep, Route};
+use crate::state::{AppState, CreateEntityStep, EditorSlot, Route};
 use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::access::scope_value;
@@ -172,6 +172,7 @@ fn editor(state: &AppState, theme: &UsineTheme) -> El {
         );
     }
     let cfg = EntityEditorConfig {
+        slot: EditorSlot::Settings,
         title: format!("Supervisor rule · {}", ed.identifier),
         subtitle: None,
         file_path: None,
@@ -200,9 +201,8 @@ fn back(state: &mut AppState, tx: &mut Tx) {
 }
 
 fn save(state: &mut AppState) {
-    let id = state.entity_editor.identifier.clone();
     let value = state.entity_editor.form_value.clone();
-    dispatch_entity_save(state, "rule", &id, Some(value), None);
+    dispatch_entity_save(state, value);
 }
 
 fn rule_form(state: &AppState, disabled: bool, theme: &UsineTheme) -> El {

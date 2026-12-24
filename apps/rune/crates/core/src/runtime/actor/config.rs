@@ -4,7 +4,9 @@ use tracing::warn;
 
 use super::RuntimeActor;
 use crate::commands::{AppCommand, BackendEvent};
-use crate::config::{ConfigFile, PersistedConfig, ReaderMemory, SaveError, lane_fold_key};
+use crate::config::{
+    ConfigFile, PersistedConfig, Presence, ReaderMemory, SaveError, lane_fold_key,
+};
 use crate::runtime::connections::ActiveTarget;
 
 impl RuntimeActor {
@@ -21,6 +23,11 @@ impl RuntimeActor {
             folded_lanes: config.folded_lanes.clone(),
             folded_sidebar: config.folded_sidebar.clone(),
         });
+    }
+
+    pub(super) fn emit_presence(&self) {
+        let presence = self.config.values().presence();
+        self.sink.emit(BackendEvent::PresenceLoaded(presence));
     }
 
     /// Emits the operator's own settings, then why changes are not being saved, if they are not.
@@ -114,10 +121,17 @@ impl RuntimeActor {
         if edits.folds {
             self.emit_preferences();
         }
+        if edits.presence {
+            self.emit_presence();
+        }
         if edits.update_channel {
             self.start_updater();
         }
         edits.operator
+    }
+
+    pub(super) fn persist_presence(&mut self, presence: Presence) {
+        self.keep_preference(move |config| config.app_badge = Some(presence.app_badge));
     }
 
     pub(super) fn persist_sidebar_folded(&mut self, key: String, folded: bool) {

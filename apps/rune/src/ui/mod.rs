@@ -1,5 +1,6 @@
 //! Native Rune UI views for `usine-rune`.
 
+pub mod app_settings;
 pub mod board;
 pub mod boot;
 pub mod components;

@@ -15,7 +15,7 @@ import { Harnesses } from "./registry.ts";
 export { admitChild, childAdmissionContext, hostPlacement } from "./launch.ts";
 
 export { Harnesses, HarnessRegistrationError, UnknownHarnessError } from "./registry.ts";
-export { type HarnessRuntime, ProbeTarget } from "./runtime.ts";
+export { type HarnessRuntime, type ModelHost, type ModelPolicy, ProbeTarget } from "./runtime.ts";
 
 const harnessesFor = (
   source: HarnessCatalog,

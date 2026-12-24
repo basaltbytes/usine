@@ -612,8 +612,22 @@ async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_wor
                     value: Some(serde_json::json!({})),
                     text: None,
                     message: None,
-                    save: None,
+                    save: Some("save-1".to_owned()),
                     position: None,
+                },
+            },
+            &mut cmd_rx,
+        )
+        .await;
+    actor
+        .handle_command(
+            AppCommand::DeleteConfigurationEntity {
+                kind: "agent".to_owned(),
+                identifier: "dev".to_owned(),
+                write: ConfigurationWrite {
+                    expected: 1,
+                    message: None,
+                    save: Some("save-2".to_owned()),
                 },
             },
             &mut cmd_rx,
@@ -685,8 +699,18 @@ async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_wor
         BackendEvent::ConfigurationEntitySaved {
             kind,
             identifier,
+            save: Some(save),
             result: Err(ConfigurationWriteError::Other { .. }),
-        } if kind == "agent" && identifier == "dev"
+        } if kind == "agent" && identifier == "dev" && save == "save-1"
+    )));
+    assert!(events.iter().any(|ev| matches!(
+        ev,
+        BackendEvent::ConfigurationEntityDeleted {
+            kind,
+            identifier,
+            save: Some(save),
+            result: Err(ConfigurationWriteError::Other { .. }),
+        } if kind == "agent" && identifier == "dev" && save == "save-2"
     )));
     assert!(events.iter().any(|ev| matches!(
         ev,

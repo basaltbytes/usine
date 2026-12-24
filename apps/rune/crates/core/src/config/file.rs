@@ -19,7 +19,7 @@ use super::{
 };
 
 /// The top-level keys that the app writes.
-const APP_KEYS: [&str; 7] = [
+const APP_KEYS: [&str; 8] = [
     "instance_dir",
     "recent_instances",
     FOLDED_LANES,
@@ -27,6 +27,7 @@ const APP_KEYS: [&str; 7] = [
     CONNECTIONS,
     ACTIVE_CONNECTION,
     "update_channel",
+    "app_badge",
 ];
 const CONNECTIONS: &str = "connections";
 const FOLDED_LANES: &str = "folded_lanes";
@@ -71,6 +72,7 @@ pub(crate) struct HandEdits {
     pub moved: Vec<Vec<MovedConnection>>,
     pub folds: bool,
     pub update_channel: bool,
+    pub presence: bool,
     pub operator: bool,
 }
 
@@ -297,6 +299,7 @@ impl ConfigFile {
             self.edits.folds |= values.folded_lanes != old.folded_lanes
                 || values.folded_sidebar != old.folded_sidebar;
             self.edits.update_channel |= values.update_channel != old.update_channel;
+            self.edits.presence |= values.presence() != old.presence();
             self.edits.operator |= values.operator != old.operator;
             let moved = moved_connections(&old.connections, &values.connections, &document);
             if !moved.is_empty() {
@@ -509,6 +512,7 @@ fn parse(document: &Document) -> (PersistedConfig, Unread) {
         connections,
         active_connection_id: reader.key(ACTIVE_CONNECTION, "a string"),
         update_channel: reader.key("update_channel", "`stable` or `next`"),
+        app_badge: reader.key("app_badge", "`true` or `false`"),
         operator: OperatorConfig::default(),
     };
     values.recent_instances.truncate(MAX_RECENT_INSTANCES);

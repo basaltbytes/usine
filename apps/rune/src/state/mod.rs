@@ -82,9 +82,9 @@ pub use run::{
     RunDrawerState, RunDrawerTab, RunEditFormState, RunEditIntent, RunState,
 };
 pub use settings::{
-    AccessUiState, ConfigCatalogState, CreateEntityStep, EntityEditorState, HistoryUiState,
-    MembersUiState, PendingConnectionSwitch, StatisticsBreakdownTab, StatisticsUiState,
-    TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
+    AccessUiState, ConfigCatalogState, CreateEntityStep, EditorSlot, EntityEditorState,
+    HistoryUiState, MembersUiState, PendingConnectionSwitch, StatisticsBreakdownTab,
+    StatisticsUiState, TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
 };
 pub use sidebar::{CONVERSATIONS, RUNNING, SidebarUiState};
 pub use task::{
@@ -143,6 +143,7 @@ pub struct AppState {
     pub connections_modal_open: bool,
     pub updater: UpdaterSnapshot,
     pub updates_modal_open: bool,
+    pub app_settings_open: bool,
     pub renaming_connection_id: Option<String>,
     pub rename_connection_input: TextEdit,
     pub add_remote_origin: TextEdit,

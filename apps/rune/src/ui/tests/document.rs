@@ -1,8 +1,9 @@
 //! Agent and worker pages: content in the middle, properties in the inspector.
 
 use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime};
+use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::{Can, ConfigurationEntityCan, Message};
-use usine_rune_core::commands::AppCommand;
+use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigurationWriteError};
 
 use super::{build_scene_runtime, collect_visible_text};
 use crate::state::{AppState, Route};
@@ -61,6 +62,88 @@ fn primary_enter_in_an_inspector_field_saves_the_agent() {
         model.as_str().is_some_and(|m| m.contains("-next")),
         "{model}"
     );
+}
+
+/// Confirms the deletion of the open entity, and returns the event for the server's refusal.
+fn confirm_deletion(
+    rt: &mut Runtime<AppState>,
+    rx: &mut UnboundedReceiver<AppCommand>,
+    entity: &str,
+) -> BackendEvent {
+    while rx.try_recv().is_ok() {}
+    click(rt, &format!("entity-delete-confirm-{entity}"));
+    let Ok(AppCommand::DeleteConfigurationEntity {
+        kind,
+        identifier,
+        write,
+    }) = rx.try_recv()
+    else {
+        panic!("expected the deletion of {entity}");
+    };
+    BackendEvent::ConfigurationEntityDeleted {
+        kind,
+        identifier,
+        save: write.save,
+        result: Err(ConfigurationWriteError::offline("Connection reset")),
+    }
+}
+
+/// Catches a page that takes text while its deletion is pending, which the deletion then erases,
+/// and a page that stays locked after the server refuses the deletion.
+#[test]
+fn a_pending_deletion_locks_the_form_and_the_source() {
+    for (field, text_mode) in [
+        ("agent-model-input-coding-agent", false),
+        ("agent-persona-textarea-coding-agent", false),
+        ("entity-source-textarea-agent-coding-agent", true),
+    ] {
+        let (mut rt, mut rx) = build_scene_runtime("agent-detail");
+        rt.state.entity_editor.text_mode = text_mode;
+        refresh(&mut rt);
+        click(&mut rt, "entity-delete-arm-agent-coding-agent");
+        let refused = confirm_deletion(&mut rt, &mut rx, "agent-coding-agent");
+
+        click(&mut rt, field);
+        rt.paste("late text");
+        refresh(&mut rt);
+        assert!(!rt.state.entity_editor.dirty, "{field} took text");
+
+        rt.update(|s, tx| s.apply_backend_event(refused, tx));
+        refresh(&mut rt);
+        click(&mut rt, field);
+        rt.paste("late text");
+        refresh(&mut rt);
+        assert!(rt.state.entity_editor.dirty, "{field} stayed locked");
+    }
+}
+
+/// Catches a provider suggestion that fills in a field while the worker's deletion is pending, and
+/// one that stays locked after the server refuses the deletion.
+#[test]
+fn a_pending_deletion_locks_the_provider_suggestions() {
+    for (kind, suggestion) in [
+        ("ssh", "worker-gw-prov-sug-eu-hetzner-1-1"),
+        ("ssh", "worker-prov-apikey-sug-eu-hetzner-1-1"),
+        ("cloudflare", "worker-cf-prov-sug-eu-hetzner-1-1"),
+    ] {
+        let (mut rt, mut rx) = mount_scene("worker-detail", (1360.0, 4000.0), |_| {});
+        click(&mut rt, &format!("worker-kind-eu-hetzner-1-{kind}"));
+        click(&mut rt, "entity-delete-arm-worker-eu-hetzner-1");
+        let refused = confirm_deletion(&mut rt, &mut rx, "worker-eu-hetzner-1");
+        let filled = |rt: &Runtime<AppState>| {
+            let ed = &rt.state.entity_editor;
+            ed.form_value.to_string().contains("cloud-provider")
+                || ed.form_inputs.values().any(|i| i.text == "cloud-provider")
+        };
+
+        click(&mut rt, suggestion);
+        assert!(!filled(&rt), "{suggestion} changed the form");
+
+        rt.update(|s, tx| s.apply_backend_event(refused, tx));
+        refresh(&mut rt);
+        click(&mut rt, suggestion);
+        assert!(filled(&rt), "{suggestion} stayed locked");
+    }
 }
 
 #[test]
@@ -294,6 +377,51 @@ fn used_by_names_the_project_and_opens_the_loop() {
             project: "core".into()
         }
     );
+}
+
+/// The accessible names of the images in the tree.
+fn image_names(node: &serde_json::Value, out: &mut Vec<String>) {
+    if node["role"] == "image" {
+        out.push(node["name"].as_str().unwrap_or_default().to_owned());
+    }
+    for child in node["children"].as_array().into_iter().flatten() {
+        image_names(child, out);
+    }
+}
+
+#[test]
+fn an_agent_whose_models_no_worker_offers_has_the_servers_sentences_in_the_list_and_inspector() {
+    const SENTENCES: [&str; 2] = [
+        "No connected worker offers primary-model-v2. Checked: local, eu-hetzner-1.",
+        "No connected worker offers primary-model-mini. Checked: local, eu-hetzner-1.",
+    ];
+    let (mut rt, _rx) = build_scene_runtime("agent-model-warning");
+    let mut images = Vec::new();
+    image_names(&rt.accessibility_json(), &mut images);
+    assert!(images.contains(&SENTENCES.join(" ")), "{images:?}");
+    assert!(rt.find("agent-model-warning-reviewer-agent").is_none());
+    let (x, y) = rt
+        .find("agent-model-warning-coding-agent")
+        .expect("the agent's mark");
+    rt.pointer_move(x, y);
+    // The first frame starts the tooltip's delay, and the second one ends it.
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0);
+    let tooltip = rt.help_tooltip().map(|(text, _)| text.to_owned());
+    assert_eq!(tooltip, Some(SENTENCES.join(" ")));
+
+    click(&mut rt, "agent-row-coding-agent");
+    let texts = collect_visible_text(&rt);
+    assert!(texts.contains(&SENTENCES.join("\n")), "{texts:?}");
+
+    open_page(
+        &mut rt.state,
+        Route::AgentDetail {
+            agent: "reviewer-agent".into(),
+        },
+    );
+    refresh(&mut rt);
+    assert!(rt.find("agent-model-warning").is_none());
 }
 
 #[test]

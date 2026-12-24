@@ -774,6 +774,81 @@ fn dock_badge_shows_the_overview_need_count_and_clears_when_disconnected_or_sign
     assert_eq!(state.dock_badge_count(), 0);
 }
 
+/// Catches a badge that keeps its count between the server's stop and the end of live updates, and
+/// one that reads already under way at a sign-out bring back.
+#[test]
+fn dock_badge_stays_clear_while_the_server_is_down_and_after_a_late_read_at_sign_out() {
+    let dir = PathBuf::from("/tmp/usine-badge-connection-test");
+    let mut state = AppState::new(dir.clone(), None);
+    let mut tx = Tx::at(1.0);
+    let phase = |phase| {
+        let mut server = ServerSnapshot::idle(dir.clone());
+        server.phase = phase;
+        BackendEvent::ServerStatusChanged(server)
+    };
+    let connect_and_read = |state: &mut AppState, tx: &mut Tx| {
+        state.apply_backend_event(BackendEvent::SseConnectionChanged(true), tx);
+        let overview = BackendEvent::OverviewShellLoaded(ready_overview(Vec::new()));
+        state.apply_backend_event(overview, tx);
+        let attention = BackendEvent::AttentionLoaded {
+            needs_you: vec![budget_need("need-1", 10)],
+            dismissed_needs: Vec::new(),
+        };
+        state.apply_backend_event(attention, tx);
+    };
+    state.apply_backend_event(phase(ServerPhase::Ready), &mut tx);
+    connect_and_read(&mut state, &mut tx);
+    assert_eq!(state.dock_badge_count(), 1);
+
+    state.apply_backend_event(phase(ServerPhase::Idle), &mut tx);
+    assert!(state.sse_live && state.needs_you_total() == 1);
+    assert_eq!(state.dock_badge_count(), 0);
+    state.apply_backend_event(phase(ServerPhase::Ready), &mut tx);
+    assert_eq!(state.dock_badge_count(), 1);
+
+    // A sign-out from a local instance keeps the server and doesn't cancel the reads under way.
+    let signed_out = BackendEvent::SignedOut {
+        error: None,
+        disconnected: true,
+    };
+    state.apply_backend_event(signed_out, &mut tx);
+    connect_and_read(&mut state, &mut tx);
+    assert!(state.sse_live && state.needs_you_total() == 1);
+    assert_eq!(state.dock_badge_count(), 0);
+}
+
+/// Catches a badge that keeps an old count when the operator turns it off, or back on.
+#[test]
+fn turning_the_app_badge_off_clears_it_and_turning_it_on_shows_the_current_count() {
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-badge-switch-test"), None);
+    let mut tx = Tx::at(1.0);
+    let mut server = ServerSnapshot::idle(PathBuf::from("/tmp/usine-badge-switch-test"));
+    server.phase = ServerPhase::Ready;
+    state.apply_backend_event(BackendEvent::ServerStatusChanged(server), &mut tx);
+    state.apply_backend_event(BackendEvent::SseConnectionChanged(true), &mut tx);
+    let needs = |count: u64| {
+        let need = |n| budget_need(&format!("need-{n}"), n);
+        BackendEvent::AttentionLoaded {
+            needs_you: (1..=count).map(need).collect(),
+            dismissed_needs: Vec::new(),
+        }
+    };
+    state.apply_backend_event(
+        BackendEvent::OverviewShellLoaded(ready_overview(Vec::new())),
+        &mut tx,
+    );
+    state.apply_backend_event(needs(2), &mut tx);
+    assert_eq!(state.dock_badge_count(), 2);
+
+    state.toggle_app_badge();
+    assert_eq!(state.dock_badge_count(), 0);
+    state.apply_backend_event(needs(3), &mut tx);
+    assert_eq!(state.dock_badge_count(), 0);
+
+    state.toggle_app_badge();
+    assert_eq!(state.dock_badge_count(), 3);
+}
+
 /// Catches a page that asks the server for what the member can't read, and Overview's statistics
 /// that go on loading behind it.
 #[test]

@@ -127,7 +127,7 @@ pub(super) fn execution_section(
 ) -> FormSection {
     let ed = &state.entity_editor;
     let safe_agent = sanitize_key_segment(agent_name);
-    let busy = ed.saving;
+    let busy = ed.is_writing();
 
     let def_harness = default_harness_id(&state.capabilities);
     let def_effort = default_effort(&state.capabilities);
@@ -263,7 +263,7 @@ fn persona_editor(state: &AppState, agent_name: &str) -> TextArea {
         .placeholder("Standing instructions sent to the agent with every task…")
         .width(None)
         .return_inserts_newline(true)
-        .read_only(state.entity_editor.saving)
+        .read_only(state.entity_editor.is_writing())
         .on_edit(|s: &mut AppState| {
             let cur = form_str(&s.entity_editor.form_value, "persona", STARTER_PERSONA);
             s.entity_editor

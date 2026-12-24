@@ -369,7 +369,7 @@ fn open_issue(state: &mut AppState) {
 #[test]
 fn page_shortcuts_wait_for_an_open_dialog() {
     type Open = fn(&mut AppState);
-    let dialogs: [(&str, &str, Open); 10] = [
+    let dialogs: [(&str, &str, Open); 11] = [
         (
             "sidebar",
             "connections-modal",
@@ -380,6 +380,10 @@ fn page_shortcuts_wait_for_an_open_dialog() {
             "updates-modal",
             crate::ui::updates::open_updates_modal,
         ),
+        ("sidebar", "app-settings", |state| {
+            state.assume_app_badge();
+            crate::ui::app_settings::open(state);
+        }),
         ("sidebar", "sign-out-confirm-dialog", |state| {
             state.sign_out_confirm_open = true
         }),
@@ -431,7 +435,7 @@ fn page_shortcuts_wait_for_an_open_dialog() {
         command(&mut rt, 'k');
         let palette_replaces = matches!(
             dialog,
-            "connections-modal" | "updates-modal" | "sign-out-confirm-dialog"
+            "connections-modal" | "updates-modal" | "app-settings" | "sign-out-confirm-dialog"
         );
         assert_eq!(rt.state.palette_open, palette_replaces, "{dialog}");
         assert_eq!(is_open(&rt), !palette_replaces, "{dialog}");

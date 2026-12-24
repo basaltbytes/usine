@@ -88,7 +88,22 @@ Each child uses isolated OpenCode data, config, state, and cache directories ins
 
 ## Preflight
 
-Configuration saves and startup validate every agent's brain against every configured worker (checking role capabilities, placements, credential routes, model providers, binaries, versions, and OpenCode model/effort availability) without installing harnesses. See [Run worker preflight](/guides/run-worker-preflight/).
+Configuration saves and startup validate every agent's brain against every configured worker (checking role capabilities, placements, credential routes, model providers, binaries, versions, and OpenCode efforts) without installing harnesses. See [Run worker preflight](/guides/run-worker-preflight/).
+
+### Model warnings
+
+Preflight also reads the models that Claude Code, Codex, and OpenCode offer on each worker, with the credential that an attempt would use. If no worker offers an agent's `model`, the web and desktop apps mark the agent in **Instance > Agents**, and the agent's page shows the reason:
+
+> No connected worker offers claude-opus-5-6. Checked: local, eu-1.
+
+The warning names the workers that listed the harness's models. An agent's `decision` model gets the same warning. Preflight reads the models of its provider too, but never refuses a save because of the `decision` model.
+
+- You can save an agent that has a warning. The warning clears on the next read after a worker lists the model, for example when you update the harness on a worker and [run its preflight](/guides/run-worker-preflight/).
+- Aliases count: a model matches if the harness lists it by name or as the model that an alias such as `opus` stands for.
+- A paused worker's list doesn't count.
+- An agent has no warning when no worker lists the models of its harness and model provider. Pi lists none. If Claude Code or Codex can't list its models, preflight still passes, and the server logs the reason at Info. If OpenAI refuses Codex's credential, preflight fails Codex's login check. OpenCode's own checks need its list, so its preflight fails without one.
+- A model that OpenCode turned off on the worker doesn't count as offered, and preflight refuses an agent whose `model` is turned off.
+- Only instance admins see the warning, because it names workers.
 
 Every GitHub comment, issue, pull request, and review authored by an agent ends with `— usine agent: <name>`.
 

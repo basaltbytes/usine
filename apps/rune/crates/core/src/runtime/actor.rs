@@ -312,6 +312,7 @@ pub(crate) async fn run_actor(
     actor.emit_snapshot();
     actor.emit_connections_updated();
     actor.emit_preferences();
+    actor.emit_presence();
     actor.emit_operator_config();
     actor.start_updater();
 
