@@ -22,6 +22,8 @@ import {
   ConfigurationNotFound,
   ConfigurationRevertRefusal,
   InvalidAttachment,
+  ComputerNotConnected,
+  ComputerNotFound,
   ConversationNotFound,
   CrossSiteRequest,
   CycleBudgetResetRejected,
@@ -82,6 +84,7 @@ import {
   TokenUnreadable,
   TurnConflict,
   TurnNotFound,
+  TurnNotWaiting,
   Unauthenticated,
   VersionMismatch,
   Unavailable,
@@ -179,7 +182,7 @@ export const errorEntries = {
   ),
   "usine.store_failed": error(
     StoreFailed,
-    "usine couldn't use its {store, select, configuration {configuration} runtime {runtime} conversation {conversation} permission {permission} member {member} other {review}} store. Try again; the server log has the cause.",
+    "usine couldn't use its {store, select, configuration {configuration} runtime {runtime} conversation {conversation} permission {permission} member {member} computer {computer} other {review}} store. Try again; the server log has the cause.",
   ),
   "usine.project_not_found": error(ProjectNotFound, "Project {project} was not found."),
   "usine.repository_not_in_project": error(
@@ -381,6 +384,18 @@ export const errorEntries = {
   "conversation.turn_conflict": error(
     TurnConflict,
     "Turn {turn} changed while it was being canceled. Read the conversation again.",
+  ),
+  "conversation.turn_not_waiting": error(
+    TurnNotWaiting,
+    "Turn {turn} doesn't wait for a computer, so it can't move to the instance.",
+  ),
+  "conversation.computer_not_found": error(
+    ComputerNotFound,
+    "You have no computer {computer} on this instance.",
+  ),
+  "conversation.computer_not_connected": error(
+    ComputerNotConnected,
+    "{computer} isn't connected. Open usine on it, then try again.",
   ),
   "conversation.supervisor_not_ready": error(
     SupervisorNotReady,

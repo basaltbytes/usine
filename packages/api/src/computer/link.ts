@@ -1,0 +1,223 @@
+import { BrainSpec } from "@usine/core/agent/brain";
+import {
+  AgentSessionEvent,
+  AgentSessionId,
+  HarnessSession,
+  SessionTokensUpdated,
+} from "@usine/core/agent/session";
+import { ComputerId, ComputerName, HarnessReport } from "@usine/core/computer";
+import { Attachment, ConversationId, TurnId } from "@usine/core/conversation";
+import { CommitSha, RepositoryName } from "@usine/core/repository";
+import { Option, Schema } from "effect";
+
+/**
+ * The version of the messages on a computer link. A change that either side can't read without
+ * knowing about it adds one.
+ */
+export const LINK_PROTOCOL = 1;
+
+/** The path that a computer opens its link on, as a WebSocket, with its member's device token. */
+export const LINK_PATH = "/api/computers/link";
+
+/** How often each side of a link sends `Ping`. */
+export const LINK_PING_MILLIS = 15_000;
+
+/** How long a side hears nothing before it takes the link for closed. */
+export const LINK_SILENCE_MILLIS = 45_000;
+
+/**
+ * The path of the exported source of `repository` at `revision`, a gzipped tar archive, for the
+ * computer of an open turn that reads it.
+ */
+export const sourcePath = (computer: ComputerId, repository: RepositoryName, revision: CommitSha) =>
+  `/api/computers/${computer}/sources/${repository}/${revision}`;
+
+const Ping = Schema.TaggedStruct("Ping", {});
+
+/** The computer's first message. */
+export const Hello = Schema.TaggedStruct("Hello", {
+  protocol: Schema.Int,
+  /** The version of the computer's `@usine/server`. */
+  version: Schema.NonEmptyString,
+  computer: ComputerId,
+  /** The computer's name on the instance, until its member renames it. */
+  name: ComputerName,
+  harnesses: Schema.Array(HarnessReport),
+});
+export type Hello = typeof Hello.Type;
+
+const turn = { turn: TurnId };
+
+/** The seat of a turn is open on the computer. */
+const SeatOpened = Schema.TaggedStruct("SeatOpened", {
+  ...turn,
+  /** The turn's working directory on the computer. */
+  cwd: Schema.NonEmptyString,
+  /** Whether the computer still has the session that the conversation saved there. */
+  restored: Schema.Boolean,
+});
+
+/** The computer can't run the turn, such as with a harness that isn't signed in. */
+const SeatRefused = Schema.TaggedStruct("SeatRefused", { ...turn, message: Schema.NonEmptyString });
+
+const TurnEmitted = Schema.TaggedStruct("TurnEmitted", { ...turn, event: AgentSessionEvent });
+
+/** The harness called a tool, which runs on the instance. */
+const ToolCalled = Schema.TaggedStruct("ToolCalled", {
+  ...turn,
+  /** The computer's ID of this call in the turn. */
+  call: Schema.Int,
+  tool: Schema.NonEmptyString,
+  input: Schema.Json,
+  /** The harness's ID of the call, if it gave one. */
+  callId: Schema.OptionFromNullOr(Schema.String),
+});
+
+const usage = Schema.OptionFromNullOr(SessionTokensUpdated);
+
+const TurnAnswered = Schema.TaggedStruct("TurnAnswered", {
+  ...turn,
+  message: Schema.String,
+  session: HarnessSession,
+  usage,
+});
+
+const TurnFailed = Schema.TaggedStruct("TurnFailed", {
+  ...turn,
+  message: Schema.NonEmptyString,
+  /** The harness's usage limit that ended the turn, and when it resets, or null. */
+  limit: Schema.OptionFromNullOr(
+    Schema.Struct({ resetsAt: Schema.OptionFromNullOr(Schema.DateTimeUtc) }),
+  ),
+  usage,
+});
+
+/** What the computer says about one of its turns. */
+export const TurnMessage = Schema.Union([
+  SeatOpened,
+  SeatRefused,
+  TurnEmitted,
+  ToolCalled,
+  TurnAnswered,
+  TurnFailed,
+]);
+export type TurnMessage = typeof TurnMessage.Type;
+
+/** The harnesses after a `CheckHarnesses`. */
+const HarnessesChecked = Schema.TaggedStruct("HarnessesChecked", {
+  harnesses: Schema.Array(HarnessReport),
+});
+
+/** A message from the computer to the instance. */
+export const ComputerMessage = Schema.Union([Ping, Hello, HarnessesChecked, TurnMessage]);
+export type ComputerMessage = typeof ComputerMessage.Type;
+
+/** A tool of the instance as the harness on the computer lists it. */
+export const ToolDefinition = Schema.Struct({
+  name: Schema.NonEmptyString,
+  /** The plugin that owns the tool, or absent for a tool of usine. */
+  group: Schema.optionalKey(Schema.String),
+  description: Schema.String,
+  /** The JSON Schema of the parameters. */
+  parameters: Schema.Record(Schema.String, Schema.Json),
+});
+export type ToolDefinition = typeof ToolDefinition.Type;
+
+/** The instance accepted the link. */
+const Welcome = Schema.TaggedStruct("Welcome", { name: ComputerName });
+
+/** The two sides speak different protocol versions. The instance closes the link after this. */
+export const ProtocolMismatch = Schema.TaggedStruct("ProtocolMismatch", {
+  /** The side to update. */
+  update: Schema.Literals(["computer", "instance"]),
+  message: Schema.NonEmptyString,
+});
+
+/** The instance ended the link for good. The computer doesn't open it again by itself. */
+const LinkEnded = Schema.TaggedStruct("LinkEnded", {
+  /** `replaced` by another process with this computer's ID, or `removed` by the member. */
+  reason: Schema.Literals(["replaced", "removed"]),
+});
+
+const CheckHarnesses = Schema.TaggedStruct("CheckHarnesses", {});
+
+/** Opens the seat of a turn: its working directory, with the sources and the attachments. */
+const OpenSeat = Schema.TaggedStruct("OpenSeat", {
+  ...turn,
+  conversation: ConversationId,
+  session: AgentSessionId,
+  brain: BrainSpec,
+  /** The session that the conversation saved on this computer, or null. */
+  saved: Schema.OptionFromNullOr(HarnessSession),
+  sources: Schema.Array(Schema.Struct({ repository: RepositoryName, revision: CommitSha })),
+  attachments: Schema.Array(Attachment),
+});
+
+/** Runs the harness in the seat that the turn opened. */
+const RunTurn = Schema.TaggedStruct("RunTurn", {
+  ...turn,
+  prompt: Schema.NonEmptyString,
+  usage,
+  tools: Schema.Array(ToolDefinition),
+});
+
+const ToolReturned = Schema.TaggedStruct("ToolReturned", {
+  ...turn,
+  call: Schema.Int,
+  isError: Schema.Boolean,
+  text: Schema.String,
+});
+
+/** The turn is over on the instance: the computer stops its harness and releases its seat. */
+const CloseSeat = Schema.TaggedStruct("CloseSeat", turn);
+
+/** What the instance says about one of the computer's turns. */
+export const TurnRequest = Schema.Union([OpenSeat, RunTurn, ToolReturned, CloseSeat]);
+export type TurnRequest = typeof TurnRequest.Type;
+
+/** A message from the instance to the computer. */
+export const InstanceMessage = Schema.Union([
+  Ping,
+  Welcome,
+  ProtocolMismatch,
+  LinkEnded,
+  CheckHarnesses,
+  TurnRequest,
+]);
+export type InstanceMessage = typeof InstanceMessage.Type;
+
+const wire = <S extends Schema.Top>(message: S) =>
+  message.pipe(Schema.toCodecJson, Schema.fromJsonString);
+
+/** The computer's messages as the text of WebSocket frames. */
+export const ComputerFrame = wire(ComputerMessage);
+/** The instance's messages as the text of WebSocket frames. */
+export const InstanceFrame = wire(InstanceMessage);
+
+const Opening = Schema.fromJsonString(Schema.TaggedStruct("Hello", { protocol: Schema.Int }));
+const decodeOpening = Schema.decodeOption(Opening);
+
+/**
+ * Returns the mismatch to answer the first frame of a link with, or `None` for a `Hello` of this
+ * protocol. It reads only the version, since the rest of another version's `Hello` can differ.
+ */
+export const protocolMismatch = (frame: string): Option.Option<typeof ProtocolMismatch.Type> =>
+  Option.match(decodeOpening(frame), {
+    onNone: () =>
+      Option.some(
+        ProtocolMismatch.make({
+          update: "computer",
+          message: "The link didn't start with a protocol version. Update usine on the computer.",
+        }),
+      ),
+    onSome: ({ protocol }) => {
+      if (protocol === LINK_PROTOCOL) return Option.none();
+      const update = protocol < LINK_PROTOCOL ? "computer" : "instance";
+      return Option.some(
+        ProtocolMismatch.make({
+          update,
+          message: `The computer speaks link protocol ${protocol} and the instance ${LINK_PROTOCOL}. Update usine on the ${update}.`,
+        }),
+      );
+    },
+  });

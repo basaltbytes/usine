@@ -1,4 +1,6 @@
 import { SupervisorPlacementKind, SupervisorTools } from "@usine/core/agent";
+import { BrainSpec } from "@usine/core/agent/brain";
+import { ComputerId, InstancePlace, Place, RanOn } from "@usine/core/computer";
 import { AccessScope } from "@usine/core/access";
 import {
   AnchorKind,
@@ -61,6 +63,15 @@ const hasAttachments = Schema.is(
   Schema.Struct({ text: Schema.String, attachments: Schema.Array(Schema.Json) }),
 );
 
+/**
+ * Where a member asks a conversation's turns to run: on the instance, or on one of their own
+ * computers, with the harness and model that they chose there.
+ */
+export const PlacePayload = Schema.Union([
+  InstancePlace,
+  Schema.TaggedStruct("Computer", { computer: ComputerId, brain: BrainSpec }),
+]).annotate({ title: "Place" });
+
 /** A member message. `format` and `reply.format` default to `markdown`. */
 export const MessagePayload = Schema.Struct({
   body: MessageBody.check(
@@ -73,6 +84,11 @@ export const MessagePayload = Schema.Struct({
   reply: Schema.Struct({ format: MessageFormat }).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed({ format: defaultFormat })),
   ),
+  /**
+   * Where this message's turn and the conversation's later ones run. Without it, they keep the
+   * conversation's place, which starts as the instance.
+   */
+  place: Schema.optionalKey(PlacePayload),
 }).annotate({ title: "Message" });
 
 export const StartConversationPayload = Schema.Struct({
@@ -102,6 +118,10 @@ export const TurnView = Schema.Struct({
   message: MessageSequence,
   reply: MessageFormat,
   queuedAt: Schema.DateTimeUtc,
+  /** Where the turn runs. Only turns of a computer's own member run on it. */
+  place: Place,
+  /** Where the turn ran and with whose sign-in, or null before it starts. */
+  ranOn: Schema.NullOr(RanOn),
   state: TurnState,
 }).annotate({ title: "Turn" });
 

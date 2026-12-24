@@ -42,6 +42,7 @@ import {
   succeedTurn,
   turnGrants,
   PostedWithSession,
+  Turn,
   TurnError,
   TurnId,
   TurnMember,
@@ -246,7 +247,10 @@ it("opens a new session after a change of place, also when an earlier turn saved
     id: HarnessSessionId.make("on-instance"),
     cwd: "/instance",
   });
-  const first = succeedTurn(running("t1", 1), at(2), onLaptop, usage(10));
+  const first = Turn.make({
+    ...succeedTurn(running("t1", 1), at(2), onLaptop, usage(10)),
+    place: laptop,
+  });
   const second = succeedTurn(running("t2", 3), at(4), onInstance, usage(20));
   const { member } = first;
   assert.deepStrictEqual(
@@ -259,6 +263,13 @@ it("opens a new session after a change of place, also when an earlier turn saved
   );
   assert.deepStrictEqual(
     resumePoint([first, second], { member, place: laptop }).session,
+    Option.none(),
+  );
+  // Codex can't reopen a session of Claude Code.
+  const codex = BrainSpec.make({ ...laptop.brain, harness: Harness.make("codex") });
+  assert.deepStrictEqual(
+    resumePoint([first], { member, place: ComputerPlace.make({ ...laptop, brain: codex }) })
+      .session,
     Option.none(),
   );
   // Another member's computer can have the same ID.

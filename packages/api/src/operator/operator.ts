@@ -79,6 +79,7 @@ import { ItemView } from "../task/item.ts";
 import { ConfigurationSummaryView } from "../configuration/summary.ts";
 import { DeskPage } from "../desk.ts";
 import { RunStatisticsView, StatisticsView, StatisticsWindow } from "../statistics.ts";
+import { computerGroup } from "../computer/computer.ts";
 import { conversationGroup } from "./conversation.ts";
 import {
   accessCheckErrors,
@@ -959,6 +960,7 @@ export const OperatorApi = operatorApi.add(
     .annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })
     .middleware(OperatorHttpPolicy),
   conversationGroup,
+  computerGroup,
   walkthroughGroup,
   ViewsGroup,
   OperationsGroup,

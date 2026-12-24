@@ -63,7 +63,7 @@ export class ConversationSummary extends Schema.Class<
   archived: Schema.Option(Schema.Boolean),
 }) {}
 
-/** The time of the latest message, turn start, or turn end of `summary`'s conversation. */
+/** The time of the latest message, turn wait, turn start, or turn end of `summary`'s conversation. */
 export const lastActivity = ({ conversation, lastTurn, lastMessage }: ConversationSummary) => {
   const times = [
     conversation.createdAt,
@@ -73,6 +73,8 @@ export const lastActivity = ({ conversation, lastTurn, lastMessage }: Conversati
         switch (state._tag) {
           case "Queued":
             return queuedAt;
+          case "Waiting":
+            return state.since;
           case "Running":
             return state.startedAt;
           default:

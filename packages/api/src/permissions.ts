@@ -117,6 +117,7 @@ export const conversationPermissions = {
   archiveConversation: "read",
   unarchiveConversation: "read",
   cancelTurn: "operate",
+  moveTurnToInstance: "operate",
   answerRequest: "operate",
   supervisorGrants: "read",
   revokeSupervisorGrant: "operate",
@@ -125,6 +126,14 @@ export const conversationPermissions = {
   keyof typeof OperatorApi.groups.conversation.endpoints,
   "read" | "operate"
 >;
+
+/** Every member reads and changes their own computers, and nobody else's. */
+export const computerPermissions = {
+  computers: "read",
+  renameComputer: "read",
+  removeComputer: "read",
+  checkComputer: "read",
+} as const satisfies Record<keyof typeof OperatorApi.groups.computer.endpoints, "read">;
 
 /** Minimum route permissions; the run's project is checked when its output is read. */
 export const walkthroughPermissions = {
@@ -221,6 +230,7 @@ export const setupPermissions = {
 const groupPermissions = {
   [OperatorApi.groups.operator.identifier]: operatorPermissions,
   [OperatorApi.groups.conversation.identifier]: conversationPermissions,
+  [OperatorApi.groups.computer.identifier]: computerPermissions,
   [OperatorApi.groups.walkthrough.identifier]: walkthroughPermissions,
   [OperatorApi.groups.views.identifier]: viewsPermissions,
   [OperatorApi.groups.operations.identifier]: operationsPermissions,

@@ -679,7 +679,7 @@ export interface ResumePoint {
 
 /**
  * Returns where `next`, the turn after `turns` in message order, continues: the session that the
- * last succeeded turn saved, if it is at the place of `next`, and the usage of the last ended
+ * last succeeded turn saved, if it is at the place and harness of `next`, and the usage of the last ended
  * turn that reported one.
  */
 export const resumePoint = (
@@ -688,18 +688,22 @@ export const resumePoint = (
 ): ResumePoint => {
   let session = Option.none<HarnessSession>();
   let spent = Option.none<SessionTokensUpdated>();
-  // A computer's ID is unique only within its member's computers.
-  const isAtPlace = (saved: HarnessSession, by: TurnMember) =>
+  // A computer's ID is unique only within its member's computers, and a member can change the
+  // harness that runs there.
+  const isAtPlace = (saved: HarnessSession, { member, place }: Turn) =>
     Option.match(saved.computer, {
       onNone: () => next.place._tag === "Instance",
       onSome: (computer) =>
         next.place._tag === "Computer" &&
         next.place.computer === computer &&
-        by.id === next.member.id,
+        member.id === next.member.id &&
+        place._tag === "Computer" &&
+        place.brain.harness === next.place.brain.harness,
     });
-  for (const { state, member } of turns) {
+  for (const turn of turns) {
+    const { state } = turn;
     if (state._tag === "Succeeded")
-      session = Option.liftPredicate(state.session, (saved) => isAtPlace(saved, member));
+      session = Option.liftPredicate(state.session, (saved) => isAtPlace(saved, turn));
     if (state._tag === "Succeeded" || state._tag === "Failed" || state._tag === "Canceled")
       spent = Option.orElse(state.usage, () => spent);
   }
