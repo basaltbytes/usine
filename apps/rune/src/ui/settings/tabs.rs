@@ -1,8 +1,9 @@
 //! Shared Settings tab bar (`General`, `Access`, `History`) for Project and Instance settings.
 
 use crate::ui::components::{page_tab, page_tabs};
-use rune::El;
+use rune::{El, Tx};
 
+use crate::commands::{CommandCall, ids};
 use crate::state::{AppState, Route};
 use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;
@@ -11,11 +12,13 @@ fn settings_tab_button(
     key: String,
     label: &str,
     active: bool,
-    target: Route,
+    command: impl Into<CommandCall>,
     theme: &UsineTheme,
 ) -> El {
-    page_tab(key, label, active, theme)
-        .on_press(move |s: &mut AppState| s.request_navigate(target.clone()))
+    let command = command.into();
+    page_tab(key, label, active, theme).on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+        s.follow_link(command.clone(), tx);
+    })
 }
 
 /// Renders the `General | Access | History` tab strip for a project's Settings pages.
@@ -39,18 +42,14 @@ pub fn project_settings_tabs(state: &AppState, project: &str, theme: &UsineTheme
             format!("project-tab-general-{safe_project}"),
             "General",
             on_general,
-            Route::ProjectSettings {
-                project: project.to_owned(),
-            },
+            ids::NAV_PROJECT_SETTINGS.on(project),
             theme,
         ))
         .child(settings_tab_button(
             format!("project-tab-access-{safe_project}"),
             "Access",
             on_access,
-            Route::ProjectAccess {
-                project: project.to_owned(),
-            },
+            ids::NAV_PROJECT_ACCESS.on(project),
             theme,
         ));
 
@@ -59,9 +58,7 @@ pub fn project_settings_tabs(state: &AppState, project: &str, theme: &UsineTheme
             format!("project-tab-history-{safe_project}"),
             "History",
             on_history,
-            Route::ProjectHistory {
-                project: project.to_owned(),
-            },
+            ids::NAV_PROJECT_HISTORY.on(project),
             theme,
         ));
     }
@@ -91,7 +88,7 @@ pub fn instance_settings_tabs(state: &AppState, theme: &UsineTheme) -> El {
             "instance-tab-general".to_owned(),
             "General",
             on_general,
-            Route::InstanceSettings,
+            ids::NAV_SETTINGS,
             theme,
         ));
     }
@@ -99,7 +96,7 @@ pub fn instance_settings_tabs(state: &AppState, theme: &UsineTheme) -> El {
         "instance-tab-access".to_owned(),
         "Access",
         on_access,
-        Route::InstanceAccess,
+        ids::NAV_ACCESS,
         theme,
     ));
     if state.is_admin() {
@@ -107,7 +104,7 @@ pub fn instance_settings_tabs(state: &AppState, theme: &UsineTheme) -> El {
             "instance-tab-history".to_owned(),
             "History",
             on_history,
-            Route::InstanceHistory,
+            ids::NAV_HISTORY,
             theme,
         ));
     }

@@ -2,6 +2,7 @@
 //! submenu, and Cancel-run confirmation dialog matching
 //! `apps/web/src/features/projects/components/card/menu.tsx`.
 
+use crate::commands::ids;
 use crate::ui::components::read::DetailPrefetch;
 use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use rune_kit::{
@@ -18,6 +19,7 @@ use crate::ui::board::card::{current_run, origin_number, retry_description};
 use crate::ui::board::commit_board_move;
 use crate::ui::components::{
     compact_empty_state, item_state_icon, open_external_url, surface_card, usine_mark_running_el,
+    with_menu_shortcut,
 };
 
 /// Formats an item kind + number for sentences, e.g. `issue #142` or `pull request #188`.
@@ -41,8 +43,7 @@ pub fn card_menu_trigger(item: &BoardTaskView, is_open: bool, theme: &UsineTheme
         .expanded(is_open)
         .on_press(move |s: &mut AppState| {
             if s.board_ui.open_menu_item.as_deref() == Some(item_key.as_str()) {
-                s.board_ui.open_menu_item = None;
-                s.board_ui.open_menu_sub = None;
+                close_menu(s);
             } else {
                 s.board_ui.open_menu_item = Some(item_key.clone());
                 s.board_ui.open_menu_sub = None;
@@ -100,8 +101,9 @@ pub fn mount_card_menu(
     if run.is_some() || past_count > 0 {
         let mut runs_col = col().w_full().gap(2.0);
         if let Some(current) = run {
-            let rid = current.id.clone();
-            runs_col = runs_col.child(
+            let open_run = ids::RUN_OPEN.on(current.id.as_str());
+            let chord = state.commands.chord(open_run.clone());
+            runs_col = runs_col.child(with_menu_shortcut(
                 menu_row(
                     "card-menu-open-run",
                     "Open run",
@@ -109,12 +111,15 @@ pub fn mount_card_menu(
                     theme.colors.text,
                     None,
                     theme,
-                    move |s: &mut AppState, _tx: &mut Tx| {
-                        s.open_run_drawer(rid.clone());
+                    move |s: &mut AppState, tx: &mut Tx| {
+                        close_menu(s);
+                        s.follow_link(open_run.clone(), tx);
                     },
                 )
                 .prefetch_run(&current.id),
-            );
+                chord,
+                theme,
+            ));
         }
         if past_count > 0 {
             runs_col = runs_col.child(run_history_section(state, item, run, theme));
@@ -185,6 +190,7 @@ pub fn mount_card_menu(
         }
         if let Some(ended_run) = ended {
             let rid = ended_run.id.clone();
+            let project_id = project.project_id().into_owned();
             let item_key = item.item_key.clone();
             let loop_badge = text(ended_run.loop_name.clone())
                 .font(theme.kit.ty.small)
@@ -202,7 +208,7 @@ pub fn mount_card_menu(
                     s.board_ui
                         .pending_run_actions
                         .insert(item_key.clone(), "Opening a run…".to_owned());
-                    s.run_again_unchanged(&rid, Some(item_key.clone()));
+                    s.run_again_unchanged(&rid, Some(&project_id), Some(item_key.clone()));
                 },
             ));
         }
@@ -468,8 +474,9 @@ fn run_history_section(
                         .hover(theme.colors.surface)
                         .cursor(Cursor::Pointer)
                         .prefetch_run(&rid)
-                        .on_press(move |s: &mut AppState| {
-                            s.open_run_drawer(rid.clone());
+                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                            close_menu(s);
+                            s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);
                         })
                         .child(
                             text(r.loop_name.clone())

@@ -6,6 +6,7 @@ use std::rc::Rc;
 use super::presses::{PERSONA, command_enter, hold};
 use super::scripts::{NOTHING, SYNC, Said, acme, chord, hears, says};
 use super::*;
+use crate::commands::{ids, page_call};
 
 const LIST: CommandId = CommandId::new("acme.list");
 
@@ -31,8 +32,15 @@ fn hint(rt: &Runtime<AppState>, id: CommandId) -> Option<String> {
     Some(rt.state.commands.chord(id)?.label())
 }
 
+/// A page other than the Overview.
+fn tasks() -> Route {
+    Route::Tasks {
+        project: "core".to_owned(),
+    }
+}
+
 fn go(rt: &mut Runtime<AppState>, route: Route) {
-    rt.update(|state, _| state.navigate(route));
+    rt.update(|state, tx| assert!(state.run_command(page_call(&route), tx)));
     frame(rt);
 }
 
@@ -48,7 +56,7 @@ fn a_shared_key_runs_the_command_that_applies() {
         assert_eq!(hint(&rt, id.clone()), Some(chord("mod+j").label()), "{id}");
     }
     assert_eq!(hears(&mut rt, 'j', &said), ["List"]);
-    go(&mut rt, Route::Workers);
+    go(&mut rt, tasks());
     assert_eq!(hears(&mut rt, 'j', &said), ["Synced"]);
 }
 
@@ -70,7 +78,7 @@ fn a_key_of_the_operator_hides_every_default_that_shares_it() {
     let said = Said::default();
     let (mut rt, mut sent) = open("overview", json!({ "mod+j": "view.refresh" }));
     share_a_key(&mut rt, &said);
-    for route in [Route::Overview, Route::Workers] {
+    for route in [Route::Overview, tasks()] {
         go(&mut rt, route);
         sent_commands(&mut sent);
         assert_eq!(hears(&mut rt, 'j', &said), NOTHING);
@@ -171,7 +179,7 @@ type PageMenu = (
     &'static [(&'static str, &'static str)],
 );
 
-const PAGE_MENUS: [PageMenu; 4] = [
+const PAGE_MENUS: [PageMenu; 6] = [
     (
         "run-approval",
         Some("run-page-actions-more"),
@@ -183,12 +191,27 @@ const PAGE_MENUS: [PageMenu; 4] = [
         &[
             ("step-menu-edit-run-again-run-142", "run.edit-and-run-again"),
             ("step-menu-run-again-run-142", "run.run-again"),
+            ("step-menu-open-run-142", "run.open:run-142"),
+            ("step-menu-page-run-142", "run.open-page:core/run-142"),
         ],
     ),
     (
         "task",
         Some("task-move-to-btn"),
         &[("task-move-lane-working", "task.move:working")],
+    ),
+    (
+        "board",
+        Some("card-menu-btn-acme/core#142"),
+        &[("card-menu-open-run", "run.open:run-142")],
+    ),
+    (
+        "loops-menu",
+        None,
+        &[(
+            "drawer-actions-menu-item-history",
+            "history.open:loop/core/implement@core",
+        )],
     ),
     (
         "sidebar-conversations-filtered",
@@ -231,7 +254,7 @@ fn the_menus_of_a_page_show_the_keys_of_their_commands() {
             assert_item_shows(&rt, item, (index == 0).then_some('j'));
         }
 
-        let letters = ['u', 'j', 't'];
+        let letters = ['u', 'j', 't', 'y'];
         let entries = letters.iter().zip(items);
         let keymap = entries.map(|(letter, (_, call))| (format!("mod+{letter}"), json!(call)));
         let config = OperatorConfig {
@@ -255,9 +278,9 @@ fn a_step_shows_no_key_that_acts_on_another_run() {
         ("run-143", None, None),
         ("run-142", Some("run-143"), None),
     ] {
-        rt.update(|state, _| {
+        rt.update(|state, tx| {
             if let Some(drawer) = drawer {
-                state.open_run_drawer(drawer.to_owned());
+                assert!(state.run_command(ids::RUN_OPEN.on(drawer), tx));
             }
             let task = state.active_task.as_mut().expect("task");
             task.step_menu_run = Some(run.to_owned());
@@ -292,14 +315,14 @@ fn assert_item_shows(rt: &Runtime<AppState>, key: &str, letter: Option<char>) {
 fn a_held_shared_key_stays_with_the_command_it_ran() {
     let said = Said::default();
     let (mut rt, _sent) = open("overview", Value::Null);
-    let open_workers = Command::new(LIST, "Open", |s, _| s.navigate(Route::Workers));
-    let open_workers = open_workers.when(|s, _| s.route == Route::Overview);
+    let open_tasks = Command::new(LIST, "Open", |s, tx| s.run_command(page_call(&tasks()), tx));
+    let open_tasks = open_tasks.when(|s, _| s.route == Route::Overview);
     let sync = says(SYNC, "Synced", &said).chord(chord("mod+j")).repeats();
     let commands = &mut rt.state.commands;
-    commands.register_for(acme(), open_workers.chord(chord("mod+j")).repeats());
-    commands.register_for(acme(), sync.when(|s, _| s.route == Route::Workers));
+    commands.register_for(acme(), open_tasks.chord(chord("mod+j")).repeats());
+    commands.register_for(acme(), sync.when(|s, _| s.route == tasks()));
     hold(&mut rt, &shortcut('j'));
-    assert_eq!(rt.state.route, Route::Workers);
+    assert_eq!(rt.state.route, tasks());
     assert_eq!(said.take(), NOTHING);
     hold(&mut rt, &shortcut('j'));
     assert_eq!(said.take(), ["Synced"; 4], "a new press");

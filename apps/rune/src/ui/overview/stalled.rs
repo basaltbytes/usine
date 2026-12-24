@@ -47,8 +47,10 @@ pub(super) fn stalled_section(state: &AppState, theme: &UsineTheme) -> El {
             .stall_run()
             .and_then(|run| resolve_harness_label(state, &run.agent_brain.harness));
         let sentence = item.stall_sentence(harness);
+        let known_project = lookup.project_for_repository(&item.repository);
         let action = stall_action_button(
             state,
+            known_project.as_deref(),
             &item.item.item_key,
             item,
             StallActionAppearance::Row,
@@ -57,9 +59,7 @@ pub(super) fn stalled_section(state: &AppState, theme: &UsineTheme) -> El {
         );
 
         let origin = lookup.resolve(&item.item);
-        let project = lookup
-            .project_for_repository(&item.repository)
-            .unwrap_or_else(|| item.repository.clone());
+        let project = known_project.unwrap_or_else(|| item.repository.clone());
         let repo = item.repository.clone();
         let origin_num = origin.number;
         let preview = TaskPreview::from_item(origin);

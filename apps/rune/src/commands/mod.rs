@@ -9,14 +9,18 @@ mod first_party;
 pub mod ids;
 mod keymap;
 pub(crate) mod page;
+mod pages;
 
 #[cfg(test)]
 mod tests;
 
 pub(crate) use dispatch::{Press, before_fields, dispatch};
-pub(crate) use first_party::{run_target, task_route, task_target};
 pub use keymap::SkippedBinding;
 pub(crate) use keymap::json_type;
+pub(crate) use pages::{
+    binding_target, history_target, page_call, repository_target, rule_target, run_page_target,
+    run_target, task_route, task_target,
+};
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -56,6 +60,10 @@ impl Outcome for bool {
         self
     }
 }
+
+/// Lets a command open a page. Only this module can create one, so that a control can't open a page
+/// by itself, past the command that a script puts in place of the app's.
+pub(crate) struct CommandScope(());
 
 /// A command's name, in the form `area.verb`.
 ///

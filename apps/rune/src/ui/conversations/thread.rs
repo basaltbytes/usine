@@ -1,6 +1,7 @@
 //! Conversation thread timeline view (facts header, interleaved turns/activity/permission cards,
 //! turn state footers, auto-scroll, and pinned Jump-to-latest overlay).
 
+use crate::commands::ids;
 use crate::ui::components::read::DetailPrefetch;
 use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
@@ -362,8 +363,8 @@ fn thread_header(
             badge = badge
                 .cursor(Cursor::Pointer)
                 .prefetch_run(reference)
-                .on_press(move |s: &mut AppState| {
-                    s.open_run_drawer(run_id.clone());
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    s.follow_link(ids::RUN_OPEN.on(run_id.as_str()), tx);
                 });
         }
         facts = facts.child(badge);

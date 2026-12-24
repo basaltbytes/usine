@@ -9,9 +9,9 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::AppCommand;
 
-use crate::commands::ids;
 use crate::commands::page::{self, PageButton, Takes};
-use crate::state::{AppState, Route};
+use crate::commands::{binding_target, ids};
+use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     Callout, Column, DataTable, Pill, compact_empty_state, data_table, empty_state,
@@ -181,19 +181,11 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
 }
 
 fn binding_chip(binding: &RoleBindingView, theme: &UsineTheme) -> El {
-    let (scope_text, target_route) = match &binding.scope {
-        PermissionScope::Instance => (
-            "Instance".to_owned(),
-            Route::InstanceBinding {
-                binding: binding.name.clone(),
-            },
-        ),
+    let (scope_text, command) = match &binding.scope {
+        PermissionScope::Instance => ("Instance".to_owned(), binding_target(None, &binding.name)),
         PermissionScope::Project { project } => (
             project.clone(),
-            Route::ProjectBinding {
-                project: project.clone(),
-                binding: binding.name.clone(),
-            },
+            binding_target(Some(project), &binding.name),
         ),
     };
     let tone = match binding.role.as_str() {
@@ -214,7 +206,9 @@ fn binding_chip(binding: &RoleBindingView, theme: &UsineTheme) -> El {
         .cursor(Cursor::Pointer)
         .focusable(true)
         .help(label)
-        .on_press(move |s: &mut AppState| s.request_navigate(target_route.clone()))
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            s.follow_link(command.clone(), tx);
+        })
 }
 
 const MEMBERS: DataTable<3> = data_table(
@@ -274,10 +268,8 @@ fn member_row(
     let add_binding_btn = Button::new("Add binding")
         .variant(ButtonVariant::Ghost)
         .control_size(ControlSize::Regular)
-        .on_press(move |s: &mut AppState| {
-            s.request_navigate(Route::InstanceAccess);
-            s.entity_editor
-                .start_create("binding", None, Some(add_binding_login.clone()));
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            s.follow_link(ids::BINDING_NEW.on(add_binding_login.as_str()), tx);
         })
         .build(&theme.kit)
         .key(format!("member-add-binding-{member_id}"));

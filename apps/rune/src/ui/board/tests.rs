@@ -663,6 +663,7 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
         BackendEvent::RunAgainFinished {
             item_key: Some("acme/core#139".to_owned()),
             run_id: "run-139".to_owned(),
+            project: Some("core".to_owned()),
             result: Ok(RunAgainResult::CycleBlocked {
                 event_id: "ev-1".to_owned(),
                 ask: serde_json::json!({}),

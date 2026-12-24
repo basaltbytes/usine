@@ -32,6 +32,8 @@ Conversation events and run transcripts carry completed reasoning as `ReasoningO
 
 `conversation.archiveConversation` and `conversation.unarchiveConversation` (`POST` and `DELETE /api/conversations/:conversation/archive`) set the calling member’s archive, without a change notice. Each entry of the list has `archived`, which is null for a credential without a member. A message or failed turn after the archive ends it.
 
+`TurnView.notice` is null or a catalog message to show above the turn. `conversation.session_restarted` says that the turn started a new harness session and sent the earlier messages again, `conversation.session_restarted_without_messages` that none of them fit the size limit, and `conversation.session_unconfirmed` that the turn ended before the harness confirmed the session.
+
 ## Agent tools
 
 A run’s changes include `ToolActionView` entries for plugin actions. Each entry identifies the application, tool, arguments, start time, state, and any failure. A failed action has an `EffectFailureView` with moment `tool`. Clients can display it but cannot retry it.

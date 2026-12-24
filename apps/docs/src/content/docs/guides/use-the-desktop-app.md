@@ -304,7 +304,7 @@ To choose your own shortcuts, edit `usine-rune/config.json` under your platform'
 }
 ```
 
-To apply your changes without restarting the app, open the command palette and run **Reload config.json**. Tooltips, buttons, and the palette show the new shortcuts, as do the account menu, the filter menu of the conversation lists, and the menus of runs and tasks.
+To apply your changes without restarting the app, open the command palette and run **Reload config.json**. Tooltips, buttons, and the palette show the new shortcuts, as do the account menu, the filter menu of the conversation lists, and the menus of loops, runs, and tasks.
 
 - Write a shortcut as modifiers and one key, joined by `+`. Uppercase and lowercase are the same.
 - The modifiers are `mod`, `ctrl`, `alt`, `shift`, and `cmd`. `mod` is **Command** on macOS and **Ctrl** on Windows and Linux.
@@ -344,8 +344,16 @@ These commands work on any page where they apply:
 | `project.new` | Open **New project** | None |
 | `agent.open:<agent>`, `worker.open:<worker>` | Open the page of an agent or worker | None |
 | `task.open:<project>/<owner>/<repository>#<number>`, `run.open:<run ID>` | Open a task or run | None |
-| `loop.open:<loop>`, such as `loop.open:core/implement` | Open a loop on its project's **Loops** page | None |
+| `run.open-page[:<project>/<run ID>]` | Open a run on its own page. Without a run, the command opens the run in the drawer. The palette lists it as **Open run page**. | None |
+| `loop.open:<loop>`, such as `loop.open:core/implement` | Open a loop's drawer on its project's **Loops** page | None |
+| `repository.open:<project>/<owner>/<repository>`, `repository.open:<owner>/<repository>` | Open the settings of a repository, from its project or from the instance | None |
+| `binding.open:<project>/<binding>`, `binding.open:<binding>` | Open a role binding of a project or of the instance. If the name of an instance binding contains `/`, start the target with another `/`. | None |
+| `binding.new[:<GitHub login>]` | Create a role binding of the instance, for a member if you name one | None |
+| `rule.open:<rule>`, `rule.new` | Open or create a supervisor rule | None |
+| `plugin.open:<plugin>` | Open the settings of a plugin | None |
 | `conversation.open:<conversation ID>` | Open a conversation | None |
+| `supervisor.open:<conversation ID>` | Open a conversation in the supervisor panel | None |
+| `supervisor.open-page` | Open what the supervisor panel shows on **Conversations**. The palette lists it as **Open conversations page**. | None |
 | `conversation.new-instance` | Start a conversation that belongs to no project | None |
 | `conversation.refresh`, `conversation.show-more` | Reload the conversations in the sidebar, or list 20 more | None |
 | `conversation.archive[:<conversation ID>]`, `conversation.unarchive[:<conversation ID>]` | Archive a conversation, or return it to your lists. Without an ID, the command acts on the open conversation. | None |
@@ -353,12 +361,15 @@ These commands work on any page where they apply:
 | `conversation.toggle-filter:unread`, `conversation.toggle-filter:archived` | Turn a filter of the conversations on or off | None |
 | `conversation.clear-filters` | Turn off every filter of the conversations | None |
 | `conversation.filter-project:all`, `conversation.filter-project:instance`, `conversation.filter-project:<project>` | List the conversations of every scope, of the instance, or of a project. For a project whose ID is `all` or `instance`, use `project:all` or `project:instance` as the target. | None |
-| `history.open:agent/<agent>`, `history.open:worker/<worker>` | Open the history of an agent or worker | None |
+| `history.open:<kind>/<identifier>@<project>`, such as `history.open:loop/core/implement@core` | Open the history of a loop or of another entity in a project | None |
+| `history.open:<kind>/<identifier>`, such as `history.open:agent/<agent>` or `history.open:worker/<worker>` | Open the history of an entity in the instance. If the identifier contains `@`, end the target with another `@`. | None |
 | `sidebar.fold:<group>`, `sidebar.unfold:<group>` | Fold or unfold a sidebar group: `running`, `conversations`, `agents`, `workers`, or `project:<project>` | None |
 | `flow.save` | Save pending changes on **Loops** | `mod+s` |
 | `flow.zoom-in` | Zoom in on **Loops > Flow** | `+`, `=`, `mod++`, `mod+=` |
 | `flow.zoom-out` | Zoom out on **Loops > Flow** | `-`, `_`, `mod+-` |
 | `flow.fit` | Fit the flow in view | `0`, `mod+0` |
+
+In the target of `binding.open`, `rule.open`, or `history.open`, write a `%` in the name as `%25`. If the name starts or ends with `/`, or contains `//`, write each `/` in it as `%2F`. For example, `binding.open:%2Fops%2Fadmin` opens the instance binding `/ops/admin`.
 
 These commands work while the page or run drawer offers the action. For a command in the form `command:<target>`, name the item to act on. Where the target is in brackets, you can leave it out to act on the first item on the page that allows the action. The palette shows such a shortcut on the row of that item. While an item on the page is still busy with one of these commands or asks you to confirm it, on the page or in the notification tray, the shortcut without a target does nothing, so a second press can't act on the next item.
 
@@ -493,7 +504,7 @@ The scope picker lists only the projects and instance where you can post. Postin
 
 Select **Attach files**, paste a screenshot or copied files, or drop files onto the message box. A message can include up to eight files totaling 2 MiB. Select a filename to remove it before sending. The thread shows image previews and captions. Select an attachment's filename in the thread to save a copy. Everyone who can read the thread can download its files.
 
-While the supervisor replies, the status shows the latest reasoning line the harness provides. Expand a summary to read the reasoning and tool calls in order. A task lookup shows the task number, and a board move shows the destination lane.
+While the supervisor replies, the status shows the latest reasoning line the harness provides. Expand a summary to read the reasoning and tool calls in order. A task lookup shows the task number, and a board move shows the destination lane. If the supervisor can't reopen its saved session, a line above the turn says that it started a new one and whether the [earlier messages were sent again](/guides/ask-the-supervisor/#continue-after-a-new-session).
 
 The header shows cumulative token usage, reported cost, and the change since the preceding usage report. Select the token count for a breakdown. When the harness reports context usage, hover over **Context window** to see how many tokens the latest request used and the window size.
 

@@ -1,6 +1,6 @@
 //! Keyboard shortcut hints, drawn as one cap per key.
 
-use rune::{Chord, Color, El, HelpKey, HelpLook, Icon, KeyPlatform, icon, row, text};
+use rune::{Chord, Color, El, HelpKey, HelpLook, Icon, KeyPlatform, el, icon, row, text};
 
 use crate::theme::{UsineTheme, icons};
 
@@ -80,8 +80,7 @@ pub const MENU_MAX_WIDTH: f32 = 560.0;
 pub fn with_menu_shortcut(item: El, chord: Option<Chord>, theme: &UsineTheme) -> El {
     match chord {
         Some(chord) => item
-            .gap(16.0)
-            .justify_between()
+            .child(el().grow(1.0).min_w(16.0).a11y_hidden())
             .child(keycaps(chord, theme))
             .shortcut_hint(chord.label()),
         None => item,

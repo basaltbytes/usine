@@ -3,12 +3,13 @@
 
 use std::collections::HashSet;
 
-use rune::{Cursor, El, TextEdit, col, el, row, text};
+use rune::{Cursor, El, TextEdit, Tx, col, el, row, text};
 use rune_kit::TextInput;
 use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::{ConfigProjectView, LabelStateView, RepositoryConfigView};
 use usine_rune_core::flow::parse_hex_rgb;
 
+use crate::commands::ids;
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, rgb};
 use crate::ui::components::{
@@ -372,8 +373,8 @@ fn facts_and_labels_section(
 
     // Project assignment fact
     let project_val = if let Some(proj) = owner_project {
-        let proj_id_settings = proj.id.clone();
-        let proj_id_board = proj.id.clone();
+        let settings = ids::NAV_PROJECT_SETTINGS.on(proj.id.as_str());
+        let board = ids::NAV_BOARD.on(proj.id.as_str());
         row()
             .gap(12.0)
             .center_y()
@@ -388,10 +389,8 @@ fn facts_and_labels_section(
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .hover_fill(theme.colors.accent.alpha(0.14))
-                    .on_press(move |s: &mut AppState| {
-                        s.request_navigate(Route::ProjectSettings {
-                            project: proj_id_settings.clone(),
-                        });
+                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                        s.follow_link(settings.clone(), tx);
                     })
                     .child(
                         text(proj.name.clone())
@@ -409,10 +408,8 @@ fn facts_and_labels_section(
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .hover_fill(theme.colors.hover_subtle)
-                    .on_press(move |s: &mut AppState| {
-                        s.request_navigate(Route::Board {
-                            project: proj_id_board.clone(),
-                        });
+                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                        s.follow_link(board.clone(), tx);
                     })
                     .child(
                         text("Open board")
@@ -435,7 +432,10 @@ fn facts_and_labels_section(
         let mut list = row().gap(6.0).flex_wrap().center_y();
         for (idx, lp) in loops.iter().enumerate() {
             if let Some(target_proj) = loop_project_for_link(lp, fallback_proj_id) {
-                let lp_name = lp.clone();
+                let command = ids::LOOP_OPEN.on(match lp.split_once('/') {
+                    Some(_) => lp.clone(),
+                    None => format!("{target_proj}/{lp}"),
+                });
                 list = list.child(
                     Pill::new(lp.clone())
                         .tone(theme.colors.accent)
@@ -445,11 +445,8 @@ fn facts_and_labels_section(
                         .role("link")
                         .cursor(Cursor::Pointer)
                         .focusable(true)
-                        .on_press(move |s: &mut AppState| {
-                            s.selected_loop = Some(lp_name.clone());
-                            s.request_navigate(Route::Loops {
-                                project: target_proj.clone(),
-                            });
+                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                            s.follow_link(command.clone(), tx);
                         }),
                 );
             } else {

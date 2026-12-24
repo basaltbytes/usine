@@ -1,6 +1,6 @@
 //! Shared 2-step entity creation wizard panel and placeholder view.
 
-use rune::{El, col, row, text};
+use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use usine_rune_core::commands::AppCommand;
 
@@ -24,7 +24,7 @@ pub fn create_entity_panel(
     name_hint: &str,
     form_body: El,
     on_save: impl Fn(&mut AppState) + 'static,
-    on_cancel: impl Fn(&mut AppState) + 'static,
+    on_cancel: impl Fn(&mut AppState, &mut Tx) + 'static,
     theme: &UsineTheme,
 ) -> El {
     let ed = &state.entity_editor;
@@ -99,7 +99,7 @@ pub fn create_entity_panel(
                                 .variant(ButtonVariant::Ghost)
                                 .control_size(ControlSize::Regular)
                                 .disabled(ed.create_probing)
-                                .on_press(on_cancel)
+                                .on_press_tx(on_cancel)
                                 .build(&theme.kit)
                                 .key(format!("create-entity-cancel-{safe_kind}")),
                         ),

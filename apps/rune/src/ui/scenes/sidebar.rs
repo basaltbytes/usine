@@ -10,8 +10,7 @@ use usine_rune_core::api::types::{
 use super::full::scene_overview_stats;
 use super::{sample_run_summary, scene_conversations};
 use crate::state::{
-    AppState, ConversationFilter, ConversationList, ConversationMenu, ConversationPanelView, Route,
-    ScopeFilter,
+    AppState, ConversationFilter, ConversationList, ConversationMenu, Route, ScopeFilter,
 };
 
 fn project(id: &str, name: &str, repositories: &[&str], template: &ProjectView) -> ProjectView {
@@ -169,7 +168,7 @@ pub(super) fn conversations_filtered(state: &mut AppState) {
 /// The panel that lists the conversations, over the page.
 fn inbox(state: &mut AppState) {
     tree(state);
-    state.open_conversation_panel(ConversationPanelView::Inbox);
+    state.toggle_conversation_panel();
 }
 
 /// The pointer on a row of the inbox, which shows its archive button as a row of the sidebar does.
@@ -190,7 +189,7 @@ pub(super) fn inbox_menu(state: &mut AppState) {
 /// The inbox under the filters of [`conversations_filtered`], with its filter menu open.
 pub(super) fn inbox_filtered(state: &mut AppState) {
     conversations_filtered(state);
-    state.open_conversation_panel(ConversationPanelView::Inbox);
+    state.toggle_conversation_panel();
     state.conversation_ui.menu = Some(ConversationMenu::Filter(ConversationList::Inbox));
 }
 

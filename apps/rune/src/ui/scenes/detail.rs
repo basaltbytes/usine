@@ -15,7 +15,9 @@ use usine_rune_core::api::types::{
     RunUsageView, RunView, SetupStateView, TranscriptEventView,
 };
 
-pub(crate) use conversations::{scene_conversation_turn_failed, scene_conversations};
+pub(crate) use conversations::{
+    scene_conversation_restarted, scene_conversation_turn_failed, scene_conversations,
+};
 pub(crate) use loops::{
     scene_loops, scene_loops_drawer, scene_loops_label_edit, scene_loops_list, scene_loops_menu,
     scene_loops_source,
@@ -306,7 +308,10 @@ pub(crate) fn scene_run_drawer(state: &mut AppState) {
     state.route = Route::Board {
         project: "core".to_owned(),
     };
-    state.run_drawer = Some(crate::state::RunDrawerState::new("run-142".to_owned()));
+    state.run_drawer = Some(crate::state::RunDrawerState::new(
+        "run-142".to_owned(),
+        Some("core".to_owned()),
+    ));
 }
 
 pub(crate) fn scene_notification_tray(state: &mut AppState) {

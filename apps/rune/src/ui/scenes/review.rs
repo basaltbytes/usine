@@ -90,6 +90,7 @@ pub(crate) fn conversation(body: &str) -> ConversationView {
             reply: "markdown".into(),
             queued_at: TIME.into(),
             state: json!({"_tag":"Succeeded","startedAt":TIME,"endedAt":TIME}),
+            notice: None,
         }],
         messages: vec![message(1, "member", body), message(2, "supervisor", ANSWER)],
         requests: Vec::new(),

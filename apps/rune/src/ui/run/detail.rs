@@ -9,7 +9,8 @@ use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use usine_rune_core::api::types::RunDetailView;
 use usine_rune_core::transcript::ReaderDocument;
 
-use crate::state::{AppState, OutlineSelection, Route, RunState, day_time_label, full_time_label};
+use crate::commands::task_target;
+use crate::state::{AppState, OutlineSelection, RunState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     item_mark_el, loading_skeleton_panel, open_external_url, page_frame, page_header, worker_pill,
@@ -149,8 +150,7 @@ fn workspace_header(
             .unwrap_or_else(|| {
                 usine_rune_core::api::types::repository_project_slug(&task.repository)
             });
-        let repo = task.repository.clone();
-        let number = task.number;
+        let command = task_target(&proj, &task.repository, task.number);
         meta = meta.child(
             row()
                 .key("run-page-task-link")
@@ -163,12 +163,8 @@ fn workspace_header(
                 .radius(theme.kit.radius.sm)
                 .hover(theme.colors.surface.alpha(0.65))
                 .cursor(Cursor::Pointer)
-                .on_press(move |s: &mut AppState| {
-                    s.request_navigate(Route::TaskDetail {
-                        project: proj.clone(),
-                        repository: repo.clone(),
-                        number,
-                    });
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    s.follow_link(command.clone(), tx);
                 })
                 .child(item_mark_el(
                     &task.kind,

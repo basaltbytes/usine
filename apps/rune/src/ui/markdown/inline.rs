@@ -1,6 +1,7 @@
 use super::chips::{CHIP_HEIGHT, build_label_chip, build_run_chip, build_task_chip};
-use super::{RenderCtx, activate_loop_link, collect_inline_replacements};
-use crate::state::{AppState, Route};
+use super::{RenderCtx, collect_inline_replacements, follow_reference};
+use crate::commands::ids;
+use crate::state::AppState;
 use crate::ui::components::{
     is_http_or_https_url, is_root_relative_link, open_external_url, open_markdown_link,
 };
@@ -14,7 +15,7 @@ use usine_rune_core::references::{ReferencePlace, ResolvedReference};
 enum LinkAction {
     MarkdownUrl(String),
     ExternalUrl(String),
-    Loop { project_id: String, name: String },
+    Loop(String),
     Agent(String),
     Worker(String),
 }
@@ -230,13 +231,7 @@ pub(super) fn render_inline_el(
                 let lid = format!("ref-loop-{next_link_id}");
                 next_link_id += 1;
                 let help = format!("Open loop {}", loop_ref.name);
-                link_actions.insert(
-                    lid.clone(),
-                    LinkAction::Loop {
-                        project_id: loop_ref.project_id,
-                        name: loop_ref.name,
-                    },
-                );
+                link_actions.insert(lid.clone(), LinkAction::Loop(loop_ref.name));
                 out_spans.push(
                     Span::new(start, end)
                         .mono()
@@ -340,25 +335,14 @@ pub(super) fn render_inline_el(
             let Some(action) = actions.get(id) else {
                 return;
             };
-            match action {
-                LinkAction::MarkdownUrl(url) => open_markdown_link(s, url, tx),
-                LinkAction::ExternalUrl(url) => open_external_url(s, url, tx),
-                LinkAction::Loop { project_id, name } => activate_loop_link(s, project_id, name),
-                LinkAction::Agent(name) => {
-                    s.close_conversation_panel();
-                    s.close_run_drawer();
-                    s.request_navigate(Route::AgentDetail {
-                        agent: name.clone(),
-                    });
-                }
-                LinkAction::Worker(name) => {
-                    s.close_conversation_panel();
-                    s.close_run_drawer();
-                    s.request_navigate(Route::WorkerDetail {
-                        worker: name.clone(),
-                    });
-                }
-            }
+            let reference = match action {
+                LinkAction::MarkdownUrl(url) => return open_markdown_link(s, url, tx),
+                LinkAction::ExternalUrl(url) => return open_external_url(s, url, tx),
+                LinkAction::Loop(name) => ids::LOOP_OPEN.on(name.as_str()),
+                LinkAction::Agent(name) => ids::AGENT_OPEN.on(name.as_str()),
+                LinkAction::Worker(name) => ids::WORKER_OPEN.on(name.as_str()),
+            };
+            follow_reference(s, reference, tx);
         });
     }
     for (at, slot, child) in inline_boxes {

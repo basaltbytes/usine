@@ -692,6 +692,7 @@ fn dispatch_planned_action(
                 action: RunActionKind::RunAgain {
                     task: task.to_owned(),
                     agent: agent.to_owned(),
+                    project: target.project(state),
                 },
             });
         }
