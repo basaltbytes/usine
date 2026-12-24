@@ -8,13 +8,11 @@ use usine_rune_core::api::types::OperatorView;
 use crate::commands::{CommandId, ids};
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::keycaps;
+use crate::ui::components::{MENU_MAX_WIDTH, keycaps};
 use crate::ui::shell::{instance_name, shows_shell};
 use crate::ui::{connections, updates};
 
 const ROW: &str = "sidebar-account";
-/// Holds the longest label and status beside a key with every modifier.
-const MENU_MAX_WIDTH: f32 = 560.0;
 
 pub(super) fn account_row(state: &AppState, theme: &UsineTheme) -> El {
     let k = &theme.kit;

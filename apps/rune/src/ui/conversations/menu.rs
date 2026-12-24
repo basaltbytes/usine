@@ -247,7 +247,7 @@ fn filter_menu(state: &AppState, list: ConversationList) -> Menu {
     let theme = &state.theme;
     let filter = &state.conversation_ui.filter;
     let toggle = |label: &str, glyph: &'static Icon, target: &'static str, on: bool| {
-        check_item(label, on, ids::CONVERSATION_TOGGLE_FILTER.on(target))
+        check_item(state, label, on, ids::CONVERSATION_TOGGLE_FILTER.on(target))
             .icon(glyph)
             .key(target)
     };
@@ -264,6 +264,7 @@ fn filter_menu(state: &AppState, list: ConversationList) -> Menu {
         .open(true)
         .item(
             check_item(
+                state,
                 "Unread",
                 filter.unread,
                 ids::CONVERSATION_TOGGLE_FILTER.on(ConversationFilter::UNREAD),
@@ -283,7 +284,7 @@ fn filter_menu(state: &AppState, list: ConversationList) -> Menu {
         .fold(menu, |menu, (scope, label)| {
             let key = format!("scope-{}", sanitize_key_segment(&scope.target()));
             let call = ids::CONVERSATION_FILTER_PROJECT.on(scope.target());
-            let item = check_item(&label, filter.scope == scope, call).key(key);
+            let item = check_item(state, &label, filter.scope == scope, call).key(key);
             menu.item(match scope_lead(state, &scope, theme) {
                 ScopeLead::Glyph(glyph) => item.icon(glyph),
                 ScopeLead::Mark(mark) => item.lead(mark),
@@ -292,15 +293,15 @@ fn filter_menu(state: &AppState, list: ConversationList) -> Menu {
     if !filter.is_on() {
         return menu;
     }
-    menu.separator().item(
-        MenuItem::new("Clear filters")
-            .key("clear")
-            .icon(&icons::CLOSE)
-            .on_select_tx(|s: &mut AppState, tx: &mut Tx| {
-                s.conversation_ui.menu = None;
-                s.run_command(ids::CONVERSATION_CLEAR_FILTERS, tx);
-            }),
-    )
+    let clear = CommandCall::from(ids::CONVERSATION_CLEAR_FILTERS);
+    let item = with_shortcut(MenuItem::new("Clear filters"), state, &clear)
+        .key("clear")
+        .icon(&icons::CLOSE)
+        .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
+            s.conversation_ui.menu = None;
+            s.run_command(clear.clone(), tx);
+        });
+    menu.separator().item(item)
 }
 
 /// The dot of an unread row, in the space of an icon.
@@ -337,10 +338,18 @@ fn scope_lead(state: &AppState, scope: &ScopeFilter, theme: &UsineTheme) -> Scop
 }
 
 /// An entry with a check while it is on. The menu stays open, so that filters can be combined.
-fn check_item(label: &str, on: bool, call: CommandCall) -> MenuItem {
-    MenuItem::new(label)
+fn check_item(state: &AppState, label: &str, on: bool, call: CommandCall) -> MenuItem {
+    with_shortcut(MenuItem::new(label), state, &call)
         .checked(on)
         .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(call.clone(), tx);
         })
+}
+
+/// Shows the key that runs `call`, the command of `item`.
+fn with_shortcut(item: MenuItem, state: &AppState, call: &CommandCall) -> MenuItem {
+    match state.commands.chord(call.clone()) {
+        Some(chord) => item.shortcut(chord.label()),
+        None => item,
+    }
 }

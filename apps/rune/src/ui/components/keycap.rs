@@ -72,6 +72,22 @@ pub fn with_shortcut_help(control: El, chord: Option<Chord>) -> El {
     }
 }
 
+/// How wide a menu grows for its rows: the longest label and status beside a key with every
+/// modifier.
+pub const MENU_MAX_WIDTH: f32 = 560.0;
+
+/// Shows `chord` at the end of `item`, the row of a menu, and tells assistive technology about it.
+pub fn with_menu_shortcut(item: El, chord: Option<Chord>, theme: &UsineTheme) -> El {
+    match chord {
+        Some(chord) => item
+            .gap(16.0)
+            .justify_between()
+            .child(keycaps(chord, theme))
+            .shortcut_hint(chord.label()),
+        None => item,
+    }
+}
+
 /// The system tooltip with the caps of [`keycaps`].
 pub fn tooltip_look(theme: &UsineTheme) -> HelpLook {
     let look = HelpLook::system(theme.kit.dark);

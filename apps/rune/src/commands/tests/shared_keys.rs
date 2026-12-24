@@ -163,6 +163,130 @@ fn assert_account_menu_shows(rt: &Runtime<AppState>, letters: [Option<&str>; 4])
     }
 }
 
+/// A menu of a page: its scene, the button that opens it, and some of its items with the commands
+/// that they run.
+type PageMenu = (
+    &'static str,
+    Option<&'static str>,
+    &'static [(&'static str, &'static str)],
+);
+
+const PAGE_MENUS: [PageMenu; 4] = [
+    (
+        "run-approval",
+        Some("run-page-actions-more"),
+        &[("run-page-more-cancel", "run.cancel")],
+    ),
+    (
+        "task",
+        Some("task-step-menu-btn-run-142"),
+        &[
+            ("step-menu-edit-run-again-run-142", "run.edit-and-run-again"),
+            ("step-menu-run-again-run-142", "run.run-again"),
+        ],
+    ),
+    (
+        "task",
+        Some("task-move-to-btn"),
+        &[("task-move-lane-working", "task.move:working")],
+    ),
+    (
+        "sidebar-conversations-filtered",
+        None,
+        &[
+            ("clear", "conversation.clear-filters"),
+            ("unread", "conversation.toggle-filter:unread"),
+            ("archived", "conversation.toggle-filter:archived"),
+        ],
+    ),
+];
+
+/// Catches a menu of a page that shows no key for a command that has one, on screen or to a screen
+/// reader, or that shows the key of another command.
+#[test]
+fn the_menus_of_a_page_show_the_keys_of_their_commands() {
+    let said = Said::default();
+    for (scene, button, items) in PAGE_MENUS {
+        let (mut rt, _sent) = open(scene, Value::Null);
+        let commands = &mut rt.state.commands;
+        let list = says(LIST, "List", &said).chord(chord("mod+j"));
+        commands.register_for(acme(), list.when(|_, _| false));
+        let shares = CommandCall::from(items[0].1);
+        commands.register_for(
+            acme(),
+            match shares.target {
+                Some(target) => {
+                    Command::on_target(shares.id, |_, _, _| {}).chord_on(chord("mod+j"), target)
+                }
+                None => says(shares.id, "Acme", &said).chord(chord("mod+j")),
+            },
+        );
+        rt.invalidate();
+        frame(&mut rt);
+        if let Some(button) = button {
+            rt.click(button);
+            frame(&mut rt);
+        }
+        for (index, (item, _)) in items.iter().enumerate() {
+            assert_item_shows(&rt, item, (index == 0).then_some('j'));
+        }
+
+        let letters = ['u', 'j', 't'];
+        let entries = letters.iter().zip(items);
+        let keymap = entries.map(|(letter, (_, call))| (format!("mod+{letter}"), json!(call)));
+        let config = OperatorConfig {
+            keymap: Value::Object(keymap.collect()),
+            ..Default::default()
+        };
+        load(&mut rt, Ok(config));
+        for (letter, (item, _)) in letters.into_iter().zip(items) {
+            assert_item_shows(&rt, item, Some(letter));
+        }
+    }
+}
+
+/// Catches a step of the task history that shows a key which acts on another run: the newest one,
+/// or the one in the drawer.
+#[test]
+fn a_step_shows_no_key_that_acts_on_another_run() {
+    let (mut rt, _sent) = open("task", json!({ "mod+j": "run.run-again" }));
+    for (run, drawer, letter) in [
+        ("run-142", None, Some('j')),
+        ("run-143", None, None),
+        ("run-142", Some("run-143"), None),
+    ] {
+        rt.update(|state, _| {
+            if let Some(drawer) = drawer {
+                state.open_run_drawer(drawer.to_owned());
+            }
+            let task = state.active_task.as_mut().expect("task");
+            task.step_menu_run = Some(run.to_owned());
+        });
+        frame(&mut rt);
+        assert_item_shows(&rt, &format!("step-menu-run-again-{run}"), letter);
+    }
+}
+
+/// Checks the letter that a menu item shows with ⌘ after its label, on screen and to a screen
+/// reader.
+fn assert_item_shows(rt: &Runtime<AppState>, key: &str, letter: Option<char>) {
+    let label = letter.map(|letter| chord(&format!("mod+{letter}")).label());
+    assert_eq!(shortcut_of(rt, key), json!(label), "{key}");
+    let elements = rt.elements();
+    let item = elements.iter().find(|e| e.key.as_deref() == Some(key));
+    let item = item.unwrap_or_else(|| panic!("missing {key}"));
+    let inside = elements.iter().filter(|e| e.path.starts_with(&item.path));
+    let texts: Vec<_> = inside.filter_map(|e| e.text.as_deref()).collect();
+    match letter {
+        Some(letter) => {
+            let last = texts.last().filter(|_| texts.len() > 1);
+            let shown = last.and_then(|text| text.chars().last());
+            assert_eq!(shown, Some(letter.to_ascii_uppercase()), "{key}: {texts:?}");
+        }
+        None => assert_eq!(texts.len(), 1, "{key}: {texts:?}"),
+    }
+}
+
 /// Catches a held key that goes on with another command once the first one changed the page.
 #[test]
 fn a_held_shared_key_stays_with_the_command_it_ran() {

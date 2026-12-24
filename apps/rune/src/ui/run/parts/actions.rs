@@ -1,6 +1,6 @@
 //! Contextual Run actions (`ActionPlan`, `PlannedAction`, primary/secondary/overflow bar).
 
-use rune::{Cursor, El, TextEdit, Tx, col, row, text};
+use rune::{Chord, Cursor, El, TextEdit, Tx, col, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Placement, Popover,
     SelectState,
@@ -14,6 +14,7 @@ use crate::commands::page::{self, PageButton, Takes};
 use crate::commands::{CommandId, ids};
 use crate::state::{AppState, RunEditFormState, RunEditIntent};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::{MENU_MAX_WIDTH, with_menu_shortcut};
 
 use super::{RUN_AGAIN_BLOCKED_NOTE, RunTarget, harness_label_for, inline_error_el};
 
@@ -232,6 +233,12 @@ impl RunTarget {
             Self::Drawer => ControlSize::Small,
         }
     }
+
+    /// The key that runs `command` on this run. While the drawer is open, the keys mean its run.
+    fn run_chord(self, state: &AppState, command: CommandId) -> Option<Chord> {
+        let in_reach = matches!(self, Self::Drawer) || state.run_drawer.is_none();
+        in_reach.then(|| state.commands.chord(command)).flatten()
+    }
 }
 
 /// Renders the contextual action bar (`Approve`, `Retry`, `Retry with current agent`, `Edit and
@@ -398,13 +405,16 @@ pub fn contextual_actions_el(
             {
                 let mut menu = col().w_full().gap(2.0);
                 for action in &plan.more {
-                    menu = menu.child(build_overflow_menu_item(action, run, target, busy, theme));
+                    menu = menu.child(build_overflow_menu_item(
+                        action, run, target, busy, state, theme,
+                    ));
                 }
                 Popover::new(format!("{prefix}-actions-more-popover"))
                     .anchor_key(more_key)
                     .placement(Placement::BottomEnd)
                     .gutter(4.0)
                     .min_width(184.0)
+                    .max_width(MENU_MAX_WIDTH)
                     .padding(4.0)
                     .open(true)
                     .on_close(move |s: &mut AppState| target.set_actions_more_open(s, false))
@@ -559,6 +569,7 @@ fn build_overflow_menu_item(
     run: &RunView,
     target: RunTarget,
     busy: bool,
+    state: &AppState,
     theme: &UsineTheme,
 ) -> El {
     let prefix = target.key_prefix();
@@ -592,13 +603,16 @@ fn build_overflow_menu_item(
         .child(
             text(action.label())
                 .font(theme.kit.ty.small_medium)
-                .color(ink),
+                .color(ink)
+                .nowrap()
+                .shrink_by(0.0),
         );
 
     if !refused {
         item = item.on_press_tx(planned_press(action, run, target));
     }
-    item
+    let chord = target.run_chord(state, action.command());
+    with_menu_shortcut(item, chord, theme)
 }
 
 fn planned_press(
