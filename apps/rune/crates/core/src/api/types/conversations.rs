@@ -160,7 +160,14 @@ impl ConversationMessageView {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TurnFailureView {
     Interrupted,
-    TurnError { message: String },
+    TurnError {
+        message: String,
+    },
+    /// The harness's usage limit, and when it resets if the harness said so.
+    LimitReached {
+        message: String,
+        resets_at: Option<String>,
+    },
     Unknown(String),
 }
 
@@ -172,12 +179,15 @@ impl TurnFailureView {
             .unwrap_or("Unknown");
         match tag {
             "Interrupted" => Self::Interrupted,
-            "TurnError" | "LimitReached" => Self::TurnError {
-                message: value
-                    .get("message")
+            "TurnError" => Self::TurnError {
+                message: str_field(value, "message"),
+            },
+            "LimitReached" => Self::LimitReached {
+                message: str_field(value, "message"),
+                resets_at: value
+                    .get("resetsAt")
                     .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
+                    .map(ToOwned::to_owned),
             },
             other => Self::Unknown(other.to_owned()),
         }
@@ -187,6 +197,7 @@ impl TurnFailureView {
         match self {
             Self::Interrupted => "Interrupted",
             Self::TurnError { .. } => "TurnError",
+            Self::LimitReached { .. } => "LimitReached",
             Self::Unknown(tag) => tag.as_str(),
         }
     }
@@ -220,6 +231,12 @@ pub struct ContextUsage {
 #[derive(Clone, Debug, PartialEq)]
 pub enum TurnStateView {
     Queued,
+    /// The turn hasn't started: its member's computer can't take it yet.
+    Waiting {
+        computer: String,
+        name: String,
+        since: String,
+    },
     Running {
         started_at: String,
     },
@@ -262,6 +279,11 @@ impl TurnStateView {
         let usage = || TurnUsage::deserialize(value.get("usage")?).ok();
         match tag {
             "Queued" => Self::Queued,
+            "Waiting" => Self::Waiting {
+                computer: str_field(value, "computer"),
+                name: str_field(value, "name"),
+                since: str_field(value, "since"),
+            },
             "Running" => Self::Running {
                 started_at: str_field(value, "startedAt"),
             },
@@ -296,6 +318,7 @@ impl TurnStateView {
     pub fn tag(&self) -> &str {
         match self {
             Self::Queued => "Queued",
+            Self::Waiting { .. } => "Waiting",
             Self::Running { .. } => "Running",
             Self::Succeeded { .. } => "Succeeded",
             Self::Failed { .. } => "Failed",
@@ -313,7 +336,10 @@ impl TurnStateView {
     }
 
     pub fn is_active(&self) -> bool {
-        matches!(self, Self::Queued | Self::Running { .. })
+        matches!(
+            self,
+            Self::Queued | Self::Waiting { .. } | Self::Running { .. }
+        )
     }
 }
 
@@ -341,7 +367,7 @@ impl TurnView {
     }
 
     pub fn is_active(&self) -> bool {
-        matches!(self.state_tag(), "Queued" | "Running")
+        matches!(self.state_tag(), "Queued" | "Waiting" | "Running")
     }
 
     pub fn parsed_state(&self) -> TurnStateView {
@@ -768,12 +794,25 @@ mod tests {
             TurnFailureView::from_value(&json!({
                 "_tag": "LimitReached",
                 "message": "usage limit reached",
-                "resetsAt": null
+                "resetsAt": "2026-12-10T15:45:00.000Z"
             })),
-            TurnFailureView::TurnError {
-                message: "usage limit reached".to_owned()
-            },
-            "a usage limit shows the harness's message, not its tag"
+            TurnFailureView::LimitReached {
+                message: "usage limit reached".to_owned(),
+                resets_at: Some("2026-12-10T15:45:00.000Z".to_owned()),
+            }
+        );
+        assert_eq!(
+            TurnStateView::from_value(&json!({
+                "_tag": "Waiting",
+                "computer": "laptop",
+                "name": "MacBook Pro",
+                "since": "2026-12-10T10:00:00Z"
+            })),
+            TurnStateView::Waiting {
+                computer: "laptop".to_owned(),
+                name: "MacBook Pro".to_owned(),
+                since: "2026-12-10T10:00:00Z".to_owned(),
+            }
         );
         assert_eq!(
             TurnStateView::from_value(&json!({

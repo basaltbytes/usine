@@ -50,6 +50,7 @@ pub(super) fn render_turn(
             || matches!(
                 turn.state,
                 TurnStateView::Queued
+                    | TurnStateView::Waiting { .. }
                     | TurnStateView::Running { .. }
                     | TurnStateView::Failed { .. }
                     | TurnStateView::Canceled { .. }
@@ -333,8 +334,11 @@ pub(super) fn render_turn_state_footer(
     theme: &UsineTheme,
 ) -> Option<El> {
     match &turn.state {
-        TurnStateView::Queued => {
-            let label = "Queued";
+        TurnStateView::Queued | TurnStateView::Waiting { .. } => {
+            let label = match &turn.state {
+                TurnStateView::Waiting { name, .. } => waiting_for_computer_label(name),
+                _ => "Queued".to_owned(),
+            };
             let confirming =
                 state.conversation_ui.confirm_cancel_turn.as_deref() == Some(turn.turn_id.as_str());
             let canceling = state

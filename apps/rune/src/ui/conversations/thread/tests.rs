@@ -901,3 +901,43 @@ fn composer_rejects_a_paste_over_the_combined_byte_limit_without_losing_the_firs
         if uploads.len() == 1 && uploads[0].name == "full.txt")
     );
 }
+
+#[test]
+fn a_turn_that_waits_for_a_computer_says_so_and_can_be_canceled() {
+    let (mut rt, mut commands) =
+        crate::ui::tests::build_scene_runtime("conversations-waiting-computer");
+    let shown = |rt: &Runtime<AppState>| {
+        rt.elements()
+            .into_iter()
+            .filter(|el| el.text.as_deref() == Some("Waiting for MacBook Pro to connect"))
+            .count()
+    };
+    assert_eq!(shown(&rt), 1, "the thread says it under the turn");
+
+    for key in ["turn-cancel-turn-2", "turn-confirm-cancel-turn-2"] {
+        let Some((x, y)) = rt.find(key) else {
+            panic!("a waiting turn has {key}");
+        };
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+    }
+    let canceled = std::iter::from_fn(|| commands.try_recv().ok()).any(|command| {
+        matches!(
+            command,
+            AppCommand::CancelConversationTurn { conversation_id, turn_id }
+                if conversation_id == "conv-1" && turn_id == "turn-2"
+        )
+    });
+    assert!(canceled);
+
+    rt.update(|state, _| {
+        state.route = Route::Overview;
+        state.conversation_panel.open = true;
+        state.conversation_panel.view = ConversationPanelView::Inbox;
+    });
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    assert_eq!(shown(&rt), 1, "the inbox says it on the conversation's row");
+}

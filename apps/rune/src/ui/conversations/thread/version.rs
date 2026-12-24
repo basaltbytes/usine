@@ -158,6 +158,10 @@ pub(super) fn turn_memo_version(
             5u8.hash(&mut hasher);
             raw.hash(&mut hasher);
         }
+        TurnStateView::Waiting { name, .. } => {
+            6u8.hash(&mut hasher);
+            name.hash(&mut hasher);
+        }
     }
 
     // Show all adds a panel disclosure without changing the enclosing tool or request.
