@@ -756,6 +756,7 @@ fn new_rule_saves_paused_with_project_scope_and_typed_filters() {
         BackendEvent::ConfigurationEntitySaved {
             kind: "rule".to_owned(),
             identifier: "explain".to_owned(),
+            save: replacement.save,
             result: Ok(serde_json::from_value(json!({"number": 13})).unwrap()),
         },
         &mut rune::Tx::at(0.0),

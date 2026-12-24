@@ -76,7 +76,7 @@ pub(super) fn append(
                     &id,
                     &options,
                     value.and_then(Value::as_str).unwrap_or_default(),
-                    ed.saving,
+                    ed.is_writing(),
                     move |s, selected| {
                         ensure_plugin_object(s).insert(name.clone(), selected.into());
                         s.entity_editor.changed();
@@ -91,7 +91,7 @@ pub(super) fn append(
                 toggle_switch(
                     &id,
                     checked,
-                    ed.saving,
+                    ed.is_writing(),
                     move |s| {
                         ensure_plugin_object(s).insert(name.clone(), (!checked).into());
                         s.entity_editor.changed();
@@ -173,7 +173,7 @@ fn text_field(
     TextInput::new(&edit)
         .width(None)
         .label(key.to_owned())
-        .read_only(state.entity_editor.saving)
+        .read_only(state.entity_editor.is_writing())
         .on_edit(move |s: &mut AppState| {
             s.entity_editor
                 .form_inputs

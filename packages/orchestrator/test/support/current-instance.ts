@@ -1,3 +1,4 @@
+import type { AgentFile } from "@usine/config/agent";
 import type { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { Effect, Layer, Stream } from "effect";
@@ -16,12 +17,12 @@ export const fixedInstance = (instance: LoadedInstance): CurrentInstance["Servic
 export const fixedInstanceLayer = (instance: LoadedInstance) =>
   Layer.succeed(CurrentInstance)(fixedInstance(instance));
 
-/** A fixed instance with `config` and no Agents or Loops, for Worker and engine tests. */
-export const fixedConfigLayer = (config: UsineConfig) =>
+/** A fixed instance with `config`, `agents`, and no Loops, for Worker and engine tests. */
+export const fixedConfigLayer = (config: UsineConfig, agents: ReadonlyArray<AgentFile> = []) =>
   fixedInstanceLayer(
     LoadedInstance.make({
       config,
-      agents: [],
+      agents,
       invalidAgents: [],
       loops: [],
       quarantinedLoops: [],

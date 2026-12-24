@@ -475,6 +475,7 @@ impl AppState {
                 self.reader_memory = reader;
                 self.board_ui.fold_overrides = folded_lanes.into_iter().collect();
             }
+            BackendEvent::PresenceLoaded(presence) => self.show_presence(presence),
             BackendEvent::OperatorConfigLoaded(config) => self.apply_operator_config(config, tx),
             BackendEvent::ConversationEventsLoaded {
                 conversation_id,
@@ -577,13 +578,15 @@ impl AppState {
             BackendEvent::ConfigurationEntitySaved {
                 kind,
                 identifier,
+                save,
                 result,
-            } => self.on_configuration_entity_saved(kind, identifier, result),
+            } => self.on_configuration_entity_saved(kind, identifier, save, result),
             BackendEvent::ConfigurationEntityDeleted {
                 kind,
                 identifier,
+                save,
                 result,
-            } => self.on_configuration_entity_deleted(kind, identifier, result),
+            } => self.on_configuration_entity_deleted(kind, identifier, save, result),
             BackendEvent::ConfigurationWritesLoaded(writes) => {
                 self.on_configuration_writes_loaded(writes);
             }

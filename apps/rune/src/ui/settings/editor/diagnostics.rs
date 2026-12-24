@@ -3,14 +3,13 @@
 use rune::{El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{ConfigFileError, ReloadPreflightCause};
-use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
+use usine_rune_core::commands::ConfigurationWriteError;
 
 use super::shell::{reload_entity_from_latest, source_language};
-use super::{format_agent_markdown, status_pill, unified_diff_view};
+use super::{EntityEditorConfig, format_agent_markdown, status_pill, unified_diff_view};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{Callout, Pill, surface_card};
-use crate::ui::markdown::sanitize_key_segment;
 
 fn stage_label(stage: &str) -> &str {
     match stage {
@@ -82,17 +81,19 @@ pub(super) fn render_quarantine_banner(error: &ConfigFileError, theme: &UsineThe
 /// Renders structured error / conflict diagnostics for a [`ConfigurationWriteError`].
 pub fn render_write_error_banner(
     state: &AppState,
-    kind: &str,
-    identifier: &str,
+    config: &EntityEditorConfig,
     err: &ConfigurationWriteError,
     theme: &UsineTheme,
 ) -> El {
-    let safe_id = sanitize_key_segment(&format!("{kind}-{identifier}"));
+    let slot = config.slot;
+    let ed = state.editor(slot);
+    let (kind, identifier) = (config.kind.as_str(), config.identifier.as_str());
+    let safe_id = config.safe_id();
     match err {
         ConfigurationWriteError::StaleRevision {
             expected, current, ..
         } => {
-            if state.entity_editor.creating {
+            if ed.creating {
                 let k = kind.to_owned();
                 let id = identifier.to_owned();
                 return col()
@@ -125,7 +126,7 @@ pub fn render_write_error_banner(
                                     ),
                             )
                             .child(
-                                Button::new(if state.entity_editor.create_probing {
+                                Button::new(if ed.create_probe.is_some() {
                                     "Refreshing…"
                                 } else {
                                     "Refresh head & retry"
@@ -134,16 +135,11 @@ pub fn render_write_error_banner(
                                 .variant(ButtonVariant::Outline)
                                 .control_size(ControlSize::Regular)
                                 .disabled(
-                                    state.entity_editor.saving
-                                        || state.entity_editor.create_probing,
+                                    ed.saving
+                                        || ed.create_probe.is_some(),
                                 )
                                 .on_press(move |s: &mut AppState| {
-                                    s.entity_editor.create_probing = true;
-                                    s.entity_editor.create_probe_error = None;
-                                    s.send(AppCommand::ProbeConfigurationEntity {
-                                        kind: k.clone(),
-                                        identifier: id.clone(),
-                                    });
+                                    s.probe_entity_name(k.clone(), id.clone());
                                 })
                                 .build(&theme.kit)
                                 .key(format!("entity-create-conflict-refresh-{safe_id}")),
@@ -188,22 +184,21 @@ pub fn render_write_error_banner(
                                 ),
                         )
                         .child({
-                            let k = kind.to_owned();
-                            let id = identifier.to_owned();
+                            let config = config.clone();
                             Button::new("Reload latest")
                                 .icon(&icons::REFRESH)
                                 .variant(ButtonVariant::Outline)
                                 .control_size(ControlSize::Regular)
-                                .disabled(state.entity_editor.saving)
+                                .disabled(ed.is_writing())
                                 .on_press(move |s: &mut AppState| {
-                                    reload_entity_from_latest(s, &k, &id);
+                                    reload_entity_from_latest(s, &config);
                                 })
                                 .build(&theme.kit)
                                 .key(format!("entity-conflict-reload-{safe_id}"))
                         }),
                 );
 
-            if state.entity_editor.conflict_deleted {
+            if ed.conflict_deleted {
                 card = card.child(
                     text("Deleted on server. Reload latest to clear the stale revision; your unsaved draft is preserved below.")
                         .key(format!("entity-conflict-deleted-{safe_id}"))
@@ -211,12 +206,8 @@ pub fn render_write_error_banner(
                         .color(theme.colors.text)
                         .wrap(),
                 );
-            } else if let Some(latest) = &state.entity_editor.conflict_latest {
-                let before_text = state
-                    .entity_editor
-                    .entity
-                    .as_ref()
-                    .map_or("", |e| e.text.as_str());
+            } else if let Some(latest) = &ed.conflict_latest {
+                let before_text = ed.entity.as_ref().map_or("", |e| e.text.as_str());
                 card = card.child(unified_diff_view(
                     &format!("entity-conflict-diff-{safe_id}"),
                     &format!(
@@ -237,14 +228,13 @@ pub fn render_write_error_banner(
                 );
             }
 
-            let unsaved = if state.entity_editor.text_mode {
-                state.entity_editor.source_input.text.clone()
-            } else if !state.entity_editor.form_value.is_null() {
+            let unsaved = if ed.text_mode {
+                ed.source_input.text.clone()
+            } else if !ed.form_value.is_null() {
                 if kind == "agent" {
-                    format_agent_markdown(&state.entity_editor.form_value)
+                    format_agent_markdown(&ed.form_value)
                 } else {
-                    serde_json::to_string_pretty(&state.entity_editor.form_value)
-                        .unwrap_or_default()
+                    serde_json::to_string_pretty(&ed.form_value).unwrap_or_default()
                 }
             } else {
                 String::new()

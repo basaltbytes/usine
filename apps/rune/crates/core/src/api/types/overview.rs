@@ -5,7 +5,8 @@ use serde_json::{Map, Value, json};
 
 use super::{
     Action, AttemptOutcomeView, AttemptSummaryView, AttentionRef, BoardItemLink, Can, FailureView,
-    LoopCan, Notice, ProjectView, RunSummaryView, UnconfirmedStopView, plain_text,
+    LoopCan, Notice, ProjectView, RunSummaryView, UnconfirmedStopView, UsageSummaryView,
+    plain_text,
 };
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -292,6 +293,9 @@ pub struct DeskView {
     pub workers: Vec<WorkerDeskView>,
     #[serde(default)]
     pub polls: Vec<PollStatusView>,
+    /// What the runs with a running attempt have used so far, over every attempt of each run.
+    #[serde(default)]
+    pub usage: UsageSummaryView,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

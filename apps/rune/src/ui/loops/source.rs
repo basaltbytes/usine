@@ -3,7 +3,7 @@ use rune_kit::Button;
 use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::AppCommand;
 
-use crate::state::{AppState, Route};
+use crate::state::{AppState, Destination, EditorSlot, Route};
 use crate::theme::{UsineTheme, icons};
 
 use super::{DrawerEditorMode, LoopsViewMode, PendingLeave};
@@ -14,8 +14,9 @@ pub(super) fn open(state: &mut AppState, identifier: &str) {
         return;
     }
     state.loops_ui.drawer_mode = DrawerEditorMode::Form;
-    state.entity_editor.open_for("loop", identifier, true);
-    state.entity_editor.text_mode = true;
+    let ed = &mut state.loops_ui.source;
+    ed.open_for("loop", identifier, true);
+    ed.text_mode = true;
     state.send(AppCommand::LoadConfigurationEntity {
         kind: "loop".into(),
         identifier: identifier.into(),
@@ -27,7 +28,7 @@ pub(super) fn view(state: &AppState, project: &str, theme: &UsineTheme) -> El {
         EditorLayout, EntityEditorConfig, entity_editor_shell, settings_page,
     };
 
-    let ed = &state.entity_editor;
+    let ed = &state.loops_ui.source;
     let permissions = ed.entity.as_ref().and_then(|entity| entity.can.as_ref());
     let writable = state.can_edit_entity("loop", Some(project));
     let loaded = state.loops_ui.view_mode == LoopsViewMode::Flow;
@@ -36,6 +37,7 @@ pub(super) fn view(state: &AppState, project: &str, theme: &UsineTheme) -> El {
         project: project.into(),
     };
     let config = EntityEditorConfig {
+        slot: EditorSlot::LoopSource,
         title: format!("{action} {}", ed.identifier),
         subtitle: Some("Edit the YAML frontmatter and Markdown prompt.".into()),
         file_path: None,
@@ -58,12 +60,13 @@ pub(super) fn view(state: &AppState, project: &str, theme: &UsineTheme) -> El {
         "Back to loops"
     })
     .icon(&icons::ARROW_LEFT)
-    .disabled(ed.saving || ed.deleting)
+    .disabled(ed.is_writing())
     .on_press(|s: &mut AppState| {
-        if s.entity_editor.dirty {
-            s.entity_editor.leave_guard = Some(crate::state::Destination::Route(s.route.clone()));
+        let ed = &mut s.loops_ui.source;
+        if ed.dirty {
+            ed.leave_guard = Some(Destination::Route(s.route.clone()));
         } else {
-            s.entity_editor.reset();
+            ed.reset();
         }
     })
     .build(&theme.kit)

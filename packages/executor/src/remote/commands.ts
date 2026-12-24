@@ -11,7 +11,7 @@ import {
   SSH_FAILURE,
 } from "@usine/agents/child-host";
 import type { SshDestination } from "@usine/core/worker";
-import { Effect, Redacted, Stream } from "effect";
+import { Effect, Record, Redacted, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import {
   allowlistedEnvironment,
@@ -108,6 +108,12 @@ interface ExecuteOptions {
   /** Applied to the SSH client's message before it goes into an error or a log. */
   readonly scrub?: (text: string) => string;
 }
+
+/** Returns `environment` as the values that `sendingShell` sends. */
+export const redactedValues = (
+  environment: Readonly<Record<string, string>>,
+): Readonly<Record<string, Redacted.Redacted<string>>> =>
+  Record.map(environment, (value) => Redacted.make(value));
 
 /**
  * Returns `shell` with `variables` added to the environment block that each command reads from

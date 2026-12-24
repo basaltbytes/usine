@@ -1,6 +1,8 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { HarnessModels } from "@usine/core/agent/capability";
+import { openai } from "@usine/core/agent/provider";
 import { ChildSession } from "@usine/core/agent/session";
 import { WorkerName } from "@usine/core/worker";
 import {
@@ -81,36 +83,47 @@ const ProbeConfig = Schema.fromJsonString(
   }),
 );
 
-const preflight = (model: string, credential: CredentialRoute) =>
+/** Runs the preflight of `model` over the bridges of `server`. */
+const readinessOver = (
+  server: Layer.Layer<OpenCodeServer>,
+  model: string,
+  credential: CredentialRoute,
+  modelPolicy: ProbeTarget["modelPolicy"],
+  effort: BrainSpec["effort"] = "low",
+) =>
+  Effect.gen(function* () {
+    const harnesses = yield* Harnesses;
+    const runtime = yield* harnesses.runtime(opencode.id);
+    return yield* runtime.preflight(
+      BrainSpec.make({ harness: Harness.make("opencode"), model: ModelId.make(model), effort }),
+      ProbeTarget.make({
+        host: LocalProcess.make(),
+        environment: { PATH: "/usr/bin:/bin" },
+        placement: "local",
+        credential,
+        worker: WorkerName.make("model-worker"),
+        machine: Option.none(),
+        modelPolicy,
+      }),
+    );
+  }).pipe(
+    Effect.provide(
+      Layer.unwrap(
+        Effect.map(openCodeRuntime, (runtime) =>
+          Harnesses.layerFrom(HarnessCatalog.make({ descriptors: [opencode] }), [runtime]),
+        ),
+      ).pipe(Layer.provide(server), Layer.provide(versionCommand)),
+    ),
+  );
+
+const preflight = (
+  model: string,
+  credential: CredentialRoute,
+  modelPolicy: ProbeTarget["modelPolicy"] = "refuse-unlisted",
+) =>
   Effect.gen(function* () {
     const server = yield* scriptedServer;
-    const readiness = yield* Effect.gen(function* () {
-      const harnesses = yield* Harnesses;
-      const runtime = yield* harnesses.runtime(opencode.id);
-      return yield* runtime.preflight(
-        BrainSpec.make({
-          harness: Harness.make("opencode"),
-          model: ModelId.make(model),
-          effort: "low",
-        }),
-        ProbeTarget.make({
-          host: LocalProcess.make(),
-          environment: { PATH: "/usr/bin:/bin" },
-          placement: "local",
-          credential,
-          worker: WorkerName.make("model-worker"),
-          machine: Option.none(),
-        }),
-      );
-    }).pipe(
-      Effect.provide(
-        Layer.unwrap(
-          Effect.map(openCodeRuntime, (runtime) =>
-            Harnesses.layerFrom(HarnessCatalog.make({ descriptors: [opencode] }), [runtime]),
-          ),
-        ).pipe(Layer.provide(server.layer), Layer.provide(versionCommand)),
-      ),
-    );
+    const readiness = yield* readinessOver(server.layer, model, credential, modelPolicy);
     const bridge = yield* server.bridge.pipe(Effect.timeoutOption("1 second"));
     return { readiness, target: Option.map(bridge, ({ target }) => target) };
   });
@@ -269,6 +282,74 @@ describe("OpenCode model check", () => {
       const { readiness } = yield* preflight("gpt-missing", "api-key");
       assert(readiness._tag === "HarnessUnavailableError");
       assert.include(readiness.message, 'OpenCode has no model "gpt-missing"');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "passes a model that OpenCode doesn't list when the caller allows it, with the list",
+    () =>
+      Effect.gen(function* () {
+        const { readiness } = yield* preflight("gpt-missing", "api-key", "report");
+        assert(readiness._tag === "HarnessReady");
+        assert.deepStrictEqual(
+          readiness.models,
+          Option.some(
+            HarnessModels.make({
+              harness: opencode.id,
+              provider: openai.id,
+              models: ["openai/gpt-test", "gpt-test"].map((model) => ModelId.make(model)),
+            }),
+          ),
+        );
+      }),
+  );
+
+  it.effect("refuses a provider without models even when the caller allows an unlisted model", () =>
+    Effect.gen(function* () {
+      const { readiness } = yield* preflight("opencode-go/gpt-test", "gateway-api-key", "report");
+      assert(readiness._tag === "HarnessUnavailableError");
+      assert.strictEqual(readiness.capability, "login");
+    }),
+  );
+
+  it.effect("reports only the models that OpenCode has turned on", () =>
+    Effect.gen(function* () {
+      const off = { ...listed, id: "gpt-off", enabled: false };
+      const read = Effect.fnUntraced(function* (
+        models: ReadonlyArray<Schema.Json>,
+        ...args: [model: string, policy: ProbeTarget["modelPolicy"], effort?: BrainSpec["effort"]]
+      ) {
+        const [model, policy, effort] = args;
+        const { layer } = yield* listingServer(models);
+        return yield* readinessOver(layer, model, "api-key", policy, effort);
+      });
+      const offered = Option.some(
+        HarnessModels.make({
+          harness: opencode.id,
+          provider: openai.id,
+          models: ["openai/gpt-test", "gpt-test"].map((model) => ModelId.make(model)),
+        }),
+      );
+
+      const missing = yield* read([listed, off], "gpt-missing", "report");
+      assert(missing._tag === "HarnessReady");
+      assert.deepStrictEqual(missing.models, offered);
+
+      const selected = yield* read([listed, off], "gpt-off", "report");
+      assert(selected._tag === "HarnessUnavailableError", "a turned-off model stays refused");
+      const alone = yield* read([off], "gpt-missing", "report");
+      assert(alone._tag === "HarnessUnavailableError", "a provider without models stays refused");
+      const effort = yield* read([listed], "gpt-test", "report", "max");
+      assert(effort._tag === "HarnessUnavailableError", "an unsupported effort stays refused");
+
+      for (const [model, level] of [
+        ["gpt-off", "low"],
+        ["gpt-test", "max"],
+      ] as const) {
+        const decision = yield* read([listed, off], model, "report-only", level);
+        assert(decision._tag === "HarnessReady", "a list without a check refuses no brain");
+        assert.deepStrictEqual(decision.models, offered);
+      }
     }).pipe(Effect.scoped),
   );
 

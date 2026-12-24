@@ -71,7 +71,7 @@ pub fn detail_view(
                 &worker_for_save,
                 WorkerMode::Edit,
             );
-            dispatch_entity_save(s, "worker", &worker_for_save, Some(payload), None);
+            dispatch_entity_save(s, payload);
         },
         theme,
     )

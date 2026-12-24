@@ -13,6 +13,7 @@ import type { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import { CodeHost, Executor, WorkerCapabilityError, WorkerMachines } from "../executor.ts";
 import { agentsHarnessProbe, type HarnessProbe } from "../harness-preflight.ts";
+import { modelHostFor } from "./listing-host.ts";
 import { DEFAULT_SSH, remoteCommandsFor } from "../remote/commands.ts";
 import type { RemoteGrant } from "../remote/machine.ts";
 import { remoteExecutorFor } from "../remote/remote.ts";
@@ -90,13 +91,26 @@ const makeSshExecutor = (options: SshExecutorOptions) =>
     // Worker names are distinct, so adding them can't fail.
     yield* Effect.forEach(options.workers, addWorker, { discard: true }).pipe(Effect.orDie);
 
-    // Probes with no extra environment; the harness login is on the machine or at its Gateway,
-    // or a provisioned machine's Attempts get an API key.
+    const credentials = yield* sshCredentialsFor(commands);
+    const attemptHomes = yield* attemptHomesFor(commands);
+    const attachments = yield* gatewayAttachmentsFor(commands, attemptHomes.hold, (machine) =>
+      reset.failed(machine.shell),
+    );
+    const modelHost = modelHostFor(catalog, commands, attachments.attachPreflight);
+    // Checks with no extra environment; the harness login is on the machine or at its Gateway,
+    // or a provisioned machine's Attempts get an API key. Only the model list gets a credential.
     const harnessProbe = (machine: SshMachine, shell: RemoteHost): HarnessProbe => {
-      const own = options.harnessReadiness?.(machine) ?? agentsHarnessProbe(harnesses, shell, {});
+      const own =
+        options.harnessReadiness?.(machine) ??
+        agentsHarnessProbe(harnesses, shell, {}, { modelHost: modelHost(machine, shell) });
       const keyed = (brain: BrainSpec) =>
         Option.map(provisionedApiKey(catalog, machine, brain), ({ provider }) => provider);
-      const external = agentsHarnessProbe(harnesses, shell, {}, "api-key");
+      const external = agentsHarnessProbe(
+        harnesses,
+        shell,
+        {},
+        { credential: "api-key", modelHost: modelHost(machine, shell) },
+      );
       const probe: HarnessProbe = (brain, login) =>
         Option.isSome(keyed(brain)) ? external(brain, login) : own(brain, login);
       return Option.match(machine.gateway, {
@@ -110,15 +124,15 @@ const makeSshExecutor = (options: SshExecutorOptions) =>
             probe,
             shell,
             keyed,
-            agentsHarnessProbe(harnesses, shell, {}, "gateway"),
+            agentsHarnessProbe(
+              harnesses,
+              shell,
+              {},
+              { credential: "gateway", modelHost: modelHost(machine, shell) },
+            ),
           ),
       });
     };
-    const credentials = yield* sshCredentialsFor(commands);
-    const attemptHomes = yield* attemptHomesFor(commands);
-    const attachments = yield* gatewayAttachmentsFor(commands, attemptHomes.hold, (machine) =>
-      reset.failed(machine.shell),
-    );
     const containers = yield* sshContainersFor(commands, options.instance, options.instanceId);
     const verifyMachine = sshMachinePreflightFor(catalog, commands, harnessProbe, containers);
     const forgetConnection = Effect.fn("SshExecutor.forgetReleasedConnection")(function* (

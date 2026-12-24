@@ -1,3 +1,4 @@
+import { AgentModelWarnings } from "./model-warnings.ts";
 import { StreamName } from "@usine/core/plugin";
 import { InstancePath, ConfigurationEntityId } from "@usine/core/configuration";
 import { AgentName } from "@usine/core/agent";
@@ -43,6 +44,7 @@ export class AgentSummaryView extends Schema.Class<
   model: ModelId,
   /** The reasoning effort of the Agent's sessions. */
   effort: Effort,
+  modelWarnings: AgentModelWarnings,
 }) {}
 
 /** A Worker with its kind, capacity, and slot usage; its preflight results are left out. */

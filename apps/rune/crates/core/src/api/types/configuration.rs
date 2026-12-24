@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    ConfigurationEntityCan, ConfigurationRevisionCan, LoopCan, MachineView, PermissionScope,
-    PreflightCheckView, ProvisioningPauseView, WorkerCan, WorkerSlots,
+    ConfigurationEntityCan, ConfigurationRevisionCan, LoopCan, MachineView, Message,
+    PermissionScope, PreflightCheckView, ProvisioningPauseView, WorkerCan, WorkerSlots,
 };
 
 /// The parsed instance configuration and runtime pause state from `GET /api/configuration`.
@@ -417,7 +417,7 @@ pub struct QuarantinedLoopView {
 }
 
 /// A parsed rostered agent summary in [`ConfigurationView`].
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentConfigSummary {
     pub name: String,
@@ -430,6 +430,9 @@ pub struct AgentConfigSummary {
     pub persona: String,
     #[serde(default)]
     pub loops: Vec<String>,
+    /// One warning for each of the agent's models that no connected worker offers.
+    #[serde(default)]
+    pub model_warnings: Vec<Message>,
 }
 
 /// A GitHub label's observed status in one repository.

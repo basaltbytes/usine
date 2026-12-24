@@ -424,7 +424,7 @@ const reporting = (id: Harness): HarnessRuntime => ({
   id,
   stop: () => Effect.void,
   complete: () => Effect.die(new Error("The test runs no completion")),
-  preflight: checkedPreflight(() => Effect.void),
+  preflight: checkedPreflight(() => Effect.succeedNone),
   open: openWithTools((opened, _start, _policy, served) =>
     Effect.fail(
       AgentResultError.make({

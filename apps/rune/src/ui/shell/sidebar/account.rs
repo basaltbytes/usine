@@ -10,7 +10,7 @@ use crate::state::{AppState, Route};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{MENU_MAX_WIDTH, keycaps};
 use crate::ui::shell::{instance_name, shows_shell};
-use crate::ui::{connections, updates};
+use crate::ui::{app_settings, connections, updates};
 
 const ROW: &str = "sidebar-account";
 
@@ -132,6 +132,15 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         None,
         ids::CONNECTIONS_OPEN,
     ));
+    if app_settings::has_rows(state) {
+        entries.push(item(
+            "settings",
+            "Settings…",
+            &icons::GEAR,
+            None,
+            ids::SETTINGS_OPEN,
+        ));
+    }
     entries.push(item(
         "updates",
         update.label,

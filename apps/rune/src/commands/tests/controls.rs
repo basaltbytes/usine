@@ -52,6 +52,7 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
         &[
             ("sidebar-account-menu-item-tokens", "nav.tokens"),
             ("sidebar-account-menu-item-connections", "connections.open"),
+            ("sidebar-account-menu-item-settings", "settings.open"),
             ("sidebar-account-menu-item-updates", "updates.open"),
             ("sidebar-account-menu-item-sign-out", "account.sign-out"),
         ],

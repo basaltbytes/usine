@@ -385,8 +385,17 @@ pub struct PersistedConfig {
     pub active_connection_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update_channel: Option<UpdateChannel>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_badge: Option<bool>,
     #[serde(skip)]
     pub operator: OperatorConfig,
+}
+
+/// How the app shows itself outside its window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Presence {
+    /// Whether the Dock icon or taskbar button shows how many entries need the operator.
+    pub app_badge: bool,
 }
 
 /// What the operator writes in `config.json` by hand. The app reads it and never edits it.
@@ -450,6 +459,13 @@ impl PersistedConfig {
             self.folded_sidebar.insert(key);
         } else {
             self.folded_sidebar.remove(&key);
+        }
+    }
+
+    /// Returns how the app shows itself outside its window. The badge is on by default.
+    pub fn presence(&self) -> Presence {
+        Presence {
+            app_badge: self.app_badge.unwrap_or(true),
         }
     }
 

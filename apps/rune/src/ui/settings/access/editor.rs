@@ -3,7 +3,7 @@ use super::{
     resolve_member_login, role_label, role_tone, serialize_binding_value, write_binding_draft,
 };
 use crate::commands::ids;
-use crate::state::{AppState, Route};
+use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{Pill, compact_empty_state, surface_card};
 use crate::ui::settings::editor::{
@@ -28,7 +28,6 @@ pub(super) fn binding_create_panel(
     let identifier = state.entity_editor.identifier.clone();
     let default_proj = project.map(ToOwned::to_owned);
     let save_proj = default_proj.clone();
-    let save_id = identifier.clone();
 
     let form = binding_form_body(state, &identifier, project, theme);
 
@@ -63,14 +62,10 @@ pub(super) fn binding_create_panel(
         "",
         form,
         move |s: &mut AppState| {
-            let id = if save_id.is_empty() {
-                s.entity_editor.identifier.clone()
-            } else {
-                save_id.clone()
-            };
+            let id = s.entity_editor.identifier.clone();
             let value = serialize_binding_value(s, &id, save_proj.as_deref());
             s.entity_editor.form_value = value.clone();
-            dispatch_entity_save(s, "binding", &id, Some(value), None);
+            dispatch_entity_save(s, value);
         },
         |s: &mut AppState, _| s.entity_editor.reset(),
         theme,
@@ -93,6 +88,7 @@ pub(super) fn binding_detail_page(
     };
 
     let cfg = EntityEditorConfig {
+        slot: EditorSlot::Settings,
         title: binding.to_owned(),
         subtitle: None,
         file_path: Some(format!("binding:{binding}")),
@@ -121,7 +117,7 @@ pub(super) fn binding_detail_page(
         move |s: &mut AppState| {
             let value = serialize_binding_value(s, &save_binding, save_project.as_deref());
             s.entity_editor.form_value = value.clone();
-            dispatch_entity_save(s, "binding", &save_binding, Some(value), None);
+            dispatch_entity_save(s, value);
         },
         theme,
     )
@@ -196,7 +192,7 @@ fn binding_form_body(
     default_project: Option<&str>,
     theme: &UsineTheme,
 ) -> El {
-    let disabled = state.entity_editor.saving || !state.is_admin();
+    let disabled = state.entity_editor.is_writing() || !state.is_admin();
     let draft = resolve_binding_draft(state, identifier, default_project);
 
     // 1. Read-only Name field

@@ -2,7 +2,7 @@
 
 use rune::Tx;
 
-use super::{AppState, ConversationPanelView, PendingConnectionSwitch, Route};
+use super::{AppState, ConversationPanelView, EditorSlot, PendingConnectionSwitch, Route};
 use crate::commands::{CommandCall, CommandScope};
 use crate::ui::loops::{self, PendingLeave};
 
@@ -124,8 +124,10 @@ impl AppState {
         {
             loops::discard_flow_changes(self);
             self.open_destination(destination);
-        } else if let Some(destination) = self.entity_editor.leave_guard.take() {
-            self.entity_editor.dirty = false;
+        } else if let Some(slot) = self.held_editor()
+            && let Some(destination) = self.editor_mut(slot).leave_guard.take()
+        {
+            self.editor_mut(slot).dirty = false;
             self.open_destination(destination);
         }
     }
@@ -141,7 +143,7 @@ impl AppState {
     }
 
     /// Opens `destination` without checking for unsaved edits.
-    fn open_destination(&mut self, destination: Destination) {
+    pub(super) fn open_destination(&mut self, destination: Destination) {
         match destination {
             Destination::Route(route) => self.navigate(route),
             Destination::Loop { project, name } => {
@@ -160,13 +162,16 @@ impl AppState {
     /// Returns whether unsaved edits hold `destination` back. The guard then opens it once the
     /// operator discards the edits.
     pub(super) fn guard_leave(&mut self, destination: &Destination) -> bool {
+        let edited = EditorSlot::ALL
+            .into_iter()
+            .find(|slot| self.leaving_loses_edits(*slot));
         let leaves = match destination {
             Destination::Route(route) => self.route != *route,
             // The editor of a loop's source covers the drawer, and the drawer of another loop
             // replaces the text in this one. The page keeps its other drafts.
             Destination::Loop { project, name } => {
                 !matches!(&self.route, Route::Loops { project: open } if open == project)
-                    || self.entity_editor.has_unsaved_changes()
+                    || edited.is_some()
                     || self.loops_ui.is_yaml_dirty()
                         && self.loops_ui.drawer_loop.as_ref() != Some(name)
             }
@@ -177,7 +182,7 @@ impl AppState {
         let loops = matches!(self.route, Route::Loops { .. })
             && leaves
             && self.loops_ui.has_unsaved_changes();
-        if !loops && !self.entity_editor.has_unsaved_changes() {
+        if !loops && edited.is_none() {
             return false;
         }
         self.palette_open = false;
@@ -186,8 +191,8 @@ impl AppState {
         self.tray_confirm_cancel = None;
         if loops {
             self.loops_ui.leave_guard = Some(PendingLeave::To(destination.clone()));
-        } else if leaves {
-            self.entity_editor.leave_guard = Some(destination.clone());
+        } else if leaves && let Some(slot) = edited {
+            self.editor_mut(slot).leave_guard = Some(destination.clone());
         }
         true
     }

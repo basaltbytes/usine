@@ -10,7 +10,7 @@ use usine_rune_core::api::types::{ConfigProjectView, LabelStateView, RepositoryC
 use usine_rune_core::flow::parse_hex_rgb;
 
 use crate::commands::ids;
-use crate::state::{AppState, Route};
+use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, rgb};
 use crate::ui::components::{
     Pill, compact_empty_state, github_label_chip, mono_chip, repository_mark_with_pixels,
@@ -150,7 +150,7 @@ fn repository_identity_header(state: &AppState, repository: &str, theme: &UsineT
 fn repository_form_card(state: &AppState, repository: &str, theme: &UsineTheme) -> El {
     let ed = &state.entity_editor;
     let safe_repo = sanitize_key_segment(repository);
-    let busy = ed.saving;
+    let busy = ed.is_writing();
 
     let tags_key = "repository.tags".to_owned();
     let current_tags = form_repo_tags(&ed.form_value);
@@ -617,6 +617,7 @@ fn repository_detail_page(
     }
 
     let cfg = EntityEditorConfig {
+        slot: EditorSlot::Settings,
         title: canonical_name.to_owned(),
         subtitle: None,
         file_path: None,
@@ -645,7 +646,7 @@ fn repository_detail_page(
         form_body,
         move |s: &mut AppState| {
             let payload = build_repository_json(&s.entity_editor.form_value, &repo_for_save);
-            dispatch_entity_save(s, "repository", &repo_for_save, Some(payload), None);
+            dispatch_entity_save(s, payload);
         },
         theme,
     );

@@ -4,6 +4,17 @@ import { UnknownModelError, UnsupportedEffortError } from "../../runtime.ts";
 import { claude } from "./descriptor.ts";
 import type { ClaudeModelInfo, ClaudeQueryOptions } from "./sdk.ts";
 
+/**
+ * Returns every model name that `checkClaudeModel` accepts from `models`: each entry's value, such
+ * as the alias `opus`, and the model that it resolves to.
+ */
+export const claudeModelNames = (
+  models: ReadonlyArray<Pick<ClaudeModelInfo, "value" | "resolvedModel">>,
+): ReadonlyArray<string> =>
+  models.flatMap(({ value, resolvedModel }) =>
+    resolvedModel === undefined ? [value] : [value, resolvedModel],
+  );
+
 /** Checks the requested model and the effort level sent to Claude Code before the first prompt. */
 export const checkClaudeModel = Effect.fn("ClaudeRuntime.checkModel")(function* (
   models: ReadonlyArray<ClaudeModelInfo>,

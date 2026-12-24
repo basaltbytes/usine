@@ -8,8 +8,10 @@ import { TokenCount, UsdAmount } from "@usine/core/agent/session";
 import type { RunId } from "@usine/core/run";
 import { type ItemRunHistory, type RunSummary, RunUsageSource } from "@usine/engine/run-reader";
 import { Array as Arr, Option, Order } from "effect";
-import type { AttemptView } from "@usine/api/run";
+import type { AttemptView, SessionUsageView } from "@usine/api/run";
 import { UsageCostView, RunUsageView, TaskPoolUsageView, TaskUsageView } from "@usine/api/run";
+import { CostSummaryView, PoolTokensView, UsageSummaryView } from "@usine/api/statistics";
+import { sum } from "../statistics/window.ts";
 
 /** The members of one billing pool, with the pool as `declaredPool` resolves it. */
 interface PoolGroup<A> {
@@ -51,6 +53,45 @@ export const priced = (
     onNone: () => null,
     onSome: (value) => UsageCostView.make({ usd: value, estimate: pool.billing !== "metered" }),
   });
+
+/**
+ * Sums the tokens and prices of `units`, each the sessions of one Run or Attempt, and the tokens
+ * per pool of `pools`. A unit is priced if it has a session and each of its sessions has a price.
+ */
+export const usageSummary = (
+  pools: ReadonlyArray<PoolDescriptor>,
+  units: ReadonlyArray<ReadonlyArray<SessionUsageView>>,
+): UsageSummaryView => {
+  const sessions = units.flat();
+  const tokens = sum(sessions.map((session) => session.tokens));
+  const pricedUnits = units.filter(
+    (unit) => unit.length > 0 && unit.every(({ cost }) => cost !== null),
+  );
+  const usd = sum(
+    pricedUnits.flatMap((unit) => unit.flatMap(({ cost }) => (cost === null ? [] : [cost.usd]))),
+  );
+  return UsageSummaryView.make({
+    measured: units.length,
+    tokens: TokenCount.make(tokens),
+    meanTokens: units.length === 0 ? null : TokenCount.make(Math.round(tokens / units.length)),
+    pools: poolGroups(pools, sessions).map(({ pool, members }) =>
+      PoolTokensView.make({
+        pool: pool.id,
+        label: pool.label,
+        tokens: TokenCount.make(sum(members.map((session) => session.tokens))),
+      }),
+    ),
+    cost:
+      pricedUnits.length === 0
+        ? null
+        : CostSummaryView.make({
+            usd: UsdAmount.make(usd),
+            meanUsd: UsdAmount.make(usd / pricedUnits.length),
+            estimate: pricedUnits.some((unit) => unit.some(({ cost }) => cost?.estimate === true)),
+            priced: pricedUnits.length,
+          }),
+  });
+};
 
 /**
  * Sums the Attempt time, tokens, and cost of a Task's `runs` per pool of `pools`. Pools sum sessions

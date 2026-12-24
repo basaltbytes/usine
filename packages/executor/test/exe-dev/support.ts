@@ -1,6 +1,7 @@
 // @stub-spawner
 import { singleAttemptWindows } from "../windows.ts";
 import { harnessesLive } from "@usine/agents/harness/node";
+import { CODEX_CLI_VERSION } from "@usine/agents/preflight";
 import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto } from "@effect/platform-node";
 import { type ChildProcess, ChildProcessSpawner, type CommandLine } from "effect/process";
@@ -27,6 +28,7 @@ import { GitHubIntegration, IntegrationName } from "../../src/exe-dev/model.ts";
 import { Deferred, Effect, Layer, Option, Redacted, Ref, Sink, Stream } from "effect";
 
 import { claudeVersionOutput } from "../claude-code.ts";
+import { type ListedModels, modelListHandle, oneShotHandle, startsModelList } from "../handles.ts";
 
 /** Returns the command's arguments with any `Redacted` value revealed. */
 const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
@@ -76,7 +78,6 @@ export const TEST_AGENT = Agent.make({
   persona: AgentPersona.make("Implement the task."),
 });
 const INTEGRATION = IntegrationName.make("usine-acme-demo");
-const encoder = new TextEncoder();
 export const SSH_ENVIRONMENT_ALLOWLIST = new Set([
   "HOME",
   "LANG",
@@ -97,6 +98,10 @@ interface FakeSshState {
   failWorktreeRm: boolean;
   /** Whether the VM's Claude Code reports a subscription login. */
   claudeLoggedIn: boolean;
+  /** The models that each harness lists on the VM; a harness without them lists none. */
+  models: ListedModels;
+  /** Whether exe.dev's test of the GitHub integration fails. */
+  failIntegration: boolean;
   /** The remote operation that hangs until its SSH client is killed. */
   hangPreparation: "none" | "clone" | "checkout";
   parked: boolean;
@@ -114,24 +119,6 @@ interface FakeSshState {
   /** Called each time `gh` lists Item 42's conversation comments, before it responds. */
   onIssueComments: () => void;
 }
-
-const oneShotHandle = (stdout: string, exitCode: number, stderr = "") => {
-  const stdoutBytes = encoder.encode(stdout);
-  const stderrBytes = encoder.encode(stderr);
-  return ChildProcessSpawner.makeHandle({
-    pid: ChildProcessSpawner.ProcessId(1),
-    stdin: Sink.drain,
-    stdout: stdout.length === 0 ? Stream.empty : Stream.make(stdoutBytes),
-    stderr: stderr.length === 0 ? Stream.empty : Stream.make(stderrBytes),
-    all: Stream.make(stdoutBytes, stderrBytes),
-    exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
-    isRunning: Effect.succeed(false),
-    kill: () => Effect.void,
-    getInputFd: () => Sink.drain,
-    getOutputFd: () => Stream.empty,
-    unref: Effect.succeed(Effect.void),
-  });
-};
 
 const hangingHandle = Effect.gen(function* () {
   const exit = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
@@ -167,6 +154,8 @@ export const fakeSsh = (sweepMode: SweepMode = "valid") => {
     commands: [],
     failWorktreeRm: false,
     claudeLoggedIn: true,
+    models: {},
+    failIntegration: false,
     hangPreparation: "none",
     parked: false,
     failAttach: false,
@@ -183,6 +172,9 @@ export const fakeSsh = (sweepMode: SweepMode = "valid") => {
       if (command._tag !== "StandardCommand") return yield* Effect.die("unexpected pipeline");
       state.commands.push(command);
       const line = remoteLine(command);
+      if (startsModelList(line)) return yield* modelListHandle(command, line, state.models);
+      if (state.failIntegration && plainArgs(command).join(" ").includes("integrations test"))
+        return oneShotHandle("", 1, "the integration has no access");
       if (state.failStop && line.startsWith("exec 'sh' '-c'")) {
         return oneShotHandle("", 255, "remote stop request lost");
       }
@@ -224,6 +216,8 @@ export const fakeSsh = (sweepMode: SweepMode = "valid") => {
       if (line === "exec 'cat' '/proc/meminfo'")
         return oneShotHandle("MemTotal:        8074035 kB\nSwapTotal:       2097148 kB\n", 0);
       if (line === "exec 'claude' '--version'") return oneShotHandle(claudeVersionOutput, 0);
+      if (line.startsWith("exec 'codex' ") && line.endsWith(" '--version'"))
+        return oneShotHandle(`codex-cli ${CODEX_CLI_VERSION}\n`, 0);
       if (line === "exec 'claude' 'auth' 'status' '--json'") {
         const json2 = jsonKey({
           loggedIn: state.claudeLoggedIn,
