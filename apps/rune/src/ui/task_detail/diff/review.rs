@@ -1,9 +1,10 @@
-use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, col, icon, row, text};
+use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover, ScrollBar, TextArea};
 use usine_rune_core::api::types::TurnStateView;
 
+use crate::commands::ids;
 use crate::state::review::{Note, QUESTION, TaskReview};
-use crate::state::{AppState, ConversationPanelView, TaskState, relative_time};
+use crate::state::{AppState, TaskState, relative_time};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::status_badge;
 use crate::ui::markdown::plain_markdown_el;
@@ -206,9 +207,9 @@ pub(in crate::ui::task_detail) fn mount(
         row().w_full().justify_end().child(
             Button::new("Open conversation")
                 .control_size(ControlSize::Small)
-                .on_press(move |s: &mut AppState| {
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     close(s);
-                    s.open_conversation_panel(ConversationPanelView::Thread(id.clone()));
+                    s.follow_link(ids::SUPERVISOR_OPEN.on(id.as_str()), tx);
                 })
                 .build(&theme.kit)
                 .key("review-open-conversation"),

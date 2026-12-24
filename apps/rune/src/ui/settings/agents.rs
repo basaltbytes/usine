@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use usine_rune_core::api::types::{AgentConfigSummary, ConfigurationCapabilitiesView};
 
 use inspector::effort_tone;
-pub(crate) use inspector::{entries as inspector_entries, open_loop};
+pub(crate) use inspector::{entries as inspector_entries, loop_project_target};
 pub use list::list_view;
 
 const FALLBACK_EFFORTS: &[&str] = &["off", "minimal", "low", "medium", "high", "xhigh", "max"];

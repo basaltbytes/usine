@@ -5,7 +5,8 @@
 mod editor;
 mod grants;
 
-use crate::state::{AppState, Route};
+use crate::commands::binding_target;
+use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Column, data_table, empty_state};
 use crate::ui::markdown::sanitize_key_segment;
@@ -15,7 +16,7 @@ use crate::ui::settings::editor::{
 use crate::ui::settings::tabs::{instance_settings_tabs, project_settings_tabs};
 use editor::{binding_create_panel, binding_detail_page};
 use grants::{allowed_calls_card, standing_grants_card};
-use rune::{Color, Cursor, El, col, icon, row, text};
+use rune::{Color, Cursor, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde_json::Value;
 use usine_rune_core::api::types::{PermissionScope, RoleBindingView};
@@ -418,15 +419,7 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
         let mut rows = Vec::new();
         for binding in &bindings {
             let (member_text, enrolled) = resolve_member_login(state, binding.member);
-            let target_route = match project {
-                Some(p) => Route::ProjectBinding {
-                    project: p.to_owned(),
-                    binding: binding.name.clone(),
-                },
-                None => Route::InstanceBinding {
-                    binding: binding.name.clone(),
-                },
-            };
+            let command = binding_target(project, &binding.name);
             let safe_name = sanitize_key_segment(&binding.name);
             let tr = table.row(
                 row()
@@ -437,7 +430,9 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .hover_fill(theme.colors.surface.alpha(0.45))
-                    .on_press(move |s: &mut AppState| s.request_navigate(target_route.clone())),
+                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                        s.follow_link(command.clone(), tx);
+                    }),
                 [
                     col().child(
                         text(binding.name.clone())

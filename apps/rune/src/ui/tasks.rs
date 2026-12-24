@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use rune::{
-    Align, Cursor, El, GrowthSpec, LiveText, ScrollSpec, Span, col, el, icon, memo, row, text,
+    Align, Cursor, El, GrowthSpec, LiveText, ScrollSpec, Span, Tx, col, el, icon, memo, row, text,
 };
 use rune_kit::{Placement, Popover, ScrollBar, TextInput};
 use usine_rune_core::api::types::{
@@ -20,7 +20,7 @@ use usine_rune_core::api::types::{
 };
 
 use crate::state::{
-    AppState, Route, duration_label_web, format_cost, format_tokens, full_time_label, relative_time,
+    AppState, duration_label_web, format_cost, format_tokens, full_time_label, relative_time,
 };
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
@@ -157,7 +157,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
             &project.repositories,
             selected_repo,
             theme,
-            select_repository,
+            |state, project, repository, _| select_repository(state, project, repository),
         )
     });
     if filtered.is_empty() {
@@ -361,7 +361,7 @@ pub(super) fn repository_filter_strip(
     repositories: &[String],
     selected: Option<&str>,
     theme: &UsineTheme,
-    on_select: fn(&mut AppState, &str, Option<&str>),
+    on_select: fn(&mut AppState, &str, Option<&str>, &mut Tx),
 ) -> El {
     let mut strip = row()
         .key("tasks-repo-filter")
@@ -376,7 +376,7 @@ pub(super) fn repository_filter_strip(
         None,
         selected.is_none(),
         theme,
-        move |s| on_select(s, &pid_all, None),
+        move |s, tx| on_select(s, &pid_all, None, tx),
     ));
 
     for repo in repositories {
@@ -388,7 +388,7 @@ pub(super) fn repository_filter_strip(
             Some(repo),
             active,
             theme,
-            move |s| on_select(s, &pid_repo, Some(&repo_val)),
+            move |s, tx| on_select(s, &pid_repo, Some(&repo_val), tx),
         ));
     }
 
@@ -400,7 +400,7 @@ fn repo_filter_pill(
     repo_mark: Option<&str>,
     active: bool,
     theme: &UsineTheme,
-    on_press: impl Fn(&mut AppState) + 'static,
+    on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
     let mut pill = Pill::choice(repo_mark.unwrap_or("All"), active, theme);
     if let Some(repo) = repo_mark {
@@ -414,7 +414,7 @@ fn repo_filter_pill(
     pill.build(theme)
         .key(format!("tasks-repo-pill-{}", repo_mark.unwrap_or("all")))
         .cursor(Cursor::Pointer)
-        .on_press(on_press)
+        .on_press_tx(on_press)
 }
 
 fn totals_line(totals: &TaskTotals, theme: &UsineTheme) -> El {

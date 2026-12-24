@@ -1,7 +1,7 @@
 use rune::{ElementInfo, Runtime};
 
 use super::{SIZES, ancestors, keyed, mount_scene};
-use crate::state::{AppState, ConversationPanelView, Route, scenes};
+use crate::state::{AppState, Route, scenes};
 use crate::theme::{UsineTheme, raised_shadow};
 
 pub(super) fn check_surfaces(
@@ -107,7 +107,7 @@ fn conversation_panel_uses_the_floating_surface() {
     for size in SIZES {
         let (rt, _rx) = mount_scene("conversations", size, |state| {
             state.route = Route::Overview;
-            state.open_conversation_panel(ConversationPanelView::Inbox);
+            state.toggle_conversation_panel();
         });
         let elements = rt.elements();
         assert_eq!(keyed(&elements, "conv-panel").role, "dialog");

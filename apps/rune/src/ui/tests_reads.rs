@@ -2,7 +2,9 @@ use rune::{Runtime, Tx};
 use usine_rune_core::commands::{AppCommand, BackendEvent, ReadError, TaskKey};
 
 use super::tests_layout::mount_scene;
+use crate::commands::page_call;
 use crate::state::{AppState, Route, RunState};
+use crate::ui::tests::open_page;
 
 const SIZE: (f32, f32) = (1360.0, 860.0);
 
@@ -109,10 +111,10 @@ fn returning_to_agents_shows_the_saved_configuration_read_time() {
         .last_updated
         .clone()
         .expect("capabilities read time");
-    rt.update(|s, tx| s.request_navigate_tx(Route::Overview, tx));
+    rt.update(|s, tx| assert!(s.run_command(page_call(&Route::Overview), tx)));
     rt.frame(0.0);
     assert_eq!(rt.state.route, Route::Overview);
-    rt.update(|s, tx| s.request_navigate_tx(Route::Agents, tx));
+    rt.update(|s, tx| assert!(s.run_command(page_call(&Route::Agents), tx)));
     assert_eq!(rt.state.refresh.last_updated.as_ref(), Some(&time));
     rt.invalidate();
     rt.frame(0.0);
@@ -413,18 +415,24 @@ fn refresh_warnings_do_not_follow_navigation_or_late_responses() {
     poll_at(&mut rt, 61.0);
     assert!(status(&rt).contains("board unavailable"));
     rt.update(|s, tx| {
-        s.navigate(Route::Tasks {
-            project: "core".into(),
-        });
+        open_page(
+            s,
+            Route::Tasks {
+                project: "core".into(),
+            },
+        );
         s.apply_backend_event(fail(), tx);
     });
     poll_at(&mut rt, 122.0);
     assert!(!status(&rt).contains("board unavailable"));
 
     rt.update(|s, tx| {
-        s.navigate(Route::Board {
-            project: "core".into(),
-        });
+        open_page(
+            s,
+            Route::Board {
+                project: "core".into(),
+            },
+        );
         s.apply_backend_event(
             BackendEvent::ProjectLoadFailed {
                 project: "core".into(),
@@ -446,16 +454,22 @@ fn returning_to_a_cached_projection_restores_its_own_timestamp() {
         s.refresh
             .tasks_updated
             .insert("core".into(), "10:12:34".into());
-        s.navigate(Route::Tasks {
-            project: "core".into(),
-        });
+        open_page(
+            s,
+            Route::Tasks {
+                project: "core".into(),
+            },
+        );
     });
     rt.frame(0.0);
     assert!(status(&rt).starts_with("Last updated 10:12:34"));
     rt.update(|s, _| {
-        s.navigate(Route::Board {
-            project: "core".into(),
-        })
+        open_page(
+            s,
+            Route::Board {
+                project: "core".into(),
+            },
+        )
     });
     rt.frame(0.0);
     assert!(status(&rt).starts_with("Last updated 21:22:57"));

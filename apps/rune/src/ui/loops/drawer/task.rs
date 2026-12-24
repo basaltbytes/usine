@@ -1,6 +1,6 @@
 //! Agent task and Label changes sections for `LoopDrawer`.
 
-use rune::{Color, Cursor, El, ScrollSpec, TextEdit, col, el, icon, row, text};
+use rune::{Color, Cursor, El, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{
     Button, ButtonVariant, CodeEditor, ControlSize, Markdown, ScrollBar, Select, SelectAppearance,
     SelectOption,
@@ -12,7 +12,8 @@ use usine_rune_core::flow::{
     problem_place,
 };
 
-use crate::state::{AppState, Route};
+use crate::commands::ids;
+use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{Pill, surface_card};
 use crate::ui::loops::drawer::triggers::{field_problems, problems_list_el};
@@ -91,10 +92,8 @@ pub fn task_section(
             .icon(&icons::EXTERNAL_SQUARE)
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Small)
-            .on_press(move |s: &mut AppState| {
-                s.request_navigate(Route::AgentDetail {
-                    agent: target_agent.clone(),
-                });
+            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                s.follow_link(ids::AGENT_OPEN.on(target_agent.as_str()), tx);
             })
             .build(&theme.kit)
             .key("drawer-edit-agent-btn")

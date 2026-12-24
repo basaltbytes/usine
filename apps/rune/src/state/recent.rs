@@ -374,11 +374,11 @@ mod tests {
         );
         state.hover_detail(&DetailKey::Run("other-2".into()), true);
         assert!(rx.try_recv().is_err());
-        state.open_run_drawer("other-2".into());
+        state.open_project_run("other-2".into(), None);
         assert!(!state.active_run.as_ref().unwrap().loading);
-        state.open_run_drawer(original);
+        state.open_project_run(original, None);
         assert!(!state.active_run.as_ref().unwrap().loading);
-        state.open_run_drawer("other-1".into());
+        state.open_project_run("other-1".into(), None);
         assert!(state.active_run.as_ref().unwrap().loading);
     }
 
@@ -405,7 +405,7 @@ mod tests {
 
         open(&mut state, 1);
         deliver(&mut state, 1);
-        state.open_run_drawer(id.clone());
+        state.open_project_run(id.clone(), None);
         let kept = state.active_run.as_ref().unwrap().detail.as_ref().unwrap();
         assert_eq!(kept.transcript.len(), 1500);
         assert_eq!(kept.transcript[0].sequence, 2);
@@ -420,7 +420,7 @@ mod tests {
             &mut Tx::at(2.0),
         );
         while rx.try_recv().is_ok() {}
-        state.open_run_drawer(id.clone());
+        state.open_project_run(id.clone(), None);
         assert!(matches!(
             rx.try_recv(),
             Ok(AppCommand::OpenRun {
@@ -436,7 +436,7 @@ mod tests {
         open(&mut state, 2);
         state.switch_instance("/tmp/second-instance".into());
         open(&mut state, 1);
-        state.open_run_drawer(id);
+        state.open_project_run(id, None);
         assert!(state.active_task.as_ref().unwrap().loading);
         assert!(state.active_run.as_ref().unwrap().loading);
     }
@@ -455,7 +455,7 @@ mod tests {
         open(&mut state, 1);
         deliver(&mut state, 1);
         while rx.try_recv().is_ok() {}
-        state.open_run_drawer(id.clone());
+        state.open_project_run(id.clone(), None);
         assert!(matches!(
             rx.try_recv(),
             Ok(AppCommand::OpenRun {
@@ -468,7 +468,7 @@ mod tests {
         open(&mut state, 2);
         state.apply_backend_event(BackendEvent::DetailsReset, &mut Tx::at(2.0));
         open(&mut state, 1);
-        state.open_run_drawer(id);
+        state.open_project_run(id, None);
         assert!(state.active_run.as_ref().unwrap().loading);
         assert!(state.active_task.as_ref().unwrap().loading);
     }

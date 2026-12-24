@@ -1,4 +1,6 @@
 use super::*;
+use crate::commands::ids;
+use crate::ui::tests::{open_page, run};
 use usine_rune_core::api::types::EarlierTranscriptCursor;
 
 fn page(start: u64, end: u64, earlier: bool) -> RunDetailView {
@@ -64,7 +66,7 @@ fn leave_at_140(rt: &mut Runtime<AppState>) -> Route {
     rt.frame(1. / 60.);
     assert!((offset(rt, 140) + 12.).abs() < 1.);
     let route = rt.state.route.clone();
-    rt.update(|s, _| s.navigate(Route::Overview));
+    rt.update(|s, _| open_page(s, Route::Overview));
     rt.settle_all();
     route
 }
@@ -73,7 +75,7 @@ fn reopen_at_140(rt: &mut Runtime<AppState>) {
     let route = leave_at_140(rt);
     rt.update(|s, tx| {
         s.apply_backend_event(BackendEvent::DetailsReset, tx);
-        s.navigate(route);
+        open_page(s, route);
     });
 }
 
@@ -119,7 +121,7 @@ fn reopening_after_eviction_restores_the_row_offset_disclosures_and_unread_updat
 fn returning_to_a_cached_run_seeks_the_saved_entry_without_waiting_for_a_refresh() {
     let (mut rt, _) = setup_workspace_runtime();
     let route = leave_at_140(&mut rt);
-    rt.update(|s, _| s.navigate(route));
+    rt.update(|s, _| open_page(s, route));
     rt.settle_all();
     rt.frame(1. / 60.);
     assert!((offset(&rt, 140) + 12.).abs() < 1.);
@@ -188,11 +190,11 @@ fn restoring_a_short_transcript_does_not_acknowledge_unread_activity() {
     let (mut rt, _) = setup_workspace_runtime();
     load(&mut rt, page(140, 141, false), false);
     let route = rt.state.route.clone();
-    rt.update(|s, _| s.navigate(Route::Overview));
+    rt.update(|s, _| open_page(s, Route::Overview));
     rt.settle_all();
     rt.update(|s, tx| {
         s.apply_backend_event(BackendEvent::DetailsReset, tx);
-        s.navigate(route);
+        open_page(s, route);
     });
     load(&mut rt, page(140, 142, false), false);
     assert!(collect_text(&rt).iter().any(|text| text == "1 new update"));
@@ -202,7 +204,7 @@ fn restoring_a_short_transcript_does_not_acknowledge_unread_activity() {
 fn the_drawer_and_run_page_share_the_saved_position() {
     let (mut rt, _) = setup_workspace_runtime();
     leave_at_140(&mut rt);
-    rt.update(|s, _| s.open_run_drawer("run-ws-1".into()));
+    rt.update(|s, _| run(s, ids::RUN_OPEN.on("run-ws-1")));
     rt.frame(1. / 60.);
     let open_transcript = |rt: &mut Runtime<AppState>| {
         rt.click("run-drawer-tabs/segment1");
@@ -230,7 +232,7 @@ fn switching_drawer_tabs_while_paging_preserves_the_saved_entry_and_offset() {
     leave_at_140(&mut rt);
     rt.update(|s, tx| {
         s.apply_backend_event(BackendEvent::DetailsReset, tx);
-        s.open_run_drawer("run-ws-1".into());
+        run(s, ids::RUN_OPEN.on("run-ws-1"));
     });
     load(&mut rt, page(201, 230, true), false);
     click(&mut rt, "run-drawer-tabs/segment1");
@@ -272,7 +274,7 @@ fn a_new_attempt_does_not_replace_the_saved_attempt_until_the_reader_jumps_to_up
             },
             tx,
         );
-        s.navigate(route);
+        open_page(s, route);
     });
     let detail = with_retry(page(130, 181, false));
     load(&mut reopened, detail, false);
@@ -396,9 +398,9 @@ fn leaving_during_paging_preserves_the_original_target_for_the_next_visit() {
     reopen_at_140(&mut rt);
     load(&mut rt, page(201, 230, true), false);
     let route = rt.state.route.clone();
-    rt.update(|s, _| s.navigate(Route::Overview));
+    rt.update(|s, _| open_page(s, Route::Overview));
     rt.settle_all();
-    rt.update(|s, _| s.navigate(route));
+    rt.update(|s, _| open_page(s, route));
     load(&mut rt, page(130, 200, true), true);
     assert!((offset(&rt, 140) + 12.).abs() < 1.);
 }

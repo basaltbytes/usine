@@ -8,6 +8,7 @@ use usine_rune_core::api::types::{
 
 use crate::state::{AppState, Route};
 use crate::theme::UsineColors;
+use crate::ui::tests::open_page;
 use crate::ui::tests_design::ancestors;
 use crate::ui::tests_layout::{accessibility_node, mount_scene};
 
@@ -78,7 +79,7 @@ fn dot(rt: &Runtime<AppState>, row: &str) -> Color {
 }
 
 fn show(rt: &mut Runtime<AppState>, route: Route) {
-    rt.state.navigate(route);
+    open_page(&mut rt.state, route);
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     rt.settle_all();

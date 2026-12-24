@@ -106,9 +106,10 @@ pub fn stall_note_el(
 }
 
 /// Renders the contextual operator action button for a [`StalledItemView`], matching
-/// `apps/web/src/components/stall-action.tsx`.
+/// `apps/web/src/components/stall-action.tsx`. A new run opens in `project`.
 pub fn stall_action_button(
     state: &AppState,
+    project: Option<&str>,
     item_key: &str,
     stalled: &StalledItemView,
     appearance: StallActionAppearance,
@@ -256,6 +257,7 @@ pub fn stall_action_button(
         StallReasonView::ClosedUnchanged { run } if run.can.run_again.allowed => {
             let pending = state.board_ui.pending_run_actions.contains_key(item_key);
             let rid = run.id.clone();
+            let project = project.map(str::to_owned);
             let ik = item_key.to_owned();
             Some(
                 Button::new(if pending { "Opening…" } else { "Run again" })
@@ -266,7 +268,7 @@ pub fn stall_action_button(
                         s.board_ui
                             .pending_run_actions
                             .insert(ik.clone(), "Opening a run…".to_owned());
-                        s.run_again_unchanged(&rid, Some(ik.clone()));
+                        s.run_again_unchanged(&rid, project.as_deref(), Some(ik.clone()));
                     })
                     .build(&theme.kit)
                     .key(format!("{prefix}-run-again-{}", run.id)),

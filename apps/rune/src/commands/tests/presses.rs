@@ -1,5 +1,7 @@
 //! Held keys, repeated presses, and presses beside an open run drawer.
 
+use crate::commands::ids;
+use crate::ui::tests::run;
 use usine_rune_core::api::types::Can;
 use usine_rune_core::commands::RunActionKind;
 
@@ -295,7 +297,7 @@ fn command_enter_saves_the_editor_beside_a_run_drawer() {
     for drawer in [false, true] {
         let (mut rt, mut sent) = open("agent-detail-unsaved", Value::Null);
         if drawer {
-            rt.update(|state, _| state.open_run_drawer("run-9".to_owned()));
+            rt.update(|state, _| run(state, ids::RUN_OPEN.on("run-9")));
             frame(&mut rt);
         }
         rt.click(PERSONA);
@@ -318,13 +320,19 @@ fn a_run_command_acts_on_the_run_in_the_drawer_only() {
     let offers = |rt: &Runtime<AppState>, area: &str| {
         let entries = rt.state.commands.entries(&rt.state).into_iter();
         let calls = entries.filter_map(|entry| Some(entry.call?.to_string()));
-        calls.filter(|call| call.starts_with(area)).count()
+        let of_area = calls.filter(|call| call.starts_with(area));
+        of_area.collect::<Vec<_>>()
     };
-    assert!(offers(&rt, "run.") > 0);
-    rt.update(|state, _| state.open_run_drawer("run-9".to_owned()));
+    assert!(!offers(&rt, "run.").is_empty());
+    rt.update(|state, _| run(state, ids::RUN_OPEN.on("run-9")));
     frame(&mut rt);
-    assert_eq!(offers(&rt, "run."), 0, "the drawer still loads its run");
-    assert!(offers(&rt, "task.move") > 0);
+    let of_drawer = offers(&rt, "run.");
+    assert_eq!(
+        of_drawer,
+        ["run.open-page"],
+        "the drawer still loads its run"
+    );
+    assert!(!offers(&rt, "task.move").is_empty());
 }
 
 /// Catches a palette row without the key that runs it, because the key names no item, and a row

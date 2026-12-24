@@ -153,12 +153,14 @@ impl RuntimeActor {
                 AppCommand::RunAgainUnchanged {
                     item_key,
                     run_id,
+                    project,
                     open_on_claim,
                     ..
                 } => {
                     self.sink.emit(BackendEvent::RunAgainFinished {
                         item_key,
                         run_id,
+                        project,
                         result: Err("Local server is not running".to_owned()),
                         open_on_claim,
                     });

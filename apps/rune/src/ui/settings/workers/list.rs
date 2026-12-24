@@ -1,6 +1,6 @@
 //! Workers list view (`Route::Workers`), active worker table rows, and removed workers card.
 
-use rune::{Cursor, El, col, row, text};
+use rune::{Cursor, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{RemovedWorkerView, WorkerConfigurationView};
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
@@ -12,7 +12,8 @@ use super::helpers::{
 };
 use super::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};
 use super::status::WorkerStatus;
-use crate::state::{AppState, Route, day_time_label};
+use crate::commands::ids;
+use crate::state::{AppState, day_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Column, DataTable, data_table, empty_state, slot_bars};
 use crate::ui::markdown::sanitize_key_segment;
@@ -108,10 +109,8 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
         .cursor(Cursor::Pointer)
         .focusable(true)
         .hover_fill(theme.colors.hover_subtle)
-        .on_press(move |s: &mut AppState| {
-            s.request_navigate(Route::WorkerDetail {
-                worker: nav_name.clone(),
-            });
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            s.follow_link(ids::WORKER_OPEN.on(nav_name.as_str()), tx);
         });
 
     let mut wrapper = col()
@@ -273,9 +272,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                     build_worker_json(&s.entity_editor.form_value, &wid, WorkerMode::Create);
                 dispatch_entity_save(s, "worker", &wid, Some(payload), None);
             },
-            |s: &mut AppState| {
-                s.entity_editor.reset();
-            },
+            |s: &mut AppState, _| s.entity_editor.reset(),
             theme,
         );
         return settings_page("workers-create-scroll", panel, theme);
