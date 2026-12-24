@@ -286,6 +286,40 @@ fn used_by_names_the_project_and_opens_the_loop() {
     );
 }
 
+/// The accessible names of the images in the tree.
+fn image_names(node: &serde_json::Value, out: &mut Vec<String>) {
+    if node["role"] == "image" {
+        out.push(node["name"].as_str().unwrap_or_default().to_owned());
+    }
+    for child in node["children"].as_array().into_iter().flatten() {
+        image_names(child, out);
+    }
+}
+
+#[test]
+fn an_agent_whose_models_no_worker_offers_has_the_servers_sentences_in_the_list_and_inspector() {
+    const SENTENCES: [&str; 2] = [
+        "No connected worker offers primary-model-v2. Checked: local, eu-hetzner-1.",
+        "No connected worker offers primary-model-mini. Checked: local, eu-hetzner-1.",
+    ];
+    let (mut rt, _rx) = build_scene_runtime("agent-model-warning");
+    let mut images = Vec::new();
+    image_names(&rt.accessibility_json(), &mut images);
+    assert!(images.contains(&SENTENCES.join(" ")), "{images:?}");
+    assert!(rt.find("agent-model-warning-coding-agent").is_some());
+    assert!(rt.find("agent-model-warning-reviewer-agent").is_none());
+
+    click(&mut rt, "agent-row-coding-agent");
+    let texts = collect_visible_text(&rt);
+    assert!(texts.contains(&SENTENCES.join("\n")), "{texts:?}");
+
+    rt.state.navigate(Route::AgentDetail {
+        agent: "reviewer-agent".into(),
+    });
+    refresh(&mut rt);
+    assert!(rt.find("agent-model-warning").is_none());
+}
+
 #[test]
 fn a_refused_agent_stays_readable_without_controls_the_server_refuses() {
     let (mut rt, _rx) = build_scene_runtime("agent-detail");

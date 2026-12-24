@@ -193,6 +193,7 @@ pub(crate) fn scene_loops(state: &mut AppState) {
                 effort: "medium".to_owned(),
                 persona: "Implements issues cleanly with unit tests.".to_owned(),
                 loops: vec!["core/implement".to_owned(), "core/fix-ci".to_owned()],
+                model_warnings: Vec::new(),
             },
             AgentConfigSummary {
                 name: "reviewer-agent".to_owned(),
@@ -202,6 +203,7 @@ pub(crate) fn scene_loops(state: &mut AppState) {
                 effort: "high".to_owned(),
                 persona: "Reviews diffs for correctness and maintainability.".to_owned(),
                 loops: vec!["core/review".to_owned()],
+                model_warnings: Vec::new(),
             },
             AgentConfigSummary {
                 name: "audit-agent".to_owned(),
@@ -211,6 +213,7 @@ pub(crate) fn scene_loops(state: &mut AppState) {
                 effort: "low".to_owned(),
                 persona: "Audits repository health on schedule.".to_owned(),
                 loops: vec!["core/nightly-audit".to_owned()],
+                model_warnings: Vec::new(),
             },
         ],
         invalid_agents: Vec::new(),

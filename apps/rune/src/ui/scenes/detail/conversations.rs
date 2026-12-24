@@ -101,6 +101,7 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
             effort: "medium".to_owned(),
             persona: "Implements issues cleanly with unit tests.".to_owned(),
             loops: vec!["core/implement".to_owned(), "core/review".to_owned()],
+            model_warnings: Vec::new(),
         }],
         invalid_agents: Vec::new(),
         workers: vec![WorkerConfigurationView {

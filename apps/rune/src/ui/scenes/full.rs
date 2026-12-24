@@ -20,7 +20,7 @@ pub(crate) use statistics::scene_overview_stats;
 use usine_rune_core::api::types::{
     ConfigFileError, ConfigurationEntityKey, ConfigurationEntityView, ConfigurationRevisionChange,
     ConfigurationRevisionSummary, ConfigurationRevisionView, FactoryOverview, GitHubIdentityView,
-    LabelStateView, PermissionGrant, PermissionScope, ProviderAccepts, ProviderEntryView,
+    LabelStateView, Message, PermissionGrant, PermissionScope, ProviderAccepts, ProviderEntryView,
     ProviderLoginView, ProviderStatusView, ProviderTargetView, RepositoryConfigView,
     RepositoryLabelView, RepositoryLaneConfigView, RepositoryLaneSourceView, StatisticsWindow,
     UpgradeOutcomeView, UpgradeView,
@@ -387,6 +387,31 @@ pub(crate) fn scene_file_error(state: &mut AppState) {
             expression: Some("issue.number >".into()),
             ..Default::default()
         });
+    }
+}
+
+/// Agents roster whose first agent runs models that no worker offers; its page has the sentences.
+pub(crate) fn scene_agent_model_warning(state: &mut AppState) {
+    scene_agent_detail(state);
+    state.route = Route::Agents;
+    if let Some(agent) = state
+        .configuration
+        .as_mut()
+        .and_then(|configuration| configuration.agents.first_mut())
+    {
+        agent.model_warnings = ["primary-model-v2", "primary-model-mini"]
+            .map(|model| Message {
+                code: "usine.agent_model_not_offered".to_owned(),
+                data: json!({
+                    "model": model,
+                    "harness": agent.harness,
+                    "workers": "local, eu-hetzner-1",
+                }),
+                message: format!(
+                    "No connected worker offers {model}. Checked: local, eu-hetzner-1."
+                ),
+            })
+            .to_vec();
     }
 }
 

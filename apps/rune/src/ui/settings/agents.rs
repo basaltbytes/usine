@@ -439,6 +439,7 @@ mod tests {
                 effort: "high".to_owned(),
                 persona: "Build things.".to_owned(),
                 loops: vec!["core/implement".to_owned()],
+                model_warnings: Vec::new(),
             }],
             invalid_agents: vec![InvalidAgentView {
                 name: "broken".to_owned(),
@@ -494,6 +495,7 @@ mod tests {
                     effort: "medium".to_owned(),
                     persona: "# Builder\nWrite tests.".to_owned(),
                     loops: vec!["core/work".to_owned()],
+                    model_warnings: Vec::new(),
                 },
                 AgentConfigSummary {
                     name: "specialist".to_owned(),
@@ -503,6 +505,7 @@ mod tests {
                     effort: "high".to_owned(),
                     persona: "Specialized.".to_owned(),
                     loops: Vec::new(),
+                    model_warnings: Vec::new(),
                 },
             ],
             ..ConfigurationView::default()
