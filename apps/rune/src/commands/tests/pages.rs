@@ -1,6 +1,8 @@
 //! The commands that open pages, and the targets that they read.
 
-use usine_rune_core::api::types::{ConfigurationEntityKey, ConfigurationEntityView};
+use usine_rune_core::api::types::{
+    ConfigurationEntityKey, ConfigurationEntityView, RunAgainResult,
+};
 
 use super::*;
 use crate::commands::{history_target, ids, page_call};
@@ -26,12 +28,21 @@ fn pages() -> Vec<Route> {
             project: None,
             run_id: "run-142".to_owned(),
         },
+        // A run and a repository of no known project go by the repository in its place.
+        Route::RunDetail {
+            project: Some(repository()),
+            run_id: "run-142".to_owned(),
+        },
         Route::Loops { project: project() },
         Route::Conversations,
         Route::NewProject,
         Route::ProjectSettings { project: project() },
         Route::ProjectRepository {
             project: project(),
+            repository: repository(),
+        },
+        Route::ProjectRepository {
+            project: repository(),
             repository: repository(),
         },
         Route::ProjectAccess { project: project() },
@@ -226,4 +237,74 @@ fn a_run_page_opens_in_the_project_that_its_command_names() {
         };
         assert_eq!(rt.state.route, page);
     }
+}
+
+/// Runs the palette's first row for `title`.
+fn pick_in_palette(rt: &mut Runtime<AppState>, title: &str) {
+    press(rt, shortcut('k'));
+    rt.state.palette_query = TextEdit::new(title);
+    rt.state.palette_query.focused = true;
+    rt.invalidate();
+    frame(rt);
+    press(rt, KeyEvent::from(Key::Enter));
+}
+
+/// Catches a run that opens in the project on screen while its details load, and one that replaces
+/// it with **Run again**.
+#[test]
+fn the_page_of_a_loading_run_opens_in_the_project_of_its_drawer() {
+    let billing = |run: &str| Route::RunDetail {
+        project: Some("billing".to_owned()),
+        run_id: run.to_owned(),
+    };
+    let on_board = || {
+        let (mut rt, sent) = open("sidebar", Value::Null);
+        run(&mut rt.state, "nav.board:core");
+        frame(&mut rt);
+        rt.click("nav-run-run-31");
+        frame(&mut rt);
+        (rt, sent)
+    };
+    let (mut rt, _sent) = on_board();
+    pick_in_palette(&mut rt, "Open run page");
+    assert_eq!(rt.state.route, billing("run-31"));
+
+    let (mut rt, _sent) = on_board();
+    let claimed = BackendEvent::RunAgainFinished {
+        run_id: "run-31".to_owned(),
+        item_key: None,
+        open_on_claim: true,
+        result: Ok(RunAgainResult::Claimed {
+            run_id: "run-32".to_owned(),
+            event_id: "event-32".to_owned(),
+        }),
+    };
+    rt.update(|state, tx| state.apply_backend_event(claimed, tx));
+    frame(&mut rt);
+    pick_in_palette(&mut rt, "Open run page");
+    assert_eq!(rt.state.route, billing("run-32"));
+}
+
+/// Catches a palette that loses the panel's conversation, because it closes the panel.
+#[test]
+fn the_palette_opens_the_conversations_page_on_the_thread_that_it_covers() {
+    let (mut rt, _sent) = open("sidebar", Value::Null);
+    run(&mut rt.state, "supervisor.open:conv-2");
+    rt.invalidate();
+    frame(&mut rt);
+    pick_in_palette(&mut rt, "Open conversations page");
+    assert_eq!(rt.state.route, Route::Conversations);
+    let opened = rt.state.conversation_ui.selected_conversation_id.as_deref();
+    assert_eq!(opened, Some("conv-2"));
+}
+
+/// Catches a control whose pages swapped at once and now fade.
+#[test]
+fn a_link_that_swaps_the_pages_at_once_leaves_no_page_behind() {
+    let (mut rt, _sent) = open("plugins", Value::Null);
+    rt.click("plugin-configure-source-sync");
+    rt.frame(1.0 / 60.0);
+    assert!(matches!(rt.state.route, Route::PluginDetail { .. }));
+    let mut elements = rt.elements().into_iter();
+    assert!(!elements.any(|e| e.exiting && e.path.contains("plugins-list-content")));
 }

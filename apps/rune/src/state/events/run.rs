@@ -238,7 +238,12 @@ impl AppState {
                             run_id: new_run_id,
                         });
                     } else {
-                        self.open_run_drawer(new_run_id);
+                        // The new run belongs to the project of the run in the drawer.
+                        let project = match self.drawer_run() {
+                            Some((project, run)) if run == run_id => project,
+                            _ => self.route.active_project().map(ToOwned::to_owned),
+                        };
+                        self.open_project_run(new_run_id, project);
                     }
                 }
             }

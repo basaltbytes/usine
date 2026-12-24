@@ -146,9 +146,7 @@ impl AppState {
             Destination::Route(route) => self.navigate(route),
             Destination::Loop { project, name } => {
                 self.navigate(Route::Loops { project });
-                if self.loops_ui.drawer_loop.as_ref() != Some(&name) {
-                    loops::open_loop_drawer(self, &name);
-                }
+                loops::show_loop_drawer(self, &name);
             }
             Destination::NewBinding { login } => {
                 self.navigate(Route::InstanceAccess);
@@ -164,10 +162,13 @@ impl AppState {
     pub(super) fn guard_leave(&mut self, destination: &Destination) -> bool {
         let leaves = match destination {
             Destination::Route(route) => self.route != *route,
-            // The editor of a loop's source covers the drawer.
-            Destination::Loop { project, .. } => {
+            // The editor of a loop's source covers the drawer, and the drawer of another loop
+            // replaces the text in this one. The page keeps its other drafts.
+            Destination::Loop { project, name } => {
                 !matches!(&self.route, Route::Loops { project: open } if open == project)
                     || self.entity_editor.has_unsaved_changes()
+                    || self.loops_ui.is_yaml_dirty()
+                        && self.loops_ui.drawer_loop.as_ref() != Some(name)
             }
             Destination::NewBinding { .. } => true,
             Destination::Conversation(_) if self.route == Route::Conversations => return false,

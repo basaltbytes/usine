@@ -29,7 +29,7 @@ use crate::ui::loops::state::{
     DrawerOverlay, FlowSceneData, open_new_loop_modal, request_view_mode,
 };
 
-pub(crate) use actions::{can_save, covers_flow, fit_active_project, shows_flow};
+pub(crate) use actions::{can_save, covers_flow, fit_active_project, show_loop_drawer, shows_flow};
 pub use actions::{handle_key, handle_key_up};
 pub(crate) use state::save_flow_changes;
 pub use state::{
@@ -692,8 +692,7 @@ pub fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: 
                     PendingLeave::ViewMode(mode) => {
                         discard_flow_changes(s);
                         s.loops_ui.leave_guard = None;
-                        s.loops_ui.view_mode = *mode;
-                        s.loops_ui.live_hover.clear();
+                        actions::set_view_mode(s, *mode);
                     }
                 })
                 .build(&theme.kit)

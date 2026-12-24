@@ -78,6 +78,15 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
             ("uncarded-open-run-run-audit", "run.open:run-audit"),
         ],
     ),
+    // Without another lane to move to, a card has a press of its own in place of the drag.
+    (
+        "board",
+        |s| {
+            let project = s.projects.get_mut("core").expect("project");
+            project.board.lanes.retain(|lane| lane.id() == "working");
+        },
+        &[("board-card-acme/core#142", "task.open:core/acme/core#142")],
+    ),
     (
         "board",
         opens_a_card_menu,

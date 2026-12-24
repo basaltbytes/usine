@@ -136,6 +136,8 @@ pub struct RunEditFormState {
 #[derive(Clone, Debug)]
 pub struct RunDrawerState {
     pub run_id: String,
+    /// The project that the control named, for use until the run's details arrive.
+    pub project: Option<String>,
     pub tab: RunDrawerTab,
     pub editing: Option<RunEditFormState>,
     pub confirm_cancel: bool,
@@ -153,9 +155,10 @@ pub struct RunDrawerState {
 }
 
 impl RunDrawerState {
-    pub fn new(run_id: String) -> Self {
+    pub fn new(run_id: String, project: Option<String>) -> Self {
         Self {
             run_id,
+            project,
             tab: RunDrawerTab::Result,
             editing: None,
             confirm_cancel: false,

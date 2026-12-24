@@ -276,12 +276,14 @@ fn destinations() -> Vec<Command> {
 }
 
 /// A command on the item that its target names. It names no targets of its own, so the palette
-/// leaves it out: it finds tasks and runs by searching.
+/// leaves it out: it finds tasks and runs by searching. By default it reads any target that isn't
+/// empty.
 fn opens<R: Outcome>(
     id: CommandId,
     run: impl Fn(&mut AppState, &str, &mut Tx) -> R + 'static,
 ) -> Command {
     Command::on_target(id, run)
+        .target_form(|target| !target.is_empty())
         .available(AppState::can_read_overview)
         .when(no_surface_over_page)
 }
@@ -324,7 +326,8 @@ fn row_commands() -> Vec<Command> {
             let name = name.to_owned();
             s.open_page(SCOPE, Destination::Loop { project, name }, tx);
             true
-        }),
+        })
+        .target_form(has_all_parts),
         opens(ids::AGENT_OPEN, |s, agent, tx| {
             let agent = agent.to_owned();
             s.open_page(SCOPE, Route::AgentDetail { agent }, tx);
@@ -366,10 +369,13 @@ fn settings_commands() -> Vec<Command> {
         })
         // Without a member, the form starts empty.
         .default_target(|_| Some(String::new()))
-        .unlisted(),
+        .target_form(|_| true)
+        .unlisted()
+        // Only an administrator gets the form.
+        .available(|s| s.can_read_overview() && s.is_admin()),
         opens_restricted(ids::RULE_OPEN, |rule| {
             let rule = rule.to_owned();
-            (!rule.is_empty()).then_some(Route::InstanceRule { rule })
+            has_all_parts(&rule).then_some(Route::InstanceRule { rule })
         }),
         Command::new(ids::RULE_NEW, "New rule", |s, tx| {
             s.open_page(SCOPE, Route::NewInstanceRule, tx);
@@ -379,7 +385,7 @@ fn settings_commands() -> Vec<Command> {
         .when(no_surface_over_page),
         opens_restricted(ids::PLUGIN_OPEN, |plugin| {
             let name = plugin.to_owned();
-            (!name.is_empty()).then_some(Route::PluginDetail { name })
+            has_all_parts(&name).then_some(Route::PluginDetail { name })
         }),
     ]
 }
@@ -416,19 +422,32 @@ fn surface_commands() -> Vec<Command> {
     ]
 }
 
+/// Whether no part of `path` between its slashes is empty.
+fn has_all_parts(path: &str) -> bool {
+    path.split('/').all(|part| !part.is_empty())
+}
+
 /// Names a run for [`ids::RUN_OPEN`] with its own project, as `core/4f2a`. Without a known
 /// project, the target starts with the slash.
 pub(crate) fn run_target(project: Option<&str>, run: &str) -> CommandCall {
-    ids::RUN_OPEN.on(format!("{}/{run}", project.unwrap_or_default()))
+    ids::RUN_OPEN.on(run_in(project, run))
 }
 
 /// Names a run for [`ids::RUN_OPEN_PAGE`], in the form of [`run_target`].
 pub(crate) fn run_page_target(project: Option<&str>, run: &str) -> CommandCall {
-    ids::RUN_OPEN_PAGE.on(format!("{}/{run}", project.unwrap_or_default()))
+    ids::RUN_OPEN_PAGE.on(run_in(project, run))
 }
 
+fn run_in(project: Option<&str>, run: &str) -> String {
+    format!("{}/{run}", project.unwrap_or_default())
+}
+
+/// Whether [`run_and_project`] can read `target`.
 fn names_run(target: &str) -> bool {
-    !target.is_empty() && !target.ends_with('/')
+    match target.strip_prefix('/') {
+        Some(run) => !run.is_empty() && !run.contains('/'),
+        None => has_all_parts(target),
+    }
 }
 
 /// Reads the target that [`run_target`] writes. A run on its own is one of the project on screen.
@@ -453,6 +472,9 @@ pub(crate) fn task_target(project: &str, repository: &str, number: u64) -> Comma
 /// Reads the target that [`task_target`] writes.
 pub(crate) fn task_route(target: &str) -> Option<Route> {
     let (item, number) = target.rsplit_once('#')?;
+    if !has_all_parts(item) {
+        return None;
+    }
     let (project, repository) = project_and_repository(item);
     Some(Route::TaskDetail {
         project: project?.to_owned(),
@@ -481,8 +503,7 @@ pub(crate) fn repository_target(project: Option<&str>, repository: &str) -> Comm
 
 fn repository_route(target: &str) -> Option<Route> {
     let (project, repository) = project_and_repository(target);
-    let (owner, name) = repository.split_once('/')?;
-    if owner.is_empty() || name.is_empty() || project == Some("") {
+    if !has_all_parts(target) || !repository.contains('/') {
         return None;
     }
     let repository = repository.to_owned();
@@ -507,7 +528,7 @@ pub(crate) fn binding_target(project: Option<&str>, binding: &str) -> CommandCal
 
 fn binding_route(target: &str) -> Option<Route> {
     let (project, binding) = target.split_once('/').unwrap_or(("", target));
-    let binding = (!binding.is_empty()).then(|| binding.to_owned())?;
+    let binding = has_all_parts(binding).then(|| binding.to_owned())?;
     Some(if project.is_empty() {
         Route::InstanceBinding { binding }
     } else {
@@ -538,8 +559,10 @@ struct HistoryEntity<'a> {
 fn history_entity(target: &str) -> Option<HistoryEntity<'_>> {
     let (kind, entity) = target.split_once('/')?;
     let (identifier, project) = entity.rsplit_once('@').unwrap_or((entity, ""));
-    (!kind.is_empty() && !identifier.is_empty()).then_some(HistoryEntity {
-        project: (!project.is_empty()).then_some(project),
+    let project = (!project.is_empty()).then_some(project);
+    let whole = !kind.is_empty() && has_all_parts(identifier) && project.is_none_or(has_all_parts);
+    whole.then_some(HistoryEntity {
+        project,
         kind,
         identifier,
     })

@@ -13,8 +13,10 @@ use crate::state::{AppState, Route, scenes};
 use crate::ui::tests::{build_scene_runtime, open_page, shortcut};
 
 mod controls;
+mod loops;
 mod pages;
 mod presses;
+mod refusals;
 mod scripts;
 
 type Sent = mpsc::UnboundedReceiver<AppCommand>;

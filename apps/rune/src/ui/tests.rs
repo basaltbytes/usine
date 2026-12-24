@@ -1266,7 +1266,7 @@ fn overlays_close_conversation_panel_and_avatar_buffers_until_cache_init() {
     run(&mut rt.state, ids::RUN_OPEN.on("run-001"));
     assert!(
         !rt.state.conversation_panel.open,
-        "open_run_drawer must close ConversationPanel to avoid overlay stacking"
+        "open_project_run must close ConversationPanel to avoid overlay stacking"
     );
     rt.state.close_run_drawer();
 

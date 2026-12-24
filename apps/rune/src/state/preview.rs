@@ -25,7 +25,7 @@ impl TaskPreview {
         }
     }
 
-    pub(crate) fn from_card(card: &BoardTaskView, number: u64, lane: &str) -> Self {
+    fn from_card(card: &BoardTaskView, number: u64, lane: &str) -> Self {
         let origin = card.items.iter().find(|i| i.number == number);
         Self {
             title: card.title.clone(),
@@ -61,7 +61,7 @@ fn run_title(run: &RunSummaryView, item: Option<&BoardItemLink>) -> String {
 }
 
 impl AppState {
-    pub(super) fn task_preview(&self, project: &str, key: &TaskKey) -> Option<TaskPreview> {
+    pub(crate) fn task_preview(&self, project: &str, key: &TaskKey) -> Option<TaskPreview> {
         let board = self.project_by_id(project);
         let full = self.projects_full.get(project);
         let views = if matches!(self.route, Route::Tasks { .. }) {
