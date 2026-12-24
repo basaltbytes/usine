@@ -1,6 +1,6 @@
 // SDK sessions answer through Promises, including the test's.
-// @effect-diagnostics newPromise:off
-// @effect-diagnostics asyncFunction:off
+// @effect-diagnostics newPromise:off -- the scripted SDK speaks promises.
+// @effect-diagnostics asyncFunction:off -- the scripted SDK speaks promises.
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";

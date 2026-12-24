@@ -1,11 +1,11 @@
 // SDK hooks and permission callbacks require native Promises.
-// @effect-diagnostics asyncFunction:off
+// @effect-diagnostics asyncFunction:off -- the SDK awaits the permission callback as a promise.
 import type { CanUseTool, HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import { Option, Predicate, Schema } from "effect";
 // Resolving links under the working directory needs the host's file system, inside the callbacks.
-// @effect-diagnostics-next-line nodeBuiltinImport:off
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- the SDK's promise callbacks run outside Effect.
 import { realpath } from "node:fs/promises";
-// @effect-diagnostics-next-line nodeBuiltinImport:off
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- the SDK's promise callbacks run outside Effect.
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ClaudeToolServer } from "./sdk.ts";
 

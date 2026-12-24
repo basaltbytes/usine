@@ -1,4 +1,3 @@
-import { runSupervisorTurn } from "@usine/agents/supervisor";
 import { permits, RequestPermissions } from "@usine/core/access";
 import type { OperationName as PluginOperationName } from "@usine/core/plugin";
 import type { RepositoryName } from "@usine/core/repository";
@@ -246,8 +245,8 @@ export const turnAccessLayer = Layer.effect(
           grants: access.permissions,
           needsYou: listed,
           needsTotal: needsYou.length,
-          run: (turn, observe) =>
-            runSupervisorTurn(turn, toolkit.toolkit, observe).pipe(Effect.provideContext(handlers)),
+          run: (run, turn, observe) =>
+            run(turn, toolkit.toolkit, observe).pipe(Effect.provideContext(handlers)),
         };
       }),
     });
