@@ -15,6 +15,7 @@ import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceDirectory } from "@usine/core/instance";
 import { LoopName } from "@usine/core/loop";
+import { ActingMember, OperatorLogin } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
@@ -47,7 +48,9 @@ import {
   Clock,
   Context,
   DateTime,
+  Deferred,
   Effect,
+  Exit,
   Fiber,
   FileSystem,
   Layer,
@@ -247,6 +250,37 @@ const draft = CreateIssue.make({
 });
 const readyIssue = CreateIssue.make({ ...draft, toLane: ready });
 
+const moveToReady = BoardMove.make({
+  repository,
+  item: GitHubItemNumber.make(74),
+  toLane: ready,
+});
+
+/** Returns the log's entries of items and labels, with their actors. */
+const itemEntries = (activity: ActivityLog["Service"]) =>
+  activity
+    .page({
+      cursor: { _tag: "Latest" },
+      limit: 10,
+      scope: { _tag: "Instance" },
+      categories: Option.some(["labels", "items"]),
+      project: Option.none(),
+      itemKey: Option.none(),
+      run: Option.none(),
+      failed: Option.none(),
+    })
+    .pipe(
+      Effect.map(({ entries }) =>
+        entries.map(({ event, actor }) => ({ event, actor: Option.getOrNull(actor) })),
+      ),
+    );
+/** The entry of `ada`'s move of the item to Ready. */
+const movedByAda = {
+  event: { type: "item.moved", details: { fromLane: "Backlog", toLane: "Ready" } },
+  actor: { kind: "member", name: "ada" },
+} as const;
+const asAda = Effect.provideService(ActingMember, Option.some(OperatorLogin.make("ada")));
+
 const boardFixture = (gitHubFixture = fakeGitHub(), operatorLayer = Operator.layer) =>
   Effect.gen(function* () {
     const github = yield* gitHubFixture;
@@ -355,6 +389,8 @@ const boardFixture = (gitHubFixture = fakeGitHub(), operatorLayer = Operator.lay
       startPolling,
       waitForApproval,
       checkNextPoll,
+      /** Reads GitHub once, without a running source that would serve a refresh. */
+      pollOnce: polling.poll(fixtureInstance),
     };
   }).pipe(Effect.provide(NodeServices.layer));
 
@@ -374,15 +410,11 @@ describe("Board self-writes", () => {
             checkNextPoll,
           } = yield* boardFixture(fakeGitHub(outcome));
           yield* startPolling;
-          const move = BoardMove.make({
-            repository,
-            item: GitHubItemNumber.make(74),
-            toLane: ready,
-          });
           const applyMove = Effect.gen(function* () {
-            if (outcome === "success") return yield* operator.moveBoardItem(move);
+            if (outcome === "success")
+              return yield* operator.moveBoardItem(moveToReady).pipe(asAda);
 
-            const error = yield* operator.moveBoardItem(move).pipe(Effect.flip);
+            const error = yield* operator.moveBoardItem(moveToReady).pipe(asAda, Effect.flip);
             assert.strictEqual(
               error,
               github.writeFailure(),
@@ -407,21 +439,10 @@ describe("Board self-writes", () => {
           );
 
           const waiting = yield* waitForApproval;
-          const logged = yield* activity.page({
-            cursor: { _tag: "Latest" },
-            limit: 10,
-            scope: { _tag: "Instance" },
-            categories: Option.some(["labels", "items"]),
-            project: Option.none(),
-            itemKey: Option.none(),
-            run: Option.none(),
-            failed: Option.none(),
-          });
+          const logged = yield* itemEntries(activity);
           assert.deepStrictEqual(
-            logged.entries.map(({ event }) => event),
-            outcome === "success"
-              ? [{ type: "item.moved", details: { fromLane: "Backlog", toLane: "Ready" } }]
-              : [],
+            logged,
+            outcome === "success" ? [movedByAda] : [],
             "the log has the move that GitHub accepted, and never its labels too",
           );
           yield* applyMove;
@@ -429,6 +450,51 @@ describe("Board self-writes", () => {
         }),
     );
   }
+
+  it.live("logs a move that GitHub accepted when its request is interrupted after that", () =>
+    Effect.gen(function* () {
+      const accepted = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const held = Operator.layer.pipe(
+        Layer.updateService(GitHubBackoff, (backoff) => ({
+          ...backoff,
+          defer: (until) =>
+            Deferred.succeed(accepted, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.andThen(backoff.defer(until)),
+            ),
+        })),
+      );
+      const { operator, activity, pollOnce } = yield* boardFixture(fakeGitHub("success"), held);
+      yield* pollOnce;
+      const moving = yield* operator.moveBoardItem(moveToReady).pipe(asAda, Effect.forkScoped);
+      yield* Deferred.await(accepted).pipe(Effect.timeout("20 seconds"));
+      yield* Fiber.interrupt(moving).pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* Deferred.succeed(release, undefined);
+      const exit = yield* Fiber.await(moving);
+      assert.isTrue(Exit.hasInterrupts(exit));
+      const logged = yield* itemEntries(activity);
+      assert.deepStrictEqual(logged, [movedByAda]);
+    }),
+  );
+
+  it.live("logs a move at the read of its labels when the store refused its entry", () =>
+    Effect.gen(function* () {
+      const failure = EnginePersistenceError.make({ operation: "append activity", cause: "full" });
+      const refusing = Operator.layer.pipe(
+        Layer.updateService(ActivityLog, (log) => ({ ...log, append: () => Effect.fail(failure) })),
+      );
+      const { operator, activity, startPolling, waitForApproval } = yield* boardFixture(
+        fakeGitHub("success"),
+        refusing,
+      );
+      yield* startPolling;
+      yield* operator.moveBoardItem(moveToReady).pipe(asAda);
+      yield* waitForApproval;
+      const logged = yield* itemEntries(activity);
+      assert.deepStrictEqual(logged, [movedByAda]);
+    }),
+  );
 
   it.live("creates an issue in a lane and opens one approval before the next poll", () =>
     Effect.gen(function* () {

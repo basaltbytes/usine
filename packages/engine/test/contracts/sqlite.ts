@@ -42,11 +42,11 @@ const seedLabelChange = Layer.effect(
     return SeedLabelChange.of((change) => {
       const at = DateTime.formatIso(change.at);
       const args = jsonKey({ add: change.added, remove: change.removed });
-      const state = Option.isSome(change.failure) ? "failed" : "applied";
+      const endedAt = change.state === "applying" ? null : at;
       return sql`INSERT INTO usine_effect_applications
       (application_key,run_id,attempt_id,loop_name,repository,effect,origin,target_key,moment,args_json,state,failure,started_at,ended_at)
       VALUES (hex(randomblob(16)), ${change.runId}, ${change.attemptId}, ${change.loop}, ${change.repository},
-        'github.labels','driver',${change.itemKey},${change.moment},${args},${state},${Option.getOrNull(change.failure)},${at},${at})`.pipe(
+        'github.labels','driver',${change.itemKey},${change.moment},${args},${change.state},${Option.getOrNull(change.failure)},${at},${endedAt})`.pipe(
         persistence,
         Effect.asVoid,
       );
@@ -63,6 +63,11 @@ const failures = Layer.effect(
         client`CREATE TRIGGER reject_attempt BEFORE INSERT ON usine_attempts BEGIN SELECT RAISE(ABORT, 'attempt insertion unavailable'); END`.pipe(
           persistence,
           Effect.as(client`DROP TRIGGER reject_attempt`.pipe(persistence, Effect.asVoid)),
+        ),
+      rejectMomentInsert:
+        client`CREATE TRIGGER reject_moment BEFORE INSERT ON usine_effect_moments BEGIN SELECT RAISE(ABORT, 'moment insertion unavailable'); END`.pipe(
+          persistence,
+          Effect.as(client`DROP TRIGGER reject_moment`.pipe(persistence, Effect.asVoid)),
         ),
       rejectRunUpdate:
         client`CREATE TRIGGER reject_closing BEFORE UPDATE ON usine_runs BEGIN SELECT RAISE(ABORT, 'run update unavailable'); END`.pipe(

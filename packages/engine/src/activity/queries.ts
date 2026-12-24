@@ -13,14 +13,33 @@ import { LoopName } from "@usine/core/loop";
 import { StreamName } from "@usine/core/plugin";
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  sql,
+  type SQLWrapper,
+} from "drizzle-orm";
 import { type DateTime, Effect, Option, Schema } from "effect";
 import type { RunDatabaseClient } from "../database/database.ts";
-import { jsonArrayValues, jsonExtract, startsWith } from "../database/dialect.ts";
+import { jsonArrayValues, jsonExtract, jsonObject, startsWith } from "../database/dialect.ts";
 import { activity, itemProjections, runs, triggerEvents } from "../database/schema.ts";
 import type { RecordChange } from "../store/changes.ts";
 import { encodeDateTime } from "../store/codec.ts";
-import type { ActivityDraft, ActivityEntry, ActivityPage, ActivityQuery } from "./model.ts";
+import type {
+  ActivityDraft,
+  ActivityEntry,
+  ActivityPage,
+  ActivityQuery,
+  ActivityScope,
+} from "./model.ts";
 
 const ActivityRow = Schema.Struct({
   sequence: ActivitySequence,
@@ -34,8 +53,7 @@ const ActivityRow = Schema.Struct({
   actor: Schema.OptionFromNullOr(ActivityActor),
   event: ActivityEvent,
   stream: Schema.NullOr(StreamName),
-  title: Schema.OptionFromNullOr(Schema.String),
-  url: Schema.OptionFromNullOr(Schema.String),
+  shown: Schema.fromJsonString(Schema.Struct({ title: Schema.Json, url: Schema.Json })),
 });
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(ActivityRow));
 
@@ -75,7 +93,7 @@ export const activityWrites = (
       .returning({ sequence: activity.sequence })
       .execute();
     if (stored === undefined) {
-      yield* Effect.logDebug("The activity log already has the event", fields);
+      yield* Effect.logInfo("Activity entry skipped; the log already has the event", fields);
       return;
     }
     const audience: ChangeAudience =
@@ -115,25 +133,41 @@ export const activityWrites = (
   return { append, appendForRun } as const;
 };
 
-const inRepositories = (repositories: ReadonlyArray<RepositoryName>) =>
-  sql`lower(${activity.repository}) in (${jsonArrayValues(repositories.map(canonicalRepositoryName))})`;
+const inRepositories = (column: SQLWrapper, repositories: ReadonlyArray<RepositoryName>) =>
+  sql`lower(${column}) in (${jsonArrayValues(repositories.map(canonicalRepositoryName))})`;
+
+/** Returns the join to the entry's stored item that `scope` shows, and the item's key in the row. */
+const readableItem = (scope: ActivityScope) => {
+  const stored = eq(itemProjections.itemKey, activity.itemKey);
+  if (scope._tag === "Instance") return { on: stored, itemKey: activity.itemKey };
+  const readable = or(
+    isNull(itemProjections.repository),
+    inRepositories(itemProjections.repository, scope.repositories),
+  );
+  // The joined key is null for an item that the scope hides.
+  return { on: and(stored, readable), itemKey: itemProjections.itemKey };
+};
 
 const conditions = (query: ActivityQuery) => {
   const { cursor, scope } = query;
   return and(
     cursor._tag === "Before" ? lt(activity.sequence, cursor.sequence) : undefined,
     cursor._tag === "After" ? gt(activity.sequence, cursor.sequence) : undefined,
-    scope._tag === "Repositories" ? inRepositories(scope.repositories) : undefined,
+    scope._tag === "Repositories"
+      ? inRepositories(activity.repository, scope.repositories)
+      : undefined,
     ...Option.toArray(query.categories).map((categories) =>
       inArray(activity.category, [...categories]),
     ),
     ...Option.toArray(query.project).map(({ name, repositories }) =>
       or(
-        inRepositories(repositories),
+        inRepositories(activity.repository, repositories),
         and(isNull(activity.repository), startsWith(activity.loopName, `${name}/`)),
       ),
     ),
-    ...Option.toArray(query.itemKey).map((itemKey) => eq(activity.itemKey, itemKey)),
+    ...Option.toArray(query.itemKey).map((itemKey) =>
+      and(eq(activity.itemKey, itemKey), isNotNull(readableItem(scope).itemKey)),
+    ),
     ...Option.toArray(query.run).map((runId) => eq(activity.runId, runId)),
     ...Option.toArray(query.failed).map((failed) => eq(activity.failed, failed)),
   );
@@ -144,6 +178,7 @@ export const readActivity = Effect.fn("ActivityLog.read")(function* (
   database: RunDatabaseClient,
   query: ActivityQuery,
 ) {
+  const item = readableItem(query.scope);
   const rows = yield* database
     .select({
       sequence: activity.sequence,
@@ -152,17 +187,19 @@ export const readActivity = Effect.fn("ActivityLog.read")(function* (
       failed: activity.failed,
       at: activity.at,
       repository: activity.repository,
-      itemKey: activity.itemKey,
+      itemKey: item.itemKey,
       run: activity.runId,
       loop: activity.loopName,
       actor: activity.actorJson,
       details: activity.detailsJson,
       stream: itemProjections.stream,
-      title: jsonExtract(itemProjections.payloadJson, "$.title"),
-      url: jsonExtract(itemProjections.payloadJson, "$.url"),
+      shown: jsonObject([
+        ["title", jsonExtract(itemProjections.payloadJson, "$.title")],
+        ["url", jsonExtract(itemProjections.payloadJson, "$.url")],
+      ]),
     })
     .from(activity)
-    .leftJoin(itemProjections, eq(itemProjections.itemKey, activity.itemKey))
+    .leftJoin(itemProjections, item.on)
     .where(conditions(query))
     .orderBy(query.cursor._tag === "After" ? asc(activity.sequence) : desc(activity.sequence))
     .limit(query.limit + 1)
@@ -172,10 +209,11 @@ export const readActivity = Effect.fn("ActivityLog.read")(function* (
       ...row,
       event: { type, details },
     })),
+    { onExcessProperty: "error" },
   );
-  const entries = decoded.map(({ stream, title, url, ...row }): ActivityEntry => ({
+  const entries = decoded.map(({ stream, shown, ...row }): ActivityEntry => ({
     ...row,
-    item: stream === null ? Option.none() : Option.some({ stream, title, url }),
+    item: stream === null ? Option.none() : Option.some({ stream, ...shown }),
   }));
   const page: ActivityPage = { entries, more: rows.length > query.limit };
   return page;

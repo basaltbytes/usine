@@ -29,6 +29,11 @@ export class WriteFailures extends Context.Service<
       Effect.Effect<void, EnginePersistenceError>,
       EnginePersistenceError
     >;
+    /** Rejects the write that follows the attempt and its activity entry in the same transaction. */
+    readonly rejectMomentInsert: Effect.Effect<
+      Effect.Effect<void, EnginePersistenceError>,
+      EnginePersistenceError
+    >;
     readonly rejectRunUpdate: Effect.Effect<
       Effect.Effect<void, EnginePersistenceError>,
       EnginePersistenceError

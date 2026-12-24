@@ -28,6 +28,7 @@ import { activitySummary } from "./summary.ts";
 
 const DEFAULT_LIMIT = 50;
 const itemKeyParts = Schema.decodeOption(GitHubItemKey);
+const itemView = Schema.decodeUnknownOption(ActivityItemView);
 
 /** The bytes of a page without its entries, for the longest cursor. */
 const ENVELOPE_BYTES = jsonBytes({ entries: [], next: Number.MAX_SAFE_INTEGER });
@@ -69,23 +70,21 @@ const projectOf = (
   return Option.map(Option.fromUndefinedOr(project), ({ id }) => id);
 };
 
+/** Returns the entry's issue or pull request, or `None` when its title or URL isn't usable. */
+const entryItem = (entry: ActivityEntry, number: Option.Option<number>) =>
+  Option.gen(function* () {
+    const itemKey = yield* entry.itemKey;
+    const { stream, title, url } = yield* entry.item;
+    if (!isGitHubStream(stream)) return yield* Option.none();
+    const kind = stream === pullRequestStreamName ? "pr" : "issue";
+    return yield* itemView({ itemKey, kind, number: yield* number, title, url });
+  });
+
 const entryView = (instance: LoadedInstance, entry: ActivityEntry): KnownActivityEntryView => {
   const number = entry.itemKey.pipe(
     Option.flatMap(itemKeyParts),
     Option.map(([, , itemNumber]) => itemNumber),
   );
-  const item = Option.gen(function* () {
-    const itemKey = yield* entry.itemKey;
-    const { stream, title, url } = yield* entry.item;
-    if (!isGitHubStream(stream)) return yield* Option.none();
-    return ActivityItemView.make({
-      itemKey,
-      kind: stream === pullRequestStreamName ? "pr" : "issue",
-      number: yield* number,
-      title: yield* title,
-      url: yield* url,
-    });
-  });
   const run = Option.zipWith(entry.run, entry.loop, (id, loop) => ({ id, loop }));
   return {
     ...entry.event,
@@ -96,7 +95,7 @@ const entryView = (instance: LoadedInstance, entry: ActivityEntry): KnownActivit
     actor: Option.getOrNull(entry.actor),
     project: Option.getOrNull(projectOf(instance, entry)),
     repository: Option.getOrNull(entry.repository),
-    item: Option.getOrNull(item),
+    item: Option.getOrNull(entryItem(entry, number)),
     run: Option.getOrNull(run),
     loop: Option.getOrNull(entry.loop),
     summary: activitySummary(entry.event, { actor: entry.actor, loop: entry.loop, number }),
@@ -143,6 +142,17 @@ export const readActivityPage = Effect.fn("Operator.activity")(function* (
     failed: Option.fromUndefinedOr(query.failed),
   });
   const views = page.entries.map((entry) => entryView(instance, entry));
+  const unusable = page.entries.filter(
+    ({ item }, index) =>
+      Option.exists(item, ({ stream }) => isGitHubStream(stream)) && views[index]?.item === null,
+  );
+  if (unusable.length > 0)
+    yield* Effect.logInfo(
+      "Activity entries shown without their item; its title or URL is unusable",
+      {
+        items: [...new Set(unusable.flatMap(({ itemKey }) => Option.toArray(itemKey)))],
+      },
+    );
   // `pageOf` counts the brackets of the list itself.
   const { entries, nextOffset } = pageOf(views, 0, views.length, PAGE_BYTES - ENVELOPE_BYTES + 2);
   const last = entries.at(-1);

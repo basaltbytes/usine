@@ -6,21 +6,24 @@ import type { RunId } from "@usine/core/run";
 import { inArray } from "drizzle-orm";
 import { Context, DateTime, Effect, Option } from "effect";
 import type { ActivityDraft } from "../activity/model.ts";
-import { BoardMoves } from "../board-moves/board-moves.ts";
+import { type BoardMoveRecord, BoardMoves } from "../board-moves/board-moves.ts";
 import type { RunDatabaseClient } from "../database/database.ts";
 import { attempts } from "../database/schema.ts";
 import { EffectApplications } from "../effects/applications.ts";
 import { EnginePersistenceError } from "../engine/error.ts";
 import type { ItemProjection } from "./model.ts";
 
-/** Labels that usine changed on an item, recorded before it sent the first request. */
+/**
+ * Labels that usine changed on an item, at the time before it sent the first request. GitHub
+ * accepted the change of an effect. The change of a board move can also have failed.
+ */
 export interface LabelWrite {
   readonly at: DateTime.Utc;
   readonly added: ReadonlyArray<string>;
   readonly removed: ReadonlyArray<string>;
   /** A member's move on the board, or the loop effect of an agent's run. */
   readonly cause:
-    | { readonly _tag: "BoardMove" }
+    | { readonly _tag: "BoardMove"; readonly move: BoardMoveRecord }
     | {
         readonly _tag: "Effect";
         readonly run: RunId;
@@ -86,17 +89,17 @@ export const labelWritesReader = Effect.fn("ItemActivity.labelWritesReader")(fun
     function* (itemKey: ItemKey, since: DateTime.Utc) {
       yield* Effect.annotateCurrentSpan({ itemKey });
       const moved = yield* moves.onItem(itemKey, since);
-      // GitHub refused a failed change, so someone else changed the label.
-      const applied = (yield* effects.onItem(itemKey, since)).filter(({ failure }) =>
-        Option.isNone(failure),
+      // Until GitHub accepts a change, someone else can be the one who changed the label.
+      const applied = (yield* effects.onItem(itemKey, since)).filter(
+        ({ state }) => state === "applied" || state === "reverted",
       );
       const agents = yield* agentsOf(applied.map(({ attemptId }) => attemptId));
       return [
-        ...moved.map(({ at, added, removed }): LabelWrite => ({
-          at,
-          added,
-          removed,
-          cause: { _tag: "BoardMove" },
+        ...moved.map((move): LabelWrite => ({
+          at: move.at,
+          added: move.added,
+          removed: move.removed,
+          cause: { _tag: "BoardMove", move },
         })),
         ...applied.flatMap(({ at, added, removed, attemptId, runId, loop }): Array<LabelWrite> => {
           const agent = agents.get(attemptId);

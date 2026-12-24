@@ -246,6 +246,7 @@ const loopLabelRecord = (
     at: time(at),
     added: added.map((name) => GitHubLabelName.make(name)),
     removed: removed.map((name) => GitHubLabelName.make(name)),
+    state: "applied",
     failure: Option.none(),
   });
 

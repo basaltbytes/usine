@@ -6,7 +6,7 @@ import type { OperatorActor } from "@usine/core/operator";
 import type { StreamName } from "@usine/core/plugin";
 import type { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
-import { type DateTime, Duration, Option } from "effect";
+import { DateTime, Duration, Option, type Schema } from "effect";
 
 /** How long the log keeps an entry after its event happened. */
 export const ACTIVITY_RETENTION = Duration.days(90);
@@ -30,19 +30,24 @@ export interface ActivityDraft {
   readonly onceKey: Option.Option<string>;
 }
 
-/** The part of the stored item that an entry shows. */
+/**
+ * The part of the stored item that an entry shows. `title` and `url` are the fields of the item's
+ * payload, null when it has none. Only the plugin of the stream knows whether they are usable.
+ */
 export interface ActivityItem {
   readonly stream: StreamName;
   /** The title as of the read, not of the event. */
-  readonly title: Option.Option<string>;
-  readonly url: Option.Option<string>;
+  readonly title: Schema.Json;
+  readonly url: Schema.Json;
 }
 
 /** A stored entry of the log. */
-export interface ActivityEntry extends Omit<ActivityDraft, "onceKey"> {
+export interface ActivityEntry extends Omit<ActivityDraft, "onceKey" | "itemKey"> {
   readonly sequence: ActivitySequence;
   readonly category: ActivityCategory;
   readonly failed: boolean;
+  /** `None` for an entry without an item, or when the scope doesn't include the item. */
+  readonly itemKey: Option.Option<ItemKey>;
   /** `None` when usine doesn't store the item, or for an entry without one. */
   readonly item: Option.Option<ActivityItem>;
 }
@@ -56,7 +61,11 @@ export type ActivityCursor =
   /** The entries after `sequence`, oldest first. */
   | { readonly _tag: "After"; readonly sequence: ActivitySequence };
 
-/** The entries that the reader is allowed to see. */
+/**
+ * What the reader is allowed to see. `Repositories` selects the entries of the repositories, and
+ * shows and selects an entry's item only if usine stores the item in one of them or without a
+ * repository: a run can work in another repository than the one of its item.
+ */
 export type ActivityScope =
   | { readonly _tag: "Instance" }
   | { readonly _tag: "Repositories"; readonly repositories: ReadonlyArray<RepositoryName> };
@@ -91,3 +100,10 @@ export const memberActor = (member: Option.Option<OperatorActor>): Option.Option
 
 /** The key that keeps one `item.merged` entry for a merge made in usine and then read from GitHub. */
 export const mergedOnceKey = (itemKey: ItemKey) => Option.some(`merged:${itemKey}`);
+
+/**
+ * The key that keeps one `item.moved` entry for a board move at `at` that usine logs when GitHub
+ * accepts it, and again when it reads the changed labels.
+ */
+export const movedOnceKey = (itemKey: ItemKey, at: DateTime.Utc) =>
+  Option.some(`moved:${itemKey}:${DateTime.formatIso(at)}`);

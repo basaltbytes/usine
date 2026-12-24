@@ -3,7 +3,7 @@ import { and, asc, eq, gte } from "drizzle-orm";
 import { Context, type DateTime, Effect, Layer, Option, Schema } from "effect";
 import { RunDatabase } from "../database/database.ts";
 import { boardMoves } from "../database/schema.ts";
-import { EnginePersistenceError } from "../engine/error.ts";
+import { type EnginePersistenceError, persistence } from "../engine/error.ts";
 import { encodeDateTime } from "../store/codec.ts";
 import { BoardMoveRecord } from "./model.ts";
 
@@ -21,11 +21,6 @@ const BoardMoveRow = Schema.Struct({
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(BoardMoveRow));
 const encodeAdded = Schema.encodeEffect(BoardMoveRecord.fields.added);
 const encodeRemoved = Schema.encodeEffect(BoardMoveRecord.fields.removed);
-
-const persistence =
-  (operation: string) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, EnginePersistenceError, R> =>
-    Effect.mapError(effect, (cause) => EnginePersistenceError.make({ operation, cause }));
 
 const makeBoardMoves = Effect.gen(function* () {
   const database = yield* RunDatabase;

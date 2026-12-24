@@ -4,6 +4,7 @@ import { canonicalLabelName, type GitHubLabelName } from "@usine/core/label";
 import type { RunId } from "@usine/core/run";
 import type { LoopName } from "@usine/core/loop";
 import { mergedOnceKey } from "@usine/engine/activity";
+import type { BoardMoveRecord } from "@usine/engine/board-moves";
 import {
   ItemActivity,
   type ItemEvent,
@@ -18,6 +19,7 @@ import {
   gitHubPluginName,
   isGitHubStream,
 } from "@usine/github/items";
+import { boardMoveEvent } from "./board-move.ts";
 import { Array as EffectArray, DateTime, Duration, Effect, Layer, Option } from "effect";
 
 /** How far back a new item was created, so that a repository's old items aren't logged as new. */
@@ -40,24 +42,21 @@ const event = (
   onceKey: Option.none(),
 });
 
-/** Returns the account as an actor. GitHub names an App by its slug where it gives no type. */
-const accountActor = (writer: Option.Option<GitHubWriter>, login: string): ActivityActor =>
-  Option.isSome(writer) && writer.value._tag === "AppWriter" && writer.value.slug === login
-    ? usineActor
-    : { kind: "github", name: login };
+const gitHubActor = (login: string): ActivityActor => ({ kind: "github", name: login });
 
-/** Whether a label's setter is the account of usine's own writes, or `true` when that is unknown. */
-const canBeUsine = (
+/**
+ * Whether the account is the one of usine's own writes; `false` when usine couldn't read its own.
+ * GitHub names an App by its slug, which can also be a user's login, so the type must match too.
+ */
+const isOwnAccount = (
   writer: Option.Option<GitHubWriter>,
-  setter: { readonly login: string; readonly type: string },
+  account: { readonly login: string; readonly type: string },
 ) =>
-  Option.match(writer, {
-    onNone: () => true,
-    onSome: (own) =>
-      own._tag === "AppWriter"
-        ? setter.type === "Bot" && setter.login === own.slug
-        : setter.login.toLowerCase() === own.account.login.toLowerCase(),
-  });
+  Option.exists(writer, (own) =>
+    own._tag === "AppWriter"
+      ? account.type === "Bot" && account.login === own.slug
+      : account.login.toLowerCase() === own.account.login.toLowerCase(),
+  );
 
 const stateEvents = (
   item: ItemProjection,
@@ -105,7 +104,6 @@ const checksEvents = (
 const reviewEvents = (
   previous: GitHubItemFacts,
   current: GitHubItemFacts,
-  writer: Option.Option<GitHubWriter>,
 ): ReadonlyArray<ItemEvent> => {
   const key = ({ author, at }: GitHubItemFacts["reviews"][number]) =>
     jsonKey([Option.getOrNull(author), DateTime.formatIso(at)]);
@@ -120,7 +118,8 @@ const reviewEvents = (
       event(
         { type: "item.reviewed", details: { state } },
         review.at,
-        Option.map(review.author, (login) => accountActor(writer, login)),
+        // The payload has no account type, so usine's own App can't be told from a user.
+        Option.map(review.author, gitHubActor),
       ),
     ];
   });
@@ -134,6 +133,9 @@ interface LabelChange {
   readonly account: Option.Option<{ readonly login: string; readonly type: string }>;
 }
 
+const labelSetters = (facts: GitHubItemFacts) =>
+  new Map([...facts.labelSetters].map(([label, setter]) => [label.toLowerCase(), setter]));
+
 const labelChanges = (
   previous: GitHubItemFacts,
   current: GitHubItemFacts,
@@ -142,9 +144,7 @@ const labelChanges = (
     const names = new Set(others.labels.map(canonicalLabelName));
     return labels.filter((label) => !names.has(canonicalLabelName(label)));
   };
-  const setters = new Map(
-    [...current.labelSetters].map(([label, setter]) => [label.toLowerCase(), setter]),
-  );
+  const setters = labelSetters(current);
   return [
     ...without(current.labels, previous).map((label): LabelChange => {
       const setter = setters.get(label.toLowerCase());
@@ -190,34 +190,64 @@ const unknownAuthor: LabelAuthor = {
   loop: Option.none(),
 };
 
-/** Returns who made the change, or `None` for a board move, which has an entry of its own. */
+/** Returns who made the change, or the board move that made it. */
 const labelAuthor = (
   writer: Option.Option<GitHubWriter>,
   writes: ReadonlyArray<LabelWrite>,
   change: LabelChange,
-): Option.Option<LabelAuthor> => {
+): LabelAuthor | BoardMoveRecord => {
   const { account } = change;
-  if (Option.isSome(account) && !canBeUsine(writer, account.value)) {
-    const actor = Option.some<ActivityActor>({ kind: "github", name: account.value.login });
-    return Option.some({ ...unknownAuthor, actor });
-  }
+  if (Option.isSome(account) && !isOwnAccount(writer, account.value))
+    return { ...unknownAuthor, actor: Option.some(gitHubActor(account.value.login)) };
   const write = writeOf(writes, change);
   if (Option.isNone(write)) {
-    const actor = Option.map(account, ({ login }) => accountActor(writer, login));
-    return Option.some({ ...unknownAuthor, actor });
+    const actor = Option.map(account, ({ login }) =>
+      Option.exists(writer, ({ _tag }) => _tag === "AppWriter") ? usineActor : gitHubActor(login),
+    );
+    return { ...unknownAuthor, actor };
   }
   const { cause } = write.value;
-  if (cause._tag === "BoardMove") return Option.none();
-  return Option.some({
+  if (cause._tag === "BoardMove") return cause.move;
+  return {
     actor: Option.some({ kind: "agent", name: cause.agent }),
     run: Option.some(cause.run),
     loop: Option.some(cause.loop),
-  });
+  };
 };
 
-/** Returns one event for each author of the label changes. */
+/**
+ * Whether the item has the labels that the board move asked for, and nobody else added them since.
+ * Otherwise GitHub refused the move, or part of it.
+ */
+const hasLabelsOf = (
+  { added, removed, at }: BoardMoveRecord,
+  current: GitHubItemFacts,
+  writer: Option.Option<GitHubWriter>,
+) => {
+  const labels = new Set(current.labels.map(canonicalLabelName));
+  const setters = labelSetters(current);
+  const movedAt = DateTime.subtractDuration(at, CLOCK_TOLERANCE);
+  return (
+    removed.every((label) => !labels.has(canonicalLabelName(label))) &&
+    added.every((label) => {
+      if (!labels.has(canonicalLabelName(label))) return false;
+      const setter = setters.get(label.toLowerCase());
+      return (
+        setter === undefined ||
+        DateTime.isLessThan(setter.at, movedAt) ||
+        Option.exists(setter.actor, (account) => isOwnAccount(writer, account))
+      );
+    })
+  );
+};
+
+/**
+ * Returns one event for each author of the label changes, and the event of each board move that
+ * made some. The log usually has the move already and keeps only that entry.
+ */
 const labelEvents = Effect.fn("ItemActivity.labelEvents")(function* (
   observation: ItemObservation,
+  current: GitHubItemFacts,
   changes: ReadonlyArray<LabelChange>,
   writer: Option.Option<GitHubWriter>,
 ) {
@@ -231,18 +261,39 @@ const labelEvents = Effect.fn("ItemActivity.labelEvents")(function* (
     string,
     { readonly author: LabelAuthor; readonly changes: Array<LabelChange> }
   >();
+  const moves = new Map<BoardMoveRecord, Array<GitHubLabelName>>();
   for (const change of changes) {
     const by = labelAuthor(writer, writes, change);
-    if (Option.isNone(by)) continue;
+    if ("toLane" in by) {
+      moves.set(by, [...(moves.get(by) ?? []), change.label]);
+      continue;
+    }
     const key = jsonKey([
-      Option.getOrNull(Option.map(by.value.actor, ({ kind, name }) => [kind, name])),
-      Option.getOrNull(by.value.run),
+      Option.getOrNull(Option.map(by.actor, ({ kind, name }) => [kind, name])),
+      Option.getOrNull(by.run),
     ]);
-    const group = groups.get(key) ?? { author: by.value, changes: [] };
+    const group = groups.get(key) ?? { author: by, changes: [] };
     group.changes.push(change);
     groups.set(key, group);
   }
-  return [...groups.values()].map(({ author: by, changes: made }): ItemEvent => {
+  const moved: Array<ItemEvent> = [];
+  for (const [move, moveLabels] of moves) {
+    const complete = hasLabelsOf(move, current, writer);
+    yield* Effect.logInfo(
+      complete
+        ? "Label changes left out of the activity log; the entry of their board move tells them"
+        : "Label changes left out of the activity log; GitHub didn't accept all of their board move",
+      {
+        itemKey: move.itemKey,
+        labels: moveLabels,
+        fromLane: move.fromLane,
+        toLane: move.toLane,
+        movedAt: DateTime.formatIso(move.at),
+      },
+    );
+    if (complete) moved.push(boardMoveEvent(move));
+  }
+  const changed = [...groups.values()].map(({ author: by, changes: made }): ItemEvent => {
     const names = (direction: LabelChange["direction"]) =>
       made.filter((change) => change.direction === direction).map(({ label }) => label);
     return {
@@ -255,6 +306,7 @@ const labelEvents = Effect.fn("ItemActivity.labelEvents")(function* (
       onceKey: Option.none(),
     };
   });
+  return [...moved, ...changed];
 });
 
 const factsOf = (item: ItemProjection) =>
@@ -274,7 +326,7 @@ export const gitHubItemActivityLayer = Layer.effect(
   ItemActivity,
   Effect.gen(function* () {
     const identity = yield* GitHubIdentity;
-    // Without the account, the log still finds usine's own label changes by their time and names.
+    // Without the account, the log names the account that GitHub gives for an added label.
     const ownAccount = identity.writer.pipe(
       Effect.asSome,
       Effect.catch((error) =>
@@ -296,17 +348,29 @@ export const gitHubItemActivityLayer = Layer.effect(
           const now = yield* DateTime.now;
           if (Option.isNone(observation.previous)) {
             const newSince = DateTime.subtractDuration(now, NEW_ITEM_WINDOW);
-            if (DateTime.isLessThan(current.createdAt, newSince)) return [];
-            const opener = Option.map(current.author, (login) => accountActor(writer, login));
+            if (DateTime.isLessThan(current.createdAt, newSince)) {
+              yield* Effect.logInfo("Item left out of the activity log; it isn't new", {
+                itemKey: item.itemKey,
+                createdAt: DateTime.formatIso(current.createdAt),
+              });
+              return [];
+            }
+            // The payload has no account type, so usine's own App can't be told from a user.
+            const opener = Option.map(current.author, gitHubActor);
             return [event({ type: "item.opened", details: {} }, current.createdAt, opener)];
           }
           const stored = yield* factsOf(observation.previous.value);
           if (Option.isNone(stored)) return [];
           const previous = stored.value;
-          const labels = yield* labelEvents(observation, labelChanges(previous, current), writer);
+          const labels = yield* labelEvents(
+            observation,
+            current,
+            labelChanges(previous, current),
+            writer,
+          );
           return [
             ...labels,
-            ...reviewEvents(previous, current, writer),
+            ...reviewEvents(previous, current),
             ...checksEvents(previous, current, now),
             ...stateEvents(item, previous, current),
           ].sort((left, right) => DateTime.Order(left.at, right.at));

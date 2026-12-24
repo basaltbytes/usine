@@ -155,6 +155,7 @@ import type { RunGitHubChangesView } from "@usine/api/run";
 import { TaskReader } from "./task/task.ts";
 import type { TaskSummaryView, TaskView } from "@usine/api/task";
 import type { TaskReadError } from "./errors.ts";
+import { boardMoveEvent } from "../activity/board-move.ts";
 import { readActivityPage } from "./activity/activity.ts";
 import type { ActivityPageView } from "@usine/api/activity";
 import { OperatorDesk } from "./desk/desk.ts";
@@ -950,77 +951,71 @@ const makeOperator = Effect.gen(function* () {
         move,
       );
       const mutation = labelMutationForBoardMove(board, target);
-      const movedAt = yield* DateTime.now;
-      const movedBy = yield* requestActor(instance.config.operator);
+      const recorded = BoardMoveRecord.make({
+        repository: move.repository,
+        itemKey: movedItem.itemKey,
+        at: yield* DateTime.now,
+        fromLane: source.name,
+        toLane: target.name,
+        added: mutation.add,
+        removed: mutation.remove,
+        movedBy: yield* requestActor(instance.config.operator),
+      });
       // Recorded before the write, so the Run reader never attributes the swap to an Agent.
-      yield* boardMoves.record(
-        BoardMoveRecord.make({
-          repository: move.repository,
-          itemKey: movedItem.itemKey,
-          at: movedAt,
-          fromLane: source.name,
-          toLane: target.name,
-          added: mutation.add,
-          removed: mutation.remove,
-          movedBy,
-        }),
-      );
+      yield* boardMoves.record(recorded);
       const stream =
         movedItem.stream === pullRequestSource ? pullRequestStreamName : issueStreamName;
       const logMove = activity
         .append({
-          event: { type: "item.moved", details: { fromLane: source.name, toLane: target.name } },
-          at: movedAt,
-          actor: Option.map(movedBy, (name) => ({ kind: "member", name })),
-          repository: Option.some(move.repository),
-          itemKey: Option.some(movedItem.itemKey),
-          run: Option.none(),
-          loop: Option.none(),
-          onceKey: Option.none(),
+          ...boardMoveEvent(recorded),
+          repository: Option.some(recorded.repository),
+          itemKey: Option.some(recorded.itemKey),
         })
         .pipe(
           Effect.catch((error) =>
-            Effect.logWarning("Could not add the Board move to the activity log", {
-              repository: move.repository,
-              item: move.item,
-              operation: error.operation,
-            }),
+            Effect.logWarning(
+              "Could not add the Board move to the activity log; the read of its labels adds it",
+              { repository: move.repository, item: move.item, operation: error.operation },
+            ),
           ),
         );
       const applied = yield* github.updateLabels(move.repository, move.item, mutation).pipe(
+        // Only a move that GitHub accepted is logged. That has to happen in this finalizer: after an
+        // interruption during it, a later one no longer sees GitHub's answer.
         // A failed or interrupted request may have applied part of the label
         // swap. Reconcile it without replacing the writer's original outcome.
         // A rate limit on the write also defers the source's next request to GitHub.
         Effect.onExit((exit) =>
-          backoff
-            .defer(
-              Option.flatMap(Exit.findErrorOption(exit), (error) =>
-                error._tag === "GitHubRateLimitError" ? Option.some(error.retryAt) : Option.none(),
-              ),
-            )
-            .pipe(
-              Effect.andThen(
-                sources.refreshStream(
-                  stream,
-                  RefreshHint.Item({
-                    repository: move.repository,
-                    stream,
-                    item: movedItem.itemKey,
-                  }),
+          Effect.when(logMove, Effect.succeed(Exit.isSuccess(exit))).pipe(
+            Effect.andThen(
+              backoff.defer(
+                Option.flatMap(Exit.findErrorOption(exit), (error) =>
+                  error._tag === "GitHubRateLimitError"
+                    ? Option.some(error.retryAt)
+                    : Option.none(),
                 ),
               ),
-              Effect.catchTag("SourceHandlerError", (error) =>
-                Effect.logWarning("Could not ask for the moved card's refresh; polling reads it", {
+            ),
+            Effect.andThen(
+              sources.refreshStream(
+                stream,
+                RefreshHint.Item({
                   repository: move.repository,
-                  item: move.item,
-                  reason: error.reason,
-                  message: error.message,
+                  stream,
+                  item: movedItem.itemKey,
                 }),
               ),
             ),
+            Effect.catchTag("SourceHandlerError", (error) =>
+              Effect.logWarning("Could not ask for the moved card's refresh; polling reads it", {
+                repository: move.repository,
+                item: move.item,
+                reason: error.reason,
+                message: error.message,
+              }),
+            ),
+          ),
         ),
-        // Only a move that GitHub accepted happened. An interruption after that still logs it.
-        Effect.onExit((exit) => (Exit.isSuccess(exit) ? logMove : Effect.void)),
       );
       yield* Effect.logInfo("Operator moved a Board card and queued its authoritative refresh", {
         repository: move.repository,

@@ -5,15 +5,10 @@ import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { jsonEach, jsonExtract } from "../database/dialect.ts";
 import { RunDatabase } from "../database/database.ts";
 import { attentionAcknowledgements } from "../database/schema.ts";
-import { EnginePersistenceError } from "../engine/error.ts";
+import { type EnginePersistenceError, persistence } from "../engine/error.ts";
 import { AttentionAcknowledgement, AttentionKey } from "./model.ts";
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(AttentionAcknowledgement));
-const persistence =
-  (operation: string) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    effect.pipe(Effect.mapError((cause) => EnginePersistenceError.make({ operation, cause })));
-
 /** Stores attention acknowledgements without changing runs or asks. */
 export class AttentionAcknowledgements extends Context.Service<
   AttentionAcknowledgements,

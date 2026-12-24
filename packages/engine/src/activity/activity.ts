@@ -1,7 +1,7 @@
 import { ChangeBus } from "@usine/core/changes";
 import { Context, DateTime, Duration, Effect, Layer, Schedule } from "effect";
 import { RunDatabase } from "../database/database.ts";
-import { EnginePersistenceError } from "../engine/error.ts";
+import { type EnginePersistenceError, persistence } from "../engine/error.ts";
 import { changeTransaction } from "../store/changes.ts";
 import {
   ACTIVITY_RETENTION,
@@ -10,11 +10,6 @@ import {
   type ActivityQuery,
 } from "./model.ts";
 import { activityWrites, readActivity, sweepActivity } from "./queries.ts";
-
-const persistence =
-  (operation: string) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, EnginePersistenceError, R> =>
-    Effect.mapError(effect, (cause) => EnginePersistenceError.make({ operation, cause }));
 
 const makeActivityLog = Effect.gen(function* () {
   const database = yield* RunDatabase;
@@ -83,7 +78,9 @@ export const activityRetentionLayer = Layer.effectDiscard(
 
 export {
   ACTIVITY_RETENTION,
+  memberActor,
   mergedOnceKey,
+  movedOnceKey,
   type ActivityCursor,
   type ActivityDraft,
   type ActivityEntry,

@@ -8,7 +8,7 @@ import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { distinctFrom } from "../database/dialect.ts";
 import { RunDatabase } from "../database/database.ts";
 import { itemProjections } from "../database/schema.ts";
-import { EnginePersistenceError } from "../engine/error.ts";
+import { type EnginePersistenceError, persistence } from "../engine/error.ts";
 import { activityWrites } from "../activity/queries.ts";
 import { BoardMoves } from "../board-moves/board-moves.ts";
 import { EffectApplications } from "../effects/applications.ts";
@@ -29,11 +29,6 @@ const decodeUnsettled = Schema.decodeUnknownEffect(
 );
 const encodePayload = Schema.encodeEffect(Schema.JsonObject);
 const encodeGoneAt = Schema.encodeEffect(ItemProjectionRow.fields.goneAt);
-
-const persistence =
-  (operation: string) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, EnginePersistenceError, R> =>
-    Effect.mapError(effect, (cause) => EnginePersistenceError.make({ operation, cause }));
 
 /** The options for listing Item projections, newest first. */
 export interface ItemProjectionListOptions {

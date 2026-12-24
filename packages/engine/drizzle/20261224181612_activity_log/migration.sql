@@ -69,7 +69,7 @@ FROM (
 		`move`.`repository`, `move`.`item_key`, NULL, NULL,
 		NULL,
 		json_object('fromLane', `move`.`from_lane`, 'toLane', `move`.`to_lane`),
-		NULL
+		'moved:' || `move`.`item_key` || ':' || `move`.`moved_at`
 	FROM `usine_board_moves` AS `move`
 	UNION ALL
 	SELECT
@@ -112,4 +112,5 @@ FROM (
 		AND `run`.`closed_at` IS NOT NULL
 )
 WHERE `at` >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
-ORDER BY `at`, `step`;
+ORDER BY `at`, `step`
+ON CONFLICT (`once_key`) DO NOTHING;

@@ -7,15 +7,10 @@ import { memberActor } from "../activity/model.ts";
 import { activityWrites } from "../activity/queries.ts";
 import { RunDatabase } from "../database/database.ts";
 import { loopRuntime } from "../database/schema.ts";
-import { EnginePersistenceError } from "../engine/error.ts";
+import { type EnginePersistenceError, persistence } from "../engine/error.ts";
 import { resubscribe } from "../loop-subscriptions/queries.ts";
 import { changeTransaction } from "../store/changes.ts";
 import { LoopRuntimeState } from "./model.ts";
-
-const persistence =
-  (operation: string) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, EnginePersistenceError, R> =>
-    effect.pipe(Effect.mapError((cause) => EnginePersistenceError.make({ operation, cause })));
 
 /**
  * How often a wait for the unpause reads the Loop's state again, so a write through another
@@ -91,7 +86,7 @@ const makeLoopControl = Effect.gen(function* () {
       }),
     ).pipe(persistence("write loop runtime state"));
     if (!written) {
-      yield* Effect.logDebug("Loop runtime state was already set", {
+      yield* Effect.logInfo("Loop runtime state unchanged; it was already set", {
         loop: next.loop,
         paused: next.paused,
       });

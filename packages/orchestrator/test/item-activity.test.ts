@@ -1,36 +1,89 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { ActivitySequence, type ActivityType } from "@usine/core/activity";
-import { jsonKey } from "@usine/core/json-key";
+import { BoundEffect, EffectRefusedError, GITHUB_LABELS } from "@usine/core/effect";
 import { InstanceDirectory } from "@usine/core/instance";
+import { rawItemRef } from "@usine/core/item";
+import { jsonKey } from "@usine/core/json-key";
+import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
+import { WorkerName } from "@usine/core/worker";
 import { ActivityLog } from "@usine/engine/activity";
+import { BoardMoveRecord, BoardMoves } from "@usine/engine/board-moves";
+import { EffectApplications, type LoopLabelRecord, LoopEffects } from "@usine/engine/effects";
+import { RunEngine, Submission } from "@usine/engine/engine";
 import {
   ItemContentHash,
   ItemProjection,
   ItemProjectionReader,
   ItemProjectionWriter,
 } from "@usine/engine/item-projection";
-import { localSqliteLayer } from "@usine/engine/local-sqlite";
+import { layer as engineLayer } from "@usine/engine/local-sqlite";
+import { StepExecutor } from "@usine/engine/step-executor";
+import { GitHubApiError } from "@usine/github/github-app";
+import { GitHubIdentity } from "@usine/github/identity";
 import { gitHubItemKey } from "@usine/github/item";
 import { type GitHubItemKind, gitHubPluginName, kindStream } from "@usine/github/items";
-import { DateTime, Effect, FileSystem, Layer, Option, type Schema } from "effect";
-import { SqlClient } from "effect/sql";
+import { DateTime, Effect, FileSystem, Layer, Option, Schedule, type Schema } from "effect";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { gitHubItemActivityLayer } from "../src/activity/item-activity.ts";
+import { submission } from "./local-worker/support.ts";
 import { testAppLayer } from "./support/github-app.ts";
+import { alwaysHoldsLayer } from "./support/polling.ts";
+import { catalogPools } from "./support/pools.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const head = "a".repeat(40);
 const gitHubTime = (at: DateTime.Utc) => DateTime.formatIso(at).replace(/\.\d+Z$/u, "Z");
 
-/** Runs `test` on a new store whose log reads GitHub payloads as the App `usine-test`. */
-const withStore = <A, E>(
-  test: Effect.Effect<
-    A,
-    E,
-    ActivityLog | ItemProjectionReader | ItemProjectionWriter | SqlClient.SqlClient
-  >,
+/** Takes each attempt and never ends it, so a run stays where its start effects left it. */
+const endlessExecutor = Layer.succeed(StepExecutor)({
+  workers: Effect.succeed([WorkerName.make("local")]),
+  isLive: () => Effect.succeed(false),
+  outcome: () => Effect.succeedNone,
+  recover: () => Effect.succeed("found" as const),
+  intervene: () => Effect.void,
+  interrupt: () => Effect.void,
+  occupy: (worker) => Effect.succeed({ worker, kind: "local", release: Effect.void }),
+  sweep: Effect.void,
+  discard: () => Effect.void,
+  reserve: () =>
+    Effect.succeed({ worker: WorkerName.make("local"), kind: "local", release: Effect.void }),
+  execute: () => Effect.never,
+});
+
+/** Loops that swap `ready` for `In Progress` when a run starts, and send the swap with `apply`. */
+const startLabels = (apply: LoopEffects["Service"]["apply"]) =>
+  Layer.succeed(LoopEffects)({
+    ...LoopEffects.empty,
+    declared: ({ itemKey }, { moment }) =>
+      Effect.succeedSome(
+        moment === "start"
+          ? [
+              {
+                bound: BoundEffect.make({
+                  effect: GITHUB_LABELS,
+                  args: { add: ["In Progress"], remove: ["ready"] },
+                  target: Option.some(rawItemRef(itemKey)),
+                }),
+                idempotent: true,
+                refusal: Option.none(),
+              },
+            ]
+          : [],
+      ),
+    apply,
+  });
+
+interface Fixture {
+  readonly identity?: Layer.Layer<GitHubIdentity>;
+  readonly effects?: Layer.Layer<LoopEffects>;
+}
+
+/** Runs `test` on a new engine whose log reads GitHub payloads, by default as the App `usine-test`. */
+const withEngine = <A, E>(
+  test: Effect.Effect<A, E, Layer.Success<ReturnType<typeof engineLayer>>>,
+  { identity = testAppLayer, effects = LoopEffects.none }: Fixture = {},
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -38,16 +91,33 @@ const withStore = <A, E>(
       directory: sqliteTempDirectory(),
       prefix: "usine-item-activity-",
     });
-    const store = Layer.mergeAll(
-      ActivityLog.layer,
-      ItemProjectionReader.layer,
-      ItemProjectionWriter.layer,
-    ).pipe(
-      Layer.provide(gitHubItemActivityLayer.pipe(Layer.provide(testAppLayer))),
-      Layer.provideMerge(localSqliteLayer(InstanceDirectory.make(folder))),
+    const engine = engineLayer(InstanceDirectory.make(folder)).pipe(
+      Layer.provide([catalogPools, endlessExecutor, alwaysHoldsLayer, effects]),
+      Layer.provide(gitHubItemActivityLayer.pipe(Layer.provide(identity))),
     );
-    return yield* test.pipe(Effect.provide(store));
+    return yield* test.pipe(Effect.provide(engine));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
+/** Starts a run on the item and returns its label write, once that is in `state`. */
+const labelWriteOfRun = Effect.fn("labelWriteOfRun")(function* (
+  number: number,
+  state: LoopLabelRecord["state"],
+) {
+  const engine = yield* RunEngine;
+  const effects = yield* EffectApplications;
+  const itemKey = gitHubItemKey(repository, number);
+  yield* engine.submit(Submission.make({ ...submission(number), repository, itemKey }));
+  const writes = yield* effects.onItem(itemKey, DateTime.makeUnsafe(0)).pipe(
+    Effect.repeat({
+      until: ([write]) => write?.state === state,
+      schedule: Schedule.spaced("10 millis"),
+    }),
+    Effect.timeout("20 seconds"),
+  );
+  const [write] = writes;
+  assert(write !== undefined, "the run wrote its labels");
+  return write;
+});
 
 const observe = Effect.fn("observe")(function* (
   kind: GitHubItemKind,
@@ -74,7 +144,8 @@ const logged = Effect.gen(function* () {
     cursor: { _tag: "After", sequence: ActivitySequence.make(0) },
     limit: 100,
     scope: { _tag: "Instance" },
-    categories: Option.none(),
+    // A test's runs add entries too, and they aren't of the item's payload.
+    categories: Option.some(["items", "labels", "checks"]),
     project: Option.none(),
     itemKey: Option.none(),
     run: Option.none(),
@@ -104,6 +175,7 @@ const pullRequest = (
   fields: Schema.JsonObject = {},
 ): Schema.JsonObject => ({
   ...issue(createdAt),
+  merged: false,
   mergedAt: null,
   headRefOid: head,
   statusCheckRollup: null,
@@ -115,9 +187,14 @@ const labels = (...names: ReadonlyArray<string>) => ({
   nodes: names.map((name) => ({ name })),
 });
 
+const setBy = (login: string, type: "Bot" | "User", at: DateTime.Utc) => ({
+  actor: { login, type },
+  createdAt: gitHubTime(at),
+});
+
 describe("GitHub item activity", () => {
   it.live("logs only the new issues when it first reads a repository", () =>
-    withStore(
+    withEngine(
       Effect.gen(function* () {
         const now = yield* DateTime.now;
         const created = DateTime.subtract(now, { minutes: 2 });
@@ -139,26 +216,26 @@ describe("GitHub item activity", () => {
   );
 
   it.live("logs each result of the checks on a head, and nothing while they run", () =>
-    withStore(
+    withEngine(
       Effect.gen(function* () {
         const now = yield* DateTime.now;
         const created = DateTime.subtract(now, { days: 1 });
         const next = "b".repeat(40);
-        for (const [oid, state] of [
-          [head, "PENDING"],
-          [head, "FAILURE"],
-          [head, "PENDING"],
-          [head, "SUCCESS"],
-          [next, "SUCCESS"],
-          [next, "EXPECTED"],
-        ] as const)
-          yield* observe(
+        const read = (oid: string, state: string, fields: Schema.JsonObject = {}) =>
+          observe(
             "pr",
             5,
-            pullRequest(created, { headRefOid: oid, statusCheckRollup: { state } }),
+            pullRequest(created, { headRefOid: oid, statusCheckRollup: { state }, ...fields }),
           );
-        // A change of something else must not repeat the last result.
-        yield* observe("pr", 5, pullRequest(created, { headRefOid: next, title: "Renamed" }));
+        yield* read(head, "PENDING");
+        yield* read(head, "FAILURE");
+        // Something else changed, so the same result is read again.
+        yield* read(head, "FAILURE", { title: "Renamed" });
+        yield* read(head, "PENDING");
+        yield* read(head, "SUCCESS");
+        yield* read(next, "SUCCESS");
+        yield* read(next, "EXPECTED");
+        yield* read(next, "ERROR");
         const entries = yield* logged;
         assert.deepStrictEqual(
           entries.map(({ type, details, by }) => ({ type, details, by })),
@@ -166,6 +243,7 @@ describe("GitHub item activity", () => {
             { type: "checks.failed", details: { head }, by: "github GitHub" },
             { type: "checks.passed", details: { head }, by: "github GitHub" },
             { type: "checks.passed", details: { head: next }, by: "github GitHub" },
+            { type: "checks.failed", details: { head: next }, by: "github GitHub" },
           ],
         );
       }),
@@ -173,7 +251,7 @@ describe("GitHub item activity", () => {
   );
 
   it.live("stores an item whose payload the log can't read, without entries", () =>
-    withStore(
+    withEngine(
       Effect.gen(function* () {
         const reader = yield* ItemProjectionReader;
         const now = yield* DateTime.now;
@@ -192,70 +270,189 @@ describe("GitHub item activity", () => {
     ),
   );
 
-  it.live(
-    "tells an agent's label changes from a person's, and leaves an unknown remover empty",
-    () =>
-      withStore(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const now = yield* DateTime.now;
-          const created = DateTime.subtract(now, { days: 1 });
-          const applied = DateTime.formatIso(DateTime.subtract(now, { minutes: 3 }));
-          const itemKey = gitHubItemKey(repository, 7);
-          // The label reader joins the Run and its Attempt, so their other columns can be anything.
-          yield* sql`INSERT INTO usine_events (event_id, dedup_key, payload_json, received_at)
-          VALUES ('event', 'event', '{}', ${applied})`;
-          yield* sql`INSERT INTO usine_trigger_events
-          (event_id, item_key, loop_name, step_name, approval, repository, revision, task, agent_json)
-          VALUES ('event', ${itemKey}, 'usine/implement', 'implement', 'none', ${repository}, ${head}, 'Implement', '{}')`;
-          yield* sql`INSERT INTO usine_runs
-          (run_id, event_id, loop_name, state_json, opened_at, repository, revision, task, agent_json)
-          VALUES ('run', 'event', 'usine/implement', '{"_tag":"Pending"}', ${applied}, ${repository}, ${head}, 'Implement', '{}')`;
-          yield* sql`INSERT INTO usine_steps (run_id, step_name) VALUES ('run', 'implement')`;
-          yield* sql`INSERT INTO usine_attempts
-          (attempt_id, run_id, step_name, worker_name, attempt_number, brain_json, task, agent, started_at)
-          VALUES ('attempt', 'run', 'implement', 'local', 1, '{}', 'Implement', 'developer', ${applied})`;
-          yield* sql`INSERT INTO usine_effect_applications
-          (application_key, run_id, attempt_id, loop_name, repository, effect, origin, target_key, moment, args_json, state, started_at, ended_at)
-          VALUES ('key', 'run', 'attempt', 'usine/implement', ${repository}, 'github.labels', 'driver', ${itemKey}, 'start',
-            ${jsonKey({ add: ["In Progress"], remove: ["ready"] })}, 'applied', ${applied}, ${applied})`;
-          yield* observe("issue", 7, issue(created, { labels: labels("ready", "old") }));
-          const at = DateTime.subtract(now, { minutes: 2 });
-          const setBy = (login: string, type: string) => ({
-            actor: { login, type },
-            createdAt: gitHubTime(at),
-          });
-          yield* observe(
-            "issue",
-            7,
-            issue(created, {
-              updatedAt: gitHubTime(now),
-              labels: labels("in progress", "bug", "chore"),
-              labelEvents: {
-                "in progress": setBy("usine-test", "Bot"),
-                bug: setBy("octocat", "User"),
-                // A user can have the login that GitHub gives the App's bot.
-                chore: setBy("usine-test", "User"),
-              },
-            }),
-          );
-          const entries = (yield* logged).map(({ details, by, run }) => ({ details, by, run }));
-          assert.sameDeepMembers(entries, [
-            {
-              details: { added: ["in progress"], removed: ["ready"] },
-              by: "agent developer",
-              run: "run",
+  const accept = () => Effect.void;
+  const refuse = () => Effect.fail(EffectRefusedError.make({ message: "GitHub refused" }));
+  const agentChange = { by: "agent developer", added: ["in progress"], removed: ["ready"] };
+
+  it.live("credits the agent of a run with the labels that its loop changed", () =>
+    withEngine(
+      Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        const created = DateTime.subtract(now, { days: 1 });
+        yield* observe("issue", 7, issue(created, { labels: labels("ready", "old") }));
+        const write = yield* labelWriteOfRun(7, "applied");
+        const minutesLater = (minutes: number) => DateTime.add(write.at, { minutes });
+        yield* observe(
+          "issue",
+          7,
+          issue(created, {
+            updatedAt: gitHubTime(minutesLater(4)),
+            labels: labels("in progress", "bug", "chore"),
+            labelEvents: {
+              "in progress": setBy("usine-test", "Bot", minutesLater(1)),
+              bug: setBy("octocat", "User", minutesLater(2)),
+              // A user can have the login that GitHub gives the App's bot.
+              chore: setBy("usine-test", "User", minutesLater(3)),
             },
-            { details: { added: ["bug"], removed: [] }, by: "github octocat", run: null },
-            { details: { added: ["chore"], removed: [] }, by: "github usine-test", run: null },
-            { details: { added: [], removed: ["old"] }, by: null, run: null },
-          ]);
+          }),
+        );
+        const entries = yield* logged;
+        const entry = (
+          by: string | null,
+          minutes: number,
+          added: ReadonlyArray<string>,
+          removed: ReadonlyArray<string> = [],
+        ) => ({
+          type: "labels.changed" as const,
+          details: { added, removed },
+          by,
+          // GitHub tells when a label was added. A removal has the time of the item's last change.
+          at: gitHubTime(minutesLater(minutes)),
+          run: null,
+        });
+        assert.sameDeepMembers(entries, [
+          {
+            ...entry(agentChange.by, 4, agentChange.added, agentChange.removed),
+            run: String(write.runId),
+          },
+          entry("github octocat", 2, ["bug"]),
+          entry("github usine-test", 3, ["chore"]),
+          entry(null, 4, [], ["old"]),
+        ]);
+      }),
+      { effects: startLabels(accept) },
+    ),
+  );
+
+  it.live.each([
+    ["is still sending", "applying", () => Effect.never],
+    ["could not send", "failed", refuse],
+  ] as const)("credits no agent with a label change that its run %s", ([, state, apply]) =>
+    withEngine(
+      Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        const created = DateTime.subtract(now, { days: 1 });
+        yield* observe("issue", 7, issue(created, { labels: labels("ready") }));
+        const write = yield* labelWriteOfRun(7, state);
+        yield* observe(
+          "issue",
+          7,
+          issue(created, { updatedAt: gitHubTime(DateTime.add(write.at, { minutes: 1 })) }),
+        );
+        const entries = (yield* logged).map(({ details, by, run }) => ({ details, by, run }));
+        assert.deepStrictEqual(entries, [
+          { details: { added: [], removed: ["ready"] }, by: null, run: null },
+        ]);
+      }),
+      { effects: startLabels(apply) },
+    ),
+  );
+
+  it.live("names the account that GitHub gives when usine can't read its own", () =>
+    withEngine(
+      Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        const created = DateTime.subtract(now, { days: 1 });
+        yield* observe("issue", 7, issue(created));
+        const write = yield* labelWriteOfRun(7, "applied");
+        yield* observe(
+          "issue",
+          7,
+          issue(created, {
+            updatedAt: gitHubTime(DateTime.add(write.at, { minutes: 1 })),
+            labels: labels("in progress"),
+            labelEvents: { "in progress": setBy("ada", "User", write.at) },
+          }),
+        );
+        const entries = (yield* logged).map(({ details, by, run }) => ({ details, by, run }));
+        assert.deepStrictEqual(entries, [
+          { details: { added: ["in progress"], removed: [] }, by: "github ada", run: null },
+        ]);
+      }),
+      {
+        effects: startLabels(accept),
+        identity: Layer.mock(GitHubIdentity)({
+          kind: "app",
+          writer: Effect.fail(
+            GitHubApiError.make({
+              operation: "discover-installation",
+              status: Option.some(503),
+              message: "GitHub is unavailable",
+            }),
+          ),
         }),
-      ),
+      },
+    ),
+  );
+
+  // The setter's time against the move's. usine records a move just before it sends the labels,
+  // and GitHub's clock can trail by a second or two.
+  it.live.each([
+    ["10 minutes after", "item.moved", { minutes: 10 }],
+    ["more than 10 minutes after", "labels.changed", { minutes: 10, seconds: 1 }],
+    ["2 seconds before", "item.moved", { seconds: -2 }],
+    ["more than 2 seconds before", "labels.changed", { seconds: -3 }],
+  ] as const)("reads labels set %s a board move as %s", ([, type, after]) =>
+    withEngine(
+      Effect.gen(function* () {
+        const moves = yield* BoardMoves;
+        const movedAt = DateTime.makeUnsafe("2026-12-24T10:00:00Z");
+        const setAt = DateTime.add(movedAt, after);
+        const created = DateTime.subtract(movedAt, { days: 1 });
+        yield* observe("issue", 9, issue(created, { labels: labels("backlog") }));
+        yield* moves.record(
+          BoardMoveRecord.make({
+            repository,
+            itemKey: gitHubItemKey(repository, 9),
+            at: movedAt,
+            fromLane: "Backlog",
+            toLane: "Ready",
+            added: ["ready"],
+            removed: ["backlog"],
+            movedBy: Option.some(OperatorLogin.make("ada")),
+          }),
+        );
+        yield* observe(
+          "issue",
+          9,
+          issue(created, {
+            updatedAt: gitHubTime(setAt),
+            labels: labels("ready"),
+            labelEvents: { ready: setBy("usine-test", "Bot", setAt) },
+          }),
+        );
+        const entries = yield* logged;
+        const change = (
+          by: string | null,
+          added: ReadonlyArray<string>,
+          removed: ReadonlyArray<string>,
+        ) => ({
+          type: "labels.changed" as const,
+          details: { added, removed },
+          by,
+          at: gitHubTime(setAt),
+          run: null,
+        });
+        assert.sameDeepMembers(
+          entries,
+          type === "item.moved"
+            ? [
+                {
+                  type,
+                  details: { fromLane: "Backlog", toLane: "Ready" },
+                  by: "member ada",
+                  at: gitHubTime(movedAt),
+                  run: null,
+                },
+              ]
+            : [change("usine usine", ["ready"], []), change(null, [], ["backlog"])],
+        );
+      }),
+    ),
   );
 
   it.live("logs a pull request's reviews once, then its close, reopening, and merge", () =>
-    withStore(
+    withEngine(
       Effect.gen(function* () {
         const now = yield* DateTime.now;
         const created = DateTime.subtract(now, { days: 1 });
@@ -282,7 +479,7 @@ describe("GitHub item activity", () => {
         for (const fields of [
           { state: "CLOSED", updatedAt: at(30) },
           { state: "OPEN", updatedAt: at(20) },
-          { state: "MERGED", updatedAt: at(5), mergedAt: at(10) },
+          { state: "MERGED", merged: true, updatedAt: at(5), mergedAt: at(10) },
         ])
           yield* observe("pr", 8, pullRequest(created, { ...reviewed, ...fields }));
         const entry = (type: ActivityType, minutes: number, by: string | null, details = {}) => ({
@@ -298,6 +495,54 @@ describe("GitHub item activity", () => {
           entry("item.closed", 30, null),
           entry("item.reopened", 20, null),
           entry("item.merged", 10, null),
+        ]);
+      }),
+    ),
+  );
+
+  it.live("logs a merge whose time GitHub leaves out, and no close", () =>
+    withEngine(
+      Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        const created = DateTime.subtract(now, { days: 1 });
+        const updatedAt = gitHubTime(now);
+        yield* observe("pr", 10, pullRequest(created));
+        yield* observe(
+          "pr",
+          10,
+          pullRequest(created, { state: "MERGED", merged: true, mergedAt: null, updatedAt }),
+        );
+        const entries = yield* logged;
+        assert.deepStrictEqual(entries, [
+          { type: "item.merged", details: {}, by: null, at: updatedAt, run: null },
+        ]);
+      }),
+    ),
+  );
+
+  // GitHub names an App by its slug, and the payload doesn't tell an App's review from a user's.
+  it.live("names an opener and a reviewer by the login that GitHub gives", () =>
+    withEngine(
+      Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        const author = { login: "usine-test" };
+        const review = {
+          author,
+          state: "APPROVED",
+          submittedAt: gitHubTime(now),
+          body: "",
+          commit: null,
+        };
+        yield* observe("pr", 11, pullRequest(now, { author }));
+        yield* observe(
+          "pr",
+          11,
+          pullRequest(now, { author, reviews: { totalCount: 1, nodes: [review] } }),
+        );
+        const entries = (yield* logged).map(({ type, by }) => [type, by]);
+        assert.deepStrictEqual(entries, [
+          ["item.opened", "github usine-test"],
+          ["item.reviewed", "github usine-test"],
         ]);
       }),
     ),

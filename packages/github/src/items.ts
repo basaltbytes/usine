@@ -7,6 +7,7 @@ import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { type DateTime, Effect, Option, Schema } from "effect";
 import { readsActors } from "./identity/identity.ts";
 import { IssuePayload, PullRequestPayload } from "./polling/payload.ts";
+import { PullRequestHeadFields, pullRequestState } from "./pull-request-head.ts";
 
 /** The close time used for retention, including closed unmerged pull requests. */
 export const gitHubSettledAt = (payload: Schema.JsonObject) =>
@@ -76,15 +77,20 @@ export const payloadLabels = (
 
 const Time = Schema.DateTimeUtcFromString;
 const eventFields = {
-  state: Schema.String,
   createdAt: Time,
   updatedAt: Time,
   author: IssuePayload.fields.author,
   labelEvents: IssuePayload.fields.labelEvents,
 };
-const IssueFacts = Schema.Struct({ ...eventFields, closedAt: Schema.NullOr(Time) });
+const IssueFacts = Schema.Struct({
+  ...eventFields,
+  state: Schema.String,
+  closedAt: Schema.NullOr(Time),
+});
 const PullRequestFacts = Schema.Struct({
   ...eventFields,
+  state: PullRequestHeadFields.state,
+  merged: PullRequestPayload.fields.merged,
   mergedAt: Schema.NullOr(Time),
   headRefOid: CommitSha,
   statusCheckRollup: PullRequestPayload.fields.statusCheckRollup,
@@ -110,7 +116,7 @@ export interface GitHubItemFacts {
   readonly state: "open" | "closed" | "merged";
   readonly createdAt: DateTime.Utc;
   readonly updatedAt: DateTime.Utc;
-  /** GitHub's close or merge time; `None` for a closed pull request, whose payload has none. */
+  /** GitHub's close or merge time, or `None` when the payload has none, as for a closed pull request. */
   readonly settledAt: Option.Option<DateTime.Utc>;
   readonly author: Option.Option<string>;
   readonly labels: ReadonlyArray<GitHubLabelName>;
@@ -131,10 +137,10 @@ export const gitHubItemFacts = Effect.fn("GitHubItems.facts")(function* (
   payload: Schema.Json,
 ) {
   const labels = yield* payloadLabels(stream, payload);
-  const pullRequest = stream === pullRequestStreamName;
-  const facts = pullRequest
-    ? yield* Schema.decodeUnknownEffect(PullRequestFacts)(payload)
-    : yield* Schema.decodeUnknownEffect(IssueFacts)(payload);
+  const facts =
+    stream === pullRequestStreamName
+      ? yield* Schema.decodeUnknownEffect(PullRequestFacts)(payload)
+      : yield* Schema.decodeUnknownEffect(IssueFacts)(payload);
   const settledAt = Option.fromNullOr("mergedAt" in facts ? facts.mergedAt : facts.closedAt);
   const labelSetters = new Map<string, GitHubLabelSetter>();
   for (const [name, { actor, createdAt }] of Object.entries(facts.labelEvents))
@@ -150,10 +156,12 @@ export const gitHubItemFacts = Effect.fn("GitHubItems.facts")(function* (
       });
   const item: GitHubItemFacts = {
     state:
-      facts.state === "OPEN"
-        ? "open"
-        : pullRequest && Option.isSome(settledAt)
+      "merged" in facts
+        ? facts.merged
           ? "merged"
+          : pullRequestState(facts)
+        : facts.state === "OPEN"
+          ? "open"
           : "closed",
     createdAt: facts.createdAt,
     updatedAt: facts.updatedAt,
