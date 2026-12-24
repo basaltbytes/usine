@@ -1,6 +1,8 @@
 import { jsonKey } from "@usine/core/json-key";
+import type { DedupKey, EventId } from "@usine/core/event";
 import type { ItemKey } from "@usine/core/item";
-import type { RunId } from "@usine/core/run";
+import { RunId } from "@usine/core/run";
+import type { ItemContentHash } from "@usine/engine/item-projection";
 import { Array as EffectArray, DateTime, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
@@ -11,8 +13,8 @@ import { SqlClient } from "effect/sql";
 export interface CanceledRunCopy {
   readonly template: RunId;
   readonly itemKey: ItemKey;
-  readonly eventId: string;
-  readonly dedupKey: string;
+  readonly eventId: EventId;
+  readonly dedupKey: DedupKey;
 }
 
 /** An item to write as a copy of `template`, with its loop and cycle records. */
@@ -20,11 +22,11 @@ export interface ItemCopy {
   readonly template: ItemKey;
   readonly itemKey: ItemKey;
   readonly ordinal: number;
-  readonly contentHash: string;
+  readonly contentHash: ItemContentHash;
   readonly payload: string;
   readonly eventPayload: string;
   /** The event that the loop observed last on this item. */
-  readonly observedEventId: string;
+  readonly observedEventId: EventId;
 }
 
 /**
@@ -38,6 +40,8 @@ export const copyHistory = Effect.fn("test.copyHistory")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* DateTime.now;
+  const templates = [...new Set(runs.map(({ template }) => template))];
+  yield* Effect.annotateCurrentSpan({ templates, items: items.length, runs: runs.length });
   /** Inserts one copy of the matching `table` row for each row of `source`. */
   const copyRows = Effect.fn("test.copyRows")(function* (
     source: "item_copies" | "run_copies",
@@ -45,6 +49,7 @@ export const copyHistory = Effect.fn("test.copyHistory")(function* (
     match: string,
     changed: Readonly<Record<string, string>>,
   ) {
+    yield* Effect.annotateCurrentSpan({ source, table, templates });
     const columns = yield* sql<{ name: string }>`SELECT name FROM pragma_table_info(${table})`;
     const names = columns.map(({ name }) => name);
     const values = names.map((name) => changed[name] ?? `template.${name}`);
@@ -63,7 +68,7 @@ export const copyHistory = Effect.fn("test.copyHistory")(function* (
       EffectArray.map(runs, (run, index) => ({
         template: run.template,
         // As long as an engine run ID, so the copies don't change the size of a response.
-        run_id: (index + 1).toString(16).padStart(32, "0"),
+        run_id: RunId.make((index + 1).toString(16).padStart(32, "0")),
         item_key: run.itemKey,
         event_id: run.eventId,
         dedup_key: run.dedupKey,
@@ -110,6 +115,7 @@ export const copyHistory = Effect.fn("test.copyHistory")(function* (
       {
         sequence: "NULL",
         subject_key: "json_array(copy.run_id, copy.closed_at)",
+        recorded_at: "copy.closed_at",
         payload_json:
           "json_set(template.payload_json, '$.run.id', copy.run_id, '$.run.closedAt', copy.closed_at, '$.itemKey', copy.item_key)",
       },
@@ -124,6 +130,6 @@ export const copyHistory = Effect.fn("test.copyHistory")(function* (
   yield* Effect.logInfo("Copied the canceled run history", {
     items: items.length,
     runs: runs.length,
-    templates: jsonKey([...new Set(runs.map(({ template }) => template))]),
+    templates: jsonKey(templates),
   });
 });

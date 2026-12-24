@@ -100,26 +100,6 @@ const callTool = (toolkit: ReturnType<typeof operatorToolkit>, name: string, par
     return { failed, text };
   }).pipe(Effect.provide(toolkit.handlers));
 
-/** The read tools that each check below calls. */
-const READ_TOOLS = {
-  board: ["overview", "project"],
-  cards: ["boardLaneItems"],
-  task: ["task", "projectTask", "taskRuns", "item"],
-  run: ["detail", "runTranscript", "runText", "runOutput"],
-  instance: [
-    "configuration",
-    "pullRequestFiles",
-    "desk",
-    "statistics",
-    "runStatistics",
-    "agents",
-    "serverReady",
-    "configurationCapabilities",
-    "configurationPlugins",
-    "serverVersion",
-  ],
-} as const;
-
 /** The read tools that no check calls, with the reason. */
 const NOT_CALLED = new Map([
   ["githubChanges", "It reads the GitHub timeline of the run's item; this fixture has no GitHub."],
@@ -166,6 +146,7 @@ const readOperatorTools = Schema.decodeUnknownEffect(PublishedApi)(operatorOpenA
  * if a tool of `names` wasn't called or a page is larger than `PAGE_BYTES`, and logs the sizes.
  */
 const toolReader = Effect.fn("test.toolReader")(function* (names: ReadonlyArray<string>) {
+  yield* Effect.annotateCurrentSpan({ project, tools: names });
   const client = yield* HttpClient.HttpClient;
   const tools = yield* readOperatorTools;
   const call: OperatorCall = (request) =>
@@ -205,23 +186,12 @@ const toolReader = Effect.fn("test.toolReader")(function* (names: ReadonlyArray<
   return { read, succeeded, sizes, largest, finish };
 });
 
-/** Checks that the tool checks below call every read tool, except those in `NOT_CALLED`. */
-export const checkReadTools = Effect.gen(function* () {
-  const tools = yield* readOperatorTools;
-  assert.sameMembers(
-    tools
-      .filter(({ permission }) => permission === "read" || permission === "public")
-      .map(({ name }) => name),
-    [...Object.values(READ_TOOLS).flat(), ...NOT_CALLED.keys()],
-    "Call every read tool, or list it in NOT_CALLED with the reason",
-  );
-});
-
 /** Reads the overview and the project through the tools, and checks the lanes' card counts. */
-export const checkBoardTools = Effect.fn("test.checkBoardTools")(function* () {
+const checkBoardTools = Effect.fn("test.checkBoardTools")(function* (names: ReadonlyArray<string>) {
+  yield* Effect.annotateCurrentSpan({ project });
   const { value: text } = yield* readView("/api/views/overview");
   const full = { overview: yield* decodeOverview(text), text };
-  const { succeeded, sizes, finish } = yield* toolReader(READ_TOOLS.board);
+  const { succeeded, sizes, finish } = yield* toolReader(names);
   const overviewText = yield* succeeded("overview", {});
   const summary = yield* decodeOverviewSummary(overviewText);
   sizes.overviewFull = bytes(full.text);
@@ -240,36 +210,34 @@ export const checkBoardTools = Effect.fn("test.checkBoardTools")(function* () {
 });
 
 /**
- * Reads the pages of every lane from card `from` to card `to` through the tools, and checks that
- * the pages together hold those cards of the full overview.
+ * Reads every page of every lane through the tools, and checks that each page holds the next cards
+ * of the full overview and points to the card after them, or to none at the lane's end.
  */
-export const checkCardTools = Effect.fn("test.checkCardTools")(function* ({
-  from,
-  to,
-}: {
-  readonly from: number;
-  readonly to: number;
-}) {
+const checkCardTools = Effect.fn("test.checkCardTools")(function* (names: ReadonlyArray<string>) {
+  yield* Effect.annotateCurrentSpan({ project });
   const overview = yield* decodeOverview((yield* readView("/api/views/overview")).value);
-  const { succeeded, largest, finish } = yield* toolReader(READ_TOOLS.cards);
+  const { succeeded, largest, finish } = yield* toolReader(names);
   const [fullProject] = overview.projects;
   assert(fullProject !== undefined);
   for (const lane of fullProject.board.lanes) {
-    if (from > 0 && lane.items.length <= from) continue;
-    const cards: Array<BoardTaskView> = [];
-    let offset: number | null = from;
-    while (offset !== null && offset < to) {
+    let offset: number | null = 0;
+    while (offset !== null) {
       const text: string = yield* succeeded("boardLaneItems", { project, lane: lane.id, offset });
       largest("lanePageLargest", text);
       const page = yield* decodeLanePage(text);
-      cards.push(...page.items);
+      const end: number = offset + page.items.length;
+      assert.deepStrictEqual(
+        page.items.map(({ itemKey }) => itemKey),
+        lane.items.slice(offset, end).map(({ itemKey }) => itemKey),
+        `${lane.id} from ${offset}`,
+      );
+      assert.strictEqual(
+        page.nextOffset,
+        end < lane.items.length ? end : null,
+        `next offset of ${lane.id} from ${offset}`,
+      );
       offset = page.nextOffset;
     }
-    assert.deepStrictEqual(
-      cards.slice(0, to - from).map(({ itemKey }) => itemKey),
-      lane.items.slice(from, to).map(({ itemKey }) => itemKey),
-      lane.id,
-    );
     largest("laneFullLargest", jsonKey(lane.items));
   }
   yield* finish;
@@ -279,9 +247,10 @@ export const checkCardTools = Effect.fn("test.checkCardTools")(function* ({
  * Reads the busy task through the tools, and checks that the pages together hold every run of its
  * full history and the whole text of its item and comments.
  */
-export const checkTaskTools = Effect.fn("test.checkTaskTools")(function* () {
+const checkTaskTools = Effect.fn("test.checkTaskTools")(function* (names: ReadonlyArray<string>) {
+  yield* Effect.annotateCurrentSpan({ project, itemKey: issue(BUSY_ITEM).itemKey });
   const { value: fullText } = yield* readView(taskHistoryPath(BUSY_ITEM));
-  const { succeeded, sizes, largest, finish } = yield* toolReader(READ_TOOLS.task);
+  const { succeeded, sizes, largest, finish } = yield* toolReader(names);
   const task = { owner: "basaltbytes", repository: "usine", item: BUSY_ITEM };
   sizes.taskFull = bytes(fullText);
   const taskText = yield* succeeded("task", task);
@@ -334,10 +303,12 @@ export const checkTaskTools = Effect.fn("test.checkTaskTools")(function* () {
  * Reads the running run's brief, transcript, and texts through the tools, and checks that the pages
  * together hold every transcript entry and the whole texts.
  */
-export const checkRunTools = Effect.fn("test.checkRunTools")(function* () {
+const checkRunTools = Effect.fn("test.checkRunTools")(function* (names: ReadonlyArray<string>) {
+  yield* Effect.annotateCurrentSpan({ project });
   const { firstRun, detailText: fullText } = yield* checkRunningRun();
   const runId = firstRun.id;
-  const { read, succeeded, sizes, largest, finish } = yield* toolReader(READ_TOOLS.run);
+  yield* Effect.annotateCurrentSpan({ runId });
+  const { read, succeeded, sizes, largest, finish } = yield* toolReader(names);
   sizes.detailFull = bytes(fullText);
   const briefText = yield* succeeded("detail", { runId });
   sizes.detailBrief = bytes(briefText);
@@ -407,9 +378,12 @@ export const checkRunTools = Effect.fn("test.checkRunTools")(function* () {
 });
 
 /** Reads the configuration, a large pull request, and the instance's other lists through the tools. */
-export const checkInstanceTools = Effect.fn("test.checkInstanceTools")(function* () {
+const checkInstanceTools = Effect.fn("test.checkInstanceTools")(function* (
+  names: ReadonlyArray<string>,
+) {
+  yield* Effect.annotateCurrentSpan({ project, itemKey: issue(BUSY_ITEM).itemKey });
   const { value: fullText } = yield* readView("/api/views/configuration");
-  const { read, succeeded, sizes, largest, finish } = yield* toolReader(READ_TOOLS.instance);
+  const { read, succeeded, sizes, largest, finish } = yield* toolReader(names);
   sizes.configurationFull = bytes(fullText);
   const configurationText = yield* succeeded("configuration", {});
   sizes.configurationSummary = bytes(configurationText);
@@ -453,4 +427,52 @@ export const checkInstanceTools = Effect.fn("test.checkInstanceTools")(function*
   // Upgrades aren't part of this fixture, so the read fails with a short error.
   yield* read("serverVersion", {});
   yield* finish;
+});
+
+/** The checks of the read tools. Each one fails unless it calls exactly its `tools`. */
+export const TOOL_CHECKS = [
+  {
+    reads: "the lanes and their card counts",
+    tools: ["overview", "project"],
+    check: checkBoardTools,
+  },
+  { reads: "every card of every lane", tools: ["boardLaneItems"], check: checkCardTools },
+  {
+    reads: "every run and item text of a busy task",
+    tools: ["task", "projectTask", "taskRuns", "item"],
+    check: checkTaskTools,
+  },
+  {
+    reads: "a running run's brief, transcript, and texts",
+    tools: ["detail", "runTranscript", "runText", "runOutput"],
+    check: checkRunTools,
+  },
+  {
+    reads: "the configuration, a large pull request, and the instance's lists",
+    tools: [
+      "configuration",
+      "pullRequestFiles",
+      "desk",
+      "statistics",
+      "runStatistics",
+      "agents",
+      "serverReady",
+      "configurationCapabilities",
+      "configurationPlugins",
+      "serverVersion",
+    ],
+    check: checkInstanceTools,
+  },
+] as const;
+
+/** Checks that `TOOL_CHECKS` names every read tool, except those in `NOT_CALLED`. */
+export const checkReadTools = Effect.gen(function* () {
+  const tools = yield* readOperatorTools;
+  assert.sameMembers(
+    tools
+      .filter(({ permission }) => permission === "read" || permission === "public")
+      .map(({ name }) => name),
+    [...TOOL_CHECKS.flatMap(({ tools }) => tools), ...NOT_CALLED.keys()],
+    "Call every read tool, or list it in NOT_CALLED with the reason",
+  );
 });

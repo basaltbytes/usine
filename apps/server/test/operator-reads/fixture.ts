@@ -302,11 +302,18 @@ const closedIssue = (number: number) => {
   });
 };
 
+/** The done items after the busy one, with the number of canceled runs of each. */
+const doneItems = Array.from({ length: SIZE_ITEMS - BUSY_ITEM }, (_, index) => {
+  const number = BUSY_ITEM + 1 + index;
+  return { number, rounds: number <= 200 ? 3 : 2 };
+});
+
 /**
  * Writes the done items and their canceled runs. The engine writes the busy item with its first and
  * last run, and `copyHistory` copies those records for every other run and item.
  */
 const writeHistory = Effect.fn("test.writeHistory")(function* () {
+  yield* Effect.annotateCurrentSpan({ project, itemKey: itemKey(BUSY_ITEM) });
   const items = yield* ItemProjectionWriter;
   const runs = yield* RunEngine;
   const cancelRound = Effect.fn("test.cancelRound")(function* (
@@ -314,6 +321,8 @@ const writeHistory = Effect.fn("test.writeHistory")(function* () {
     task: AttemptTask,
     payload: Event["payload"],
   ) {
+    const eventId = historyEventId(BUSY_ITEM, round);
+    yield* Effect.annotateCurrentSpan({ itemKey: itemKey(BUSY_ITEM), eventId });
     const submission = started(BUSY_ITEM);
     const result = yield* runs.submit(
       Submission.make({
@@ -323,12 +332,13 @@ const writeHistory = Effect.fn("test.writeHistory")(function* () {
         event: Event.make({
           ...submission.event,
           payload,
-          id: historyEventId(BUSY_ITEM, round),
+          id: eventId,
           dedupKey: historyDedupKey(BUSY_ITEM, round),
         }),
       }),
     );
     assert(result._tag === "Claimed");
+    yield* Effect.annotateCurrentSpan({ runId: result.runId });
     yield* runs.cancel(result.runId);
     return result.runId;
   });
@@ -345,10 +355,6 @@ const writeHistory = Effect.fn("test.writeHistory")(function* () {
     itemKey: itemKey(number),
     eventId: historyEventId(number, round),
     dedupKey: historyDedupKey(number, round),
-  });
-  const doneItems = Array.from({ length: SIZE_ITEMS - BUSY_ITEM }, (_, index) => {
-    const number = BUSY_ITEM + 1 + index;
-    return { number, rounds: number <= 200 ? 3 : 2 };
   });
   yield* copyHistory(
     doneItems.map(({ number, rounds }) => {
@@ -520,6 +526,7 @@ export const checkOverview = Effect.fn("test.checkOverview")(function* ({
   openRuns,
   history,
 }: InstanceSize) {
+  yield* Effect.annotateCurrentSpan({ project });
   const response = yield* readView("/api/views/overview");
   const overview = yield* decodeOverview(response.value);
   const responseBytes = bytes(response.value);
@@ -595,13 +602,59 @@ export const checkOverview = Effect.fn("test.checkOverview")(function* ({
   yield* Effect.logInfo("Overview response size", measurement);
 });
 
+/**
+ * Checks the stored history: each canceled run has the event, the prompt, and the close time that
+ * the engine writes for its item and round, and each loop observed its item's last event.
+ */
+export const checkHistory = Effect.fn("test.checkHistory")(function* () {
+  yield* Effect.annotateCurrentSpan({ project });
+  const sql = yield* SqlClient.SqlClient;
+  const stored = yield* sql<{ eventId: string }>`
+    SELECT runs.event_id AS eventId, events.dedup_key AS dedupKey, trigger.item_key AS itemKey,
+      json_extract(events.payload_json, '$.number') AS eventNumber,
+      json_extract(items.payload_json, '$.number') AS itemNumber,
+      runs.task = ${longTask} AS longPrompt, loop_items.observed_event_id AS observedEventId,
+      (SELECT count(*) FROM usine_factory_events AS closed
+        WHERE closed.kind = 'run.closed'
+          AND json_extract(closed.payload_json, '$.run.id') = runs.run_id
+          AND json_extract(closed.payload_json, '$.itemKey') = trigger.item_key
+          AND json_extract(closed.payload_json, '$.run.closedAt') = runs.closed_at
+          AND closed.recorded_at = runs.closed_at) AS closures
+    FROM usine_runs AS runs
+    JOIN usine_events AS events ON events.event_id = runs.event_id
+    JOIN usine_trigger_events AS trigger ON trigger.event_id = runs.event_id
+    JOIN usine_item_projections AS items ON items.item_key = trigger.item_key
+    JOIN usine_loop_items AS loop_items
+      ON loop_items.item_key = trigger.item_key AND loop_items.loop_name = trigger.loop_name
+    WHERE runs.closed_at IS NOT NULL`;
+  const expected = [{ number: BUSY_ITEM, rounds: BUSY_RUNS }, ...doneItems].flatMap(
+    ({ number, rounds }) =>
+      Array.from({ length: rounds }, (_, index) => ({
+        eventId: historyEventId(number, index + 1),
+        dedupKey: historyDedupKey(number, index + 1),
+        itemKey: itemKey(number),
+        eventNumber: number,
+        itemNumber: number,
+        longPrompt: number === BUSY_ITEM && index >= 3 ? 0 : 1,
+        observedEventId: historyEventId(number, rounds),
+        closures: 1,
+      })),
+  );
+  const byEvent = (rows: ReadonlyArray<{ readonly eventId: string }>) =>
+    Object.fromEntries(rows.map((row) => [row.eventId, { ...row }]));
+  assert.lengthOf(stored, expected.length);
+  assert.deepStrictEqual(byEvent(stored), byEvent(expected));
+});
+
 /** Checks the full detail and the task history of the running run, and returns both. */
 export const checkRunningRun = Effect.fn("test.checkRunningRun")(function* () {
+  yield* Effect.annotateCurrentSpan({ project });
   const overview = yield* decodeOverview((yield* readView("/api/views/overview")).value);
   const firstRun = overview.projects
     .flatMap(({ runs }) => runs ?? [])
     .find(({ state }) => state._tag === "Running");
   assert(firstRun !== undefined);
+  yield* Effect.annotateCurrentSpan({ runId: firstRun.id });
   const detailResponse = yield* readView(`/api/views/runs/${firstRun.id}`);
   const detail = yield* Schema.decodeEffect(Schema.fromJsonString(RunDetailView))(
     detailResponse.value,
