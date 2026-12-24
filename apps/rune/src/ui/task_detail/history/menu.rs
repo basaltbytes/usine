@@ -167,6 +167,7 @@ pub(super) fn step_menu_trigger_and_popover(
 
         if !busy && run.can.run_again.allowed {
             let rid = run.id.clone();
+            let project = project_id.to_owned();
             menu = menu.child(step_menu_item(
                 supplied.then_some(ids::RUN_AGAIN),
                 &format!("step-menu-run-again-{}", run.id),
@@ -182,7 +183,7 @@ pub(super) fn step_menu_trigger_and_popover(
                     s.board_ui
                         .pending_run_actions
                         .insert(rid.clone(), "Opening a run…".to_owned());
-                    s.run_again_unchanged(&rid, None);
+                    s.run_again_unchanged(&rid, Some(&project), None);
                 },
             ));
 
@@ -346,6 +347,7 @@ pub(super) fn step_edit_form(
     state: &AppState,
     run: &RunSummaryView,
     form: &RunEditFormState,
+    project_id: &str,
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) -> El {
@@ -414,6 +416,7 @@ pub(super) fn step_edit_form(
 
     let valid = !form.task_edit.text.trim().is_empty() && selected_valid;
     let rid = run.id.clone();
+    let project = project_id.to_owned();
     let intent = form.intent;
 
     let mut box_el = surface_card(col(), theme)
@@ -484,7 +487,7 @@ pub(super) fn step_edit_form(
                             RunEditIntent::RunAgain => RunActionKind::RunAgain {
                                 task: task_text,
                                 agent: agent_name,
-                                project: s.run_project(&rid),
+                                project: Some(project.clone()),
                             },
                         };
                         s.send(AppCommand::RunAction {

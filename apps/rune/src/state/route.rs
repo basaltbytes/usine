@@ -227,14 +227,6 @@ impl AppState {
         Some((project, &drawer.run_id))
     }
 
-    /// The project of a run on screen: that of the drawer for the run in it, otherwise the page's.
-    pub fn run_project(&self, run_id: &str) -> Option<String> {
-        match self.drawer_run() {
-            Some((project, run)) if run == run_id => project,
-            _ => self.route.active_project().map(str::to_owned),
-        }
-    }
-
     /// Opens `route`. The Conversations page resumes the conversation it last showed.
     pub(in crate::state) fn navigate(&mut self, route: Route) {
         self.enter(route);

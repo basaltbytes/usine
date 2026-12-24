@@ -401,7 +401,13 @@ impl RunState {
 }
 
 impl AppState {
-    pub fn run_again_unchanged(&self, run_id: &str, item_key: Option<String>) {
+    /// Starts a new run like `run_id`. The new run opens in `project`, the project of the control.
+    pub fn run_again_unchanged(
+        &self,
+        run_id: &str,
+        project: Option<&str>,
+        item_key: Option<String>,
+    ) {
         let loaded = self
             .active_run
             .as_ref()
@@ -415,7 +421,7 @@ impl AppState {
             run_id: run_id.to_owned(),
             loaded,
             item_key,
-            project: self.run_project(run_id),
+            project: project.map(str::to_owned),
             open_on_claim: true,
         });
     }

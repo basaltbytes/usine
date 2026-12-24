@@ -183,7 +183,6 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
     } = params;
 
     let pid = project.project_id().into_owned();
-    let show_repository = project.repositories.len() > 1;
     let is_dragging = state
         .board_ui
         .drag
@@ -193,7 +192,7 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
 
     let face = card_face(CardFaceParams {
         state,
-        show_repository,
+        project,
         item,
         lane,
         project_labels,
@@ -262,7 +261,7 @@ pub fn dragged_card_overlay(
 ) -> El {
     let face = card_face(CardFaceParams {
         state,
-        show_repository: project.repositories.len() > 1,
+        project,
         item,
         lane,
         project_labels,
@@ -427,7 +426,7 @@ fn handle_card_drag(
 
 struct CardFaceParams<'a> {
     state: &'a AppState,
-    show_repository: bool,
+    project: &'a ProjectView,
     item: &'a BoardTaskView,
     lane: &'a BoardLaneView,
     project_labels: &'a HashMap<&'a str, &'a LabelView>,
@@ -441,7 +440,7 @@ struct CardFaceParams<'a> {
 fn card_face(params: CardFaceParams<'_>) -> El {
     let CardFaceParams {
         state,
-        show_repository,
+        project,
         item,
         lane,
         project_labels,
@@ -452,6 +451,8 @@ fn card_face(params: CardFaceParams<'_>) -> El {
         theme,
     } = params;
 
+    let show_repository = project.repositories.len() > 1;
+    let project_id = project.project_id();
     let failure = failed_run(item, state);
     let run = current_run(item);
     let handoff_source = run.and_then(|current| {
@@ -478,8 +479,8 @@ fn card_face(params: CardFaceParams<'_>) -> El {
     let retry_btn = failure
         .as_ref()
         .and_then(|f| retry_button(state, f, effective_read_only, theme));
-    let stall_btn =
-        stall.and_then(|s| stall_action_button(state, item, s, effective_read_only, theme));
+    let stall_btn = stall
+        .and_then(|s| stall_action_button(state, &project_id, item, s, effective_read_only, theme));
 
     let failure_action = if !stall_on_failure {
         retry_btn
@@ -498,7 +499,9 @@ fn card_face(params: CardFaceParams<'_>) -> El {
     let stall_note_action = if on_failure {
         None
     } else {
-        stall.and_then(|s| stall_action_button(state, item, s, effective_read_only, theme))
+        stall.and_then(|s| {
+            stall_action_button(state, &project_id, item, s, effective_read_only, theme)
+        })
     };
 
     let unexplained = item.needs_you

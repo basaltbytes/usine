@@ -405,7 +405,9 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
     if let Some((edit_rid, form)) = &task_state.step_editing
         && edit_rid == &run.id
     {
-        card = card.child(step_edit_form(state, run, form, theme, overlays));
+        card = card.child(step_edit_form(
+            state, run, form, project_id, theme, overlays,
+        ));
     }
 
     card

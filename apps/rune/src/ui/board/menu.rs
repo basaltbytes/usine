@@ -186,6 +186,7 @@ pub fn mount_card_menu(
         }
         if let Some(ended_run) = ended {
             let rid = ended_run.id.clone();
+            let project_id = project.project_id().into_owned();
             let item_key = item.item_key.clone();
             let loop_badge = text(ended_run.loop_name.clone())
                 .font(theme.kit.ty.small)
@@ -203,7 +204,7 @@ pub fn mount_card_menu(
                     s.board_ui
                         .pending_run_actions
                         .insert(item_key.clone(), "Opening a run…".to_owned());
-                    s.run_again_unchanged(&rid, Some(item_key.clone()));
+                    s.run_again_unchanged(&rid, Some(&project_id), Some(item_key.clone()));
                 },
             ));
         }
