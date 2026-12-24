@@ -1,5 +1,6 @@
 import type { AccessDenied } from "@usine/core/access";
 import {
+  type ComputerAccessDenied,
   type InvalidAttachment,
   type ConversationRequest,
   Conversations,
@@ -63,6 +64,7 @@ type ConversationFailure =
   | ConversationNotFound
   | TurnNotFound
   | TurnNotWaiting
+  | ComputerAccessDenied
   | ComputerNotFound
   | UnknownProject
   | TurnConflict
@@ -80,6 +82,14 @@ const toApiError = (error: ConversationFailure, operation: string) => {
       return apiError(AccessDeniedError, {
         reason: "permission",
         permission: error.permission,
+        operation,
+        scope: "any",
+        project: "",
+      });
+    case "ComputerAccessDenied":
+      return apiError(AccessDeniedError, {
+        reason: "full_access_required",
+        permission: "operate",
         operation,
         scope: "any",
         project: "",

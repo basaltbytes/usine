@@ -13,7 +13,14 @@ import type { Turn } from "@usine/core/conversation";
 import { Effect, Option, Ref, Result } from "effect";
 import { type ComputerStoreError, Computers } from "../computers/computers.ts";
 import { computerPlacement } from "../computers/placement.ts";
-import { AwaitsComputer, SupervisorNotReady, type SupervisorStatus } from "./model.ts";
+import type { TurnAccess } from "./access.ts";
+import {
+  AwaitsComputer,
+  ComputerAccessDenied,
+  SupervisorNotReady,
+  type SupervisorStatus,
+} from "./model.ts";
+import type { Poster } from "./service.ts";
 import { ConversationStoreError } from "./store.ts";
 
 /** Where a member asks a conversation's turns to run. */
@@ -37,6 +44,7 @@ const storeError = ({ operation, cause }: ComputerStoreError) =>
 export const resolvePlaces = Effect.fn("Conversations.places")(function* (
   configured: Effect.Effect<BrainSpec, SupervisorUnavailable>,
   status: Effect.Effect<SupervisorStatus>,
+  access: Pick<TurnAccess["Service"], "usesComputers">,
 ) {
   const onInstance = yield* SupervisorPlacement;
   const computers = yield* Computers;
@@ -139,9 +147,26 @@ export const resolvePlaces = Effect.fn("Conversations.places")(function* (
     return yield* SupervisorNotReady.make({ message: refusal.value.message });
   });
 
+  /**
+   * Refuses a message whose turn would run on the poster's computer, when the poster's credential
+   * has less access than they have: the turn can read files there that the credential can't.
+   */
+  const requireAccess = Effect.fn("Conversations.requireAccess")(function* (
+    place: Place,
+    { member, credential }: Poster,
+  ) {
+    if (place._tag === "Instance" || (yield* access.usesComputers(member, credential))) return;
+    yield* Effect.logWarning(
+      "Supervisor message refused: its token has less access than its member",
+      { member: member.login, computer: place.computer },
+    );
+    return yield* ComputerAccessDenied.make({ computer: place.computer });
+  });
+
   return {
     resolve,
     placeOf,
+    requireAccess,
     requireInstance,
     /** Refuses a turn that can't run at `place`. A computer takes every turn, which can wait. */
     requireAt: (place: Place) =>

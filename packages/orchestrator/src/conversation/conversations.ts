@@ -92,6 +92,7 @@ import {
 } from "./model.ts";
 
 export {
+  ComputerAccessDenied,
   InvalidAttachment,
   SupervisorNotReady,
   SupervisorReady,
@@ -215,7 +216,7 @@ export const conversationsLayer = Layer.effect(
         onSome: Effect.succeed,
       }),
     );
-    const places = yield* resolvePlaces(configured, status);
+    const places = yield* resolvePlaces(configured, status, access);
     // Before the first turn can wait, so that no connection falls between the two.
     const connections = yield* (yield* Computers).connections;
     const { readable, requireOn, start, post, postEvent, upload, attachment, filesFor } =
@@ -350,11 +351,7 @@ export const conversationsLayer = Layer.effect(
             ),
           );
         /** Runs the turn in its seat with `text`, in the session `reopened` or a new one. */
-        const runIn = (
-          reopened: ResumePoint["session"],
-          text: string,
-          observed: typeof observe,
-        ) =>
+        const runIn = (reopened: ResumePoint["session"], text: string, observed: typeof observe) =>
           member
             .run(
               placement.run,

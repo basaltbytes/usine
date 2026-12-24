@@ -60,6 +60,7 @@ import {
   startSession,
   withSession,
 } from "./cookies.ts";
+import { requestFullAccess, RequestFullAccess } from "./full-access.ts";
 import {
   postingActor,
   RequestAccess,
@@ -687,6 +688,7 @@ export const authenticatedRoutes = (services: AuthServices) => {
             .pipe(Effect.flatMap((current) => streamAccess(access, current))),
         ),
         Effect.provideService(RequestAccess, Option.some(access)),
+        Effect.provideService(RequestFullAccess, requestFullAccess(auth, access)),
         Effect.provideService(RequestMember, access.member),
         Effect.provideService(RuleSaver, Option.getOrUndefined(postingActor(access))),
         Effect.provideService(RequestToken, access.token),

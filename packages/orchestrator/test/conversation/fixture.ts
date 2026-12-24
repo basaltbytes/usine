@@ -92,6 +92,7 @@ const access = (
   });
   return Layer.succeed(TurnAccess)({
     posterGrants: () => posterGrants,
+    usesComputers: () => Effect.succeed(true),
     open: (_member, _credential, scope, requests) =>
       Effect.gen(function* () {
         const current = yield* posterGrants;

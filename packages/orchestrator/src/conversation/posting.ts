@@ -63,7 +63,7 @@ export interface QueuedMessage {
 export const posting = Effect.fn("Conversations.posting")(function* (
   store: ConversationStore["Service"],
   instances: CurrentInstance["Service"],
-  places: Pick<Places, "placeOf" | "requireAt" | "hasComputer">,
+  places: Pick<Places, "placeOf" | "requireAt" | "requireAccess" | "hasComputer">,
 ) {
   const digest = yield* Digest.Digest;
   const newId = (yield* SecureRandom.SecureRandom).uuidV4();
@@ -154,24 +154,29 @@ export const posting = Effect.fn("Conversations.posting")(function* (
 
   /**
    * Returns the place that `message` sets for the conversation, if any. Refuses a message whose
-   * turn can't run at its place, which is `current` without one.
+   * turn can't run at its place, which is `current` without one, and a message for the poster's
+   * computer whose credential can't use it.
    */
   const placeFor = Effect.fn("Conversations.placeFor")(function* (
     { automatic, place: requested }: MessageRequest,
     current: Place,
-    member: GitHubUserId,
+    poster: Poster,
   ) {
+    const { member } = poster;
     const place = yield* Effect.transposeOption(
-      Option.map(Option.fromUndefinedOr(requested), (request) => places.placeOf(request, member)),
+      Option.map(Option.fromUndefinedOr(requested), (request) =>
+        places.placeOf(request, member.id),
+      ),
     );
-    yield* places.requireAt(
+    const runsAt =
       automatic === true
         ? instancePlace
         : turnPlace(
             Option.getOrElse(place, () => current),
-            member,
-          ),
-    );
+            member.id,
+          );
+    yield* places.requireAccess(runsAt, poster);
+    yield* places.requireAt(runsAt);
     return place;
   });
   const upload = Effect.fn("Conversations.upload")(function* (
@@ -220,7 +225,7 @@ export const posting = Effect.fn("Conversations.posting")(function* (
         return yield* UnknownProject.make({ message: `Project ${project} doesn't exist.` });
     }
     const { place: _requested, ...message } = request.message;
-    const place = yield* placeFor(request.message, instancePlace, member.id);
+    const place = yield* placeFor(request.message, instancePlace, { member, credential });
     const anchor = yield* Effect.transposeOption(
       Option.map(request.anchor, ({ kind, reference }) => anchorOf(kind, reference)),
     ).pipe(Effect.provideService(Digest.Digest, digest));
@@ -302,7 +307,7 @@ export const posting = Effect.fn("Conversations.posting")(function* (
     const record = yield* readable(id);
     yield* requireOn("operate", record.conversation);
     const { place: _requested, ...content } = message;
-    const place = yield* placeFor(message, record.conversation.place, member.id);
+    const place = yield* placeFor(message, record.conversation.place, { member, credential });
     yield* filesFor(id, message.body);
     const newTurn = yield* newId;
     const turnId = TurnId.make(newTurn);
@@ -381,6 +386,7 @@ export const posting = Effect.fn("Conversations.posting")(function* (
             "AccessDenied",
             "SupervisorNotReady",
             "UnknownProject",
+            "ComputerAccessDenied",
             "ComputerNotFound",
             "ConversationNotFound",
             "InvalidAttachment",

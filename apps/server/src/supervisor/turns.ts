@@ -23,6 +23,7 @@ import { PluginOperations } from "@usine/orchestrator/plugins/operations";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { Authentication } from "../auth/authentication.ts";
+import { hasFullAccess } from "../auth/full-access.ts";
 import { ceilingAdmits, listsPluginOperation, type OperationId } from "../auth/model.ts";
 import { routedOperatorCall } from "../mcp/http.ts";
 import {
@@ -206,6 +207,18 @@ export const turnAccessLayer = Layer.effect(
         yield* Effect.annotateCurrentSpan({ member: member.login });
         const { permissions } = yield* postingAccess(member, credential);
         return permissions;
+      }),
+      usesComputers: Effect.fn("Supervisor.usesComputers")(function* (member, credential) {
+        yield* Effect.annotateCurrentSpan({ member: member.login });
+        return yield* authentication.postingAccess(member.id, credential).pipe(
+          Effect.flatMap((posting) => hasFullAccess(authentication, member.id, posting)),
+          Effect.catch(({ code }) =>
+            Effect.logWarning("Could not check whether a message can use its member's computer", {
+              member: member.login,
+              reason: code,
+            }).pipe(Effect.as(false)),
+          ),
+        );
       }),
       open: Effect.fn("Supervisor.turnAccess")(function* (member, credential, scope, requests) {
         yield* Effect.annotateCurrentSpan({ member: member.login });

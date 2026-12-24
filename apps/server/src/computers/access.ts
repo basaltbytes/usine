@@ -1,22 +1,16 @@
 import { AccessDenied } from "@usine/api/errors";
 import { apiError } from "@usine/api/messages";
-import { permits } from "@usine/core/access";
-import { PostedWithSession } from "@usine/core/conversation";
-import { permitsSomewhere } from "@usine/orchestrator/operator/http";
 import { Effect, Option } from "effect";
 import type { Access, Authentication } from "../auth/authentication.ts";
-import { listsPluginOperation } from "../auth/model.ts";
+import { hasFullAccess } from "../auth/full-access.ts";
 import { RequestAccess } from "../auth/request.ts";
-import { declaredPluginOperations } from "../auth/tokens/declared.ts";
 
 /**
  * Returns the member whose computer `access` can link: that of a device token with all of its
  * member's current access.
  *
  * A link runs the member's turns with the access that they were posted with. A token with less
- * access than its member would reach more through the link than on its own, so one that lacks a
- * grant, has a list of operations, or doesn't list a plugin's operation that the member can call
- * is refused.
+ * access than its member would reach more through the link than on its own.
  */
 const linkMember = Effect.fn("ComputerLink.member")(function* (
   authentication: Pick<Authentication["Service"], "postingAccess">,
@@ -38,22 +32,13 @@ const linkMember = Effect.fn("ComputerLink.member")(function* (
       ),
     );
   if (Option.isNone(access)) return yield* denied("member_required");
-  const { credential, member, token, permissions, operations, pluginOperations } = access.value;
+  const { credential, member, token } = access.value;
   if (credential !== "member" || Option.isNone(member) || Option.isNone(token))
     return yield* denied("member_required");
   if (token.value.kind !== "device") return yield* denied("member_required");
   yield* Effect.annotateCurrentSpan({ member: member.value.id, tokenId: token.value.id });
-  const own = yield* authentication.postingAccess(member.value.id, PostedWithSession.make({}));
-  const declared = yield* declaredPluginOperations;
-  const covers =
-    Option.isNone(operations) &&
-    own.permissions.every(({ permission, scope }) => permits(permissions, permission, scope)) &&
-    [...declared].every(
-      ([name, permission]) =>
-        !permitsSomewhere(own.permissions, permission) ||
-        listsPluginOperation(pluginOperations, name),
-    );
-  if (!covers) return yield* denied("token_ceiling");
+  if (!(yield* hasFullAccess(authentication, member.value.id, access.value)))
+    return yield* denied("token_ceiling");
   return member.value;
 });
 

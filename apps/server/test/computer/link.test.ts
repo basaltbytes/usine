@@ -17,7 +17,7 @@ import { StoreFailed } from "@usine/api/errors";
 import { apiError } from "@usine/api/messages";
 import { administratorPermissions, PermissionGrant } from "@usine/core/access";
 import { Harness } from "@usine/core/agent/brain";
-import { ComputerName, HarnessReport } from "@usine/core/computer";
+import { ComputerName, HarnessReport, instancePlace } from "@usine/core/computer";
 import { MessageCode } from "@usine/core/message";
 import { OperationName, PluginName } from "@usine/core/plugin";
 import { PluginOperations } from "@usine/orchestrator/plugins/operations";
@@ -284,10 +284,11 @@ describe("the token of a computer's link", () => {
       Effect.gen(function* () {
         let grants: ReadonlyArray<PermissionGrant> = operator;
         const { origin, signIn } = yield* serveWith({ permissions: () => grants });
-        const { client, token } = yield* signIn(alice);
+        const { token } = yield* signIn(alice);
         const link = yield* openLink(origin, token);
         yield* link.hello;
         grants = administratorPermissions;
+        const { client } = yield* signIn(alice);
         const { conversation } = yield* client.conversation.startConversation({
           payload: { scope: alpha, message: { ...text("What needs me?"), place: onLaptop } },
         });
@@ -297,6 +298,88 @@ describe("the token of a computer's link", () => {
     TIMEOUT,
   );
 });
+
+it.live(
+  "lets only a browser session or a token with all of its member's access use a computer",
+  () =>
+    Effect.gen(function* () {
+      const { clientWith, origin, services, signIn } = yield* serveWith({ plugins });
+      const { authentication } = services;
+      const linked = yield* authentication.link;
+      const browser = yield* authentication.consumeLink(linkToken(linked), Option.none());
+      const page = yield* clientWith(browser.secret);
+      const declared = new Map([
+        [recheck, "read" as const],
+        [refresh, "read" as const],
+      ]);
+      const everything = {
+        name: TokenName.make("Laptop"),
+        scopes: administratorPermissions,
+        operations: Option.none(),
+        expiresAt: Option.none(),
+        pluginOperations: [recheck, refresh],
+      };
+      const complete = yield* authentication.createToken(
+        Redacted.value(browser.secret),
+        everything,
+        declared,
+      );
+      const link = yield* openLink(origin, complete.secret);
+      yield* link.hello;
+      const params = { computer: laptopId };
+      const name = ComputerName.make("Studio");
+      const onComputer = { ...text("Read my files"), place: onLaptop };
+      const { conversation } = yield* page.conversation.startConversation({
+        payload: { scope: alpha, message: onComputer },
+      });
+
+      const script = yield* authentication.issueDevice(alice, {
+        name: TokenName.make("A script"),
+        scopes: operator,
+      });
+      const narrow = yield* clientWith(script.secret);
+      // It has all of the grants, and doesn't list the plugin's operations.
+      const { client: unlisted } = yield* signIn(alice);
+      for (const { computer, conversation: posting } of [narrow, unlisted]) {
+        const refused = yield* Effect.all([
+          Effect.flip(computer.renameComputer({ params, payload: { name } })),
+          Effect.flip(computer.checkComputer({ params })),
+          Effect.flip(computer.removeComputer({ params })),
+          Effect.flip(
+            posting.startConversation({ payload: { scope: alpha, message: onComputer } }),
+          ),
+          Effect.flip(
+            posting.postMessage({
+              params: { conversation: conversation.id },
+              payload: text("The conversation already runs there"),
+            }),
+          ),
+        ]);
+        for (const error of refused) {
+          assert("code" in error && error.code === "access.denied");
+          assert.strictEqual(error.data.reason, "full_access_required");
+          assert.include(error.message, "This token has less access than you");
+        }
+        const { computers } = yield* computer.computers();
+        assert.lengthOf(computers, 1, "it can still list them");
+        yield* posting.postMessage({
+          params: { conversation: conversation.id },
+          payload: { ...text("On the instance"), place: instancePlace },
+        });
+        yield* page.conversation.postMessage({
+          params: { conversation: conversation.id },
+          payload: onComputer,
+        });
+      }
+      const full = yield* clientWith(complete.secret);
+      yield* full.computer.renameComputer({ params, payload: { name } });
+      yield* full.conversation.startConversation({
+        payload: { scope: alpha, message: onComputer },
+      });
+      yield* page.computer.removeComputer({ params });
+    }).pipe(Effect.scoped, platform),
+  TIMEOUT,
+);
 
 it.live(
   "renames a member's computer, and answers a check with its next report",

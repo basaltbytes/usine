@@ -85,6 +85,15 @@ export class TurnAccess extends Context.Service<
       member: TurnMember,
       credential: PostingCredential,
     ) => Effect.Effect<ReadonlyArray<PermissionGrant>, TurnAccessError>;
+    /**
+     * Whether a message posted with `credential` can have a turn run on a computer of `member`: only
+     * with a browser session, or with a token that has all of the member's current access. False
+     * when the check can't finish.
+     */
+    readonly usesComputers: (
+      member: TurnMember,
+      credential: PostingCredential,
+    ) => Effect.Effect<boolean>;
     readonly open: (
       member: TurnMember,
       credential: PostingCredential,

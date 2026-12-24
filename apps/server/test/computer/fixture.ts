@@ -239,18 +239,21 @@ export const serveWith = Effect.fn("test.serve")(function* ({
   );
   yield* listener.started;
 
+  /** Returns an API client that sends the credential `secret`. */
+  const clientWith = (secret: Redacted.Redacted<string>) =>
+    HttpApiClient.make(OperatorApi, {
+      transformClient: HttpClient.mapRequest(HttpClientRequest.bearerToken(secret)),
+      baseUrl: origin,
+    });
   /** Signs `member` in on a device, and returns its token and an API client that uses it. */
   const signIn = Effect.fn(function* (member: Member) {
     const issued = yield* services.authentication.issueDevice(member, {
       name: TokenName.make(`${member.login}'s laptop`),
     });
-    const client = yield* HttpApiClient.make(OperatorApi, {
-      transformClient: HttpClient.mapRequest(HttpClientRequest.bearerToken(issued.secret)),
-      baseUrl: origin,
-    });
+    const client = yield* clientWith(issued.secret);
     return { token: issued.secret, client };
   });
-  return { origin, signIn, opened, approvals, requested, services, sources };
+  return { origin, clientWith, signIn, opened, approvals, requested, services, sources };
 });
 
 export const serve = serveWith({});

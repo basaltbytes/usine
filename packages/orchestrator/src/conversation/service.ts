@@ -39,6 +39,7 @@ import type {
 import type { PermissionStoreError } from "./permissions/store.ts";
 import type { ConversationNotFound, ConversationStoreError, TurnConflict } from "./store.ts";
 import type {
+  ComputerAccessDenied,
   ConversationArchive,
   ConversationRecord,
   ConversationSummary,
@@ -154,6 +155,7 @@ export class Conversations extends Context.Service<
       | AccessDenied
       | SupervisorNotReady
       | UnknownProject
+      | ComputerAccessDenied
       | ComputerNotFound
       | ConversationStoreError
       | InvalidAttachment
@@ -197,6 +199,7 @@ export class Conversations extends Context.Service<
       | AccessDenied
       | ConversationNotFound
       | SupervisorNotReady
+      | ComputerAccessDenied
       | ComputerNotFound
       | ConversationStoreError
     >;

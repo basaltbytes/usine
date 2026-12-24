@@ -189,6 +189,15 @@ export class UnknownProject extends Schema.TaggedError<
   message: Schema.NonEmptyString,
 }) {}
 
+/**
+ * A message would have a turn run on the poster's computer, and its credential has less access than
+ * the poster, whose files the turn can read there.
+ */
+export class ComputerAccessDenied extends Schema.TaggedError<
+  ComputerAccessDenied,
+  Brand.Brand<"@usine/orchestrator/conversation/model/ComputerAccessDenied">
+>("@usine/orchestrator/ComputerAccessDenied")("ComputerAccessDenied", { computer: ComputerId }) {}
+
 /** A turn's place can't take it now: its member's computer isn't connected. */
 export class AwaitsComputer extends Schema.TaggedError<
   AwaitsComputer,
