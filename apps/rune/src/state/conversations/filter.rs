@@ -121,11 +121,27 @@ pub struct PendingListChanges {
     read_while_filtered: HashSet<String>,
 }
 
-/// An archive request that the server has not answered.
+/// The archive of one conversation while the server has a request to answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PendingArchive {
-    archived: bool,
+    /// What the request that is out asks for.
+    sent: bool,
+    /// What the member asked for last. It is sent after the answer if it differs.
+    wanted: bool,
+    /// What the server held before the request that is out.
     before: ArchiveState,
+}
+
+impl PendingArchive {
+    /// What the lists show: the member's last choice, which is the earlier state itself when they
+    /// went back to it.
+    fn shown(&self) -> ArchiveState {
+        if self.before.archived == Some(self.wanted) {
+            self.before
+        } else {
+            ArchiveState::after(self.wanted, self.before)
+        }
+    }
 }
 
 /// A list of conversations with its own filter button.
@@ -195,22 +211,42 @@ impl AppState {
     }
 
     /// Archives a conversation for this member, or returns it to their lists. The lists change at
-    /// once; [`Self::on_conversation_archive_failed`] undoes it if the server refuses.
+    /// once; [`Self::on_conversation_archive_failed`] undoes it if the server refuses. One request
+    /// is out at a time for a conversation, so that the server applies them in the member's order:
+    /// a change of mind waits for the answer.
     pub fn set_conversation_archived(&mut self, conversation_id: &str, archived: bool) {
         let Some(entry) = self.conversation_entry_mut(conversation_id) else {
             return;
         };
-        let before = ArchiveState::of(entry);
-        ArchiveState::after(archived, before).apply(entry);
+        let held = ArchiveState::of(entry);
         let pending = &mut self.conversation_ui.pending.archiving;
-        // A second request before the first answer still goes back to the state the server holds.
-        let before = pending.remove(conversation_id).map_or(before, |p| p.before);
-        let pending_archive = PendingArchive { archived, before };
-        pending.insert(conversation_id.to_owned(), pending_archive);
+        if let Some(request) = pending.get_mut(conversation_id) {
+            request.wanted = archived;
+            let shown = request.shown();
+            self.show_archive(conversation_id, shown);
+            return;
+        }
+        let request = PendingArchive {
+            sent: archived,
+            wanted: archived,
+            before: held,
+        };
+        pending.insert(conversation_id.to_owned(), request);
+        self.show_archive(conversation_id, request.shown());
+        self.send_archive(conversation_id, archived);
+    }
+
+    fn send_archive(&mut self, conversation_id: &str, archived: bool) {
         self.send(AppCommand::SetConversationArchived {
             conversation_id: conversation_id.to_owned(),
             archived,
         });
+    }
+
+    fn show_archive(&mut self, conversation_id: &str, state: ArchiveState) {
+        if let Some(entry) = self.conversation_entry_mut(conversation_id) {
+            state.apply(entry);
+        }
     }
 
     /// Applies a target of `conversation.toggle-filter`. Returns whether it names a filter.
@@ -289,47 +325,52 @@ impl AppState {
     /// Keeps the archive requests that the server has not answered over a list that it read
     /// before them.
     pub(in crate::state) fn keep_pending_archives(&mut self) {
+        let pending = &self.conversation_ui.pending.archiving;
         for entry in &mut self.conversations {
-            if let Some(pending) = self
-                .conversation_ui
-                .pending
-                .archiving
-                .get(&entry.conversation.id)
-            {
-                ArchiveState::after(pending.archived, ArchiveState::of(entry)).apply(entry);
+            if let Some(request) = pending.get(&entry.conversation.id) {
+                ArchiveState::after(request.wanted, ArchiveState::of(entry)).apply(entry);
             }
         }
     }
 
+    /// The server holds `archived` now. Sends the request that waited for this answer, if the
+    /// member changed their mind meanwhile.
     pub(in crate::state) fn on_conversation_archive_changed(&mut self, id: &str, archived: bool) {
-        if self.settles_archive(id, archived)
-            && let Some(entry) = self.conversation_entry_mut(id)
-        {
-            ArchiveState::after(archived, ArchiveState::of(entry)).apply(entry);
-        }
-    }
-
-    /// Puts the conversation back where it was before the request that the server refused.
-    pub(in crate::state) fn on_conversation_archive_failed(&mut self, id: &str, archived: bool) {
-        let pending = self.conversation_ui.pending.archiving.get(id).copied();
-        if self.settles_archive(id, archived)
-            && let Some(pending) = pending
-            && let Some(entry) = self.conversation_entry_mut(id)
-        {
-            pending.before.apply(entry);
-        }
-    }
-
-    /// Forgets the request for `archived` that the server answered. Returns whether no later
-    /// request for the other state is still out, whose answer decides instead.
-    fn settles_archive(&mut self, id: &str, archived: bool) -> bool {
         let pending = &mut self.conversation_ui.pending.archiving;
-        match pending.get(id) {
-            Some(request) if request.archived != archived => false,
+        match pending.get_mut(id) {
+            Some(request) if request.wanted != archived => {
+                request.before = ArchiveState::after(archived, request.before);
+                request.sent = request.wanted;
+                let wanted = request.wanted;
+                self.send_archive(id, wanted);
+            }
             _ => {
                 pending.remove(id);
-                true
+                if let Some(entry) = self.conversation_entry_mut(id) {
+                    ArchiveState::after(archived, ArchiveState::of(entry)).apply(entry);
+                }
             }
         }
+    }
+
+    /// The server refused the request for `archived` and holds what it held before. Shows that
+    /// again, unless the member asked for the other state meanwhile and the server lacks it.
+    pub(in crate::state) fn on_conversation_archive_failed(&mut self, id: &str, archived: bool) {
+        let pending = &mut self.conversation_ui.pending.archiving;
+        let Some(request) = pending
+            .get_mut(id)
+            .filter(|request| request.sent == archived)
+        else {
+            return;
+        };
+        if request.wanted != archived && request.before.archived != Some(request.wanted) {
+            request.sent = request.wanted;
+            let wanted = request.wanted;
+            self.send_archive(id, wanted);
+            return;
+        }
+        let before = request.before;
+        pending.remove(id);
+        self.show_archive(id, before);
     }
 }

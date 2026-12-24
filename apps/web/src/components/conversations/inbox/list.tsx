@@ -12,13 +12,10 @@ import { useConversationFilter } from "~/components/conversations/filter/provide
 import { SetupRequired } from "~/components/conversations/footer";
 import { InboxRow } from "~/components/conversations/inbox/row";
 import { useArchiveConversation } from "~/hooks/use-archive-conversation";
+import { useConversations } from "~/hooks/use-conversations";
 import { rejectionMessage } from "~/lib/api";
 import { filteredRows } from "~/lib/conversations/filter";
-import {
-  conversationsQuery,
-  conversationStatusQuery,
-  unreadCount,
-} from "~/lib/conversations/queries";
+import { conversationStatusQuery, unreadCount } from "~/lib/conversations/queries";
 import {
   conversationListLabel,
   emptyListDescription,
@@ -66,7 +63,7 @@ type InboxListProps = {
 
 /** The inbox's list: each conversation the member can read, latest activity first. */
 export const InboxList = ({ selected, open, start }: InboxListProps) => {
-  const list = useQuery(conversationsQuery());
+  const list = useConversations();
   const status = useQuery(conversationStatusQuery());
   const now = Date.now();
   const archive = useArchiveConversation();

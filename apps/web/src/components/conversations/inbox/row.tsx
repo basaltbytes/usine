@@ -2,30 +2,24 @@ import { DotsThreeIcon } from "@phosphor-icons/react";
 import type { ConversationId } from "@usine/core/conversation";
 import { DateTime } from "effect";
 import { useRef } from "react";
+import { archiveEntry, RowMenuEntries, selectByKey } from "~/components/conversations/inbox/menu";
 import { StateMark } from "~/components/status-badge";
 import { TextTooltip } from "~/components/text-tooltip";
 import { Button } from "~/components/ui/button";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuTrigger,
-} from "~/components/ui/context-menu";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "~/components/ui/context-menu";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
 import { useScopeName } from "~/hooks/use-conversation-access";
+import { useCopyConversationLink } from "~/hooks/use-copy-conversation-link";
 import type { ConversationRow } from "~/lib/conversations/queries";
 import {
-  archiveLabel,
   conversationActionsLabel,
   failedLabel,
   queuedLabel,
   runningLabel,
-  unarchiveLabel,
   unreadLabel,
 } from "~/lib/conversations/strings";
 import { elapsedLabel, timestampLabel } from "~/lib/strings";
@@ -53,12 +47,13 @@ type InboxRowProps = {
   readonly setArchived: (archived: boolean) => void;
 };
 
-/** One conversation of the inbox's list, with its menu for a signed-in member. */
+/** One conversation of the inbox's list, with its menu and, for a member, its archive button. */
 export const InboxRow = ({ row, selected, now, open, setArchived }: InboxRowProps) => {
   const { conversation } = row;
   const scope = useScopeName(conversation.scope);
   const item = useRef<HTMLLIElement>(null);
   const focusAfter = useRef<HTMLElement>(null);
+  const copyLink = useCopyConversationLink();
   const activity = DateTime.formatIso(row.lastActivity);
   const unread = row.unread === true;
   const state = shownState(row);
@@ -70,10 +65,12 @@ export const InboxRow = ({ row, selected, now, open, setArchived }: InboxRowProp
       onClick={() => open(conversation.id)}
       className={cn(
         "grid w-full min-w-0 grid-cols-[0.5rem_minmax(0,1fr)_auto] items-baseline gap-x-2.5 gap-y-0.5 rounded-md px-3 py-2.5 text-left outline-none select-none",
-        "transition-colors duration-100 hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset active:bg-muted/70",
+        "transition-colors duration-100 group-hover/actions:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset active:bg-muted/70",
+        // The row keeps its hover look under its open menu.
+        "group-data-popup-open/actions:bg-muted/50 group-has-aria-expanded/actions:bg-muted/50",
         "aria-[current=true]:bg-muted",
-        // Room for the menu button over the row.
-        row.archived !== null && "pr-10 pointer-coarse:pr-14",
+        // Room for the buttons over the row where they always show.
+        "pointer-coarse:pr-26 [@media(hover:none)]:pr-17 [@media(hover:none)]:pointer-coarse:pr-26",
       )}
     >
       <span className="row-span-3 flex h-5 items-center self-start">
@@ -106,7 +103,14 @@ export const InboxRow = ({ row, selected, now, open, setArchived }: InboxRowProp
           {elapsedLabel(activity, now)}
         </time>
       </TextTooltip>
-      <span className="col-span-2 truncate text-sm text-muted-foreground">
+      <span
+        className={cn(
+          "col-span-2 truncate text-sm text-muted-foreground",
+          // Elsewhere the buttons cover only this line, while they show.
+          "[@media(hover:hover)]:group-focus-within/actions:pr-14 [@media(hover:hover)]:group-hover/actions:pr-14",
+          "[@media(hover:hover)]:group-data-popup-open/actions:pr-14 [@media(hover:hover)]:group-has-aria-expanded/actions:pr-14",
+        )}
+      >
         {row.preview === "" ? " " : row.preview}
       </span>
       <span className="col-span-2 flex min-w-0 items-center gap-2 text-xs text-faint">
@@ -122,46 +126,87 @@ export const InboxRow = ({ row, selected, now, open, setArchived }: InboxRowProp
       </span>
     </button>
   );
-  // A credential without a member has no archive.
-  if (row.archived === null) return <li>{content}</li>;
-  const archived = row.archived;
-  const label = archived ? unarchiveLabel : archiveLabel;
-  // The row leaves the list with its menu, so the menu returns focus to a row that stays, or to
-  // the list's first control.
-  const toggle = () => {
+  const { archived } = row;
+  // The row leaves the list, so focus goes to a row that stays, or to the list's first control.
+  const focusTarget = () => {
     const near = item.current?.nextElementSibling ?? item.current?.previousElementSibling;
-    focusAfter.current =
+    return (
       near?.querySelector<HTMLElement>("[data-inbox-row]") ??
-      item.current?.closest("section") ??
-      null;
-    setArchived(!archived);
+      item.current?.closest("section")?.querySelector("button") ??
+      null
+    );
   };
+  const entries = (
+    <RowMenuEntries
+      archived={archived}
+      open={() => open(conversation.id)}
+      copyLink={() => void copyLink(conversation.id)}
+      toggleArchived={() => {
+        // The menu moves focus when it closes.
+        focusAfter.current = focusTarget();
+        setArchived(archived !== true);
+      }}
+    />
+  );
+  const actionsLabel = conversationActionsLabel(conversation.title);
+  const archive = archived === null ? undefined : archiveEntry(archived);
   return (
     <ContextMenu>
       <ContextMenuTrigger render={<li ref={item} className="group/actions relative" />}>
         {content}
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
+        {/* Centred on the preview line, 2px under the row's middle. */}
+        <div className="absolute top-[calc(50%+2px)] right-2 flex -translate-y-1/2 items-center gap-0.5">
+          {archive !== undefined && (
+            <TextTooltip text={archive.label} repeats>
               <Button
                 tone="muted"
                 variant="ghost"
                 size="icon-sm"
                 visibility="contextual"
-                className="absolute top-1/2 right-2 -translate-y-1/2 pointer-coarse:size-11"
-              />
-            }
-            aria-label={conversationActionsLabel(conversation.title)}
-          >
-            <DotsThreeIcon weight="bold" aria-hidden="true" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-auto" finalFocus={focusAfter}>
-            <DropdownMenuItem onClick={toggle}>{label}</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+                className="pointer-coarse:size-11"
+                aria-label={archive.label}
+                onClick={() => {
+                  focusTarget()?.focus();
+                  setArchived(archived !== true);
+                }}
+              >
+                <archive.icon aria-hidden="true" />
+              </Button>
+            </TextTooltip>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  tone="muted"
+                  variant="ghost"
+                  size="icon-sm"
+                  visibility="contextual"
+                  className="pointer-coarse:size-11"
+                />
+              }
+              aria-label={actionsLabel}
+            >
+              <DotsThreeIcon weight="bold" aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              className="w-auto min-w-48"
+              finalFocus={focusAfter}
+              onKeyDown={selectByKey}
+            >
+              {entries}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </ContextMenuTrigger>
-      <ContextMenuContent finalFocus={focusAfter}>
-        <ContextMenuItem onClick={toggle}>{label}</ContextMenuItem>
+      <ContextMenuContent
+        aria-label={actionsLabel}
+        className="min-w-48"
+        finalFocus={focusAfter}
+        onKeyDown={selectByKey}
+      >
+        {entries}
       </ContextMenuContent>
     </ContextMenu>
   );

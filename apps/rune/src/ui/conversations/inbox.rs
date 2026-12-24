@@ -39,6 +39,7 @@ pub fn inbox_list_pane(state: &AppState, header_controls: Option<El>, theme: &Us
 
     let unread_pill = (unread > 0).then(|| {
         tone_pill(&format!("{unread} unread"), theme.colors.accent, theme)
+            .self_start()
             .key("panel-conv-unread-pill")
     });
 
@@ -198,6 +199,21 @@ fn inbox_row(
                 .a11y_hidden()
         }));
 
+    let time = text(elapsed_label(&entry.last_activity))
+        .font(theme.mono_sm())
+        .color(if unread {
+            theme.colors.text
+        } else {
+            theme.colors.text_faint
+        })
+        .shrink_by(0.0)
+        .help(full_time_label(&entry.last_activity));
+    let time = match menu::archive_button(entry, ConversationList::Inbox, theme) {
+        // The arrow keys move over the rows without the focus that lights a hover group.
+        Some(archive) => menu::swap_on_hover(time, archive, kb_focused),
+        None => time,
+    };
+
     let top_line = row()
         .w_full()
         .center_y()
@@ -216,16 +232,7 @@ fn inbox_row(
                 .shrink()
                 .min_w(0.0),
         )
-        .child(
-            text(elapsed_label(&entry.last_activity))
-                .font(theme.mono_sm())
-                .color(if unread {
-                    theme.colors.text
-                } else {
-                    theme.colors.text_faint
-                })
-                .help(full_time_label(&entry.last_activity)),
-        );
+        .child(time);
 
     let preview_text = if entry.preview.trim().is_empty() {
         " ".to_owned()
@@ -282,6 +289,8 @@ fn inbox_row(
         .radius(theme.kit.radius.sm)
         .fill(bg)
         .hover(theme.colors.surface.alpha(0.75))
+        // Shows the archive button for the pointer or the keyboard.
+        .hover_group()
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             s.conversation_ui.inbox_focused_index = Some(idx);

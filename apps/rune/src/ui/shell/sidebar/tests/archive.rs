@@ -173,21 +173,48 @@ fn a_filter_lists_only_its_matches_and_keeps_what_is_read_under_it() {
     assert_eq!(listed(&rt, SIDEBAR), ["conv-4"]);
 }
 
-/// Catches the archive button of a row that shows without the pointer, or archives nothing.
+/// Catches a list whose rows have no archive button, one that shows without the pointer, and a
+/// press on it that archives nothing or opens the conversation.
 #[test]
-fn a_sidebar_row_shows_its_archive_button_under_the_pointer() {
-    let (mut rt, mut rx) = mount("sidebar");
-    let button = "nav-filter-conversations-archive-conv-3";
-    assert!(group_opacity(&rt, button) < 0.1);
-    let (x, y) = rt.find("nav-conversation-conv-3").expect("row");
-    rt.pointer_move(x, y);
-    rt.settle_all();
-    rt.frame(1.0 / 60.0);
-    assert!(group_opacity(&rt, button) > 0.9);
-    click(&mut rt, button);
-    assert_eq!(requests(&mut rx), [("conv-3".to_owned(), true)]);
-    assert_eq!(listed(&rt, SIDEBAR), ["conv-1", "conv-2", "conv-4"]);
-    assert_eq!(rt.state.shown_conversation(), None, "the row did not open");
+fn a_row_of_either_list_shows_its_archive_button_under_the_pointer() {
+    for (prefix, filter) in [
+        (SIDEBAR, "nav-filter-conversations"),
+        (INBOX, "panel-conv-filter"),
+    ] {
+        let (mut rt, mut rx) = mount("sidebar");
+        if prefix == INBOX {
+            rt.state
+                .open_conversation_panel(ConversationPanelView::Inbox);
+            refresh(&mut rt);
+        }
+        let row = format!("{prefix}conv-3");
+        let button = format!("{filter}-archive-conv-3");
+        assert!(group_opacity(&rt, &button) < 0.1, "{prefix}");
+        let (x, y) = rt.find(&row).expect("row");
+        rt.pointer_move(x, y);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(group_opacity(&rt, &button) > 0.9, "{prefix}");
+        click(&mut rt, &button);
+        assert_eq!(requests(&mut rx), [("conv-3".to_owned(), true)]);
+        assert_eq!(listed(&rt, prefix), ["conv-1", "conv-2", "conv-4"]);
+        assert_eq!(rt.state.shown_conversation(), None, "{prefix} opened it");
+    }
+}
+
+/// Catches a row of the inbox that the arrow keys mark without its archive button: they move no
+/// focus, which is what shows the button of a sidebar row.
+#[test]
+fn the_arrow_keys_show_the_archive_button_of_the_inbox_row_they_mark() {
+    let (mut rt, _rx) = mount("sidebar");
+    rt.state
+        .open_conversation_panel(ConversationPanelView::Inbox);
+    refresh(&mut rt);
+    keyboard::press(&mut rt, Key::Down);
+    refresh(&mut rt);
+    let shown = ["conv-1", "conv-2", "conv-3"]
+        .map(|id| group_opacity(&rt, &format!("panel-conv-filter-archive-{id}")) > 0.9);
+    assert_eq!(shown, [false, true, false]);
 }
 
 #[test]
@@ -231,6 +258,53 @@ fn the_inbox_shares_the_filter_and_its_keys_follow_the_listed_rows() {
         keyboard::press(&mut rt, key);
     }
     assert_eq!(rt.state.shown_conversation(), Some("conv-4"));
+}
+
+/// Catches two requests for one conversation that are out together, which the server may apply
+/// in the wrong order, and a refused request that undoes a later choice.
+#[test]
+fn a_change_of_mind_waits_for_the_answer_of_the_request_that_is_out() {
+    let (mut rt, mut rx) = mount("sidebar");
+    let set = |rt: &mut Runtime<AppState>, archived| {
+        rt.update(|state, _| state.set_conversation_archived("conv-4", archived));
+        refresh(rt);
+    };
+    let has = |rt: &Runtime<AppState>| listed(rt, SIDEBAR).contains(&"conv-4".to_owned());
+    let refused = |archived| BackendEvent::ConversationArchiveFailed {
+        conversation_id: "conv-4".to_owned(),
+        archived,
+    };
+
+    set(&mut rt, true);
+    set(&mut rt, false);
+    assert_eq!(requests(&mut rx), [("conv-4".to_owned(), true)]);
+    assert!(has(&rt));
+    assert_eq!(rt.state.conversations[3].unread, Some(true), "as before");
+    apply(&mut rt, archived("conv-4", true));
+    assert_eq!(requests(&mut rx), [("conv-4".to_owned(), false)]);
+    assert!(has(&rt), "the answer to the first request does not hide it");
+    apply(&mut rt, archived("conv-4", false));
+    assert!(requests(&mut rx).is_empty());
+    assert!(has(&rt));
+
+    // The server refuses the first request and still holds what the member went back to.
+    set(&mut rt, true);
+    set(&mut rt, false);
+    apply(&mut rt, refused(true));
+    assert_eq!(requests(&mut rx), [("conv-4".to_owned(), true)]);
+    assert!(has(&rt));
+
+    // It refuses the second one: the conversation stays where the first request put it.
+    set(&mut rt, true);
+    apply(&mut rt, archived("conv-4", true));
+    set(&mut rt, false);
+    assert!(has(&rt));
+    apply(&mut rt, refused(false));
+    assert_eq!(
+        requests(&mut rx),
+        [("conv-4".to_owned(), true), ("conv-4".to_owned(), false)]
+    );
+    assert!(!has(&rt));
 }
 
 #[test]

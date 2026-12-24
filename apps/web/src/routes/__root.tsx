@@ -10,6 +10,7 @@ import { ChatsCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import { RunCrumbs } from "~/components/runs/crumbs";
 import { ConversationId } from "@usine/core/conversation";
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
+import { useUnreadConversations } from "~/hooks/use-conversations";
 import { useOpenConversation } from "~/hooks/use-open-conversation";
 import {
   conversationQuery,
@@ -22,12 +23,7 @@ import {
   openConversationsLabel,
   openConversationsWithUnread,
 } from "~/lib/conversations/strings";
-import {
-  useQuery,
-  useQueryClient,
-  useSuspenseQuery,
-  type QueryClient,
-} from "@tanstack/react-query";
+import { useQueryClient, useSuspenseQuery, type QueryClient } from "@tanstack/react-query";
 import {
   createRootRouteWithContext,
   type ErrorComponentProps,
@@ -112,8 +108,7 @@ const RootSearch = Schema.toStandardSchemaV1(
 /** The header control that opens the supervisor inbox, with the member's unread count. */
 const InboxButton = () => {
   const openConversation = useOpenConversation();
-  const { data } = useQuery(unreadConversationsQuery());
-  const unread = data?.count ?? 0;
+  const unread = useUnreadConversations();
   return (
     <Tooltip>
       <TooltipTrigger

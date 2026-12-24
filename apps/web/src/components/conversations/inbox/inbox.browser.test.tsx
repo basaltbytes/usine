@@ -62,7 +62,10 @@ beforeEach(async () => {
   browser = conversationBrowser();
 });
 
-afterEach(() => browser.close());
+afterEach(() => {
+  vi.restoreAllMocks();
+  browser.close();
+});
 
 it("lists only the conversations that match the filters while another one is open", async () => {
   add("unread", conversationProject, "unread");
@@ -83,6 +86,8 @@ it("lists only the conversations that match the filters while another one is ope
   await expect.poll(inboxRows).toEqual(["unread"]);
   expect(router.state.location.search).toHaveProperty("conversation", "open");
   await expect.element(page.getByLabelText("Messages").getByText("Because.")).toBeVisible();
+  await page.getByRole("menuitem", { name: "Clear filters" }).click();
+  await expect.poll(inboxRows).toEqual(["unread", "open", "other-unread"]);
 });
 
 it("keeps a conversation that is read under Unread listed until the filter changes", async () => {
@@ -155,19 +160,147 @@ it("archives a row before the server answers and puts it back when the request f
   await expect.element(list().getByText("Not archived.")).toBeVisible();
 });
 
+/** Holds each archive request of `first` until the returned function is called, and logs both. */
+const holdArchive = () => {
+  const log: Array<string> = [];
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  browser.intercept((next) => async (input, init) => {
+    const { pathname } = new URL(input instanceof Request ? input.url : input, location.href);
+    if (pathname !== "/api/conversations/first/archive") return next(input, init);
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    log.push(`${method} sent`);
+    await released;
+    const answer = await next(input, init);
+    log.push(`${method} answered`);
+    return answer;
+  });
+  return { log, release: () => release() };
+};
+
+it("keeps an archived row away when the list is read before and after the server answers", async () => {
+  add("first", conversationProject, "unread");
+  add("second", conversationProject, "unread");
+  await mount("inbox");
+  const { log, release } = holdArchive();
+  await list().getByRole("button", { name: "Actions for Question first" }).click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await expect.poll(inboxRows).toEqual(["second"]);
+  await expect.poll(() => log).toEqual(["POST sent"]);
+
+  const { requests } = browser.server;
+  requests.length = 0;
+  window.dispatchEvent(new Event("focus"));
+  await expect.poll(() => requests).toContain("GET /api/conversations");
+  await expect.poll(() => browser.queryClient.isFetching()).toBe(0);
+  expect(inboxRows()).toEqual(["second"]);
+  const header = page.getByRole("button", { name: "Ask the supervisor, 1 unread" });
+  await expect.element(header).toBeInTheDocument();
+
+  // The reads after the answer hang, so the row stays away only if the answer itself is kept.
+  browser.intercept((next) => (input, init) => {
+    const { pathname } = new URL(input instanceof Request ? input.url : input, location.href);
+    return pathname === "/api/conversations" || pathname === "/api/conversations/unread"
+      ? new Promise(() => {})
+      : next(input, init);
+  });
+  release();
+  await expect.poll(() => browser.queryClient.isMutating()).toBe(0);
+  await expect.poll(() => browser.queryClient.isFetching()).toBe(2);
+  expect(inboxRows()).toEqual(["second"]);
+  await expect.element(header).toBeInTheDocument();
+});
+
+it("sends an unarchive only after the archive before it is answered, and shows both at once", async () => {
+  add("first", conversationProject, "read");
+  add("second", conversationProject, "read");
+  await mount("inbox");
+  const { log, release } = holdArchive();
+  const actions = list().getByRole("button", { name: "Actions for Question first" });
+  const filters = list().getByRole("button", { name: "Filter conversations" });
+  const archived = page.getByRole("menuitemcheckbox", { name: "Archived" });
+  await actions.click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await filters.click();
+  await archived.click();
+  await expect.poll(inboxRows).toEqual(["first"]);
+  await userEvent.keyboard("{Escape}");
+  await actions.click();
+  await page.getByRole("menuitem", { name: "Unarchive" }).click();
+  await expect.poll(inboxRows).toEqual([]);
+  await filters.click();
+  await archived.click();
+  await expect.poll(inboxRows).toEqual(["first", "second"]);
+  release();
+  await expect
+    .poll(() => log)
+    .toEqual(["POST sent", "POST answered", "DELETE sent", "DELETE answered"]);
+  await expect
+    .poll(() => browser.queryClient.isMutating() + browser.queryClient.isFetching())
+    .toBe(0);
+  expect(inboxRows()).toEqual(["first", "second"]);
+});
+
+const entries = () =>
+  page
+    .getByRole("menuitem")
+    .elements()
+    .map((entry) => entry.textContent);
+
+it("offers the same entries on a secondary press and on the three-dot button", async () => {
+  add("first", conversationProject, "read");
+  await mount("inbox");
+  const expected = ["OpenO", "Copy linkC", "ArchiveA"];
+  await userEvent.click(list().getByRole("button", { name: /Question first.*ada/u }), {
+    button: "right",
+  });
+  await expect.poll(entries).toEqual(expected);
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(entries).toEqual([]);
+  await list().getByRole("button", { name: "Actions for Question first" }).click();
+  await expect.poll(entries).toEqual(expected);
+});
+
 it("offers no archive for a credential without a member", async () => {
   add("unread", conversationProject, "unread");
   browser.server.memberless = true;
   await mount("inbox", adminSession);
-  const row = list().getByRole("button", { name: /Question unread/u });
-  await userEvent.click(row, { button: "right" });
-  await expect.poll(inboxRows).toEqual(["unread"]);
-  expect(page.getByRole("menuitem").elements()).toHaveLength(0);
-  expect(
-    list()
-      .getByRole("button", { name: /^Actions for/u })
-      .elements(),
-  ).toHaveLength(0);
+  await list().getByRole("button", { name: "Actions for Question unread" }).click();
+  await expect.poll(entries).toEqual(["OpenO", "Copy linkC"]);
+  expect(list().getByRole("button", { name: "Archive" }).elements()).toHaveLength(0);
+});
+
+it("selects a menu's entry by its letter, and copies a link that opens the conversation", async () => {
+  add("first", conversationProject, "read");
+  add("second", conversationProject, "read");
+  const router = await mount("inbox");
+  const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const actions = list().getByRole("button", { name: "Actions for Question second" });
+  await actions.click();
+  await expect.element(page.getByRole("menu")).toHaveFocus();
+  await userEvent.keyboard("c");
+  await expect.element(page.getByText("Link copied")).toBeVisible();
+  expect(copy.mock.calls).toEqual([[`${location.origin}/?conversation=second`]]);
+  await expect.poll(entries).toEqual([]);
+  await actions.click();
+  await expect.element(page.getByRole("menu")).toHaveFocus();
+  await userEvent.keyboard("o");
+  await expect.poll(() => router.state.location.search).toHaveProperty("conversation", "second");
+});
+
+it("archives a row in one press without opening it, and moves focus to the next row", async () => {
+  add("first", conversationProject, "read");
+  add("second", conversationProject, "read");
+  const router = await mount("inbox");
+  await list()
+    .getByRole("button", { name: /Question first.*ada/u })
+    .hover();
+  await list().getByRole("button", { name: "Archive" }).first().click();
+  await expect.poll(inboxRows).toEqual(["second"]);
+  await expect.element(list().getByRole("button", { name: /Question second.*ada/u })).toHaveFocus();
+  expect(router.state.location.search).toHaveProperty("conversation", "inbox");
 });
 
 it("keeps the arrow keys and Escape of a row's menu from the list and the open conversation", async () => {
@@ -177,7 +310,7 @@ it("keeps the arrow keys and Escape of a row's menu from the list and the open c
   const actions = list().getByRole("button", { name: "Actions for Question first" });
   await expect.element(actions).toBeInTheDocument();
   await userEvent.click(actions);
-  const entry = page.getByRole("menuitem", { name: "Archive" });
+  const entry = page.getByRole("menuitem", { name: "Open" });
   await expect.element(entry).toBeVisible();
   const focused = vi.fn();
   list().element().addEventListener("focusin", focused);
