@@ -1,16 +1,14 @@
-// @effect-diagnostics asyncFunction:off -- the folder read below answers with a promise.
 import { Array as Arr, Effect, Option, Predicate, Schema } from "effect";
 // The runtimes have no `FileSystem`, and a confined Codex runs on this host.
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the runtimes have no FileSystem.
 import { readdir } from "node:fs/promises";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- the runtimes have no Path.
-import { dirname, join } from "node:path";
 import {
   ConfigReadParams,
   ConfigReadResponse,
   type ThreadStartParams,
   type TurnStartParams,
 } from "../../protocol/codex/codex.ts";
+import type { SessionOperationError } from "../../runtime.ts";
 import type { SessionSpec } from "../contract.ts";
 import { type CodexClient, type CodexConnection, operationError } from "./app-server.ts";
 import { decodeResponse } from "./codec.ts";
@@ -31,7 +29,7 @@ const layerFolder = ({ name, disabledReason }: ConfigLayer): Option.Option<strin
   switch (name.type) {
     case "system":
     case "user":
-      return Option.map(Option.fromUndefinedOr(name.file), dirname);
+      return Option.map(Option.fromUndefinedOr(name.file), folderOf);
     case "project":
       return Option.fromUndefinedOr(name.dotCodexFolder);
     default:
@@ -39,20 +37,22 @@ const layerFolder = ({ name, disabledReason }: ConfigLayer): Option.Option<strin
   }
 };
 
+/** Returns the folder of `file`, a path in the form of this host. */
+const folderOf = (file: string) => file.replace(/[/\\][^/\\]*$/u, "");
+
+const isMissing = ({ cause }: SessionOperationError) =>
+  Predicate.hasProperty(cause, "code") && (cause.code === "ENOENT" || cause.code === "ENOTDIR");
+
 /** Returns the rule files in `folder`, and none when there is no such folder. */
-const ruleFiles = async (folder: string): Promise<ReadonlyArray<string>> => {
-  try {
-    const files = await readdir(folder);
-    return files.filter((file) => file.endsWith(".rules"));
-  } catch (error) {
-    if (
-      Predicate.hasProperty(error, "code") &&
-      (error.code === "ENOENT" || error.code === "ENOTDIR")
-    )
-      return [];
-    throw error;
-  }
-};
+const ruleFiles = (client: CodexClient, folder: string) =>
+  Effect.tryPromise({
+    try: () => readdir(folder),
+    catch: (cause) =>
+      operationError("launch", client, `usine can't read the Codex rules in ${folder}`, cause),
+  }).pipe(
+    Effect.catchIf(isMissing, () => Effect.succeed([])),
+    Effect.map((files) => files.filter((file) => file.endsWith(".rules"))),
+  );
 
 /**
  * Refuses a session whose configuration has rule files. A rule that allows a command runs it
@@ -63,15 +63,11 @@ const refuseRules = Effect.fn("CodexRuntime.refuseRules")(function* (
   client: CodexClient,
   layers: ReadonlyArray<ConfigLayer>,
 ) {
-  const folders = Arr.dedupe(Arr.getSomes(layers.map(layerFolder))).map((folder) =>
-    join(folder, "rules"),
+  const folders = Arr.dedupe(Arr.getSomes(layers.map(layerFolder))).map(
+    (folder) => `${folder}/rules`,
   );
   for (const folder of folders) {
-    const rules = yield* Effect.tryPromise({
-      try: () => ruleFiles(folder),
-      catch: (cause) =>
-        operationError("launch", client, `usine can't read the Codex rules in ${folder}`, cause),
-    });
+    const rules = yield* ruleFiles(client, folder);
     if (rules.length === 0) continue;
     yield* Effect.logWarning("Refused a Codex session whose configuration has rules", {
       sessionId: Option.getOrUndefined(client.sessionId),
