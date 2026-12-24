@@ -287,12 +287,13 @@ describe("GitHub item activity", () => {
           7,
           issue(created, {
             updatedAt: gitHubTime(minutesLater(4)),
-            labels: labels("in progress", "bug", "chore"),
+            labels: labels("in progress", "bug", "chore", "deps"),
             labelEvents: {
               "in progress": setBy("usine-test", "Bot", minutesLater(1)),
               bug: setBy("octocat", "User", minutesLater(2)),
               // A user can have the login that GitHub gives the App's bot.
               chore: setBy("usine-test", "User", minutesLater(3)),
+              deps: setBy("dependabot", "Bot", minutesLater(3)),
             },
           }),
         );
@@ -317,6 +318,7 @@ describe("GitHub item activity", () => {
           },
           entry("github octocat", 2, ["bug"]),
           entry("github usine-test", 3, ["chore"]),
+          entry("github dependabot", 3, ["deps"]),
           entry(null, 4, [], ["old"]),
         ]);
       }),
