@@ -101,6 +101,8 @@ export interface FakeWorkerState {
    * itself, whose exit the stream then doesn't report, or a child process of it.
    */
   survivor: "none" | "harness" | "child";
+  /** Whether the Worker fails each creation of a sandbox. */
+  failCreate: boolean;
   /** Whether the Worker fails each `DELETE` of a sandbox, as when it can't reach the sandbox's storage. */
   failDelete: boolean;
   /** Overrides the response to a command; return `None` for the default. */
@@ -344,6 +346,7 @@ export const fakeWorker = Effect.gen(function* () {
     failGrant: false,
     failRevoke: false,
     survivor: "none",
+    failCreate: false,
     failDelete: false,
     respond: () => Option.none(),
   };
@@ -373,6 +376,8 @@ export const fakeWorker = Effect.gen(function* () {
         const sandbox = state.sandboxes.get(name);
         const body = yield* readBody(request);
         if (request.method === "PUT" && action === undefined) {
+          if (state.failCreate)
+            return json(response, 503, { _tag: "ContainerUnavailable", name, message: "busy" });
           const created = yield* decodeCreate(body).pipe(Effect.orDie);
           const existing =
             sandbox ??

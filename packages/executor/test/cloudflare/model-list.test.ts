@@ -353,6 +353,44 @@ describe(
           }).pipe(Effect.scoped),
       );
 
+    it.live("passes without the list of a decision brain whose sandbox can't be created", () =>
+      Effect.gen(function* () {
+        const worker = yield* fakeWorker;
+        worker.state.models = { claude: ["opus"], codex: ["gpt-5.6-sol"] };
+        worker.state.failRevoke = true;
+        const { respond } = worker.state;
+        worker.state.respond = (sandbox, words, stdin) => {
+          worker.state.failCreate = true;
+          return respond(sandbox, words, stdin);
+        };
+        const report = yield* Executor.pipe(
+          Effect.flatMap((cloudflare) =>
+            cloudflare.preflight(WORKER, [codex], 1, "pull", [claude]),
+          ),
+          Effect.scoped,
+          Effect.provide(both(worker)),
+        );
+        assert.deepStrictEqual(
+          report.models.map(({ harness }) => String(harness)),
+          ["codex"],
+        );
+        const sandbox = `/v1/sandboxes/${OWNER}.preflight`;
+        assert.deepStrictEqual(
+          worker.state.requests.filter(
+            (line) => line === `PUT ${sandbox}` || line === `DELETE ${sandbox}`,
+          ),
+          [
+            `DELETE ${sandbox}`,
+            `PUT ${sandbox}`,
+            `DELETE ${sandbox}`,
+            `PUT ${sandbox}`,
+            // The preflight's own cleanup. The key was gone with the destroyed sandbox.
+            `DELETE ${sandbox}`,
+          ],
+        );
+      }).pipe(Effect.scoped),
+    );
+
     it.live("fails when it can neither revoke a key nor replace the sandbox", () =>
       Effect.gen(function* () {
         const worker = yield* fakeWorker;
