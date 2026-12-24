@@ -20,6 +20,7 @@ pub(super) const fn primary(c: char) -> Chord {
 pub(super) fn commands() -> Vec<Command> {
     let mut commands = pages::commands();
     commands.extend(actions());
+    commands.extend(super::desktop_plugins::commands());
     commands.extend(row_commands());
     commands.extend(loop_commands());
     commands.extend(page_commands());

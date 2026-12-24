@@ -49,6 +49,7 @@ use usine_rune_core::updater::UpdaterSnapshot;
 use usine_rune_core::version_gate::VersionGateState;
 
 use crate::commands::Commands;
+use crate::plugins::PluginHost;
 use crate::slots::Slots;
 use crate::ui::shell::inspector::Inspector;
 
@@ -229,6 +230,7 @@ pub struct AppState {
     pub tasks_repository_filter: HashMap<String, String>,
     pub tasks_pool_popover: Option<String>,
     pub commands: Commands,
+    pub desktop_plugins: PluginHost,
     pub slots: Slots,
     pub palette_open: bool,
     pub palette_query: TextEdit,
@@ -245,7 +247,7 @@ pub struct AppState {
     pub attention_seeded: bool,
     pub frame_remembered: bool,
     pub is_scene_fixture: bool,
-    desk_loaded: bool,
+    pub(crate) desk_loaded: bool,
     dock_badge: dock_badge::DockBadge,
     pub dismissed_expanded: bool,
     pub tray_dismissed_expanded: bool,

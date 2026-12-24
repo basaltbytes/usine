@@ -31,14 +31,17 @@ impl AppState {
         let layout = self.slots.set_layout(&config.layout);
         app_settings::close_without_rows(self);
         self.load_missing_statistics();
-        // The app's own commands and entries are all registered by now. A host that loads
-        // scripts after this passes these to `notify_skipped`, and calls
-        // `report_unknown_ids` once the scripts have registered theirs.
-        self.report(&config.skipped, keymap, layout, tx);
+        if self.desktop_plugins.is_settled() {
+            self.report(&config.skipped, keymap, layout, tx);
+        } else {
+            // A script can still register an ID that nothing has now. The host calls
+            // `report_unknown_ids` once the scripts have registered theirs.
+            self.notify_skipped(&config.skipped, &keymap, &layout, tx);
+        }
     }
 
     /// Names the entries of `config.json` that don't fit any command or slot entry registered by
-    /// now, in one notice. A script host calls this after it loaded the scripts. The log also
+    /// now, in one notice. The script host calls this after it loaded the scripts. The log also
     /// names the key bindings of the app and the scripts that have no effect.
     pub fn report_unknown_ids(&mut self, tx: &mut Tx) {
         self.report(&[], Vec::new(), Vec::new(), tx);
@@ -54,8 +57,13 @@ impl AppState {
         for binding in self.commands.unresolved_in_code() {
             warn!(%binding, "Key binding from code has no effect");
         }
-        keymap.extend(self.commands.unresolved());
-        layout.extend(self.slots.unresolved());
+        // The IDs of a script that is off, or that failed, come back with it.
+        let host = &self.desktop_plugins;
+        let explained = |id: Option<&str>| id.is_some_and(|id| host.explains(id));
+        let unresolved = self.commands.unresolved().into_iter();
+        keymap.extend(unresolved.filter(|binding| !explained(binding.unknown_command())));
+        let unresolved = self.slots.unresolved().into_iter();
+        layout.extend(unresolved.filter(|entry| !explained(entry.unknown_entry())));
         self.notify_skipped(file, &keymap, &layout, tx);
     }
 

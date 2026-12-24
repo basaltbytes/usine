@@ -33,6 +33,7 @@ fn arrange(rt: &mut Runtime<AppState>, layout: Value) {
         ..Default::default()
     };
     rt.update(|state, tx| {
+        state.desktop_plugins.settle();
         state.apply_backend_event(BackendEvent::OperatorConfigLoaded(Ok(config)), tx);
     });
     refresh(rt);

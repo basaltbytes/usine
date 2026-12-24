@@ -37,6 +37,11 @@ ids! {
     CONVERSATION_FILTER_PROJECT = "conversation.filter-project";
     CONNECTIONS_OPEN = "connections.open";
     UPDATES_OPEN = "updates.open";
+    DESKTOP_PLUGINS_OPEN = "desktop-plugins.open";
+    DESKTOP_PLUGINS_RELOAD = "desktop-plugins.reload";
+    DESKTOP_PLUGINS_TOGGLE = "desktop-plugins.toggle";
+    DESKTOP_PLUGINS_REVEAL = "desktop-plugins.reveal";
+    INIT_REVEAL = "init.reveal";
     ACCOUNT_SIGN_OUT = "account.sign-out";
     SIDEBAR_FOLD = "sidebar.fold";
     SIDEBAR_UNFOLD = "sidebar.unfold";

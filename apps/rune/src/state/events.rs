@@ -3,16 +3,17 @@
 mod admin;
 mod config;
 mod incoming;
+mod plugins;
 mod run;
 mod task;
 
 use rune::Tx;
 use usine_rune_core::api::types::{FactoryOverview, ProjectView, SetupIdentityOutcome};
-use usine_rune_core::commands::{
-    AppCommand, BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot,
-};
+use usine_rune_core::commands::{AppCommand, BackendEvent, BrowserAuthState, ServerPhase};
 
 use crate::ui::live_clock::arm_wake_if_needed;
+
+use admin::server_target_changed;
 
 use super::{AppState, BoardMovePhase, LanePage, Route, SetupRead};
 
@@ -23,8 +24,12 @@ impl AppState {
     pub fn apply_backend_event(&mut self, event: BackendEvent, tx: &mut Tx) {
         self.last_clock = tx.clock();
         self.observe_refresh(&event, tx);
+        self.desktop_plugins.data_changed();
         match event {
             BackendEvent::DetailsReset => self.clear_details(),
+            event @ (BackendEvent::PluginFilesLoaded(_)
+            | BackendEvent::PluginRemoved(_)
+            | BackendEvent::PathReady(_)) => self.on_plugin_event(event, tx),
             BackendEvent::DeskLoadFailed(_)
             | BackendEvent::AttentionLoadFailed(_)
             | BackendEvent::ConfigurationLoadFailed(_)
@@ -774,25 +779,5 @@ impl AppState {
             tracing::warn!(error = %err, label, "Could not open browser flow URL");
             self.push_toast_tx(format!("Could not open {label}: {err}"), true, tx);
         }
-    }
-}
-
-/// Returns `true` when `next` targets a different local instance folder or remote origin than `prev`.
-fn server_target_changed(prev: &ServerSnapshot, next: &ServerSnapshot) -> bool {
-    match (&prev.remote_origin, &next.remote_origin) {
-        (None, None) => prev.instance_dir != next.instance_dir,
-        (Some(prev_host), Some(next_host)) => {
-            if !prev_host.eq_ignore_ascii_case(next_host) {
-                return true;
-            }
-            match (prev.url.as_deref(), next.url.as_deref()) {
-                (Some(a), Some(b)) => !a
-                    .trim()
-                    .trim_end_matches('/')
-                    .eq_ignore_ascii_case(b.trim().trim_end_matches('/')),
-                _ => false,
-            }
-        }
-        (None, Some(_)) | (Some(_), None) => true,
     }
 }

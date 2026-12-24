@@ -30,8 +30,8 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::{
     app_settings, board, boot,
     components::{keycaps, mount_toasts, tooltip_look, with_shortcut_help},
-    connections, conversations, first_launch, loops, notification_tray, overview, overview_needs,
-    palette, run, settings, setup, task_detail, tasks, updates,
+    connections, conversations, desktop_plugins, first_launch, loops, notification_tray, overview,
+    overview_needs, palette, run, settings, setup, task_detail, tasks, updates,
 };
 
 /// Main Rune view entry point for `usine-rune`.
@@ -63,7 +63,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
 }
 
 /// The address of the open remote instance, or the folder name of the local one.
-fn instance_name(state: &AppState) -> String {
+pub(crate) fn instance_name(state: &AppState) -> String {
     state.server.remote_origin.clone().unwrap_or_else(|| {
         let dir = &state.server.instance_dir;
         dir.file_name()
@@ -155,6 +155,7 @@ fn mount_shell_dialogs(state: &AppState, overlays: &mut Vec<El>) {
     connections::mount_connections_modal(state, theme, overlays);
     updates::mount_updates_modal(state, theme, overlays);
     app_settings::mount(state, theme, overlays);
+    desktop_plugins::mount(state, theme, overlays);
     sidebar::mount_account_menu(state, theme, overlays);
     conversations::menu::mount_menu(state, theme, overlays);
     dialogs::mount_sign_out_dialog(state, theme, overlays);
@@ -222,6 +223,7 @@ pub(crate) fn make_room_for_dialog(state: &mut AppState) {
     state.renaming_connection_id = None;
     state.updates_modal_open = false;
     state.app_settings_open = false;
+    desktop_plugins::close(state);
     state.palette_open = false;
     state.notification_tray_open = false;
     state.tray_confirm_cancel = None;
@@ -234,6 +236,7 @@ pub(crate) fn dialog_open(state: &AppState) -> bool {
     state.connections_modal_open
         || state.updates_modal_open
         || app_settings::is_open(state)
+        || state.desktop_plugins.dialog_open
         || state.sign_out_confirm_open
         || dialog_blocks_palette(state)
 }
@@ -271,6 +274,10 @@ fn dismiss_shell_dialog(state: &mut AppState) -> bool {
     }
     if app_settings::is_open(state) {
         state.app_settings_open = false;
+        return true;
+    }
+    if state.desktop_plugins.dialog_open {
+        desktop_plugins::close(state);
         return true;
     }
     if state.sign_out_confirm_open {

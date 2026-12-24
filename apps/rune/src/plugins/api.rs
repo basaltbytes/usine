@@ -1,0 +1,392 @@
+//! The functions that a script can call. `host.js` builds the modules of the contract from them.
+//!
+//! A script calls these while the app waits for it, so none of them can reach
+//! [`AppState`](crate::state::AppState). They read [`Snapshots`] and put what the script asks for
+//! in a queue.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use rune::Chord;
+use rune_psychoscript::{Completer, Host, HostCtx, JsError, JsFn, JsResult, JsVal, Val};
+use serde_json::Value;
+use usine_rune_core::config::is_id_like;
+use usine_rune_core::plugins::contract::{self, SlotUse};
+use usine_rune_core::plugins::{USER, full_id, is_script_id};
+
+use super::faults::HOST_FILE;
+use super::snapshots::{Snapshots, View};
+use crate::commands::CommandCall;
+use crate::state::{duration_label_web, relative_time};
+
+/// What a script asks of the app. The host serves it once the script has returned.
+pub(super) enum Request {
+    Run {
+        call: CommandCall,
+        done: Completer,
+    },
+    Toast {
+        text: String,
+        tone: String,
+    },
+    /// A command of the script threw, at once or in its promise.
+    Failed {
+        id: String,
+        message: String,
+    },
+}
+
+/// What a script read while it drew an entry.
+#[derive(Default)]
+pub(super) struct Reading {
+    pub views: Vec<View>,
+    /// The times, and the ages that the script got for them.
+    pub ages: Vec<(String, String)>,
+}
+
+/// A copy of a view in the script's own memory.
+struct Copy {
+    revision: u64,
+    value: JsVal,
+}
+
+/// What the functions of one script share with the host.
+pub(super) struct Shared {
+    snapshots: Rc<Snapshots>,
+    pub requests: RefCell<Vec<Request>>,
+    /// Whether `init.js` added or removed something since the host last looked.
+    pub changed: Cell<bool>,
+    listeners: [Cell<usize>; View::ALL.len()],
+    reading: RefCell<Option<Reading>>,
+    copies: RefCell<[Option<Copy>; View::ALL.len()]>,
+    calls: RefCell<Option<Calls>>,
+}
+
+/// The functions of `host.js` that the app calls.
+#[derive(Clone)]
+pub(super) struct Calls {
+    pub listed: JsFn,
+    pub run: JsFn,
+    pub show: JsFn,
+    pub notify: JsFn,
+    pub adopt: JsFn,
+}
+
+impl Shared {
+    pub fn new(snapshots: Rc<Snapshots>) -> Self {
+        Self {
+            snapshots,
+            requests: RefCell::default(),
+            changed: Cell::default(),
+            listeners: Default::default(),
+            reading: RefCell::default(),
+            copies: RefCell::default(),
+            calls: RefCell::default(),
+        }
+    }
+
+    pub fn calls(&self) -> Option<Calls> {
+        self.calls.borrow().clone()
+    }
+
+    pub fn listens(&self, view: View) -> bool {
+        self.listeners[view as usize].get() > 0
+    }
+
+    /// Notes what the script reads until [`Self::end_reading`].
+    pub fn start_reading(&self) {
+        self.reading.replace(Some(Reading::default()));
+    }
+
+    pub fn end_reading(&self) -> Reading {
+        self.reading.take().unwrap_or_default()
+    }
+
+    /// Returns the script's copy of `view`, which it can't change.
+    fn view(&self, ctx: &mut HostCtx<'_>, view: View) -> Val {
+        if let Some(reading) = self.reading.borrow_mut().as_mut()
+            && !reading.views.contains(&view)
+        {
+            reading.views.push(view);
+        }
+        let snapshot = self.snapshots.get(view);
+        let mut copies = self.copies.borrow_mut();
+        let copy = &mut copies[view as usize];
+        if let Some(copy) = copy.as_ref().filter(|c| c.revision == snapshot.revision) {
+            return copy.value.val(ctx);
+        }
+        let value = frozen(ctx, &snapshot.value);
+        *copy = JsVal::pin(ctx, value).map(|value| Copy {
+            revision: snapshot.revision,
+            value,
+        });
+        value
+    }
+}
+
+fn frozen(ctx: &mut HostCtx<'_>, value: &Value) -> Val {
+    match value {
+        Value::Null => Val::NULL,
+        Value::Bool(value) => Val::bool(*value),
+        Value::Number(number) => Val::num(number.as_f64().unwrap_or(f64::NAN)),
+        Value::String(text) => ctx.new_str(text),
+        Value::Array(items) => {
+            let list = ctx.new_array(items.len());
+            for item in items {
+                let item = frozen(ctx, item);
+                ctx.array_push(list, item);
+            }
+            ctx.obj_freeze(list);
+            list
+        }
+        Value::Object(fields) => {
+            let object = ctx.new_object(fields.len());
+            for (name, field) in fields {
+                let field = frozen(ctx, field);
+                ctx.obj_set_str(object, name, field);
+            }
+            ctx.obj_freeze(object);
+            object
+        }
+    }
+}
+
+/// Gives a new engine the modules and globals of the contract.
+pub(super) fn install(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResult<()> {
+    let functions = functions(host, shared, is_users)?;
+    let ctx = host.ctx();
+    let made = ctx
+        .eval_module(include_str!("host.js"), HOST_FILE)
+        .and_then(|make| ctx.call_fn_val(make, Val::UNDEFINED, &[functions]))
+        .map_err(|error| JsError::runtime(ctx.format_val(error)))?;
+
+    let mut call = |name: &str| {
+        let function = ctx.obj_get_str(made, name).and_then(|f| JsFn::pin(ctx, f));
+        function.ok_or_else(|| JsError::runtime(format!("host.js has no {name}")))
+    };
+    shared.calls.replace(Some(Calls {
+        listed: call("listed")?,
+        run: call("run")?,
+        show: call("show")?,
+        notify: call("notify")?,
+        adopt: call("adopt")?,
+    }));
+
+    for (name, value) in fields(ctx, made, "modules") {
+        host.register_module(&name, value);
+    }
+    let globals = fields(host.ctx(), made, "globals");
+    for (name, value) in globals {
+        host.global(&name, value);
+    }
+    Ok(())
+}
+
+fn fields(ctx: &HostCtx<'_>, object: Val, name: &str) -> Vec<(String, Val)> {
+    let mut fields = Vec::new();
+    if let Some(object) = ctx.obj_get_str(object, name) {
+        ctx.obj_for_each(object, |name, value| fields.push((name.to_owned(), value)));
+    }
+    fields
+}
+
+fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResult<Val> {
+    let queue = Rc::clone(shared);
+    let run = host.async_function("run", move |ctx, args, done| {
+        let argument = |at: usize| args.get(at).and_then(|value| ctx.as_str(*value));
+        let mut call = CommandCall::from(argument(0).unwrap_or_default().as_str());
+        if let Some(target) = argument(1) {
+            call.target = Some(target);
+        }
+        queue
+            .requests
+            .borrow_mut()
+            .push(Request::Run { call, done });
+        Ok(())
+    })?;
+
+    let ctx = host.ctx();
+    let object = ctx.new_object(12);
+    ctx.obj_set_str(object, "run", run);
+    ctx.obj_set_str(object, "isUsers", Val::bool(is_users));
+
+    let queue = Rc::clone(shared);
+    let toast = ctx.new_local_fn("toast", move |ctx, args| {
+        queue.requests.borrow_mut().push(Request::Toast {
+            text: text(ctx, args.get(0)),
+            tone: text(ctx, args.get(1)),
+        });
+        Ok(Val::UNDEFINED)
+    });
+    let queue = Rc::clone(shared);
+    let failed = ctx.new_local_fn("failed", move |ctx, args| {
+        queue.requests.borrow_mut().push(Request::Failed {
+            id: text(ctx, args.get(0)),
+            message: ctx.format_val(args.get(1)),
+        });
+        Ok(Val::UNDEFINED)
+    });
+    let marked = Rc::clone(shared);
+    let changed = ctx.new_local_fn("changed", move |_, _| {
+        marked.changed.set(true);
+        Ok(Val::UNDEFINED)
+    });
+    let counted = Rc::clone(shared);
+    let listens = ctx.new_local_fn("listens", move |ctx, args| {
+        if let Some(view) = View::from_name(&text(ctx, args.get(0))) {
+            let count = args.get(1).as_u32().unwrap_or(0);
+            counted.listeners[view as usize].set(count as usize);
+        }
+        Ok(Val::UNDEFINED)
+    });
+    let read = Rc::clone(shared);
+    let view = ctx.new_local_fn("view", move |ctx, args| {
+        let view = View::from_name(&text(ctx, args.get(0)));
+        Ok(view.map_or(Val::NULL, |view| read.view(ctx, view)))
+    });
+    let read = Rc::clone(shared);
+    let relative = ctx.new_local_fn("relativeTime", move |ctx, args| {
+        let time = text(ctx, args.get(0));
+        let age = relative_time(&time);
+        let value = ctx.new_str(&age);
+        if let Some(reading) = read.reading.borrow_mut().as_mut() {
+            reading.ages.push((time, age));
+        }
+        Ok(value)
+    });
+    let duration = ctx.new_local_fn("duration", |ctx, args| {
+        let milliseconds = args.get(0).as_f64().unwrap_or(0.0);
+        // Not a number and what is below zero become zero.
+        Ok(ctx.new_str(&duration_label_web(milliseconds as u64)))
+    });
+    let number = ctx.new_local_fn("number", |ctx, args| {
+        let value = args.get(0).as_f64().unwrap_or(f64::NAN);
+        Ok(ctx.new_str(&with_separators(value)))
+    });
+    let problem = ctx.new_local_fn("problem", |ctx, args| {
+        let kind = text(ctx, args.get(0));
+        Ok(match problem(ctx, &kind, args.get(1)) {
+            Some(problem) => ctx.new_str(&problem),
+            None => Val::NULL,
+        })
+    });
+    for (name, function) in [
+        ("toast", toast),
+        ("failed", failed),
+        ("changed", changed),
+        ("listens", listens),
+        ("view", view),
+        ("relativeTime", relative),
+        ("duration", duration),
+        ("number", number),
+        ("problem", problem),
+    ] {
+        ctx.obj_set_str(object, name, function);
+    }
+    Ok(object)
+}
+
+fn text(ctx: &HostCtx<'_>, value: Val) -> String {
+    ctx.as_str(value).unwrap_or_default()
+}
+
+/// Why `value` can't be a `kind`, for the error that the script gets.
+fn problem(ctx: &HostCtx<'_>, kind: &str, value: Val) -> Option<String> {
+    let given = ctx.as_str(value);
+    let shown = || match &given {
+        Some(text) => format!("\"{}\"", text.chars().take(60).collect::<String>()),
+        None => ctx.format_val(value),
+    };
+    let name = given.as_deref();
+    match kind {
+        "id" => match name.filter(|id| is_script_id(id)) {
+            None => Some(format!(
+                "{} can't be an ID. Use lowercase letters, digits, and hyphens.",
+                shown()
+            )),
+            Some(id) => (!is_id_like(&full_id(USER, id)))
+                .then(|| format!("The ID {} is too long. Use at most 31 characters.", shown())),
+        },
+        "slot" => match name.and_then(contract::slot_use) {
+            Some(SlotUse::Shape(_)) => None,
+            Some(SlotUse::Closed(reason)) => {
+                Some(format!("Scripts can't add to {}: {reason}", shown()))
+            }
+            None => Some(format!("There is no slot {}", shown())),
+        },
+        "position" => {
+            let position = value.as_f64();
+            let fits =
+                position.is_some_and(|at| at.fract() == 0.0 && (0.0..=65535.0).contains(&at));
+            (!fits).then(|| {
+                format!(
+                    "The position {} isn't a whole number from 0 to 65535",
+                    shown()
+                )
+            })
+        }
+        "chord" => {
+            let fits = name.is_some_and(|chord| chord.parse::<Chord>().is_ok());
+            (!fits).then(|| format!("There is no key {}. Write it as mod+shift+u.", shown()))
+        }
+        "command" => {
+            let fits = name.is_some_and(|call| {
+                let call = CommandCall::from(call);
+                is_id_like(&call.id.to_string()) && call.target.as_deref() != Some("")
+            });
+            (!fits).then(|| format!("{} isn't the ID of a command", shown()))
+        }
+        "tone" => {
+            let fits = name.is_some_and(|tone| contract::TONES.contains(&tone));
+            (!fits).then(|| format!("There is no tone {}", shown()))
+        }
+        _ => {
+            let view = name.and_then(View::from_name);
+            let fits = matches!(view, Some(View::Overview | View::Projects));
+            (!fits).then(|| format!("There is no data {}", shown()))
+        }
+    }
+}
+
+/// Writes 12500.5 as `12,500.5`.
+fn with_separators(value: f64) -> String {
+    let text = value.to_string();
+    if !value.is_finite() {
+        return text;
+    }
+    let (sign, digits) = text
+        .strip_prefix('-')
+        .map_or(("", text.as_str()), |d| ("-", d));
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    let mut written = sign.to_owned();
+    for (index, digit) in whole.chars().enumerate() {
+        if index > 0 && (whole.len() - index).is_multiple_of(3) {
+            written.push(',');
+        }
+        written.push(digit);
+    }
+    if !fraction.is_empty() {
+        written.push('.');
+        written.push_str(fraction);
+    }
+    written
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Catches a separator in the wrong place, and one inside a fraction.
+    #[test]
+    fn numbers_have_a_separator_between_thousands() {
+        for (value, expected) in [
+            (0.0, "0"),
+            (999.0, "999"),
+            (1000.0, "1,000"),
+            (-12_500.0, "-12,500"),
+            (1_234_567.891_2, "1,234,567.8912"),
+        ] {
+            assert_eq!(with_separators(value), expected);
+        }
+    }
+}

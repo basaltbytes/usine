@@ -6,6 +6,7 @@ mod desktop;
 pub(crate) mod detail;
 mod full;
 mod permissions;
+pub(crate) mod plugins;
 mod reads;
 pub(crate) mod review;
 mod run;
@@ -192,6 +193,29 @@ static SCENES: &[SceneEntry] = &[
         desktop::scene_version_mismatch_next_on_stable,
     ),
     ("first-launch", desktop::scene_first_launch),
+    ("status-bar-script", plugins::scene_status_bar_script),
+    (
+        "status-bar-script-hover",
+        plugins::scene_status_bar_script_hover,
+    ),
+    (
+        "status-bar-script-error",
+        plugins::scene_status_bar_script_error,
+    ),
+    ("desktop-plugins", plugins::scene_desktop_plugins),
+    (
+        "desktop-plugins-detail",
+        plugins::scene_desktop_plugins_detail,
+    ),
+    (
+        "desktop-plugins-detail-error",
+        plugins::scene_desktop_plugins_detail_error,
+    ),
+    (
+        "desktop-plugins-empty",
+        plugins::scene_desktop_plugins_empty,
+    ),
+    ("account-menu-plugins", plugins::scene_account_menu),
 ];
 
 /// Returns the deterministic headless scenes for `--scene` / `--snap` and tests.

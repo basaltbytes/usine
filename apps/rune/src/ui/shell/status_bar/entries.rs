@@ -23,6 +23,7 @@ pub(crate) fn entries() -> Vec<Entry<StatusItem>> {
         Entry::new("usage", usage).at(50).visible(|s| {
             can_open(s, &Route::Overview) && s.running_total() > 0 && s.desk.usage.tokens > 0
         }),
+        Entry::optional("plugins", plugin_errors).at(70),
     ]
 }
 
@@ -108,4 +109,19 @@ fn usage(state: &AppState) -> StatusItem {
             .tooltip(format!("Tokens so far of {runs}")),
     };
     item.on_press(ids::NAV_OVERVIEW)
+}
+
+/// The desktop plugins that need the user.
+fn plugin_errors(state: &AppState) -> Option<StatusItem> {
+    let text = match state.desktop_plugins.problems() {
+        0 => return None,
+        1 => "1 plugin error".to_owned(),
+        count => format!("{count} plugin errors"),
+    };
+    Some(
+        StatusItem::new(text)
+            .mark(Mark::Dot(Tone::Bad))
+            .tone(Tone::Bad)
+            .on_press(ids::DESKTOP_PLUGINS_OPEN),
+    )
 }

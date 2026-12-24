@@ -127,6 +127,13 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         None,
         theme,
     ));
+    items.push(item(
+        "desktop-plugins",
+        "Desktop plugins…",
+        &icons::PLUG,
+        None,
+        theme,
+    ));
     if app_settings::has_rows(state) {
         items.push(item("settings", "Settings…", &icons::GEAR, None, theme));
     }
@@ -149,6 +156,7 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
                 "tokens" => ids::NAV_TOKENS,
                 "connections" => ids::CONNECTIONS_OPEN,
                 "settings" => ids::SETTINGS_OPEN,
+                "desktop-plugins" => ids::DESKTOP_PLUGINS_OPEN,
                 "updates" => ids::UPDATES_OPEN,
                 "sign-out" => ids::ACCOUNT_SIGN_OUT,
                 _ => return,

@@ -4,6 +4,7 @@
 //! [`Commands::register_for`] at any time, and [`AppState::remove_owner`] takes back all it
 //! registered. A page supplies the commands of its controls while it renders: see [`page`].
 
+mod desktop_plugins;
 mod dispatch;
 mod first_party;
 pub mod ids;
@@ -14,7 +15,9 @@ mod pages;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use desktop_plugins::REVEAL_PLUGINS;
 pub(crate) use dispatch::{Press, before_fields, dispatch};
+pub(crate) use first_party::no_surface_over_page;
 pub use keymap::SkippedBinding;
 pub(crate) use keymap::json_type;
 pub(crate) use pages::{

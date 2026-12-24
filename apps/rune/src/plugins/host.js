@@ -1,0 +1,303 @@
+// oxlint-disable usine/no-runtime-typeof -- This file is where values of untyped scripts arrive.
+// Runs once in each script's engine, before the script. `host` holds the functions of `api.rs`.
+// Returns the modules that a script can import, and the calls that the app makes into a script.
+return (host) => {
+  const check = (kind, value) => {
+    const problem = host.problem(kind, value);
+    if (problem) throw new TypeError(problem);
+    return value;
+  };
+  const callable = (fn, name) => {
+    if (typeof fn !== "function") throw new TypeError(`${name} needs a function`);
+    return fn;
+  };
+  const without = (list, item) => {
+    const place = list.indexOf(item);
+    if (place >= 0) list.splice(place, 1);
+    return place >= 0;
+  };
+
+  // RUNE-PIN: each callback of one poll has a time limit of its own, so many timers together can
+  // hold a frame. These replace the engine's timers. The app also limits what one poll uses.
+  const SHORTEST = 50;
+  const MOST = 100;
+  const timers = new Map();
+  let lastTimer = 0;
+  // A cancelled task doesn't tell that its timers ended, so each one counts until it is due.
+  const track = (milliseconds) => {
+    if (timers.size >= MOST) {
+      const now = Date.now() - 1000;
+      for (const [id, due] of timers) if (due < now) timers.delete(id);
+    }
+    if (timers.size >= MOST) throw new Error(`A script has at most ${MOST} timers`);
+    lastTimer += 1;
+    timers.set(lastTimer, Date.now() + milliseconds);
+    return lastTimer;
+  };
+  const atLeast = (milliseconds) => (milliseconds > SHORTEST ? Number(milliseconds) : SHORTEST);
+  const engine = { setTimeout, clearTimeout, setInterval, clearInterval, task };
+  const engineTimeout = AbortSignal.timeout;
+  const counted = new Map();
+  const forget = (id) => {
+    timers.delete(counted.get(id));
+    counted.delete(id);
+  };
+  const globals = {
+    setTimeout(fn, milliseconds, ...args) {
+      callable(fn, "setTimeout");
+      const delay = atLeast(milliseconds);
+      const timer = track(delay);
+      const id = engine.setTimeout(() => {
+        forget(id);
+        fn(...args);
+      }, delay);
+      counted.set(id, timer);
+      return id;
+    },
+    setInterval(fn, milliseconds, ...args) {
+      callable(fn, "setInterval");
+      const timer = track(Infinity);
+      const id = engine.setInterval(fn, atLeast(milliseconds), ...args);
+      counted.set(id, timer);
+      return id;
+    },
+    clearTimeout(id) {
+      forget(id);
+      engine.clearTimeout(id);
+    },
+    clearInterval(id) {
+      forget(id);
+      engine.clearInterval(id);
+    },
+    task: Object.freeze({
+      get signal() {
+        return engine.task.signal;
+      },
+      spawn: engine.task.spawn,
+      cancel: engine.task.cancel,
+      defer: (fn, ...args) => globals.task.delay(0, fn, ...args),
+      delay(seconds, fn, ...args) {
+        callable(fn, "task.delay");
+        const delay = atLeast(seconds * 1000);
+        const timer = track(delay);
+        const handle = engine.task.delay(delay / 1000, () => {
+          timers.delete(timer);
+          return fn(...args);
+        });
+        const { cancel } = handle;
+        handle.cancel = () => {
+          timers.delete(timer);
+          cancel();
+        };
+        return handle;
+      },
+      wait(seconds) {
+        const delay = atLeast(seconds * 1000);
+        const timer = track(delay);
+        return engine.task.wait(delay / 1000).then((waited) => {
+          timers.delete(timer);
+          return waited;
+        });
+      },
+    }),
+  };
+  AbortSignal.timeout = (milliseconds) => {
+    const delay = atLeast(milliseconds);
+    track(delay);
+    return engineTimeout(delay);
+  };
+
+  // What the script registered, by ID.
+  const commands = new Map();
+  const entries = new Map();
+  // The chords in the order of the calls. A later one goes before an earlier one.
+  const keys = [];
+  const listeners = { overview: [], projects: [], route: [] };
+
+  const listen = (view, fn) => {
+    const listener = { fn };
+    listeners[view].push(listener);
+    host.listens(view, listeners[view].length);
+    return () => {
+      if (without(listeners[view], listener)) host.listens(view, listeners[view].length);
+    };
+  };
+
+  const desktop = {
+    definePlugin(plugin) {
+      if (!plugin || typeof plugin !== "object")
+        throw new TypeError("definePlugin needs an object");
+      return plugin;
+    },
+    commands: Object.freeze({
+      run(id, target) {
+        if (typeof id !== "string") throw new TypeError("commands.run needs the ID of a command");
+        return host.run(id, target === undefined || target === null ? null : String(target));
+      },
+    }),
+    data: Object.freeze({
+      overview: () => host.view("overview"),
+      projects: () => host.view("projects"),
+      onChange(view, fn) {
+        check("view", view);
+        return listen(view, callable(fn, "data.onChange"));
+      },
+    }),
+    toast(text, options) {
+      const tone = options && options.tone;
+      host.toast(String(text), tone ? check("tone", tone) : "neutral");
+    },
+    app: Object.freeze({
+      route: () => host.view("route"),
+      onRoute: (fn) => listen("route", callable(fn, "app.onRoute")),
+      connection: () => host.view("connection"),
+    }),
+    format: Object.freeze({
+      relativeTime: (time) => host.relativeTime(String(time)),
+      duration: (milliseconds) => host.duration(Number(milliseconds)),
+      number: (value) => host.number(Number(value)),
+    }),
+  };
+
+  const init = {
+    addCommand(command) {
+      const { id, title, key, run } = command ?? {};
+      check("id", id);
+      if (typeof title !== "string" || title.trim() === "") {
+        throw new TypeError(`The command ${id} needs a title`);
+      }
+      callable(run, `run of the command ${id}`);
+      const chord = key === undefined || key === null ? null : check("chord", key);
+      const old = commands.get(id);
+      if (old) without(keys, old.binding);
+      const added = { id, title, run: () => command.run(), binding: null };
+      if (chord !== null) {
+        added.binding = { chord, command: `user.${id}` };
+        keys.push(added.binding);
+      }
+      commands.set(id, added);
+      host.changed();
+      return () => {
+        if (commands.get(id) !== added) return;
+        commands.delete(id);
+        without(keys, added.binding);
+        host.changed();
+      };
+    },
+    addEntry(slot, entry) {
+      check("slot", slot);
+      const { id, position, show } = entry ?? {};
+      check("id", id);
+      callable(show, `show of the entry ${id}`);
+      if (position !== undefined && position !== null) check("position", position);
+      const added = { id, position: position ?? null, show: () => entry.show() };
+      entries.set(id, added);
+      host.changed();
+      return () => {
+        if (entries.get(id) !== added) return;
+        entries.delete(id);
+        host.changed();
+      };
+    },
+    bindKey(chord, command) {
+      check("chord", chord);
+      if (command !== null) check("command", command);
+      const binding = { chord, command };
+      keys.push(binding);
+      host.changed();
+      return () => {
+        if (without(keys, binding)) host.changed();
+      };
+    },
+  };
+
+  // An import of such a module throws at its first use, whatever it takes from the module.
+  const refused = (names, message) => {
+    const module = {};
+    const refuse = () => {
+      throw new Error(message);
+    };
+    for (const name of ["__esModule", "default", ...names]) {
+      Object.defineProperty(module, name, { enumerable: true, get: refuse });
+    }
+    return module;
+  };
+
+  // Pairs the IDs of `plugin.json` with the handlers of the script.
+  const adopt = (file, declared, module) => {
+    const plugin = module && module.__esModule ? module.default : module;
+    if (!plugin || typeof plugin !== "object") {
+      throw new Error(`${file} doesn't export what definePlugin returns`);
+    }
+    const pair = (kind, ids, handlers, add) => {
+      for (const id of ids) {
+        const handler = handlers?.[id];
+        if (typeof handler !== "function") {
+          throw new Error(`${file} has no handler for the ${kind} ${id}`);
+        }
+        add(id, () => handlers[id]());
+      }
+      for (const id of Object.keys(handlers ?? {})) {
+        if (!ids.includes(id)) console.warn(`The ${kind} ${id} isn't in plugin.json`);
+      }
+    };
+    pair("command", declared.commands, plugin.commands, (id, run) => commands.set(id, { run }));
+    pair("entry", declared.status_bar, plugin.slots?.status_bar, (id, show) =>
+      entries.set(id, { show }),
+    );
+  };
+
+  return {
+    globals,
+    modules: {
+      "@usine/desktop": Object.freeze(desktop),
+      "@usine/desktop/init": host.isUsers
+        ? Object.freeze(init)
+        : refused(Object.keys(init), "Declare it in plugin.json"),
+      "@rune/ui": refused(
+        [
+          "h",
+          "Fragment",
+          "row",
+          "col",
+          "box",
+          "spacer",
+          "text",
+          "rich",
+          "virtualList",
+          "each",
+          "hex",
+        ],
+        "Use @usine/desktop",
+      ),
+      "@rune/signal": refused(["new"], "Use @usine/desktop"),
+    },
+    adopt,
+    listed: () => ({
+      commands: [...commands.values()].map(({ id, title }) => ({ id, title })),
+      entries: [...entries.values()].map(({ id, position }) => ({ id, position })),
+      keys: keys.map(({ chord, command }) => ({ chord, command })),
+    }),
+    run(id) {
+      const failed = (error) => host.failed(id, error);
+      try {
+        const result = commands.get(id)?.run();
+        if (result && typeof result.then === "function") result.then(undefined, failed);
+      } catch (error) {
+        failed(error);
+      }
+    },
+    show: (id) => entries.get(id)?.show(),
+    notify(view) {
+      // A listener can remove itself.
+      for (const listener of listeners[view].slice()) {
+        try {
+          const result = view === "route" ? listener.fn(host.view(view)) : listener.fn();
+          if (result && typeof result.then === "function") result.then(undefined, console.error);
+        } catch (error) {
+          console.error(error);
+        }
+      }
+    },
+  };
+};

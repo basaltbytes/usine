@@ -152,6 +152,7 @@ impl AppState {
             tasks_repository_filter: HashMap::new(),
             tasks_pool_popover: None,
             commands: Default::default(),
+            desktop_plugins: Default::default(),
             slots: Default::default(),
             palette_open: false,
             palette_query: TextEdit::default(),
@@ -284,6 +285,7 @@ impl AppState {
         self.live_clocks.clear();
         self.sidebar_ui.account_menu_open = false;
         self.sidebar_ui.added = 0;
+        self.restart_scripts();
     }
 
     /// Returns the currently active saved connection entry, if any.

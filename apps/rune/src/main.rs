@@ -228,7 +228,10 @@ fn init_empty_state() -> AppState {
 }
 
 fn setup_app_state(state: &mut AppState, waker: Waker) {
-    state.init_avatar_cache(ImageCache::new(waker));
+    state.init_avatar_cache(ImageCache::new(waker.clone()));
+    let paths = DesktopPaths::discover().ok();
+    let blocked_file = paths.map(|paths| paths.blocked_plugin_file);
+    state.desktop_plugins.attach(waker, blocked_file);
 }
 
 fn main() -> ExitCode {
@@ -336,10 +339,14 @@ fn main() -> ExitCode {
     let _shutdown_guard = RuntimeShutdownGuard;
 
     let initial_origin = options.origin.clone();
+    let no_plugins = options.no_plugins;
     let explicit_cli_target = options.origin.is_some() || options.instance_dir.is_some();
     app.init(move || {
         let mut state = AppState::new(initial_instance, None);
         state.explicit_cli_target = explicit_cli_target;
+        if no_plugins {
+            state.desktop_plugins.leave_out();
+        }
         if let Some(origin) = initial_origin {
             state.server.remote_origin = Some(display_origin_host(&origin));
             state.server.url = Some(origin);

@@ -369,6 +369,7 @@ fn browser_auth_cancel_button(theme: &UsineTheme) -> El {
 pub(crate) fn open_connections_modal(state: &mut AppState) {
     state.updates_modal_open = false;
     state.app_settings_open = false;
+    crate::ui::desktop_plugins::close(state);
     state.add_remote_error = None;
     state.renaming_connection_id = None;
     state.connections_modal_open = true;
