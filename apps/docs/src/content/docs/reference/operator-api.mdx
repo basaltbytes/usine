@@ -229,21 +229,21 @@ File responses paginate by `offset` (up to 100 files and 20 KB per page, returni
 
 Each entry has these fields:
 
-| Field        | Content                                                                                                                     |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `sequence`   | The position of the entry, ascending in the order in which usine learned of the events                                      |
-| `at`         | When the event happened. usine polls GitHub, so an entry can have an `at` before that of the previous one                   |
-| `type`       | The event, from the table below                                                                                             |
-| `category`   | `runs`, `checks`, `labels`, `items`, or `loops`                                                                             |
-| `failed`     | `true` for `attempt.failed`, `checks.failed`, and a `run.closed` with the state `Failed`                                    |
-| `actor`      | `{ kind, name }` with the kind `member`, `github`, `agent`, or `usine`, or `null` when unknown                              |
-| `project`    | The project of the repository or loop, or `null`                                                                            |
-| `repository` | The repository, or `null`                                                                                                   |
-| `item`       | `{ itemKey, kind, number, title, url }` of the issue or pull request, with the title that usine has now, or `null`          |
-| `run`        | `{ id, loop }`, or `null`                                                                                                   |
-| `loop`       | The loop, or `null`                                                                                                         |
-| `details`    | The fields of the event's type, from the table below                                                                        |
-| `summary`    | The event in one sentence, such as `ada paused shop/implement`, so that you can show a `type` that your client doesn't know |
+| Field        | Content                                                                                                                       |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `sequence`   | The position of the entry, ascending in the order in which usine learned of the events                                        |
+| `at`         | When the event happened. usine polls GitHub, so an entry can have an `at` before that of the previous one                     |
+| `type`       | The event, from the table below                                                                                               |
+| `category`   | `runs`, `checks`, `labels`, `items`, or `loops`                                                                               |
+| `failed`     | `true` for `attempt.failed`, `checks.failed`, and a `run.closed` with the state `Failed`                                      |
+| `actor`      | `{ kind, name }` with the kind `member`, `github`, `agent`, or `usine`, or `null` when unknown                                |
+| `project`    | The project of the repository or loop, or `null`                                                                              |
+| `repository` | The repository, or `null`                                                                                                     |
+| `item`       | `{ itemKey, kind, number, title, url }` of the issue or pull request, with the title that usine has now, or `null`. See below |
+| `run`        | `{ id, loop }`, or `null`                                                                                                     |
+| `loop`       | The loop, or `null`                                                                                                           |
+| `details`    | The fields of the event's type, from the table below                                                                          |
+| `summary`    | The event in one sentence, such as `ada paused shop/implement`, so that you can show a `type` that your client doesn't know   |
 
 These are the events:
 
@@ -266,9 +266,11 @@ These are the events:
 | `item.reviewed`                  | `items`    | A review approves or requests changes                | The reviewer                                                   | `state`: `approved` or `changes-requested` |
 | `loop.paused`, `loop.resumed`    | `loops`    | A member pauses or resumes a loop                    | The member                                                     | none                                       |
 
-A board move has only its `item.moved` entry, not one for the labels that it changed. GitHub doesn't tell usine who removed a label, so the actor of a removal is `null` unless one of usine's agents made it.
+A board move has only its `item.moved` entry, not one for the labels that it changed. When GitHub accepts only part of a move, the log has no entry for it. usine credits an agent with a label change only after GitHub accepted it. GitHub doesn't tell usine who removed a label, so the actor of a removal is `null` unless one of usine's agents made it.
 
 Select entries with `category`, which you can repeat, `project`, `item`, `run`, and `failed`. You see the entries of the repositories that you can read. An entry without a repository, such as `loop.paused`, requires `read` on the instance.
+
+A run can work in another repository than the one of its issue or pull request. If you can't read that repository, the entry has `item: null` and a summary without the number, and `item` doesn't select it. `item` is also `null` when usine doesn't store the issue or pull request, or has no usable title or URL for it.
 
 A page has 50 entries, or as many as `limit` says, up to 100, and ends before 20 KB of JSON. To read older entries, pass the page's `next` as `before`, until `next` is `null`. To read newer entries, oldest first, pass `after`. A request with both returns HTTP 400.
 

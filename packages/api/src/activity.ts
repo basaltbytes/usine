@@ -39,7 +39,10 @@ const entryFields = {
   project: Schema.NullOr(ProjectId),
   /** The event's repository, or null for an event of the instance. */
   repository: Schema.NullOr(RepositoryName),
-  /** The event's issue or pull request, or null without one that usine stores. */
+  /**
+   * The event's issue or pull request, or null when usine stores none, when the caller can't read
+   * its repository, or when its title or URL isn't usable.
+   */
   item: Schema.NullOr(ActivityItemView),
   /** The event's run with its loop, or null for an event without one. */
   run: Schema.NullOr(Schema.Struct({ id: RunId, loop: LoopName })),

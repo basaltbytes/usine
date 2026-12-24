@@ -120,9 +120,9 @@ A `FailedAttemptView` in a run detail read has `report`, the final report that t
 
 ### Activity log
 
-`Operator.activity` reads a page of the log of `@usine/engine/activity` with the entries that the caller can read, each with a sentence from `activitySummary`. An entry without a repository needs `read` on the instance.
+`Operator.activity` reads a page of the log of `@usine/engine/activity` with the entries that the caller can read, each with a sentence from `activitySummary`. An entry without a repository needs `read` on the instance. An entry whose item is stored in a repository that the caller can't read, or has no usable title or URL, has no item.
 
-`gitHubItemActivityLayer` (`src/activity/item-activity.ts`) compares the stored and the new payload of an issue or pull request. It logs an item that it sees for the first time only if the item was created in the last ten minutes, so a new repository doesn't fill the log. For a label that usine's own account changed, it looks for a board move or an applied effect in the ten minutes before that names the label: a move has its own entry, and an effect gives the agent and the run. A payload that doesn't decode gives a warning and no entries.
+`gitHubItemActivityLayer` (`src/activity/item-activity.ts`) compares the stored and the new payload of an issue or pull request. It logs an item that it sees for the first time only if the item was created in the last ten minutes, so a new repository doesn't fill the log. For a label that usine's own account changed, it looks for a board move or an effect that GitHub accepted in the ten minutes before that names the label. An effect gives the agent and the run. `moveBoardItem` logs a move as soon as GitHub accepts it. If that write fails, the read of the labels adds the entry, and `movedOnceKey` keeps one of them. A payload that doesn't decode gives a warning and no entries.
 
 ### Task
 
