@@ -8,6 +8,7 @@ Load the `rune` skill (`.agents/skills/rune/SKILL.md`) before writing, reviewing
 
 - **`apps/rune/` (`usine-rune`)** — Rune GPU desktop GUI (`src/main.rs`, `src/state/`, `src/theme.rs`, `src/ui/`).
 - **`apps/rune/crates/core/` (`usine-rune-core`)** — Pure-Rust backend (server lifecycle, loopback HTTP client, SSE stream, Tokio actor, smoke test).
+- **`apps/rune/crates/plugin-contract/` (`usine-rune-plugin-contract`)** — What `init.js` and plugin folders can import, declare, and read. After a change to `contract.json`, run `cargo run -p usine-rune-plugin-contract -- --write`.
 
 ## Verification
 
@@ -18,6 +19,7 @@ cargo fmt --all --check
 cargo clippy --locked --offline --workspace --all-targets -- -D warnings
 cargo deny --locked check licenses bans sources
 cargo nextest run --offline --workspace
+cargo run --locked --offline -p usine-rune-plugin-contract -- --check
 ```
 
 On a machine with an empty Cargo cache, such as a fresh worker, run `cargo fetch --locked` first.
@@ -56,11 +58,21 @@ rm -rf "$SMOKE_DIR"
 
 ## Workspace invariants
 
-- `#![forbid(unsafe_code)]` and workspace lints in `apps/rune/Cargo.toml` apply across both crates (`unused_must_use`, `await_holding_lock`, `await_holding_refcell_ref`, `dbg_macro`, `disallowed_methods`, and `let_underscore_must_use` denied; `todo`, `unwrap_used`, and `expect_used` warned).
+- `#![forbid(unsafe_code)]` and workspace lints in `apps/rune/Cargo.toml` apply across the crates (`unused_must_use`, `await_holding_lock`, `await_holding_refcell_ref`, `dbg_macro`, `disallowed_methods`, and `let_underscore_must_use` denied; `todo`, `unwrap_used`, and `expect_used` warned).
+
+## Scripts
+
+`crates/core/src/plugins/` finds, reads, and watches the scripts of the user. `src/plugins/` runs them, each in its own `rune_psychoscript::Script`.
+
+- A script never gets a reference to `AppState`. It reads the copies in `snapshots.rs`, and what it asks for waits in a queue until it has returned.
+- An idle frame enters no script. `Engine::calls_made` tells a test how many calls there were.
+- A command that only opens or arranges something needs `Command::open_to_plugins`. Without it, plugins can't run the command.
+- A new slot needs a row in `slots` of `contract.json`.
+- `RUNE-PIN:` marks a workaround for the pinned engine. Check these comments when you bump the pin.
 
 ## Pin hygiene
 
-`apps/rune/Cargo.toml` pins `anomalyco/rune` at `950ac58a169ed6e65730475acd431e6c81af31da`. Every Rune dependency (`rune`, `rune-kit`, `rune-mac`, `rune-notify`, dev-dep `rune`) and all 9 `[patch.crates-io]` entries must use the exact same git URL and `rev`.
+`apps/rune/Cargo.toml` pins `anomalyco/rune` at `950ac58a169ed6e65730475acd431e6c81af31da`. Every Rune dependency (`rune`, `rune-kit`, `rune-mac`, `rune-notify`, `rune-psychoscript`, dev-dep `rune`) and all 9 `[patch.crates-io]` entries must use the exact same git URL and `rev`.
 
 Bump the pin in a dedicated PR, update the pinned rev in `.agents/skills/rune/SKILL.md` and this file, and verify zero unused-patch warnings and full pin alignment (requires Python 3.11+):
 

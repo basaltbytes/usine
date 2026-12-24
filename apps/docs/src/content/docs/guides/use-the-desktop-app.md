@@ -81,6 +81,8 @@ Pass launch options after `--` when running through Cargo:
 | `--port <port>` | Preferred loopback port for the managed local server (defaults to `17332`; selects another free loopback port when busy). |
 | `--server-entry <path>` | Explicit path to `@usine/server/dist/main.js` (also configurable with `USINE_SERVER_ENTRY`). |
 | `--token-file <path>` | Read a bearer device token from a file for `--origin` and keep it in memory only (also configurable with `USINE_TOKEN`). |
+| `--no-plugins` | Start without `init.js` and without desktop plugins. |
+| `--plugin-dir <folder>` | Add one [desktop plugin](/guides/customize-the-desktop-app/#make-a-plugin) folder for this launch. It replaces an installed plugin with the same ID. |
 
 For example, to connect to a remote development server running a different version:
 
@@ -163,7 +165,7 @@ The sidebar lists the connected instance as a tree:
 
 Select the arrow beside **Running**, **Conversations**, a project, **Agents**, or **Workers** to fold or unfold it. With the keyboard, press **Tab** to reach a row, **Left arrow** to fold it, and **Right arrow** to unfold it. The app saves what you folded in `usine-rune/config.json`.
 
-Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Settings…** on macOS and Windows, **Updates…**, or **Sign out**.
+Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Desktop plugins…**, **Settings…** on macOS and Windows, **Updates…**, or **Sign out**.
 
 ### Archive and filter conversations
 
@@ -187,6 +189,7 @@ The bar at the bottom of the window shows the state of the instance. Select an e
 - The number of running runs and the number of entries that need you open **Overview**.
 - The worker slots in use open **Workers**.
 - The cost and tokens so far of the running runs open **Overview**. They count every attempt of each run that has a running attempt. The entry shows once one of these runs has reported tokens.
+- The number of plugin errors opens **Desktop plugins**. It shows while a script has an error.
 
 A cost that starts with `~`, as in `~$3.42`, includes an estimate. A cost that starts with `at least` leaves out the runs that have no price. If no run has a price, the entry shows only the tokens.
 
@@ -302,6 +305,28 @@ On a task, select **Result**, **Files**, **Issue**, or **Walkthrough** when avai
 
 Use the segmented controls to switch between **Flow** and **List** on **Loops**, choose a run drawer tab, or compare changes in **Unified** or **Split** view. In **History**, select a revision kind to filter the list. Scroll the control horizontally if the window is too narrow to show all kinds. In statistics, select **7d**, **30d**, or **all** to change the reporting period.
 
+## Manage desktop plugins
+
+[Customize the desktop app](/guides/customize-the-desktop-app/) with your own `init.js` and with plugin folders. To see them, select your account at the bottom of the sidebar and choose **Desktop plugins…**. The dialog lists `init.js` first, then the plugins by name, each with its version and state.
+
+- To turn a script off or on, use its switch. This applies at once.
+- To see the error, the commands, the status bar entries, and the log of a script, select it. **Copy ID** copies the ID of a command or an entry for `config.json`.
+- To read and start a script again, select **Reload** in its details. To do this for all scripts, run **Reload plugins** in the command palette.
+
+With the keyboard, press **Up arrow** and **Down arrow** to move between the scripts, **Enter** to open the details, **Space** to move the switch, and **Escape** to go back.
+
+The app saves which scripts are off in `usine-rune/config.json`, under the ID of the plugin. `user` is `init.js`:
+
+```json
+{
+  "plugins": {
+    "builds": { "enabled": false }
+  }
+}
+```
+
+If you edit `plugins` in the file yourself, run **Reload config.json** in the command palette. To start the app without any script, use the launch option `--no-plugins`.
+
 ## Change keyboard shortcuts
 
 To choose your own shortcuts, edit `usine-rune/config.json` under your platform's configuration directory. On macOS, the file is `~/Library/Application Support/usine-rune/config.json`. Add a `keymap` object that maps a shortcut to a command ID:
@@ -324,6 +349,7 @@ To apply your changes without restarting the app, open the command palette and r
 - The key is a letter, a digit, a punctuation character, or a name: `enter`, `escape`, `space`, `tab`, `backspace`, `up`, `down`, `left`, `right`, or `f1` to `f24`.
 - A shortcut you set stops running its default command. That command keeps its other shortcuts.
 - To remove a shortcut, set it to `null`.
+- If several commands have the same shortcut, the one in `keymap` runs. Without one in `keymap`, the shortcut in your `init.js` runs, then the default shortcut of the app, then those of the plugins in the order of their IDs.
 - A shortcut without `mod`, `ctrl`, `alt`, or `cmd` does nothing while you type in a field.
 - Holding a shortcut runs its command once. Only the zoom commands repeat while you hold the key.
 - While a run drawer is open, shortcuts for the page beside it still work. The `run` and `session` commands act on the run in the drawer.
@@ -351,6 +377,13 @@ These commands work on any page where they apply:
 | `settings.open` | Open the [settings of the app](#change-app-settings), on macOS and Windows | `mod+,` |
 | `app-badge.toggle` | Show or hide the badge on the app's icon, on macOS and Windows | None |
 | `updates.open` | Open **Updates…** | None |
+| `desktop-plugins.open[:<plugin>]` | Open **Desktop plugins**, or the details of a plugin. For `init.js`, use `user`. | None |
+| `desktop-plugins.reload[:<plugin>]` | Read and start all scripts again, or one | None |
+| `desktop-plugins.toggle:<plugin>` | Turn a plugin off or on | None |
+| `desktop-plugins.reveal` | Show the plugins folder in the file manager | None |
+| `init.reveal` | Show `init.js` in the file manager. If it doesn't exist, the command creates it. | None |
+| `user.<command>` | Run a command of your `init.js` | Set in `init.js` |
+| `<plugin>.<command>`, such as `builds.open` | Run a command of a desktop plugin | Set by the plugin |
 | `account.sign-out` | Sign out, after a confirmation | None |
 | `nav.overview` | Open **Overview** | `mod+1` |
 | `nav.conversations`, `nav.setup`, `nav.agents`, `nav.workers`, `nav.plugins`, `nav.members`, `nav.settings`, `nav.access`, `nav.history`, `nav.tokens` | Open a page of the instance | None |
@@ -436,7 +469,7 @@ This table lists the entries in their default order:
 | Key | Entry IDs |
 | --- | --- |
 | `sidebar` | `new-conversation`, `overview`, `setup`, `running`, `conversations`, `projects`, `instance` |
-| `status_bar` | `connection`, `running`, `needs-you`, `slots`, `usage` |
+| `status_bar` | `connection`, `running`, `needs-you`, `slots`, `usage`, `plugins` |
 | `inspector.agent` | `model-warning`, `execution`, `used-by`, `history`, `delete` |
 | `inspector.worker` | `settings`, `logins`, `history`, `delete` |
 | `overview` | `statistics`, `no-projects`, `needs-attention`, `running`, `stalled`, `recent-runs`, `workers` |
@@ -445,6 +478,8 @@ This table lists the entries in their default order:
 Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, `usage` shows while a run is running, `model-warning` shows while no connected worker offers the agent's model, `app-badge` shows on macOS and Windows, and `instance` shows only the pages that you can open.
 
 The `app_settings` key arranges the rows of **Settings…** in the account menu. If the list leaves no row to show, the app doesn't offer **Settings…**.
+
+The status bar also has the entries of your [scripts](/guides/customize-the-desktop-app/). An entry of `init.js` has the ID `user.<entry>`, and an entry of a plugin has the ID `<plugin>.<entry>`, as in `["connection", "builds.failed", "..."]`. `plugins` shows while a script has an error.
 
 If a list has an unknown entry ID, the app skips it, names it in an error message, and applies the rest.
 
