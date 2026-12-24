@@ -20,6 +20,8 @@ mod file;
 mod reader;
 pub use reader::{DisclosureState, ReaderBookmark, ReaderMemory, ReadingAnchor};
 mod server_discovery;
+mod workspace;
+pub use workspace::{SavedPane, SavedWorkspace, WorkspaceMemory};
 
 pub use crate::env::{REMOTE_TOKEN_ENV, SERVER_ENTRY_ENV};
 pub use connections::{ConnectionKind, SavedConnection, normalize_origin};

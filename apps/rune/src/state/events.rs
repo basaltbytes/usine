@@ -470,6 +470,7 @@ impl AppState {
                 folded_lanes,
                 folded_sidebar,
                 reader,
+                workspace: _,
             } => {
                 self.sidebar_ui.folded = folded_sidebar;
                 self.reader_memory = reader;

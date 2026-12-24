@@ -320,6 +320,7 @@ pub enum BackendEvent {
     },
     PreferencesLoaded {
         reader: crate::config::ReaderMemory,
+        workspace: crate::config::WorkspaceMemory,
         folded_lanes: std::collections::BTreeMap<String, bool>,
         folded_sidebar: std::collections::BTreeSet<String>,
     },

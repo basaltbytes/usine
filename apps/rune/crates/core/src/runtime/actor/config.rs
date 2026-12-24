@@ -4,7 +4,9 @@ use tracing::warn;
 
 use super::RuntimeActor;
 use crate::commands::{AppCommand, BackendEvent};
-use crate::config::{ConfigFile, PersistedConfig, ReaderMemory, SaveError, lane_fold_key};
+use crate::config::{
+    ConfigFile, PersistedConfig, ReaderMemory, SaveError, WorkspaceMemory, lane_fold_key,
+};
 use crate::runtime::connections::ActiveTarget;
 
 impl RuntimeActor {
@@ -18,6 +20,7 @@ impl RuntimeActor {
         }
         self.sink.emit(BackendEvent::PreferencesLoaded {
             reader: ReaderMemory::load(&self.paths.data_dir),
+            workspace: WorkspaceMemory::load(&self.paths.data_dir),
             folded_lanes: config.folded_lanes.clone(),
             folded_sidebar: config.folded_sidebar.clone(),
         });
