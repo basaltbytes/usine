@@ -306,8 +306,16 @@ fn an_agent_whose_models_no_worker_offers_has_the_servers_sentences_in_the_list_
     let mut images = Vec::new();
     image_names(&rt.accessibility_json(), &mut images);
     assert!(images.contains(&SENTENCES.join(" ")), "{images:?}");
-    assert!(rt.find("agent-model-warning-coding-agent").is_some());
     assert!(rt.find("agent-model-warning-reviewer-agent").is_none());
+    let (x, y) = rt
+        .find("agent-model-warning-coding-agent")
+        .expect("the agent's mark");
+    rt.pointer_move(x, y);
+    // The first frame starts the tooltip's delay, and the second one ends it.
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0);
+    let tooltip = rt.help_tooltip().map(|(text, _)| text.to_owned());
+    assert_eq!(tooltip, Some(SENTENCES.join(" ")));
 
     click(&mut rt, "agent-row-coding-agent");
     let texts = collect_visible_text(&rt);

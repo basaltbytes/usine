@@ -43,6 +43,7 @@ describe("cloudflare Worker", { timeout: SANDBOX_TEST_TIMEOUT }, () => {
           const cloudflare = yield* Executor;
           assert.strictEqual(cloudflare.kind, "cloudflare");
           yield* cloudflare.preflight(WORKER, [request.agent.brain], 2);
+          assert.strictEqual(worker.state.sandboxes.size, 0, "the preflight leaves no sandbox");
           const prepared = yield* cloudflare.prepare(request);
           assert.strictEqual(prepared.workspace.worktree, WORKTREE);
           const sandbox = worker.state.sandboxes.get(SANDBOX);
@@ -154,7 +155,7 @@ describe("cloudflare Worker", { timeout: SANDBOX_TEST_TIMEOUT }, () => {
         assert(kept !== undefined);
         assert.deepStrictEqual(kept.github, [null, `${TOKEN_PREFIX}1`, null]);
         // The revocation also removes the provider keys, and the hold keeps the checkout.
-        assert.deepStrictEqual(kept.providers, [0, 1, 0]);
+        assert.deepStrictEqual(kept.providers, [[], ["anthropic"], []]);
         assert.isTrue(kept.held);
         const createsBefore = worker.state.requests.filter(
           (line) => line === `PUT /v1/sandboxes/${SANDBOX}`,
@@ -243,7 +244,7 @@ describe("cloudflare Worker", { timeout: SANDBOX_TEST_TIMEOUT }, () => {
         `${TOKEN_PREFIX}2`,
         null,
       ]);
-      assert.deepStrictEqual(kept.providers, [0, 1, 0, 1, 0]);
+      assert.deepStrictEqual(kept.providers, [[], ["anthropic"], [], ["anthropic"], []]);
       assert.notInclude(worker.state.requests, `DELETE /v1/sandboxes/${SANDBOX}`);
       assert.isFalse(kept.commands.some((line) => line.includes("'push'")));
 

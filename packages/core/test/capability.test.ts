@@ -1,6 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
-import { HarnessReadiness } from "../src/agent/capability.ts";
+import { Harness } from "../src/agent/brain.ts";
+import { HarnessModels, HarnessReadiness, HarnessReady } from "../src/agent/capability.ts";
+import { ModelProviderId } from "../src/agent/provider/provider.ts";
 
 const decode = Schema.decodeUnknownEffect(HarnessReadiness);
 const listed = { harness: "claude", provider: "anthropic", models: ["opus"] };
@@ -16,6 +18,21 @@ describe("HarnessReadiness", () => {
       yield* decode(ready(listed));
       yield* Effect.flip(decode(ready({ ...listed, models: ["opus", ""] })));
       yield* Effect.flip(decode(ready({ ...listed, provider: "" })));
+    }),
+  );
+
+  it.effect("refuses the model list of another harness when it is built or decoded", () =>
+    Effect.gen(function* () {
+      yield* Effect.flip(decode(ready({ ...listed, harness: "pi" })));
+      const models = HarnessModels.make({
+        harness: Harness.make("pi"),
+        provider: ModelProviderId.make("anthropic"),
+        models: [],
+      });
+      const build = (harness: string) =>
+        HarnessReady.makeEffect({ harness: Harness.make(harness), models: Option.some(models) });
+      yield* build("pi");
+      yield* Effect.flip(build("claude"));
     }),
   );
 

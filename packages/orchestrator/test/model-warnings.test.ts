@@ -1,9 +1,9 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
+import { catalog } from "@usine/agents/harness";
 import type { ConfigurationView } from "@usine/api/configuration";
 import { PermissionGrant, ProjectScope, RequestPermissions } from "@usine/core/access";
-import { DecisionBrain } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { type BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessModels } from "@usine/core/agent/capability";
 import { ModelProviderId } from "@usine/core/agent/provider";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -11,138 +11,43 @@ import { ProjectId } from "@usine/core/project";
 import { WorkerName } from "@usine/core/worker";
 import { LoopControl } from "@usine/engine/loop-control";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
-import { Executor, fullPreflight } from "@usine/executor";
-import { Context, DateTime, Effect, FileSystem, Layer, Option, Result } from "effect";
+import { Executor, ExecutorOperationError, fullPreflight } from "@usine/executor";
+import { Context, Effect, FileSystem, Layer, Option } from "effect";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { OperatorConfiguration } from "../src/operator/configuration/configuration.ts";
-import { agentModelWarnings } from "../src/operator/configuration/model-warnings.ts";
 import { configurationSummary } from "../src/operator/configuration/projection.ts";
 import { stepExecutorLayer } from "../src/scheduler/scheduler.ts";
-import { recordPreflight, unchecked, WorkerStatus } from "../src/worker-status.ts";
+import { WorkerStatus } from "../src/worker-status.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
 import { cycleFailuresLayer, schedulerTestLayer, sourceReportsLayer } from "./support/sources.ts";
 
 const claude = Harness.make("claude");
-const pi = Harness.make("pi");
+const codex = Harness.make("codex");
 const opencode = Harness.make("opencode");
-const checkedAt = DateTime.makeUnsafe("2026-12-24T09:00:00Z");
+const local = WorkerName.make("local");
+const spare = WorkerName.make("spare");
 
-const list = (harness: Harness, provider: string, models: ReadonlyArray<string>) =>
+const list = (harness: Harness, provider: string, ...models: ReadonlyArray<string>) =>
   HarnessModels.make({
     harness,
     provider: ModelProviderId.make(provider),
     models: models.map((model) => ModelId.make(model)),
   });
 
-/** Returns the record of a passed preflight of `harness` on `worker` that listed `models`. */
-const checked = (worker: string, harness: Harness, ...models: ReadonlyArray<HarnessModels>) =>
-  recordPreflight(
-    unchecked(WorkerName.make(worker)),
-    [BrainSpec.make({ harness, model: ModelId.make("any-model"), effort: "high" })],
-    checkedAt,
-    Result.succeed({ ...fullPreflight, models }),
-  );
-
-const agent = (harness: Harness, model: string, decision?: string) => ({
-  harness,
-  model: ModelId.make(model),
-  decision: Option.map(Option.fromUndefinedOr(decision), (name) =>
-    DecisionBrain.make({ model: ModelId.make(name), effort: "low" }),
-  ),
-});
-
-const worker = (name: string, paused = false) => ({ name: WorkerName.make(name), paused });
-
-const sentences = (...args: Parameters<typeof agentModelWarnings>) =>
-  agentModelWarnings(...args).map(({ message }) => message);
-
-describe("agent model warnings", () => {
-  const offered = list(claude, "anthropic", ["opus", "claude-opus-5-6", "sonnet"]);
-
-  it("names the workers that listed models without the agent's", () => {
-    const warnings = agentModelWarnings(
-      agent(claude, "claude-next"),
-      [worker("local"), worker("spare"), worker("unchecked")],
-      [checked("local", claude, offered), checked("spare", claude, offered)],
-    );
-    assert.deepStrictEqual(
-      warnings.map(({ code, data }) => ({ code: String(code), data })),
-      [
-        {
-          code: "usine.agent_model_not_offered",
-          data: { model: "claude-next", harness: "claude", workers: "local, spare" },
-        },
-      ],
-    );
-  });
-
-  it("gives none when one worker offers the model, by its alias or the model it resolves to", () => {
-    const preflights = [
-      checked("local", claude, list(claude, "anthropic", ["sonnet"])),
-      checked("spare", claude, offered),
-    ];
-    for (const model of ["opus", "claude-opus-5-6"])
-      assert.deepStrictEqual(
-        sentences(agent(claude, model), [worker("local"), worker("spare")], preflights),
-        [],
-      );
-  });
-
-  it("gives none for a harness that lists no models, or whose list couldn't be read", () => {
-    const workers = [worker("local")];
-    assert.deepStrictEqual(sentences(agent(pi, "gpt-next"), workers, [checked("local", pi)]), []);
-    assert.deepStrictEqual(
-      sentences(agent(claude, "claude-next"), workers, [checked("local", claude)]),
-      [],
-    );
-  });
-
-  it("ignores the list of a paused worker", () => {
-    const preflights = [
-      checked("local", claude, list(claude, "anthropic", ["sonnet"])),
-      checked("paused", claude, offered),
-    ];
-    const opus = agent(claude, "claude-opus-5-6");
-    assert.lengthOf(sentences(opus, [worker("local"), worker("paused", true)], preflights), 1);
-    assert.deepStrictEqual(sentences(opus, [worker("paused", true)], preflights), []);
-    assert.deepStrictEqual(
-      sentences(agent(claude, "claude-next"), [worker("paused", true)], preflights),
-      [],
-    );
-  });
-
-  it("compares a model only with the lists of its provider", () => {
-    const go = checked("local", opencode, list(opencode, "opencode-go", ["opencode-go/glm-5.3"]));
-    const workers = [worker("local")];
-    assert.deepStrictEqual(sentences(agent(opencode, "gpt-next"), workers, [go]), []);
-    assert.lengthOf(sentences(agent(opencode, "opencode-go/glm-next"), workers, [go]), 1);
-  });
-
-  it("warns about the decision model too, and once when both are the same", () => {
-    const local = checked("local", claude, offered);
-    const of = (model: string, decision: string) =>
-      agentModelWarnings(agent(claude, model, decision), [worker("local")], [local]).map(
-        ({ data }) => data.model,
-      );
-    assert.deepStrictEqual(of("sonnet", "claude-next"), ["claude-next"]);
-    assert.deepStrictEqual(of("claude-next", "claude-other"), ["claude-next", "claude-other"]);
-    assert.deepStrictEqual(of("claude-next", "claude-next"), ["claude-next"]);
-  });
-});
-
-const developerFile = (model: string) => `---
-harness: claude
+/** Returns an agent file whose `brain` is `<harness> <model>`, with a `decision` model if given. */
+const agentFile = (brain: string, decision?: string) => {
+  const [harness = "", model = ""] = brain.split(" ");
+  return `---
+harness: ${harness}
 model: ${model}
 effort: high
----
+${decision === undefined ? "" : `decision:\n  model: ${decision}\n  effort: low\n`}---
 Implement the issue.
 `;
+};
 
-const files = [
-  [
-    "usine.yaml",
-    `version: 2
+const configurationFile = (paused: ReadonlyArray<WorkerName> = []) => `version: 2
 repos:
   - name: basaltbytes/usine
 projects:
@@ -150,15 +55,17 @@ projects:
     name: usine
     repositories: [basaltbytes/usine]
 workers:
-  - name: local
+${[local, spare]
+  .map(
+    (name) => `  - name: ${name}
     kind: local
     max_concurrent_attempts: 1
+    paused: ${String(paused.includes(name))}
 `,
-  ],
-  ["agents/developer.md", developerFile("sonnet")],
-  [
-    "projects/usine/loops/start-dev.md",
-    `---
+  )
+  .join("")}`;
+
+const loopFile = `---
 trigger:
   on: github.issue
   if: "true"
@@ -166,9 +73,7 @@ agent: developer
 step: implement
 ---
 Implement the issue.
-`,
-  ],
-] as const;
+`;
 
 const unusedControls = Layer.succeed(LoopControl)({
   awaitUnpaused: () => Effect.die("unused"),
@@ -178,93 +83,268 @@ const unusedControls = Layer.succeed(LoopControl)({
   states: Effect.succeed([]),
 });
 
-describe("the warning of a saved agent", () => {
-  it.live(
-    "doesn't refuse the save, shows for an admin, and ends when a worker lists the model",
-    () =>
-      Effect.gen(function* () {
-        const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
-          prefix: "usine-model-warnings-",
-        });
-        const root = InstanceDirectory.make(directory);
-        yield* writeInstanceFiles(root, files);
-        yield* Effect.gen(function* () {
-          let offered = ["sonnet"];
-          const executor = Layer.mock(Executor)({
-            kind: "local",
-            sweep: Effect.void,
-            preflight: () =>
-              Effect.sync(() => ({
-                ...fullPreflight,
-                models: [list(claude, "anthropic", offered)],
-              })),
-          });
-          const instances = yield* CurrentInstance;
-          const { config, agents } = yield* instances.get;
-          const workers = yield* Layer.build(
-            stepExecutorLayer(
-              config,
-              agents.map((file) => file.agent.brain),
-            ).pipe(
-              Layer.provide(schedulerTestLayer),
-              Layer.provide(executor),
-              Layer.provide(testAppLayer),
-            ),
-          );
-          const status = Context.get(workers, WorkerStatus);
-          const configuration = yield* Layer.build(
-            OperatorConfiguration.layer.pipe(
-              Layer.provide(
-                Layer.mergeAll(
-                  unusedControls,
-                  Layer.succeed(RepositoryLabelProjectionReader)({
-                    get: () => Effect.succeedNone,
-                  }),
-                  Layer.merge(
-                    sourceReportsLayer(),
-                    cycleFailuresLayer({ poll: Effect.succeedNone }),
-                  ),
-                  Layer.succeed(WorkerStatus)(status),
-                ),
-              ),
-            ),
-          );
-          const read = Effect.gen(function* () {
-            const instance = yield* instances.get;
-            return yield* Context.get(configuration, OperatorConfiguration).view(instance);
-          });
-          const shown = (view: ConfigurationView) =>
-            view.agents.flatMap(({ modelWarnings }) => modelWarnings.map(({ data }) => data));
-
-          const before = yield* read;
-          assert.deepStrictEqual(shown(before), []);
-
-          yield* writeInstanceFiles(root, [["agents/developer.md", developerFile("claude-next")]]);
-          yield* instances.reload;
-          const saved = yield* read;
-          assert.strictEqual(saved.agents[0]?.model, "claude-next");
-          const warning = { model: "claude-next", harness: "claude", workers: "local" };
-          assert.deepStrictEqual(shown(saved), [warning]);
-          assert.deepStrictEqual(
-            configurationSummary(saved).agents[0]?.modelWarnings,
-            saved.agents[0]?.modelWarnings,
-          );
-
-          const member = yield* read.pipe(
-            Effect.provideService(RequestPermissions, [
-              PermissionGrant.make({
-                permission: "read",
-                scope: ProjectScope.make({ project: ProjectId.make("usine") }),
-              }),
-            ]),
-          );
-          assert.deepStrictEqual(shown(member), [], "a warning names workers");
-
-          offered = ["sonnet", "claude-next"];
-          yield* status.runPreflight(WorkerName.make("local"));
-          const after = yield* read;
-          assert.deepStrictEqual(shown(after), []);
-        }).pipe(Effect.provide(reloadableInstanceLayer(root)));
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+const shown = (view: ConfigurationView) =>
+  view.agents.flatMap(({ name, modelWarnings }) =>
+    modelWarnings.map(({ data }) => `${name}: ${data.harness} ${data.model} on ${data.workers}`),
   );
+
+/**
+ * Runs the scheduler and the operator's configuration view over an instance folder with `agents`,
+ * by name. Each worker's preflight returns those of its lists in `offers` whose harness and provider
+ * a checked brain or decision brain uses, as an executor does. `checks` has the brains and the
+ * decision brains of each preflight. A preflight without brains fails while `refusesDecisions`.
+ */
+const withAgents = <A, E, R>(
+  agents: Readonly<Record<string, string>>,
+  offers: Map<WorkerName, ReadonlyArray<HarnessModels>>,
+  use: (fixture: {
+    readonly save: (files: ReadonlyArray<readonly [string, string]>) => Effect.Effect<void>;
+    readonly read: Effect.Effect<ConfigurationView>;
+    readonly check: (worker: WorkerName) => Effect.Effect<void>;
+    readonly checks: Array<string>;
+    readonly switches: { refusesDecisions: boolean };
+  }) => Effect.Effect<A, E, R>,
+) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const directory = yield* fileSystem.makeTempDirectoryScoped({
+      prefix: "usine-model-warnings-",
+    });
+    const root = InstanceDirectory.make(directory);
+    yield* writeInstanceFiles(root, [
+      ["usine.yaml", configurationFile()],
+      ["projects/usine/loops/start-dev.md", loopFile],
+      ...Object.entries(agents).map(([name, file]) => [`agents/${name}.md`, file] as const),
+    ]);
+    const checks: Array<string> = [];
+    const switches = { refusesDecisions: false };
+    const executor = Layer.mock(Executor)({
+      kind: "local",
+      sweep: Effect.void,
+      preflight: (worker, brains, _slots, _image, decisions = []) =>
+        Effect.suspend(() => {
+          const labels = (each: ReadonlyArray<BrainSpec>) =>
+            each.map(({ model }) => model).join(", ");
+          checks.push(`${worker}: ${labels(brains)} | ${labels(decisions)}`);
+          if (brains.length === 0 && switches.refusesDecisions)
+            return Effect.fail(
+              ExecutorOperationError.make({
+                operation: "preflight",
+                message: "The worker is unreachable",
+                cause: new Error("offline"),
+              }),
+            );
+          const asked = [...brains, ...decisions];
+          const models = (offers.get(worker) ?? []).filter(({ harness, provider }) =>
+            asked.some(
+              (brain) =>
+                brain.harness === harness &&
+                Option.exists(catalog.modelProvider(brain), ({ id }) => id === provider),
+            ),
+          );
+          return Effect.succeed({ ...fullPreflight, models });
+        }),
+    });
+    return yield* Effect.gen(function* () {
+      const instances = yield* CurrentInstance;
+      const { config, agents: loaded } = yield* instances.get;
+      const workers = yield* Layer.build(
+        stepExecutorLayer(
+          config,
+          loaded.map((file) => file.agent.brain),
+        ).pipe(
+          Layer.provide(schedulerTestLayer),
+          Layer.provide(executor),
+          Layer.provide(testAppLayer),
+        ),
+      );
+      const status = Context.get(workers, WorkerStatus);
+      const configuration = yield* Layer.build(
+        OperatorConfiguration.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              unusedControls,
+              Layer.succeed(RepositoryLabelProjectionReader)({ get: () => Effect.succeedNone }),
+              Layer.merge(sourceReportsLayer(), cycleFailuresLayer({ poll: Effect.succeedNone })),
+              Layer.succeed(WorkerStatus)(status),
+            ),
+          ),
+        ),
+      );
+      return yield* use({
+        save: (files) =>
+          writeInstanceFiles(root, files).pipe(
+            Effect.andThen(instances.reload),
+            Effect.asVoid,
+            Effect.orDie,
+            Effect.provide(NodeServices.layer),
+          ),
+        read: instances.get.pipe(
+          Effect.flatMap(Context.get(configuration, OperatorConfiguration).view),
+          Effect.orDie,
+        ),
+        check: (worker) => status.runPreflight(worker).pipe(Effect.asVoid, Effect.orDie),
+        checks,
+        switches,
+      });
+    }).pipe(Effect.provide(reloadableInstanceLayer(root)));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
+describe("agent model warnings", () => {
+  const claudeModels = list(claude, "anthropic", "opus", "claude-opus-5-6", "sonnet");
+
+  it.live(
+    "name the workers whose harness listed the provider's models without the agent's or its decision's",
+    () =>
+      withAgents(
+        {
+          developer: agentFile("claude claude-next"),
+          alias: agentFile("claude opus"),
+          resolved: agentFile("claude claude-opus-5-6"),
+          decision: agentFile("claude sonnet", "claude-other"),
+          both: agentFile("claude claude-twice", "claude-twice"),
+          // Both harnesses use OpenAI, and each lists the model that the other lacks.
+          codex: agentFile("codex gpt-opencode"),
+          opencode: agentFile("opencode gpt-codex"),
+          go: agentFile("opencode opencode-go/glm-next"),
+          // Pi lists no models.
+          pi: agentFile("pi gpt-next"),
+        },
+        new Map([
+          [
+            local,
+            [
+              claudeModels,
+              list(codex, "openai", "gpt-codex"),
+              list(opencode, "openai", "gpt-opencode"),
+              list(opencode, "opencode-go", "opencode-go/glm-5.3"),
+            ],
+          ],
+          [spare, [claudeModels]],
+        ]),
+        ({ read }) =>
+          Effect.gen(function* () {
+            const view = yield* read;
+            assert.sameMembers(shown(view), [
+              "developer: claude claude-next on local, spare",
+              "decision: claude claude-other on local, spare",
+              "both: claude claude-twice on local, spare",
+              "codex: codex gpt-opencode on local",
+              "opencode: opencode gpt-codex on local",
+              "go: opencode opencode-go/glm-next on local",
+            ]);
+            const codes = new Set(
+              view.agents.flatMap(({ modelWarnings }) => modelWarnings.map(({ code }) => code)),
+            );
+            assert.deepStrictEqual([...codes].map(String), ["usine.agent_model_not_offered"]);
+          }),
+      ),
+  );
+
+  it.live("ignore a paused worker, and end when no worker lists the provider's models", () => {
+    const offers = new Map([
+      [local, [list(claude, "anthropic", "sonnet")]],
+      [spare, [claudeModels]],
+    ]);
+    return withAgents({ developer: agentFile("claude opus") }, offers, ({ save, read, check }) =>
+      Effect.gen(function* () {
+        const offered = yield* read;
+        assert.deepStrictEqual(shown(offered), [], "one worker lists the model");
+        yield* save([["usine.yaml", configurationFile([spare])]]);
+        const paused = yield* read;
+        assert.deepStrictEqual(shown(paused), ["developer: claude opus on local"]);
+        offers.delete(local);
+        yield* check(local);
+        const unread = yield* read;
+        assert.deepStrictEqual(shown(unread), []);
+      }),
+    );
+  });
+
+  it.live("compare a decision model with its own provider's list, which each check reads", () => {
+    const offers = new Map([
+      [
+        local,
+        [
+          list(opencode, "openai", "gpt-test"),
+          list(opencode, "opencode-go", "opencode-go/glm-5.3"),
+        ],
+      ],
+    ]);
+    const missing = "developer: opencode opencode-go/missing on local";
+    return withAgents(
+      { developer: agentFile("opencode gpt-test", "opencode-go/missing") },
+      offers,
+      ({ save, read, check, checks, switches }) =>
+        Effect.gen(function* () {
+          const atStartup = yield* read;
+          assert.deepStrictEqual(shown(atStartup), [missing]);
+          offers.set(local, [
+            list(opencode, "openai", "gpt-test"),
+            list(opencode, "opencode-go", "opencode-go/missing"),
+          ]);
+          checks.length = 0;
+          yield* check(local);
+          assert.deepStrictEqual(checks, ["local: gpt-test | opencode-go/missing"]);
+          const manual = yield* read;
+          assert.deepStrictEqual(shown(manual), []);
+
+          yield* save([["agents/developer.md", agentFile("opencode gpt-test")]]);
+          checks.length = 0;
+          offers.set(local, [list(opencode, "opencode-go", "opencode-go/glm-5.3")]);
+          const edited = agentFile("opencode gpt-test", "opencode-go/missing");
+          yield* save([["agents/developer.md", edited]]);
+          assert.sameMembers(checks, [
+            "local:  | opencode-go/missing",
+            "spare:  | opencode-go/missing",
+          ]);
+          const reloaded = yield* read;
+          assert.deepStrictEqual(shown(reloaded), [missing], "the save applies with a warning");
+
+          switches.refusesDecisions = true;
+          yield* save([["agents/developer.md", agentFile("opencode gpt-test")]]);
+          yield* save([
+            ["agents/developer.md", agentFile("opencode gpt-test", "opencode-go/other")],
+          ]);
+          const refused = yield* read;
+          assert.deepStrictEqual(shown(refused), [
+            "developer: opencode opencode-go/other on local",
+          ]);
+        }),
+    );
+  });
+
+  it.live("don't refuse a save, show for an admin, and end when a worker lists the model", () => {
+    const offers = new Map([[local, [list(claude, "anthropic", "sonnet")]]]);
+    return withAgents({ developer: agentFile("claude sonnet") }, offers, ({ save, read, check }) =>
+      Effect.gen(function* () {
+        const before = yield* read;
+        assert.deepStrictEqual(shown(before), []);
+
+        yield* save([["agents/developer.md", agentFile("claude claude-next")]]);
+        const saved = yield* read;
+        assert.strictEqual(saved.agents[0]?.model, "claude-next");
+        assert.deepStrictEqual(shown(saved), ["developer: claude claude-next on local"]);
+        assert.deepStrictEqual(
+          configurationSummary(saved).agents[0]?.modelWarnings,
+          saved.agents[0]?.modelWarnings,
+        );
+
+        const member = yield* read.pipe(
+          Effect.provideService(RequestPermissions, [
+            PermissionGrant.make({
+              permission: "read",
+              scope: ProjectScope.make({ project: ProjectId.make("usine") }),
+            }),
+          ]),
+        );
+        assert.deepStrictEqual(shown(member), [], "a warning names workers");
+
+        offers.set(local, [list(claude, "anthropic", "sonnet", "claude-next")]);
+        yield* check(local);
+        const after = yield* read;
+        assert.deepStrictEqual(shown(after), []);
+      }),
+    );
+  });
 });

@@ -63,6 +63,7 @@ import { type LeaseCandidate, aheadCount, leaseOrder, passedCount } from "../lea
 import { type ProvisioningPause, type QueuedRun, WorkerStatus } from "../worker-status.ts";
 
 import { type PassedCheck, preflightFor } from "./preflight.ts";
+import { decisionsWithNewLists, type PreflightRoster, reloadChecks, rosterOf } from "./roster.ts";
 import { provisioningPausesFor, type WorkerPause } from "./provisioning.ts";
 import { StreamCatalog } from "@usine/config/stream";
 
@@ -456,7 +457,7 @@ export const stepExecutorLayer = (
       const applyWorkers = Effect.fn("WorkerScheduler.applyWorkers")(function* (
         change: WorkersChange,
         declared: ReadonlyArray<ConfigWorker>,
-        roster: ReadonlyArray<BrainSpec>,
+        roster: PreflightRoster,
         passed: ReadonlyArray<PassedCheck>,
       ) {
         yield* preflight.accept(declared, roster, passed);
@@ -542,19 +543,18 @@ export const stepExecutorLayer = (
           const agents = agentsWithNewBrains(running, loaded);
           const agentNames = agents.map(({ name }) => name);
           const newBrains = EffectArray.dedupe(agents.map(({ agent }) => agent.brain));
-          const roster = EffectArray.dedupe(loaded.agents.map(({ agent }) => agent.brain));
+          const roster = rosterOf(loaded.agents);
+          const newDecisions = decisionsWithNewLists(rosterOf(running.agents), roster);
           const wholeRoster = new Set([
             ...change.added.map(({ name }) => name),
             ...change.resized.map(({ worker }) => worker.name),
           ]);
-          const blocked = yield* preflight.blocked;
-          const checks = loaded.config.workers.flatMap((worker) =>
-            wholeRoster.has(worker.name)
-              ? [{ worker, brains: roster }]
-              : newBrains.length > 0 && !change.updated.some(({ name }) => name === worker.name)
-                ? [{ worker, brains: blocked.has(worker.name) ? roster : newBrains }]
-                : [],
-          );
+          const checks = reloadChecks(loaded.config.workers, roster, {
+            added: { brains: newBrains, decisions: newDecisions },
+            wholeRoster,
+            updated: new Set(change.updated.map(({ name }) => name)),
+            blocked: yield* preflight.blocked,
+          });
           const apply = (passed: ReadonlyArray<PassedCheck>) =>
             preflight.exclusive.withPermit(
               applyWorkers(change, loaded.config.workers, roster, passed),
@@ -562,7 +562,7 @@ export const stepExecutorLayer = (
           yield* Effect.annotateCurrentSpan({ agents: agentNames, workers: [...wholeRoster] });
           if (checks.length === 0) {
             yield* Effect.logDebug(
-              "The reload adds no worker or brain and changes no slots, so it runs no worker preflight",
+              "The reload adds no worker, brain, or decision provider and changes no slots, so it runs no worker preflight",
             );
             // The caller applies this worker reload after preflight succeeds.
             // @effect-diagnostics-next-line returnEffectInGen:off
@@ -581,16 +581,11 @@ export const stepExecutorLayer = (
           yield* Effect.logInfo("Preflighting the Workers, slots, and brains the reload adds", {
             agents: agentNames,
             brains: newBrains.map(brainLabel),
+            decisions: newDecisions.map(brainLabel),
             workers: [...wholeRoster],
           });
-          // Add the Worker to the executor first, so its preflight can connect to its machine.
-          // A configuration save waits for this preflight, so it leaves image pulls to a
-          // preflight that runs after the save applies.
-          const passed = yield* Effect.forEach(
-            checks,
-            ({ worker, brains }) => preflight.probe(worker, brains, "defer"),
-            { concurrency: "unbounded" },
-          ).pipe(
+          // The Worker is in the executor by now, so its preflight can connect to its machine.
+          const passed = yield* preflight.probeReload(checks).pipe(
             Effect.tapError((cause) =>
               Effect.logInfo(
                 "The reload's worker preflight failed; each Worker keeps its last recorded preflight",
@@ -609,10 +604,11 @@ export const stepExecutorLayer = (
       yield* instances.registerWorkers(prepareReload);
       // A reload can change the roster after the caller read `brains` and before the registration.
       const { agents } = yield* instances.get;
-      const startupRoster = EffectArray.dedupe([
-        ...brains,
-        ...agents.map(({ agent }) => agent.brain),
-      ]);
+      const current = rosterOf(agents);
+      const startupRoster = {
+        ...current,
+        brains: EffectArray.dedupe([...brains, ...current.brains]),
+      };
       yield* preflight.exclusive.withPermit(preflight.start(workers, startupRoster));
       yield* Effect.forEach(
         workers.filter(({ paused }) => paused),
@@ -911,7 +907,7 @@ export const stepExecutorLayer = (
         if (machine === undefined)
           return yield* Effect.die(new Error("no lease for the persisted Attempt"));
         const { agents } = yield* instances.get;
-        const roster = EffectArray.dedupe(agents.map(({ agent }) => agent.brain));
+        const roster = rosterOf(agents);
         while (true) {
           yield* provisioning.wait(worker);
           yield* preflight.wait(worker);
@@ -924,7 +920,9 @@ export const stepExecutorLayer = (
             return;
           }
           const created = yield* Effect.uninterruptibleMask((restore) =>
-            restore(machines.create(worker, execution.run, attemptId, roster)).pipe(
+            restore(
+              machines.create(worker, execution.run, attemptId, roster.brains, roster.decisions),
+            ).pipe(
               Effect.tap((grant) => Ref.set(machine, Option.some(grant.hold))),
               Effect.result,
             ),
@@ -1056,11 +1054,7 @@ export const stepExecutorLayer = (
                 error._tag === "WorkerCapabilityError" && error.capability === "disk"
                   ? instances.get.pipe(
                       Effect.flatMap(({ agents }) =>
-                        preflight.attemptFailed(
-                          execution.attempt.worker,
-                          EffectArray.dedupe(agents.map(({ agent }) => agent.brain)),
-                          error,
-                        ),
+                        preflight.attemptFailed(execution.attempt.worker, rosterOf(agents), error),
                       ),
                     )
                   : Effect.void,

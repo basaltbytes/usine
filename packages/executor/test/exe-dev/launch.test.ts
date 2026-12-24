@@ -1,6 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import { CHILD_KILL_SCRIPT, RemoteShell } from "@usine/agents/child-host";
-import { BrainSpec } from "@usine/core/agent/brain";
+import { BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { HarnessModels } from "@usine/core/agent/capability";
+import { anthropic } from "@usine/core/agent/provider";
 import type { AttemptRequest } from "@usine/durable/attempt-runtime";
 import { completes, type StubParent, StubStorage } from "@usine/durable/testing";
 import { Deferred, Effect, Fiber, Schema } from "effect";
@@ -174,25 +176,37 @@ describe("exe.dev launch", () => {
     },
   );
 
-  it.effect("checks the roster on the VM and refuses login loss before preparation", () => {
-    const ssh = fakeSsh();
-    return Effect.gen(function* () {
-      const executor = yield* Executor;
-      yield* executor.preflight(
-        WORKER,
-        [TEST_AGENT.brain, BrainSpec.make({ ...TEST_AGENT.brain })],
-        1,
-      );
-      assert.strictEqual(
-        ssh.state.commands.filter((command) => remoteLine(command) === "exec 'claude' '--version'")
-          .length,
-        1,
-      );
-      ssh.state.claudeLoggedIn = false;
-      const error = yield* executor.prepare(request).pipe(Effect.scoped, Effect.flip);
-      assert(error._tag === "WorkerCapabilityError");
-      assert.strictEqual(error.capability, "harness-login");
-      assert(!ssh.state.commands.some((command) => command.args.includes("attach")));
-    }).pipe(Effect.provide(runtime(ssh.layer)));
-  });
+  it.effect(
+    "checks the roster and its models on the VM and refuses login loss before preparation",
+    () => {
+      const ssh = fakeSsh();
+      ssh.state.claudeModels = ["opus"];
+      return Effect.gen(function* () {
+        const executor = yield* Executor;
+        const report = yield* executor.preflight(
+          WORKER,
+          [TEST_AGENT.brain, BrainSpec.make({ ...TEST_AGENT.brain })],
+          1,
+        );
+        assert.deepStrictEqual(report.models, [
+          HarnessModels.make({
+            harness: TEST_AGENT.brain.harness,
+            provider: anthropic.id,
+            models: [ModelId.make("opus")],
+          }),
+        ]);
+        assert.strictEqual(
+          ssh.state.commands.filter(
+            (command) => remoteLine(command) === "exec 'claude' '--version'",
+          ).length,
+          1,
+        );
+        ssh.state.claudeLoggedIn = false;
+        const error = yield* executor.prepare(request).pipe(Effect.scoped, Effect.flip);
+        assert(error._tag === "WorkerCapabilityError");
+        assert.strictEqual(error.capability, "harness-login");
+        assert(!ssh.state.commands.some((command) => command.args.includes("attach")));
+      }).pipe(Effect.provide(runtime(ssh.layer)));
+    },
+  );
 });

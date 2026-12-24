@@ -8,6 +8,8 @@ import { assert, describe, it } from "@effect/vitest";
 import { LoadedInstance } from "@usine/config/instance";
 import { CurrentInstance, type WorkerReload } from "../src/current-instance/current-instance.ts";
 import { AgentFile } from "@usine/config/agent";
+import { DecisionBrain } from "@usine/core/agent";
+import { ModelId } from "@usine/core/agent/brain";
 import { UsineConfig } from "@usine/config/factory";
 import { Attempt, AttemptId, AttemptNumber } from "@usine/core/attempt";
 import { InfraFailure } from "@usine/core/attempt/failure";
@@ -87,6 +89,8 @@ const configWithTimings = (
 const fakeMachines = () =>
   Effect.gen(function* () {
     const calls: Array<string> = [];
+    /** The models of the decision brains that each creation checks. */
+    const decided: Array<string> = [];
     const failures: Array<MachineUnavailableError | WorkerCapabilityError> = [];
     const checks: Array<MachineCheck> = [];
     const gate = yield* Ref.make(Option.none<Deferred.Deferred<void>>());
@@ -95,10 +99,11 @@ const fakeMachines = () =>
     const machines = WorkerMachines.of({
       provisions: (worker) =>
         Ref.get(provisioned).pipe(Effect.map((enabled) => enabled && worker === POOL)),
-      create: (worker, run, attemptId) =>
+      create: (worker, run, attemptId, _brains, decisions = []) =>
         Effect.gen(function* () {
           const runId = run.id;
           calls.push(`create ${worker} ${runId} ${attemptId}`);
+          decided.push(...decisions.map(({ model }) => model));
           const waiting = yield* Ref.get(gate);
           if (Option.isSome(waiting)) yield* Deferred.await(waiting.value);
           const failure = failures.shift();
@@ -132,7 +137,7 @@ const fakeMachines = () =>
         }),
       ]),
     });
-    return { calls, failures, checks, gate, machines, provisioned };
+    return { calls, decided, failures, checks, gate, machines, provisioned };
   });
 
 const prepared: Array<AttemptId> = [];
@@ -256,7 +261,14 @@ describe("Worker scheduler on a provisioned Worker", () => {
         fake.checks.push(testMachineCheck);
         const config = yield* configWithTimings({});
         const { name, persona, brain } = testAgent;
-        const agent = AgentFile.make({ name, persona, ...brain });
+        const agent = AgentFile.make({
+          name,
+          persona,
+          ...brain,
+          decision: Option.some(
+            DecisionBrain.make({ model: ModelId.make("decision-model"), effort: "low" }),
+          ),
+        });
         const context = yield* scheduler(fake.machines, config, fixedConfigLayer(config, [agent]));
         const steps = Context.get(context, StepExecutor);
         const status = Context.get(context, WorkerStatus);
@@ -271,6 +283,7 @@ describe("Worker scheduler on a provisioned Worker", () => {
         assert(Schema.is(InfraFailure)(failure), failure._tag);
         assert.include(fake.calls, `create pool ${run} ${attempt}`);
         assert.include(prepared, attempt);
+        assert.deepStrictEqual(fake.decided, ["decision-model"]);
 
         const checked = (yield* status.preflights).find(({ worker }) => worker === POOL);
         assert.deepStrictEqual(checked?.containerLimits, testMachineCheck.containerLimits);

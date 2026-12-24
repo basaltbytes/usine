@@ -50,20 +50,24 @@ export const listModels = Effect.fn("OpenCode.listModels")(function* (
 type ListedModels = (typeof Models.Type)["data"];
 
 /**
- * Returns every model name that selects one of the models of `provider` in `listed`: its ID after
- * the provider, and the ID alone for the provider that OpenCode uses without a prefix.
+ * Returns every model name that selects one of the models of `provider` that `listed` has turned on:
+ * its ID after the provider, and the ID alone for the provider that OpenCode uses without a prefix.
  */
 export const openCodeModelNames = (
   listed: ListedModels,
   provider: ModelProvider,
 ): ReadonlyArray<string> =>
   listed
-    .filter(({ providerID }) => providerID === provider.id)
+    .filter(({ providerID, enabled }) => enabled && providerID === provider.id)
     .flatMap(({ id }) =>
       provider.id === opencode.providers[0]?.id && !id.includes("/")
         ? [`${provider.id}/${id}`, id]
         : [`${provider.id}/${id}`],
     );
+
+/** Returns the entry of `choice` in `listed`, which OpenCode may have turned off. */
+export const listedModel = (listed: ListedModels, choice: ModelChoice) =>
+  listed.find(({ providerID, id }) => providerID === choice.provider.id && id === choice.model);
 
 /**
  * Checks `brain` against `listed`, the models that OpenCode lists for `choice`'s provider. Returns
@@ -78,7 +82,7 @@ export const checkListedModel = Effect.fn("OpenCode.checkListedModel")(function*
 ) {
   const provider = choice.provider.id;
   yield* Effect.annotateCurrentSpan({ model: brain.model, effort: brain.effort, provider });
-  const model = listed.find(({ providerID, id }) => providerID === provider && id === choice.model);
+  const model = listedModel(listed, choice);
   if (model === undefined) {
     yield* Effect.logError("OpenCode has no model for the brain", {
       model: brain.model,

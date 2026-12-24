@@ -17,7 +17,7 @@ import { type ChildProcess, ChildProcessSpawner } from "effect/process";
 import type { HostInput } from "../../child-host/child-host.ts";
 import { startChildProcess, childProcessCommand } from "../../child-host/node.ts";
 import { boundedLines, previewLine } from "../../child-host/lines.ts";
-import { processError, stopChildProcess } from "../../child-host/process.ts";
+import { ChildProcessLost, processError, stopChildProcess } from "../../child-host/process.ts";
 import { pendingRequests } from "../../child-host/requests.ts";
 import { ChildSessionLifecycle, SessionOperationError } from "../../runtime.ts";
 
@@ -27,6 +27,7 @@ import {
   type CodexClient,
   type CodexConnection,
   type CodexNotification,
+  CodexRequestRefused,
   operationError,
 } from "./connection.ts";
 
@@ -50,6 +51,17 @@ const RpcErrorResponse = Schema.Struct({
     data: Schema.optionalKey(Schema.Json),
   }),
 });
+type RpcError = (typeof RpcErrorResponse.Type)["error"];
+
+/** Codex reports a refused credential as the HTTP status or OpenAI's error code in its message. */
+const REFUSED_CREDENTIAL = /\b401\b|unauthorized|invalid_api_key/iu;
+
+const refusedRequest = ({ code, message }: RpcError): CodexRequestRefused =>
+  CodexRequestRefused.make({
+    code,
+    reason: code === 401 || REFUSED_CREDENTIAL.test(message) ? "authentication" : "other",
+  });
+
 const RpcResponse = Schema.Union([RpcSuccessResponse, RpcErrorResponse]);
 const RpcMessage = Schema.Struct({
   method: Schema.String,
@@ -126,6 +138,9 @@ const makeCodexAppServer = Effect.gen(function* () {
         harness: Harness.make("codex"),
         sessionId: Option.getOrUndefined(request.sessionId),
       });
+      const withheld = request.serverText === "withhold";
+      /** Returns `value`, which the server sent, for a log record. */
+      const shown = <A>(value: A) => (withheld ? "<withheld>" : value);
       const sandboxBaseUrl = request.environment[CODEX_SANDBOX_BASE_URL];
       if (sandboxBaseUrl !== undefined)
         yield* Effect.logInfo("Pointing the sandbox's Codex model provider at its base URL", {
@@ -158,6 +173,12 @@ const makeCodexAppServer = Effect.gen(function* () {
           operationError("launch", request, "Codex app-server failed to start", cause),
         ),
       );
+
+      const exit = withheld
+        ? handle.exit.pipe(
+            Effect.map(({ exitCode }) => ChildProcessLost.make({ exitCode, stderrTail: "" })),
+          )
+        : handle.exit;
 
       const write = (message: Schema.Json, operation: SessionOperationError["operation"]) =>
         Schema.encodeEffect(Schema.fromJsonString(Schema.Json))(message).pipe(
@@ -199,8 +220,8 @@ const makeCodexAppServer = Effect.gen(function* () {
           const decoded = yield* decodeLine(line).pipe(
             Effect.catch((cause) =>
               Effect.logWarning("Skipping a non-JSON Codex app-server line", {
-                cause,
-                line: previewLine(line),
+                cause: shown(cause),
+                line: shown(previewLine(line)),
                 sessionId: Option.getOrUndefined(request.sessionId),
               }).pipe(Effect.as(undefined)),
             ),
@@ -210,26 +231,33 @@ const makeCodexAppServer = Effect.gen(function* () {
             const found = yield* pending.take(decoded.id);
             if (Option.isNone(found)) {
               return yield* Effect.logInfo("Skipping a Codex response with no waiting request", {
-                requestId: decoded.id,
+                requestId: shown(decoded.id),
                 sessionId: Option.getOrUndefined(request.sessionId),
               });
             }
             if (Schema.is(RpcErrorResponse)(decoded)) {
               return yield* Deferred.fail(
                 found.value.answer,
-                operationError(
-                  found.value.operation,
-                  request,
-                  `Codex app-server returned an error: ${decoded.error.message}`,
-                  decoded.error,
-                ),
+                withheld
+                  ? operationError(
+                      found.value.operation,
+                      request,
+                      `Codex app-server refused the request with error ${decoded.error.code}`,
+                      refusedRequest(decoded.error),
+                    )
+                  : operationError(
+                      found.value.operation,
+                      request,
+                      `Codex app-server returned an error: ${decoded.error.message}`,
+                      decoded.error,
+                    ),
               );
             }
             return yield* Deferred.succeed(found.value.answer, decoded.result);
           }
           if (!Schema.is(RpcMessage)(decoded)) {
             return yield* Effect.logWarning("Skipping an unknown Codex JSON-RPC shape", {
-              line: previewLine(line),
+              line: shown(previewLine(line)),
               sessionId: Option.getOrUndefined(request.sessionId),
             });
           }
@@ -246,14 +274,14 @@ const makeCodexAppServer = Effect.gen(function* () {
                   Effect.catch((cause) =>
                     Effect.logWarning("Can't answer a Codex app-server request", {
                       cause,
-                      method: decoded.method,
+                      method: shown(decoded.method),
                       sessionId: Option.getOrUndefined(request.sessionId),
                     }),
                   ),
                 ),
               );
             yield* Effect.logWarning("Codex app-server requested unsupported client input", {
-              method: decoded.method,
+              method: shown(decoded.method),
               sessionId: Option.getOrUndefined(request.sessionId),
             });
             return yield* write(
@@ -292,7 +320,7 @@ const makeCodexAppServer = Effect.gen(function* () {
             Effect.flatMap((closed) =>
               closed
                 ? Effect.void
-                : handle.exit.pipe(
+                : exit.pipe(
                     // If the process exits within 5 seconds, its exit monitor reports the error;
                     // otherwise a running process that closed stdout fails here.
                     Effect.timeout("5 seconds"),
@@ -327,7 +355,7 @@ const makeCodexAppServer = Effect.gen(function* () {
         ),
         Effect.forkScoped,
       );
-      yield* handle.exit.pipe(
+      yield* exit.pipe(
         Effect.tap(() => Fiber.join(stdoutReader)),
         Effect.flatMap((event) =>
           Ref.get(closing).pipe(
@@ -367,7 +395,7 @@ const makeCodexAppServer = Effect.gen(function* () {
           yield* Ref.set(closing, true);
           if (yield* lifecycle.isStopping) return;
           yield* Queue.end(input);
-          const [event] = yield* Effect.all([handle.exit, Fiber.join(stdoutReader)], {
+          const [event] = yield* Effect.all([exit, Fiber.join(stdoutReader)], {
             concurrency: "unbounded",
           }).pipe(
             Effect.timeout("15 seconds"),
@@ -401,7 +429,7 @@ const makeCodexAppServer = Effect.gen(function* () {
       // The exit code once the app-server's exit is reported, waiting at most `grace`; none while
       // it runs or when its exit monitor failed.
       const exitedWithin = (grace: Duration.Input) =>
-        handle.exit.pipe(
+        exit.pipe(
           Effect.timeoutOption(grace),
           Effect.map(Option.map(({ exitCode }) => exitCode)),
           Effect.orElseSucceed(() => Option.none<number>()),

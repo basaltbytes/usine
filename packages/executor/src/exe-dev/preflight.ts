@@ -7,6 +7,7 @@ import {
   ExecutorOperationError,
   fullPreflight,
   logPreflightFailure,
+  type PreflightImage,
   WorkerCapabilityError,
   type WorkerCapability,
 } from "../executor.ts";
@@ -96,6 +97,8 @@ export const preflightFor = Effect.fn("ExeDevExecutor.preflightFor")(function* (
     worker: WorkerName,
     brains: ReadonlyArray<BrainSpec>,
     maxConcurrentAttempts: number,
+    _image?: PreflightImage,
+    decisions: ReadonlyArray<BrainSpec> = [],
   ) {
     const vm = yield* resolveVm(worker).pipe(
       Effect.catchTag("ExecutorOperationError", (cause) =>
@@ -128,7 +131,7 @@ export const preflightFor = Effect.fn("ExeDevExecutor.preflightFor")(function* (
       Option.none(),
       brains,
       harnessProbe(commands.childHost(vm.sshDest)),
-      "read",
+      { decisions },
     );
 
     for (const integration of options.githubIntegrations) {

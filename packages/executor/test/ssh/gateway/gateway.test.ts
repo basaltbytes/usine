@@ -54,6 +54,7 @@ import {
   attachmentsInForce,
   advance,
   claimsOf,
+  sentToken,
   eventually,
   fakeGateway,
   gatewayAddress,
@@ -334,11 +335,11 @@ describe("SSH Worker behind a Gateway", () => {
         yield* advance(gateway, 1);
         const renewedThroughSecond = () =>
           gateway.calls.some(
-            ({ method, port, delivered, body }) =>
-              method === "PUT" &&
-              delivered &&
-              port === machine.state.forwards[1]?.port &&
-              Option.exists(body, ({ credential }) => credential.token === `${TOKEN_PREFIX}2`),
+            (call) =>
+              call.method === "PUT" &&
+              call.delivered &&
+              call.port === machine.state.forwards[1]?.port &&
+              Option.contains(sentToken(call), `${TOKEN_PREFIX}2`),
           );
         yield* eventually(renewedThroughSecond);
         // The Gateway records the renewal before its handler stores the new expiration.
@@ -425,9 +426,7 @@ describe("SSH Worker behind a Gateway", () => {
         assert.strictEqual(renewal.method, "PUT");
         assert.strictEqual(renewal.path, `/v1/attachments/${attached.id}`);
       }
-      const tokens = renewals.map(({ body }) =>
-        Option.getOrNull(Option.map(body, (sent) => sent.credential.token)),
-      );
+      const tokens = renewals.map((call) => Option.getOrNull(sentToken(call)));
       assert.deepStrictEqual(
         tokens.filter((token, index) => token !== tokens[index - 1]),
         credentials.minted,

@@ -125,6 +125,15 @@ export class WorkerCapabilityError extends Schema.TaggedError<
    *   network, server type, or location doesn't exist there.
    */
   capability: WorkerCapability,
+  /**
+   * The models of the harnesses that passed before the harness that failed, as in
+   * `PreflightReport`, or `None` if the check asked no harness for its models.
+   */
+  models: HarnessModels.pipe(
+    Schema.Array,
+    Schema.Option,
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
   message: Schema.NonEmptyString,
   /** The observed value, for example unrecognized `git --version` output or the harness readiness report. */
   cause: Schema.Defect(),
@@ -448,13 +457,16 @@ export class Executor extends Context.Service<
     /**
      * Verifies Git, enough memory for `maxConcurrentAttempts` concurrent Attempts, and each brain
      * in `brains`. Never installs tools or logs in. An SSH Worker pulls its Attempt image when
-     * `image` is `pull`, the default.
+     * `image` is `pull`, the default. For each of `decisions`, the brains of the Agents' decision
+     * sessions, the report also has the models of its provider. A failure to list those never fails
+     * the preflight.
      */
     readonly preflight: (
       worker: WorkerName,
       brains: ReadonlyArray<BrainSpec>,
       maxConcurrentAttempts: number,
       image?: PreflightImage,
+      decisions?: ReadonlyArray<BrainSpec>,
     ) => Effect.Effect<PreflightReport, ExecutorError>;
     /**
      * Verifies the Agent's brain, then acquires the checkout and credential in the caller's scope.
@@ -503,6 +515,8 @@ export class MachineCheck extends Schema.Class<
   Brand.Brand<"@usine/executor/executor/MachineCheck">
 >("@usine/executor/MachineCheck")({
   brains: Schema.Array(BrainSpec),
+  /** The decision brains whose providers' models the check read, as in `Executor.preflight`. */
+  decisions: Schema.Array(BrainSpec).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
   /**
    * The limits of each Attempt container that the Worker's machines get until the next check,
    * or `None` if the machine has no Docker.
@@ -571,6 +585,7 @@ export class WorkerMachines extends Context.Service<
       run: Pick<Run, "id" | "loop">,
       attemptId: AttemptId,
       brains: ReadonlyArray<BrainSpec>,
+      decisions?: ReadonlyArray<BrainSpec>,
     ) => Effect.Effect<MachineGrant, MachineUnavailableError | WorkerCapabilityError>;
     /**
      * Holds the machine of `attemptId`, an Attempt from before a restart on `worker`, until

@@ -79,6 +79,40 @@ for (const starts of [true, false])
       ),
   );
 
+it.live("leaves the SDK process of a stopping session for recovery", () =>
+  Effect.gen(function* () {
+    const gate = yield* Deferred.make<boolean>();
+    let kills = 0;
+    const kill = () =>
+      Effect.sync(() => {
+        kills += 1;
+      });
+    yield* Effect.gen(function* () {
+      const owner = yield* sdkProcessSpawner({
+        host: LocalProcess.make(),
+        cwd: "/worktree",
+        environment: {},
+        sessionId: Option.none(),
+      });
+      const child = owner.spawn({
+        command: "claude",
+        args: [],
+        env: {},
+        signal: yield* Effect.abortSignal,
+      });
+      yield* Deferred.succeed(gate, true);
+      yield* owner.acknowledge(1);
+      yield* Effect.sleep("20 millis");
+      child.kill("SIGTERM");
+      yield* Effect.sleep("20 millis");
+      assert.strictEqual(kills, 0);
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, gatedSpawner(gate, kill)),
+    );
+  }).pipe(Effect.provideService(ChildSessionLifecycle, { isStopping: Effect.succeed(true) })),
+);
+
 it.live("stops the SDK process on request until its scope closes", () =>
   Effect.gen(function* () {
     const gate = yield* Deferred.make<boolean>();

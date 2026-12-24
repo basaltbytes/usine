@@ -3,20 +3,39 @@ import { assert, describe, it } from "@effect/vitest";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessModels, type HarnessReadiness } from "@usine/core/agent/capability";
 import { anthropic, openai } from "@usine/core/agent/provider";
+import { jsonKey } from "@usine/core/json-key";
 import { WorkerName } from "@usine/core/worker";
-import { Effect, Fiber, Layer, Option, Redacted, Schema, Sink, Stream } from "effect";
-import { ChildProcessSpawner } from "effect/process";
+import {
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Predicate,
+  Redacted,
+  Schema,
+  Sink,
+  Stream,
+  Tracer,
+} from "effect";
+import { type ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
+// The echo test searches whole log records and span exits, with the causes of their errors.
+import { inspect } from "node:util";
 import { RemoteShell } from "../src/child-host/child-host.ts";
 import type { CredentialRoute } from "../src/harness/capability.ts";
 import { type ClaudeModelInfo, ClaudeSdk } from "../src/harness/claude/sdk.ts";
-import { CodexAppServer, type CodexConnection } from "../src/harness/codex/app-server.ts";
+import {
+  CodexAppServer,
+  codexAppServerLive,
+  type CodexConnection,
+} from "../src/harness/codex/app-server.ts";
 import { Harnesses, harnessesLayer, ProbeTarget } from "../src/harness/node.ts";
 import { OpenCodeServer } from "../src/harness/opencode/server.ts";
 import { PiSdk } from "../src/harness/pi/sdk.ts";
 import { CODEX_CLI_VERSION } from "../src/preflight/preflight.ts";
 import { HostLoginLock, SessionOperationError } from "../src/runtime.ts";
-import { collectLogs } from "./logs.ts";
+import { collectLogs, type LogRecord } from "./logs.ts";
 
 const claude = Harness.make("claude");
 const codex = Harness.make("codex");
@@ -31,6 +50,70 @@ const host = RemoteShell.make({
 const credentialed = RemoteShell.make({
   ...host,
   stdinEnvironment: { ATTEMPT_CREDENTIAL: Redacted.make("attempt-token") },
+});
+
+const Request = Schema.fromJsonString(
+  Schema.Struct({
+    id: Schema.optionalKey(Schema.Int),
+    method: Schema.String,
+  }),
+);
+type Request = typeof Request.Type;
+
+/** What the scripted app server prints for a request, and its stderr if it then exits. */
+interface ServerAnswer {
+  readonly lines: ReadonlyArray<string>;
+  readonly stderr?: string;
+}
+
+/** The handle of an app server that `answer` scripts, until its stdin closes. */
+const appServerHandle = Effect.fn("FakeCodex.appServer")(function* (
+  stdin: ChildProcess.CommandOptions["stdin"],
+  answer: (request: Request) => ServerAnswer,
+) {
+  const input = Predicate.hasProperty(stdin, "stream") ? stdin.stream : stdin;
+  if (!Stream.isStream(input)) return yield* Effect.die("the app server has no input stream");
+  const exited = yield* Deferred.make<{ readonly code: number; readonly stderr: string }>();
+  const exit = (code: number, stderr = "") => Deferred.succeed(exited, { code, stderr });
+  const stdout = input.pipe(
+    Stream.decodeText(),
+    Stream.splitLines,
+    // The first line has the host's environment.
+    Stream.drop(1),
+    Stream.mapEffect((line) => Schema.decodeEffect(Request)(line)),
+    Stream.filter(({ id }) => id !== undefined),
+    Stream.mapEffect((request) => {
+      const { lines, stderr } = answer(request);
+      const printed = lines.map((line) => `${line}\n`).join("");
+      return stderr === undefined
+        ? Effect.succeed(printed)
+        : exit(1, stderr).pipe(Effect.as(printed));
+    }),
+    Stream.map((text) => encoder.encode(text)),
+    Stream.ensuring(exit(0)),
+    Stream.interruptWhen(Deferred.await(exited)),
+    Stream.orDie,
+  );
+  return ChildProcessSpawner.makeHandle({
+    pid: ChildProcessSpawner.ProcessId(2),
+    exitCode: exited.pipe(
+      Deferred.await,
+      Effect.map(({ code }) => ChildProcessSpawner.ExitCode(code)),
+    ),
+    isRunning: Effect.map(Deferred.isDone(exited), (done) => !done),
+    kill: () => Effect.asVoid(exit(143)),
+    stdin: Sink.drain,
+    stdout,
+    stderr: exited.pipe(
+      Deferred.await,
+      Stream.fromEffect,
+      Stream.map(({ stderr }) => encoder.encode(stderr)),
+    ),
+    all: Stream.empty,
+    getInputFd: () => Sink.drain,
+    getOutputFd: () => Stream.empty,
+    unref: Effect.succeed(Effect.void),
+  });
 });
 
 /** A worker with every harness installed, whose Claude Code has a login. */
@@ -65,12 +148,40 @@ const installed = Layer.succeed(ChildProcessSpawner.ChildProcessSpawner)(
 
 const ListParams = Schema.Struct({ cursor: Schema.OptionFromNullOr(Schema.String) });
 
+const unusedPi = Layer.succeed(PiSdk)({
+  start: () => Promise.reject(new Error("unexpected Pi session")),
+  complete: () => Promise.reject(new Error("unexpected Pi completion")),
+});
+
 interface Answers {
   readonly claude?: () => Promise<ReadonlyArray<ClaudeModelInfo>>;
   readonly codex?: (
     cursor: Option.Option<string>,
   ) => Effect.Effect<Schema.Json, SessionOperationError>;
 }
+
+const brainOf = (harness: Harness) =>
+  BrainSpec.make({ harness, model: ModelId.make("gpt-unlisted"), effort: "low" });
+
+const targetOf = (credential: CredentialRoute) =>
+  ProbeTarget.make({
+    host,
+    environment: {},
+    placement: "ssh",
+    credential,
+    worker: WorkerName.make("list-worker"),
+    machine: Option.none(),
+    modelHost: Effect.succeedSome(credentialed),
+    modelPolicy: "report",
+  });
+
+/** Returns why the preflights that logged `records` read no list. */
+const unreadReasons = (records: ReadonlyArray<LogRecord>) =>
+  records.flatMap(({ message }) =>
+    Array.isArray(message) && message[0] === "Preflight read no model list from the harness"
+      ? [message[1].reason]
+      : [],
+  );
 
 /** Runs the preflight of `harness`, whose model list answers as `answers`. */
 const preflight = (harness: Harness, answers: Answers, credential: CredentialRoute = "api-key") => {
@@ -81,10 +192,7 @@ const preflight = (harness: Harness, answers: Answers, credential: CredentialRou
     installed,
     Layer.succeed(HostLoginLock)({ withLock: () => (effect) => effect }),
     Layer.mock(OpenCodeServer)({}),
-    Layer.succeed(PiSdk)({
-      start: () => Promise.reject(new Error("unexpected Pi session")),
-      complete: () => Promise.reject(new Error("unexpected Pi completion")),
-    }),
+    unusedPi,
     Layer.succeed(ClaudeSdk)({
       open: (_input, options) => {
         opened.push(options.tools);
@@ -133,26 +241,76 @@ const preflight = (harness: Harness, answers: Answers, credential: CredentialRou
   const run = Effect.gen(function* () {
     const harnesses = yield* Harnesses;
     const runtime = yield* harnesses.runtime(harness);
-    return yield* runtime.preflight(
-      BrainSpec.make({ harness, model: ModelId.make("gpt-unlisted"), effort: "low" }),
-      ProbeTarget.make({
-        host,
-        environment: {},
-        placement: "ssh",
-        credential,
-        worker: WorkerName.make("list-worker"),
-        machine: Option.none(),
-        modelHost: Option.some(credentialed),
-      }),
-    );
+    return yield* runtime.preflight(brainOf(harness), targetOf(credential));
   }).pipe(Effect.provide(Layer.merge(harnessesLayer.pipe(Layer.provide(services)), logs.layer)));
-  const reasons = () =>
-    logs.records.flatMap(({ message }) =>
-      Array.isArray(message) && message[0] === "Preflight read no model list from the harness"
-        ? [message[1].reason]
-        : [],
+  return { run, opened, closed: () => closed, reasons: () => unreadReasons(logs.records) };
+};
+
+/** Runs the preflight of Codex over an app-server process that `answer` scripts. */
+const scriptedCodex = (answer: (request: Request) => ServerAnswer) => {
+  const spans: Array<Tracer.Span> = [];
+  const logs = collectLogs(["Trace", "Debug", "Info", "Warn", "Error", "Fatal"]);
+  const spawner = Layer.effect(
+    ChildProcessSpawner.ChildProcessSpawner,
+    Effect.map(ChildProcessSpawner.ChildProcessSpawner, (worker) =>
+      ChildProcessSpawner.make((command) =>
+        command._tag === "StandardCommand" && String(command.args.at(-1)).includes("'app-server'")
+          ? appServerHandle(command.options.stdin, answer)
+          : worker.spawn(command),
+      ),
+    ),
+  ).pipe(Layer.provide(installed));
+  const run = Effect.gen(function* () {
+    const native = yield* Effect.tracer;
+    const recording = Tracer.make({
+      span: (options) => {
+        const span = native.span(options);
+        spans.push(span);
+        return span;
+      },
+    });
+    return yield* Effect.gen(function* () {
+      const harnesses = yield* Harnesses;
+      const runtime = yield* harnesses.runtime(codex);
+      return yield* runtime.preflight(brainOf(codex), targetOf("api-key"));
+    }).pipe(
+      Effect.provide(
+        harnessesLayer.pipe(
+          Layer.provide(codexAppServerLive),
+          Layer.provide(
+            Layer.mergeAll(
+              spawner,
+              Layer.succeed(HostLoginLock)({ withLock: () => (effect) => effect }),
+              Layer.mock(OpenCodeServer)({}),
+              unusedPi,
+              Layer.succeed(ClaudeSdk)({ open: () => assert.fail("unexpected Claude session") }),
+            ),
+          ),
+          Layer.merge(logs.layer),
+        ),
+      ),
+      Effect.withTracer(recording),
     );
-  return { run, opened, closed: () => closed, reasons };
+  });
+  return {
+    run,
+    reasons: () => unreadReasons(logs.records),
+    /** Everything that the preflight logged and every span with its exit. */
+    observed: () =>
+      inspect(
+        [
+          logs.records,
+          spans.map(({ name, status, attributes, ...span }) => ({
+            name,
+            status,
+            attributes,
+            events: "events" in span ? span.events : [],
+          })),
+        ],
+        { depth: Infinity, maxStringLength: Infinity, maxArrayLength: Infinity },
+      ),
+    spans,
+  };
 };
 
 const listed = (readiness: HarnessReadiness) => {
@@ -192,6 +350,7 @@ describe("the models that a preflight reads", () => {
               claude: () =>
                 Promise.resolve([
                   { value: "opus", resolvedModel: "claude-opus-5-6" },
+                  { value: " " },
                   { value: "sonnet" },
                 ]),
             },
@@ -219,7 +378,7 @@ describe("the models that a preflight reads", () => {
         codex: (cursor) =>
           Effect.succeed(
             Option.isNone(cursor)
-              ? { data: [codexModel("gpt-5.6-sol")], nextCursor: "2" }
+              ? { data: [{ ...codexModel("gpt-5.6-sol"), model: "gpt-5.6" }], nextCursor: "2" }
               : { data: [codexModel("gpt-hidden", true)], nextCursor: null },
           ),
       });
@@ -230,7 +389,7 @@ describe("the models that a preflight reads", () => {
           HarnessModels.make({
             harness: codex,
             provider: openai.id,
-            models: modelNames(["gpt-5.6-sol", "gpt-hidden"]),
+            models: modelNames(["gpt-5.6-sol", "gpt-5.6", "gpt-hidden"]),
           }),
         ),
       );
@@ -268,6 +427,121 @@ describe("the models that a preflight reads", () => {
       assert.deepStrictEqual(listed(readiness), Option.none());
       assert.deepStrictEqual(probe.reasons(), ["no answer within 30 seconds"]);
       assert.strictEqual(probe.closed(), 1);
+    }),
+  );
+
+  const KEY = "sk-test-key";
+  const json = jsonKey;
+  const initialized = ({ id }: Request) => json({ id: id ?? 0, result: {} });
+  const refusing =
+    (message: string, code = -32000) =>
+    (request: Request): ServerAnswer => ({
+      lines: [
+        request.method === "initialize"
+          ? initialized(request)
+          : json({ id: request.id ?? 0, error: { code, message } }),
+      ],
+    });
+  /** Answers `model/list` with the lines of `list`, and every other request with success. */
+  const listing =
+    (list: (request: Request) => ServerAnswer) =>
+    (request: Request): ServerAnswer =>
+      request.method === "model/list" ? list(request) : { lines: [initialized(request)] };
+
+  it.live("never repeat a credential that the app server echoes in a log or a span", () =>
+    Effect.gen(function* () {
+      const echoes: ReadonlyArray<readonly [(request: Request) => ServerAnswer, string]> = [
+        [
+          refusing(`No catalog for ${KEY}`),
+          "Codex app-server refused the request with error -32000",
+        ],
+        [
+          ({ id }) => ({
+            lines: [json({ id: id ?? 0, error: { code: -32001, message: `Bad key ${KEY}` } })],
+          }),
+          "Codex app-server refused the request with error -32001",
+        ],
+        [
+          listing(({ id }) => ({
+            lines: [
+              `panic: ${KEY}`,
+              json({ [KEY]: KEY }),
+              json({ id: KEY, result: {} }),
+              json({ id: 7, method: KEY }),
+              json({ id: id ?? 0, result: { data: KEY } }),
+            ],
+          })),
+          "Codex returned an invalid model list",
+        ],
+        [
+          listing(() => ({ lines: [], stderr: `fatal: ${KEY}` })),
+          "Child process exited with code 1",
+        ],
+      ];
+      for (const [answer, reason] of echoes) {
+        const probe = scriptedCodex(answer);
+        const readiness = yield* probe.run;
+        assert.deepStrictEqual(listed(readiness), Option.none());
+        assert.deepStrictEqual(probe.reasons(), [reason]);
+        assert(
+          probe.spans.some(
+            ({ name, status }) =>
+              name === "CodexRuntime.readModels" &&
+              status._tag === "Ended" &&
+              status.exit._tag === "Failure",
+          ),
+          "the span of the read has its error",
+        );
+        assert.notInclude(probe.observed(), KEY);
+      }
+    }),
+  );
+
+  it.live("fail the login check when the app server reports a refused credential", () =>
+    Effect.gen(function* () {
+      for (const answer of [
+        refusing(`unexpected status 401 Unauthorized: Incorrect API key provided: ${KEY}`),
+        refusing(`Refused ${KEY}`, 401),
+      ]) {
+        const probe = scriptedCodex(answer);
+        const readiness = yield* probe.run;
+        assert(readiness._tag === "HarnessUnavailableError");
+        assert.strictEqual(readiness.capability, "login");
+        assert.notInclude(readiness.message, KEY);
+        assert.notInclude(probe.observed(), KEY);
+      }
+    }),
+  );
+
+  it.live("are none for a catalog without an end or beyond the size limits", () =>
+    Effect.gen(function* () {
+      const page = (nextCursor: string, size = 0) =>
+        listing(({ id }) => ({
+          lines: [
+            json({
+              id: id ?? 0,
+              result: {
+                data: [{ ...codexModel("gpt-5.6-sol"), description: "x".repeat(size) }],
+                nextCursor,
+              },
+            }),
+          ],
+        }));
+      let pages = 0;
+      const catalogs: ReadonlyArray<readonly [(request: Request) => ServerAnswer, string]> = [
+        [page("same"), "Codex's model catalog repeats a page, so its end is unknown"],
+        [page("next", 5 * 1024 ** 2), "Codex app-server frame exceeds 4 MiB"],
+        [
+          (request) => page(String((pages += 1)), 3 * 1024 ** 2)(request),
+          "Codex's model catalog exceeds 8 MiB",
+        ],
+      ];
+      for (const [answer, reason] of catalogs) {
+        const probe = scriptedCodex(answer);
+        const readiness = yield* probe.run;
+        assert.deepStrictEqual(listed(readiness), Option.none());
+        assert.deepStrictEqual(probe.reasons(), [reason]);
+      }
     }),
   );
 });

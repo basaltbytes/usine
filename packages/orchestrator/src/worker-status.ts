@@ -1,3 +1,4 @@
+import { catalog } from "@usine/agents/harness";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import { type HarnessModels, HarnessUnavailableError } from "@usine/core/agent/capability";
 import type { ItemKey } from "@usine/core/item";
@@ -177,33 +178,11 @@ const isHarnessUnavailable = Schema.is(HarnessUnavailableError);
 
 const byHarness = Order.mapInput(Order.String, ({ harness }: HarnessPreflight) => harness);
 
-/** Returns the models that a harness offers after a check, from those of its last check. */
-type ModelsAfter = (
-  harness: Harness,
-  previous: ReadonlyArray<HarnessModels>,
-) => ReadonlyArray<HarnessModels>;
-
-const keepModels: ModelsAfter = (_harness, previous) => previous;
-const dropModels: ModelsAfter = () => [];
-
-/**
- * Takes the lists of `reported`. A provider that this check didn't list keeps its last list, because
- * a configuration save checks only the new brains. A harness that listed nothing keeps none.
- */
-const reportedModels =
-  (reported: ReadonlyArray<HarnessModels>): ModelsAfter =>
-  (harness, previous) => {
-    const lists = reported.filter((list) => list.harness === harness);
-    if (lists.length === 0) return [];
-    const listed = new Set(lists.map(({ provider }) => provider));
-    return [...previous.filter(({ provider }) => !listed.has(provider)), ...lists];
-  };
-
-const withHarnesses = (
+/** Returns `harnesses` with `check` as the last check of each harness in `checked`. */
+const withCheck = (
   harnesses: ReadonlyArray<HarnessPreflight>,
   checked: ReadonlyArray<Harness>,
   check: PreflightCheck,
-  modelsAfter: ModelsAfter,
 ): ReadonlyArray<HarnessPreflight> =>
   Arr.sort(
     [
@@ -211,32 +190,65 @@ const withHarnesses = (
       ...checked.map((harness) => ({
         harness,
         check,
-        models: modelsAfter(
-          harness,
-          harnesses.find((previous) => previous.harness === harness)?.models ?? [],
-        ),
+        models: harnesses.find((previous) => previous.harness === harness)?.models ?? [],
       })),
     ],
     byHarness,
   );
 
 /**
+ * Returns `harnesses` with the lists of `reported`, which a check read for the providers of `asked`.
+ * A provider of `asked` without a list loses its last one. Every other provider keeps its list,
+ * because a configuration save checks only the new brains.
+ */
+const withModels = (
+  harnesses: ReadonlyArray<HarnessPreflight>,
+  asked: ReadonlyArray<BrainSpec>,
+  reported: ReadonlyArray<HarnessModels>,
+): ReadonlyArray<HarnessPreflight> =>
+  harnesses.map((entry) => {
+    const lists = reported.filter(({ harness }) => harness === entry.harness);
+    const replaced = new Set([
+      ...lists.map(({ provider }) => provider),
+      ...asked.flatMap((brain) =>
+        brain.harness === entry.harness
+          ? Option.toArray(Option.map(catalog.modelProvider(brain), ({ id }) => id))
+          : [],
+      ),
+    ]);
+    return {
+      ...entry,
+      models: [...entry.models.filter(({ provider }) => !replaced.has(provider)), ...lists],
+    };
+  });
+
+/**
  * Returns `previous` updated with one preflight of `brains`. A degraded report passes every
  * harness and records the prerequisites as degraded, and a deferred report records every
  * harness as deferred. A deferred report checked no machine, so it keeps the container limits
  * and findings of `previous`, unless it deferred only a missing image. An unavailable harness fails that
- * harness, whose models it drops, and passes the ones checked before it; any other failure fails
- * only the prerequisites.
+ * harness, whose models it drops, and passes the ones checked before it with the models that the
+ * failure reports; any other failure fails only the prerequisites. The preflight also read the
+ * models of the providers of `decisions`.
  */
 export const recordPreflight = (
   previous: WorkerPreflight,
   brains: ReadonlyArray<BrainSpec>,
   checkedAt: DateTime.Utc,
   outcome: Result.Result<PreflightReport, ExecutorError>,
+  decisions: ReadonlyArray<BrainSpec> = [],
 ): WorkerPreflight => {
   const harnesses = Arr.dedupe(brains.map(({ harness }) => harness));
   if (Result.isSuccess(outcome)) {
     const passed: PreflightCheck = { _tag: "Passed", checkedAt };
+    const checked = withCheck(
+      previous.harnesses,
+      harnesses,
+      Option.match(outcome.success.deferred, {
+        onNone: () => passed,
+        onSome: (message): PreflightCheck => ({ _tag: "Deferred", checkedAt, message }),
+      }),
+    );
     const checkedMachine =
       Option.isNone(outcome.success.deferred) || Option.isSome(outcome.success.missingImage);
     return {
@@ -247,18 +259,10 @@ export const recordPreflight = (
           onSome: (message): PreflightCheck => ({ _tag: "Degraded", checkedAt, message }),
         }),
       ),
-      harnesses: withHarnesses(
-        previous.harnesses,
-        harnesses,
-        Option.match(outcome.success.deferred, {
-          onNone: () => passed,
-          onSome: (message): PreflightCheck => ({ _tag: "Deferred", checkedAt, message }),
-        }),
-        // A deferred check asked no harness for its models.
-        Option.isSome(outcome.success.deferred)
-          ? keepModels
-          : reportedModels(outcome.success.models),
-      ),
+      // A deferred check asked no harness for its models.
+      harnesses: Option.isSome(outcome.success.deferred)
+        ? checked
+        : withModels(checked, [...brains, ...decisions], outcome.success.models),
       containerLimits: checkedMachine ? outcome.success.containerLimits : previous.containerLimits,
       findings: checkedMachine ? outcome.success.findings : previous.findings,
       // A deferred report still checked the Gateway.
@@ -271,17 +275,20 @@ export const recordPreflight = (
   const failed: PreflightCheck = { _tag: "Failed", checkedAt, capability, message: error.message };
   if (error._tag === "WorkerCapabilityError" && isHarnessUnavailable(error.cause)) {
     const unavailable = error.cause.harness;
-    const before = Arr.dedupe(
-      Arr.takeWhile(brains, ({ harness }) => harness !== unavailable).map(({ harness }) => harness),
-    );
+    const before = Arr.takeWhile(brains, ({ harness }) => harness !== unavailable);
+    const passed = withCheck(previous.harnesses, Arr.dedupe(before.map(({ harness }) => harness)), {
+      _tag: "Passed",
+      checkedAt,
+    });
+    const listed = Option.match(error.models, {
+      onNone: () => passed,
+      onSome: (models) => withModels(passed, before, models),
+    });
     return {
       worker: previous.worker,
       prerequisites: previous.prerequisites,
-      harnesses: withHarnesses(
-        withHarnesses(previous.harnesses, before, { _tag: "Passed", checkedAt }, keepModels),
-        [unavailable],
-        failed,
-        dropModels,
+      harnesses: withCheck(listed, [unavailable], failed).map((entry) =>
+        entry.harness === unavailable ? { ...entry, models: [] } : entry,
       ),
       containerLimits: previous.containerLimits,
       findings: previous.findings,

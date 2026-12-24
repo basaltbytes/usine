@@ -74,7 +74,13 @@ import {
   type SshWorkerAddress,
 } from "../../src/ssh/ssh.ts";
 import { claudeVersionOutput } from "../claude-code.ts";
-import { modelListHandle, oneShotHandle, stalledHandle, startsModelList } from "../handles.ts";
+import {
+  type ListedModels,
+  modelListHandle,
+  oneShotHandle,
+  stalledHandle,
+  startsModelList,
+} from "../handles.ts";
 
 /** Returns the command's arguments with any `Redacted` value revealed. */
 const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
@@ -109,6 +115,10 @@ export const TEST_AGENT = Agent.make({
   }),
   persona: AgentPersona.make("Implement the task."),
 });
+
+/** The OpenCode release that the harness catalog installs on Workers. */
+const OPENCODE_VERSION = catalog.descriptors.find(({ id }) => id === "opencode")?.worker
+  .versions[0];
 
 const NUL = String.fromCharCode(0);
 
@@ -199,8 +209,10 @@ interface FakeMachineState {
   salvage: "clean" | "dirty" | "stalls";
   salvageCommitted: boolean;
   claudeLoggedIn: boolean;
-  /** The models that Claude Code lists on the machine; `undefined` if the list can't be read. */
-  claudeModels: ReadonlyArray<string> | undefined;
+  /** The models that each harness lists on the machine; a harness without them lists none. */
+  models: ListedModels;
+  /** Runs while a harness has started and hasn't listed its models yet. */
+  whileListing: Effect.Effect<void>;
   /** What `codex --version` prints on the machine. */
   codexVersion: string;
   /**
@@ -382,7 +394,8 @@ export const fakeMachine = () => {
     salvage: "clean",
     salvageCommitted: false,
     claudeLoggedIn: true,
-    claudeModels: undefined,
+    models: {},
+    whileListing: Effect.void,
     codexVersion: `codex-cli ${CODEX_CLI_VERSION}`,
     stdinVariables: "received",
     gatewayReachable: true,
@@ -902,6 +915,8 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
     if (line === "exec 'claude' '--version'") return oneShotHandle(claudeVersionOutput, 0);
     if (line === "exec 'mktemp' '-d'") return oneShotHandle(`${TEMPORARY_HOME}\n`, 0);
     if (line === "exec 'node' '--version'") return oneShotHandle("v24.11.0\n", 0);
+    if (line.includes('opencode "$@"') && line.endsWith("'--version'"))
+      return oneShotHandle(`opencode v${OPENCODE_VERSION}\n`, 0);
     if (
       line ===
       "exec 'codex' '-c' 'features.multi_agent=false' '-c' 'features.plugins=false' '-c' 'features.remote_plugin=false' '-c' 'features.apps=false' '-c' 'check_for_update_on_startup=false' '-c' 'analytics.enabled=false' '--version'"
@@ -1021,10 +1036,13 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
       const [, , , container = "", , , inner = ""] = contained ? remoteWords(line) : [];
       const harnessLine = contained ? inner : line;
       if (startsModelList(harnessLine))
-        return yield* modelListHandle(command, harnessLine, state.claudeModels, (environment) => {
-          const call = { command, line: harnessLine, input: "", ...(contained && { container }) };
-          state.calls.push({ ...call, stdinEnvironment: stdinExports(environment) });
-        });
+        return yield* modelListHandle(command, harnessLine, state.models, (environment) =>
+          Effect.suspend(() => {
+            const call = { command, line: harnessLine, input: "", ...(contained && { container }) };
+            state.calls.push({ ...call, stdinEnvironment: stdinExports(environment) });
+            return state.whileListing;
+          }),
+        );
       let input = yield* standardInput(command);
       let stdinEnvironment: Readonly<Record<string, string>> = {};
       if (line.startsWith(STDIN_ENVIRONMENT_PREFIX)) {

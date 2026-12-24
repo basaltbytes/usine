@@ -1,14 +1,16 @@
 import { BrainSpec, Harness } from "@usine/core/agent/brain";
 import { HarnessUnavailableError } from "@usine/core/agent/capability";
 import { openai } from "@usine/core/agent/provider";
-import { Effect, Option } from "effect";
+import { MessageSizeMib } from "@usine/core/worker";
+import { Effect, Option, Schema, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { homedir } from "node:os";
 import { checkedPreflight, harnessModels, loginUnavailable, type ProbeTarget } from "../runtime.ts";
 import { type ChildHost, isRemoteHost } from "../../child-host/child-host.ts";
 import { probeBinary } from "../../preflight/command.ts";
 import { WorkingDirectory } from "../../runtime.ts";
-import { CodexAppServer, type CodexClient, codexConfigArgs } from "./app-server.ts";
+import { CodexAppServer, codexConfigArgs } from "./app-server.ts";
+import { type CodexClient, CodexRequestRefused } from "./connection.ts";
 import { initializeCodex, verifyCodexAccount } from "./account.ts";
 import { codex } from "./descriptor.ts";
 import { codexModelNames, listCodexModels } from "./model.ts";
@@ -31,10 +33,16 @@ export const unsupportedCodexVersion = (version: string): Option.Option<HarnessU
         }),
       );
 
-/** Returns a scoped connection to the worker's app server, initialized for requests. */
+/** The longest line that the app server can send to a preflight, which holds it in memory. */
+const PREFLIGHT_FRAME = MessageSizeMib.make(4);
+
+/**
+ * Returns a scoped connection to the worker's app server, initialized for requests, and discards
+ * its notifications.
+ */
 const openServer = Effect.fn("CodexRuntime.openPreflightServer")(function* (
   target: ProbeTarget,
-  host: ChildHost,
+  { host, serverText }: Required<Pick<CodexClient, "host" | "serverText">>,
 ) {
   yield* Effect.annotateCurrentSpan({ worker: target.worker });
   const server = yield* CodexAppServer;
@@ -43,8 +51,12 @@ const openServer = Effect.fn("CodexRuntime.openPreflightServer")(function* (
     sessionId: Option.none(),
     environment: target.environment,
     host,
+    protocolFrameMib: PREFLIGHT_FRAME,
+    serverText,
   };
   const connection = yield* server.open(client);
+  // A failed connection also fails the request that waits on it, which reports the error.
+  yield* connection.notifications.pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped);
   yield* initializeCodex(connection);
   return { client, connection };
 });
@@ -71,7 +83,10 @@ const check = Effect.fn("CodexRuntime.check")(function* (brain: BrainSpec, targe
   }
   yield* Effect.scoped(
     Effect.gen(function* () {
-      const { connection } = yield* openServer(target, target.host);
+      const { connection } = yield* openServer(target, {
+        host: target.host,
+        serverText: "report",
+      });
       yield* verifyCodexAccount(connection, brain.model);
     }),
   ).pipe(
@@ -79,17 +94,32 @@ const check = Effect.fn("CodexRuntime.check")(function* (brain: BrainSpec, targe
   );
 });
 
-/** Lists the models of the app server's catalog, as a launch reads them. */
-const readModels = Effect.fn("CodexRuntime.readModels")(function* (
-  brain: BrainSpec,
-  target: ProbeTarget,
-  host: ChildHost,
-) {
-  yield* Effect.annotateCurrentSpan({ worker: target.worker, credential: target.credential });
-  const { client, connection } = yield* openServer(target, host);
-  const models = yield* listCodexModels(connection, client);
-  return harnessModels(brain, openai, codexModelNames(models));
-}, Effect.scoped);
+const isRefused = Schema.is(CodexRequestRefused);
+
+/**
+ * Lists the models of the app server's catalog, as a launch reads them. Fails with
+ * `HarnessUnavailableError` if the credential of `host` was refused.
+ */
+const readModels = Effect.fn("CodexRuntime.readModels")(
+  function* (brain: BrainSpec, target: ProbeTarget, host: ChildHost) {
+    yield* Effect.annotateCurrentSpan({ worker: target.worker, credential: target.credential });
+    const { client, connection } = yield* openServer(target, { host, serverText: "withhold" });
+    const models = yield* listCodexModels(connection, client);
+    return harnessModels(brain, openai, codexModelNames(models));
+  },
+  (effect, brain) =>
+    effect.pipe(
+      Effect.scoped,
+      Effect.catchIf(
+        ({ cause }) => isRefused(cause) && cause.reason === "authentication",
+        () =>
+          loginUnavailable(
+            brain,
+            "OpenAI refused the credential that Codex uses on the worker. Check the API key, or connect ChatGPT again.",
+          ),
+      ),
+    ),
+);
 
 /** Captures the process and account services used by Codex preflight. */
 export const codexPreflight = Effect.gen(function* () {

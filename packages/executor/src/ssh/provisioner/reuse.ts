@@ -27,6 +27,7 @@ interface ReuseOptions {
   readonly check: (
     machine: SshMachine,
     brains: ReadonlyArray<BrainSpec>,
+    decisions: ReadonlyArray<BrainSpec>,
   ) => Effect.Effect<Option.Option<MachineCheck>, WorkerCapabilityError>;
 }
 
@@ -46,6 +47,7 @@ export const machineReuseFor = (options: ReuseOptions) => {
       run: Pick<Run, "id" | "loop">,
       attemptId: AttemptId,
       brains: ReadonlyArray<BrainSpec>,
+      decisions: ReadonlyArray<BrainSpec>,
       driver: MachineDriver,
     ) =>
       Effect.uninterruptibleMask((restore) =>
@@ -96,7 +98,7 @@ export const machineReuseFor = (options: ReuseOptions) => {
                 ...current,
                 state: "preparing",
               }));
-              return yield* options.check(machine, brains);
+              return yield* options.check(machine, brains, decisions);
             }),
           ).pipe(
             Effect.onExit((exit) =>

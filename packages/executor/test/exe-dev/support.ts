@@ -27,7 +27,7 @@ import { GitHubIntegration, IntegrationName } from "../../src/exe-dev/model.ts";
 import { Deferred, Effect, Layer, Option, Redacted, Ref, Sink, Stream } from "effect";
 
 import { claudeVersionOutput } from "../claude-code.ts";
-import { oneShotHandle } from "../handles.ts";
+import { modelListHandle, oneShotHandle, startsModelList } from "../handles.ts";
 
 /** Returns the command's arguments with any `Redacted` value revealed. */
 const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
@@ -97,6 +97,8 @@ interface FakeSshState {
   failWorktreeRm: boolean;
   /** Whether the VM's Claude Code reports a subscription login. */
   claudeLoggedIn: boolean;
+  /** The models that the VM's Claude Code lists; `undefined` if it lists none. */
+  claudeModels: ReadonlyArray<string> | undefined;
   /** The remote operation that hangs until its SSH client is killed. */
   hangPreparation: "none" | "clone" | "checkout";
   parked: boolean;
@@ -149,6 +151,7 @@ export const fakeSsh = (sweepMode: SweepMode = "valid") => {
     commands: [],
     failWorktreeRm: false,
     claudeLoggedIn: true,
+    claudeModels: undefined,
     hangPreparation: "none",
     parked: false,
     failAttach: false,
@@ -165,6 +168,12 @@ export const fakeSsh = (sweepMode: SweepMode = "valid") => {
       if (command._tag !== "StandardCommand") return yield* Effect.die("unexpected pipeline");
       state.commands.push(command);
       const line = remoteLine(command);
+      if (startsModelList(line))
+        return yield* modelListHandle(
+          command,
+          line,
+          state.claudeModels === undefined ? {} : { claude: state.claudeModels },
+        );
       if (state.failStop && line.startsWith("exec 'sh' '-c'")) {
         return oneShotHandle("", 255, "remote stop request lost");
       }

@@ -3,29 +3,58 @@ import { Effect, Option, Schema } from "effect";
 import { ModelListParams, ModelListResponse } from "../../protocol/codex/codex.ts";
 import { UnknownModelError, UnsupportedEffortError } from "../../runtime.ts";
 import type { SessionSpec } from "../contract.ts";
-import type { CodexClient, CodexConnection } from "./app-server.ts";
+import { type CodexClient, type CodexConnection, operationError } from "./connection.ts";
 import { decodeResponse } from "./codec.ts";
 
 /** A model of the app server's catalog. */
 type CodexModel = (typeof ModelListResponse.Type.data)[number];
 
-/** Reads every page of the app server's model catalog, with the models that Codex hides. */
+/** Far above the catalog of a Codex release, which has a few dozen models. */
+const CATALOG_LIMIT_MIB = 8;
+
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
+
+/**
+ * Reads every page of the app server's model catalog, with the models that Codex hides. Fails if a
+ * page repeats an earlier cursor or the pages exceed `CATALOG_LIMIT_MIB`, rather than return a part
+ * of the catalog.
+ */
 export const listCodexModels = Effect.fn("Codex.listModels")(function* (
   connection: CodexConnection,
   client: CodexClient,
 ) {
   const models: Array<CodexModel> = [];
+  const cursors = new Set<string>();
+  let bytes = 0;
   let cursor: string | null = null;
-  do {
+  while (true) {
     const params: ModelListParams = { cursor, includeHidden: true, limit: 100 };
     const encodedModelListParams = yield* Schema.encodeEffect(Schema.toCodecJson(ModelListParams))(
       params,
     ).pipe(Effect.orDie);
     const response = yield* connection.request("launch", "model/list", encodedModelListParams);
+    const encoded = yield* encodeJson(response).pipe(Effect.orDie);
+    bytes += new TextEncoder().encode(encoded).length;
+    if (bytes > CATALOG_LIMIT_MIB * 1024 ** 2)
+      return yield* operationError(
+        "launch",
+        client,
+        `Codex's model catalog exceeds ${CATALOG_LIMIT_MIB} MiB`,
+        { limitMib: CATALOG_LIMIT_MIB },
+      );
     const page = yield* decodeResponse(ModelListResponse, "launch", client, "model list", response);
     models.push(...page.data);
     cursor = page.nextCursor ?? null;
-  } while (cursor !== null);
+    if (cursor === null) break;
+    if (cursors.has(cursor))
+      return yield* operationError(
+        "launch",
+        client,
+        "Codex's model catalog repeats a page, so its end is unknown",
+        { pages: cursors.size + 1 },
+      );
+    cursors.add(cursor);
+  }
   return models;
 });
 

@@ -213,5 +213,33 @@ describe("Worker preflight record", () => {
       Result.fail(notLoggedIn(claude.harness)),
     );
     assert.deepStrictEqual(models(loggedOut), ["gpt-5.6-sol", "opencode-go/glm-5.3"]);
+
+    // The failed check read new lists before it failed, and none for OpenCode Go.
+    const { capability, message, cause } = notLoggedIn(claude.harness);
+    const relisted = recordPreflight(
+      saved,
+      [brain(opencode.harness, "gpt-5.6-sol"), opencode, claude],
+      at(11),
+      Result.fail(
+        WorkerCapabilityError.make({
+          worker,
+          capability,
+          message,
+          cause,
+          models: Option.some([list(opencode.harness, "openai", "gpt-next")]),
+        }),
+      ),
+    );
+    assert.deepStrictEqual(models(relisted), ["gpt-next"]);
+
+    // A decision brain's provider loses a list that the check didn't get again.
+    const decided = recordPreflight(
+      saved,
+      [claude],
+      at(11),
+      Result.succeed({ ...fullPreflight, models: [list(claude.harness, "anthropic", "sonnet")] }),
+      [opencode],
+    );
+    assert.deepStrictEqual(models(decided), ["sonnet", "gpt-5.6-sol"]);
   });
 });

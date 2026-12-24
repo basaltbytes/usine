@@ -96,7 +96,8 @@ const containerLogins = Effect.fn("SshExecutor.containerLogins")(function* (
  * for `maxConcurrentAttempts` containers, which the report gives, and
  * brains are probed in a container from the image; without, as the SSH user, which the report
  * gives as degraded. With a container runtime, the report gives as a finding a kernel log that
- * the SSH user can't read. Each runtime synchronizes its login checks.
+ * the SSH user can't read. Each runtime synchronizes its login checks. The report has the models of
+ * the providers of `brains` and `decisions`, as `verifyHarnessReadiness` returns them.
  */
 export const sshMachinePreflightFor = (
   catalog: HarnessCatalog,
@@ -109,6 +110,7 @@ export const sshMachinePreflightFor = (
     brains: ReadonlyArray<BrainSpec>,
     maxConcurrentAttempts: number,
     image: PreflightImage = "pull",
+    decisions: ReadonlyArray<BrainSpec> = [],
   ) {
     const worker = machine.address.name;
     const host = machine.shell.destination;
@@ -231,13 +233,9 @@ export const sshMachinePreflightFor = (
     }
     const harnesses = Arr.dedupe(brains.map(({ harness }) => harness));
     const probe = (shell: RemoteHost) =>
-      verifyHarnessReadiness(
-        worker,
-        machine.provisioned,
-        brains,
-        harnessProbe(machine, shell),
-        "read",
-      );
+      verifyHarnessReadiness(worker, machine.provisioned, brains, harnessProbe(machine, shell), {
+        decisions,
+      });
     const models = yield* Match.valueTags(containerCheck, {
       Container: ({ settings, image: attemptImage }) =>
         attemptImage === "missing"
@@ -330,13 +328,15 @@ export const sshPreflightFor = (
       brains: ReadonlyArray<BrainSpec>,
       maxConcurrentAttempts: number,
       image: PreflightImage = "pull",
+      decisions: ReadonlyArray<BrainSpec> = [],
     ) {
       yield* Effect.annotateCurrentSpan({ worker, maxConcurrentAttempts, image });
       const entry = yield* workerFor(worker);
       // A provisioned Worker has no machine, so its preflight pulls no image.
       return yield* Option.match(entry.machine, {
         onNone: () => verifyProvisioned(entry, brains, maxConcurrentAttempts),
-        onSome: (machine) => verifyMachine(machine, brains, maxConcurrentAttempts, image),
+        onSome: (machine) =>
+          verifyMachine(machine, brains, maxConcurrentAttempts, image, decisions),
       });
     },
     (effect, worker) => classifyDiskFull(worker, effect),

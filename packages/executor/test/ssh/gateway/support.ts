@@ -90,11 +90,18 @@ export const gatewayAddress = (
 const SentAttachRequest = Schema.Struct({
   worker: Schema.String,
   repository: Schema.String,
-  credential: Schema.TaggedStruct("InstallationCredential", {
-    token: Schema.String,
-  }),
+  credential: Schema.Union([
+    Schema.TaggedStruct("InstallationCredential", { token: Schema.String }),
+    Schema.TaggedStruct("AnonymousCredential", {}),
+  ]),
   expiresAt: Schema.String,
 });
+
+/** Returns the installation token in an attach or renew request, or `None` if it has none. */
+export const sentToken = ({ body }: Pick<AdminCall, "body">): Option.Option<string> =>
+  Option.flatMap(body, ({ credential }) =>
+    credential._tag === "InstallationCredential" ? Option.some(credential.token) : Option.none(),
+  );
 
 interface AdminCall {
   readonly method: string;

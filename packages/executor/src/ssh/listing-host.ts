@@ -1,11 +1,11 @@
 import type { RemoteHost } from "@usine/agents/child-host";
 import type { HarnessCatalog } from "@usine/agents/harness";
-import type { BrainSpec } from "@usine/core/agent/brain";
+import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { WorkerName } from "@usine/core/worker";
 import type { CallerToken } from "@usine/gateway/admin";
 import { Effect, Option, Ref, type Scope } from "effect";
 import { redactedValues, type RemoteCommands, sendingShell } from "../remote/commands.ts";
-import { gatewayHolds, provisionedApiKey } from "./api-keys.ts";
+import { keyedHarness, machineCredentialRoute, renderApiKey } from "./api-keys.ts";
 import type { GatewayAdminError } from "./gateway/admin.ts";
 import { writeMachineFiles } from "./gateway/attachments.ts";
 import {
@@ -35,6 +35,7 @@ export const modelHostFor =
     attachPreflight: (
       worker: WorkerName,
       gateway: MachineGateway,
+      harness: Harness,
     ) => Effect.Effect<CallerToken, GatewayAdminError, Scope.Scope>,
   ) =>
   (machine: SshMachine, shell: RemoteHost) => {
@@ -73,7 +74,7 @@ export const modelHostFor =
       gateway: MachineGateway,
     ) {
       yield* Effect.annotateCurrentSpan({ worker, harness: brain.harness });
-      const callerToken = yield* attachPreflight(worker, gateway);
+      const callerToken = yield* attachPreflight(worker, gateway, brain.harness);
       const home = yield* temporaryHome(brain);
       const options = {
         ...gateway.settings,
@@ -102,30 +103,23 @@ export const modelHostFor =
         onSome: ({ settings }) =>
           gatewayExportedEnvironment({ ...settings, catalog }, `${machine.workerDirectory}/gh`),
       });
-      const keyed = Option.all({
-        provisioned: provisionedApiKey(catalog, machine, brain),
-        credential: Option.flatMap(
-          catalog.get(brain.harness),
-          (descriptor) => descriptor.worker.credential,
-        ),
-      });
+      const keyed = keyedHarness(catalog, machine, brain);
       if (Option.isNone(keyed)) return sendingShell(shell, redactedValues(proxied));
-      const { provisioned, credential } = keyed.value;
       const home = yield* temporaryHome(brain);
-      const { files, environment } = credential.apiKey.render(
-        credential.apiKeyBaseUrl(provisioned.provider),
-        home,
-      );
+      const { files, environment, secrets } = renderApiKey(keyed.value, home);
       if (files.length > 0) yield* writeMachineFiles(commands, "preflight", shell, files);
       return sendingShell(shell, {
         ...redactedValues({ ...proxied, ...environment }),
-        [credential.apiKey.tokenVariable]: provisioned.key,
+        ...secrets,
       });
     });
 
     return (brain: BrainSpec): Effect.Effect<Option.Option<RemoteHost>, never, Scope.Scope> =>
       Option.match(
-        Option.filter(machine.gateway, () => gatewayHolds(catalog, machine.gateway, brain)),
+        Option.filter(
+          machine.gateway,
+          () => machineCredentialRoute(catalog, machine, brain) === "gateway",
+        ),
         {
           onNone: () => withOwnCredential(brain),
           onSome: (gateway) => behindGateway(brain, gateway),

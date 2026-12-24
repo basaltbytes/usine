@@ -1,4 +1,4 @@
-import { type Brand, Effect, Schema } from "effect";
+import { type Brand, Effect, Option, Schema } from "effect";
 import { Harness, ModelId } from "./brain.ts";
 import { ModelProviderId } from "./provider/provider.ts";
 
@@ -39,15 +39,23 @@ export class HarnessModels extends Schema.Class<
 export class HarnessReady extends Schema.TaggedClass<
   HarnessReady,
   Brand.Brand<"@usine/core/agent/capability/HarnessReady">
->()("HarnessReady", {
-  /** The coding-agent CLI whose prerequisites passed verification. */
-  harness: Harness,
-  /** The models that the harness offers, or `None` if the probe read no list. */
-  models: Schema.Option(HarnessModels).pipe(
-    Schema.withConstructorDefault(Effect.succeedNone),
-    Schema.withDecodingDefaultKey(Effect.succeedNone),
+>()(
+  "HarnessReady",
+  Schema.Struct({
+    /** The coding-agent CLI whose prerequisites passed verification. */
+    harness: Harness,
+    /** The models that the harness offers, or `None` if the probe read no list. */
+    models: Schema.Option(HarnessModels).pipe(
+      Schema.withConstructorDefault(Effect.succeedNone),
+      Schema.withDecodingDefaultKey(Effect.succeedNone),
+    ),
+  }).check(
+    Schema.makeFilter(
+      ({ harness, models }) => Option.isNone(models) || models.value.harness === harness,
+      { message: "Expected the model list of the harness itself" },
+    ),
   ),
-}) {}
+) {}
 
 /** The result of a harness preflight, without credentials or account identity. */
 export const HarnessReadiness = Schema.Union([HarnessReady, HarnessUnavailableError]);

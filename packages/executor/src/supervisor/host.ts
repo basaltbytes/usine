@@ -99,8 +99,7 @@ export const hostPlacementLayer = (options: HostPlacementOptions) =>
         const readiness = yield* probe(brain, {
           worker: options.worker,
           machine: Option.none(),
-          readModels: false,
-          unlistedModel: "refuse",
+          modelPolicy: "refuse-unlisted",
         }).pipe(
           Effect.map((result) =>
             result._tag === "HarnessReady" ? Option.none<string>() : Option.some(result.message),

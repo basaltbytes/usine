@@ -8,7 +8,13 @@ import { checkedPreflight, harnessModels, loginUnavailable, type ProbeTarget } f
 import { openCodeApi } from "./api.ts";
 import { openCodeDirectories, serveConfig, serveVariables } from "./config.ts";
 import { OPENCODE_VERSION, opencode } from "./descriptor.ts";
-import { checkListedModel, listModels, modelChoice, openCodeModelNames } from "./model.ts";
+import {
+  checkListedModel,
+  listedModel,
+  listModels,
+  modelChoice,
+  openCodeModelNames,
+} from "./model.ts";
 import { OpenCodeServer } from "./server.ts";
 
 /**
@@ -93,10 +99,16 @@ const check = Effect.fn("OpenCodeRuntime.check")(function* (brain: BrainSpec, ta
         choice.provider,
         openCodeModelNames(listed, choice.provider),
       );
-      if (
-        target.unlistedModel === "allow" &&
+      if (target.modelPolicy === "report-only")
+        yield* Effect.logInfo("Listed OpenCode's models without checking the brain's model", {
+          model: brain.model,
+          provider: choice.provider.id,
+          worker: target.worker,
+        });
+      else if (
+        target.modelPolicy !== "refuse-unlisted" &&
         offered.models.length > 0 &&
-        !offered.models.includes(brain.model)
+        listedModel(listed, choice) === undefined
       )
         yield* Effect.logInfo(
           "OpenCode doesn't list the brain's model; the preflight reports its list instead of refusing the model",

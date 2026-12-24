@@ -1,4 +1,4 @@
-import type { BrainSpec } from "@usine/core/agent/brain";
+import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { HarnessCatalog } from "@usine/agents/harness";
 import { Harnesses } from "@usine/agents/harness/node";
 import { reclaimOnceFor } from "../../remote/reclaim.ts";
@@ -388,17 +388,18 @@ export const gatewayAttachmentsFor = Effect.fn("SshExecutor.gatewayAttachmentsFo
   });
 
   /**
-   * Attaches a caller token for a preflight of `worker` until the scope closes, and returns it. The
+   * Attaches a caller token for `harness` in a preflight of `worker` until the scope closes, and returns it. The
    * attachment has no repository credential: the token only calls the Gateway's model slots, with
    * the credential that Attempts use there.
    */
   const attachPreflight = Effect.fn("SshExecutor.attachPreflight")(function* (
     worker: WorkerName,
     { admin, settings }: MachineGateway,
+    harness: Harness,
   ) {
-    const fields = { worker, domain: settings.domain };
+    const fields = { worker, harness, domain: settings.domain };
     yield* Effect.annotateCurrentSpan(fields);
-    const { callerToken } = yield* Effect.acquireRelease(
+    const { callerToken, attachment } = yield* Effect.acquireRelease(
       DateTime.now.pipe(
         Effect.flatMap((now) =>
           admin.attach(
@@ -415,6 +416,14 @@ export const gatewayAttachmentsFor = Effect.fn("SshExecutor.gatewayAttachmentsFo
       ),
       ({ attachment }) =>
         admin.detach(attachment.id).pipe(
+          Effect.tap(({ detached }) =>
+            Effect.logInfo("Detached a preflight's caller token from the Gateway", {
+              ...fields,
+              attachment: attachment.id,
+              detached,
+              reason: "The preflight read the harness's models, or failed to",
+            }),
+          ),
           Effect.tapError((error) =>
             Effect.logWarning("Could not detach a preflight's Gateway attachment; it expires", {
               ...fields,
@@ -426,7 +435,12 @@ export const gatewayAttachmentsFor = Effect.fn("SshExecutor.gatewayAttachmentsFo
           Effect.ensuring(Effect.sync(() => active.delete(attachment.id))),
         ),
     );
-    yield* Effect.logDebug("Attached a preflight's caller token to the Gateway", fields);
+    yield* Effect.logInfo("Attached a preflight's caller token to the Gateway", {
+      ...fields,
+      attachment: attachment.id,
+      expiresAt: DateTime.formatIso(attachment.expiresAt),
+      reason: "The harness lists the models that the Gateway's credential offers",
+    });
     return callerToken;
   });
 

@@ -68,64 +68,68 @@ const check = Effect.fn("ClaudeRuntime.check")(function* (brain: BrainSpec, targ
     );
 });
 
+/** Returns `error` without its cause, which has Claude Code's stderr. */
+const withoutCause = ({ operation, sessionId, message }: SessionOperationError) =>
+  SessionOperationError.make({ operation, sessionId, message, cause: undefined });
+
 /**
  * Lists the models that Claude Code offers on the worker, as a launch reads them. Starts Claude
  * Code in `/` without a prompt, tools, MCP servers, or hooks, so the read sends no model request.
  */
-const readModels = Effect.fn("ClaudeRuntime.readModels")(function* (
-  brain: BrainSpec,
-  target: ProbeTarget,
-  host: ChildHost,
-) {
-  yield* Effect.annotateCurrentSpan({ worker: target.worker, credential: target.credential });
-  const sdk = yield* ClaudeSdk;
-  const owner = yield* sdkProcessSpawner({
-    host,
-    cwd: "/",
-    sessionId: Option.none(),
-    environment: target.environment,
-  });
-  const input = new AsyncInput();
-  const query = yield* Effect.acquireRelease(
-    Effect.sync(() =>
-      sdk.open(
-        input,
-        {
-          cwd: "/",
-          env: { ...target.environment },
-          pathToClaudeCodeExecutable: "claude",
-          permissionMode: "dontAsk",
-          persistSession: false,
-          settings: { disableAllHooks: true },
-          settingSources: ["user"],
-          // A remote child without a session ID takes no environment, and the SDK adds only names
-          // for itself. The credential comes from the host's stdin environment.
-          spawnClaudeCodeProcess: (options) =>
-            owner.spawn(isRemoteHost(host) ? { ...options, env: {} } : options),
-          strictMcpConfig: true,
-          tools: [],
-        },
-        [],
+const readModels = Effect.fn("ClaudeRuntime.readModels")(
+  function* (brain: BrainSpec, target: ProbeTarget, host: ChildHost) {
+    yield* Effect.annotateCurrentSpan({ worker: target.worker, credential: target.credential });
+    const sdk = yield* ClaudeSdk;
+    const owner = yield* sdkProcessSpawner({
+      host,
+      cwd: "/",
+      sessionId: Option.none(),
+      environment: target.environment,
+    });
+    const input = new AsyncInput();
+    const query = yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        sdk.open(
+          input,
+          {
+            cwd: "/",
+            env: { ...target.environment },
+            pathToClaudeCodeExecutable: "claude",
+            permissionMode: "dontAsk",
+            persistSession: false,
+            settings: { disableAllHooks: true },
+            settingSources: ["user"],
+            // A remote child without a session ID takes no environment, and the SDK adds only names
+            // for itself. The credential comes from the host's stdin environment.
+            spawnClaudeCodeProcess: (options) =>
+              owner.spawn(isRemoteHost(host) ? { ...options, env: {} } : options),
+            strictMcpConfig: true,
+            tools: [],
+          },
+          [],
+        ),
       ),
-    ),
-    (query) =>
-      Effect.sync(() => {
-        input.end();
-        query.close();
-      }),
-  );
-  const models = yield* Effect.tryPromise({
-    try: () => query.supportedModels(),
-    catch: (cause) =>
-      SessionOperationError.make({
-        operation: "launch",
-        sessionId: Option.none(),
-        message: "Claude model discovery failed",
-        cause,
-      }),
-  }).pipe(Effect.catch((error) => owner.diagnose(error).pipe(Effect.flatMap(Effect.fail))));
-  return harnessModels(brain, anthropic, claudeModelNames(models));
-}, Effect.scoped);
+      (query) =>
+        Effect.sync(() => {
+          input.end();
+          query.close();
+        }),
+    );
+    const models = yield* Effect.tryPromise({
+      try: () => query.supportedModels(),
+      catch: (cause) =>
+        SessionOperationError.make({
+          operation: "launch",
+          sessionId: Option.none(),
+          message: "Claude model discovery failed",
+          cause,
+        }),
+    }).pipe(Effect.catch((error) => owner.diagnose(error).pipe(Effect.flatMap(Effect.fail))));
+    return harnessModels(brain, anthropic, claudeModelNames(models));
+  },
+  Effect.scoped,
+  Effect.mapError(withoutCause),
+);
 
 /** Serializes host-login checks with child startup; lock waits precede the probe deadline. */
 export const claudePreflight = Effect.gen(function* () {

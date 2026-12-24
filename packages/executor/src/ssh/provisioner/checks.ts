@@ -14,11 +14,21 @@ import {
   MachineCheck,
   WorkerCapabilityError,
   type ExecutorError,
+  type PreflightImage,
   type PreflightReport,
 } from "../../executor.ts";
 import { gatewayHolds, provisionedApiKey } from "../api-keys.ts";
 import { machineReuseOf, type SshMachine, type SshWorkerAddress } from "../model.ts";
 import type { SshWorkerEntry } from "../workers.ts";
+
+/** The machine preflight of `sshMachinePreflightFor`. */
+export type VerifyMachine = (
+  machine: SshMachine,
+  brains: ReadonlyArray<BrainSpec>,
+  maxConcurrentAttempts: number,
+  image: PreflightImage,
+  decisions: ReadonlyArray<BrainSpec>,
+) => Effect.Effect<PreflightReport, ExecutorError>;
 
 /**
  * Returns the error for the first brain in `brains` that can't authenticate on a machine without a
@@ -88,13 +98,7 @@ export const harnessCredentialGap = (
   return Option.none();
 };
 
-export const machineChecksFor = (
-  verify: (
-    machine: SshMachine,
-    brains: ReadonlyArray<BrainSpec>,
-    slots: number,
-  ) => Effect.Effect<PreflightReport, ExecutorError>,
-) => {
+export const machineChecksFor = (verify: VerifyMachine) => {
   const checkedOn = new WeakMap<SshWorkerAddress, number>();
   /**
    * Checks every reused machine before assignment; single-use machines use the configured interval.
@@ -103,6 +107,7 @@ export const machineChecksFor = (
   const checkMachine = Effect.fn("SshExecutor.checkMachine")(function* (
     machine: SshMachine,
     brains: ReadonlyArray<BrainSpec>,
+    decisions: ReadonlyArray<BrainSpec>,
   ) {
     const worker = machine.address.name;
     yield* Effect.annotateCurrentSpan({ worker, host: machine.shell.destination });
@@ -128,7 +133,7 @@ export const machineChecksFor = (
       "Checking a provisioned Worker machine: Git, memory, the Gateway, the container runtime, the container limits, and the harnesses",
       { worker, host: machine.shell.destination, brains: brains.length },
     );
-    const report = yield* verify(machine, brains, 1).pipe(
+    const report = yield* verify(machine, brains, 1, "pull", decisions).pipe(
       Effect.timeoutOrElse({
         duration: Duration.seconds(provisioner.provisioner.timings.sshWait),
         orElse: () =>
@@ -175,6 +180,7 @@ export const machineChecksFor = (
     return Option.some(
       MachineCheck.make({
         brains,
+        decisions,
         containerLimits: report.containerLimits,
         findings: report.findings,
         gatewayUpgrade: report.gatewayUpgrade,
