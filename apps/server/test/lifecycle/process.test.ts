@@ -33,7 +33,6 @@ import { stop } from "../../src/stop.ts";
 import {
   alive,
   FIXTURE,
-  freePort,
   instanceFolder,
   options,
   pid1OfAnotherUser,
@@ -45,6 +44,7 @@ import {
   services,
   startFixture,
 } from "./support.ts";
+import { freePort } from "../support/port.ts";
 
 registerLifecycleCleanup();
 

@@ -22,6 +22,7 @@ import { accessProblemNotice } from "@usine/orchestrator/operator";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { afterEach, assert, describe, it } from "@effect/vitest";
+import { freePort } from "./support/port.ts";
 import { Port, SERVER_HOST } from "../src/cli.ts";
 import { holdInstance } from "../src/instance/lock.ts";
 import {
@@ -124,18 +125,6 @@ const fakeOperatorApi = (
       server.listen({ host: SERVER_HOST, port: 0 }, resolve);
     });
     return (yield* Schema.decodeUnknownEffect(PortAddress)(server.address())).port;
-  });
-
-/** Returns a port that nothing listens on. */
-const closedPort = () =>
-  Effect.gen(function* () {
-    const port = yield* fakeOperatorApi([]);
-    const server = servers.pop();
-    yield* Effect.callback<void>((resume) => {
-      const resolve = () => resume(Effect.void);
-      server?.close(resolve);
-    });
-    return port;
   });
 
 const recordFor = (port: Port) =>
@@ -358,7 +347,7 @@ describe("usine status", () => {
   it.live("says that the runs are unavailable when the operator API doesn't answer", () =>
     Effect.gen(function* () {
       const directory = instanceFolder();
-      const port = yield* closedPort();
+      const port = yield* freePort;
       const report = yield* statusWhileHeld(directory, port);
       assert.isTrue(report.running);
       assert.match(report.lines.join("\n"), /runs {6}unavailable: /u);

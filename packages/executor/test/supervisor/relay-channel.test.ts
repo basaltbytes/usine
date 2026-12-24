@@ -17,7 +17,6 @@ import { assert, describe, it } from "@effect/vitest";
 import { ModelId } from "@usine/core/agent/brain";
 import { SupervisorLimits } from "@usine/core/worker";
 import {
-  type Cause,
   Clock,
   Deferred,
   Effect,
@@ -30,13 +29,13 @@ import {
   Queue,
   Result,
   Schedule,
-  Schema,
   Sink,
   Stream,
 } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { TestClock } from "effect/testing";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { freePort } from "../../../../tooling/test/port.mts";
 import { modelRelayServer, relayModelRequest } from "../../src/supervisor/model-relay.ts";
 import {
   bridgeMain,
@@ -84,17 +83,6 @@ const endless = (onCancel: () => void) =>
     ),
     { status: 200, headers: { "content-type": "text/event-stream" } },
   );
-
-const decodePort = Schema.decodeUnknownOption(Schema.Struct({ port: Schema.Int }));
-
-/** A loopback port that nothing listens on now. */
-const freePort = Effect.callback<{ readonly port: number }, Cause.NoSuchElementError>((resume) => {
-  const server = createNetServer();
-  server.listen(0, "127.0.0.1", () => {
-    const address = decodePort(server.address());
-    server.close(() => resume(Effect.fromOption(address)));
-  });
-});
 
 /** Connects to `port` on the loopback address, and resets the connection when the scope closes. */
 const dialLoopback = (port: number) =>
@@ -155,7 +143,7 @@ const hostRelay = (target: string) =>
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-main-" });
     const bridgeSocket = `${directory}/relay.sock`;
     const probeTarget = yield* holdFirstConnection(`${directory}/target.sock`, target);
-    const { port } = yield* freePort;
+    const port = yield* freePort;
     yield* spawner.spawn(
       ChildProcess.make("node", relayMainArguments(port, bridgeSocket, 10_000), {
         stdin: "ignore",
@@ -520,7 +508,7 @@ describe("the relay main and bridge, run on this host", () => {
       const fs = yield* FileSystem.FileSystem;
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-main-" });
       const path = `${directory}/relay.sock`;
-      const { port } = yield* freePort;
+      const port = yield* freePort;
       const [, script, ...argv] = relayMainArguments(port, path, 10_000);
       const paused = yield* Deferred.make<void>();
       const resumed = yield* Deferred.make<void>();

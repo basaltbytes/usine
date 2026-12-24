@@ -10,6 +10,7 @@ import { runCan, stateView } from "./support/can.ts";
 import { allowed, type Can, refused } from "@usine/core/can";
 import { jsonKey } from "@usine/core/json-key";
 import { webRequest } from "../../../tooling/test/http.mts";
+import { freePort } from "./support/port.ts";
 import { StepOutputNotFoundError } from "@usine/orchestrator/operator";
 import { RunSummaryView, AttemptSummaryView } from "@usine/api/run";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
@@ -60,7 +61,6 @@ import { LoopRuntimeState } from "@usine/engine/loop-control";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { TokenCount } from "@usine/core/agent/session";
 import { OperatorMessage, ParentTarget } from "@usine/core/attempt/channel";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 // Synchronous Node path callbacks retain the host platform’s path semantics.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -237,7 +237,6 @@ import { HttpRouter, FetchHttpClient } from "effect/http";
 import { HttpApiClient, type HttpApiEndpoint, type OpenApi } from "effect/http-api";
 import { beforeAll, afterAll, assert, describe, it } from "@effect/vitest";
 import { boundedDesk, overviewSummary, projectSummary, taskSummary } from "../src/changes/reads.ts";
-import { Port, SERVER_HOST } from "../src/cli.ts";
 import { apiRoutes, serverLayer, staticRoutes } from "../src/http.ts";
 import { responseCompression } from "../src/compression.ts";
 import { listenForStartup } from "../src/listener.ts";
@@ -2016,18 +2015,7 @@ describe("operator HTTP API", () => {
     "listens on 127.0.0.1 only and applies security headers to the assembled server",
     () =>
       Effect.gen(function* () {
-        const port = yield* Effect.callback<Port>((resume) => {
-          const resolve = (value: Port) => resume(Effect.succeed(value));
-          const probe = createServer();
-          probe.listen({ host: SERVER_HOST, port: 0 }, () => {
-            // Node event callbacks decode their arguments synchronously.
-            // @effect-diagnostics-next-line schemaSync:off
-            const { port: free } = Schema.decodeUnknownSync(Schema.Struct({ port: Port }))(
-              probe.address(),
-            );
-            probe.close(() => resolve(free));
-          });
-        });
+        const port = yield* freePort;
         const webRoot = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
           fileSystem.makeTempDirectory({
             directory: dirname(join(tmpdir(), "usine-web-")),

@@ -2,6 +2,7 @@
 import { jsonKey } from "@usine/core/json-key";
 import { FetchHttpClient } from "effect/http";
 import { webRequest } from "../../../tooling/test/http.mts";
+import { freePort } from "../../../tooling/test/port.mts";
 import { NodeFileSystem } from "@effect/platform-node";
 // Test registration reads the installed release before fixtures run.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -15,7 +16,6 @@ import { once } from "node:events";
 // The Node server adapter requires native HTTP server and connection types.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { createServer as createRegistry } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 // Synchronous Node path callbacks retain the host platform’s path semantics.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -333,28 +333,6 @@ it.live.each([
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
-const freePort = () =>
-  (() => {
-    const completion = Deferred.makeUnsafe<number>();
-    const resolve = (value: number) => {
-      Deferred.doneUnsafe(completion, Effect.succeed(value));
-    };
-    const reject = (error: Error) => {
-      Deferred.doneUnsafe(completion, Effect.die(error));
-    };
-    const listener = createServer();
-    listener.on("error", reject);
-    listener.listen(0, "127.0.0.1", () => {
-      // Node event callbacks decode their arguments synchronously.
-      // @effect-diagnostics-next-line schemaSync:off
-      const address = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Finite }))(
-        listener.address(),
-      );
-      listener.close(() => resolve(address.port));
-    });
-    return Deferred.await(completion);
-  })();
-
 it.live(
   "starts the scaffolded folder detached in setup mode with one empty revision and resumes it",
   () =>
@@ -370,7 +348,7 @@ it.live(
         ),
       );
       yield* Effect.promise(() => f.create(f.folder));
-      const port = yield* freePort();
+      const port = yield* freePort;
       const args = ["up", "--detach", "--port", String(port), "--allow-volatile-instance"];
       yield* Effect.promise(() => f.usine(...args));
       const token = (yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
@@ -456,7 +434,7 @@ it.live(
         assert.equal(actual, expected, relative);
       }
 
-      const port = yield* freePort();
+      const port = yield* freePort;
       const args = ["up", "--detach", "--port", String(port), "--allow-volatile-instance"];
       yield* Effect.promise(() => f.usine(...args));
       yield* Effect.promise(() => f.usine("stop"));
