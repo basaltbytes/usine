@@ -15,6 +15,10 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
+    "./activity": {
+      "types": "./dist/activity.d.ts",
+      "default": "./dist/activity.js"
+    },
     "./check-run": {
       "types": "./dist/check-run.d.ts",
       "default": "./dist/check-run.js"
