@@ -34,10 +34,12 @@ import {
   MessageBody,
   MessageSequence,
   posted,
+  restartTurn,
   resumePoint,
   startTurn,
   StoredAttachment,
   succeedTurn,
+  Turn,
   turnGrants,
   PostedWithSession,
   TurnError,
@@ -209,6 +211,24 @@ it("resumes from the last saved session with the usage of the last ended turn", 
   assert.deepStrictEqual(resumePoint(turns), { session: Option.some(first), usage: usage(25) });
   assert.deepStrictEqual(resumePoint([]), { session: Option.none(), usage: Option.none() });
 });
+
+it.effect("keeps the record of a new harness session when the turn fails and is stored", () =>
+  Effect.gen(function* () {
+    const codec = Schema.toCodecJson(Turn);
+    const started = running("t1", 1);
+    const failure = TurnError.make({ message: "The harness did not start" });
+    for (const [turn, restarted] of [
+      [restartTurn(started), true],
+      [started, undefined],
+    ] as const) {
+      const failed = failTurn(turn, at(2), failure, usage(10));
+      const stored = yield* Schema.encodeEffect(codec)(failed);
+      const restored = yield* Schema.decodeEffect(codec)(stored);
+      assert.strictEqual(restored.restarted, restarted);
+      assert.deepStrictEqual(restored, failed);
+    }
+  }),
+);
 
 it("gives a turn only read on its scope, and nothing without read", () => {
   const alpha = ProjectScope.make({ project: ProjectId.make("alpha") });
