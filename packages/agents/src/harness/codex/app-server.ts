@@ -101,9 +101,7 @@ const appServerArgs = (client: CodexClient) => [
   repositoryTrustOverride(client.cwd),
   // Every thread sets its own sandbox, so the full-access default only skips the startup check of
   // the Linux sandbox, which warns on each start in a container without user namespaces.
-  ...(client.confined === true
-    ? confinedConfigArgs
-    : ["-c", 'sandbox_mode="danger-full-access"']),
+  ...(client.confined === true ? confinedConfigArgs : ["-c", 'sandbox_mode="danger-full-access"']),
   ...codexConfigArgs,
   ...sandboxBaseUrlOverride(client.environment),
   ...(client.host._tag === "LocalProcess" && client.confined !== true

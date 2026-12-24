@@ -30,9 +30,8 @@ export const claudeInspection = Effect.gen(function* () {
     );
     return decodeClaudeAuthentication(stdout).pipe(
       Option.filter(({ loggedIn, apiProvider }) => loggedIn && apiProvider === "firstParty"),
-      Option.map(
-        ({ authMethod, subscriptionType }): SignInLabel =>
-          authMethod === "api_key" ? API_KEY_SIGN_IN : planLabel("Claude", subscriptionType ?? ""),
+      Option.map(({ authMethod, subscriptionType }): SignInLabel =>
+        authMethod === "api_key" ? API_KEY_SIGN_IN : planLabel("Claude", subscriptionType ?? ""),
       ),
     );
   });
@@ -76,9 +75,7 @@ export const claudeInspection = Effect.gen(function* () {
       target,
       Effect.gen(function* () {
         const label = yield* signIn(target);
-        return Option.isNone(label)
-          ? signedOut
-          : { signIn: label, models: yield* models(target) };
+        return Option.isNone(label) ? signedOut : { signIn: label, models: yield* models(target) };
       }).pipe(logins.withLock(claude.id, target.worker, target.machine)),
     ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
 });

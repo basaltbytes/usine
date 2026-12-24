@@ -14,7 +14,10 @@ const SearchInput = Schema.Struct({
   path: Schema.optionalKey(Schema.String),
   glob: Schema.optionalKey(Schema.String),
 });
-const GlobInput = Schema.Struct({ path: Schema.optionalKey(Schema.String), pattern: Schema.String });
+const GlobInput = Schema.Struct({
+  path: Schema.optionalKey(Schema.String),
+  pattern: Schema.String,
+});
 const decodeRead = Schema.decodeUnknownOption(ReadInput);
 const decodeSearch = Schema.decodeUnknownOption(SearchInput);
 const decodeGlob = Schema.decodeUnknownOption(GlobInput);

@@ -164,7 +164,11 @@ describe("a supervisor session on a member's computer", () => {
         Effect.provide(registry("codex", codexRuntime).pipe(Layer.provide(appServer))),
       );
       const thread = yield* Schema.decodeUnknownEffect(
-        Schema.Struct({ sandbox: Schema.String, approvalPolicy: Schema.String, config: Schema.Json }),
+        Schema.Struct({
+          sandbox: Schema.String,
+          approvalPolicy: Schema.String,
+          config: Schema.Json,
+        }),
       )(requests.get("thread/start"));
       assert.strictEqual(thread.sandbox, "read-only");
       assert.strictEqual(thread.approvalPolicy, "never");

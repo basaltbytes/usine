@@ -20,7 +20,10 @@ const signInOf = (response: Schema.Json): Option.Option<SignInLabel> =>
         ? Option.some(API_KEY_SIGN_IN)
         : type === "chatgpt"
           ? Option.some(
-              planLabel("ChatGPT", planType === undefined || planType === "unknown" ? "" : planType),
+              planLabel(
+                "ChatGPT",
+                planType === undefined || planType === "unknown" ? "" : planType,
+              ),
             )
           : Option.none(),
     ),

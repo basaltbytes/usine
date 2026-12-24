@@ -124,10 +124,7 @@ export type ConfigReadParams = typeof ConfigReadParams.Type;
 /** The part of the effective configuration that names the member's MCP servers. */
 export const ConfigReadResponse = Schema.Struct({
   config: Schema.Struct({
-    mcp_servers: Schema.Record(Schema.String, Schema.Json).pipe(
-      Schema.NullOr,
-      Schema.optionalKey,
-    ),
+    mcp_servers: Schema.Record(Schema.String, Schema.Json).pipe(Schema.NullOr, Schema.optionalKey),
   }),
 });
 
@@ -211,10 +208,7 @@ export const TurnStartParams = Schema.Struct({
   sandboxPolicy: Schema.Union([
     Schema.Struct({ type: Schema.Literal("dangerFullAccess") }),
     Schema.Struct({ type: Schema.Literal("readOnly"), networkAccess: Schema.Literal(false) }),
-  ]).pipe(
-    Schema.NullOr,
-    Schema.optionalKey,
-  ),
+  ]).pipe(Schema.NullOr, Schema.optionalKey),
   effort: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   /** The JSON Schema that constrains the turn's final assistant message. */
   outputSchema: Schema.optionalKey(Schema.Json),

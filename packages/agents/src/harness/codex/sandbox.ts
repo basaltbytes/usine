@@ -14,9 +14,7 @@ export const isConfined = (spec: SessionSpec): boolean =>
   spec.admitted.context.placement === "computer";
 
 /** Returns the sandbox of every turn of `spec`: read-only without network access, or none. */
-export const turnSandbox = (
-  spec: SessionSpec,
-): NonNullable<TurnStartParams["sandboxPolicy"]> =>
+export const turnSandbox = (spec: SessionSpec): NonNullable<TurnStartParams["sandboxPolicy"]> =>
   isConfined(spec) ? { type: "readOnly", networkAccess: false } : { type: "dangerFullAccess" };
 
 /**
