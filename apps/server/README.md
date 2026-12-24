@@ -249,6 +249,14 @@ Browser sessions use an `HttpOnly`, `SameSite=Strict` cookie, with `Secure` on H
 
 The Overview’s worker utilization uses stored configuration revisions to account for slot changes over the selected window. Revision 1 supplies the slot count before recorded history. Statistics Details also clarifies that repeated successful rebase runs count against first time right.
 
+## Supervisor turns on a member's computer
+
+`src/computers/` serves a member's computers: `GET /api/computers` and its operations, the WebSocket at `/api/computers/link`, and the sources of open turns at `/api/computers/:computer/sources/:owner/:repository/:revision`. `linkAccess` accepts only a device token with all of its member's access. The link checks the token again at each ping, every 15 seconds, and closes when it was revoked or changed. A side that hears nothing for 45 seconds closes the link.
+
+`src/computer/` is the other end, `usine computer <instance-url>`, which the desktop app or a member starts. It reads the token from standard input and never writes it. `src/computer/turns.ts` opens a seat for each turn, runs the harness, and forwards tool calls to the instance. One turn of a conversation runs at a time, and all of them stop when the link closes.
+
+`test/computer/computer.test.ts` starts a server and a `usine computer` process with `test/fixtures/codex.mjs`, a Codex app-server that answers from the prompt. It covers a turn's events, usage, and place, a permission request, waiting, moving, a killed process, another member's message, and a protocol mismatch.
+
 ## Test storage
 
 Tests that pass a port to another process take it from the shared [test port helper](../../tooling/test/port.mts), never from a closed port-0 listener.

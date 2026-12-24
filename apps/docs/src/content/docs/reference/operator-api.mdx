@@ -231,7 +231,7 @@ The task views (see [Views](#views)) include metadata for stored [step outputs](
 
 ## Conversations
 
-Members interact with the [supervisor](/reference/configuration/settings/#supervisor) through scoped conversations (instance or project), visible to anyone with `read` access on that scope (returning HTTP 404 `conversation.not_found` otherwise). Starting a conversation, posting, and canceling require `operate` on the scope (or instance `admin` when `placement` is `host`) and a ready supervisor.
+Members interact with the [supervisor](/reference/configuration/settings/#supervisor) through scoped conversations (instance or project), visible to anyone with `read` access on that scope (returning HTTP 404 `conversation.not_found` otherwise). Starting a conversation, posting, and canceling require `operate` on the scope. A turn on the instance also needs a ready supervisor, and instance `admin` when `placement` is `host`. A turn on the [member's own computer](#supervisor-turns-on-a-computer) needs neither.
 
 - `GET /api/conversations/status` reports `ready` or `setup-required` with a reason, `placement` (`host` on local-worker instances, else `container`), `tools` (`all` or `read`), and any caller `refusal`.
 - `POST /api/conversations` creates a thread with a scope, optional `anchor` (`kind` and `reference`, indexed by SHA-256 `key`), optional title, and initial message. `GET /api/conversations` lists readable threads sorted by `lastActivity` (filtering by `?anchor=<key>` when given), including `preview` and per-member `unread` and `archived`. Both are null for a credential without a member. The list includes the archived threads.
@@ -242,6 +242,17 @@ Members interact with the [supervisor](/reference/configuration/settings/#superv
 - `GET /api/conversations/:conversation/events?after=<sequence>` streams up to 200 session events per page. A `ReasoningOutput` event contains the session and the full reasoning text the harness supplied in `text`. Assistant messages use `TextOutput`.
 
 Each posted message queues one sequential turn whose read-only token mirrors the posting member's permissions and operation ceiling. Any call requiring `operate`, `maintain`, or `admin` becomes a permission request unless covered by a standing grant.
+
+### Supervisor turns on a computer
+
+A member can run their turns on [their own computer](/guides/run-the-supervisor-on-your-computer/), which keeps a WebSocket open to the instance through [`usine computer`](/reference/cli/#usine-computer).
+
+- `GET /api/computers` lists the calling member's computers with `id`, `name`, `connected`, `lastSeen`, and the last report of each harness in `harnesses`: `found`, `version`, `minimumVersion`, `meetsMinimum`, `signedIn`, `signIn`, and `models`. `POST /api/computers/:computer/check` asks the computer for a new report.
+- `PUT /api/computers/:computer/name` with `{"name": "Laptop"}` renames a computer, and `DELETE /api/computers/:computer` closes its connection and removes it.
+- `place` in a message is `{"_tag": "Instance"}` or `{"_tag": "Computer", "computer", "brain": {"harness", "model", "effort"}}`. It applies to that message's turn and the later ones. Without it, a new conversation runs on the instance. Another member's computer returns HTTP 404 `conversation.computer_not_found`.
+- Each turn has `place`, where it runs, and `ranOn`, where it ran, with `place` (`instance` or `computer`), `computer`, `member`, and `signIn`. `ranOn` is null until the turn starts.
+- A turn whose computer isn't connected has the state `Waiting`, with `computer`, `name`, and `since`. `POST /api/conversations/:conversation/turns/:turn/move` moves it to the instance, and returns HTTP 409 `conversation.turn_not_waiting` for a turn in another state.
+- A turn that reaches a usage limit fails with `failure` set to `{"_tag": "LimitReached", "message", "resetsAt"}`. `resetsAt` is null when the harness reported no time.
 
 ### Conversation attachments
 

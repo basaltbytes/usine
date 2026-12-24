@@ -28,6 +28,12 @@ For each worker kind, the durable session binds the prepared workspace’s `RunS
 
 `hostPlacementLayer({ worker, root })` provides the `SupervisorPlacement` of an instance with a local worker: each turn's seat is a `LocalProcess` on the `host-login` route, with the environment that local attempts get and the login lock of the local worker `worker`, and it requires `Harnesses` and `FileSystem`. A conversation's working directory, `<root>/<sha256>/workspace`, is the same on every turn; `open` copies each source there at `<owner>/<repo>`, sharing blocks where the file system can clone them, and closing the scope removes everything there but `.usine`. Its turns keep all the harness's tools (`tools` is `all`), so `refusal(grants)` refuses every member who isn't an instance admin. `brainUnavailable(brain)` runs the preflight of local attempts on this host for the brain and keeps a pass for five minutes and a failure for 30 seconds. `save` does nothing: the harness keeps its own sessions. The seat reopens the saved session only when that session ran in the same working directory.
 
+## Supervisor on a member's computer
+
+`makeComputerSeats({ root, binaries })` opens the seats of `usine computer`, with the same `LocalProcess`, login lock, and working directories as the host placement. The harness only reads there. Its environment is the allowlist of local attempts without the model keys and base URLs, with the `PATH` of the member's login shell. `binaries` sets the path of a harness instead of the one on `PATH`. `inspect` reports each harness without a model call.
+
+`makeSourceDownloads(root, read)` keeps one exported tree per repository and revision. `hold(repository, revision)` downloads the archive once, however many turns ask for it, and keeps the tree until the scope closes. It also removes the repository's other revisions, except those that a turn holds.
+
 ## Supervisor sandbox
 
 `@usine/executor/supervisor` provides one container per supervisor turn on the orchestrator host. `containerSandboxLayer({ root, image, runtime, route, limits, imagePullTimeout, configured })` finds Podman, then Docker, unless `runtime` names one, and requires `ConversationHomes`; `fileHomesLayer(directory)` provides it with one file per conversation.

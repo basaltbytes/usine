@@ -53,6 +53,21 @@ The local admin token is stored in `.usine/admin-token` (owner-only, mode `0600`
 
 Health, sign-in, `/api/openapi.json`, and `/api/version` are public; all other operator routes require authentication. Plugin webhook routes, `POST /webhooks/<plugin>` such as `/webhooks/github`, require no operator token: each verifies a delivery's signature with the secret that the plugin's entry maps (see [Webhooks](/reference/configuration/plugins/#webhooks)). See [Sign in to an instance](/guides/sign-in/) and [Grant member access](/guides/manage-members/).
 
+## Supervisor turns on a member's computer
+
+A member can [run supervisor turns on their own computer](/guides/run-the-supervisor-on-your-computer/):
+
+| Action | Who can do it |
+| --- | --- |
+| Connect a computer | A member with their own device token that has all of the member's access. The instance refuses a browser session, the local admin token, and a token with narrower scopes or an operation ceiling. It closes the connection when the token is revoked, expires, or changes. |
+| List, rename, check, or remove a computer | Its own member only. For everyone else, including instance admins, the computer doesn't exist (HTTP 404 `conversation.computer_not_found`). |
+| Run a turn on a computer | Its own member only, with `operate` on the conversation's scope. A message from another member, an event turn, or a turn that no member posted runs on the instance. |
+| Cancel a waiting or running turn | A member with `operate` on the conversation's scope. |
+| Move a waiting turn to the instance | A member with `operate` on the scope who can also post to the instance's supervisor. If that supervisor runs on the host, this needs instance `admin`. |
+| Download a repository's source | The computer of an open turn that reads that repository, at the turn's revision. |
+
+A turn's tool calls run on the instance with the posting member's access, wherever the harness runs.
+
 ## Personal identity
 
 With [`github.identity: personal`](/reference/configuration/settings/#github-identity), usine acts on GitHub as the account of your token, and access follows that account:

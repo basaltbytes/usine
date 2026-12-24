@@ -8,7 +8,7 @@ Ask the supervisor about runs, tasks, and repository source code for a project o
 ## Prerequisites
 
 - A configured [supervisor](/reference/configuration/settings/#supervisor) (set up in `/setup` or via `usine config edit settings instance`). On an instance with a local worker, the supervisor runs on the orchestrator host using the local harness login (no container runtime required) and only instance admins can post messages. Without a local worker, the supervisor runs in a sandbox container and needs Docker or Podman plus a model credential on a gateway or in **Instance > Settings** (**Provider connections**) or via [`usine login`](/reference/cli/#usine-login-and-usine-logout). See [Supervisor placement](/reference/configuration/settings/#supervisor-placement) and [Host requirements](/reference/configuration/settings/#host-requirements).
-- Project operator access or higher to post (instance admin on instances with a local worker); project viewers can read project conversations.
+- Project operator access or higher to post (instance admin on instances with a local worker, except for turns on your own computer); project viewers can read project conversations.
 - With [`web_pages: essential`](/reference/configuration/settings/#web-pages), the supervisor inbox and **Conversations** appear only while the supervisor status is **Ready**.
 
 ## Procedure
@@ -20,7 +20,9 @@ Ask the supervisor about runs, tasks, and repository source code for a project o
 3. Follow the response as Markdown renders during the turn. While the turn runs, its status shows the latest line of reasoning when available. Expand a summary to read the full reasoning text the harness supplied and see the tool calls in order. The summary names operations and their targets, such as a task number or lane, and shows how many calls failed. Expand a call to see its full subject, input, and output. Select **Raw details** for the recorded payloads.
 4. Post follow-up messages in the same thread; messages sent while a turn is active queue and run in order.
 
-To stop an active turn, clear the input box and select the square **Stop** button. To cancel a queued turn, select **Cancel turn** on its row and confirm.
+To run your turns on your own computer with your Claude Code or Codex sign-in, see [Run the supervisor on your computer](/guides/run-the-supervisor-on-your-computer/). A turn that shows **Waiting for `<computer>` to connect** starts when that computer connects.
+
+To stop an active turn, clear the input box and select the square **Stop** button. To cancel a queued or waiting turn, select **Cancel turn** on its row and confirm.
 
 ## Attach images and files
 
@@ -115,7 +117,7 @@ Open the header inbox or **Conversations** in the sidebar to see threads sorted 
 
 The header shows how many conversations have unread activity for you. Opening a conversation marks it read. When you return to another tab or window, the header and any open inbox refresh your unread state. While live updates are connected, an idle conversation makes no periodic requests. When the conversation changes, the page fetches only events after the last one it received.
 
-If an orchestrator restart interrupts a turn, it displays **The orchestrator restarted during the turn**; resend your message to retry. If the inbox shows **Supervisor not set up**, check the displayed reason (such as a missing harness login or container runtime) at `/setup`. See [Conversations](/reference/operator-api/#conversations) in the API reference.
+If an orchestrator restart interrupts a turn, it displays **The orchestrator restarted during the turn**; resend your message to retry. If the harness reaches a usage limit, the failed turn shows the harness's message, and when the limit resets if the harness reported it. If the inbox shows **Supervisor not set up**, check the displayed reason (such as a missing harness login or container runtime) at `/setup`. See [Conversations](/reference/operator-api/#conversations) in the API reference.
 
 ## Archive and filter conversations
 
