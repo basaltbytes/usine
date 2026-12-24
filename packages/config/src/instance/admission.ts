@@ -2,18 +2,29 @@ import {
   admitBrain,
   AdmissionContext,
   admitSupervisor,
+  type BrainRefused,
   catalog,
   codingAgent,
   type HarnessCatalog,
 } from "@usine/agents/harness";
 import { BrainSpec, type Harness, ModelId } from "@usine/core/agent/brain";
-import { Option, Result } from "effect";
+import { Array as Arr, Option, Result } from "effect";
 import type { AgentFile } from "../agent.ts";
 import type { UsineConfig } from "../factory.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
 
-/** Returns the refusal of each agent's brain on each worker that can't run it, with its problem. */
-export const brainRefusals = (config: UsineConfig, agents: ReadonlyArray<AgentFile>) =>
+/** The refusal of an agent's brain on a worker that can't run it. */
+export interface BrainRefusal {
+  readonly agent: AgentFile["name"];
+  readonly worker: UsineConfig["workers"][number]["name"];
+  readonly missing: BrainRefused["missing"];
+  readonly problem: ConfigFileError;
+}
+
+const brainRefusals = (
+  config: UsineConfig,
+  agents: ReadonlyArray<AgentFile>,
+): Array<BrainRefusal> =>
   agents.flatMap((file) =>
     config.workers.flatMap((worker) => {
       const brain = file.agent.brain;
@@ -67,17 +78,19 @@ export const brainAdmissionProblems = (
 ): Array<ConfigFileError> => brainRefusals(config, agents).map(({ problem }) => problem);
 
 /**
- * Returns `brainAdmissionProblems` without those of an agent refused only for its model's
- * provider. Earlier versions stored such agents, so a stored configuration that holds one still
- * loads, and the agent fails worker preflight.
+ * Splits the refusals of the configured agents on every worker into those that a stored
+ * configuration tolerates and those that reject it. A refusal only for the agent's model is
+ * tolerated: earlier versions stored such agents, so the configuration still loads, and the agent
+ * fails worker preflight.
  */
-export const storedBrainAdmissionProblems = (
-  config: UsineConfig,
-  agents: ReadonlyArray<AgentFile>,
-): Array<ConfigFileError> =>
-  brainRefusals(config, agents).flatMap(({ missing, problem }) =>
-    missing.every(({ capability }) => capability === "model-provider") ? [] : [problem],
+export const storedBrainRefusals = (config: UsineConfig, agents: ReadonlyArray<AgentFile>) => {
+  const [tolerated, rejected] = Arr.partition(brainRefusals(config, agents), (refusal) =>
+    refusal.missing.every(({ capability }) => capability === "model-provider")
+      ? Result.succeed(refusal)
+      : Result.fail(refusal),
   );
+  return { tolerated, rejected };
+};
 
 /**
  * Checks `brain` as the instance's supervisor. The supervisor runs on the orchestrator with the

@@ -819,7 +819,7 @@ it.live("reverts a revision over a history that holds an exe.dev worker", () =>
 );
 
 it.live(
-  "warns on each read of a stored agent whose harness doesn't list its model's provider",
+  "warns on each read of a stored agent whose model names an unlisted provider or no model",
   () =>
     Effect.gen(function* () {
       const sqlite = SqliteClient.layer({ filename: ":memory:" });
@@ -864,22 +864,34 @@ workers:
       yield* read;
       expect(warnings).toEqual([]);
 
-      // Earlier versions saved the agent with a provider that OpenCode doesn't list.
-      yield* sql`UPDATE usine_configuration_entities SET value = replace(value, 'gpt-test', 'anthropic/claude-x') WHERE key = 'agent:developer'`;
-      const { instance: loaded } = yield* read;
-      assert(Option.isSome(loaded));
-      expect(loaded.value.agents.map(({ model }) => model)).toEqual(["anthropic/claude-x"]);
-      expect(warnings).toEqual([
-        [
-          "Loaded a stored agent whose harness doesn't list its model's provider; usine refuses every save until you change its model or harness, or remove it",
-          {
-            revision: 1,
-            agent: "developer",
-            worker: "pool",
-            message:
-              'Agent "developer" on worker "pool": opencode cannot run as coding-agent at container: lacks model-provider (OpenCode has no provider "anthropic" for the model "anthropic/claude-x". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.)',
-          },
-        ],
-      ]);
+      // Earlier versions saved the agent with either model.
+      const rejected = [
+        {
+          model: "anthropic/claude-x",
+          reason:
+            'OpenCode has no provider "anthropic" for the model "anthropic/claude-x". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.',
+        },
+        { model: "openai/", reason: 'The model "openai/" names no model after its provider' },
+      ];
+      let stored = "gpt-test";
+      for (const { model, reason } of rejected) {
+        yield* sql`UPDATE usine_configuration_entities SET value = replace(value, ${stored}, ${model}) WHERE key = 'agent:developer'`;
+        stored = model;
+        warnings.length = 0;
+        const { instance: loaded } = yield* read;
+        assert(Option.isSome(loaded));
+        expect(loaded.value.agents.map((agent) => agent.model)).toEqual([model]);
+        expect(warnings).toEqual([
+          [
+            "Loaded a stored agent whose model the harness rejects; usine refuses every save until you change its model or harness, or remove it",
+            {
+              revision: 1,
+              agent: "developer",
+              worker: "pool",
+              message: `Agent "developer" on worker "pool": opencode cannot run as coding-agent at container: lacks model-provider (${reason})`,
+            },
+          ],
+        ]);
+      }
     }).pipe(Effect.scoped, Effect.timeout("10 seconds")),
 );
