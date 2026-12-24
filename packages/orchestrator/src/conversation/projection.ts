@@ -5,6 +5,7 @@ import {
   MessageSequence,
   type Turn,
 } from "@usine/core/conversation";
+import { coreMessage } from "@usine/api/messages";
 import { Option, Schema } from "effect";
 import { isGrantable } from "../operator/operations/permissions.ts";
 import type { GrantEntry, RequestEntry } from "./permissions/permissions.ts";
@@ -24,6 +25,23 @@ import {
   StandingGrantView,
 } from "@usine/api/conversation";
 
+/**
+ * Returns the notice of a turn that had no session to reopen, or null for another turn and while
+ * a running turn's new session isn't confirmed.
+ */
+const restartNotice = ({ restarted, state }: Turn) => {
+  switch (restarted) {
+    case undefined:
+      return null;
+    case "starting":
+      return state._tag === "Running" ? null : coreMessage("conversation.session_unconfirmed", {});
+    case "replayed":
+      return coreMessage("conversation.session_restarted", {});
+    case "omitted":
+      return coreMessage("conversation.session_restarted_without_messages", {});
+  }
+};
+
 /** Returns the API view of `turn`. */
 export const turnView = (turn: Turn): typeof TurnView.Type => ({
   id: turn.id,
@@ -33,6 +51,7 @@ export const turnView = (turn: Turn): typeof TurnView.Type => ({
   reply: turn.reply,
   queuedAt: turn.queuedAt,
   state: turn.state,
+  notice: restartNotice(turn),
 });
 
 const isText = Schema.is(Schema.String);

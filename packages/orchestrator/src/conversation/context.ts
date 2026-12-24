@@ -34,11 +34,11 @@ const grantText = ({ permission, scope }: PermissionGrant) =>
 // Encoding a string or a JSON value as JSON can't fail.
 const jsonString = (value: string) =>
   Schema.encodeEffect(Schema.fromJsonString(Schema.String))(value).pipe(Effect.orDie);
-const jsonText = (value: Schema.Json) =>
+export const jsonText = (value: Schema.Json) =>
   Schema.encodeEffect(Schema.fromJsonString(Schema.Json))(value).pipe(Effect.orDie);
 
 /** `json` with every `<` escaped, so that data can't close the data block. */
-const fenced = (json: string) => json.replaceAll("<", "\\u003c");
+export const fenced = (json: string) => json.replaceAll("<", "\\u003c");
 
 /** The most characters of outcome JSON that one turn's context carries. */
 export const OUTCOMES_LIMIT = 48_000;

@@ -366,21 +366,51 @@ export class Canceled extends Schema.TaggedClass<
 export const TurnState = Schema.Union([Queued, Running, Succeeded, Failed, Canceled]);
 export type TurnState = typeof TurnState.Type;
 
+/**
+ * What a turn that couldn't reopen the conversation's session did with the earlier messages:
+ *
+ * - `starting`: the harness hasn't confirmed the new session, so they might not have been sent.
+ * - `replayed`: the new session started with them.
+ * - `omitted`: the new session started without them, because none fit its first prompt.
+ */
+export const SessionRestart = Schema.Literals(["starting", "replayed", "omitted"]);
+export type SessionRestart = typeof SessionRestart.Type;
+
+const hasStarted = (state: TurnState) =>
+  state._tag === "Canceled" ? Option.isSome(state.startedAt) : state._tag !== "Queued";
+
 /** One run of the supervisor that answers one member message. */
 export class Turn extends Schema.Class<Turn, Brand.Brand<"@usine/core/conversation/Turn">>(
   "Conversation/Turn",
-)({
-  id: TurnId,
-  conversation: ConversationId,
-  member: TurnMember,
-  credential: PostingCredential,
-  /** The member message that the turn answers. */
-  message: MessageSequence,
-  /** The format that the member asked the answer to use. */
-  reply: MessageFormat,
-  queuedAt: Schema.DateTimeUtc,
-  state: TurnState,
-}) {}
+)(
+  Schema.Struct({
+    id: TurnId,
+    conversation: ConversationId,
+    member: TurnMember,
+    credential: PostingCredential,
+    /** The member message that the turn answers. */
+    message: MessageSequence,
+    /** The format that the member asked the answer to use. */
+    reply: MessageFormat,
+    queuedAt: Schema.DateTimeUtc,
+    /** Set when the conversation had earlier messages and the turn had no session to reopen. */
+    restarted: Schema.optional(SessionRestart),
+    state: TurnState,
+  }).check(
+    Schema.makeFilter(
+      ({ restarted, state }) =>
+        restarted === undefined ||
+        hasStarted(state) ||
+        "A turn that never started can't have a new harness session",
+    ),
+    Schema.makeFilter(
+      ({ restarted, state }) =>
+        restarted !== "starting" ||
+        state._tag !== "Succeeded" ||
+        "A turn that succeeded can't have an unconfirmed harness session",
+    ),
+  ),
+) {}
 
 export type QueuedTurn = Turn & { readonly state: Queued };
 export type RunningTurn = Turn & { readonly state: Running };
@@ -400,6 +430,10 @@ const withState = <S extends TurnState>(turn: TurnFields, state: S) =>
 
 export const startTurn = (turn: QueuedTurn, at: DateTime.Utc): RunningTurn =>
   withState(turn, Running.make({ startedAt: at }));
+
+/** Records what `turn` did with the earlier messages in a new harness session. */
+export const restartTurn = (turn: RunningTurn, restarted: SessionRestart): RunningTurn =>
+  withState({ ...turn, restarted }, turn.state);
 
 export const succeedTurn = (
   turn: RunningTurn,

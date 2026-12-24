@@ -31,8 +31,10 @@ import {
   MessageSequence,
   type QueuedTurn,
   Reply,
+  restartTurn,
   resumePoint,
   type RunningTurn,
+  type SessionRestart,
   startTurn,
   succeedTurn,
   type Turn,
@@ -65,9 +67,10 @@ import { CurrentInstance } from "../current-instance/current-instance.ts";
 import { visibleRepository } from "../operator/access.ts";
 import { TurnAccess } from "./access.ts";
 import { type TurnInput, turnPrompt } from "./context.ts";
+import { earlierMessages, earlierPart } from "./earlier.ts";
 import { Conversations, SupervisorSourceTrees } from "./service.ts";
 import { Permissions } from "./permissions/permissions.ts";
-import { ConversationStore } from "./store.ts";
+import { ConversationStore, type ConversationStoreError, type TurnConflict } from "./store.ts";
 import {
   type ConversationRecord,
   lastActivity,
@@ -228,12 +231,17 @@ export const conversationsLayer = Layer.effect(
 
     /**
      * Runs `running` on the instance's supervisor placement with the member's access and passes each
-     * session event to `observe`. Returns the answer and the source that the turn read. Interrupting
-     * it stops the session and releases its seat.
+     * session event to `observe`. A turn that starts a new harness session after earlier messages
+     * sends them again: it runs `recordRestart` before the session opens, and again once the harness
+     * reports the session. Returns the answer and the source that the turn read. Interrupting it
+     * stops the session and releases its seat.
      */
     const execute = (
       record: ConversationRecord,
       running: RunningTurn,
+      recordRestart: (
+        restarted: SessionRestart,
+      ) => Effect.Effect<void, ConversationStoreError | TurnConflict>,
       observe: (event: AgentSessionEvent) => Effect.Effect<void>,
     ) =>
       Effect.gen(function* () {
@@ -311,7 +319,7 @@ export const conversationsLayer = Layer.effect(
             }),
           )
           .pipe(Effect.mapError(unavailable));
-        const prompt = yield* turnPrompt({
+        const current = yield* turnPrompt({
           persona: supervisorPersona,
           member: running.member,
           grants: member.grants,
@@ -328,18 +336,62 @@ export const conversationsLayer = Layer.effect(
             "Starting a new supervisor session: the conversation has no saved state",
             { conversation: conversation.id, turn: running.id },
           );
+        const saved = seat.restored ? resume.session : Option.none();
+        const earlier = Option.isSome(saved) ? [] : earlierMessages(record, running);
+        const replay = yield* earlierPart(earlier);
+        const storeRestart = (restarted: SessionRestart) =>
+          recordRestart(restarted).pipe(
+            Effect.tapError((error) =>
+              Effect.logError("The turn's new session could not be recorded", {
+                conversation: conversation.id,
+                turn: running.id,
+                restarted,
+                error: error._tag,
+              }),
+            ),
+          );
+        if (Option.isSome(replay)) {
+          const { sent, leftOut } = replay.value;
+          yield* Effect.annotateCurrentSpan({ earlierSent: sent, earlierLeftOut: leftOut });
+          yield* Effect.logInfo("Starting a new supervisor session with the earlier messages", {
+            conversation: conversation.id,
+            turn: running.id,
+            sent,
+            leftOut,
+          });
+          yield* storeRestart("starting").pipe(
+            Effect.mapError(() => stopped("usine couldn't record the turn's new session.")),
+          );
+        }
+        /** Records the new session when the harness reports it, then passes the event on. */
+        const observeRestart = Option.match(replay, {
+          onNone: () => observe,
+          onSome:
+            ({ sent }) =>
+            (event: AgentSessionEvent) =>
+              event._tag === "SessionStarted"
+                ? storeRestart(sent === 0 ? "omitted" : "replayed").pipe(
+                    // The write that ends the turn stores the record again.
+                    Effect.ignore,
+                    Effect.andThen(observe(event)),
+                  )
+                : observe(event),
+        });
         const reply = yield* member
           .run(
             SupervisorTurn.make({
               session: AgentSessionId.make(conversation.id),
               brain: supervisorBrain,
               seat,
-              saved: seat.restored ? resume.session : Option.none(),
+              saved,
               usage: resume.usage,
-              message: prompt,
+              message: Option.match(replay, {
+                onNone: () => current,
+                onSome: ({ text }) => `${text}\n\n${current}`,
+              }),
               attachments,
             }),
-            observe,
+            observeRestart,
           )
           .pipe(
             Effect.provide(harnesses),
@@ -404,8 +456,8 @@ export const conversationsLayer = Layer.effect(
       const { conversation } = record;
       yield* Effect.annotateCurrentSpan({ conversation: conversation.id, turn: queued.id });
       const startedAt = yield* now;
-      const running = startTurn(queued, startedAt);
-      yield* store.transition(queued, running);
+      const started = startTurn(queued, startedAt);
+      yield* store.transition(queued, started);
       yield* notify(conversation);
       yield* Effect.logInfo("Supervisor turn started", {
         conversation: conversation.id,
@@ -416,7 +468,7 @@ export const conversationsLayer = Layer.effect(
       const events = yield* Queue.unbounded<AgentSessionEvent, Cause.Done>();
       const persister = yield* Stream.fromQueue(events).pipe(
         Stream.runForEachArray((batch) =>
-          store.append(running, batch).pipe(Effect.andThen(notify(conversation))),
+          store.append(started, batch).pipe(Effect.andThen(notify(conversation))),
         ),
         Effect.forkScoped,
       );
@@ -424,13 +476,21 @@ export const conversationsLayer = Layer.effect(
         Queue.offer(events, event).pipe(
           Effect.andThen(isUsage(event) ? Ref.set(seen, Option.some(event)) : Effect.void),
         );
-      const outcome = yield* execute(record, running, observe).pipe(
+      const latest = yield* Ref.make(started);
+      // `latest` changes before the store does, so a cancel or a failure during the write still
+      // ends the turn with the record. The change notice of the session's first event, which is
+      // stored after the confirmed record, announces both.
+      const recordRestart = (restarted: SessionRestart) =>
+        Ref.updateAndGet(latest, (turn) => restartTurn(turn, restarted)).pipe(
+          Effect.flatMap((turn) => store.transition(started, turn)),
+        );
+      const outcome = yield* execute(record, started, recordRestart, observe).pipe(
         // A defect ends this turn as failed, and the worker goes on with the next queued turn.
         Effect.catchDefect((defect) => {
           const { error, ...fields } = causeFields(Cause.die(defect));
           return Effect.logError("Supervisor turn died", {
             conversation: conversation.id,
-            turn: running.id,
+            turn: started.id,
             defect: error,
             ...fields,
           }).pipe(
@@ -455,6 +515,7 @@ export const conversationsLayer = Layer.effect(
       yield* Queue.end(events);
       const stored = yield* Fiber.join(persister).pipe(Effect.result);
       const usage = yield* Ref.get(seen);
+      const running = yield* Ref.get(latest);
       if (stored._tag === "Failure") {
         yield* Effect.logError("Supervisor turn events could not be stored", {
           conversation: conversation.id,

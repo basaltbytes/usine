@@ -132,7 +132,10 @@ fn page_titles_actions_and_content_align_at_both_widths() {
             } else {
                 available
             };
-            let scrolls_away = matches!(scene, "conversations" | "conversations-read-only");
+            let scrolls_away = matches!(
+                scene,
+                "conversations" | "conversations-read-only" | "conversations-restarted"
+            );
             for title in &titles {
                 let x = main.rect[0] + 25.0 + (available - column) / 2.0;
                 assert!((title.rect[0] - x).abs() <= 0.5, "{context}");
