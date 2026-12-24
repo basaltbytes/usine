@@ -9,6 +9,7 @@ import {
 import { WorkingDirectory } from "@usine/agents/runtime";
 import {
   refusingPlacement,
+  runSupervisorTurn,
   type SeatRequest,
   SupervisorPlacement,
   type SupervisorPlacementService,
@@ -916,6 +917,7 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
     checked,
     brainUnavailable: missingCredential,
     open,
+    run: runSupervisorTurn,
     save,
   } satisfies SupervisorPlacementService;
 });

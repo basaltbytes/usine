@@ -21,12 +21,16 @@ import { SessionSpec, StartPrompt, StartResume } from "../contract.ts";
 import { Harnesses } from "../registry.ts";
 import { admitSupervisor, supervisor, supervisorAgent } from "./role.ts";
 import { attachmentPath, SupervisorSeat } from "./placement.ts";
+import type { HostToolSet } from "../tools.ts";
 import { taskTurn } from "../user-turn.ts";
 
 export {
+  type AnySupervisorPlacement,
   attachmentDirectory,
   attachmentPath,
+  LinkedComputer,
   refusingPlacement,
+  type RunSupervisorTurn,
   SeatRequest,
   SupervisorPlacement,
   type SupervisorPlacementService,
@@ -35,7 +39,13 @@ export {
   SupervisorUnavailable,
   supervisorUnavailable,
 } from "./placement.ts";
-export { SupervisorPlacementKind, SupervisorTools } from "./role.ts";
+export { type HostTool, type HostToolResult, type HostToolSet, hostToolSet } from "../tools.ts";
+export {
+  admitSupervisor,
+  SupervisorPlacementKind,
+  SupervisorRolePlacement,
+  SupervisorTools,
+} from "./role.ts";
 
 /** One member message to a supervisor conversation. */
 export class SupervisorTurn extends Schema.Class<
@@ -75,8 +85,20 @@ export class SupervisorTurnError extends Schema.TaggedError<
   message: Schema.NonEmptyString,
 }) {}
 
-/** What a supervisor turn returns. */
-export interface SupervisorReply {
+/**
+ * The harness no longer has the session that a supervisor turn reopens, so the turn didn't run. It
+ * can run again as a new session.
+ */
+export class SupervisorSessionMissing extends Schema.TaggedError<
+  SupervisorSessionMissing,
+  Brand.Brand<"@usine/agents/harness/supervisor/SupervisorSessionMissing">
+>("@usine/agents/SupervisorSessionMissing")("SupervisorSessionMissing", {
+  sessionId: AgentSessionId,
+  message: Schema.NonEmptyString,
+}) {}
+
+/** The answer of a supervisor turn. */
+export interface SupervisorAnswer {
   readonly message: string;
   /** The saved session that the conversation's next turn reopens. */
   readonly saved: HarnessSession;
@@ -86,6 +108,10 @@ export interface SupervisorReply {
    * usage.
    */
   readonly usage: Option.Option<SessionTokensUpdated>;
+}
+
+/** What `runSupervisorTurn` returns. */
+export interface SupervisorReply extends SupervisorAnswer {
   /** The turn's session events, in order. */
   readonly events: ReadonlyArray<AgentSessionEvent>;
 }
@@ -130,13 +156,14 @@ const lastUsage = (events: ReadonlyArray<AgentSessionEvent>) =>
  * supervisor, opens a session that serves `tools` with the handlers of the calling context, or
  * reopens the saved session and sends the message, and returns the answer once the turn ends.
  * The turn's usage continues `turn.usage`. `observe` receives each session event as it arrives.
- * The session closes when the turn ends.
+ * The session closes when the turn ends. Fails with `SupervisorSessionMissing` when the harness no
+ * longer has the saved session.
  */
 export const runSupervisorTurn = Effect.fn("Supervisor.turn")(function* <
   Tools extends Record<string, Tool.Any>,
 >(
   turn: SupervisorTurn,
-  tools: Toolkit.Toolkit<Tools>,
+  tools: Toolkit.Toolkit<Tools> | HostToolSet,
   observe: (event: AgentSessionEvent) => Effect.Effect<void> = () => Effect.void,
 ) {
   const { brain, seat } = turn;
@@ -157,7 +184,18 @@ export const runSupervisorTurn = Effect.fn("Supervisor.turn")(function* <
     tools: seat.tools,
   });
   const harnesses = yield* Harnesses;
-  const admitted = admitSupervisor(harnesses.catalog, brain, seat.credential, seat.tools);
+  const { host } = seat;
+  if (host._tag === "LinkedComputer")
+    return yield* Effect.die(
+      new Error(`Only the usine process on ${host.name} can run a session there`),
+    );
+  const admitted = admitSupervisor(
+    harnesses.catalog,
+    brain,
+    seat.credential,
+    seat.tools,
+    seat.placement,
+  );
   if (Result.isFailure(admitted)) {
     yield* Effect.logWarning("Supervisor brain refused", {
       sessionId: turn.session,
@@ -179,7 +217,7 @@ export const runSupervisorTurn = Effect.fn("Supervisor.turn")(function* <
       brain,
     }),
     admitted: admitted.success,
-    host: seat.host,
+    host,
     protocolFrameMib: Option.some(seat.protocolFrameMib),
     worker: seat.worker,
     machine: Option.none(),
@@ -247,7 +285,24 @@ export const runSupervisorTurn = Effect.fn("Supervisor.turn")(function* <
     const result = yield* native.running.result.pipe(Effect.tapError(() => Fiber.await(collected)));
     yield* Fiber.join(collected);
     return result.message;
-  }).pipe(Effect.scoped, Effect.mapError(failed));
+  }).pipe(
+    Effect.scoped,
+    Effect.mapError((error) =>
+      resume && runtime.lacksConversation?.(error) === true
+        ? SupervisorSessionMissing.make({
+            sessionId: turn.session,
+            message: "The harness no longer has the conversation's saved session.",
+          })
+        : failed(error),
+    ),
+    Effect.tapErrorTag("SupervisorSessionMissing", () =>
+      Effect.logWarning("The harness no longer has the saved supervisor session", {
+        sessionId: turn.session,
+        harness: brain.harness,
+        harnessSessionId: Option.getOrUndefined(Option.map(turn.saved, ({ id }) => id)),
+      }),
+    ),
+  );
   const saved = Option.firstSomeOf(
     events.map((event) => (event._tag === "SessionStarted" ? event.harnessSession : Option.none())),
   );

@@ -1,3 +1,4 @@
+import { instancePlaces } from "./support/instance-places.ts";
 import { WorkflowRerun, WorkflowRunId } from "@usine/core/ci";
 import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
@@ -10,7 +11,6 @@ import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
 import { dispatchMatches } from "../src/conversation/events/dispatch.ts";
 import { posting } from "../src/conversation/posting.ts";
-import { SupervisorReady } from "../src/conversation/model.ts";
 import { OperatorConfiguration } from "../src/operator/configuration/configuration.ts";
 import { WorkerStatus } from "../src/worker-status.ts";
 import { permissionRequestFact } from "./support/can.ts";
@@ -594,11 +594,7 @@ rules:
           .pipe(Effect.provideService(RuleSaver, saver));
         const active = yield* events.active(resumed.config);
         assert.strictEqual(active.length, 5);
-        const { postEvent } = yield* posting(
-          conversations,
-          fixedInstance(resumed),
-          Effect.succeed(SupervisorReady.make({})),
-        );
+        const { postEvent } = yield* posting(conversations, fixedInstance(resumed), instancePlaces);
         const dispatch = (cap = 10) =>
           dispatchMatches(events.journal, active, Option.some(cap), postEvent).pipe(
             Effect.map((queued) => queued.map(({ conversation }) => conversation)),

@@ -1,12 +1,15 @@
 import type { AccessDenied } from "@usine/core/access";
 import {
+  type ComputerAccessDenied,
   type InvalidAttachment,
   type ConversationRequest,
   Conversations,
   type SupervisorNotReady,
   type TurnNotFound,
+  type TurnNotWaiting,
   type UnknownProject,
 } from "@usine/orchestrator/conversation";
+import type { ComputerNotFound } from "@usine/orchestrator/computers";
 import {
   type GrantNotFound,
   type NotGrantable,
@@ -32,6 +35,7 @@ import {
 import { ACTIONS_PAGE, EVENTS_PAGE } from "@usine/api/conversation";
 import {
   AccessDenied as AccessDeniedError,
+  ComputerNotFound as ComputerNotFoundError,
   InvalidAttachment as InvalidAttachmentError,
   ConversationNotFound as ConversationNotFoundError,
   GrantNotFound as GrantNotFoundError,
@@ -43,12 +47,14 @@ import {
   SupervisorNotReady as SupervisorNotReadyError,
   TurnConflict as TurnConflictError,
   TurnNotFound as TurnNotFoundError,
+  TurnNotWaiting as TurnNotWaitingError,
 } from "@usine/api/errors";
 import { apiError } from "@usine/api/messages";
 import { OperatorApi } from "@usine/api/operator";
 import { Effect, Option } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
-import { postingActor, RequestAccess, RequestMember } from "../auth/request.ts";
+import { memberCaller, requestCaller } from "../auth/caller.ts";
+import { RequestMember } from "../auth/request.ts";
 import { CurrentOperation } from "../operator/failure.ts";
 
 type ConversationFailure =
@@ -57,6 +63,9 @@ type ConversationFailure =
   | InvalidAttachment
   | ConversationNotFound
   | TurnNotFound
+  | TurnNotWaiting
+  | ComputerAccessDenied
+  | ComputerNotFound
   | UnknownProject
   | TurnConflict
   | ConversationStoreError
@@ -77,6 +86,14 @@ const toApiError = (error: ConversationFailure, operation: string) => {
         scope: "any",
         project: "",
       });
+    case "ComputerAccessDenied":
+      return apiError(AccessDeniedError, {
+        reason: "full_access_required",
+        permission: "operate",
+        operation,
+        scope: "any",
+        project: "",
+      });
     case "SupervisorNotReady":
       return apiError(SupervisorNotReadyError, { detail: error.message });
     case "InvalidAttachment":
@@ -85,6 +102,10 @@ const toApiError = (error: ConversationFailure, operation: string) => {
       return apiError(ConversationNotFoundError, { conversation: error.conversation });
     case "TurnNotFound":
       return apiError(TurnNotFoundError, { conversation: error.conversation, turn: error.turn });
+    case "TurnNotWaiting":
+      return apiError(TurnNotWaitingError, { turn: error.turn });
+    case "ComputerNotFound":
+      return apiError(ComputerNotFoundError, { computer: error.computer });
     case "UnknownProject":
       return apiError(ProjectUnknown, { detail: error.message });
     case "TurnConflict":
@@ -129,29 +150,6 @@ const conversations = Effect.flatMap(Effect.serviceOption(Conversations), (found
 /** The permissions of this server, or a refusal while it runs without conversations. */
 const permissions = Effect.flatMap(Effect.serviceOption(Permissions), (found) =>
   Effect.fromOption(found).pipe(Effect.mapError(missing)),
-);
-
-/** The member who sends the request; a credential without a member is refused. */
-export const conversationReader = Effect.map(RequestAccess, Option.flatMap(postingActor));
-const actor = Effect.flatMap(conversationReader, (current) =>
-  Option.match(current, {
-    onNone: () =>
-      Effect.logWarning("Conversation request refused for a credential without a member").pipe(
-        Effect.andThen(CurrentOperation),
-        Effect.flatMap((operation) =>
-          Effect.fail(
-            apiError(AccessDeniedError, {
-              reason: "member_required",
-              permission: "read",
-              operation,
-              scope: "any",
-              project: "",
-            }),
-          ),
-        ),
-      ),
-    onSome: Effect.succeed,
-  }),
 );
 
 /** The handlers of the operator API's `conversation` group. */
@@ -205,7 +203,7 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
     .handle("startConversation", ({ payload }) =>
       Effect.gen(function* () {
         const conversation = yield* conversations;
-        const caller = yield* actor;
+        const caller = yield* memberCaller;
         const request: ConversationRequest = {
           scope: payload.scope,
           uploads: payload.uploads ?? [],
@@ -215,6 +213,7 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
             body: payload.message.body,
             format: payload.message.format,
             reply: payload.message.reply.format,
+            place: payload.message.place,
           },
         };
         const record = yield* conversation.start(request, caller).pipe(Effect.catch(failure));
@@ -226,7 +225,7 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
         const conversation = yield* conversations;
         const record = yield* conversation.read(params.conversation).pipe(Effect.catch(failure));
         const service = yield* permissions;
-        const viewer = yield* conversationReader;
+        const viewer = yield* requestCaller;
         const requests = yield* service
           .ofConversation(params.conversation, viewer)
           .pipe(Effect.catch(failure));
@@ -246,8 +245,10 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
     .handle("uploadAttachment", ({ params, payload }) =>
       Effect.gen(function* () {
         const conversation = yield* conversations;
-        yield* actor;
-        return yield* conversation.upload(params.conversation, payload).pipe(Effect.catch(failure));
+        const { member } = yield* memberCaller;
+        return yield* conversation
+          .upload(params.conversation, payload, member.id)
+          .pipe(Effect.catch(failure));
       }),
     )
     .handle("conversationAttachment", ({ params }) =>
@@ -261,11 +262,16 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
     .handle("postMessage", ({ params, payload }) =>
       Effect.gen(function* () {
         const conversation = yield* conversations;
-        const caller = yield* actor;
+        const caller = yield* memberCaller;
         const posted = yield* conversation
           .post(
             params.conversation,
-            { body: payload.body, format: payload.format, reply: payload.reply.format },
+            {
+              body: payload.body,
+              format: payload.format,
+              reply: payload.reply.format,
+              place: payload.place,
+            },
             caller,
           )
           .pipe(Effect.catch(failure));
@@ -275,7 +281,7 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
     .handle("markRead", ({ params, payload }) =>
       Effect.gen(function* () {
         const conversation = yield* conversations;
-        const { member } = yield* actor;
+        const { member } = yield* memberCaller;
         const marker = yield* conversation
           .markRead(params.conversation, payload.through, member.id)
           .pipe(Effect.catch(failure));
@@ -285,7 +291,7 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
     .handle("archiveConversation", ({ params }) =>
       Effect.gen(function* () {
         const conversation = yield* conversations;
-        const { member } = yield* actor;
+        const { member } = yield* memberCaller;
         const archive = yield* conversation
           .archive(params.conversation, member.id)
           .pipe(Effect.catch(failure));
@@ -295,16 +301,26 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
     .handle("unarchiveConversation", ({ params }) =>
       Effect.gen(function* () {
         const conversation = yield* conversations;
-        const { member } = yield* actor;
+        const { member } = yield* memberCaller;
         yield* conversation.unarchive(params.conversation, member.id).pipe(Effect.catch(failure));
       }),
     )
     .handle("cancelTurn", ({ params }) =>
       Effect.gen(function* () {
         const conversation = yield* conversations;
-        const caller = yield* actor;
+        const caller = yield* memberCaller;
         const turn = yield* conversation
           .cancel(params.conversation, params.turn, caller.member.login)
+          .pipe(Effect.catch(failure));
+        return turnView(turn);
+      }),
+    )
+    .handle("moveTurnToInstance", ({ params }) =>
+      Effect.gen(function* () {
+        const conversation = yield* conversations;
+        const caller = yield* memberCaller;
+        const turn = yield* conversation
+          .move(params.conversation, params.turn, caller.member.login)
           .pipe(Effect.catch(failure));
         return turnView(turn);
       }),
@@ -312,7 +328,7 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
     .handle("answerRequest", ({ params, payload }) =>
       Effect.gen(function* () {
         const conversation = yield* conversations;
-        const caller = yield* actor;
+        const caller = yield* memberCaller;
         const request = yield* conversation
           .answer(params.conversation, params.request, payload.answer, caller)
           .pipe(Effect.catch(failure));
@@ -322,14 +338,14 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
     .handle("supervisorGrants", () =>
       Effect.gen(function* () {
         const service = yield* permissions;
-        const viewer = yield* conversationReader;
+        const viewer = yield* requestCaller;
         const grants = yield* service.grants(viewer).pipe(Effect.catch(failure));
         return { grants: grants.map(grantView) };
       }),
     )
     .handle("revokeSupervisorGrant", ({ params }) =>
       Effect.gen(function* () {
-        const caller = yield* actor;
+        const caller = yield* memberCaller;
         const service = yield* permissions;
         const revoked = yield* service.revoke(params.grant, caller).pipe(Effect.catch(failure));
         return grantView(revoked);

@@ -1,5 +1,7 @@
 import type { OperatorMessageId } from "@usine/core/attempt/channel";
 import { childContinuation, checkContinuationHome, environmentHome } from "../continuation.ts";
+import { codexComputerEnvironment } from "./home.ts";
+import { codexInspection } from "./inspect.ts";
 import { codexPreflight } from "./preflight.ts";
 import { chatgptPlan, codex } from "./descriptor.ts";
 import { apiKeys } from "../pool.ts";
@@ -105,7 +107,14 @@ import { structuredCompletion } from "../completion.ts";
 import { codexCompletion } from "./completion.ts";
 import { checkCodexModel } from "./model.ts";
 import { serveCodexTools } from "./tools.ts";
-import { readRestored, restoredState, resumeThread, type RestoredTurn } from "./restored.ts";
+import {
+  lacksCodexThread,
+  readRestored,
+  restoredState,
+  resumeThread,
+  type RestoredTurn,
+} from "./restored.ts";
+import { isConfined, threadSandbox, turnSandbox } from "./sandbox.ts";
 import {
   codexChildAccount,
   codexPoolUnavailable,
@@ -190,6 +199,7 @@ const makeCodexSessions = Effect.gen(function* () {
       sessionId: Option.some(spec.session.id),
       environment: spec.environment,
       host: spec.host,
+      confined: isConfined(spec),
       protocolFrameMib: Option.getOrUndefined(spec.protocolFrameMib),
       serve: tools.serve,
     };
@@ -205,12 +215,13 @@ const makeCodexSessions = Effect.gen(function* () {
     const thread = yield* Option.match(startReference(start), {
       onNone: () =>
         Effect.gen(function* () {
+          const sandbox = yield* threadSandbox(connection, client, spec);
           const params: ThreadStartParams = {
             model: requestedModel,
             allowProviderModelFallback: false,
             cwd: spec.cwd,
             approvalPolicy: "never",
-            sandbox: "danger-full-access",
+            ...sandbox,
             ephemeral: false,
             serviceName: "usine",
             ...Option.match(tools.dynamicTools, {
@@ -292,7 +303,7 @@ const makeCodexSessions = Effect.gen(function* () {
       threadId: thread.id,
       cwd: spec.cwd,
       approvalPolicy: "never",
-      sandboxPolicy: { type: "dangerFullAccess" },
+      sandboxPolicy: turnSandbox(spec),
       effort,
     };
     const { items, inFlight, ...fromThread } = yield* restoredState(
@@ -952,5 +963,13 @@ export { codexAppServerCommand, codexConfigArgs } from "./app-server.ts";
 export const codexRuntime = Effect.gen(function* () {
   const sessions = yield* makeCodexSessions;
   const preflight = yield* codexPreflight;
-  return { id: codex.id, preflight, ...sessions } satisfies HarnessRuntime;
+  const inspect = yield* codexInspection;
+  return {
+    id: codex.id,
+    preflight,
+    computerEnvironment: codexComputerEnvironment,
+    inspect,
+    lacksConversation: lacksCodexThread,
+    ...sessions,
+  } satisfies HarnessRuntime;
 });

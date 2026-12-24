@@ -61,6 +61,7 @@ const unavailable: SupervisorPlacementService = {
   checked: Effect.succeedSome(missing),
   brainUnavailable: () => Effect.die("the test checks no credential"),
   open: () => Effect.die("the test opens no sandbox"),
+  run: () => Effect.die("the test opens no sandbox"),
   save: () => Effect.die("the test opens no sandbox"),
 };
 

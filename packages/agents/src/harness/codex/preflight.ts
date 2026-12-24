@@ -12,7 +12,9 @@ import { WorkingDirectory } from "../../runtime.ts";
 import { CodexAppServer, codexConfigArgs } from "./app-server.ts";
 import { type CodexClient, CodexRequestRefused } from "./connection.ts";
 import { initializeCodex, verifyCodexAccount } from "./account.ts";
+import { requireMinimumVersion } from "../version.ts";
 import { codex } from "./descriptor.ts";
+import { keychainSignIn } from "./home.ts";
 import { codexModelNames, listCodexModels } from "./model.ts";
 
 /**
@@ -51,6 +53,7 @@ const openServer = Effect.fn("CodexRuntime.openPreflightServer")(function* (
     sessionId: Option.none(),
     environment: target.environment,
     host,
+    confined: target.placement === "computer",
     protocolFrameMib: PREFLIGHT_FRAME,
     serverText,
   };
@@ -84,8 +87,11 @@ const check = Effect.fn("CodexRuntime.check")(function* (brain: BrainSpec, targe
     probeBinary(codex, target, command, args);
   if (isRemoteHost(target.host)) yield* probe("node", ["--version"]);
   const version = yield* probe("codex", [...codexConfigArgs, "--version"]);
-  const unsupported = unsupportedCodexVersion(version);
-  if (Option.isSome(unsupported)) return yield* unsupported.value;
+  if (target.placement === "computer") yield* requireMinimumVersion(codex, target, version);
+  else {
+    const unsupported = unsupportedCodexVersion(version);
+    if (Option.isSome(unsupported)) return yield* unsupported.value;
+  }
   if (target.credential !== "host-login") {
     yield* Effect.logInfo("Harness uses an external credential; skipped the host login check", {
       harness: brain.harness,
@@ -103,7 +109,19 @@ const check = Effect.fn("CodexRuntime.check")(function* (brain: BrainSpec, targe
       yield* verifyCodexAccount(connection, brain.model);
     }),
   ).pipe(
-    Effect.catchTag("PoolUnavailableError", (error) => loginUnavailable(brain, error.message)),
+    Effect.catchTag("PoolUnavailableError", (error) =>
+      target.placement === "computer"
+        ? Effect.flatMap(keychainSignIn(target), (problem) =>
+            loginUnavailable(
+              brain,
+              Option.getOrElse(
+                problem,
+                () => "Codex isn't signed in on this computer. Run codex login there.",
+              ),
+            ),
+          )
+        : loginUnavailable(brain, error.message),
+    ),
   );
 });
 

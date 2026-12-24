@@ -31,6 +31,7 @@ import {
   queuedBehindLabel,
   queuedLabel,
   runningLabel,
+  waitingForComputerLabel,
   supervisorSpeaker,
   unsentLabel,
 } from "~/lib/conversations/strings";
@@ -99,13 +100,19 @@ type TurnStateProps = {
   readonly canceling: boolean;
 };
 
+const unstartedLabel = ({ turn: { state }, behind }: TurnEntry) => {
+  if (state._tag === "Waiting") return waitingForComputerLabel(state.name);
+  return behind ? queuedBehindLabel : queuedLabel;
+};
+
 const TurnState = ({ entry, cancel, canceling }: TurnStateProps) => {
   const { state } = entry.turn;
   switch (state._tag) {
     case "Queued":
+    case "Waiting":
       return (
         <MessageFooter variant="metadata" className="flex-wrap">
-          <StatusBadge state="Queued" label={entry.behind ? queuedBehindLabel : queuedLabel} />
+          <StatusBadge state="Queued" label={unstartedLabel(entry)} />
           {cancel !== undefined && (
             <TwoStepButton
               label={cancelTurnLabel}

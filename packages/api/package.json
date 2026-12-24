@@ -93,6 +93,14 @@
       "types": "./dist/conversation.d.ts",
       "default": "./dist/conversation.js"
     },
+    "./computer": {
+      "types": "./dist/computer/computer.d.ts",
+      "default": "./dist/computer/computer.js"
+    },
+    "./computer/link": {
+      "types": "./dist/computer/link.d.ts",
+      "default": "./dist/computer/link.js"
+    },
     "./workers": {
       "types": "./dist/workers.d.ts",
       "default": "./dist/workers.js"

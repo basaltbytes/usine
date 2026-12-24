@@ -25,6 +25,8 @@ import { sqliteAuthLayer } from "./auth/sqlite.ts";
 import { writeAdminToken } from "./auth/local.ts";
 import type { AuthServices } from "./auth/http.ts";
 import { FetchHttpClient, type HttpRouter } from "effect/http";
+import { type Computers, computersLayer } from "@usine/orchestrator/computers";
+import { sqliteComputerStoreLayer } from "@usine/orchestrator/computers/sqlite";
 import { conversationsLayer, type Conversations } from "@usine/orchestrator/conversation";
 import { type Permissions, permissionsLayer } from "@usine/orchestrator/conversation/permissions";
 import { sqlitePermissionStoreLayer } from "@usine/orchestrator/conversation/permissions/sqlite";
@@ -118,7 +120,7 @@ const serve = Effect.fnUntraced(function* (options: {
   >;
   readonly webhooks?: Layer.Layer<never, never, HttpRouter.HttpRouter>;
   readonly conversations?: Layer.Layer<
-    Conversations | Permissions,
+    Computers | Conversations | Permissions,
     never,
     HttpRouter.HttpRouter | OperatorToolCatalog
   >;
@@ -383,9 +385,15 @@ const start = Effect.fnUntraced(function* (
           // Turns run in the runtime's supervisor sandbox, with the access of their member; the
           // calls that members allow run with the access of those members.
           conversations: conversationsLayer.pipe(
-            Layer.provideMerge(permissionsLayer),
+            Layer.provideMerge(Layer.merge(permissionsLayer, computersLayer)),
             Layer.provide(Layer.merge(turnAccessLayer, actingCallsLayer)),
-            Layer.provide(Layer.merge(sqliteConversationStoreLayer, sqlitePermissionStoreLayer)),
+            Layer.provide(
+              Layer.mergeAll(
+                sqliteConversationStoreLayer,
+                sqlitePermissionStoreLayer,
+                sqliteComputerStoreLayer,
+              ),
+            ),
             Layer.provide(
               Layer.mergeAll(
                 Layer.succeedContext(context),

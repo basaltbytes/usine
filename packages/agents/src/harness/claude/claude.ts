@@ -8,6 +8,7 @@ import {
 import { type SessionSpec, type Start } from "../contract.ts";
 import { parentFields, resolvedSession, startPrompt, startReference } from "../adapter.ts";
 import { HarnessCatalog } from "../harness.ts";
+import { claudeInspection } from "./inspect.ts";
 import { claudePreflight } from "./preflight.ts";
 import { claude, claudePlan } from "./descriptor.ts";
 import { apiKeys } from "../pool.ts";
@@ -16,7 +17,7 @@ import { serveClaudeTools } from "./tools.ts";
 import type { HostToolSet } from "../tools.ts";
 // SDK hooks, transactions, and async iterators require Promise callbacks.
 // @effect-diagnostics asyncFunction:off
-import { type HookCallback } from "@anthropic-ai/claude-agent-sdk";
+import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import { Harness } from "@usine/core/agent/brain";
 import type { BillingPool } from "@usine/core/agent/pool";
 import {
@@ -66,7 +67,8 @@ import { claudeSessionMeter, claudeTokenMeter, type RestoredUsage } from "../usa
 import { structuredCompletion } from "../completion.ts";
 import { claudeCompletion } from "./completion.ts";
 import { checkClaudeModel } from "./model.ts";
-import { brainOptions } from "./options.ts";
+import { lacksClaudeConversation } from "./missing.ts";
+import { launchOptions } from "./options.ts";
 import { claudeProviderFailures } from "./provider.ts";
 import {
   apiRetryMessage,
@@ -117,37 +119,6 @@ const operationError = (
     message,
     cause,
   });
-
-/** Claude Code's tools that read and search files, which a role that keeps only `read` tools lists. */
-const READ_TOOLS = ["Read", "Grep", "Glob"];
-
-/**
- * Returns the SDK options; each launch supplies the shared process callback. A role that closes
- * native tools gets no built-in tool, and a role that keeps only `read` tools gets only Claude
- * Code's read and search tools; neither gets an MCP server beyond its usine tools.
- */
-const optionsFor = (spec: SessionSpec, start: Start, sessionId: string): ClaudeQueryOptions => {
-  const options: ClaudeQueryOptions = {
-    ...brainOptions(spec),
-    allowDangerouslySkipPermissions: true,
-    permissionMode: "bypassPermissions",
-    persistSession: true,
-    ...Option.match(startReference(start), {
-      onNone: () => ({ sessionId }),
-      onSome: (saved) => ({ resume: saved.id }),
-    }),
-    // Flag settings take precedence over the Worker user's settings file.
-    settings: { attribution: { commit: "", pr: "" } },
-  };
-  switch (spec.admitted.role.nativeTools) {
-    case "all":
-      return options;
-    case "read":
-      return { ...options, tools: READ_TOOLS, strictMcpConfig: true };
-    case "none":
-      return { ...options, tools: [], strictMcpConfig: true };
-  }
-};
 
 /**
  * The delays before each relaunch after a Claude process loses the login refresh lock; Claude's
@@ -512,13 +483,10 @@ const makeClaudeSessions = Effect.gen(function* () {
             ),
           ),
     });
-    const options: ClaudeQueryOptions = {
-      ...optionsFor(spec, start, reference.id),
-      hooks: {
-        PreToolUse: [{ hooks: [pauseAtBoundary], timeout: 86_400 }],
-        PostToolUse: [{ hooks: [pauseAtBoundary], timeout: 86_400 }],
-      },
-    };
+    const options = launchOptions(spec, start, reference.id, server, {
+      hooks: [pauseAtBoundary],
+      timeout: 86_400,
+    });
     yield* checkContinuationHome(spec, start, home, defaultHome);
     yield* policy.journal.started(reference);
     // Login-lock retries finish before the session starts.
@@ -985,5 +953,12 @@ export const claudeChildLayer = Layer.effect(
 export const claudeRuntime = Effect.gen(function* () {
   const sessions = yield* makeClaudeSessions;
   const preflight = yield* claudePreflight;
-  return { id: claude.id, preflight, ...sessions } satisfies HarnessRuntime;
+  const inspect = yield* claudeInspection;
+  return {
+    id: claude.id,
+    preflight,
+    inspect,
+    lacksConversation: lacksClaudeConversation,
+    ...sessions,
+  } satisfies HarnessRuntime;
 });

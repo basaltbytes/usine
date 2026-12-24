@@ -624,6 +624,7 @@ describe("Configuration view", () => {
         checked: Effect.succeedNone,
         brainUnavailable: () => Effect.succeedNone,
         open: () => Effect.die("the view opens no sandbox"),
+        run: () => Effect.die("the view opens no sandbox"),
         save: () => Effect.die("the view opens no sandbox"),
       });
       const view = yield* readConfigurationOf(codexFiles, available);
@@ -666,6 +667,7 @@ describe("Configuration view", () => {
             checked: Effect.succeed(unavailable),
             brainUnavailable: () => Effect.succeedSome(credential),
             open: () => Effect.die("the view opens no sandbox"),
+            run: () => Effect.die("the view opens no sandbox"),
             save: () => Effect.die("the view opens no sandbox"),
           });
         const missing = yield* readConfigurationOf(supervisorFiles, sandboxWith(Option.none()));

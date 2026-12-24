@@ -1,4 +1,5 @@
 import { GitHubUserId } from "@usine/core/access";
+import { ComputerId, ComputerName } from "@usine/core/computer";
 import {
   Conversation,
   ConversationId,
@@ -63,7 +64,7 @@ export class ConversationSummary extends Schema.Class<
   archived: Schema.Option(Schema.Boolean),
 }) {}
 
-/** The time of the latest message, turn start, or turn end of `summary`'s conversation. */
+/** The time of the latest message, turn wait, turn start, or turn end of `summary`'s conversation. */
 export const lastActivity = ({ conversation, lastTurn, lastMessage }: ConversationSummary) => {
   const times = [
     conversation.createdAt,
@@ -73,6 +74,8 @@ export const lastActivity = ({ conversation, lastTurn, lastMessage }: Conversati
         switch (state._tag) {
           case "Queued":
             return queuedAt;
+          case "Waiting":
+            return state.since;
           case "Running":
             return state.startedAt;
           default:
@@ -172,10 +175,34 @@ export class TurnNotFound extends Schema.TaggedError<
   turn: TurnId,
 }) {}
 
+/** Only a turn that waits for a computer can move to the instance. */
+export class TurnNotWaiting extends Schema.TaggedError<
+  TurnNotWaiting,
+  Brand.Brand<"@usine/orchestrator/conversation/model/TurnNotWaiting">
+>("@usine/orchestrator/TurnNotWaiting")("TurnNotWaiting", { turn: TurnId }) {}
+
 /** A project scope that the instance doesn't configure. */
 export class UnknownProject extends Schema.TaggedError<
   UnknownProject,
   Brand.Brand<"@usine/orchestrator/conversation/model/UnknownProject">
 >("@usine/orchestrator/UnknownProject")("UnknownProject", {
   message: Schema.NonEmptyString,
+}) {}
+
+/**
+ * A message would have a turn run on the poster's computer, and its credential has less access than
+ * the poster, whose files the turn can read there.
+ */
+export class ComputerAccessDenied extends Schema.TaggedError<
+  ComputerAccessDenied,
+  Brand.Brand<"@usine/orchestrator/conversation/model/ComputerAccessDenied">
+>("@usine/orchestrator/ComputerAccessDenied")("ComputerAccessDenied", { computer: ComputerId }) {}
+
+/** A turn's place can't take it now: its member's computer isn't connected. */
+export class AwaitsComputer extends Schema.TaggedError<
+  AwaitsComputer,
+  Brand.Brand<"@usine/orchestrator/conversation/model/AwaitsComputer">
+>("@usine/orchestrator/AwaitsComputer")("AwaitsComputer", {
+  computer: ComputerId,
+  computerName: ComputerName,
 }) {}

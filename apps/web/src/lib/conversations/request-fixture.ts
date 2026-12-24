@@ -1,4 +1,5 @@
 import { HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
+import { instancePlace } from "@usine/core/computer";
 import {
   defaultFormat,
   followUpOf,
@@ -232,6 +233,8 @@ export const withFollowUp = (
         message: MessageSequence.make(last + 1),
         reply: defaultFormat,
         queuedAt: at(5),
+        place: instancePlace,
+        ranOn: null,
         state: Succeeded.make({
           startedAt: at(5),
           endedAt: at(6),

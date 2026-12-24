@@ -19,6 +19,7 @@ import {
   HarnessSession,
   HarnessSessionId,
 } from "@usine/core/agent/session";
+import { ComputerId, ComputerName, instancePlace } from "@usine/core/computer";
 import {
   Canceled,
   Conversation,
@@ -40,6 +41,7 @@ import {
   TurnMember,
   type TurnSource,
   type TurnState,
+  Waiting,
 } from "@usine/core/conversation";
 import { OperatorLogin } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
@@ -133,6 +135,8 @@ export const conversationOf = (
       message,
       reply: defaultFormat,
       queuedAt: at(post.minute),
+      place: instancePlace,
+      ranOn: null,
       state: post.state,
       notice: post.restarted === true ? coreMessage("conversation.session_restarted", {}) : null,
       answer: post.answer,
@@ -190,6 +194,13 @@ export const reportedUsage = (
   );
 
 export const running = (minute: number) => Running.make({ startedAt: at(minute) });
+/** A turn that waits for `computer` to connect. */
+export const waiting = (computer: string, minute: number) =>
+  Waiting.make({
+    computer: ComputerId.make("laptop"),
+    name: ComputerName.make(computer),
+    since: at(minute),
+  });
 export const queued = Queued.make({});
 export const answered = (minute: number) =>
   Succeeded.make({

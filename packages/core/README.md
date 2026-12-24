@@ -46,6 +46,7 @@ The `@usine/core/tool` entry defines `ToolName`, the bare and bounded forms of `
 | `@usine/core/agent/mark` | `BrandMark` (a vendor's mark: a drawing for light backgrounds, and the vendor's drawing for dark backgrounds, `"light"`, or `"light-on-tile"`), `MarkDrawing`, `MarkPath`, `MarkPathData` (SVG path data that can't carry markup), `MarkLinearGradient`, `MarkGradientStop`, and `MarkColor` |
 | `@usine/core/agent/pool` | `BillingPool`, `PoolDescriptor`, `PoolBilling`, `PlanWindows`, the `BillingPools` service, and `declaredPool` |
 | `@usine/core/agent/provider` | `ModelProvider`, `ModelProviderCatalog`, and their parts, `modelProviders`, the catalog of the `anthropic`, `openai`, and `opencode-go` providers; and `ProviderConnection`, a provider that a destination lists with the state of its credential there, and the `AcceptedCredentials` it accepts |
+| `@usine/core/computer` | A member's computer and where turns run: `ComputerId` (unique only within its member), `ComputerName`; `HarnessReport`, `OfferedModel`, and `SignInLabel` (the kind of account, never its name), what a computer reports about a harness; `Place`, the union of `InstancePlace` and `ComputerPlace`, and `instancePlace`; and `RanOn`, where a turn ran and with whose sign-in |
 | `@usine/core/repository` | `RepositoryName`, `RepositoryRevision`, `CommitSha`, `RegistryTag`, `safeSegment`, `splitRepositoryName`, `canonicalRepositoryName`, `uniqueRepositoryNames` |
 | `@usine/core/label` | `GitHubLabelName`, `GitHubLabelColor`, `DeclaredLabel` and `DeclaredLabels` (the labels a project creates), `canonicalLabelName`, `uniqueLabelNames`; `RepositoryLabel` with `RepositoryLabelName` and `RepositoryLabelColor`, a label as a repository reports it |
 | `@usine/core/files` | `FileChanges` with `ChangedFile` and `FilePatch`: the changed files of a commit range; `FileChangesPage`, one page of them with the `total` and the `nextOffset`; `PullRequestFilesQuery` and `CommitRangeFilesQuery`, the two selections of files |
@@ -207,6 +208,10 @@ Run `pnpm --filter @usine/core check` after building dependencies to check TypeS
 `@usine/core/cursor` exports `CursorKey`, the key of a durable cursor; `@usine/engine/cursor` re-exports it beside `CursorStore`.
 
 SSH machine providers include Hetzner Cloud, Boat, and boxd. The worker schemas define boxd snapshot names, region ids, captured sizes, and egress allowlist entries.
+
+## Supervisor turns on a computer
+
+A `Conversation` and each `Turn` have a `place`. `turnPlace(place, member)` returns the place of a member's turn: a `ComputerPlace` only for the computer's own member, and the instance for everyone else. A follow-up turn keeps the place of the turn that it reports on. A turn whose computer can't take it yet is `Waiting`; `awaitComputer`, `moveToInstance`, and `startTurn` are its transitions, and `isOpen` counts it with the queued and running turns. `HarnessSession.computer` names the computer that saved a session, so a turn in another place opens a new one. `LimitReached` is the `TurnFailure` of a harness's usage limit, with its reset time.
 
 ## Supervisor event rules
 

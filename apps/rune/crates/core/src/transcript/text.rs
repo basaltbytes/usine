@@ -264,6 +264,18 @@ pub(crate) fn clock_label(iso: &str) -> String {
     }
 }
 
+/// Formats an ISO instant as a local date and minute, such as `2026-10-18 17:27`, falling back to
+/// the raw string if unparseable. Matches `apps/web/src/lib/strings.ts::timestampLabel`.
+pub(crate) fn timestamp_label(iso: &str) -> String {
+    match DateTime::parse_from_rfc3339(iso) {
+        Ok(dt) => dt
+            .with_timezone(&Local)
+            .format("%Y-%m-%d %H:%M")
+            .to_string(),
+        Err(_) => iso.to_owned(),
+    }
+}
+
 /// Formats a duration in milliseconds as `25s`, `22 min`, or `1 h 4 min`.
 pub fn duration_label(milliseconds: i64) -> String {
     let clamped = milliseconds.max(0) as u64;

@@ -23,6 +23,18 @@
       "types": "./dist/cloudflare.d.ts",
       "default": "./dist/cloudflare.js"
     },
+    "./computers": {
+      "types": "./dist/computers/computers.d.ts",
+      "default": "./dist/computers/computers.js"
+    },
+    "./computers/memory": {
+      "types": "./dist/computers/memory.d.ts",
+      "default": "./dist/computers/memory.js"
+    },
+    "./computers/sqlite": {
+      "types": "./dist/computers/sqlite.d.ts",
+      "default": "./dist/computers/sqlite.js"
+    },
     "./credentials": {
       "types": "./dist/credentials.d.ts",
       "default": "./dist/credentials.js"

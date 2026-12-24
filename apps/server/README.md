@@ -249,6 +249,14 @@ Browser sessions use an `HttpOnly`, `SameSite=Strict` cookie, with `Secure` on H
 
 The Overview’s worker utilization uses stored configuration revisions to account for slot changes over the selected window. Revision 1 supplies the slot count before recorded history. Statistics Details also clarifies that repeated successful rebase runs count against first time right.
 
+## Supervisor turns on a member's computer
+
+`src/computers/` serves a member's computers: `GET /api/computers` and its operations, the WebSocket at `/api/computers/link`, and the sources of open turns at `/api/computers/:computer/sources/:owner/:repository/:revision`. `linkAccess` accepts only a device token with all of its member's current access: every grant, no list of operations, and every plugin operation that the member can call. The link makes the same check at each ping, every 15 seconds, and before each turn, and closes when the token no longer passes or the check fails, such as when the store doesn't answer; the turn then waits. A side that hears nothing for 45 seconds closes the link. `@usine/api/computer/link` sets the limits of a link: the size of a frame, the open turns, and the bytes and tool calls of a turn. `source.ts` answers 429 when a computer already downloads `LINK_MAX_DOWNLOADS` archives.
+
+`src/computer/` is the other end, `usine computer <instance-url>`, which the desktop app or a member starts. It reads the token from standard input and never writes it. `src/computer/turns.ts` opens a seat for each turn, runs the harness, and forwards tool calls to the instance. One turn of a conversation runs at a time, `LINK_MAX_TURNS` in all, and all of them stop when the link closes. `instance.ts` follows no redirect, so another origin never gets the token.
+
+`test/computer/computer.test.ts` starts a server and a `usine computer` process with `test/fixtures/codex.mjs`, a Codex app-server that answers from the prompt. It covers a turn's events, usage, and place, a permission request, waiting, moving, a canceled turn, a killed process, another member's message, and a protocol mismatch. `link.test.ts` speaks for the computer over a real WebSocket, for the token checks and the limits, and `process.test.ts` for the instance.
+
 ## Test storage
 
 Tests that pass a port to another process take it from the shared [test port helper](../../tooling/test/port.mts), never from a closed port-0 listener.

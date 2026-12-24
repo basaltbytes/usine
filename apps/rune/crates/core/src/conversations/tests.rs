@@ -383,6 +383,30 @@ fn sorts_turns_handles_outcomes_queued_behind_and_optimistic_pending_turn() {
 }
 
 #[test]
+fn a_turn_behind_one_that_waits_for_a_computer_is_queued_after_it() {
+    let waiting = json!({
+        "_tag": "Waiting",
+        "computer": "macbook",
+        "name": "MacBook Pro",
+        "since": "2026-12-10T09:01:00Z"
+    });
+    let record = base_conversation(
+        vec![
+            member_msg(1, "t-1", "ada", "First"),
+            member_msg(2, "t-2", "grace", "Follow up"),
+        ],
+        vec![
+            turn_view("t-1", 1, "ada", waiting),
+            turn_view("t-2", 2, "grace", json!({ "_tag": "Queued" })),
+        ],
+        Vec::new(),
+    );
+    let timeline = build_conversation_timeline(&record, &[], Some("ada"), None);
+    assert!(!timeline[0].queued_after_earlier);
+    assert!(timeline[1].queued_after_earlier);
+}
+
+#[test]
 fn groups_forty_tool_calls_counts_errors_and_keeps_stable_group_key() {
     let live = base_conversation(
         vec![member_msg(1, "t-1", "ada", "Why?")],
@@ -565,6 +589,19 @@ fn formats_permission_request_arguments_allowances_outcomes_and_failures() {
             message: "session timed out".to_owned(),
         }),
         "session timed out"
+    );
+    let limit = |resets_at: Option<&str>| {
+        failure_reason(&TurnFailureView::LimitReached {
+            message: "You've hit your limit.".to_owned(),
+            resets_at: resets_at.map(str::to_owned),
+        })
+    };
+    assert_eq!(limit(None), "You've hit your limit.");
+    // Noon in UTC is on this day in the time zones where tests run.
+    let resets = limit(Some("2026-12-10T12:00:00.000Z"));
+    assert!(
+        resets.starts_with("You've hit your limit. Resets 2026-12-10 "),
+        "{resets}"
     );
     assert!(is_valid_json_text("{\"ok\":true}"));
     assert!(!is_valid_json_text("plain text output"));

@@ -1,21 +1,43 @@
 import type { PermissionGrant } from "@usine/core/access";
 import { type BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
-import { AgentSessionId, HarnessSession } from "@usine/core/agent/session";
+import { type AgentSessionEvent, AgentSessionId, HarnessSession } from "@usine/core/agent/session";
+import { ComputerName } from "@usine/core/computer";
 import { type Attachment, StoredAttachment } from "@usine/core/conversation";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { MessageSizeMib, WorkerName } from "@usine/core/worker";
 import { type Brand, Context, Effect, Option, Schema, type Scope } from "effect";
+import type { Tool, Toolkit } from "effect/ai";
 import { ExecShell, LocalProcess, type ShellContainer } from "../../child-host/child-host.ts";
 import { WorkingDirectory } from "../../runtime.ts";
 import { CredentialRoute } from "../capability.ts";
-import { type SupervisorPlacementKind, SupervisorTools } from "./role.ts";
+import type { Harnesses, UnknownHarnessError } from "../registry.ts";
+import type { HostToolServices, HostToolSet } from "../tools.ts";
+import { type SupervisorPlacementKind, SupervisorRolePlacement, SupervisorTools } from "./role.ts";
+import type {
+  SupervisorAnswer,
+  SupervisorSessionMissing,
+  SupervisorTurn,
+  SupervisorTurnError,
+} from "./turn.ts";
+
+/**
+ * A member's computer, on which its own usine process runs the session. Nothing on the
+ * orchestrator can start a process there.
+ */
+export class LinkedComputer extends Schema.TaggedClass<
+  LinkedComputer,
+  Brand.Brand<"@usine/agents/harness/supervisor/LinkedComputer">
+>("@usine/agents/LinkedComputer")("LinkedComputer", { name: ComputerName }) {}
 
 /** Where one supervisor turn's session runs, with which credential route and which own tools. */
 export class SupervisorSeat extends Schema.Class<
   SupervisorSeat,
   Brand.Brand<"@usine/agents/harness/supervisor/SupervisorSeat">
 >("@usine/agents/SupervisorSeat")({
-  /** This host's processes, or the exec shell of the turn's sandbox container. */
+  /**
+   * This host's processes, the exec shell of the turn's sandbox container, or the computer whose
+   * usine process runs the session.
+   */
   host: Schema.Union([
     LocalProcess,
     ExecShell.pipe(
@@ -25,7 +47,12 @@ export class SupervisorSeat extends Schema.Class<
         { message: "A supervisor seat's exec shell enters a container" },
       ),
     ),
+    LinkedComputer,
   ]),
+  /** What admission reads: the instance, or a member's computer, which limits the harness's own tools. */
+  placement: SupervisorRolePlacement.pipe(
+    Schema.withConstructorDefault(Effect.succeed("orchestrator" as const)),
+  ),
   /** The worker name that the session's process and logs carry, and its login lock's. */
   worker: WorkerName,
   /** Maximum incoming harness protocol frame size in MiB. */
@@ -40,7 +67,8 @@ export class SupervisorSeat extends Schema.Class<
   tools: SupervisorTools.pipe(Schema.withConstructorDefault(Effect.succeed("read" as const))),
   /**
    * Whether the seat holds the state that an earlier turn of the conversation saved. Without it,
-   * the turn starts a new harness session.
+   * the turn starts a new harness session. The harness can still have removed the session itself,
+   * which `run` then reports as `SupervisorSessionMissing`.
    */
   restored: Schema.Boolean,
 }) {}
@@ -114,14 +142,28 @@ export class SeatRequest extends Schema.Class<
   saved: Schema.Option(HarnessSession).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 }) {}
 
+/** Runs one turn in the seat that its placement opened, as `runSupervisorTurn` does. */
+export type RunSupervisorTurn = <Tools extends Record<string, Tool.Any>>(
+  turn: SupervisorTurn,
+  tools: Toolkit.Toolkit<Tools> | HostToolSet,
+  observe: (event: AgentSessionEvent) => Effect.Effect<void>,
+) => Effect.Effect<
+  SupervisorAnswer,
+  SupervisorTurnError | SupervisorSessionMissing | UnknownHarnessError,
+  Harnesses | HostToolServices<Tools>
+>;
+
 /**
- * Where the instance's supervisor turns run, and what they can do there: on the orchestrator host,
- * as the orchestrator's user with the harness's own login and tools, or in the supervisor sandbox.
- * It says which members can post turns, opens each turn's seat, reports whether turns can run and
- * why not, and keeps what a turn saves. Callers never ask which placement runs.
+ * Where supervisor turns run, and what they can do there: on the orchestrator host, as the
+ * orchestrator's user with the harness's own login and tools; in the supervisor sandbox; or on a
+ * member's computer. It says which members can post turns, opens each turn's seat, runs the turn
+ * there, reports whether turns can run and why not, and keeps what a turn saves. Callers never ask
+ * which placement runs.
  */
-export interface SupervisorPlacementService {
-  readonly kind: SupervisorPlacementKind;
+export interface SupervisorPlacementService<
+  Kind extends SupervisorPlacementKind | "computer" = SupervisorPlacementKind,
+> {
+  readonly kind: Kind;
   /** The harness tools that every turn keeps here. */
   readonly tools: SupervisorTools;
   /**
@@ -154,11 +196,21 @@ export interface SupervisorPlacementService {
     request: SeatRequest,
   ) => Effect.Effect<SupervisorSeat, SupervisorUnavailable, Scope.Scope>;
   /**
+   * Runs a turn in the seat that `open` returned, with its tools on the orchestrator. After
+   * `SupervisorSessionMissing`, the turn can run once more in the seat, without a saved session.
+   */
+  readonly run: RunSupervisorTurn;
+  /**
    * Saves the conversation's state from `seat` for the next turn. A failure keeps the state that
    * an earlier turn saved.
    */
   readonly save: (seat: SupervisorSeat) => Effect.Effect<void, SupervisorUnavailable>;
 }
+
+/** A supervisor placement of any kind. */
+export type AnySupervisorPlacement = SupervisorPlacementService<
+  SupervisorPlacementKind | "computer"
+>;
 
 /**
  * Returns why turns of the supervisor that runs `brain` can't run on `placement` now: the
@@ -166,7 +218,7 @@ export interface SupervisorPlacementService {
  * can.
  */
 export const supervisorUnavailable = Effect.fn("SupervisorPlacement.unavailableFor")(function* (
-  placement: SupervisorPlacementService,
+  placement: AnySupervisorPlacement,
   brain: BrainSpec,
 ) {
   const unavailable = yield* placement.unavailable;
@@ -186,10 +238,11 @@ export const refusingPlacement = (
   checked: Effect.succeedSome(reason),
   brainUnavailable: () => Effect.succeedNone,
   open: () => Effect.fail(reason),
+  run: () => Effect.die(new Error("A placement that refuses turns opens no seat")),
   save: () => Effect.fail(reason),
 });
 
-/** The supervisor placement of this orchestrator. Without one, supervisor sessions are unavailable. */
+/** The supervisor placement that this orchestrator chose at startup, for turns on the instance. Without one, supervisor sessions are unavailable. */
 export const SupervisorPlacement = Context.Reference<SupervisorPlacementService>(
   "@usine/agents/SupervisorPlacement",
   {
