@@ -11,14 +11,20 @@ export const ComputerId = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/u, {
     message: "Expected a computer ID of letters, digits, hyphens, and underscores",
   }),
-).pipe(Schema.brand("ComputerId"));
+).pipe(
+  // Stryker disable next-line StringLiteral: The brand distinguishes types at compile time. The checks validate the ID.
+  Schema.brand("ComputerId"),
+);
 export type ComputerId = typeof ComputerId.Type;
 
 /** What a member calls their computer: its host name, until they rename it. */
 export const ComputerName = Schema.NonEmptyString.check(
   Schema.isMaxLength(100),
   Schema.isPattern(/\S/u, { message: "Expected a non-blank computer name" }),
-).pipe(Schema.brand("ComputerName"));
+).pipe(
+  // Stryker disable next-line StringLiteral: The brand distinguishes types at compile time. The checks validate the name.
+  Schema.brand("ComputerName"),
+);
 export type ComputerName = typeof ComputerName.Type;
 
 /**
@@ -26,6 +32,7 @@ export type ComputerName = typeof ComputerName.Type;
  * `API key`. It never names the account, such as by its email address.
  */
 export const SignInLabel = Schema.NonEmptyString.check(Schema.isMaxLength(100)).pipe(
+  // Stryker disable next-line StringLiteral: The brand distinguishes types at compile time. The checks validate the label.
   Schema.brand("SignInLabel"),
 );
 export type SignInLabel = typeof SignInLabel.Type;
@@ -37,7 +44,10 @@ export const API_KEY_SIGN_IN = SignInLabel.make("API key");
 export class OfferedModel extends Schema.Class<
   OfferedModel,
   Brand.Brand<"@usine/core/computer/OfferedModel">
->("Computer/OfferedModel")({
+>(
+  // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
+  "Computer/OfferedModel",
+)({
   id: ModelId,
   label: Schema.NonEmptyString,
 }) {}
@@ -46,7 +56,10 @@ export class OfferedModel extends Schema.Class<
 export class HarnessReport extends Schema.Class<
   HarnessReport,
   Brand.Brand<"@usine/core/computer/HarnessReport">
->("Computer/HarnessReport")({
+>(
+  // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
+  "Computer/HarnessReport",
+)({
   harness: Harness,
   /** Whether the harness's binary runs. */
   found: Schema.Boolean,
@@ -64,13 +77,19 @@ export class HarnessReport extends Schema.Class<
 export class InstancePlace extends Schema.TaggedClass<
   InstancePlace,
   Brand.Brand<"@usine/core/computer/InstancePlace">
->("Place/InstancePlace")("Instance", {}) {}
+>(
+  // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
+  "Place/InstancePlace",
+)("Instance", {}) {}
 
 /** A member's computer, whose harness runs `brain` with that member's sign-in. */
 export class ComputerPlace extends Schema.TaggedClass<
   ComputerPlace,
   Brand.Brand<"@usine/core/computer/ComputerPlace">
->("Place/ComputerPlace")("Computer", {
+>(
+  // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
+  "Place/ComputerPlace",
+)("Computer", {
   computer: ComputerId,
   /** The computer's name when the member chose it. */
   name: ComputerName,
@@ -88,6 +107,7 @@ export const instancePlace = InstancePlace.make({});
 
 /** Where a turn ran, and with whose sign-in. */
 export class RanOn extends Schema.Class<RanOn, Brand.Brand<"@usine/core/computer/RanOn">>(
+  // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
   "Computer/RanOn",
 )({
   place: Schema.Literals(["instance", "computer"]),

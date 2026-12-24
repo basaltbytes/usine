@@ -305,7 +305,10 @@ export class Queued extends Schema.TaggedClass<
 export class Waiting extends Schema.TaggedClass<
   Waiting,
   Brand.Brand<"@usine/core/conversation/Waiting">
->("TurnState/Waiting")("Waiting", {
+>(
+  // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
+  "TurnState/Waiting",
+)("Waiting", {
   computer: ComputerId,
   /** The computer's name, for members. */
   name: ComputerName,
@@ -356,7 +359,10 @@ export class TurnError extends Schema.TaggedClass<
 export class LimitReached extends Schema.TaggedClass<
   LimitReached,
   Brand.Brand<"@usine/core/conversation/LimitReached">
->("TurnFailure/LimitReached")("LimitReached", {
+>(
+  // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
+  "TurnFailure/LimitReached",
+)("LimitReached", {
   /** The limit, as the harness reported it. */
   message: Schema.NonEmptyString,
   /** When the limit resets, or `None` when the harness reported no time. */
@@ -501,6 +507,7 @@ export const cancelTurn = (
  * or sign-in.
  */
 export const turnPlace = (place: Place, member: GitHubUserId): Place =>
+  // Stryker disable next-line ConditionalExpression: The tag check only narrows the type. The instance has no member to match.
   place._tag === "Computer" && place.member === member ? place : instancePlace;
 
 /** What a member posts: one message, and the turn that answers it. */
@@ -694,9 +701,11 @@ export const resumePoint = (
     Option.match(saved.computer, {
       onNone: () => next.place._tag === "Instance",
       onSome: (computer) =>
+        // Stryker disable next-line ConditionalExpression: The tag check only narrows the type. The instance has no computer to match.
         next.place._tag === "Computer" &&
         next.place.computer === computer &&
         member.id === next.member.id &&
+        // Stryker disable next-line ConditionalExpression: The tag check only narrows the type. A session names a computer only when its turn ran on one.
         place._tag === "Computer" &&
         place.brain.harness === next.place.brain.harness,
     });

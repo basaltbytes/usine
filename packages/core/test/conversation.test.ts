@@ -19,22 +19,39 @@ import {
   SessionTokensUpdated,
   TokenCount,
 } from "../src/agent/session.ts";
-import { ComputerId, ComputerName, ComputerPlace, instancePlace, RanOn } from "../src/computer.ts";
+import {
+  ComputerId,
+  ComputerName,
+  ComputerPlace,
+  instancePlace,
+  RanOn,
+  SignInLabel,
+} from "../src/computer.ts";
 import {
   AttachmentId,
   AttachmentUpload,
+  awaitComputer,
   bodyText,
+  cancelTurn,
   Conversation,
   ConversationId,
+  ConversationTitle,
   defaultFormat,
   failTurn,
   isAttachedMessage,
   isAttachmentImage,
+  isOpen,
+  isPending,
+  isQueued,
+  isWaiting,
+  LimitReached,
   makeAttachedMessage,
   Message,
   MemberPost,
   MessageBody,
   MessageSequence,
+  moveToInstance,
+  placed,
   posted,
   resumePoint,
   startTurn,
@@ -44,8 +61,10 @@ import {
   PostedWithSession,
   Turn,
   TurnError,
+  TurnFailure,
   TurnId,
   TurnMember,
+  TurnState,
 } from "../src/conversation.ts";
 import { OperatorLogin } from "../src/operator.ts";
 import { ProjectId } from "../src/project.ts";
@@ -78,9 +97,11 @@ const post = (turn: string, sequence: number) =>
     reply: defaultFormat,
     at: at(sequence),
   });
+const queued = (turn: string, sequence: number) =>
+  posted(post(turn, sequence), MessageSequence.make(sequence)).turn;
 const running = (turn: string, sequence: number) =>
   startTurn(
-    posted(post(turn, sequence), MessageSequence.make(sequence)).turn,
+    queued(turn, sequence),
     at(sequence),
     RanOn.make({
       place: "instance",
@@ -265,6 +286,12 @@ it("opens a new session after a change of place, also when an earlier turn saved
     resumePoint([first, second], { member, place: laptop }).session,
     Option.none(),
   );
+  const desktop = ComputerPlace.make({ ...laptop, computer: ComputerId.make("desktop") });
+  assert.deepStrictEqual(
+    resumePoint([first], { member, place: desktop }).session,
+    Option.none(),
+    "another computer of the same member",
+  );
   // Codex can't reopen a session of Claude Code.
   const codex = BrainSpec.make({ ...laptop.brain, harness: Harness.make("codex") });
   assert.deepStrictEqual(
@@ -292,6 +319,99 @@ it("runs a turn on a computer only for the member it belongs to, and never an ev
   assert.deepStrictEqual(posted(other, sequence, laptop).turn.place, instancePlace);
   assert.deepStrictEqual(posted(event, sequence, laptop).turn.place, instancePlace);
 });
+
+it("holds the queue with a waiting turn until it moves to the instance or ends", () => {
+  const first = Turn.make({ ...queued("t1", 1), place: laptop });
+  assert(isQueued(first));
+  const waiting = awaitComputer(first, { computer: laptop.computer, name: laptop.name }, at(2));
+  const moved = moveToInstance(waiting);
+  const canceled = cancelTurn(waiting, at(3), OperatorLogin.make("ada"), Option.none());
+  const states = [first, waiting, moved, running("t2", 4), canceled].map((turn) => [
+    turn.state._tag,
+    turn.place._tag,
+    isWaiting(turn),
+    isPending(turn),
+    isOpen(turn),
+  ]);
+  assert.deepStrictEqual(states, [
+    ["Queued", "Computer", false, true, true],
+    ["Waiting", "Computer", true, true, true],
+    ["Queued", "Instance", false, true, true],
+    ["Running", "Instance", false, false, true],
+    ["Canceled", "Computer", false, false, false],
+  ]);
+  assert.deepStrictEqual([moved.id, moved.message], [first.id, first.message]);
+});
+
+it("keeps a conversation's place until a post sets another one", () => {
+  const conversation = Conversation.make({
+    id: ConversationId.make("conversation"),
+    title: ConversationTitle.make("Checks"),
+    scope: InstanceScope.make(),
+    anchor: Option.none(),
+    createdBy: OperatorLogin.make("ada"),
+    createdAt: at(0),
+    place: laptop,
+  });
+  const move = MemberPost.make({ ...post("t2", 2), place: Option.some(instancePlace) });
+  assert.deepStrictEqual(placed(conversation, post("t1", 1)), conversation);
+  assert.deepStrictEqual(
+    placed(conversation, move),
+    Conversation.make({ ...conversation, place: instancePlace }),
+  );
+});
+
+it.effect("stores what a turn waits for, where it ran, and the limit that ended it", () =>
+  Effect.gen(function* () {
+    const encodeState = Schema.encodeEffect(Schema.toCodecJson(TurnState));
+    const waiting = awaitComputer(
+      queued("t1", 1),
+      { computer: laptop.computer, name: laptop.name },
+      at(2),
+    );
+    const started = startTurn(
+      waiting,
+      at(3),
+      RanOn.make({
+        place: "computer",
+        computer: Option.some(laptop.name),
+        member: OperatorLogin.make("ada"),
+        signIn: Option.some(SignInLabel.make("Claude Max")),
+      }),
+    );
+    const limit = LimitReached.make({
+      message: "You've hit your session limit",
+      resetsAt: Option.some(at(30)),
+    });
+    const limited = failTurn(started, at(4), limit, usage(10));
+    const waitingState = yield* encodeState(waiting.state);
+    assert.deepStrictEqual(waitingState, {
+      _tag: "Waiting",
+      computer: "laptop",
+      name: "ada-laptop",
+      since: "2026-11-17T09:02:00.000Z",
+    });
+    const ranOnCodec = RanOn.pipe(Schema.Option, Schema.toCodecJson);
+    const ranOn = yield* Schema.encodeEffect(ranOnCodec)(limited.ranOn);
+    assert.deepStrictEqual(ranOn, {
+      _tag: "Some",
+      value: {
+        place: "computer",
+        computer: "ada-laptop",
+        member: "ada",
+        signIn: "Claude Max",
+      },
+    });
+    const failure = yield* Schema.encodeEffect(Schema.toCodecJson(TurnFailure))(
+      limited.state.failure,
+    );
+    assert.deepStrictEqual(failure, {
+      _tag: "LimitReached",
+      message: "You've hit your session limit",
+      resetsAt: "2026-11-17T09:30:00.000Z",
+    });
+  }),
+);
 
 it.effect("reads a conversation stored before places as one on the instance", () =>
   Effect.gen(function* () {
