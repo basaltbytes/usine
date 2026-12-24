@@ -74,6 +74,7 @@ import { OperatorConfiguration } from "./configuration/configuration.ts";
 import type { ConfigurationView, PluginPreflightView, PluginsView } from "@usine/api/configuration";
 import { Event, DedupKey, EventId } from "@usine/core/event";
 import { CycleBudgetAskId } from "@usine/core/cycle-budget";
+import { ActivityLog } from "@usine/engine/activity";
 import { BoardMoveRecord, BoardMoves } from "@usine/engine/board-moves";
 import { CycleBudgets, CycleBudgetResetRejectedError } from "@usine/engine/cycle-budget";
 import { LoopName, type OutcomeName } from "@usine/core/loop";
@@ -154,6 +155,8 @@ import type { RunGitHubChangesView } from "@usine/api/run";
 import { TaskReader } from "./task/task.ts";
 import type { TaskSummaryView, TaskView } from "@usine/api/task";
 import type { TaskReadError } from "./errors.ts";
+import { readActivityPage } from "./activity/activity.ts";
+import type { ActivityPageView } from "@usine/api/activity";
 import { OperatorDesk } from "./desk/desk.ts";
 import type { DeskView } from "@usine/api/desk";
 import { OperatorStatistics } from "./statistics/statistics.ts";
@@ -167,7 +170,7 @@ import {
 } from "./walkthrough-review/walkthrough-review.ts";
 export { WalkthroughStampMismatchError } from "./walkthrough-review/walkthrough-review.ts";
 import type { WalkthroughReviewStoreError } from "../walkthrough-review/store.ts";
-import type { WalkthroughReviewState } from "@usine/api/operator";
+import type { ActivityLogQuery, WalkthroughReviewState } from "@usine/api/operator";
 import { RunPages } from "./run-pages/run-pages.ts";
 /** A refused board move, failed label write, or failure to read or record the move. */
 export type BoardMoveError =
@@ -226,6 +229,7 @@ export type OperatorObservationError =
   | ConfigurationStoreError;
 
 const makeOperatorObservation = Effect.gen(function* () {
+  const activityLog = yield* ActivityLog;
   const itemReader = yield* ItemProjectionReader;
   const { read: overview } = yield* OverviewReader;
   const pages = yield* RunPages;
@@ -346,6 +350,8 @@ const makeOperatorObservation = Effect.gen(function* () {
     taskSummary,
     task,
     item,
+    activity: (query: ActivityLogQuery) =>
+      Effect.flatMap(instances.get, (instance) => readActivityPage(activityLog, instance, query)),
     desk: Effect.flatMap(instances.get, desk),
     statistics: (window: StatisticsWindow) =>
       Effect.flatMap(instances.get, (instance) => statistics(instance, window)),
@@ -471,6 +477,13 @@ export class OperatorObservation extends Context.Service<
       cursor: ItemEntryCursor,
     ) => Effect.Effect<ItemView, OperatorObservationError | TaskReadError>;
     /**
+     * Reads the page of the activity log that `query` selects, with only the entries that the
+     * caller can read, or `None` for a project that the instance doesn't have.
+     */
+    readonly activity: (
+      query: ActivityLogQuery,
+    ) => Effect.Effect<Option.Option<ActivityPageView>, AccessDenied | EnginePersistenceError>;
+    /**
      * Builds the instance's desk: running Attempts, matched Items with no running Attempt, recently
      * closed Runs, Worker slots and preflights, and poll times.
      */
@@ -562,6 +575,7 @@ const makeOperator = Effect.gen(function* () {
     pools: yield* BillingPools,
   };
   const boardMoves = yield* BoardMoves;
+  const activity = yield* ActivityLog;
   const sources = yield* TriggerSources;
   const backoff = yield* GitHubBackoff;
   const githubChanges = yield* RunGitHubChanges;
@@ -937,6 +951,7 @@ const makeOperator = Effect.gen(function* () {
       );
       const mutation = labelMutationForBoardMove(board, target);
       const movedAt = yield* DateTime.now;
+      const movedBy = yield* requestActor(instance.config.operator);
       // Recorded before the write, so the Run reader never attributes the swap to an Agent.
       yield* boardMoves.record(
         BoardMoveRecord.make({
@@ -947,10 +962,31 @@ const makeOperator = Effect.gen(function* () {
           toLane: target.name,
           added: mutation.add,
           removed: mutation.remove,
+          movedBy,
         }),
       );
       const stream =
         movedItem.stream === pullRequestSource ? pullRequestStreamName : issueStreamName;
+      const logMove = activity
+        .append({
+          event: { type: "item.moved", details: { fromLane: source.name, toLane: target.name } },
+          at: movedAt,
+          actor: Option.map(movedBy, (name) => ({ kind: "member", name })),
+          repository: Option.some(move.repository),
+          itemKey: Option.some(movedItem.itemKey),
+          run: Option.none(),
+          loop: Option.none(),
+          onceKey: Option.none(),
+        })
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not add the Board move to the activity log", {
+              repository: move.repository,
+              item: move.item,
+              operation: error.operation,
+            }),
+          ),
+        );
       const applied = yield* github.updateLabels(move.repository, move.item, mutation).pipe(
         // A failed or interrupted request may have applied part of the label
         // swap. Reconcile it without replacing the writer's original outcome.
@@ -983,6 +1019,8 @@ const makeOperator = Effect.gen(function* () {
               ),
             ),
         ),
+        // Only a move that GitHub accepted happened. An interruption after that still logs it.
+        Effect.onExit((exit) => (Exit.isSuccess(exit) ? logMove : Effect.void)),
       );
       yield* Effect.logInfo("Operator moved a Board card and queued its authoritative refresh", {
         repository: move.repository,

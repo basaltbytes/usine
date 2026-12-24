@@ -294,6 +294,7 @@ export const scenario = Effect.fn("test.ciScenario")(function* (
         pullRequests: Effect.succeed([GitHubItemNumber.make(815)]),
         submit: Ref.update(submittedReruns, (requests) => [...requests, request]),
       })),
+    all: () => Effect.die("the reconcile lists no passed checks"),
     workflowRuns: () => workflowRuns.pipe(Ref.get, Effect.flatten),
     unfinishedChecks: () => readOr(unfinishedReadFailure, Ref.get(unfinishedChecks)),
     pendingDetails: (_repository, _head, historyDeadline) =>

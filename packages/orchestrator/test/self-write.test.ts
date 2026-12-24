@@ -20,6 +20,7 @@ import { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
 import { WorkerName } from "@usine/core/worker";
+import { ActivityLog } from "@usine/engine/activity";
 import { BoardMoves } from "@usine/engine/board-moves";
 import { LoopEffects } from "@usine/engine/effects";
 import { EnginePersistenceError } from "@usine/engine/engine";
@@ -55,6 +56,7 @@ import {
   Schema,
 } from "effect";
 import { BoardLaneId, BoardMove, CreateIssue } from "@usine/api/board";
+import { gitHubItemActivityLayer } from "../src/activity/item-activity.ts";
 import { GitHubBackoff } from "../src/github-client/backoff.ts";
 import { Operator } from "../src/operator/operator.ts";
 import { gitHubPluginName } from "@usine/github/items";
@@ -152,6 +154,8 @@ const fakeGitHub = (move?: "success" | "rate limit") =>
   Effect.gen(function* () {
     let labels: ReadonlyArray<string> | undefined = move === undefined ? undefined : ["backlog"];
     let writeFailure: GitHubRateLimitError | undefined;
+    // GitHub's times have whole seconds, so a change can look older than the move that made it.
+    let changedAt = "2026-09-06T12:00:00Z";
     const posts: Array<ReadonlyArray<string>> = [];
     let changeRequests = 0;
     const catalog = yield* Schema.decodeEffect(RepositoryLabelCatalog)({
@@ -191,7 +195,7 @@ const fakeGitHub = (move?: "success" | "rate limit") =>
           }
           assert.isDefined(labels);
           return IssueSnapshot.make({
-            payload: payload(labels),
+            payload: { ...payload(labels), updatedAt: changedAt },
             contentHash: ContentHash.make((labels.includes("ready") ? "b" : "a").repeat(64)),
           });
         }),
@@ -201,6 +205,8 @@ const fakeGitHub = (move?: "success" | "rate limit") =>
         Effect.gen(function* () {
           assert.isDefined(labels);
           labels = [...new Set([...labels, ...mutation.add])];
+          const now = yield* DateTime.now;
+          changedAt = DateTime.formatIso(now).replace(/\.\d+Z$/u, "Z");
           if (move === "rate limit") {
             const error = GitHubRateLimitError.make({
               operation: "update-item-labels",
@@ -269,6 +275,7 @@ const boardFixture = (gitHubFixture = fakeGitHub(), operatorLayer = Operator.lay
       Layer.provide(executor),
       Layer.provide(alwaysHoldsLayer),
       Layer.provide(LoopEffects.none),
+      Layer.provide(gitHubItemActivityLayer.pipe(Layer.provide(testAppLayer))),
     );
     const dependencies = Layer.mergeAll(
       testAppLayer,
@@ -343,6 +350,7 @@ const boardFixture = (gitHubFixture = fakeGitHub(), operatorLayer = Operator.lay
       operator,
       github,
       moves: Context.get(services, BoardMoves),
+      activity: Context.get(services, ActivityLog),
       backoff: Context.get(services, GitHubBackoff),
       startPolling,
       waitForApproval,
@@ -356,8 +364,15 @@ describe("Board self-writes", () => {
       `reconciles a board move after ${outcome} and opens one approval before the next poll`,
       () =>
         Effect.gen(function* () {
-          const { operator, github, moves, startPolling, waitForApproval, checkNextPoll } =
-            yield* boardFixture(fakeGitHub(outcome));
+          const {
+            operator,
+            github,
+            moves,
+            activity,
+            startPolling,
+            waitForApproval,
+            checkNextPoll,
+          } = yield* boardFixture(fakeGitHub(outcome));
           yield* startPolling;
           const move = BoardMove.make({
             repository,
@@ -392,6 +407,23 @@ describe("Board self-writes", () => {
           );
 
           const waiting = yield* waitForApproval;
+          const logged = yield* activity.page({
+            cursor: { _tag: "Latest" },
+            limit: 10,
+            scope: { _tag: "Instance" },
+            categories: Option.some(["labels", "items"]),
+            project: Option.none(),
+            itemKey: Option.none(),
+            run: Option.none(),
+            failed: Option.none(),
+          });
+          assert.deepStrictEqual(
+            logged.entries.map(({ event }) => event),
+            outcome === "success"
+              ? [{ type: "item.moved", details: { fromLane: "Backlog", toLane: "Ready" } }]
+              : [],
+            "the log has the move that GitHub accepted, and never its labels too",
+          );
           yield* applyMove;
           yield* checkNextPoll(waiting);
         }),

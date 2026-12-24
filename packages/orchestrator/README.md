@@ -118,6 +118,12 @@ A `GitHubPushFailureView` shows a refused push in the run's attempt outcome and 
 
 A `FailedAttemptView` in a run detail read has `report`, the final report that the failed attempt kept: a successful report without an outcome that usine could apply, or the report that handed off to CI before CI failed, timed out, or ended incomplete. Run lists and other failures have null. Each `AttemptView` has `start`, the last reattach time, and `workerAccess`: `LocalWorkerAccess`, `SshWorkerAccess` with `destination` and `port` from `usine.yaml` (exe.dev reads as `<name>.exe.xyz`), or null if the worker is no longer declared. `detail`, like the overview, task, and desk reads, uses the current instance. `Operator.retry`, `Operator.retryWithCurrentAgent`, and `Operator.editAndRetry` pass the instance's `operator` login to the next attempt. `ConfigurationFailureView` has the `agent`, `harness`, and `model` of a configuration failure. `MissingLabelsFailureView` has the message of green CI on a wait that lacked a loop's label changes.
 
+### Activity log
+
+`Operator.activity` reads a page of the log of `@usine/engine/activity` with the entries that the caller can read, each with a sentence from `activitySummary`. An entry without a repository needs `read` on the instance.
+
+`gitHubItemActivityLayer` (`src/activity/item-activity.ts`) compares the stored and the new payload of an issue or pull request. It logs an item that it sees for the first time only if the item was created in the last ten minutes, so a new repository doesn't fill the log. For a label that usine's own account changed, it looks for a board move or an applied effect in the ten minutes before that names the label: a move has its own entry, and an effect gives the agent and the run. A payload that doesn't decode gives a warning and no entries.
+
 ### Task
 
 `Operator.task(repository, item)` accepts any issue or pull request on a task card. It returns a `TaskView` named for the earliest issue, or the earliest pull request if the task has no issue. Task reads and merge checks find the card in the same cached overview as the board. The card supplies the lane, title, current item, and member order. The reader loads the stored items and complete run history for those members, including runs outside the overview's recent window. An item absent from the board fails with `BoardItemNotFoundError`.

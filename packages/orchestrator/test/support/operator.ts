@@ -16,6 +16,7 @@ import { GitHubApp, GitHubApiError } from "@usine/github/github-app";
 import { configurationLayer } from "./configuration.ts";
 import { fixedInstanceLayer } from "./current-instance.ts";
 import { AttentionAcknowledgements, type AttentionAcknowledgement } from "@usine/engine/attention";
+import { memoryActivityLog } from "./activity.ts";
 import { type BoardMoveRecord, BoardMoves } from "@usine/engine/board-moves";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
@@ -679,6 +680,7 @@ export const testLayer = (
     onItem: () => Effect.die("unused"),
   });
   const dependencies = Layer.mergeAll(
+    memoryActivityLog(),
     app,
     Layer.succeed(AttentionAcknowledgements)({
       list: Effect.sync(() => [...acknowledged]),
