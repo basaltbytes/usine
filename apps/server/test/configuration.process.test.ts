@@ -10,11 +10,11 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import { spawn, spawnSync } from "node:child_process";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Startup probes need fresh connections and a socket idle limit.
 import { get } from "node:http";
-import { createServer } from "node:net";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- The child processes use host paths.
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { webRequest } from "../../../tooling/test/http.mts";
+import { freePort } from "./support/port.ts";
 import { directoryFixture } from "./support/configuration.ts";
 
 const cli = fileURLToPath(new URL("../dist/main.js", import.meta.url));
@@ -40,24 +40,6 @@ it.live(
     }).pipe(Effect.provide(NodeFileSystem.layer)),
   { timeout: 30_000 },
 );
-
-/** Returns a port on 127.0.0.1 that was free when its reservation closed. */
-const reservePort = Effect.gen(function* () {
-  const reservation = createServer();
-  yield* Effect.callback<void>((resume) => {
-    const resolve = (value: void) => resume(Effect.succeed(value));
-    reservation.listen(0, "127.0.0.1", resolve);
-  });
-  const { port } = yield* Schema.decodeUnknownEffect(Schema.Struct({ port: Schema.Int }))(
-    reservation.address(),
-  );
-  yield* Effect.callback<void>((resume) => {
-    const resolve = (value: void) => resume(Effect.succeed(value));
-    const reject = (error: Error) => resume(Effect.die(error));
-    reservation.close((error) => (error !== undefined ? reject(error) : resolve()));
-  });
-  return port;
-});
 
 /**
  * Spawns `usine up` on `port` in `directory`. `output` returns the combined output so far. `stop`
@@ -122,7 +104,7 @@ it.live(
             authorization: `Bearer ${(yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) => fileSystem.readFileString(join(directory, ".usine/admin-token")))).trim()}`,
           };
         });
-      const port = yield* reservePort;
+      const port = yield* freePort;
       const server = yield* spawnUp(directory, port);
       const origin = `http://127.0.0.1:${port}`;
       const harness = () =>
@@ -287,7 +269,7 @@ it.live(
   () =>
     Effect.gen(function* () {
       const directory = yield* directoryFixture;
-      const port = yield* reservePort;
+      const port = yield* freePort;
       const server = yield* spawnUp(directory, port);
       try {
         const probes: Array<Fiber.Fiber<string>> = [];

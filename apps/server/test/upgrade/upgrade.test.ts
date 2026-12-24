@@ -1,6 +1,7 @@
 // @module-tag git
 // @module-tag timing
 import { jsonKey } from "@usine/core/json-key";
+import { freePort } from "../support/port.ts";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 // These fixtures use synchronous subprocess operations.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -16,7 +17,6 @@ import {
   // The synchronous fixture filesystem has no Effect FileSystem equivalent.
   // @effect-diagnostics-next-line nodeBuiltinImport:off
 } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 // Synchronous Node path callbacks retain the host platform’s path semantics.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -25,10 +25,10 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
-import { Console, DateTime, Duration, Effect, Layer, Option, Schema } from "effect";
+import { Console, DateTime, Duration, Effect, Layer, Option } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
-import { LifecycleOptions, Port, SERVER_HOST, UpgradeCommand } from "../../src/cli.ts";
+import { LifecycleOptions, Port, UpgradeCommand } from "../../src/cli.ts";
 import { CommandError, runCommand } from "../../src/command.ts";
 import { configCommand } from "../../src/configuration/cli.ts";
 import { parseConfigCommand } from "../../src/configuration/command.ts";
@@ -108,20 +108,6 @@ afterEach(() => {
   for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
-const PortAddress = Schema.Struct({ port: Port });
-
-const freePort = () =>
-  Effect.callback<Port>((resume) => {
-    const resolve = (value: Port) => resume(Effect.succeed(value));
-    const server = createServer();
-    server.listen({ host: SERVER_HOST, port: 0 }, () => {
-      // Node event callbacks decode their arguments synchronously.
-      // @effect-diagnostics-next-line schemaSync:off
-      const { port } = Schema.decodeUnknownSync(PortAddress)(server.address());
-      server.close(() => resolve(port));
-    });
-  });
-
 const services = Layer.mergeAll(
   NodeServices.layer,
   FetchHttpClient.layer,
@@ -164,7 +150,7 @@ const pinnedInstance = (pin = "1.0.0") =>
       node: process.execPath,
       nodeOptions: ["--experimental-strip-types", "--no-warnings"],
       script: join(engine, "main.mjs"),
-      port: yield* freePort(),
+      port: yield* freePort,
       logLevel: "Info",
       allowVolatileInstance: false,
     });
@@ -311,7 +297,7 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
         node: process.execPath,
         nodeOptions: ["--experimental-strip-types", "--no-warnings"],
         script: FIXTURE,
-        port: yield* freePort(),
+        port: yield* freePort,
         logLevel: "Info",
         allowVolatileInstance: false,
       });

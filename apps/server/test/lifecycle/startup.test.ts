@@ -29,7 +29,6 @@ import {
   alive,
   FIXTURE,
   fixtureLaunch,
-  freePort,
   instanceFolder,
   options,
   pids,
@@ -41,6 +40,7 @@ import {
   services,
   startFixture,
 } from "./support.ts";
+import { freePort } from "../support/port.ts";
 
 registerLifecycleCleanup();
 

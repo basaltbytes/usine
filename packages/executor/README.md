@@ -403,6 +403,8 @@ The macOS job skips the container runtime tests because `USINE_SANDBOX_TEST_RUNT
 
 ## Test storage
 
+Tests that pass a port to another process take it from the shared [test port helper](../../tooling/test/port.mts), never from a closed port-0 listener.
+
 Durable-session test databases use the shared [SQLite fixture directory helper](../../tooling/test/sqlite.mts). Executable fixtures use the OS temporary directory.
 
 See [Development](../../README.md#development) for temporary storage selection and worker concurrency.

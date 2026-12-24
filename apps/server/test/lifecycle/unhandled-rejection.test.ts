@@ -16,7 +16,6 @@ import { InstanceLaunch, instanceFiles } from "../../src/instance/record.ts";
 import { stop } from "../../src/stop.ts";
 import {
   alive,
-  freePort,
   instanceFolder,
   options,
   pids,
@@ -25,6 +24,7 @@ import {
   SCENARIO_TIMEOUT_MS,
   services,
 } from "./support.ts";
+import { freePort } from "../support/port.ts";
 
 registerLifecycleCleanup();
 

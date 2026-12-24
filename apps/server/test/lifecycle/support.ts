@@ -14,7 +14,6 @@ import {
   // The synchronous fixture filesystem has no Effect FileSystem equivalent.
   // @effect-diagnostics-next-line nodeBuiltinImport:off
 } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 // Synchronous Node path callbacks retain the host platform’s path semantics.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -24,8 +23,9 @@ import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 import { afterEach } from "@effect/vitest";
+import { freePort } from "../support/port.ts";
 import { type ServerOrigin } from "../../src/deployment.ts";
-import { LifecycleOptions, Port, SERVER_HOST, type UpLogLevel } from "../../src/cli.ts";
+import { LifecycleOptions, type UpLogLevel } from "../../src/cli.ts";
 import { startDetached } from "../../src/detach.ts";
 import { InstanceLaunch } from "../../src/instance/record.ts";
 
@@ -55,19 +55,6 @@ export const instanceFolder = () => {
   folders.push(folder);
   return InstanceDirectory.make(folder);
 };
-
-const PortAddress = Schema.Struct({ port: Port });
-
-export const freePort = Effect.callback<Port>((resume) => {
-  const resolve = (value: Port) => resume(Effect.succeed(value));
-  const server = createServer();
-  server.listen({ host: SERVER_HOST, port: 0 }, () => {
-    // Node event callbacks decode their arguments synchronously.
-    // @effect-diagnostics-next-line schemaSync:off
-    const { port } = Schema.decodeUnknownSync(PortAddress)(server.address());
-    server.close(() => resolve(port));
-  });
-});
 
 export const services = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer);
 

@@ -1,4 +1,5 @@
 // @module-tag timing
+import { freePort } from "./support/port.ts";
 import { Host } from "../src/deployment.ts";
 import { failureMessage } from "../src/failure-message.ts";
 import { createServer } from "node:net";
@@ -435,14 +436,12 @@ describe("usine CLI", () => {
 
   it.live("refuses a port another process listens on and names that process", () =>
     Effect.gen(function* () {
+      const port = yield* freePort;
       const listener = createServer();
       yield* Effect.callback<void>((resume) => {
         const resolve = (value: void) => resume(Effect.succeed(value));
-        listener.listen({ host: SERVER_HOST, port: 0 }, resolve);
+        listener.listen({ host: SERVER_HOST, port }, resolve);
       });
-      const { port } = yield* Schema.decodeUnknownEffect(Schema.Struct({ port: Port }))(
-        listener.address(),
-      );
 
       const refused = yield* listenForStartup(port, "test").pipe(
         Effect.flip,

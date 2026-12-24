@@ -251,6 +251,8 @@ The Overview’s worker utilization uses stored configuration revisions to accou
 
 ## Test storage
 
+Tests that pass a port to another process take it from the shared [test port helper](../../tooling/test/port.mts), never from a closed port-0 listener.
+
 The SQLite storage, configuration, and export tests use the shared [SQLite fixture directory helper](../../tooling/test/sqlite.mts). Export fixture seeding receives the test cancellation signal, and directory removal retries transient filesystem errors.
 
 See [Development](../../CONTRIBUTING.md#development) for temporary storage selection and worker concurrency.
