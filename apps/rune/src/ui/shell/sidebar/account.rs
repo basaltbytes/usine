@@ -9,7 +9,7 @@ use crate::commands::ids;
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::shell::{instance_name, shows_shell};
-use crate::ui::{connections, updates};
+use crate::ui::{app_settings, connections, updates};
 
 const ROW: &str = "sidebar-account";
 
@@ -127,6 +127,9 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         None,
         theme,
     ));
+    if app_settings::has_rows(state) {
+        items.push(item("settings", "Settings…", &icons::GEAR, None, theme));
+    }
     items.push(item(
         "updates",
         update.label,
@@ -145,6 +148,7 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
             let command = match action {
                 "tokens" => ids::NAV_TOKENS,
                 "connections" => ids::CONNECTIONS_OPEN,
+                "settings" => ids::SETTINGS_OPEN,
                 "updates" => ids::UPDATES_OPEN,
                 "sign-out" => ids::ACCOUNT_SIGN_OUT,
                 _ => return,

@@ -143,6 +143,7 @@ pub struct AppState {
     pub connections_modal_open: bool,
     pub updater: UpdaterSnapshot,
     pub updates_modal_open: bool,
+    pub app_settings_open: bool,
     pub renaming_connection_id: Option<String>,
     pub rename_connection_input: TextEdit,
     pub add_remote_origin: TextEdit,

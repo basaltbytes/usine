@@ -128,6 +128,8 @@ pub enum AppCommand {
         key: String,
         folded: bool,
     },
+    /// Saves how the app shows itself outside its window.
+    SetPresence(crate::config::Presence),
     /// Reads the operator's own settings from `config.json` again.
     ReloadConfig,
     OpenLoops,

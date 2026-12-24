@@ -323,6 +323,8 @@ pub enum BackendEvent {
         folded_lanes: std::collections::BTreeMap<String, bool>,
         folded_sidebar: std::collections::BTreeSet<String>,
     },
+    /// How the app shows itself outside its window, at start and after an edit of `config.json`.
+    PresenceLoaded(crate::config::Presence),
     /// The operator's own settings in `config.json`, or why the file could not be read.
     OperatorConfigLoaded(Result<crate::config::OperatorConfig, String>),
     ConversationEventsLoaded {
