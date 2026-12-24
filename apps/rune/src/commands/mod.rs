@@ -272,6 +272,8 @@ pub struct Command {
     target_form: Option<TargetForm>,
     available: Shared<Availability>,
     when: KeyContext,
+    /// Whether a plugin can run it.
+    open_to_plugins: bool,
     run: Run,
 }
 
@@ -288,6 +290,7 @@ impl Command {
             target_form: None,
             available: Rc::new(|_| Availability::Available),
             when: Rc::new(|state, _| !state.palette_open),
+            open_to_plugins: false,
             run,
         }
     }
@@ -395,6 +398,12 @@ impl Command {
         self
     }
 
+    /// Lets plugins run the command. Only for one that opens or arranges something.
+    pub fn open_to_plugins(mut self) -> Self {
+        self.open_to_plugins = true;
+        self
+    }
+
     /// Replaces when the command's chords work. By default they work while the palette is closed.
     pub fn when(mut self, when: impl Fn(&AppState, &Tx) -> bool + 'static) -> Self {
         self.when = Rc::new(when);
@@ -479,7 +488,14 @@ impl Commands {
     /// earlier binding of the same chord, and after the operator's own `keymap`. It can name a
     /// command that is registered later.
     pub fn bind(&mut self, owner: Owner, chord: Chord, call: impl Into<CommandCall>) {
-        self.keymap.bind(owner, chord, call.into());
+        self.keymap.bind(owner, chord, Some(call.into()));
+        self.keymap.rebuild(&self.registered);
+    }
+
+    /// Takes a chord from the default command and from an earlier binding, so that no command
+    /// has it. It ranks as a binding from [`Self::bind`], and [`Self::unbind`] removes it.
+    pub fn free(&mut self, owner: Owner, chord: Chord) {
+        self.keymap.bind(owner, chord, None);
         self.keymap.rebuild(&self.registered);
     }
 
@@ -521,6 +537,11 @@ impl Commands {
     /// The command that `ev` runs, and the chord that matched.
     fn resolve(&self, ev: &KeyEvent, tx: &Tx) -> Option<(Chord, &CommandCall)> {
         self.keymap.resolve(ev, tx)
+    }
+
+    /// Whether a plugin can run the command `id`, or `None` when there is no such command.
+    pub(crate) fn is_open_to_plugins(&self, id: &CommandId) -> Option<bool> {
+        self.get(id).map(|command| command.open_to_plugins)
     }
 
     fn get(&self, id: &CommandId) -> Option<&Command> {

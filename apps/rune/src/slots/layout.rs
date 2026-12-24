@@ -27,6 +27,14 @@ enum SkipReason {
     Repeated,
 }
 
+impl SkippedEntry {
+    /// The entry that isn't registered, when that is what is wrong.
+    pub(crate) fn unknown_entry(&self) -> Option<&str> {
+        let named = self.reason == SkipReason::UnknownEntry;
+        named.then(|| self.part.split('"').nth(1)).flatten()
+    }
+}
+
 impl fmt::Display for SkippedEntry {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let reason = match self.reason {
@@ -42,7 +50,7 @@ impl fmt::Display for SkippedEntry {
 }
 
 /// A slot, whatever its entries hold.
-pub(super) trait AnySlot {
+pub(crate) trait AnySlot {
     fn arrange(&mut self, layout: Option<Vec<String>>);
     /// The IDs in the layout that no entry has.
     fn unknown(&self) -> Vec<&str>;

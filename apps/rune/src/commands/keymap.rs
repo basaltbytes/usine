@@ -50,6 +50,16 @@ pub(crate) fn json_type(value: &Value) -> &'static str {
     }
 }
 
+impl SkippedBinding {
+    /// The command that isn't registered, when that is what is wrong.
+    pub(crate) fn unknown_command(&self) -> Option<&str> {
+        match &self.reason {
+            SkipReason::UnknownCommand(id) => Some(id),
+            _ => None,
+        }
+    }
+}
+
 impl fmt::Display for SkippedBinding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let entry = &self.entry;
@@ -76,7 +86,7 @@ struct Binding {
     /// As its author wrote it, or the label of a chord from code.
     entry: String,
     chord: Chord,
-    /// `None` unbinds the chord.
+    /// `None` frees the chord: no key that comes after this binding runs a command.
     call: Option<CommandCall>,
 }
 
@@ -130,12 +140,12 @@ impl Keymap {
         skipped
     }
 
-    pub(super) fn bind(&mut self, owner: Owner, chord: Chord, call: CommandCall) {
+    pub(super) fn bind(&mut self, owner: Owner, chord: Chord, call: Option<CommandCall>) {
         self.unbind(&owner, &chord);
         let binding = Binding {
             entry: chord.label(),
             chord,
-            call: Some(call),
+            call,
         };
         self.code.push((owner, binding));
     }
