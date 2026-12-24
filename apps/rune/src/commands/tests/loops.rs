@@ -36,7 +36,7 @@ fn unsaved_yaml_holds_back_the_drawer_of_another_loop() {
 
     // The loop that is open already keeps its text without a question.
     call(&mut rt, IMPLEMENT);
-    assert!(rt.find("leave-guard-dialog").is_none());
+    assert!(rt.find("leave-guard-discard-btn").is_none());
     assert_eq!(rt.state.loops_ui.yaml_edit.text, text);
 
     call(&mut rt, REVIEW);
@@ -51,6 +51,30 @@ fn unsaved_yaml_holds_back_the_drawer_of_another_loop() {
     assert!(!rt.state.loops_ui.has_unsaved_changes());
     let mut sent = sent_commands(&mut sent).into_iter();
     assert!(!sent.any(|cmd| matches!(cmd, AppCommand::SaveLoopText { .. })));
+}
+
+/// Catches the edits in a loop's form that the loops of another project replace without a question.
+#[test]
+fn an_unsaved_form_holds_back_a_loop_of_another_project() {
+    let (mut rt, _sent) = open("loops-drawer", Value::Null);
+    click(&mut rt, "drawer-trig-without-rm-blocked");
+    assert!(rt.state.loops_ui.drafts.is_dirty());
+    assert!(!rt.state.loops_ui.is_yaml_dirty());
+    let core = rt.state.route.clone();
+
+    call(&mut rt, "loop.open:billing/review");
+    click(&mut rt, "leave-guard-stay-btn");
+    assert_eq!(rt.state.route, core);
+    assert!(rt.state.loops_ui.drafts.is_dirty());
+
+    call(&mut rt, "loop.open:billing/review");
+    click(&mut rt, "leave-guard-discard-btn");
+    let billing = Route::Loops {
+        project: "billing".to_owned(),
+    };
+    assert_eq!(rt.state.route, billing);
+    let drawer = rt.state.loops_ui.drawer_loop.as_deref();
+    assert_eq!(drawer, Some("billing/review"));
 }
 
 /// Catches the editor of a loop's source that closes with its edits, and a request that is lost

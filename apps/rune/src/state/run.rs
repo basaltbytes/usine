@@ -415,6 +415,7 @@ impl AppState {
             run_id: run_id.to_owned(),
             loaded,
             item_key,
+            project: self.run_project(run_id),
             open_on_claim: true,
         });
     }

@@ -55,7 +55,7 @@ pub(crate) fn page_call(route: &Route) -> CommandCall {
         Route::Members => ids::NAV_MEMBERS.into(),
         Route::InstanceSettings => ids::NAV_SETTINGS.into(),
         Route::NewInstanceRule => ids::RULE_NEW.into(),
-        Route::InstanceRule { rule } => ids::RULE_OPEN.on(rule.as_str()),
+        Route::InstanceRule { rule } => rule_target(rule),
         Route::InstanceRepository { repository } => repository_target(None, repository),
         Route::InstanceAccess => ids::NAV_ACCESS.into(),
         Route::InstanceBinding { binding } => binding_target(None, binding),
@@ -338,7 +338,7 @@ fn row_commands() -> Vec<Command> {
         }),
         opens(ids::HISTORY_OPEN, |s, target, tx| {
             if let Some(entity) = history_entity(target) {
-                s.open_history(SCOPE, entity.project, entity.kind, entity.identifier, tx);
+                s.open_history(SCOPE, entity.project, entity.kind, &entity.identifier, tx);
             }
         })
         .target_form(|target| history_entity(target).is_some()),
@@ -373,9 +373,10 @@ fn settings_commands() -> Vec<Command> {
         .unlisted()
         // Only an administrator gets the form.
         .available(|s| s.can_read_overview() && s.is_admin()),
-        opens_restricted(ids::RULE_OPEN, |rule| {
-            let rule = rule.to_owned();
-            has_all_parts(&rule).then_some(Route::InstanceRule { rule })
+        opens_restricted(ids::RULE_OPEN, |target| {
+            Some(Route::InstanceRule {
+                rule: unescaped(target)?,
+            })
         }),
         Command::new(ids::RULE_NEW, "New rule", |s, tx| {
             s.open_page(SCOPE, Route::NewInstanceRule, tx);
@@ -425,6 +426,22 @@ fn surface_commands() -> Vec<Command> {
 /// Whether no part of `path` between its slashes is empty.
 fn has_all_parts(path: &str) -> bool {
     path.split('/').all(|part| !part.is_empty())
+}
+
+/// Writes a name that can hold any text, for a target that refuses empty parts. `%` becomes `%25`.
+/// In a name with an empty part, such as `/ops/admin`, each slash becomes `%2F`.
+fn escaped(name: &str) -> String {
+    let name = name.replace('%', "%25");
+    if has_all_parts(&name) {
+        name
+    } else {
+        name.replace('/', "%2F")
+    }
+}
+
+/// Reads the name that [`escaped`] writes. Returns `None` when a part is empty.
+fn unescaped(name: &str) -> Option<String> {
+    has_all_parts(name).then(|| name.replace("%2F", "/").replace("%25", "%"))
 }
 
 /// Names a run for [`ids::RUN_OPEN`] with its own project, as `core/4f2a`. Without a known
@@ -516,19 +533,25 @@ fn repository_route(target: &str) -> Option<Route> {
     })
 }
 
+/// Names a supervisor rule for [`ids::RULE_OPEN`].
+pub(crate) fn rule_target(rule: &str) -> CommandCall {
+    ids::RULE_OPEN.on(escaped(rule))
+}
+
 /// Names a role binding for [`ids::BINDING_OPEN`], as `core/ada`, or as `ada` for one of the
 /// instance. One of the instance with a slash in its name starts with another slash.
 pub(crate) fn binding_target(project: Option<&str>, binding: &str) -> CommandCall {
+    let binding = escaped(binding);
     ids::BINDING_OPEN.on(match project {
         Some(project) => format!("{project}/{binding}"),
         None if binding.contains('/') => format!("/{binding}"),
-        None => binding.to_owned(),
+        None => binding,
     })
 }
 
 fn binding_route(target: &str) -> Option<Route> {
     let (project, binding) = target.split_once('/').unwrap_or(("", target));
-    let binding = has_all_parts(binding).then(|| binding.to_owned())?;
+    let binding = unescaped(binding)?;
     Some(if project.is_empty() {
         Route::InstanceBinding { binding }
     } else {
@@ -542,6 +565,7 @@ fn binding_route(target: &str) -> Option<Route> {
 /// Names an entity for [`ids::HISTORY_OPEN`], as `loop/core/implement@core`, or as `agent/coder`
 /// in the instance's history. There, an identifier with an `@` ends with another one.
 pub(crate) fn history_target(project: Option<&str>, kind: &str, identifier: &str) -> CommandCall {
+    let identifier = escaped(identifier);
     ids::HISTORY_OPEN.on(match project {
         Some(project) => format!("{kind}/{identifier}@{project}"),
         None if identifier.contains('@') => format!("{kind}/{identifier}@"),
@@ -552,7 +576,7 @@ pub(crate) fn history_target(project: Option<&str>, kind: &str, identifier: &str
 struct HistoryEntity<'a> {
     project: Option<&'a str>,
     kind: &'a str,
-    identifier: &'a str,
+    identifier: String,
 }
 
 /// Reads the target that [`history_target`] writes.
@@ -560,10 +584,12 @@ fn history_entity(target: &str) -> Option<HistoryEntity<'_>> {
     let (kind, entity) = target.split_once('/')?;
     let (identifier, project) = entity.rsplit_once('@').unwrap_or((entity, ""));
     let project = (!project.is_empty()).then_some(project);
-    let whole = !kind.is_empty() && has_all_parts(identifier) && project.is_none_or(has_all_parts);
-    whole.then_some(HistoryEntity {
+    if kind.is_empty() || !project.is_none_or(has_all_parts) {
+        return None;
+    }
+    Some(HistoryEntity {
         project,
         kind,
-        identifier,
+        identifier: unescaped(identifier)?,
     })
 }

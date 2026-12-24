@@ -18,8 +18,8 @@ pub(crate) use dispatch::{Press, before_fields, dispatch};
 pub use keymap::SkippedBinding;
 pub(crate) use keymap::json_type;
 pub(crate) use pages::{
-    binding_target, history_target, page_call, repository_target, run_page_target, run_target,
-    task_route, task_target,
+    binding_target, history_target, page_call, repository_target, rule_target, run_page_target,
+    run_target, task_route, task_target,
 };
 
 use std::borrow::Cow;

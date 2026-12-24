@@ -484,6 +484,7 @@ pub(super) fn step_edit_form(
                             RunEditIntent::RunAgain => RunActionKind::RunAgain {
                                 task: task_text,
                                 agent: agent_name,
+                                project: s.run_project(&rid),
                             },
                         };
                         s.send(AppCommand::RunAction {

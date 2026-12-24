@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use usine_rune_core::api::types::PermissionScope;
 use usine_rune_core::flow::{field_value, with_field};
 
-use crate::commands::{history_target, ids};
+use crate::commands::{history_target, ids, rule_target};
 use crate::state::{AppState, CreateEntityStep, Route};
 use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;
@@ -83,7 +83,7 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
             .child(status_pill(status, tone, theme));
         if state.is_admin() {
             let history = history_target(None, "rule", &rule.name);
-            let id = rule.name.clone();
+            let open = rule_target(&rule.name);
             line = line
                 .child(
                     Button::new("View history")
@@ -100,7 +100,7 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
                         .variant(ButtonVariant::Outline)
                         .disabled(busy)
                         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                            s.follow_link(ids::RULE_OPEN.on(id.as_str()), tx);
+                            s.follow_link(open.clone(), tx);
                         })
                         .build(&theme.kit)
                         .key(format!("rule-edit-{key}")),

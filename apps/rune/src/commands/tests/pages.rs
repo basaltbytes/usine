@@ -1,8 +1,10 @@
 //! The commands that open pages, and the targets that they read.
 
 use usine_rune_core::api::types::{
-    ConfigurationEntityKey, ConfigurationEntityView, RunAgainResult,
+    Can, ConfigurationEntityKey, ConfigurationEntityView, PermissionScope, RunAgainResult,
+    RunStateView,
 };
+use usine_rune_core::commands::RunActionKind;
 
 use super::*;
 use crate::commands::{history_target, ids, page_call};
@@ -50,6 +52,11 @@ fn pages() -> Vec<Route> {
             project: project(),
             binding: "team/ada".to_owned(),
         },
+        // The name of a binding or a rule can hold any text.
+        Route::ProjectBinding {
+            project: project(),
+            binding: "/ops/admin".to_owned(),
+        },
         Route::ProjectHistory { project: project() },
         Route::Agents,
         Route::AgentDetail {
@@ -69,6 +76,9 @@ fn pages() -> Vec<Route> {
         Route::InstanceRule {
             rule: "triage".to_owned(),
         },
+        Route::InstanceRule {
+            rule: "CI//CD/".to_owned(),
+        },
         Route::InstanceRepository {
             repository: repository(),
         },
@@ -78,6 +88,12 @@ fn pages() -> Vec<Route> {
         },
         Route::InstanceBinding {
             binding: "team/ada".to_owned(),
+        },
+        Route::InstanceBinding {
+            binding: "/ops/admin".to_owned(),
+        },
+        Route::InstanceBinding {
+            binding: "ops%2Fadmin%25".to_owned(),
         },
         Route::InstanceHistory,
         Route::Tokens,
@@ -116,9 +132,11 @@ fn a_history_opens_in_its_project_with_the_whole_identifier() {
         project: "core".to_owned(),
     };
     let of_plugin = history_target(None, "plugin", "@acme/sync").to_string();
+    let of_rule = history_target(None, "rule", "CI//CD/").to_string();
     for (call, page, kind, identifier) in [
         (of_loop, project, "loop", "core/implement"),
         (&of_plugin, Route::InstanceHistory, "plugin", "@acme/sync"),
+        (&of_rule, Route::InstanceHistory, "rule", "CI//CD/"),
     ] {
         run(&mut rt.state, call);
         assert_eq!(rt.state.route, page);
@@ -146,6 +164,55 @@ fn implement() -> ConfigurationEntityView {
         quarantine: None,
         can: None,
     }
+}
+
+/// Catches a binding that its row and its **View history** can't open, because its name starts with
+/// the slash that separates the parts of a target.
+#[test]
+fn a_binding_with_a_leading_slash_opens_from_access_with_its_history() {
+    let (mut rt, mut sent) = open("access", Value::Null);
+    let configuration = rt.state.configuration.as_mut().expect("configuration");
+    let mut bindings = configuration.bindings.iter_mut();
+    let binding = bindings.find(|b| matches!(b.scope, PermissionScope::Instance));
+    binding.expect("binding of the instance").name = "/ops/admin".to_owned();
+    rt.invalidate();
+    frame(&mut rt);
+    sent_commands(&mut sent);
+
+    rt.click("access-binding-row-_ops_admin");
+    frame(&mut rt);
+    let page = Route::InstanceBinding {
+        binding: "/ops/admin".to_owned(),
+    };
+    assert_eq!(rt.state.route, page);
+    assert!(sent_commands(&mut sent).iter().any(|cmd| matches!(
+        cmd,
+        AppCommand::LoadConfigurationEntity { identifier, .. } if identifier == "/ops/admin"
+    )));
+
+    let loaded = BackendEvent::ConfigurationEntityLoaded {
+        kind: "binding".to_owned(),
+        identifier: "/ops/admin".to_owned(),
+        result: Ok(ConfigurationEntityView {
+            key: ConfigurationEntityKey::new("binding", "/ops/admin"),
+            value: json!({
+                "name": "/ops/admin", "member": 1001, "role": "admin",
+                "scope": { "_tag": "Instance" },
+            }),
+            text: String::new(),
+            number: 1,
+            quarantine: None,
+            can: None,
+        }),
+    };
+    rt.update(|state, tx| state.apply_backend_event(loaded, tx));
+    frame(&mut rt);
+    rt.click("entity-view-history-binding-_ops_admin");
+    frame(&mut rt);
+    assert_eq!(rt.state.route, Route::InstanceHistory);
+    let history = &rt.state.history_ui;
+    assert_eq!(history.kind_filter.as_deref(), Some("binding"));
+    assert_eq!(history.identifier_filter.text, "/ops/admin");
 }
 
 /// Catches a request for a loop's drawer that is dropped while the page loads its loops.
@@ -249,40 +316,114 @@ fn pick_in_palette(rt: &mut Runtime<AppState>, title: &str) {
     press(rt, KeyEvent::from(Key::Enter));
 }
 
-/// Catches a run that opens in the project on screen while its details load, and one that replaces
-/// it with **Run again**.
+fn run_page(project: &str, run: &str) -> Route {
+    Route::RunDetail {
+        project: Some(project.to_owned()),
+        run_id: run.to_owned(),
+    }
+}
+
+/// Core's board, with a run of Billing in the sidebar.
+fn board_beside_a_run_of_billing() -> (Runtime<AppState>, Sent) {
+    let (mut rt, mut sent) = open("sidebar", Value::Null);
+    run(&mut rt.state, "nav.board:core");
+    frame(&mut rt);
+    sent_commands(&mut sent);
+    (rt, sent)
+}
+
+fn click(rt: &mut Runtime<AppState>, key: &str) {
+    rt.click(key);
+    frame(rt);
+}
+
+/// Catches a run that opens in the project on screen while its details load, and one that opens in
+/// no project because a link without one opened its drawer first.
 #[test]
 fn the_page_of_a_loading_run_opens_in_the_project_of_its_drawer() {
-    let billing = |run: &str| Route::RunDetail {
-        project: Some("billing".to_owned()),
-        run_id: run.to_owned(),
-    };
-    let on_board = || {
-        let (mut rt, sent) = open("sidebar", Value::Null);
-        run(&mut rt.state, "nav.board:core");
-        frame(&mut rt);
-        rt.click("nav-run-run-31");
-        frame(&mut rt);
-        (rt, sent)
-    };
-    let (mut rt, _sent) = on_board();
+    let (mut rt, _sent) = board_beside_a_run_of_billing();
+    click(&mut rt, "nav-run-run-31");
     pick_in_palette(&mut rt, "Open run page");
-    assert_eq!(rt.state.route, billing("run-31"));
+    assert_eq!(rt.state.route, run_page("billing", "run-31"));
 
-    let (mut rt, _sent) = on_board();
+    let (mut rt, _sent) = board_beside_a_run_of_billing();
+    run(&mut rt.state, "run.open:/run-31");
+    rt.invalidate();
+    frame(&mut rt);
+    click(&mut rt, "nav-run-run-31");
+    pick_in_palette(&mut rt, "Open run page");
+    assert_eq!(rt.state.route, run_page("billing", "run-31"));
+}
+
+/// Answers the **Run again** that the app sent for `run_id` with a new run, `run-new`.
+fn claim(rt: &mut Runtime<AppState>, sent: &mut Sent, run_id: &str) {
+    let mut sent = sent_commands(sent).into_iter();
+    let (item_key, project) = sent
+        .find_map(|cmd| match cmd {
+            AppCommand::RunAction {
+                run_id: run,
+                action: RunActionKind::RunAgain { project, .. },
+            } if run == run_id => Some((None, project)),
+            AppCommand::RunAgainUnchanged {
+                run_id: run,
+                item_key,
+                project,
+                ..
+            } if run == run_id => Some((item_key, project)),
+            _ => None,
+        })
+        .expect("Run again");
     let claimed = BackendEvent::RunAgainFinished {
-        run_id: "run-31".to_owned(),
-        item_key: None,
+        run_id: run_id.to_owned(),
+        item_key,
+        project,
         open_on_claim: true,
         result: Ok(RunAgainResult::Claimed {
-            run_id: "run-32".to_owned(),
-            event_id: "event-32".to_owned(),
+            run_id: "run-new".to_owned(),
+            event_id: "event-new".to_owned(),
         }),
     };
     rt.update(|state, tx| state.apply_backend_event(claimed, tx));
+    frame(rt);
+}
+
+/// Catches a new run that opens in the project on screen, because the drawer of the run that it
+/// repeats closed before the reply.
+#[test]
+fn run_again_keeps_its_project_after_the_drawer_closes() {
+    let (mut rt, mut sent) = board_beside_a_run_of_billing();
+    click(&mut rt, "nav-run-run-31");
+    let mut detail = crate::ui::scenes::detail::sample_run_detail();
+    detail.run.id = "run-31".to_owned();
+    detail.run.repository = "acme/payments".to_owned();
+    detail.run.state = RunStateView::from("Succeeded");
+    detail.run.can.run_again = Can::allowed();
+    let loaded = BackendEvent::RunLoaded {
+        detail,
+        append_tail: false,
+        prepend_earlier: false,
+        earlier_attempt_id: None,
+    };
+    rt.update(|state, tx| state.apply_backend_event(loaded, tx));
     frame(&mut rt);
+    click(&mut rt, "run-drawer-action-run-again");
+    click(&mut rt, "run-drawer-close");
+    assert!(rt.state.run_drawer.is_none());
+    claim(&mut rt, &mut sent, "run-31");
     pick_in_palette(&mut rt, "Open run page");
-    assert_eq!(rt.state.route, billing("run-32"));
+    assert_eq!(rt.state.route, run_page("billing", "run-new"));
+}
+
+/// Catches a new run that takes the project of another run, whose drawer opened before the reply.
+#[test]
+fn run_again_keeps_its_project_when_another_drawer_opens() {
+    let (mut rt, mut sent) = board_beside_a_run_of_billing();
+    click(&mut rt, "card-menu-btn-acme/core#139");
+    click(&mut rt, "card-menu-run-again");
+    click(&mut rt, "nav-run-run-31");
+    claim(&mut rt, &mut sent, "run-139");
+    pick_in_palette(&mut rt, "Open run page");
+    assert_eq!(rt.state.route, run_page("core", "run-new"));
 }
 
 /// Catches a palette that loses the panel's conversation, because it closes the panel.
