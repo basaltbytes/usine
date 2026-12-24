@@ -1,10 +1,21 @@
 import type { Harness } from "@usine/core/agent/brain";
-import { RoleName } from "@usine/core/agent/session";
+import { type AgentSessionId, RoleName } from "@usine/core/agent/session";
 import type { GatewayCredentialKind } from "@usine/core/worker";
 import type { ChildHost } from "../child-host/child-host.ts";
-import { AgentResultError, type ChildRequest, RestartState } from "../runtime.ts";
+import {
+  AgentResultError,
+  type ChildRequest,
+  RestartState,
+  UnknownModelError,
+} from "../runtime.ts";
 import { Effect, Option, Struct } from "effect";
-import { admitBrain, AdmissionContext, AdmittedBrain, routePool } from "./admission.ts";
+import {
+  admitBrain,
+  AdmissionContext,
+  AdmittedBrain,
+  type BrainRefused,
+  routePool,
+} from "./admission.ts";
 import { SessionSpec, type Start } from "./contract.ts";
 import type { HarnessCatalog } from "./harness.ts";
 import type { Placement } from "./capability.ts";
@@ -85,6 +96,19 @@ export const childAdmissionContext = (
     gatewayCredential: request.session.gatewayCredential,
   });
 
+/**
+ * Returns the error of a session that admission refused: `UnknownModelError` for a model whose
+ * provider the harness doesn't list, which only an edit of the Agent fixes, and otherwise
+ * `AgentResultError`.
+ */
+const refusalError = (
+  sessionId: AgentSessionId,
+  { harness, model, missing, message }: BrainRefused,
+): UnknownModelError | AgentResultError =>
+  missing.some(({ capability }) => capability === "model-provider")
+    ? UnknownModelError.make({ harness, model, message })
+    : AgentResultError.make({ sessionId: Option.some(sessionId), message });
+
 export const admitChild = Effect.fn("HarnessAdmission.child")(function* (
   catalog: HarnessCatalog,
   request: ChildRequest,
@@ -117,9 +141,7 @@ export const admitChild = Effect.fn("HarnessAdmission.child")(function* (
         worker: request.worker,
       }),
     ),
-    Effect.mapError((error) =>
-      AgentResultError.make({ sessionId: Option.some(request.session.id), message: error.message }),
-    ),
+    Effect.mapError((error) => refusalError(request.session.id, error)),
   );
 });
 
@@ -178,9 +200,7 @@ export const admitSession = Effect.fn("HarnessAdmission.session")(function* (
         worker: spec.worker,
       }),
     ),
-    Effect.mapError((error) =>
-      AgentResultError.make({ sessionId: Option.some(spec.session.id), message: error.message }),
-    ),
+    Effect.mapError((error) => refusalError(spec.session.id, error)),
   );
   if (Option.isSome(admitted.ownToolsKept) && hostPlacement(spec.host) !== "container")
     return yield* refuse(
