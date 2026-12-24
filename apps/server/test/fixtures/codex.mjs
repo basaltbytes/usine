@@ -42,7 +42,9 @@ const callTool = (threadId, turnId, tool, input) =>
     });
   });
 
-const runTurn = async (threadId, turnId, text) => {
+const runTurn = async (threadId, turnId, prompt) => {
+  // A new session's prompt starts with the earlier messages, which ask for nothing any more.
+  const text = prompt.split("</usine-earlier-messages>").at(-1);
   const complete = (turn) =>
     notify("turn/completed", { threadId, turn: { id: turnId, error: null, ...turn } });
   if (text.includes("WAIT")) return;

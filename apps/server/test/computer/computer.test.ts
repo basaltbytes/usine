@@ -198,6 +198,10 @@ describe("a supervisor turn on a member's computer", () => {
           payload: text("What needs me?"),
         });
         yield* untilState(client, conversation, "Succeeded");
+        const prompts = yield* laptop.log.pipe(
+          Effect.map((log) => log.flatMap(({ prompt }) => (prompt === undefined ? [] : [prompt]))),
+        );
+        assert.match(prompts.at(-1) ?? "", /WAIT[\s\S]*<\/usine-earlier-messages>/u);
       }).pipe(Effect.scoped, platform),
     TIMEOUT,
   );
