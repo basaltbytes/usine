@@ -37,6 +37,7 @@ impl AppState {
     fn can_open_tab(&self, call: &CommandCall) -> bool {
         self.workspace.open_in.is_none()
             && self.can_read_overview()
+            && self.can_add_tabs()
             && self.commands.opens_page(call)
     }
 

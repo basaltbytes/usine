@@ -1,0 +1,194 @@
+//! When the tabs are saved, and what comes back from them.
+
+use serde_json::Value;
+
+use super::*;
+
+const CARD: &str = "board-card-acme/core#151";
+
+fn tab(page: Value) -> Value {
+    json!({"title": "", "visits": [page]})
+}
+
+fn memory(selected: usize, tabs: Vec<Value>, closed: Vec<Value>) -> WorkspaceMemory {
+    let mut memory = WorkspaceMemory::default();
+    let saved = SavedWorkspace::new(SavedPane { selected, tabs }, closed);
+    memory.remember("one".to_owned(), saved, chrono::Utc::now());
+    memory
+}
+
+fn overview(state: &mut AppState) {
+    state.route = Route::Overview;
+}
+
+fn board_page() -> Value {
+    json!({"page": "board", "project": "core"})
+}
+
+fn task_page(number: u64) -> Value {
+    json!({"page": "task-detail", "project": "core", "repository": "acme/core", "number": number})
+}
+
+/// The positions in the only save of `memories`, by tab.
+fn positions(memories: Vec<WorkspaceMemory>) -> Vec<Value> {
+    let [memory] = memories.try_into().expect("one save");
+    let tabs = &memory.get("one").expect("the tabs").panes[0].tabs;
+    tabs.iter()
+        .map(|tab| tab["visits"][0]["scroll"].clone())
+        .collect()
+}
+
+/// Catches a change that isn't saved until the app quits, a write for every step of a scroll, and
+/// a write before the saved tabs are read.
+#[test]
+fn tabs_are_saved_at_once_and_positions_five_seconds_after_a_scroll() {
+    let (mut rt, mut rx) = open("board", 420.0, |_| {});
+    connect(&mut rt, "one", WorkspaceMemory::default());
+    primary_click(&mut rt, "nav-overview");
+    let shell = rt.state.overview.clone().expect("an Overview");
+    apply(&mut rt, BackendEvent::OverviewShellLoaded(shell));
+    assert!(saves(&mut rx).is_empty(), "before the first full Overview");
+
+    read_overview(&mut rt);
+    let first = saves(&mut rx).pop().expect("a save");
+    assert_eq!(first.get("one").expect("the tabs").panes[0].tabs.len(), 2);
+    press(&mut rt, shortcut('2'));
+    assert_eq!(saves(&mut rx).len(), 1);
+    press(&mut rt, shortcut('1'));
+    assert_eq!(saves(&mut rx).len(), 1);
+
+    wheel_over(&mut rt, "lane-scroll-ready", 40.0);
+    rt.frame(4.5);
+    assert!(saves(&mut rx).is_empty(), "before the deadline");
+    rt.frame(1.0);
+    let kept = positions(saves(&mut rx));
+    assert!(kept[0]["lane-scroll-ready"][1].as_f64() > Some(20.0));
+    rt.frame(20.0);
+    assert!(saves(&mut rx).is_empty(), "without another change");
+}
+
+/// Catches the only tab of the setup in the place of the tabs that were saved.
+#[test]
+fn the_setup_saves_nothing() {
+    let (mut rt, mut rx) = open("board", 420.0, |_| {});
+    start(&mut rt, "one", WorkspaceMemory::default());
+    primary_click(&mut rt, "nav-overview");
+    press(&mut rt, shortcut('2'));
+    saves(&mut rx);
+
+    apply(&mut rt, setup::needs_setup());
+    assert_eq!(rt.state.workspace.len(), 1);
+    rt.state.save_workspace();
+    rt.frame(10.0);
+    assert!(saves(&mut rx).is_empty());
+}
+
+/// Catches a page that the operator opened while the app started, and that the saved tabs replace.
+#[test]
+fn a_page_opened_before_the_saved_tabs_stays_on_screen_once() {
+    let tabs = [json!({"page": "overview"}), board_page(), task_page(148)];
+    let memory = memory(2, tabs.map(tab).to_vec(), Vec::new());
+    let (mut rt, _rx) = open("board", 420.0, overview);
+    connect(&mut rt, "one", memory);
+    click(&mut rt, "nav-board-core");
+    assert_eq!(pages(&rt.state), [board()]);
+
+    read_overview(&mut rt);
+    settle(&mut rt);
+    let now = pages(&rt.state);
+    assert!(
+        matches!(
+            now[..],
+            [
+                Route::Overview,
+                Route::TaskDetail { number: 148, .. },
+                Route::Board { .. }
+            ]
+        ),
+        "{now:?}"
+    );
+    assert_eq!(rt.state.route, board());
+}
+
+/// Catches a page with two tabs, and one unreadable tab that costs its neighbours.
+#[test]
+fn duplicate_and_unreadable_tabs_are_left_out() {
+    let misspelled = json!({"page": "tasks", "project": "core", "scrol": {}});
+    let other_type = json!({"page": "tasks", "project": "core", "scroll": {"tasks-scroll": 4}});
+    let mut unknown_field = tab(json!({"page": "agents"}));
+    unknown_field["visit"] = json!(0);
+    let filters = json!({"page": "instance-history", "view": {"kind": null, "identifer": "a"}});
+    let tabs = vec![
+        tab(board_page()),
+        tab(misspelled),
+        tab(other_type),
+        unknown_field,
+        tab(filters),
+        tab(board_page()),
+        tab(json!({"page": "overview", "scroll": {"overview-scroll": [0.0, 4.0]}})),
+    ];
+    let (mut rt, _rx) = open("board", 420.0, overview);
+    start(&mut rt, "one", memory(0, tabs, Vec::new()));
+    assert_eq!(pages(&rt.state), [board(), Route::Overview]);
+    assert_eq!(rt.state.route, board());
+}
+
+/// Catches a position that is lost because the page was still empty when it came back.
+#[test]
+fn a_position_waits_for_the_data_of_its_page() {
+    let mut page = board_page();
+    page["scroll"] = json!({"lane-scroll-ready": [0.0, 40.0]});
+    let (mut rt, _rx) = open("board", 420.0, |_| {});
+    let start_of_lane = top(&rt, CARD);
+    let project = rt.state.projects["core"].clone();
+    drop(rt);
+
+    let memory = memory(0, vec![tab(page)], Vec::new());
+    (rt, _) = open("board", 420.0, overview);
+    connect(&mut rt, "one", memory);
+    rt.state.projects.clear();
+    rt.state.projects_full.clear();
+    let empty = FactoryOverview::Ready {
+        identities: Vec::new(),
+        projects: Vec::new(),
+        loops: Vec::new(),
+        needs_you: Vec::new(),
+        dismissed_needs: Vec::new(),
+        web_pages: "all".to_owned(),
+    };
+    rt.state.overview = Some(empty);
+    read_overview(&mut rt);
+    settle(&mut rt);
+    assert_eq!(rt.state.route, board());
+    assert!(rt.presented(CARD).is_none());
+
+    apply(&mut rt, BackendEvent::ProjectLoaded(project));
+    assert!((top(&rt, CARD) - (start_of_lane - 40.0)).abs() < 1.0);
+}
+
+/// Catches closed tabs that are gone after a restart, in another order, or without a limit.
+#[test]
+fn the_last_ten_closed_tabs_return_after_a_restart() {
+    let (mut rt, mut rx) = open("tabs-many", 860.0, |_| {});
+    start(&mut rt, "one", WorkspaceMemory::default());
+    let before = pages(&rt.state);
+    for _ in 0..12 {
+        run(&mut rt, "tab.close:1");
+    }
+    assert_eq!(rt.state.workspace.closed.len(), 10);
+    let memory = saves(&mut rx).pop().expect("a save");
+
+    let (mut rt, _rx) = open("task", 860.0, |state| {
+        overview(state);
+        state.workspace = Default::default();
+    });
+    start(&mut rt, "one", memory);
+    settle(&mut rt);
+    assert_eq!(pages(&rt.state), before[12..]);
+    for left in (2..12).rev() {
+        press(&mut rt, shifted('t'));
+        assert_eq!(pages(&rt.state), before[left..]);
+        assert_eq!(rt.state.route, before[left]);
+    }
+    assert!(!rt.state.workspace.has_closed());
+}

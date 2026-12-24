@@ -444,7 +444,7 @@ fn result_tab_view(
         stack = stack.child(issues_el);
     }
 
-    if let Some(outputs_el) = outputs::other_outputs_section(task, task_state, theme) {
+    if let Some(outputs_el) = outputs::other_outputs_section(task, task_state, state, theme) {
         stack = stack.child(outputs_el);
     }
 

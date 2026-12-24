@@ -1,0 +1,166 @@
+//! Which tab shows a page, which one follows a closed tab, and what a page is like on its return.
+
+use usine_rune_core::commands::{DetailKey, TaskKey};
+
+use super::*;
+
+fn task_loaded(number: u64) -> BackendEvent {
+    let task = json!({
+        "number": number,
+        "repository": "acme/core",
+        "title": format!("Task {number}"),
+        "current": format!("acme/core#{number}"),
+        "lane": {"id": "ready", "name": "Ready"}
+    });
+    BackendEvent::TaskLoaded {
+        key: TaskKey {
+            repository: "acme/core".to_owned(),
+            number,
+        },
+        task: serde_json::from_value(task).expect("a task"),
+        item: None,
+        merge: None,
+        etag: None,
+    }
+}
+
+fn run_loaded(id: &str) -> BackendEvent {
+    let mut detail = crate::ui::scenes::detail::sample_run_detail();
+    detail.run.id = id.to_owned();
+    BackendEvent::RunLoaded {
+        detail,
+        append_tail: false,
+        prepend_earlier: false,
+        earlier_attempt_id: None,
+    }
+}
+
+/// Catches a selected tab that moves out of the part of the strip on screen.
+#[test]
+fn a_tab_stays_in_sight_while_it_moves() {
+    let (mut rt, _rx) = open("tabs-many", 860.0, |_| {});
+    let tab = format!("t-{}", rt.state.workspace.selected());
+    let in_sight = |rt: &Runtime<AppState>| {
+        let ([x, _, width, _], _) = rt.presented(&tab).expect("the tab");
+        let strip = format!("{}-scroll", crate::ui::shell::tabs::STRIP);
+        let ([left, _, room, _], _) = rt.presented(&strip).expect("the strip");
+        x >= left - 1.0 && x + width <= left + room + 1.0
+    };
+    assert!(in_sight(&rt));
+    for _ in 0..rt.state.workspace.selected_position() {
+        run(&mut rt, "tab.move-left");
+        assert!(
+            in_sight(&rt),
+            "at {}",
+            rt.state.workspace.selected_position()
+        );
+    }
+    assert_eq!(rt.state.workspace.selected_position(), 0);
+}
+
+/// Catches a closed tab that hands over to its neighbour instead of the tab used before it.
+#[test]
+fn closing_a_tab_shows_the_one_that_was_used_before_it() {
+    let (mut rt, _rx) = open("tabs", 860.0, |_| {});
+    let before = pages(&rt.state);
+    for place in ['4', '1', '5'] {
+        press(&mut rt, shortcut(place));
+    }
+    press(&mut rt, shortcut('w'));
+    assert_eq!(rt.state.route, before[0]);
+    press(&mut rt, shortcut('w'));
+    assert_eq!(rt.state.route, before[3]);
+}
+
+/// Catches two tabs of one task, whose repository a link writes in another case.
+#[test]
+fn a_repository_in_another_case_is_the_same_page() {
+    let (mut rt, _rx) = open("overview", 860.0, |_| {});
+    run(&mut rt, "tab.open:task.open:core/acme/core#148");
+    let before = pages(&rt.state);
+    press(&mut rt, shortcut('1'));
+    run(&mut rt, "tab.open:task.open:core/ACME/Core#148");
+    assert_eq!(pages(&rt.state), before);
+    assert_eq!(rt.state.workspace.selected_position(), 1);
+}
+
+/// Catches a tab whose task or run is forgotten because more are open than the app keeps without
+/// a tab, and details that stay after their tabs.
+#[test]
+fn open_tabs_keep_their_details_past_the_limits() {
+    let (mut rt, mut rx) = open("overview", 860.0, |_| {});
+    for number in 1..=10 {
+        run(
+            &mut rt,
+            &format!("tab.open:task.open:core/acme/core#{number}"),
+        );
+        apply(&mut rt, task_loaded(number));
+    }
+    for id in 1..=6 {
+        run(&mut rt, &format!("tab.open:run.open:core/other-{id}"));
+        apply(&mut rt, run_loaded(&format!("other-{id}")));
+    }
+    let forgotten = |rx: &mut UnboundedReceiver<AppCommand>| {
+        let sent = sent(rx).into_iter();
+        let keys = sent.filter_map(|cmd| match cmd {
+            AppCommand::ForgetDetail(key) => Some(key),
+            _ => None,
+        });
+        keys.collect::<Vec<_>>()
+    };
+    assert!(forgotten(&mut rx).is_empty());
+    press(&mut rt, shortcut('2'));
+    assert!(
+        rt.state
+            .active_task
+            .as_ref()
+            .is_some_and(|task| !task.loading)
+    );
+    let first_run = rt.state.workspace.tab_at(11).expect("a tab");
+    rt.update(|state, _| state.select_tab(first_run));
+    assert!(rt.state.active_run.as_ref().is_some_and(|run| !run.loading));
+
+    press(&mut rt, shortcut('1'));
+    run(&mut rt, "tab.close-others");
+    let gone = forgotten(&mut rx);
+    let tasks = gone.iter().filter(|key| matches!(key, DetailKey::Task(_)));
+    assert_eq!((tasks.count(), gone.len()), (2, 4), "{gone:?}");
+}
+
+/// Catches a popover that is still open over the page when its tab returns, and a message that is
+/// lost with it.
+#[test]
+fn a_page_returns_with_its_draft_and_without_its_popovers() {
+    let (mut rt, _rx) = open("conversations", 860.0, |_| {});
+    click(&mut rt, "conv-composer-input");
+    rt.paste("Two words");
+    settle(&mut rt);
+    rt.state.conversation_ui.usage_open = Some("turn-1".to_owned());
+    run(&mut rt, "tab.open:nav.board:core");
+    assert!(!on_screen(&rt, "Two words"));
+    press(&mut rt, shortcut('1'));
+    assert!(on_screen(&rt, "Two words"));
+    assert!(rt.state.conversation_ui.usage_open.is_none());
+
+    let (mut rt, _rx) = open("run", 860.0, |_| {});
+    let run_state = rt.state.active_run.as_mut().expect("a run");
+    run_state.usage_open = true;
+    run_state.expanded_tools.insert("tool-1".to_owned());
+    run(&mut rt, "tab.open:nav.board:core");
+    press(&mut rt, shortcut('1'));
+    let run_state = rt.state.active_run.as_ref().expect("the run");
+    assert!(!run_state.usage_open);
+    assert!(run_state.expanded_tools.contains("tool-1"));
+}
+
+/// Catches a menu item that opens the conversation in the place of the page on screen.
+#[test]
+fn the_menu_of_a_conversation_opens_it_beside_the_page() {
+    let (mut rt, _rx) = open("sidebar-conversation-menu", 860.0, |_| {});
+    let before = rt.state.route.clone();
+    click(&mut rt, "open-in-new-tab");
+    assert_eq!(pages(&rt.state), [before.clone(), Route::Conversations]);
+    assert_eq!(rt.state.page_conversation(), Some("conv-3"));
+    press(&mut rt, shortcut('1'));
+    assert_eq!(rt.state.route, before);
+}

@@ -6,10 +6,10 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tracing::warn;
+use tracing::{info, warn};
 
 use super::{ConfigError, atomic_write};
 
@@ -18,6 +18,7 @@ const MAX_CONNECTIONS: usize = 20;
 
 /// The tabs that one pane shows. The app reads the tabs, so that it can skip one it doesn't know.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SavedPane {
     /// The place of the selected tab in `tabs`.
     pub selected: usize,
@@ -25,9 +26,9 @@ pub struct SavedPane {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SavedWorkspace {
-    saved_at: DateTimeText,
+    saved_at: DateTime<Utc>,
     #[serde(default)]
     pub focused_pane: usize,
     pub panes: Vec<SavedPane>,
@@ -35,10 +36,6 @@ pub struct SavedWorkspace {
     #[serde(default)]
     pub closed: Vec<Value>,
 }
-
-/// A time in UTC to the millisecond, so that the order of the texts is the order of the times.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-struct DateTimeText(String);
 
 impl SavedWorkspace {
     /// The tabs of a window with one pane.
@@ -67,13 +64,18 @@ impl WorkspaceMemory {
         mut workspace: SavedWorkspace,
         now: DateTime<Utc>,
     ) {
-        workspace.saved_at = DateTimeText(now.to_rfc3339_opts(SecondsFormat::Millis, true));
+        workspace.saved_at = now;
         self.0.insert(connection, workspace);
         while self.0.len() > MAX_CONNECTIONS {
             let oldest = self.0.iter().min_by_key(|(_, saved)| &saved.saved_at);
             let Some(oldest) = oldest.map(|(id, _)| id.clone()) else {
                 return;
             };
+            info!(
+                connection = oldest,
+                limit = MAX_CONNECTIONS,
+                "Forgot the saved tabs of the connection used longest ago"
+            );
             self.0.remove(&oldest);
         }
     }
@@ -164,20 +166,47 @@ mod tests {
             WorkspaceMemory::load(dir.path()),
             WorkspaceMemory::default()
         );
+        let time = "2026-12-24T10:00:00Z";
+        let pane = json!({"selected": 0, "tabs": [{"title": "Overview"}]});
         fs::write(
             &path,
             json!({
-                "broken": {"panes": 3},
-                "kept": {
-                    "savedAt": "2026-12-24T10:00:00Z",
-                    "panes": [{"selected": 0, "tabs": [{"title": "Overview"}]}]
-                }
+                "no panes": {"savedAt": time, "panes": 3},
+                "no time": {"savedAt": "not a date", "panes": [pane]},
+                "misspelled field": {"savedAt": time, "panes": [pane], "close": []},
+                "misspelled field of a pane": {
+                    "savedAt": time,
+                    "panes": [{"selected": 0, "tabs": [], "focussed": true}]
+                },
+                "kept": {"savedAt": time, "panes": [pane]}
             })
             .to_string(),
         )
         .unwrap();
         let loaded = WorkspaceMemory::load(dir.path());
-        assert!(loaded.get("broken").is_none());
+        assert_eq!(loaded.0.keys().collect::<Vec<_>>(), ["kept"]);
         assert_eq!(loaded.get("kept").unwrap().panes[0].tabs.len(), 1);
+    }
+
+    /// Catches times that are compared as text, where an offset changes the order.
+    #[test]
+    fn the_connection_saved_longest_ago_is_found_across_time_zones() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut connections = serde_json::Map::new();
+        for n in 1..=19 {
+            let saved = json!({"savedAt": format!("2026-12-24T12:00:{n:02}Z"), "panes": []});
+            connections.insert(format!("later {n}"), saved);
+        }
+        // An hour before the others, though its text sorts after theirs.
+        let oldest = json!({"savedAt": "2026-12-24T13:00:00+02:00", "panes": []});
+        connections.insert("oldest".into(), oldest);
+        let file = Value::Object(connections).to_string();
+        fs::write(dir.path().join(FILE), file).unwrap();
+
+        let mut memory = WorkspaceMemory::load(dir.path());
+        memory.remember("new".into(), workspace("new"), Utc::now());
+
+        assert!(memory.get("oldest").is_none());
+        assert!(memory.get("later 1").is_some());
     }
 }

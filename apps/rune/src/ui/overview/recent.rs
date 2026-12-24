@@ -153,5 +153,5 @@ pub(super) fn recent_runs_section(state: &AppState, theme: &UsineTheme) -> El {
         );
         rows.push(r);
     }
-    section.child(table.build(rows, theme))
+    section.child(table.build(rows, state, theme))
 }

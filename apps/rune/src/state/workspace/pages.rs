@@ -1,33 +1,57 @@
 //! Which tab shows a page, and what happens to a tab when its page changes or closes.
 
-use super::{ClosedTab, OpenIn, TabId, TabPage};
-use crate::state::{AppState, ConversationTarget, Destination, Route, TabKey};
+use super::{ClosedTab, OpenIn, Tab, TabId, TabPage};
+use crate::state::{AppState, ConversationTarget, Destination, EditorSlot, Route, TabKey};
 
 impl AppState {
     /// The page of a tab.
     pub fn tab_route(&self, id: TabId) -> Option<&Route> {
-        self.workspace.tab(id).map(|tab| match &tab.page {
-            TabPage::OnScreen => &self.route,
-            TabPage::Parked(route) => route,
-        })
+        self.workspace.tab(id).map(|tab| self.page_of(tab))
     }
 
-    /// The tab that shows the page `key`.
+    pub(super) fn page_of<'a>(&'a self, tab: &'a Tab) -> &'a Route {
+        match &tab.page {
+            TabPage::OnScreen => &self.route,
+            TabPage::Parked(route) => route,
+        }
+    }
+
+    /// The tab of the strip that shows the page `key`.
     pub(crate) fn tab_showing(&self, key: &TabKey) -> Option<TabId> {
-        let mut tabs = self.workspace.tabs().iter().map(|tab| tab.id);
-        tabs.find(|id| self.tab_route(*id).is_some_and(|r| r.tab_key() == *key))
+        let mut tabs = self.workspace.tabs().iter();
+        tabs.find(|tab| self.page_of(tab).tab_key() == *key)
+            .map(|tab| tab.id)
+    }
+
+    /// The tab that shows the page `key`, in the strip or set aside.
+    pub(in crate::state) fn tab_with(&self, key: &TabKey) -> Option<TabId> {
+        let mut tabs = self.workspace.with_set_aside();
+        tabs.find(|tab| self.page_of(tab).tab_key() == *key)
+            .map(|tab| tab.id)
     }
 
     /// The route that the tab of the page `key` shows. The **Loops** and settings tabs show one
     /// of several.
     pub(crate) fn page_in_tab(&self, key: &TabKey) -> Option<&Route> {
-        self.tab_showing(key).and_then(|id| self.tab_route(id))
+        self.tab_with(key).and_then(|id| self.tab_route(id))
+    }
+
+    /// Another tab beside `id` that shows the page `key`.
+    fn duplicate_of(&self, id: TabId, key: &TabKey) -> Option<TabId> {
+        let aside = self.workspace.is_set_aside(id);
+        let mut tabs = self.workspace.with_set_aside();
+        tabs.find(|tab| {
+            tab.id != id
+                && self.workspace.is_set_aside(tab.id) == aside
+                && self.page_of(tab).tab_key() == *key
+        })
+        .map(|tab| tab.id)
     }
 
     /// Whether the page of a tab has edits that closing it would lose.
     pub fn tab_unsaved(&self, id: TabId) -> bool {
         match self.tab_route(id).map(Route::tab_key) {
-            Some(TabKey::Settings) => self.entity_editor.dirty,
+            Some(TabKey::Settings) => self.editor(self.editor_slot(id)).dirty,
             Some(TabKey::Loops) => {
                 self.loops_ui.source.dirty || self.loops_ui.has_unsaved_changes()
             }
@@ -52,11 +76,12 @@ impl AppState {
     }
 
     /// Shows `route` in the tab that has the page. Without one, the page takes the place of the
-    /// page on screen, or gets a tab after it when that page has unsaved edits.
+    /// page on screen, or gets a tab after it when that page has unsaved edits. During the setup it
+    /// always takes that place.
     pub(in crate::state) fn show_page(&mut self, route: Route, open_in: OpenIn) {
         let shown = self.tab_showing(&route.tab_key());
         let selected = self.workspace.selected();
-        if shown == Some(selected) {
+        if shown == Some(selected) || !self.can_add_tabs() {
             self.show_here(route);
         } else if let Some(id) = shown {
             self.show_tab(id, route);
@@ -75,7 +100,7 @@ impl AppState {
         self.enter(route);
         if self.route != left {
             self.workspace.replace_page();
-            self.forget_editor_of(&left);
+            self.forget_editor_of(&left, EditorSlot::Settings);
         }
         self.trim_recent();
     }
@@ -86,6 +111,10 @@ impl AppState {
         let same = self.tab_route(id) == Some(&route);
         self.workspace.left.get_or_insert(self.page_positions());
         let left = self.route.clone();
+        let reads = self.take_page_reads();
+        if let Some(kept) = self.workspace.reads_of(self.workspace.selected()) {
+            *kept = reads;
+        }
         self.enter(route);
         self.workspace.select(id, left);
         if let Some(tab) = self.workspace.tab_mut(id) {
@@ -93,6 +122,10 @@ impl AppState {
         }
         if same {
             self.workspace.restore_positions = true;
+            if let Some(kept) = self.workspace.reads_of(id) {
+                let reads = std::mem::take(kept);
+                self.show_page_reads(reads);
+            }
         } else {
             self.workspace.replace_page();
         }
@@ -115,9 +148,9 @@ impl AppState {
         }
     }
 
-    /// Selects a tab. Its page loads as if the operator opened it.
+    /// Selects a tab of the strip. Its page loads as if the operator opened it.
     pub(crate) fn select_tab(&mut self, id: TabId) {
-        if id == self.workspace.selected() {
+        if id == self.workspace.selected() || self.workspace.is_set_aside(id) {
             return;
         }
         let opens = self.workspace.tab_mut(id).and_then(|tab| tab.opens.take());
@@ -219,22 +252,26 @@ impl AppState {
     }
 
     /// Takes a tab that isn't selected out of the strip, with the editor of its page.
-    fn drop_tab(&mut self, id: TabId) -> Option<super::Tab> {
+    fn drop_tab(&mut self, id: TabId) -> Option<Tab> {
         let route = self.tab_route(id)?.clone();
-        let tab = self.workspace.remove(id)?;
-        self.forget_editor_of(&route);
+        let slot = self.editor_slot(id);
+        let mut tab = self.workspace.remove(id)?;
+        tab.reads = Default::default();
+        self.forget_editor_of(&route, slot);
         Some(tab)
     }
 
-    /// Closes the editor of `route`, a page that left its tab.
-    fn forget_editor_of(&mut self, route: &Route) {
-        let key = route.tab_key();
-        if self.tab_showing(&key).is_some() {
-            return;
-        }
-        match key {
-            TabKey::Settings => self.entity_editor.reset(),
-            TabKey::Loops => self.loops_ui.source.reset(),
+    /// Closes the editor of `route`, a page that left its tab. A settings page used `slot`.
+    fn forget_editor_of(&mut self, route: &Route, slot: EditorSlot) {
+        match route.tab_key() {
+            TabKey::Settings if self.tab_of_editor(slot).is_none() => {
+                self.editor_mut(slot).reset();
+            }
+            TabKey::Loops
+                if self.tab_showing(&TabKey::Loops).is_none() && !self.stays_set_aside(route) =>
+            {
+                self.loops_ui.source.reset();
+            }
             _ => {}
         }
     }
@@ -262,7 +299,7 @@ impl AppState {
     /// Puts `route` in the place of the page in tab `id`, after the server changed that page. A
     /// page that has a tab already keeps that one, and `id` closes.
     pub(in crate::state) fn replace_page_in(&mut self, id: TabId, route: Route) {
-        let other = self.tab_showing(&route.tab_key()).filter(|tab| *tab != id);
+        let other = self.duplicate_of(id, &route.tab_key());
         if id == self.workspace.selected() {
             match other {
                 Some(other) => {
@@ -278,12 +315,13 @@ impl AppState {
             }
         } else if other.is_some() {
             self.drop_tab(id);
-        } else if self
-            .workspace
-            .replace_parked(id, route)
-            .is_some_and(|left| left.tab_key() == TabKey::Settings)
-        {
-            self.entity_editor.reset();
+        } else {
+            let slot = self.editor_slot(id);
+            if let Some(left) = self.workspace.replace_parked(id, route)
+                && left.tab_key() == TabKey::Settings
+            {
+                self.editor_mut(slot).reset();
+            }
         }
         self.trim_recent();
     }
@@ -291,8 +329,7 @@ impl AppState {
     /// Gives the page in tab `id` the route that the server uses for it. When another tab shows
     /// that route, `id` closes.
     pub(in crate::state) fn rename_page(&mut self, id: TabId, route: Route) {
-        let other = self.tab_showing(&route.tab_key()).filter(|tab| *tab != id);
-        if other.is_some() {
+        if self.duplicate_of(id, &route.tab_key()).is_some() {
             self.replace_page_in(id, route);
         } else if id == self.workspace.selected() {
             self.route = route;
@@ -303,13 +340,8 @@ impl AppState {
 
     /// Closes the other tab of the page on screen, after the page changed without a navigation.
     pub(in crate::state) fn close_duplicate_tab(&mut self) {
-        let key = self.route.tab_key();
         let selected = self.workspace.selected();
-        let tabs = self.workspace.tabs().iter().map(|tab| tab.id);
-        let duplicate = tabs
-            .filter(|id| *id != selected)
-            .find(|id| self.tab_route(*id).is_some_and(|r| r.tab_key() == key));
-        if let Some(id) = duplicate {
+        if let Some(id) = self.duplicate_of(selected, &self.route.tab_key()) {
             self.workspace.remove(id);
         }
     }

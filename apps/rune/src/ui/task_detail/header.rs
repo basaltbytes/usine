@@ -22,7 +22,7 @@ use crate::ui::components::{
 };
 use crate::ui::run::parts::short_prefix;
 use crate::ui::task_detail::merge;
-use crate::ui::tasks::{repository_filter_strip, select_repository};
+use crate::ui::tasks::{repository_strip, select_repository};
 
 /// Resolves the task's current item number for lane moves (matching Board move semantics):
 /// `task.current` -> matching item in `task.items`, falling back to linked PR or `task.number`.
@@ -259,17 +259,20 @@ pub fn view(
         .then(|| row().gap(8.0).center_y().flex_wrap().children(action_items));
     let mut subtitle = col().w_full().gap(4.0).child(facts);
     if let Some(project) = project.filter(|p| p.repositories.len() > 1) {
-        subtitle = subtitle.child(repository_filter_strip(
+        let link = |pill: El, repository: Option<String>| {
+            let project = project_id.to_owned();
+            let open = move |s: &mut AppState, tx: &mut Tx| {
+                select_repository(s, &project, repository.as_deref());
+                s.follow_link(ids::NAV_TASKS.on(project.as_str()), tx);
+            };
+            pill.on_middle_press(open.clone()).on_press_tx(open)
+        };
+        subtitle = subtitle.child(repository_strip(
             state,
-            project_id,
             &project.repositories,
             Some(&task.repository),
             theme,
-            true,
-            |state, project, repository, tx| {
-                select_repository(state, project, repository);
-                state.follow_link(ids::NAV_TASKS.on(project), tx);
-            },
+            link,
         ));
     }
     if let Some(opened_by) = &task.opened_by {

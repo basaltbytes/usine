@@ -253,21 +253,25 @@ fn a_link_to_a_loop_opens_its_drawer_before_and_after_the_loops_load() {
 /// Catches a page that the confirmation holds back and then forgets, with its form.
 #[test]
 fn a_page_held_back_by_unsaved_changes_opens_after_discard() {
-    let held = |scene, open_page: fn(&mut Runtime<AppState>)| {
-        let (mut rt, _sent) = open(scene, Value::Null);
-        let before = rt.state.route.clone();
-        rt.state.entity_editor.dirty = true;
-        rt.invalidate();
-        frame(&mut rt);
-        open_page(&mut rt);
-        frame(&mut rt);
-        assert_eq!(rt.state.route, before);
-        rt.click("leave-guard-discard-btn");
-        frame(&mut rt);
-        assert!(!rt.state.entity_editor.dirty);
-        rt
-    };
-    let rt = held("members", |rt| rt.click("member-add-binding-1002"));
+    let (mut rt, mut sent) = open("agent-detail", Value::Null);
+    let before = rt.state.route.clone();
+    click(&mut rt, "agent-persona-textarea-coding-agent");
+    rt.paste("Answer in one line. ");
+    frame(&mut rt);
+    let edited = rt.state.entity_editor.form_value.clone();
+    assert!(rt.state.entity_editor.dirty);
+    sent_commands(&mut sent);
+
+    rt.update(|state, tx| {
+        state.run_command("binding.new:grace", tx);
+    });
+    frame(&mut rt);
+    assert_eq!(rt.state.route, before);
+    assert_eq!(rt.state.entity_editor.form_value, edited);
+    assert!(sent_commands(&mut sent).is_empty());
+
+    click(&mut rt, "leave-guard-discard-btn");
+    assert!(!rt.state.entity_editor.dirty);
     assert_eq!(rt.state.route, Route::InstanceAccess);
     let form = &rt.state.entity_editor;
     assert_eq!(form.create_kind.as_deref(), Some("binding"));

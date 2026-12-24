@@ -206,12 +206,11 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                         .gap(20.0)
                         .pb(20.0)
                         .child(lanes_strip.h(520.0).min_h(320.0))
-                        .child(
-                            col()
-                                .w_full()
-                                .px(24.0)
-                                .child(uncarded::view(&uncarded_runs, theme)),
-                        ),
+                        .child(col().w_full().px(24.0).child(uncarded::view(
+                            &uncarded_runs,
+                            state,
+                            theme,
+                        ))),
                 ),
             "board-scroll-y",
             state,

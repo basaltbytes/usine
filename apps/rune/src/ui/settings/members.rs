@@ -390,7 +390,7 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
                 .collect();
             member_row(state, member, &member_bindings, is_last_member, theme)
         });
-        body = body.child(MEMBERS.build(rows, theme));
+        body = body.child(MEMBERS.build(rows, state, theme));
     }
 
     settings_card("Enrolled members", None, Some(count_pill), body, theme)

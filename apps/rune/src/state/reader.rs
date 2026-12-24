@@ -231,6 +231,7 @@ impl AppState {
             return;
         };
         let Some(detail) = &run.detail else { return };
+        let id = detail.run.id.clone();
         let Some(saved) = self
             .reader_memory
             .get(&detail.run.id, rune::time::system_now())
@@ -250,27 +251,34 @@ impl AppState {
             run.resume_in_workspace(anchor.clone());
         }
         run.at_bottom = false;
-        self.resume_restore();
+        self.resume_restore(&id);
     }
 
-    pub(super) fn resume_restore(&mut self) {
-        let Some(run) = &mut self.active_run else {
+    /// Goes on to the bookmark of the run `id`, on screen or kept.
+    pub(super) fn resume_restore(&mut self, id: &str) {
+        let Some(run) = self.run_for_update(id) else {
             return;
         };
         run.count_unread();
-        if let Some(drawer) = &mut self.run_drawer {
-            drawer.at_bottom = run.at_bottom;
-            drawer.unread_count = run.unread_count;
+        let (at_bottom, unread_count) = (run.at_bottom, run.unread_count);
+        let detail = run.detail.as_ref();
+        let request = detail.and_then(|detail| run.reader.advance(detail));
+        if let Some(drawer) = &mut self.run_drawer
+            && drawer.run_id == id
+        {
+            drawer.at_bottom = at_bottom;
+            drawer.unread_count = unread_count;
         }
-        if let Some(detail) = &run.detail
-            && let Some(request) = run.reader.advance(detail)
+        if let Some(request) = request
             && !self
                 .cmd_tx
                 .as_ref()
                 .is_some_and(|tx| tx.send(request).is_ok())
         {
-            tracing::warn!(run_id = %detail.run.id, "Cannot request earlier transcript while disconnected");
-            run.reader.interrupt_paging();
+            tracing::warn!(run_id = %id, "Cannot request earlier transcript while disconnected");
+            if let Some(run) = self.run_for_update(id) {
+                run.reader.interrupt_paging();
+            }
         }
     }
 }

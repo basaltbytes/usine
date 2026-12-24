@@ -58,11 +58,15 @@ pub(super) fn strip(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> 
         .drag_state(&workspace.drag, |s: &mut AppState| &mut s.workspace.drag)
         .fill(theme.kit.c.bg_base)
         .close_icon(&icons::CLOSE)
-        .trailing_action(add)
         .on_select(|s: &mut AppState, id, tx| run_on(s, ids::TAB_SELECT, id, tx))
         .on_close(|s: &mut AppState, id, tx| run_on(s, ids::TAB_CLOSE, id, tx))
-        .on_reorder(|s: &mut AppState, moved, tx| reorder(s, &moved, tx))
-        .build(&theme.kit);
+        .on_reorder(|s: &mut AppState, moved, tx| reorder(s, &moved, tx));
+    let strip = if state.can_add_tabs() {
+        strip.trailing_action(add)
+    } else {
+        strip
+    };
+    let strip = strip.build(&theme.kit);
     match width {
         Some(width) => strip.w(width),
         None => strip,

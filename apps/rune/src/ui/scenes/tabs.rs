@@ -3,7 +3,7 @@
 use rune::{PointerPress, TextEdit, scene_hover};
 
 use super::{full, scene_task};
-use crate::state::{AppState, OpenIn, Route};
+use crate::state::{AppState, OpenIn, Route, Side};
 
 fn core<R>(route: impl FnOnce(String) -> R) -> R {
     route("core".to_owned())
@@ -32,7 +32,7 @@ fn between(
     for route in before {
         state.open_behind(route.into());
         let at = state.workspace.selected_position();
-        state.workspace.move_tab(at, true);
+        state.workspace.move_tab(at, Side::Right);
     }
 }
 

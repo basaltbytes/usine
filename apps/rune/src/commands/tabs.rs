@@ -3,8 +3,8 @@
 use rune::{Chord, ChordKey, ChordMod, Tx};
 
 use super::first_party::{no_surface_over_page, primary, shows_toolbar};
-use super::{Command, CommandCall, CommandId, Outcome, Run, Section, Target, TargetForm, ids};
-use crate::state::{AppState, OpenIn, TabId};
+use super::{Command, CommandCall, CommandId, Outcome, Section, Target, TargetForm, ids};
+use crate::state::{AppState, OpenIn, Side, TabId};
 use crate::ui::{palette, shell};
 
 /// The target of the last tab.
@@ -23,6 +23,7 @@ pub(super) fn commands(others: &[Command]) -> Vec<Command> {
             palette::toggle_for_new_tab(s);
         })
         .chord(primary('t'))
+        .available(opens_tabs)
         .when(|s, _| s.palette_open || !shell::dialog_blocks_palette(s)),
         on_tab(ids::TAB_CLOSE, "Close tab", |s, tab, _| close(s, vec![tab]))
             .available(|s| shows_toolbar(s) && s.workspace.len() > 1)
@@ -46,14 +47,14 @@ pub(super) fn commands(others: &[Command]) -> Vec<Command> {
             tx.instant();
         })
         .chord(shifted(ChordKey::Char('t')))
-        .available(|s| shows_toolbar(s) && s.workspace.has_closed()),
-        tab_command(ids::TAB_NEXT, "Next tab", |s, tx| step(s, true, tx))
+        .available(|s| opens_tabs(s) && s.workspace.has_closed()),
+        tab_command(ids::TAB_NEXT, "Next tab", |s, tx| step(s, Side::Right, tx))
             .chord(shifted(ChordKey::Char(']')))
             .chord(arrow(ChordKey::Right))
             .available(|s| shows_toolbar(s) && s.workspace.len() > 1)
             .repeats(),
         tab_command(ids::TAB_PREVIOUS, "Previous tab", |s, tx| {
-            step(s, false, tx)
+            step(s, Side::Left, tx)
         })
         .chord(shifted(ChordKey::Char('[')))
         .chord(arrow(ChordKey::Left))
@@ -61,12 +62,12 @@ pub(super) fn commands(others: &[Command]) -> Vec<Command> {
         .repeats(),
         on_tab(ids::TAB_MOVE_LEFT, "Move tab left", |s, tab, _| {
             let at = s.workspace.position(tab);
-            at.is_some_and(|at| s.workspace.move_tab(at, false))
+            at.is_some_and(|at| s.workspace.move_tab(at, Side::Left))
         })
         .default_target(|s| selected(s).filter(|_| s.workspace.selected_position() > 0)),
         on_tab(ids::TAB_MOVE_RIGHT, "Move tab right", |s, tab, _| {
             let at = s.workspace.position(tab);
-            at.is_some_and(|at| s.workspace.move_tab(at, true))
+            at.is_some_and(|at| s.workspace.move_tab(at, Side::Right))
         })
         .default_target(|s| {
             selected(s).filter(|_| s.workspace.selected_position() + 1 < s.workspace.len())
@@ -74,6 +75,10 @@ pub(super) fn commands(others: &[Command]) -> Vec<Command> {
         opens_in(ids::TAB_OPEN, OpenIn::NewTab, page_commands(others)),
         opens_in(ids::TAB_OPEN_BEHIND, OpenIn::Behind, page_commands(others)),
     ]
+}
+
+fn opens_tabs(state: &AppState) -> bool {
+    shows_toolbar(state) && state.can_add_tabs()
 }
 
 fn tab_command<R: Outcome>(
@@ -168,9 +173,12 @@ fn close(state: &mut AppState, tabs: Vec<TabId>) -> bool {
     true
 }
 
-fn step(state: &mut AppState, right: bool, tx: &mut Tx) {
+fn step(state: &mut AppState, side: Side, tx: &mut Tx) {
     let (at, count) = (state.workspace.selected_position(), state.workspace.len());
-    let next = if right { at + 1 } else { at + count - 1 } % count;
+    let next = match side {
+        Side::Left => at + count - 1,
+        Side::Right => at + 1,
+    } % count;
     if let Some(tab) = state.workspace.tab_at(next) {
         state.select_tab(tab);
         tx.instant();
@@ -185,7 +193,7 @@ fn opens_in(id: CommandId, open_in: OpenIn, page_command: TargetForm) -> Command
         s.workspace.open_in = before;
         ran
     })
-    .available(shows_toolbar)
+    .available(opens_tabs)
     .when(no_surface_over_page);
     command.target_form = Some(page_command);
     command
@@ -200,13 +208,6 @@ fn page_commands(commands: &[Command]) -> TargetForm {
         openers
             .iter()
             .filter(|command| command.id == call.id)
-            .any(|command| match (&command.run, &call.target) {
-                (Run::On { default, .. }, None) => default.is_some(),
-                (Run::On { .. }, Some(target)) => {
-                    let reads = command.target_form.as_ref();
-                    !target.is_empty() && reads.is_none_or(|reads| reads(target))
-                }
-                (_, target) => target.is_none(),
-            })
+            .any(|command| command.check_target(call.target.as_deref()).is_ok())
     })
 }

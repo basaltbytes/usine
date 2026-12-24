@@ -112,7 +112,11 @@ fn run(state: &mut AppState, item: &Entry, in_tab: bool, tx: &mut Tx) {
     }
     let in_tab = in_tab || state.workspace.palette_opens_tab;
     let page = item.call.as_ref().filter(|call| {
-        in_tab && item.enabled && item.page.is_none() && state.commands.opens_page(call)
+        in_tab
+            && state.can_add_tabs()
+            && item.enabled
+            && item.page.is_none()
+            && state.commands.opens_page(call)
     });
     match page {
         Some(call) => {

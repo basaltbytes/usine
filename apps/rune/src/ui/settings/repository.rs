@@ -13,8 +13,8 @@ use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, rgb};
 use crate::ui::components::{
-    Pill, compact_empty_state, github_label_chip, mono_chip, repository_mark_with_pixels,
-    surface_card,
+    Pill, compact_empty_state, github_label_chip, keep_scroll, mono_chip,
+    repository_mark_with_pixels, surface_card,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -571,11 +571,20 @@ fn facts_and_labels_section(
             }
             table_inner = table_inner.child(r);
         }
+        let area = format!("repo-declared-labels-x-scroll-{safe_repo}");
         surface_card(col(), theme)
             .key(format!("repo-declared-labels-table-{safe_repo}"))
             .w_full()
             .clip_soft(0.0)
-            .child(col().w_full().scroll_x().child(table_inner))
+            .child(keep_scroll(
+                col()
+                    .key(area.clone())
+                    .w_full()
+                    .scroll_x()
+                    .child(table_inner),
+                &area,
+                state,
+            ))
     };
 
     let labels_card = settings_card("Labels usine manages", None, aside, labels_body, theme);

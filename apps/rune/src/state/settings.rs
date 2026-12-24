@@ -158,11 +158,13 @@ pub enum EditorSlot {
     Settings,
     /// The editor of a loop's source on **Loops**.
     LoopSource,
+    /// The editor of the settings page that is set aside during the setup.
+    SetAside,
 }
 
 impl EditorSlot {
     /// The source comes first: it is only open while **Loops** is on screen.
-    pub const ALL: [Self; 2] = [Self::LoopSource, Self::Settings];
+    pub const ALL: [Self; 3] = [Self::LoopSource, Self::Settings, Self::SetAside];
 }
 
 /// Shared state for viewing, creating, editing, saving, conflict-resolving, and deleting
@@ -460,6 +462,7 @@ impl AppState {
         match slot {
             EditorSlot::Settings => &self.entity_editor,
             EditorSlot::LoopSource => &self.loops_ui.source,
+            EditorSlot::SetAside => &self.workspace.editor_aside,
         }
     }
 
@@ -467,6 +470,7 @@ impl AppState {
         match slot {
             EditorSlot::Settings => &mut self.entity_editor,
             EditorSlot::LoopSource => &mut self.loops_ui.source,
+            EditorSlot::SetAside => &mut self.workspace.editor_aside,
         }
     }
 

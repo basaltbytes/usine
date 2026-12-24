@@ -66,7 +66,7 @@ impl AppState {
     /// Gives the tab of the task `old` the name that the server uses. A task that has a tab under
     /// that name keeps it, and the renamed one closes.
     fn rename_task(&mut self, old: &TaskKey, new: &TaskKey) {
-        let tabs = self.workspace.tabs().iter().map(|tab| tab.id);
+        let tabs = self.workspace.with_set_aside().map(|tab| tab.id);
         let renamed = tabs.filter_map(|id| match self.tab_route(id)? {
             Route::TaskDetail {
                 project,

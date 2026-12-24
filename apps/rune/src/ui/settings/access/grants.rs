@@ -167,7 +167,7 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
             );
             rows.push(tr);
         }
-        table.build(rows, theme)
+        table.build(rows, state, theme)
     };
 
     settings_card("Standing grants", None, Some(refresh_btn), body, theme)
@@ -358,7 +358,7 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
             );
             rows.push(tr);
         }
-        table.build(rows, theme)
+        table.build(rows, state, theme)
     };
 
     settings_card("Allowed calls", None, Some(refresh_btn), body, theme)

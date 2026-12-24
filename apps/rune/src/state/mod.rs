@@ -94,7 +94,7 @@ pub use task::{
     compute_cached_file_diff,
 };
 pub use toasts_notify::{TOAST_ERROR_SECS, TOAST_INFO_SECS, ToastPayload};
-pub use workspace::{OpenIn, Tab, TabId, Workspace};
+pub use workspace::{OpenIn, Side, Tab, TabId, Workspace};
 
 #[derive(Default)]
 pub enum SetupRead {

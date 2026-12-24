@@ -13,7 +13,9 @@ impl AppState {
     pub(in crate::state) fn enter(&mut self, route: Route) {
         self.keep_draft_scope();
         let settings = route.tab_key() == TabKey::Settings;
-        let returning = route != self.route && self.page_in_tab(&TabKey::Settings) == Some(&route);
+        let shown = self.tab_showing(&TabKey::Settings);
+        let shown = shown.and_then(|id| self.tab_route(id));
+        let returning = route != self.route && shown == Some(&route);
         self.leave_page(&route);
         if !self.can_access_route(&route) {
             if settings {
@@ -278,7 +280,7 @@ impl AppState {
                 });
             }
             Route::Conversations => {
-                self.conversation_panel.open = false;
+                self.close_conversation_panel();
                 if self.conversations.is_empty() && !self.conversation_ui.inbox_loaded {
                     self.conversation_ui.inbox_loading = true;
                 }

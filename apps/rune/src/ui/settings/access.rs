@@ -477,7 +477,7 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
             );
             rows.push(tr);
         }
-        table.build(rows, theme)
+        table.build(rows, state, theme)
     };
 
     settings_card("Role bindings", None, Some(count_pill), body, theme)

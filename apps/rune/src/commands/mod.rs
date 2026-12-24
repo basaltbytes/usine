@@ -129,6 +129,17 @@ pub(crate) enum PageTarget {
     Required,
 }
 
+/// Why the target of a call doesn't fit its command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TargetError {
+    Missing,
+    /// The command takes none.
+    Unexpected,
+    Empty,
+    /// The command can't read it.
+    Malformed,
+}
+
 #[derive(Clone)]
 enum Run {
     App(Handler),
@@ -596,6 +607,22 @@ fn names_page_item(commands: &Registry<Command>, call: &CommandCall) -> bool {
 }
 
 impl Command {
+    /// Checks the form of a target, whatever items there are now.
+    fn check_target(&self, target: Option<&str>) -> Result<(), TargetError> {
+        match (&self.run, target) {
+            (Run::App(_) | Run::Page(PageTarget::None), Some(_)) => Err(TargetError::Unexpected),
+            (Run::On { default: None, .. } | Run::Page(PageTarget::Required), None) => {
+                Err(TargetError::Missing)
+            }
+            (_, None) => Ok(()),
+            (_, Some("")) => Err(TargetError::Empty),
+            (_, Some(target)) => match &self.target_form {
+                Some(reads) if !reads(target) => Err(TargetError::Malformed),
+                _ => Ok(()),
+            },
+        }
+    }
+
     /// What the command accepts now. `covers_targets` tells whether it covers one that takes a
     /// target.
     fn accepts(&self, covers_targets: bool, state: &AppState) -> Accepts {

@@ -1871,7 +1871,17 @@ fn full_mode_loops_drawer_unlocks_edit_agent_button_and_keeps_its_edits() {
         }
     );
     assert!(rt.state.leave_guard.is_none());
+    assert_eq!(rt.state.workspace.len(), 2);
+
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    rt.key(shortcut('1'));
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    assert!(matches!(rt.state.route, Route::Loops { .. }));
     assert!(rt.state.loops_ui.has_unsaved_changes());
+    assert!(rt.find("drawer-edit-agent-btn").is_some());
+    assert!(rt.find("drawer-trig-without-rm-blocked").is_none());
 }
 
 #[test]

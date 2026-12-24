@@ -272,7 +272,7 @@ pub(crate) fn model_comparison_table(
         );
         rows.push(r);
     }
-    container.child(table.build(rows, theme))
+    container.child(table.build(rows, state, theme))
 }
 
 /// Renders one `AgentModelsView` block for the Overview Statistics Models section, linking the
@@ -291,6 +291,8 @@ pub(crate) fn overview_agent_models_card(
             state.statistics.window,
             can_open_agent,
             total_tasks,
+            // The table keeps its position with the tab.
+            state.workspace.selected(),
         ),
         (
             state.capabilities_revision,

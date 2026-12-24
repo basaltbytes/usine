@@ -14,6 +14,12 @@ use crate::ui::on_key;
 use crate::ui::tests::{shifted, shortcut};
 use crate::ui::tests_layout::mount_scene;
 
+mod reads;
+mod saving;
+mod scrolling;
+mod setup;
+mod strip;
+
 type Window = (Runtime<AppState>, UnboundedReceiver<AppCommand>);
 
 const FRAME: f64 = 1.0 / 60.0;
@@ -55,11 +61,15 @@ fn select_for_one_frame(rt: &mut Runtime<AppState>, place: char) {
 }
 
 fn wheel_over(rt: &mut Runtime<AppState>, key: &str, by: f32) {
+    wheel_both(rt, key, [0.0, by]);
+}
+
+fn wheel_both(rt: &mut Runtime<AppState>, key: &str, by: [f32; 2]) {
     let (area, _) = rt.presented(key).unwrap_or_else(|| panic!("missing {key}"));
     // Near the edge, away from the areas inside this one.
     let (x, y) = (area[0] + 40.0, area[1] + 24.0);
     rt.pointer_move(x, y);
-    rt.wheel(x, y, -by);
+    rt.wheel_xy(x, y, -by[0], -by[1]);
     // A thread counts as scrolled from the second frame on.
     rt.frame(FRAME);
     rt.frame(FRAME);
@@ -81,6 +91,16 @@ fn apply(rt: &mut Runtime<AppState>, event: BackendEvent) {
 fn on_screen(rt: &Runtime<AppState>, text: &str) -> bool {
     let mut elements = rt.elements().into_iter();
     elements.any(|e| !e.exiting && e.text.is_some_and(|shown| shown.contains(text)))
+}
+
+/// Runs a command that has to be available.
+fn run(rt: &mut Runtime<AppState>, call: &str) {
+    rt.update(|state, tx| assert!(state.run_command(call, tx), "{call} can't run"));
+    settle(rt);
+}
+
+fn sent(rx: &mut UnboundedReceiver<AppCommand>) -> Vec<AppCommand> {
+    std::iter::from_fn(|| rx.try_recv().ok()).collect()
 }
 
 fn pages(state: &AppState) -> Vec<Route> {
@@ -151,47 +171,6 @@ fn a_lane_comes_back_at_its_position_in_the_first_frame() {
     assert!((top(&rt, CARD) - left).abs() < 1.0);
 }
 
-/// Catches a scrolling area that never tells where it is, as when its scroll bar is added first.
-#[test]
-fn every_scrolling_area_of_a_page_comes_back_in_place() {
-    for (scene, area, by) in [
-        ("overview", "overview-scroll", 40.0),
-        ("tasks", "tasks-scroll", 40.0),
-        ("task-walkthrough", "walkthrough-sections-scroll", 40.0),
-        ("task-walkthrough", "walkthrough-nav-scroll", 40.0),
-        ("run", "run-outline-scroll", 40.0),
-        ("run-long-output", "run-detail-scroll", 40.0),
-        ("loops-list", "loops-list-view", 40.0),
-        ("conversations", "page-conv-scroll-conv-1", -300.0),
-        ("worker-detail", "document-scroll-worker-eu-hetzner-1", 40.0),
-        ("agent-detail", "inspector-scroll-agent-coding-agent", 40.0),
-    ] {
-        let (mut rt, _rx) = open(scene, 480.0, |state| {
-            let other = match state.route {
-                Route::Overview => board(),
-                _ => Route::Overview,
-            };
-            state.open_behind(other.into());
-        });
-        let within = format!("/{area}/");
-        let rows = |rt: &Runtime<AppState>| -> Vec<(String, f32)> {
-            let shown = rt.elements().into_iter().filter(|e| !e.exiting);
-            shown
-                .filter(|e| e.path.contains(&within) && e.text.is_some())
-                .map(|e| (e.path, e.rect[1]))
-                .collect()
-        };
-        let start = rows(&rt);
-        wheel_over(&mut rt, area, by);
-        let left = rows(&rt);
-        assert_ne!(left, start, "{area} scrolls by {by}");
-        press(&mut rt, shortcut('2'));
-        assert!(rows(&rt).is_empty(), "{area} leaves");
-        select_for_one_frame(&mut rt, '1');
-        assert_eq!(rows(&rt), left, "{area}");
-    }
-}
-
 /// Catches a second tab with the same page, and a page lost to a Command+click.
 #[test]
 fn a_page_has_one_tab_and_a_primary_click_leaves_the_page_on_screen() {
@@ -225,7 +204,16 @@ fn a_shortcut_opens_a_page_in_the_current_tab() {
     };
     apply(&mut rt, BackendEvent::OperatorConfigLoaded(Ok(config)));
 
+    // The window reports the held key before the letter.
+    let held = |cmd| {
+        PhysicalInput::Modifiers(Mods {
+            cmd,
+            ..Mods::default()
+        })
+    };
+    rt.physical_input(held(true));
     press(&mut rt, shortcut('j'));
+    rt.physical_input(held(false));
 
     assert_eq!(pages(&rt.state), [board()]);
 }
@@ -233,15 +221,28 @@ fn a_shortcut_opens_a_page_in_the_current_tab() {
 /// Catches an editor that shares its state with the source of a loop.
 #[test]
 fn an_agent_keeps_its_edits_while_the_source_of_a_loop_is_open() {
-    let (mut rt, _rx) = open("loops-source", 860.0, |state| {
+    let (mut rt, mut rx) = open("loops-drawer", 860.0, |state| {
         scene("agent-detail-unsaved", state);
     });
     let edits = rt.state.entity_editor.form_value.clone();
 
     click(&mut rt, "nav-loops-core");
+    click(&mut rt, "drawer-actions-btn");
+    click(&mut rt, "drawer-actions-menu-item-edit");
     assert!(rt.find("loop-source").is_some());
     assert_eq!(rt.state.workspace.len(), 2);
+    sent(&mut rx);
     press(&mut rt, shortcut('1'));
+    // Anything else that the page reads could replace the edits.
+    let reads: Vec<_> = sent(&mut rx)
+        .into_iter()
+        .filter(|cmd| !matches!(cmd, AppCommand::SaveWorkspace(_)))
+        .collect();
+    assert!(
+        matches!(reads[..], [AppCommand::EnterConfigSection { .. }]),
+        "{} commands",
+        reads.len()
+    );
 
     assert_eq!(rt.state.route, coding_agent());
     assert_eq!(rt.state.entity_editor.form_value, edits);
@@ -275,8 +276,17 @@ fn a_save_refused_behind_another_tab_shows_in_its_own() {
     );
     assert_eq!(rt.state.route, Route::Overview);
     press(&mut rt, shortcut('1'));
+    // The toast with the same text leaves.
+    rt.frame(60.0);
+    settle(&mut rt);
 
-    assert!(on_screen(&rt, REFUSAL));
+    let shown = rt.elements().into_iter().filter(|e| !e.exiting);
+    let shown = shown.filter(|e| e.text.as_ref().is_some_and(|text| text.contains(REFUSAL)));
+    let paths: Vec<_> = shown.map(|e| e.path).collect();
+    assert!(
+        paths[..].iter().any(|path| path.contains("coding-agent")),
+        "{paths:?}"
+    );
     assert!(on_screen(&rt, "Ship small, reviewed changes."));
 }
 
@@ -358,8 +368,19 @@ fn connection(id: &str) -> SavedConnection {
 
 /// What the app reads when it starts on the connection `id`.
 fn start(rt: &mut Runtime<AppState>, id: &str, memory: WorkspaceMemory) {
+    connect(rt, id, memory);
+    read_overview(rt);
+}
+
+fn read_overview(rt: &mut Runtime<AppState>) {
     let overview = rt.state.overview.clone().expect("an Overview");
     assert!(matches!(overview, FactoryOverview::Ready { .. }));
+    rt.update(|state, tx| state.apply_backend_event(BackendEvent::OverviewLoaded(overview), tx));
+    rt.frame(FRAME);
+}
+
+/// What the app reads before the server answers.
+fn connect(rt: &mut Runtime<AppState>, id: &str, memory: WorkspaceMemory) {
     for event in [
         BackendEvent::ConnectionsUpdated {
             connections: vec![connection("one"), connection("two")],
@@ -376,20 +397,23 @@ fn start(rt: &mut Runtime<AppState>, id: &str, memory: WorkspaceMemory) {
     ] {
         rt.update(|state, tx| state.apply_backend_event(event, tx));
     }
-    rt.update(|state, tx| state.apply_backend_event(BackendEvent::OverviewLoaded(overview), tx));
     rt.frame(FRAME);
 }
 
-/// The tabs that the window saved last.
+/// Saves the tabs now, as a connection switch does.
 fn saved(rt: &mut Runtime<AppState>, rx: &mut UnboundedReceiver<AppCommand>) -> WorkspaceMemory {
     rt.state.save_workspace();
-    let sent = std::iter::from_fn(|| rx.try_recv().ok());
+    saves(rx).pop().expect("saved tabs")
+}
+
+/// Every write of the saved tabs since the last call.
+fn saves(rx: &mut UnboundedReceiver<AppCommand>) -> Vec<WorkspaceMemory> {
+    let sent = sent(rx).into_iter();
     sent.filter_map(|command| match command {
         AppCommand::SaveWorkspace(memory) => Some(memory),
         _ => None,
     })
-    .last()
-    .expect("saved tabs")
+    .collect()
 }
 
 /// Catches the tabs of one instance on another, and one unknown page that costs every tab.

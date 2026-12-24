@@ -200,7 +200,7 @@ impl AppState {
                 if self.finish_loop_repair(slot) {
                     return;
                 }
-                let tab = self.tab_showing(&TabKey::Settings);
+                let tab = self.tab_of_editor(slot.unwrap_or(EditorSlot::Settings));
                 let shown = tab.and_then(|tab| self.tab_route(tab)).cloned();
                 if was_creating {
                     let next_route = match (shown.as_ref().unwrap_or(&self.route), kind.as_str()) {
@@ -286,7 +286,7 @@ impl AppState {
     /// whether it closed.
     fn finish_loop_repair(&mut self, slot: Option<EditorSlot>) -> bool {
         let closes =
-            slot == Some(EditorSlot::LoopSource) && self.tab_showing(&TabKey::Loops).is_some();
+            slot == Some(EditorSlot::LoopSource) && self.page_in_tab(&TabKey::Loops).is_some();
         if closes {
             self.loops_ui.source.reset();
             self.fetch_loops();
@@ -319,7 +319,7 @@ impl AppState {
                     format!("Deleted {kind} {identifier} (rev #{})", rev.number),
                     false,
                 );
-                let open = self.editor_for(&kind, &identifier);
+                let open = slot.or_else(|| self.editor_for(&kind, &identifier));
                 if slot.is_none() && open.is_some_and(|open| self.editor(open).dirty) {
                     tracing::info!(
                         kind,
@@ -341,7 +341,7 @@ impl AppState {
                 if self.finish_loop_repair(open) {
                     return;
                 }
-                let Some(tab) = self.tab_showing(&TabKey::Settings) else {
+                let Some(tab) = self.tab_of_editor(open.unwrap_or(EditorSlot::Settings)) else {
                     return;
                 };
                 let shown = self.tab_route(tab).unwrap_or(&self.route);

@@ -358,7 +358,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         let rows = workers
             .iter()
             .map(|worker| worker_list_row(state, worker, theme));
-        let table = WORKERS.build(rows, theme);
+        let table = WORKERS.build(rows, state, theme);
         content = content.child(table);
     }
 

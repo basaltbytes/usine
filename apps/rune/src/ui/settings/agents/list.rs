@@ -189,7 +189,7 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
         );
         rows.push(row_el);
     }
-    table.build(rows, theme)
+    table.build(rows, state, theme)
 }
 
 // ---------------------------------------------------------------------------

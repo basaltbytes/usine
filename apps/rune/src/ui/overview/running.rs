@@ -57,7 +57,7 @@ pub(super) fn running_section(state: &AppState, theme: &UsineTheme) -> El {
     let rows = running
         .iter()
         .map(|entry| render_running_row(entry, state, lookup, now, theme));
-    section.child(RUNNING.build(rows, theme))
+    section.child(RUNNING.build(rows, state, theme))
 }
 
 const RUNNING: DataTable<4> = data_table(

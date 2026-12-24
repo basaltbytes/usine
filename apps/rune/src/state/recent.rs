@@ -83,24 +83,6 @@ impl AppState {
         entries.find(|r| run_id(r) == Some(id))
     }
 
-    /// Runs `update` with the kept run `id` in the place of the run on screen. Returns whether
-    /// there is such a run.
-    pub(super) fn with_kept_run(&mut self, id: &str, update: impl FnOnce(&mut Self)) -> bool {
-        let Some(at) = self.recent.runs.iter().position(|r| run_id(r) == Some(id)) else {
-            return false;
-        };
-        let Some(kept) = self.recent.runs.remove(at) else {
-            return false;
-        };
-        let on_screen = self.active_run.replace(kept);
-        update(self);
-        if let Some(mut kept) = std::mem::replace(&mut self.active_run, on_screen) {
-            kept.cap_transcript();
-            self.recent.runs.insert(at, kept);
-        }
-        true
-    }
-
     pub(super) fn interrupt_reviews(&mut self) {
         for task in self.all_tasks() {
             task.review.interrupt();
@@ -150,10 +132,9 @@ impl AppState {
         self.trim_recent();
     }
 
+    /// Keeps the task on screen for its return, also while it loads or when that failed.
     pub(super) fn leave_task(&mut self) {
-        if let Some(mut entry) = self.active_task.take()
-            && entry.task.is_some()
-        {
+        if let Some(mut entry) = self.active_task.take() {
             entry.review.leave();
             entry.close_popovers();
             self.keep_task(entry);
@@ -161,7 +142,8 @@ impl AppState {
     }
 
     pub(super) fn select_task(&mut self, key: &TaskKey) {
-        if self.active_task.as_ref().is_none_or(|t| t.key != *key) {
+        let opening = self.active_task.as_ref().is_none_or(|t| t.key != *key);
+        if opening {
             let kept = self.take_kept_task(key);
             self.leave_task();
             self.refresh.last_updated = kept.as_ref().and_then(|t| t.updated.clone());
@@ -169,10 +151,14 @@ impl AppState {
             self.trim_recent();
         }
         if let Some(active) = self.active_task.as_mut() {
-            if active.load_error.take().is_some() {
+            if active.load_error.is_some() {
                 active.etag = None;
             }
-            active.loading = active.task.is_none();
+            // The failure of a page that returns stays until the new read finishes.
+            if !opening {
+                active.load_error = None;
+            }
+            active.loading = active.task.is_none() && active.load_error.is_none();
         }
     }
 
@@ -239,16 +225,20 @@ impl AppState {
     pub(super) fn trim_recent(&mut self) {
         let pages: Vec<TabKey> = self
             .workspace
-            .tabs()
-            .iter()
+            .with_set_aside()
             .filter_map(|tab| Some(self.tab_route(tab.id)?.tab_key()))
             .collect();
         let has_tab = |key: TabKey| pages.contains(&key);
-        let room = TASKS - usize::from(self.active_task.is_some());
-        let tasks = trim(&mut self.recent.tasks, room, |task| {
+        let task_has_tab = |task: &TaskState| {
             let repository = task.key.repository.to_ascii_lowercase();
             has_tab(TabKey::Task(repository, task.key.number))
-        });
+        };
+        // Without its page, a task that never loaded has nothing to keep.
+        self.recent
+            .tasks
+            .retain(|task| task.task.is_some() || task_has_tab(task));
+        let room = TASKS - usize::from(self.active_task.is_some());
+        let tasks = trim(&mut self.recent.tasks, room, task_has_tab);
         let room = RUNS - usize::from(self.active_run.is_some());
         let runs = trim(&mut self.recent.runs, room, |run| {
             run_id(run).is_some_and(|id| has_tab(TabKey::Run(id.to_owned())))
@@ -265,7 +255,7 @@ impl AppState {
             DetailKey::Task(key) => self
                 .active_task
                 .iter()
-                .chain(&self.recent.tasks)
+                .chain(self.recent.tasks.iter().filter(|t| t.task.is_some()))
                 .any(|t| &t.key == key),
             DetailKey::Run(id) => self
                 .active_run

@@ -35,14 +35,19 @@ fn machine_state_pill(state: &str, theme: &UsineTheme) -> El {
     status_pill(label, tone, theme)
 }
 
-fn machines_block(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
+fn machines_block(state: &AppState, worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
     let safe_name = sanitize_key_segment(&worker.name);
     let rows = worker
         .machines
         .iter()
         .enumerate()
         .map(|(idx, machine)| machine_row(&safe_name, idx, machine, theme));
-    block("Live machines", None, MACHINES.build(rows, theme), theme)
+    block(
+        "Live machines",
+        None,
+        MACHINES.build(rows, state, theme),
+        theme,
+    )
 }
 
 /// A titled part of the live view.
@@ -314,7 +319,7 @@ fn preflight_block(state: &AppState, worker: &WorkerConfigurationView, theme: &U
             rows.push(r);
         }
 
-        let table = table.build(rows, theme);
+        let table = table.build(rows, state, theme);
         body = body.child(table);
     }
 
@@ -549,7 +554,7 @@ pub(super) fn worker_live_view(
         .children(creation_pause_alert(w, theme))
         .children(attempts_block(state, worker_name, theme));
     if !w.machines.is_empty() {
-        body = body.child(machines_block(w, theme));
+        body = body.child(machines_block(state, w, theme));
     }
     body.child(preflight_block(state, w, theme))
 }

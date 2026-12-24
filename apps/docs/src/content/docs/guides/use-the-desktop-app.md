@@ -182,6 +182,8 @@ Each tab keeps its scroll position, filters, folded files and lanes, and message
 
 When you restart the app or return to a saved connection, its tabs come back with their scroll positions. Unsaved changes and messages you haven't sent don't come back after a restart.
 
+While an instance is not set up yet, the app shows only the tab of the setup, and **+** is hidden. If this happens to an instance you already work in, your other tabs return with their unsaved changes when the setup is complete.
+
 ### Archive and filter conversations
 
 To take a conversation out of your lists, hover over it in the sidebar or the supervisor inbox and select the archive button, or right-click it and select **Archive**. The conversation leaves the lists at once, and returns with an error if the server refuses. It is archived only for you and marked read. When someone posts a message or a later turn fails, it returns to your lists. To return it yourself, turn on the **Archived** filter, hover over the conversation, and select the unarchive button, or right-click it and select **Unarchive**.

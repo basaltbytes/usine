@@ -159,6 +159,27 @@ fn an_unknown_id_is_reported_only_once_the_scripts_had_their_turn() {
     }
 }
 
+/// Catches a key of a script that opens its page in the place of the one on screen, and one that
+/// runs an action which has no page as if it had.
+#[test]
+fn a_script_opens_only_pages_in_a_tab() {
+    let (mut rt, mut sent) = open("overview", Value::Null);
+    let commands = &mut rt.state.commands;
+    commands.bind(acme(), chord("mod+j"), "tab.open:nav.board:core");
+    commands.bind(acme(), chord("mod+u"), "tab.open:view.refresh");
+    assert_eq!(commands.unresolved_in_code().len(), 1);
+    press(&mut rt, shortcut('u'));
+    assert!(!refreshed(&mut sent));
+    assert_eq!(rt.state.workspace.len(), 1);
+
+    press(&mut rt, shortcut('j'));
+    assert_eq!(rt.state.workspace.len(), 2);
+    let board = Route::Board {
+        project: "core".to_owned(),
+    };
+    assert_eq!(rt.state.route, board);
+}
+
 /// Catches an ID that registers but that no key can name, because its colon starts a target.
 #[test]
 fn an_id_with_a_colon_is_refused() {

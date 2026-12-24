@@ -155,15 +155,13 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
     );
 
     let repository_filter = show_repository.then(|| {
-        repository_filter_strip(
-            state,
-            &pid,
-            &project.repositories,
-            selected_repo,
-            theme,
-            false,
-            |state, project, repository, _| select_repository(state, project, repository),
-        )
+        let filter = |pill: El, repository: Option<String>| {
+            let project = pid.clone();
+            pill.on_press(move |s: &mut AppState| {
+                select_repository(s, &project, repository.as_deref());
+            })
+        };
+        repository_strip(state, &project.repositories, selected_repo, theme, filter)
     });
     if filtered.is_empty() {
         let content = col()
@@ -349,7 +347,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                 .min_h(0.0)
                 .px(24.0)
                 .py(12.0)
-                .child(TASKS.sticky(scroll, theme)),
+                .child(TASKS.sticky(scroll, state, theme)),
         )
 }
 
@@ -364,76 +362,41 @@ pub(super) fn select_repository(state: &mut AppState, project: &str, repository:
     state.tasks_pool_popover = None;
 }
 
-pub(super) fn repository_filter_strip(
+/// A pill for **All** and one for each repository. `pressable` gives a pill what it does.
+pub(super) fn repository_strip(
     state: &AppState,
-    project_id: &str,
     repositories: &[String],
     selected: Option<&str>,
     theme: &UsineTheme,
-    opens_page: bool,
-    on_select: fn(&mut AppState, &str, Option<&str>, &mut Tx),
+    pressable: impl Fn(El, Option<String>) -> El,
 ) -> El {
-    let mut strip = row()
+    let pill = |repository: Option<&String>| {
+        let active = match (repository, selected) {
+            (Some(repository), Some(selected)) => repository.eq_ignore_ascii_case(selected),
+            (None, None) => true,
+            _ => false,
+        };
+        let name = repository.map_or("All", String::as_str);
+        let mut pill = Pill::choice(name, active, theme);
+        if let Some(repository) = repository {
+            let pixels = state.owner_avatar_pixels(repository);
+            pill = pill.lead(repository_mark_with_pixels(repository, 14.0, pixels, theme));
+        }
+        let key = repository.map_or("all", String::as_str);
+        let pill = pill
+            .build(theme)
+            .key(format!("tasks-repo-pill-{key}"))
+            .cursor(Cursor::Pointer);
+        pressable(pill, repository.cloned())
+    };
+    row()
         .key("tasks-repo-filter")
         .w_full()
         .gap(6.0)
         .center_y()
-        .flex_wrap();
-
-    let pid_all = project_id.to_owned();
-    strip = strip.child(repo_filter_pill(
-        state,
-        None,
-        selected.is_none(),
-        theme,
-        opens_page,
-        move |s, tx| on_select(s, &pid_all, None, tx),
-    ));
-
-    for repo in repositories {
-        let active = selected.is_some_and(|sel| sel.eq_ignore_ascii_case(repo));
-        let pid_repo = project_id.to_owned();
-        let repo_val = repo.clone();
-        strip = strip.child(repo_filter_pill(
-            state,
-            Some(repo),
-            active,
-            theme,
-            opens_page,
-            move |s, tx| on_select(s, &pid_repo, Some(&repo_val), tx),
-        ));
-    }
-
-    strip
-}
-
-fn repo_filter_pill(
-    state: &AppState,
-    repo_mark: Option<&str>,
-    active: bool,
-    theme: &UsineTheme,
-    opens_page: bool,
-    on_press: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
-) -> El {
-    let mut pill = Pill::choice(repo_mark.unwrap_or("All"), active, theme);
-    if let Some(repo) = repo_mark {
-        pill = pill.lead(repository_mark_with_pixels(
-            repo,
-            14.0,
-            state.owner_avatar_pixels(repo),
-            theme,
-        ));
-    }
-    let pill = pill
-        .build(theme)
-        .key(format!("tasks-repo-pill-{}", repo_mark.unwrap_or("all")))
-        .cursor(Cursor::Pointer);
-    let pill = if opens_page {
-        pill.on_middle_press(on_press.clone())
-    } else {
-        pill
-    };
-    pill.on_press_tx(on_press)
+        .flex_wrap()
+        .child(pill(None))
+        .children(repositories.iter().map(|repository| pill(Some(repository))))
 }
 
 fn totals_line(totals: &TaskTotals, theme: &UsineTheme) -> El {

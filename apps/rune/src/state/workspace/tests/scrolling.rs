@@ -1,0 +1,268 @@
+//! The positions of a page that leaves the screen and returns.
+
+use super::*;
+use crate::state::run::OutlineSelection;
+
+const WINDOW: (f32, f32) = (1360.0, 480.0);
+const SMALL: (f32, f32) = (960.0, 620.0);
+
+const THREAD: &str = "page-conv-scroll-conv-1";
+
+fn as_seeded(_: &mut AppState) {}
+
+fn on_task_of_run(state: &mut AppState) {
+    state.active_run.as_mut().expect("a run").selection = Some(OutlineSelection::Task);
+}
+
+fn on_event_of_run(state: &mut AppState) {
+    state.active_run.as_mut().expect("a run").selection = Some(OutlineSelection::Event);
+}
+
+/// Shows a board with a run that no card has.
+fn on_board(state: &mut AppState) {
+    let mut run = crate::ui::scenes::sample_run_summary("run-7", "core/implement", "Running");
+    run.item_key = "acme/core#7".to_owned();
+    let project = state.projects.get_mut("core").expect("core");
+    project.runs.get_or_insert_default().push(run);
+}
+
+/// Every text in `area`, with its place.
+fn texts(rt: &Runtime<AppState>, area: &str) -> Vec<(String, [f32; 2])> {
+    let within = format!("/{area}/");
+    let shown = rt.elements().into_iter().filter(|e| !e.exiting);
+    shown
+        .filter(|e| e.path.contains(&within) && e.text.is_some())
+        .map(|e| (e.path, [e.rect[0], e.rect[1]]))
+        .collect()
+}
+
+/// Catches a scrolling area that never tells where it is, as when its scroll bar is added first.
+#[test]
+fn every_scrolling_area_of_a_page_comes_back_in_place() {
+    // A scene, its area, the way to scroll it, the size of the window, and what the scene lacks.
+    type Case = (
+        &'static str,
+        &'static str,
+        [f32; 2],
+        (f32, f32),
+        fn(&mut AppState),
+    );
+    let cases: [Case; 17] = [
+        (
+            "overview",
+            "overview-scroll",
+            [0.0, 40.0],
+            WINDOW,
+            as_seeded,
+        ),
+        ("board", "board-scroll-x", [60.0, 0.0], SMALL, as_seeded),
+        ("board", "board-scroll-y", [0.0, 40.0], WINDOW, on_board),
+        (
+            "board",
+            "uncarded-x-scroll",
+            [40.0, 0.0],
+            (700.0, 1200.0),
+            on_board,
+        ),
+        ("tasks", "tasks-scroll", [0.0, 40.0], WINDOW, as_seeded),
+        (
+            "tasks",
+            "tasks-table-x-scroll",
+            [100.0, 0.0],
+            SMALL,
+            as_seeded,
+        ),
+        (
+            "task-walkthrough",
+            "walkthrough-sections-scroll",
+            [0.0, 40.0],
+            WINDOW,
+            as_seeded,
+        ),
+        (
+            "task-walkthrough",
+            "walkthrough-nav-scroll",
+            [0.0, 40.0],
+            WINDOW,
+            as_seeded,
+        ),
+        ("run", "run-outline-scroll", [0.0, 40.0], WINDOW, as_seeded),
+        (
+            "run",
+            "run-workspace-task-scroll",
+            [0.0, 40.0],
+            (1360.0, 300.0),
+            on_task_of_run,
+        ),
+        (
+            "run",
+            "run-workspace-event-scroll",
+            [0.0, 40.0],
+            (1360.0, 300.0),
+            on_event_of_run,
+        ),
+        (
+            "run-long-output",
+            "run-detail-scroll",
+            [0.0, 40.0],
+            WINDOW,
+            as_seeded,
+        ),
+        (
+            "loops-list",
+            "loops-list-view",
+            [0.0, 40.0],
+            WINDOW,
+            as_seeded,
+        ),
+        (
+            "loops-drawer",
+            "loop-drawer-scroll",
+            [0.0, 90.0],
+            WINDOW,
+            as_seeded,
+        ),
+        ("conversations", THREAD, [0.0, -300.0], WINDOW, as_seeded),
+        (
+            "worker-detail",
+            "document-scroll-worker-eu-hetzner-1",
+            [0.0, 40.0],
+            WINDOW,
+            as_seeded,
+        ),
+        (
+            "agent-detail",
+            "inspector-scroll-agent-coding-agent",
+            [0.0, 40.0],
+            WINDOW,
+            as_seeded,
+        ),
+    ];
+    for (scene, area, by, size, change) in cases {
+        let (mut rt, _rx) = mount_scene(scene, size, |state| {
+            change(state);
+            let other = match state.route {
+                Route::Overview => board(),
+                _ => Route::Overview,
+            };
+            state.open_behind(other.into());
+        });
+        let start = texts(&rt, area);
+        wheel_both(&mut rt, area, by);
+        let left = texts(&rt, area);
+        assert_ne!(left, start, "{area} scrolls by {by:?}");
+        press(&mut rt, shortcut('2'));
+        assert!(texts(&rt, area).is_empty(), "{area} leaves");
+        select_for_one_frame(&mut rt, '1');
+        assert_eq!(texts(&rt, area), left, "{area}");
+    }
+}
+
+/// The last text of the conversation on screen, and whether it is in sight.
+fn end_of_thread(rt: &Runtime<AppState>) -> (String, bool) {
+    let ([_, top, _, height], _) = rt.presented(THREAD).expect("the thread");
+    let within = format!("/{THREAD}/");
+    let shown = rt.elements().into_iter().filter(|e| !e.exiting);
+    let last = shown
+        .filter(|e| e.path.contains(&within) && e.text.is_some())
+        .max_by(|a, b| a.rect[1].total_cmp(&b.rect[1]))
+        .expect("a message");
+    let bottom = last.rect[1] + last.rect[3];
+    (
+        last.text.unwrap_or_default(),
+        bottom > top && bottom <= top + height,
+    )
+}
+
+/// The first text in sight of `area`, and its height on screen.
+fn first_in_sight(rt: &Runtime<AppState>, area: &str) -> (String, f32) {
+    let ([_, top, _, _], _) = rt.presented(area).expect("the area");
+    let within = format!("/{area}/");
+    let shown = rt.elements().into_iter().filter(|e| !e.exiting);
+    let mut texts = shown.filter(|e| e.path.contains(&within) && e.rect[1] >= top);
+    texts
+        .find_map(|e| Some((e.text?, e.rect[1])))
+        .expect("a text in sight")
+}
+
+/// Draws a second of frames. `settle_all` would send a thread to its end.
+fn pass_time(rt: &mut Runtime<AppState>) {
+    for _ in 0..60 {
+        rt.frame(FRAME);
+    }
+}
+
+/// Catches a thread that stays where its end was when it left, and one that jumps to a message
+/// which came while the operator read an earlier part.
+#[test]
+fn a_thread_follows_its_end_or_stays_where_it_was_read() {
+    for scrolled in [false, true] {
+        let (mut rt, _rx) = open("conversations", 480.0, |_| {});
+        if scrolled {
+            wheel_over(&mut rt, THREAD, -300.0);
+        }
+        let (_, in_sight) = end_of_thread(&rt);
+        assert_eq!(in_sight, !scrolled);
+        let first = first_in_sight(&rt, THREAD);
+        run(&mut rt, "tab.open:nav.overview");
+
+        let mut conversation = rt.state.active_conversation.clone().expect("conv-1");
+        let mut message = conversation.messages[1].clone();
+        message.sequence = 9;
+        message.turn = "turn-2".to_owned();
+        message.body = json!("One.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.");
+        conversation.messages.push(message);
+        rt.key(shortcut('1'));
+        pass_time(&mut rt);
+        // The page reads its conversation again when it returns.
+        let loaded = BackendEvent::ConversationLoaded(conversation);
+        rt.update(|state, tx| state.apply_backend_event(loaded, tx));
+        pass_time(&mut rt);
+
+        assert!(on_screen(&rt, "Five."));
+        if scrolled {
+            assert_eq!(first_in_sight(&rt, THREAD), first);
+        } else {
+            assert!(end_of_thread(&rt).1);
+        }
+    }
+}
+
+/// Catches a transcript that jumps to the activity that came while its tab was behind another one.
+#[test]
+fn a_transcript_stays_where_it_was_read_while_the_run_goes_on() {
+    let (mut rt, _rx) = open("run-long-output", 480.0, |_| {});
+    wheel_over(&mut rt, "run-detail-scroll", -200.0);
+    let left = first_in_sight(&rt, "run-detail-scroll");
+    run(&mut rt, "tab.open:nav.overview");
+    let mut detail = rt.state.loaded_run("run-142").cloned().expect("the run");
+    let mut event = detail.transcript.last().cloned().expect("an event");
+    event.sequence += 1;
+    detail.transcript = vec![event];
+    apply(
+        &mut rt,
+        BackendEvent::RunLoaded {
+            detail,
+            append_tail: true,
+            prepend_earlier: false,
+            earlier_attempt_id: None,
+        },
+    );
+    press(&mut rt, shortcut('1'));
+    let now = first_in_sight(&rt, "run-detail-scroll");
+    assert_eq!(now.0, left.0);
+    assert!((now.1 - left.1).abs() < 1.0, "{left:?} to {now:?}");
+}
+
+/// Catches the position of a page on the page that took its place in the tab.
+#[test]
+fn a_page_that_opens_again_in_its_tab_starts_at_its_top() {
+    let (mut rt, _rx) = open("board", 420.0, |_| {});
+    let start = texts(&rt, "lane-scroll-ready");
+    wheel_over(&mut rt, "lane-scroll-ready", 40.0);
+    assert_ne!(texts(&rt, "lane-scroll-ready"), start);
+    click(&mut rt, "nav-overview");
+    assert_eq!(rt.state.workspace.len(), 1);
+    click(&mut rt, "nav-board-core");
+    assert_eq!(texts(&rt, "lane-scroll-ready"), start);
+}

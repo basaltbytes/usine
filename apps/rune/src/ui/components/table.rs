@@ -1,6 +1,7 @@
 use rune::{Align, El, col, row, text};
 
 use super::inset_header_corners;
+use crate::state::AppState;
 use crate::theme::UsineTheme;
 
 const INSET: f32 = 12.0;
@@ -99,21 +100,26 @@ impl<const N: usize> DataTable<'_, N> {
         line.child(content)
     }
 
-    pub fn build(&self, rows: impl IntoIterator<Item = El>, theme: &UsineTheme) -> El {
+    pub fn build(
+        &self,
+        rows: impl IntoIterator<Item = El>,
+        state: &AppState,
+        theme: &UsineTheme,
+    ) -> El {
         let body = col().w_full().children(
             rows.into_iter()
                 .enumerate()
                 .map(|(i, r)| self.indexed_row(i, r, theme)),
         );
-        self.card(body, BodyLayout::Rows, theme)
+        self.card(body, BodyLayout::Rows, state, theme)
     }
 
     /// The body owns vertical scrolling, so the header stays visible above virtual rows.
-    pub fn sticky(&self, body: El, theme: &UsineTheme) -> El {
-        self.card(body, BodyLayout::Scrolling, theme)
+    pub fn sticky(&self, body: El, state: &AppState, theme: &UsineTheme) -> El {
+        self.card(body, BodyLayout::Scrolling, state, theme)
     }
 
-    fn card(&self, body: El, layout: BodyLayout, theme: &UsineTheme) -> El {
+    fn card(&self, body: El, layout: BodyLayout, state: &AppState, theme: &UsineTheme) -> El {
         let radius = if self.nested {
             theme.kit.radius.sm
         } else {
@@ -148,10 +154,9 @@ impl<const N: usize> DataTable<'_, N> {
             .min_w(minimum)
             .child(header)
             .child(body);
-        let mut viewport = row()
-            .key(format!("{}-table-x-scroll", self.prefix))
-            .w_full()
-            .scroll_x();
+        let area = format!("{}-table-x-scroll", self.prefix);
+        let viewport = row().key(area.clone()).w_full().scroll_x();
+        let mut viewport = super::keep_scroll(viewport, &area, state);
         let mut card = if self.nested {
             super::surface_card(col(), theme)
         } else {

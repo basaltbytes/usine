@@ -11,7 +11,7 @@ use usine_rune_core::api::types::{ProjectView, RunSummaryView};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{section_heading, standard_card, status_badge};
+use crate::ui::components::{keep_scroll, section_heading, standard_card, status_badge};
 
 /// Returns the project's runs whose `item_key` is not represented by any card on the board.
 pub fn runs_without_card(project: &ProjectView) -> Vec<&RunSummaryView> {
@@ -41,7 +41,7 @@ pub fn runs_without_card(project: &ProjectView) -> Vec<&RunSummaryView> {
 }
 
 /// Renders the `Runs without a card` panel below the board lanes strip.
-pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
+pub fn view(runs: &[&RunSummaryView], state: &AppState, theme: &UsineTheme) -> El {
     let header = section_heading("Runs without a card", Some(runs.len()), None, theme);
 
     let table_head = row()
@@ -161,5 +161,13 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
         .max_w(1024.0)
         .clip_soft(0.0)
         .child(header)
-        .child(col().w_full().scroll_x().child(rows_col))
+        .child(keep_scroll(
+            col()
+                .key("uncarded-x-scroll")
+                .w_full()
+                .scroll_x()
+                .child(rows_col),
+            "uncarded-x-scroll",
+            state,
+        ))
 }

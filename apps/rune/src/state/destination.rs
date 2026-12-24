@@ -175,7 +175,7 @@ impl AppState {
         destination: Destination,
         open_in: OpenIn,
     ) -> bool {
-        if open_in == OpenIn::Behind && destination.route().is_some() {
+        if open_in == OpenIn::Behind && destination.route().is_some() && self.can_add_tabs() {
             self.open_behind(destination);
             return false;
         }
@@ -223,10 +223,14 @@ impl AppState {
         let Some(route) = self.tab_route(id).filter(|_| self.tab_unsaved(id)) else {
             return false;
         };
+        let key = route.tab_key();
+        let aside = self.workspace.is_set_aside(id);
+        // Every settings page that is set aside has an editor of its own.
+        let editor_kept = aside && key == TabKey::Settings;
         match destination {
             Destination::CloseTabs(closing) => closing.contains(&id),
             Destination::ConnectionSwitch(_) => true,
-            Destination::NewBinding { .. } => route.tab_key() == TabKey::Settings,
+            Destination::NewBinding { .. } if key == TabKey::Settings => !editor_kept,
             // The editor of a loop's source covers the drawer, and the drawer of another loop
             // replaces the text in this one. The page keeps its other drafts.
             Destination::Loop { project, name } if matches!(route, Route::Loops { project: open } if open == project) => {
@@ -234,15 +238,26 @@ impl AppState {
                     || self.loops_ui.is_yaml_dirty()
                         && self.loops_ui.drawer_loop.as_ref() != Some(name)
             }
-            _ => destination
-                .route()
-                .is_some_and(|next| next.tab_key() == route.tab_key() && next != *route),
+            _ => destination.route().is_some_and(|next| {
+                let replaces = if next.tab_key() == key {
+                    !editor_kept
+                } else {
+                    // The only tab of the setup shows every page that opens.
+                    !aside && !self.can_add_tabs() && !self.stays_set_aside(route)
+                };
+                replaces && next != *route
+            }),
         }
     }
 
+    /// The tabs whose unsaved edits `destination` would lose.
+    fn tabs_at_risk(&self, destination: &Destination) -> impl Iterator<Item = TabId> {
+        let tabs = self.workspace.with_set_aside().map(|tab| tab.id);
+        tabs.filter(|id| self.loses_edits(*id, destination))
+    }
+
     fn tab_at_risk(&self, destination: &Destination) -> Option<TabId> {
-        let mut tabs = self.workspace.tabs().iter().map(|tab| tab.id);
-        tabs.find(|id| self.loses_edits(*id, destination))
+        self.tabs_at_risk(destination).next()
     }
 
     /// Returns whether unsaved edits hold `destination` back. The dialog then opens it once the
@@ -278,12 +293,8 @@ impl AppState {
     pub fn discard_and_leave(&mut self) {
         match self.leave_guard.take() {
             Some(PendingLeave::To(destination)) => {
-                for tab in [TabKey::Settings, TabKey::Loops] {
-                    if let Some(id) = self.tab_showing(&tab)
-                        && self.loses_edits(id, &destination)
-                    {
-                        self.discard_edits(&tab);
-                    }
+                for tab in self.tabs_at_risk(&destination).collect::<Vec<_>>() {
+                    self.discard_edits(tab);
                 }
                 self.open_destination(destination, OpenIn::Current);
             }
@@ -300,12 +311,12 @@ impl AppState {
         }
     }
 
-    fn discard_edits(&mut self, tab: &TabKey) {
-        if *tab == TabKey::Loops {
+    fn discard_edits(&mut self, tab: TabId) {
+        if matches!(self.tab_route(tab), Some(Route::Loops { .. })) {
             loops::discard_flow_changes(self);
             self.loops_ui.source.reset();
         } else {
-            self.entity_editor.dirty = false;
+            self.editor_mut(self.editor_slot(tab)).dirty = false;
         }
     }
 

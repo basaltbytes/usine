@@ -4,6 +4,7 @@ use rune::TextEdit;
 use usine_rune_core::api::types::{RunAgainResult, RunDetailView, RunGitHubChangesView};
 use usine_rune_core::commands::AttentionTarget;
 
+use crate::state::run::RunRead;
 use crate::state::{AppState, Route, RunEditFormState, TabKey};
 
 impl AppState {
@@ -12,20 +13,17 @@ impl AppState {
         run_id: String,
         result: Result<RunGitHubChangesView, String>,
     ) {
-        let kept = self.with_kept_run(&run_id, |s| s.show_github_changes(result.clone()));
-        let matches_active = !kept
-            && self.active_run.as_ref().is_some_and(|rs| {
-                rs.detail.as_ref().is_some_and(|d| d.run.id == run_id)
-                    || self.run_drawer.as_ref().is_some_and(|d| d.run_id == run_id)
-                    || matches!(&self.route, Route::RunDetail { run_id: r, .. } if *r == run_id)
-            });
-        if matches_active {
-            self.show_github_changes(result);
-        }
-    }
-
-    fn show_github_changes(&mut self, result: Result<RunGitHubChangesView, String>) {
-        let Some(run) = &mut self.active_run else {
+        let on_screen = self.active_run.as_ref().is_some_and(|rs| {
+            rs.detail.as_ref().is_some_and(|d| d.run.id == run_id)
+                || self.run_drawer.as_ref().is_some_and(|d| d.run_id == run_id)
+                || matches!(&self.route, Route::RunDetail { run_id: r, .. } if *r == run_id)
+        });
+        let run = if on_screen {
+            self.active_run.as_mut()
+        } else {
+            self.kept_run_mut(&run_id)
+        };
+        let Some(run) = run else {
             return;
         };
         match result {
@@ -36,7 +34,9 @@ impl AppState {
             Err(err) => run.github_changes_error = Some(err),
         }
         run.detail_revision = run.detail_revision.wrapping_add(1);
-        self.rebuild_active_run_document_cache();
+        if on_screen {
+            self.rebuild_active_run_document_cache();
+        }
     }
 
     pub(super) fn on_intervene_finished(
@@ -84,34 +84,16 @@ impl AppState {
         prepend_earlier: bool,
         earlier_attempt_id: Option<String>,
     ) {
-        let matches_route = matches!(
-            &self.route,
-            Route::RunDetail { run_id, .. } if *run_id == detail.run.id
-        );
-        let matches_drawer = self
-            .run_drawer
-            .as_ref()
-            .is_some_and(|d| d.run_id == detail.run.id);
-        if matches_route || matches_drawer {
-            self.apply_run_loaded(detail, append_tail, prepend_earlier, earlier_attempt_id);
-        } else if append_tail {
-            if let Some(run) = self.kept_run_mut(&detail.run.id) {
-                run.merge_inactive_tail(detail);
+        let read = if append_tail {
+            RunRead::Tail
+        } else if prepend_earlier {
+            RunRead::Earlier {
+                attempt: earlier_attempt_id,
             }
         } else {
-            let run_id = detail.run.id.clone();
-            let reloaded = self.with_kept_run(&run_id, |s| {
-                s.apply_run_loaded(
-                    detail.clone(),
-                    append_tail,
-                    prepend_earlier,
-                    earlier_attempt_id,
-                );
-            });
-            if !reloaded && !prepend_earlier {
-                self.keep_run(crate::state::RunState::from_detail(detail));
-            }
-        }
+            RunRead::Full
+        };
+        self.on_run_read(detail, read);
     }
 
     /// The forms that repeat the step `run_id`, on the pages of its tasks.
@@ -242,7 +224,7 @@ impl AppState {
                 if open_on_claim {
                     // A run page shows the new run in the place of the old one, in its own tab.
                     let asked = self
-                        .tab_showing(&TabKey::Run(run_id))
+                        .tab_with(&TabKey::Run(run_id))
                         .filter(|_| self.run_drawer.is_none());
                     if let Some(tab) = asked {
                         let route = Route::RunDetail {

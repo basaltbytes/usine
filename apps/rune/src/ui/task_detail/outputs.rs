@@ -11,7 +11,7 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, TaskState, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Pill, open_external_url, panel_card, section_heading, surface_card, tone_pill,
+    Pill, keep_scroll, open_external_url, panel_card, section_heading, surface_card, tone_pill,
 };
 use crate::ui::run::parts::{short_loop_name, short_prefix};
 
@@ -189,6 +189,7 @@ pub(crate) fn run_loop_for<'a>(task: &'a TaskView, run_id: &'a str) -> &'a str {
 pub fn other_outputs_section(
     task: &TaskView,
     task_state: &TaskState,
+    state: &AppState,
     theme: &UsineTheme,
 ) -> Option<El> {
     let outputs = other_outputs_of(task);
@@ -348,7 +349,7 @@ pub fn other_outputs_section(
             );
 
         if expanded && !is_pruned {
-            item_col = item_col.child(output_preview_body(output, cache, theme));
+            item_col = item_col.child(output_preview_body(output, cache, state, theme));
         }
 
         if idx > 0 {
@@ -370,6 +371,7 @@ pub fn other_outputs_section(
 fn output_preview_body(
     output: &TaskOutputView,
     cache: Option<&crate::state::StepOutputCache>,
+    state: &AppState,
     theme: &UsineTheme,
 ) -> El {
     let Some(c) = cache else {
@@ -431,7 +433,9 @@ fn output_preview_body(
     }
 
     let pretty = serde_json::to_string_pretty(val).unwrap_or_else(|_| val.to_string());
-    surface_card(col(), theme)
+    let area = format!("task-output-x-scroll-{}-{}", output.run_id, output.name);
+    let card = surface_card(col(), theme)
+        .key(area.clone())
         .w_full()
         .padding(12.0)
         .scroll_x()
@@ -439,5 +443,6 @@ fn output_preview_body(
             text(pretty)
                 .font(theme.kit.ty.mono)
                 .color(theme.colors.text_secondary),
-        )
+        );
+    keep_scroll(card, &area, state)
 }

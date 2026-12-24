@@ -275,16 +275,17 @@ impl AppState {
     }
 
     pub(super) fn sync_route_after_overview(&mut self, was_needs_setup: bool, needs_setup: bool) {
+        if needs_setup {
+            self.set_tabs_aside();
+        }
         if needs_setup && self.route == Route::Overview {
             self.entity_editor.reset();
             self.refresh.change_page(&Route::Setup);
             self.route = Route::Setup;
-            self.close_duplicate_tab();
             self.send(AppCommand::OpenSetup);
         } else if was_needs_setup && !needs_setup && self.route == Route::Setup {
             self.entity_editor.reset();
             self.route = Route::Overview;
-            self.close_duplicate_tab();
             self.send(AppCommand::EnterOverview);
             self.load_overview_statistics();
         } else {

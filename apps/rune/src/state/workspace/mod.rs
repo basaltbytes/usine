@@ -4,6 +4,7 @@
 mod pages;
 mod saved;
 mod scroll;
+mod setup;
 mod titles;
 
 #[cfg(test)]
@@ -19,7 +20,8 @@ use usine_rune_core::config::{SavedWorkspace, WorkspaceMemory};
 
 pub(crate) use scroll::Offsets;
 
-use super::{Destination, Route};
+use super::refresh::PageReads;
+use super::{Destination, EntityEditorState, Route};
 use crate::ui::shell::tabs::STRIP;
 
 /// How many closed tabs can open again.
@@ -45,6 +47,13 @@ pub enum OpenIn {
     Behind,
 }
 
+/// A side of a tab in the strip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
 #[derive(Clone, Debug)]
 pub enum TabPage {
     /// The page is [`AppState::route`](super::AppState::route).
@@ -63,6 +72,8 @@ pub struct Tab {
     offsets: Offsets,
     /// What the page opens on the first time it is selected, when its route doesn't tell.
     opens: Option<Destination>,
+    /// The failed reads of the page while another tab is selected.
+    reads: PageReads,
     /// How often the tab rang.
     pub rings: u32,
 }
@@ -72,6 +83,7 @@ impl Tab {
         self.title.clear();
         self.offsets = Offsets::default();
         self.opens = None;
+        self.reads = PageReads::default();
     }
 }
 
@@ -83,6 +95,9 @@ struct ClosedTab {
 
 pub struct Workspace {
     tabs: Vec<Tab>,
+    set_aside: Option<setup::SetAside>,
+    /// The editor of the settings tab that is set aside. The setup page uses the one of the app.
+    pub(super) editor_aside: EntityEditorState,
     selected: TabId,
     /// The tab closed last is at the end.
     closed: Vec<ClosedTab>,
@@ -93,8 +108,9 @@ pub struct Workspace {
     selections: u64,
     /// How wide the strip was drawn. It changes without a handler.
     strip_width: Cell<f32>,
-    /// What the strip was scrolled for: the selected tab, the number of tabs, and the width.
-    revealed: Option<(TabId, usize, f32)>,
+    /// What the strip was scrolled for: the selected tab, its place, the number of tabs, and the
+    /// width.
+    revealed: Option<(TabId, usize, usize, f32)>,
     /// Where the command that runs now opens its page, when its caller said so.
     pub(crate) open_in: Option<OpenIn>,
     /// Whether the open palette puts the page that is chosen in a new tab.
@@ -134,8 +150,11 @@ impl Workspace {
                 page: TabPage::OnScreen,
                 offsets: Offsets::default(),
                 opens: None,
+                reads: PageReads::default(),
                 rings: 0,
             }],
+            set_aside: None,
+            editor_aside: EntityEditorState::default(),
             selected: id,
             closed: Vec::new(),
             drag: TabDragState::default(),
@@ -166,9 +185,14 @@ impl Workspace {
         self.strip_width.set(width);
     }
 
-    /// Scrolls the strip to the selected tab when either changed.
+    /// Scrolls the strip to the selected tab when the tab, its place, or the strip changed.
     fn reveal_selected(&mut self, tx: &mut Tx) {
-        let shown = (self.selected, self.tabs.len(), self.strip_width.get());
+        let shown = (
+            self.selected,
+            self.selected_position(),
+            self.tabs.len(),
+            self.strip_width.get(),
+        );
         if self.revealed != Some(shown) {
             self.revealed = Some(shown);
             tx.scroll_into_view_in(format!("{STRIP}-scroll"), format!("t-{}", self.selected));
@@ -205,11 +229,30 @@ impl Workspace {
     }
 
     fn tab(&self, id: TabId) -> Option<&Tab> {
-        self.tabs.iter().find(|tab| tab.id == id)
+        self.with_set_aside().find(|tab| tab.id == id)
     }
 
     fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {
-        self.tabs.iter_mut().find(|tab| tab.id == id)
+        let aside = self.set_aside.iter_mut().flat_map(|aside| &mut aside.tabs);
+        self.tabs.iter_mut().chain(aside).find(|tab| tab.id == id)
+    }
+
+    /// The pages of the tabs that aren't selected.
+    pub(super) fn parked_pages(&self) -> impl Iterator<Item = (TabId, Route)> {
+        self.with_set_aside().filter_map(|tab| match &tab.page {
+            TabPage::Parked(route) => Some((tab.id, route.clone())),
+            TabPage::OnScreen => None,
+        })
+    }
+
+    pub(super) fn reads_of(&mut self, id: TabId) -> Option<&mut PageReads> {
+        self.tab_mut(id).map(|tab| &mut tab.reads)
+    }
+
+    pub(super) fn parked_reads(&mut self) -> impl Iterator<Item = &mut PageReads> {
+        let aside = self.set_aside.iter_mut().flat_map(|aside| &mut aside.tabs);
+        let tabs = self.tabs.iter_mut().chain(aside);
+        tabs.map(|tab| &mut tab.reads)
     }
 
     fn selected_tab(&self) -> Option<&Tab> {
@@ -225,6 +268,7 @@ impl Workspace {
             page: TabPage::Parked(route),
             offsets: Offsets::default(),
             opens,
+            reads: PageReads::default(),
             rings: 0,
         }
     }
@@ -281,14 +325,20 @@ impl Workspace {
 
     /// Takes a tab that isn't selected out of the strip.
     fn remove(&mut self, id: TabId) -> Option<Tab> {
-        let at = self.position(id).filter(|_| id != self.selected)?;
-        Some(self.tabs.remove(at))
+        if id == self.selected {
+            return None;
+        }
+        match self.position(id) {
+            Some(at) => Some(self.tabs.remove(at)),
+            None => self.set_aside.as_mut()?.remove(id),
+        }
     }
 
     fn remember_closed(&mut self, closed: ClosedTab) {
         self.closed.push(closed);
         if self.closed.len() > CLOSED {
             self.closed.remove(0);
+            tracing::info!(limit = CLOSED, "Forgot the tab that was closed longest ago");
         }
     }
 
@@ -303,11 +353,10 @@ impl Workspace {
     }
 
     /// Moves a tab by one place. Returns whether it had room.
-    pub(crate) fn move_tab(&mut self, position: usize, right: bool) -> bool {
-        let to = if right {
-            position.checked_add(1)
-        } else {
-            position.checked_sub(1)
+    pub(crate) fn move_tab(&mut self, position: usize, side: Side) -> bool {
+        let to = match side {
+            Side::Left => position.checked_sub(1),
+            Side::Right => position.checked_add(1),
         };
         match to.filter(|to| position.max(*to) < self.tabs.len()) {
             Some(to) => {
