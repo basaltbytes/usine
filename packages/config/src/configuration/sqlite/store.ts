@@ -6,7 +6,7 @@ import { UsineConfig } from "../../factory.ts";
 import { LoadedInstance } from "../../instance/instance.ts";
 import { ConfigParser } from "../../parser.ts";
 import { ConfigFileError, InstancePath } from "../../file.ts";
-import { commit, validateConfiguration } from "../commit.ts";
+import { commit, validateConfiguration, validateStoredConfiguration } from "../commit.ts";
 import { configurationEntities, quarantinedStoredLoops } from "../entities.ts";
 import {
   mergedChanges,
@@ -277,7 +277,7 @@ export const sqliteConfigurationLayer = Layer.effect(
           message: UNMOVED_LABEL_MESSAGE,
         }),
       );
-      const instance = yield* validateConfiguration(
+      const { instance, toleratedRefusals } = yield* validateStoredConfiguration(
         parser,
         kept.filter(({ key, value }) => !isInstanceLabel(key, value)),
       ).pipe(
@@ -296,6 +296,11 @@ export const sqliteConfigurationLayer = Layer.effect(
         yield* Effect.logWarning(
           "Quarantined a stored loop that the current rules reject; rewrite it as the message says",
           { file, message: error.message },
+        );
+      for (const { agent, worker, problem } of toleratedRefusals)
+        yield* Effect.logWarning(
+          "Loaded a stored agent whose model the harness rejects; usine refuses every save until you change its model or harness, or remove it",
+          { revision: latest.value, agent, worker, message: problem.message },
         );
       return Configuration.make({
         number: latest.value,

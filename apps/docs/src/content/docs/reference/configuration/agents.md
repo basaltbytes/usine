@@ -82,11 +82,13 @@ OpenCode runs `opencode serve` behind a per-child bridge on SSH workers (not sup
 - **OpenAI models** (`gpt-5.4-mini` or `openai/<model>`): call the OpenAI Responses API using the attempt's `OPENAI_API_KEY` or the gateway's `openai-responses` slot.
 - **OpenCode Go models** (`opencode-go/<model>`, such as `opencode-go/glm-5.3`): require a gateway with `opencode-go` in `llm_providers` (connect with `usine login opencode-go --api-key`).
 
+A model with any other provider prefix, such as `anthropic/<model>`, is refused when you save the agent, with the list of supported providers.
+
 Each child uses isolated OpenCode data, config, state, and cache directories inside the attempt home while tool commands keep the worker's `XDG_*` environment. OpenCode reads only the checkout's root `AGENTS.md` (disabling checkout plugins, skills, MCP servers, `CLAUDE.md`, web fetch/search, and interactive questions). Usage records under `apiKeys`, and steering, interrupts, background commands, and restart recovery work like other harnesses.
 
 ## Preflight
 
-Configuration saves and startup validate every agent's brain against every configured worker (checking role capabilities, placements, credential routes, binaries, and versions) without installing harnesses. See [Run worker preflight](/guides/run-worker-preflight/).
+Configuration saves and startup validate every agent's brain against every configured worker (checking role capabilities, placements, credential routes, model providers, binaries, versions, and OpenCode efforts) without installing harnesses. See [Run worker preflight](/guides/run-worker-preflight/).
 
 ### Model warnings
 

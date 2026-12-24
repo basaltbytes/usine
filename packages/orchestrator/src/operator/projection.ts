@@ -135,7 +135,7 @@ export const workerAccesses = (workers: ReadonlyArray<ConfigWorker>): WorkerAcce
 export interface DeclaredWorkers {
   /** How the operator accesses each Worker. */
   readonly accesses: WorkerAccesses;
-  /** Who holds the credential that each harness uses on each Worker. */
+  /** Who holds the credential that each brain's session uses on each Worker. */
   readonly holderOf: CredentialHolderOf;
 }
 

@@ -1,7 +1,7 @@
 // @module-tag timing
 import { itemProjectionReaderLayer } from "./support/polling.ts";
 import { PluginName } from "@usine/core/plugin";
-import { Harness } from "@usine/core/agent/brain";
+import { Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceScope } from "@usine/core/access";
 import { ChangeBus, changeBusLayer, type ScopedChange } from "@usine/core/changes";
 import { NodeServices } from "@effect/platform-node";
@@ -1972,8 +1972,8 @@ describe("SSH Workers on reload", () => {
               destination: SshDestination.make("usine-gateway"),
             });
             const own = (worker: WorkerName) => WorkerCredentialHolder.make({ worker });
-            const claude = Harness.make("claude");
-            const codex = Harness.make("codex");
+            const claude = { harness: Harness.make("claude"), model: ModelId.make("claude-test") };
+            const codex = { harness: Harness.make("codex"), model: ModelId.make("gpt-test") };
             const started = yield* holders.current;
             assert.deepStrictEqual(started(build1, claude), gateway);
             assert.deepStrictEqual(started(build2, claude), gateway);

@@ -385,7 +385,7 @@ export const capacityGroupOf = (
   CapacityGroup.make({
     harness: brain.harness,
     model: brain.model,
-    holder: holderOf(worker, brain.harness),
+    holder: holderOf(worker, brain),
   });
 
 /** Identifies `group` in the engine's capacity state and in the operator's attention entries. */

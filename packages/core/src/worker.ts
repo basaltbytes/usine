@@ -1,5 +1,5 @@
 import { type Brand, Effect, Schema } from "effect";
-import type { Harness } from "./agent/brain.ts";
+import type { BrainSpec } from "./agent/brain.ts";
 import { OperatorLogin } from "./operator.ts";
 
 /** A worker's kebab-case name in the instance configuration. */
@@ -153,12 +153,15 @@ export class GatewayCredentialHolder extends Schema.TaggedClass<
   destination: SshDestination,
 }) {}
 
-/** The Worker or Gateway that holds the credential a harness uses on a Worker. */
+/** The Worker or Gateway that holds the credential a session uses on a Worker. */
 export const CredentialHolder = Schema.Union([WorkerCredentialHolder, GatewayCredentialHolder]);
 export type CredentialHolder = typeof CredentialHolder.Type;
 
-/** Returns who holds the credential that `harness` uses on `worker`. */
-export type CredentialHolderOf = (worker: WorkerName, harness: Harness) => CredentialHolder;
+/** Returns who holds the credential that a session of `brain`'s model uses on `worker`. */
+export type CredentialHolderOf = (
+  worker: WorkerName,
+  brain: Pick<BrainSpec, "harness" | "model">,
+) => CredentialHolder;
 
 /**
  * A container image reference, `[registry/]repository[:tag][@digest]`, such as

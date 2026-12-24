@@ -1,6 +1,7 @@
 import { BillingPool } from "@usine/core/agent/pool";
 import { assert, describe, it } from "@effect/vitest";
 import { SqliteClient } from "@effect/sql-sqlite-node";
+import { RemoteShell } from "@usine/agents/child-host";
 import {
   CapabilityProfile,
   catalog,
@@ -483,6 +484,71 @@ describe("structured completion wake-up", () => {
       assert.isTrue(fellBack("The test harness returns no structured value"));
     }),
   );
+
+  const noStructuredOutput =
+    "lacks structured-output (OpenCode can't constrain an answer to a JSON Schema); lacks ephemeral (OpenCode saves every session in its data directory)";
+  for (const [model, slot, decisionModel, refusal] of [
+    [
+      "opencode-go/glm-test",
+      { USINE_OPENCODE_GO_BASE_URL: "http://llm.gw.test/opencode-go" },
+      "gpt-test",
+      noStructuredOutput,
+    ],
+    [
+      "gpt-test",
+      { USINE_OPENCODE_OPENAI_BASE_URL: "http://llm.gw.test/openai-responses/v1" },
+      "opencode-go/glm-test",
+      noStructuredOutput,
+    ],
+    // Admission refuses this provider, so the refusal shows that it checked the decision's model.
+    [
+      "gpt-test",
+      { USINE_OPENCODE_OPENAI_BASE_URL: "http://llm.gw.test/openai-responses/v1" },
+      "anthropic/claude-test",
+      "lacks model-provider (OpenCode has no provider",
+    ],
+  ] as const)
+    it.effect(
+      `falls back to the rule, without a model call, for the decision model ${decisionModel} of an OpenCode agent on ${model} behind a gateway`,
+      () =>
+        Effect.gen(function* () {
+          const request = requestFor("completion/other-provider");
+          const agent = Agent.make({
+            ...request.spec.agent,
+            brain: BrainSpec.make({
+              ...request.spec.agent.brain,
+              harness: Harness.make("opencode"),
+              model: ModelId.make(model),
+            }),
+            decision: Option.some(
+              DecisionBrain.make({ model: ModelId.make(decisionModel), effort: "low" }),
+            ),
+          });
+          const { decision, calls, recorded, fellBack } = yield* wake(
+            answering(retry),
+            AttemptRequest.make({
+              ...request,
+              spec: AttemptChannel.RunSpec.make({ ...request.spec, agent }),
+              host: RemoteShell.make({
+                ssh: { command: "ssh", args: [] },
+                sshEnvironment: {},
+                destination: "worker.test",
+                container: { runtime: "docker", name: "attempt" },
+              }),
+              environment: { ...request.environment, USINE_GATEWAY_TOKEN: "caller-token", ...slot },
+              gatewayCredential: Effect.succeedSome("api-key" as const),
+            }),
+            reported("Committed the fix, but the push failed."),
+          );
+
+          assert.isTrue(Option.isNone(decision));
+          assert.strictEqual(calls.length, 0);
+          assert.strictEqual(recorded.length, 0);
+          assert.isTrue(
+            fellBack(`opencode cannot run as decision-completion at container: ${refusal}`),
+          );
+        }),
+    );
 
   it.effect("falls back to the rule on an invalid value and records its usage", () =>
     Effect.gen(function* () {

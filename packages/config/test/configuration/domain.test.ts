@@ -26,6 +26,7 @@ import {
   ConfigurationEntity,
   ConfigurationEntityKey,
   ConfigurationEntityId,
+  replay,
   validateConfiguration,
 } from "../../src/configuration/store.ts";
 import { fixture, initialChanges, metadata, parser, zero } from "./support.ts";
@@ -177,6 +178,103 @@ Check the build.
         expect(problems.map(({ message }) => message)).toEqual([
           'Agent "go" on worker "openai-responses-worker": opencode cannot run as coding-agent at container: lacks credential-route (OpenCode uses an OpenAI API key, from the attempt or held by the gateway, or an OpenCode Go key held by the gateway; it uses no login of its own)',
         ]);
+      }),
+  );
+
+  it.effect(
+    "refuses to save an OpenCode agent whose model names a provider that OpenCode doesn't list, and still reads one that an earlier version stored unless it is also refused for another reason",
+    () =>
+      Effect.gen(function* () {
+        const instance = yield* fixture;
+        // Each machine gets the provisioner's OpenAI key, so only the model's provider is refused.
+        const config = yield* parser.parseUsineYaml(
+          InstancePath.make("usine.yaml"),
+          `version: 1
+repos: []
+workers:
+  - name: pool
+    kind: ssh
+    root: /srv/usine
+    provisioner:
+      provider: boxd
+      token_env: BOXD_API_KEY
+      snapshot: usine-attempt
+`,
+        );
+        const entities = configurationEntities(
+          LoadedInstance.make({
+            ...instance,
+            config,
+            loops: [],
+            agents: instance.agents.map((file) =>
+              AgentFile.make({
+                ...file,
+                harness: Harness.make("opencode"),
+                model: ModelId.make("anthropic/claude-x"),
+              }),
+            ),
+          }),
+        );
+        const changes = configurationDiff([], entities);
+        const error = yield* commit(parser, Configuration.empty, zero, changes, metadata).pipe(
+          Effect.flip,
+        );
+        assert(error._tag === "ConfigurationInvalid");
+        expect(error.problems.map(({ file, message }) => ({ file, message }))).toEqual([
+          {
+            file: "agents/developer.md",
+            message:
+              'Agent "developer" on worker "pool": opencode cannot run as coding-agent at container: lacks model-provider (OpenCode has no provider "anthropic" for the model "anthropic/claude-x". Choose one of openai, opencode-go as <provider>/<model>; a model ID without a provider is openai\'s.)',
+          },
+        ]);
+        const stored = yield* validateConfiguration(parser, entities);
+        expect(stored.agents.map(({ model }) => model)).toEqual(["anthropic/claude-x"]);
+        const replayed = yield* replay(parser, Configuration.empty, zero, changes, metadata);
+        const save = (change: ConfigurationChange) =>
+          commit(parser, replayed.configuration, replayed.configuration.number, [change], metadata);
+        const unrelated = yield* save(
+          ConfigurationChange.make({
+            key: ConfigurationEntityKey.make({
+              kind: "repository",
+              identifier: ConfigurationEntityId.make("acme/extra"),
+            }),
+            before: Option.none(),
+            after: Option.some({ name: "acme/extra" }),
+          }),
+        ).pipe(Effect.flip);
+        assert(unrelated._tag === "ConfigurationInvalid");
+        expect(unrelated.problems.map(({ file }) => file)).toEqual(["agents/developer.md"]);
+        const agent = changes.find(({ key }) => key.kind === "agent");
+        assert(agent !== undefined);
+        const legacy = yield* Effect.fromOption(agent.after).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)),
+        );
+        const repaired = yield* save(
+          ConfigurationChange.make({
+            key: agent.key,
+            before: agent.after,
+            after: Option.some({ ...legacy, model: "gpt-test" }),
+          }),
+        );
+        assert(Option.isSome(repaired.configuration.instance));
+        expect(repaired.configuration.instance.value.agents.map(({ model }) => model)).toEqual([
+          "gpt-test",
+        ]);
+        // A worker without an API key adds a refusal that earlier versions also made.
+        const keyless = yield* validateConfiguration(parser, [
+          ...entities,
+          ConfigurationEntity.make({
+            key: ConfigurationEntityKey.make({
+              kind: "worker",
+              identifier: ConfigurationEntityId.make("local"),
+            }),
+            value: { name: "local", kind: "local" },
+          }),
+        ]).pipe(Effect.flip);
+        expect(keyless.problems.map(({ file }) => file)).toEqual(["agents/developer.md"]);
+        expect(keyless.problems[0].message).toMatch(
+          /on worker "local": .*lacks model-provider .*lacks credential-route /u,
+        );
       }),
   );
 
