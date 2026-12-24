@@ -3,6 +3,7 @@ import { visibleRepository } from "../access.ts";
 import type { LoadedInstance } from "@usine/config/instance";
 import { type Agent, sameAgent } from "@usine/core/agent";
 import { CycleBudgetAsk } from "@usine/core/cycle-budget";
+import { BillingPools } from "@usine/core/agent/pool";
 import type { ItemKey } from "@usine/core/item";
 import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
 import * as RunState from "@usine/core/run/state";
@@ -43,6 +44,8 @@ import { declaredWorkers, readEngineWaits, runSummaryView } from "../projection.
 import { RunSummaryView, UnconfirmedStopView } from "@usine/api/run";
 import { allowed } from "@usine/core/can";
 import { stallAction } from "../core-operations/actions.ts";
+import { runUsageSource, usageSummary } from "../usage/projection.ts";
+import { RunUsageReader } from "../usage/usage.ts";
 
 import {
   AwaitingApprovalView,
@@ -326,6 +329,8 @@ const makeDesk = Effect.gen(function* () {
   const loopMatches = yield* LoopMatches;
   const workerStatus = yield* WorkerStatus;
   const stops = yield* UnconfirmedStops;
+  const usageReader = yield* RunUsageReader;
+  const pools = yield* BillingPools;
   const engine = yield* Effect.serviceOption(RunEngine);
   const readWaits = readEngineWaits(engine);
 
@@ -347,6 +352,33 @@ const makeDesk = Effect.gen(function* () {
       { concurrency: "unbounded" },
     );
     return attemptActivity([...entries, ...worker]);
+  });
+
+  /**
+   * Sums the usage of `running`, each Run with all its Attempts. A Run whose usage can't be read is
+   * left out, so it doesn't fail the desk.
+   */
+  const runningUsage = Effect.fn("Operator.desk.runningUsage")(function* (
+    running: ReadonlyArray<RunSummary>,
+  ) {
+    const sessions = yield* Effect.forEach(
+      running,
+      (summary) =>
+        usageReader.read(runUsageSource(summary)).pipe(
+          Effect.map((usage) => [usage.sessions]),
+          Effect.catch((error) =>
+            Effect.as(
+              Effect.logWarning(
+                "Could not read the usage of a running Run; the desk's usage leaves it out",
+                { runId: summary.run.id, errorTag: error._tag },
+              ),
+              [],
+            ),
+          ),
+        ),
+      { concurrency: 4 },
+    );
+    return usageSummary(pools, sessions.flat());
   });
 
   const desk = Effect.fn("Operator.desk")(function* (instance: LoadedInstance) {
@@ -557,7 +589,7 @@ const makeDesk = Effect.gen(function* () {
       );
     }
 
-    const running = yield* Effect.forEach(
+    const allRunning = yield* Effect.forEach(
       newestFirst.flatMap((run) => {
         const attempt = run.attempts.at(-1);
         return run.state._tag === "Running" && attempt !== undefined && attempt.outcome === null
@@ -575,6 +607,9 @@ const makeDesk = Effect.gen(function* () {
         ),
       { concurrency: 4 },
     );
+
+    const running = allRunning.filter(({ run }) => visible(run.repository));
+    const usage = yield* runningUsage(running.flatMap(({ run }) => summaryOf.get(run.id) ?? []));
 
     const lastOutcomes = closed
       .filter((summary) => visible(summary.repository) && !replacedBeforeStart(summary))
@@ -639,18 +674,21 @@ const makeDesk = Effect.gen(function* () {
     );
 
     yield* Effect.logDebug("Built the operator desk", {
-      running: running.length,
+      running: allRunning.length,
+      measured: usage.measured,
+      tokens: usage.tokens,
       matches: matches.length,
       notMoving: notMoving.length,
       lastOutcomes: lastOutcomes.length,
       workers: workers.length,
     });
     return DeskView.make({
-      running: running.filter(({ run }) => visible(run.repository)),
+      running,
       notMoving: [...notMoving].filter(({ repository }) => visible(repository)).sort(stalledOrder),
       lastOutcomes,
       workers: permits(grants, "admin", InstanceScope.make()) ? workers : [],
       polls: polls.filter(({ repository }) => visible(repository)),
+      usage,
     });
   });
 

@@ -26,7 +26,10 @@ import {
   ParentSession,
   ProviderRetries,
   ProviderRetrying,
+  SessionTokensUpdated,
   TextOutput,
+  TokenCount,
+  UsdAmount,
 } from "@usine/core/agent/session";
 import { Attempt, AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
@@ -60,7 +63,12 @@ import {
   ItemProjection,
   ItemProjectionReader,
 } from "@usine/engine/item-projection";
-import { UnconfirmedStop, UnconfirmedStops } from "@usine/engine/engine";
+import {
+  EnginePersistenceError,
+  type RunStoreError,
+  UnconfirmedStop,
+  UnconfirmedStops,
+} from "@usine/engine/engine";
 import { LoopRuntimeState } from "@usine/engine/loop-control";
 import { LoopSighting, RunReader, RunSnapshot, RunSummary } from "@usine/engine/run-reader";
 import { TranscriptEntry, TranscriptSequence } from "@usine/engine/transcript";
@@ -465,14 +473,19 @@ const child = ChildSession.make({
   agent: AgentName.make("researcher"),
   brain,
 });
-const outbound = (sequence: number, at: string, payload: AttemptChannel.OutboundPayload) =>
+const outbound = (
+  sequence: number,
+  at: string,
+  payload: AttemptChannel.OutboundPayload,
+  attemptId = AttemptId.make("running-8-attempt"),
+) =>
   TranscriptEntry.make({
     sequence: TranscriptSequence.make(sequence),
-    attemptId: AttemptId.make("running-8-attempt"),
+    attemptId,
     direction: "outbound",
     envelope: AttemptChannel.OutboundEnvelope.make({
       version: AttemptChannel.PROTOCOL_VERSION,
-      attemptId: AttemptId.make("running-8-attempt"),
+      attemptId,
       sequence: AttemptChannel.Sequence.make(sequence),
       sentAt: time(at),
       payload,
@@ -508,11 +521,34 @@ const transcript = [
   outbound(4, "11:57:00", retrying(2)),
 ];
 
+/** Returns the token reports of an Attempt whose only session used `tokens` at a price of `usd`. */
+const tokenReports = (attemptId: AttemptId, tokens: number, usd: number) =>
+  Effect.succeed([
+    outbound(
+      1,
+      "11:30:00",
+      AttemptChannel.SessionEvent.make({
+        event: SessionTokensUpdated.make({
+          session: parent,
+          totalTokens: TokenCount.make(tokens),
+          costUsd: Option.some(UsdAmount.make(usd)),
+          breakdown: Option.none(),
+          longContext: Option.none(),
+        }),
+      }),
+      attemptId,
+    ),
+  ]);
+
 const deskLayer = (
   stopped: {
     readonly queued?: LoopSighting;
     readonly runs: ReadonlyArray<RunSummary>;
     readonly unconfirmed: ReadonlyArray<UnconfirmedStop>;
+    /** Reads the token reports of an Attempt; without it, no Attempt has a report. */
+    readonly reports?: (
+      attemptId: AttemptId,
+    ) => Effect.Effect<ReadonlyArray<TranscriptEntry>, RunStoreError>;
   } = { runs: [], unconfirmed: [] },
   current: Layer.Layer<CurrentInstance, Schema.SchemaError> = Layer.unwrap(
     Effect.map(instance, fixedInstanceLayer),
@@ -557,7 +593,9 @@ const deskLayer = (
     events: () => Effect.die("unused"),
     revision: Effect.die("unused"),
     transcript: (query) =>
-      Effect.succeed(query.attemptId === AttemptId.make("running-8-attempt") ? transcript : []),
+      query._tag === "TranscriptUsageQuery" && stopped.reports !== undefined
+        ? stopped.reports(query.attemptId)
+        : Effect.succeed(query.attemptId === AttemptId.make("running-8-attempt") ? transcript : []),
     attemptsByWorker: Effect.die("unused"),
     sightings: (keys) =>
       Effect.succeed(
@@ -899,5 +937,94 @@ describe("Operator desk", () => {
       const read = yield* observation.desk;
       assert.deepStrictEqual(polls(read), [[repository, "2026-10-20T11:59:00.000Z"]]);
     }).pipe(Effect.provide(Layer.merge(deskLayer(), SourceStatus.layer))),
+  );
+
+  it.effect(
+    "leaves a running Run out of the usage for a caller who can't read its repository",
+    () =>
+      Effect.gen(function* () {
+        const hidden = RepositoryName.make("acme/hidden");
+        const loaded = LoadedInstance.make({
+          ...(yield* instance),
+          loops: [],
+          config: yield* Schema.decodeEffect(UsineConfig)({
+            version: 2,
+            repos: [{ name: repository }, { name: hidden }],
+            projects: [
+              { id: "visible", name: "Visible", repositories: [repository] },
+              { id: "hidden", name: "Hidden", repositories: [hidden] },
+            ],
+          }),
+        });
+        const hiddenRun = RunSummary.make({
+          ...summary("running-hidden", 1, RunState.Running.make(), "11:00:00", [
+            attempt("running-hidden", "11:01:00", Option.none()),
+          ]),
+          repository: hidden,
+          itemKey: gitHubItemKey(hidden, 1),
+        });
+        const usageFor = (grants: RoleBinding["permissions"]) =>
+          Effect.gen(function* () {
+            const { usage } = yield* (yield* OperatorObservation).desk;
+            return [usage.measured, usage.tokens, usage.cost?.usd ?? null];
+          }).pipe(Effect.provideService(RequestPermissions, grants));
+        yield* Effect.gen(function* () {
+          const viewer = RoleBinding.make({
+            name: "viewer",
+            member: GitHubUserId.make(1),
+            role: "viewer",
+            scope: ProjectScope.make({ project: ProjectId.make("visible") }),
+          }).permissions;
+          // The two visible Runs are running-8 and running-20.
+          const visible = yield* usageFor(viewer);
+          assert.deepStrictEqual(visible, [2, 2_000, 1]);
+          const desk = yield* (yield* OperatorObservation).desk;
+          assert.deepStrictEqual(
+            [desk.usage.measured, desk.usage.tokens, desk.usage.cost?.usd],
+            [3, 1_002_000, 41],
+          );
+        }).pipe(
+          Effect.provide(
+            deskLayer(
+              {
+                runs: [hiddenRun],
+                unconfirmed: [],
+                reports: (attemptId) =>
+                  attemptId === AttemptId.make("running-hidden-attempt")
+                    ? tokenReports(attemptId, 1_000_000, 40)
+                    : tokenReports(attemptId, 1_000, 0.5),
+              },
+              fixedInstanceLayer(loaded),
+            ),
+          ),
+        );
+      }),
+  );
+
+  it.effect("keeps the desk and the other Runs' usage when one Run's usage can't be read", () =>
+    Effect.gen(function* () {
+      const desk = yield* (yield* OperatorObservation).desk;
+      assert.deepStrictEqual(
+        desk.running.map(({ run }) => run.id),
+        [RunId.make("running-8"), RunId.make("running-20")],
+      );
+      assert.deepStrictEqual(
+        [desk.usage.measured, desk.usage.tokens, desk.usage.cost?.usd],
+        [1, 1_000, 0.5],
+      );
+    }).pipe(
+      Effect.provide(
+        deskLayer({
+          runs: [],
+          unconfirmed: [],
+          reports: (attemptId) =>
+            attemptId === AttemptId.make("running-20-attempt")
+              ? Effect.fail(
+                  EnginePersistenceError.make({ operation: "read transcript", cause: "locked" }),
+                )
+              : tokenReports(attemptId, 1_000, 0.5),
+        }),
+      ),
+    ),
   );
 });

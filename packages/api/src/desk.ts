@@ -1,6 +1,6 @@
 import { UpgradeWait } from "@usine/core/upgrade";
 import { AgentName } from "@usine/core/agent";
-import { ProviderRetries } from "@usine/core/agent/session";
+import { ProviderRetries, TokenCount } from "@usine/core/agent/session";
 import { CycleBudgetAsk } from "@usine/core/cycle-budget";
 import { RunId } from "@usine/core/run";
 import { LoopName, PriorityValue } from "@usine/core/loop";
@@ -14,6 +14,7 @@ import { AttemptSummaryView } from "./run/attempt.ts";
 import { BoardItemLink } from "./board.ts";
 import { PreflightCheckView, WorkerSlotsView } from "./configuration/view.ts";
 import { RunSummaryView, UnconfirmedStopView } from "./run/view.ts";
+import { UsageSummaryView } from "./statistics.ts";
 
 /** The Attempt's Worker hasn't answered the executor's probe since `lastAnsweredAt`. */
 export class WorkerSilentView extends Schema.TaggedClass<
@@ -335,11 +336,28 @@ const deskFields = {
   workers: Schema.Array(WorkerView),
   /** The last completed poll time for each managed repository. */
   polls: Schema.Array(RepositoryPollView),
+  /**
+   * The tokens and cost so far of the runs with a running attempt, over every attempt of each run.
+   * It covers each such run that the reader can see, also the ones that a page leaves out.
+   */
+  usage: UsageSummaryView.pipe(
+    Schema.withConstructorDefault(
+      Effect.sync(() =>
+        UsageSummaryView.make({
+          measured: 0,
+          tokens: TokenCount.make(0),
+          meanTokens: null,
+          pools: [],
+          cost: null,
+        }),
+      ),
+    ),
+  ),
 };
 
 /**
- * The operator's desk: running Attempts, stalled matched Items, recently closed Runs, Worker slots,
- * and poll times. Needs you comes from the overview.
+ * The operator's desk: running Attempts and their Runs' usage, stalled matched Items, recently closed
+ * Runs, Worker slots, and poll times. Needs you comes from the overview.
  */
 export class DeskView extends Schema.Class<DeskView, Brand.Brand<"@usine/api/desk/DeskView">>(
   "@usine/orchestrator/DeskView",

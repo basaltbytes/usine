@@ -158,6 +158,7 @@ The list has ten entry kinds ([need.ts][]): `ApprovalNeed`, `RunFailureNeed`, `P
 - `lastOutcomes`: the 10 runs with the latest recorded close times, whenever they opened (`RunReader.closed`). A run canceled before any attempt closes when canceled; one superseded or revoked before any attempt is left out.
 - `workers`: each worker's slots, leased slots, and last preflight result from the scheduler's `WorkerStatus` ([worker-status.ts][]): the newest failed check of its prerequisites and harnesses, else the newest passed one. In setup mode, declared workers show their slots, none in use, and no preflight.
 - `polls`: each repository's last completed poll in this process, kept across a cycle that fails for it (`PollCycle.repositoryPolls`).
+- `usage`: the tokens and cost so far of the runs in `running`, over every attempt of each run (`RunUsageReader`). A run whose usage can't be read is left out with a warning.
 
 ### Statistics
 

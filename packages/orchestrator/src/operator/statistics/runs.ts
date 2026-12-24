@@ -1,6 +1,5 @@
 import { jsonKey } from "@usine/core/json-key";
 import type { PoolDescriptor } from "@usine/core/agent/pool";
-import { TokenCount, UsdAmount } from "@usine/core/agent/session";
 import type { AttemptSummary } from "@usine/engine/run-reader";
 import type { RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
@@ -9,23 +8,20 @@ import type { RunSummary } from "@usine/engine/run-reader";
 import { Array as EffectArray, DateTime, Option } from "effect";
 import { type WorkerCapacity, workerSlotMillis } from "./workers.ts";
 import type { RunUsageView, SessionUsageView } from "@usine/api/run";
-import { poolGroups } from "../usage/projection.ts";
+import { usageSummary } from "../usage/projection.ts";
 import {
   AgentStatisticsView,
   AttemptCountView,
   BrainStatisticsView,
-  CostSummaryView,
   DurationSummaryView,
   LoopStatisticsView,
   NeedsAttentionPeriodView,
   NeedsAttentionView,
   OutcomeCountsView,
-  PoolTokensView,
   type StatisticsBucket,
   RunStatisticsView,
   type StatisticsWindow,
   ThroughputPeriodView,
-  UsageSummaryView,
   WorkerQueueWaitView,
   WorkerUtilizationView,
 } from "@usine/api/statistics";
@@ -135,43 +131,6 @@ export const attemptMillis = (attempt: AttemptSummary): Option.Option<number> =>
 
 const runMillis = (summary: RunSummary): number =>
   Math.max(0, closedAt(summary) - epoch(summary.run.openedAt));
-
-/**
- * Sums the tokens and prices of `units`, each the sessions of one Run or Attempt, and the tokens
- * per pool of `pools`. A unit is priced if it has a session and each of its sessions has a price.
- */
-const usageSummary = (
-  pools: ReadonlyArray<PoolDescriptor>,
-  units: ReadonlyArray<ReadonlyArray<SessionUsageView>>,
-): UsageSummaryView => {
-  const sessions = units.flat();
-  const tokens = sum(sessions.map((session) => session.tokens));
-  const priced = units.filter((unit) => unit.length > 0 && unit.every(({ cost }) => cost !== null));
-  const usd = sum(
-    priced.flatMap((unit) => unit.flatMap(({ cost }) => (cost === null ? [] : [cost.usd]))),
-  );
-  return UsageSummaryView.make({
-    measured: units.length,
-    tokens: TokenCount.make(tokens),
-    meanTokens: units.length === 0 ? null : TokenCount.make(Math.round(tokens / units.length)),
-    pools: poolGroups(pools, sessions).map(({ pool, members }) =>
-      PoolTokensView.make({
-        pool: pool.id,
-        label: pool.label,
-        tokens: TokenCount.make(sum(members.map((session) => session.tokens))),
-      }),
-    ),
-    cost:
-      priced.length === 0
-        ? null
-        : CostSummaryView.make({
-            usd: UsdAmount.make(usd),
-            meanUsd: UsdAmount.make(usd / priced.length),
-            estimate: priced.some((unit) => unit.some(({ cost }) => cost?.estimate === true)),
-            priced: priced.length,
-          }),
-  });
-};
 
 const runSessions = (
   summary: RunSummary,
