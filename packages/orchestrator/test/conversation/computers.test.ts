@@ -4,9 +4,10 @@ import { Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
 import { type SupervisorPlacementService, SupervisorUnavailable } from "@usine/agents/supervisor";
 import { instancePlace } from "@usine/core/computer";
-import { DateTime, Deferred, Effect, Option, Ref } from "effect";
+import { DateTime, Deferred, Effect, Layer, Option, Ref } from "effect";
 import { Computers } from "../../src/computers/computers.ts";
 import { Conversations } from "../../src/conversation/conversations.ts";
+import { ConversationStore } from "../../src/conversation/store.ts";
 import {
   asOperator,
   connect,
@@ -478,6 +479,50 @@ it.live("fails a turn whose computer is replaced before its seat opens", () =>
       yield* service.post(conversation.id, message("Again"), as(ada));
       yield* newer.answer("Hi", 10);
       yield* lastState(conversation.id, "Succeeded");
+    }).pipe(asOperator, Effect.provide(layer));
+  }).pipe(Effect.scoped),
+);
+
+it.live("keeps a turn's prompt from a computer that loses its access once the seat is open", () =>
+  Effect.gen(function* () {
+    const restarting = yield* Deferred.make<void>();
+    const recorded = yield* Deferred.make<void>();
+    const memory = yield* memoryStore;
+    /** Holds back the write that comes between the seat of a new session and its prompt. */
+    const store = Layer.effect(
+      ConversationStore,
+      Effect.map(ConversationStore, (current) => ({
+        ...current,
+        transition: (...[from, to]: Parameters<typeof current.transition>) =>
+          to.state._tag === "Running" && to.restarted === "starting"
+            ? Deferred.succeed(restarting, undefined).pipe(
+                Effect.andThen(Deferred.await(recorded)),
+                Effect.andThen(current.transition(from, to)),
+              )
+            : current.transition(from, to),
+      })),
+    ).pipe(Layer.provideMerge(memory));
+    const { layer } = yield* conversations(store, { scripts: [script("On the instance")] });
+    yield* Effect.gen(function* () {
+      const service = yield* Conversations;
+      const computers = yield* Computers;
+      const covers = yield* Ref.make(true);
+      const computer = yield* connect(ada, Ref.get(covers));
+      const { conversation } = yield* service.start(request("Hello"), as(ada));
+      yield* lastState(conversation.id, "Succeeded");
+      yield* service.post(conversation.id, { ...message("A secret"), ...onLaptop }, as(ada));
+      const { turn } = yield* computer.take("OpenSeat");
+      yield* computer.say({ _tag: "SeatOpened", turn, cwd: "/laptop", restored: false });
+      yield* Deferred.await(restarting);
+      yield* Ref.set(covers, false);
+      const link = yield* computers.link(ada.id, laptop);
+      assert.isTrue(Option.isNone(link));
+      const reason = yield* computer.ended;
+      assert.strictEqual(reason, "unauthorized");
+      yield* Deferred.succeed(recorded, undefined);
+      yield* lastState(conversation.id, "Failed");
+      // The turn fails even when the prompt goes out, so only the channel tells the two apart.
+      assert.notInclude(computer.sent, "RunTurn");
     }).pipe(asOperator, Effect.provide(layer));
   }).pipe(Effect.scoped),
 );

@@ -195,22 +195,22 @@ describe("a supervisor session on a member's computer", () => {
       const { there, log } = yield* codexHome;
       const brain = brainOf("codex", "gpt-6-astra");
       const live = registry("codex", codexRuntime).pipe(Layer.provide(codexAppServerLive));
-      const report = yield* Effect.gen(function* () {
+      const target = ProbeTarget.make({
+        host: LocalProcess.make(),
+        environment: there.environment,
+        placement: "computer",
+        credential: "host-login",
+        worker: seat.worker,
+        machine: Option.none(),
+      });
+      const { report, ready } = yield* Effect.gen(function* () {
         const harnesses = yield* Harnesses;
-        const { inspect } = yield* harnesses.runtime(brain.harness);
+        const { inspect, preflight } = yield* harnesses.runtime(brain.harness);
         assert(inspect !== undefined);
-        return yield* inspect(
-          ProbeTarget.make({
-            host: LocalProcess.make(),
-            environment: there.environment,
-            placement: "computer",
-            credential: "host-login",
-            worker: seat.worker,
-            machine: Option.none(),
-          }),
-        );
+        return { report: yield* inspect(target), ready: yield* preflight(brain, target) };
       }).pipe(Effect.provide(live));
       assert.isTrue(report.signedIn);
+      assert.strictEqual(ready._tag, "HarnessReady");
       const saved = HarnessSession.make({
         id: HarnessSessionId.make("thread-1"),
         cwd: there.cwd,
@@ -220,7 +220,11 @@ describe("a supervisor session on a member's computer", () => {
 
       const entries = yield* log;
       const launches = entries.flatMap(({ launch }) => (launch === undefined ? [] : [launch]));
-      assert.lengthOf(launches, 3, "the inspection, the new thread, and the resumed one");
+      assert.lengthOf(
+        launches,
+        4,
+        "the inspection, the preflight, and the new and resumed threads",
+      );
       for (const launch of launches) {
         assert.includeMembers(
           [...launch],
@@ -242,7 +246,7 @@ describe("a supervisor session on a member's computer", () => {
         assert.deepInclude(threads[0], {
           sandbox: "read-only",
           approvalPolicy: "never",
-          config: { mcp_servers: { "team.files": { enabled: false } } },
+          config: { mcp_servers: { "team.files": { enabled: false }, other: { enabled: false } } },
         });
       }
       const turns = paramsOf("turn/start");

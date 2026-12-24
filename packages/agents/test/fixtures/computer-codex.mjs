@@ -17,7 +17,9 @@ const model = "gpt-6-astra";
 const thread = { thread: { id: "thread-1", turns: [] }, model, modelProvider: "openai" };
 const responses = {
   "account/read": { account: { type: "chatgpt", planType: "plus" }, requiresOpenaiAuth: true },
-  "config/read": { config: { mcp_servers: { "team.files": { command: "files" } } } },
+  "config/read": {
+    config: { mcp_servers: { "team.files": { command: "files" }, other: { command: "other" } } },
+  },
   "model/list": { data: [{ id: model, model }], nextCursor: null },
   "thread/start": thread,
   "thread/resume": thread,
