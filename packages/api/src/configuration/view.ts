@@ -40,6 +40,7 @@ import {
 } from "@usine/core/worker";
 import { GitHubLabelName } from "@usine/core/label";
 import { type Brand, Effect, Schema } from "effect";
+import { AgentModelWarnings } from "./model-warnings.ts";
 import { Can } from "@usine/core/can";
 import { LabelPreflightFinding } from "../needs/label-preflight.ts";
 import { MachineView, ProvisionerView, ProvisioningPauseView } from "../workers.ts";
@@ -183,6 +184,7 @@ export class AgentFileView extends Schema.Class<
   persona: AgentPersona,
   /** The loaded Loops that use this Agent. */
   loops: Schema.Array(LoopName),
+  modelWarnings: AgentModelWarnings,
 }) {}
 
 /**

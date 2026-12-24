@@ -193,6 +193,8 @@ While the instance is connected, the app's icon in the macOS Dock or on the Wind
 
 An agent page shows the prompt in the middle of the window. A worker page shows the worker's status, machines, and last preflight. The settings appear in the inspector on the right. Drag the inspector's edge to resize it. To hide or show it, select the inspector button in the page header, or press **Option+Command+I** on macOS or **Ctrl+Alt+I** on Windows and Linux.
 
+If no connected worker offers an agent's model, a warning mark follows the model in the **Agents** list. Hover over the mark to read which workers were checked. The agent's inspector shows the same text above the settings. See [Model warnings](/reference/configuration/agents/#model-warnings).
+
 ## Visible pages and essential mode
 
 The desktop app reads `settings.web_pages` from the connected instance and shows the same set of screens as the browser UI:
@@ -422,11 +424,11 @@ This table lists the entries in their default order:
 | --- | --- |
 | `sidebar` | `new-conversation`, `overview`, `setup`, `running`, `conversations`, `projects`, `instance` |
 | `status_bar` | `connection`, `running`, `needs-you`, `slots` |
-| `inspector.agent` | `execution`, `used-by`, `history`, `delete` |
+| `inspector.agent` | `model-warning`, `execution`, `used-by`, `history`, `delete` |
 | `inspector.worker` | `settings`, `logins`, `history`, `delete` |
 | `overview` | `statistics`, `no-projects`, `needs-attention`, `running`, `stalled`, `recent-runs`, `workers` |
 
-Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, and `instance` shows only the pages that you can open.
+Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, `model-warning` shows while no connected worker offers the agent's model, and `instance` shows only the pages that you can open.
 
 If a list has an unknown entry ID, the app skips it, names it in an error message, and applies the rest.
 

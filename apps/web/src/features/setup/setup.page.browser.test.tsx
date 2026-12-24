@@ -1,8 +1,7 @@
 // @module-tag timing
-import { adminAccess } from "~/lib/testing/access";
+import { adminAccess, adminSessionJson } from "~/lib/testing/access";
 import { completion } from "~/lib/needs-you/fixture";
 import { AccessContext } from "~/lib/permissions";
-import { adminSessionJson } from "~/lib/testing/access";
 import { SetupState } from "@usine/api/setup";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -76,6 +75,7 @@ const helper = {
   effort: "low",
   persona: "You answer questions.",
   loops: [],
+  modelWarnings: [],
 } satisfies (typeof configurationJson.agents)[number];
 
 /** The agents of `configurationJson`, after one that the supervisor can't use. */

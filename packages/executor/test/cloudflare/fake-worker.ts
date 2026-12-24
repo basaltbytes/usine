@@ -14,6 +14,9 @@ import {
   outputFrame,
   Started,
 } from "@usine/cloudflare/stream";
+import { STDIN_ENVIRONMENT_PREFIX } from "@usine/agents/child-host";
+import { type ListedModels, modelListReply, startsModelList } from "../handles.ts";
+import { stdinExports } from "../ssh/support.ts";
 import { DateTime, Effect, Option, Redacted, Schema, Deferred } from "effect";
 // The Node server adapter requires native HTTP server and connection types.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -37,8 +40,10 @@ export interface FakeSandbox {
   draining: boolean;
   /** The GitHub token of each credential publication, in order; `null` for a revocation. */
   readonly github: Array<string | null>;
-  /** The number of provider keys of each credential publication, in order. */
-  readonly providers: Array<number>;
+  /** The providers whose keys each credential publication grants, in order. */
+  readonly providers: Array<ReadonlyArray<string>>;
+  /** The body of the last request that published credentials after the creation, or `""`. */
+  grant: string;
   /** The `issuedAt` of each credential publication, in order, as ISO strings. */
   readonly issued: Array<string>;
   /** The paths that exist in the sandbox's container. */
@@ -47,6 +52,24 @@ export interface FakeSandbox {
   readonly commands: Array<string>;
   /** The number of `stop` requests it received. */
   stops: number;
+  /** The harnesses that listed their models and have a process that still runs. */
+  readonly processes: Set<string>;
+  /** Each grant of provider keys, with the harnesses that had a running process then. */
+  readonly grants: Array<{
+    readonly providers: ReadonlyArray<string>;
+    readonly running: ReadonlyArray<string>;
+  }>;
+}
+
+/** A harness that started to list its models. */
+export interface ModelListStart {
+  readonly harness: string;
+  readonly github: string | null | undefined;
+  readonly providers: ReadonlyArray<string> | undefined;
+  /** The body of the last request that published credentials to the sandbox. */
+  readonly grant: string;
+  /** The variables that the harness got on stdin. */
+  environment: Readonly<Record<string, string>>;
 }
 
 interface CommandResult {
@@ -62,7 +85,25 @@ export interface FakeWorkerState {
   images: Array<string>;
   /** Command lines whose stream drops once, after `Started` and the first half of the output. */
   readonly dropOnce: Set<string>;
-  /** Whether the Worker fails each `DELETE`, as when it can't reach the sandbox's storage. */
+  /** The models that each harness lists; a harness without them exits before it lists any. */
+  models: ListedModels;
+  /** The model lists that a harness was asked for, with the credentials of its sandbox then. */
+  readonly lists: Array<ModelListStart>;
+  /**
+   * Whether the Worker answers a grant of a provider's key with an error after it published the
+   * key, as when the response is lost.
+   */
+  failGrant: boolean;
+  /** Whether the Worker fails to publish credentials without a key, as a revocation does. */
+  failRevoke: boolean;
+  /**
+   * What stays of a harness that listed its models after its stdin ends: nothing, the harness
+   * itself, whose exit the stream then doesn't report, or a child process of it.
+   */
+  survivor: "none" | "harness" | "child";
+  /** Whether the Worker fails each creation of a sandbox. */
+  failCreate: boolean;
+  /** Whether the Worker fails each `DELETE` of a sandbox, as when it can't reach the sandbox's storage. */
   failDelete: boolean;
   /** Overrides the response to a command; return `None` for the default. */
   respond: (
@@ -161,8 +202,13 @@ const publish = (
   if (current !== undefined && issuedAt < current)
     return Option.some({ _tag: "StaleCredentials", name: sandbox.name, issuedAt, current });
   sandbox.github.push(Option.getOrNull(Option.map(credentials.github, Redacted.value)));
-  sandbox.providers.push(credentials.providers.length);
+  sandbox.providers.push(credentials.providers.map(({ provider }) => provider));
   sandbox.issued.push(issuedAt);
+  if (credentials.providers.length > 0)
+    sandbox.grants.push({
+      providers: credentials.providers.map(({ provider }) => provider),
+      running: [...sandbox.processes],
+    });
   return Option.none();
 };
 
@@ -195,10 +241,39 @@ const json = (response: ServerResponse, status: number, body: Schema.Json) => {
   response.end(jsonKey(body));
 };
 
-/** Runs one exec stream: the first message starts a command, then stdin until `StdinEnd`. */
-const serveExec = (state: FakeWorkerState, sandbox: FakeSandbox, socket: ServerSocket) => {
+/**
+ * Runs one exec stream: the first message starts a command, then stdin until `StdinEnd`. A harness
+ * that lists its models answers each line of stdin as it arrives.
+ */
+const serveExec = (
+  state: FakeWorkerState,
+  sandbox: FakeSandbox,
+  socket: ServerSocket,
+  run: (effect: Effect.Effect<void>) => void,
+) => {
   let line = "";
   let stdin = "";
+  let lists = false;
+  let harness = "";
+  let started = Option.none<ModelListStart>();
+  const answer = () => {
+    const inputs = stdin.split("\n");
+    stdin = inputs.pop() ?? "";
+    if (Option.isSome(started) && inputs.length > 0) {
+      if (line.startsWith(STDIN_ENVIRONMENT_PREFIX))
+        started.value.environment = stdinExports(inputs.shift() ?? "");
+      started = Option.none();
+    }
+    for (const input of inputs)
+      run(
+        Effect.map(
+          Option.getOrElse(modelListReply(line, state.models, input), () => Effect.succeed("")),
+          (reply) => {
+            socket.send(outputFrame("stdout", new TextEncoder().encode(reply)));
+          },
+        ),
+      );
+  };
   const finish = () => {
     const words = commandWords(line);
     const result = Option.getOrElse(state.respond(sandbox, words, stdin), () =>
@@ -221,13 +296,34 @@ const serveExec = (state: FakeWorkerState, sandbox: FakeSandbox, socket: ServerS
   socket.on("message", (data: Buffer, binary: boolean) => {
     if (binary) {
       stdin += data.toString();
+      if (lists) answer();
       return;
     }
     Option.map(decodeClientMessage(data.toString()), (message) => {
       if (message._tag === "ExecStart") {
         line = message.command;
         sandbox.commands.push(line);
-        if (!commandWords(line).includes("cat")) finish();
+        [harness = ""] = commandWords(line);
+        lists = startsModelList(line) && Object.hasOwn(state.models, harness);
+        if (lists) {
+          const start: ModelListStart = {
+            harness,
+            github: sandbox.github.at(-1),
+            providers: sandbox.providers.at(-1),
+            grant: sandbox.grant,
+            environment: {},
+          };
+          state.lists.push(start);
+          sandbox.processes.add(harness);
+          started = Option.some(start);
+          const process = ProcessId.make("0123456789abcdef0123456789abcdef");
+          socket.send(encodeServerMessage(Started.make({ process })));
+        } else if (!commandWords(line).includes("cat")) finish();
+      } else if (lists) {
+        if (state.survivor === "harness") return;
+        if (state.survivor === "none") sandbox.processes.delete(harness);
+        socket.send(encodeServerMessage(Exited.make({ exitCode: 0 })));
+        socket.close(1000);
       } else finish();
     });
   });
@@ -245,6 +341,12 @@ export const fakeWorker = Effect.gen(function* () {
     requests: [],
     images: ["usine"],
     dropOnce: new Set(),
+    models: {},
+    lists: [],
+    failGrant: false,
+    failRevoke: false,
+    survivor: "none",
+    failCreate: false,
     failDelete: false,
     respond: () => Option.none(),
   };
@@ -274,6 +376,8 @@ export const fakeWorker = Effect.gen(function* () {
         const sandbox = state.sandboxes.get(name);
         const body = yield* readBody(request);
         if (request.method === "PUT" && action === undefined) {
+          if (state.failCreate)
+            return json(response, 503, { _tag: "ContainerUnavailable", name, message: "busy" });
           const created = yield* decodeCreate(body).pipe(Effect.orDie);
           const existing =
             sandbox ??
@@ -286,10 +390,13 @@ export const fakeWorker = Effect.gen(function* () {
               draining: false,
               github: [],
               providers: [],
+              grant: "",
               issued: [],
               paths: new Set(),
               commands: [],
               stops: 0,
+              processes: new Set(),
+              grants: [],
             } satisfies FakeSandbox);
           const refused = publish(existing, created.credentials);
           if (Option.isSome(refused)) return json(response, 409, refused.value);
@@ -297,6 +404,8 @@ export const fakeWorker = Effect.gen(function* () {
           state.sandboxes.set(name, existing);
           return json(response, 200, summaryOf(existing));
         }
+        if (request.method === "DELETE" && sandbox === undefined)
+          return json(response, 200, { destroyed: false });
         if (sandbox === undefined) return json(response, 404, { _tag: "SandboxNotFound", name });
         if (request.method === "GET" && action === undefined)
           return json(response, 200, summaryOf(sandbox));
@@ -304,8 +413,14 @@ export const fakeWorker = Effect.gen(function* () {
           if (!sandbox.running)
             return json(response, 503, { _tag: "ContainerUnavailable", name, message: "stopped" });
           const credentials = yield* decodeCredentials(body).pipe(Effect.orDie);
+          const grants = credentials.providers.length > 0;
+          if (state.failRevoke && !grants)
+            return json(response, 503, { _tag: "ContainerUnavailable", name, message: "busy" });
           const refused = publish(sandbox, credentials);
           if (Option.isSome(refused)) return json(response, 409, refused.value);
+          sandbox.grant = body;
+          if (state.failGrant && grants)
+            return json(response, 503, { _tag: "ContainerUnavailable", name, message: "busy" });
           return json(response, 200, summaryOf(sandbox));
         }
         if (request.method === "POST" && action === "hold") {
@@ -340,7 +455,7 @@ export const fakeWorker = Effect.gen(function* () {
     sockets.handleUpgrade(request, socket, head, (client) => {
       // Like the Worker, refuses exec in a sandbox whose container doesn't run.
       if (sandbox === undefined || !sandbox.running) return client.close(1011);
-      if (action === "exec") return serveExec(state, sandbox, client);
+      if (action === "exec") return serveExec(state, sandbox, client, runRequest);
       const pending = pendingAttach.get(process);
       if (pending === undefined) return client.close(1011);
       const offset = Number(url.searchParams.get("stdout"));

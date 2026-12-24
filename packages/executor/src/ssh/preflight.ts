@@ -1,6 +1,7 @@
 import type { HarnessCatalog } from "@usine/agents/harness";
 import type { RemoteHost } from "@usine/agents/child-host";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
+import type { HarnessModels } from "@usine/core/agent/capability";
 import type { WorkerName } from "@usine/core/worker";
 import { Array as Arr, Effect, Match, Option } from "effect";
 import {
@@ -11,7 +12,11 @@ import {
   WorkerCapabilityError,
   type WorkerCapability,
 } from "../executor.ts";
-import { type HarnessProbe, verifyHarnessReadiness } from "../harness-preflight.ts";
+import {
+  type FinishedChecks,
+  type HarnessProbe,
+  verifyHarnessReadiness,
+} from "../harness-preflight.ts";
 import { verifyLinuxMemory } from "../memory-preflight.ts";
 import type { RemoteCommands } from "../remote/commands.ts";
 import { loginFiles } from "../remote/container.ts";
@@ -95,7 +100,9 @@ const containerLogins = Effect.fn("SshExecutor.containerLogins")(function* (
  * for `maxConcurrentAttempts` containers, which the report gives, and
  * brains are probed in a container from the image; without, as the SSH user, which the report
  * gives as degraded. With a container runtime, the report gives as a finding a kernel log that
- * the SSH user can't read. Each runtime synchronizes its login checks.
+ * the SSH user can't read. Each runtime synchronizes its login checks. The report has the models of
+ * the providers of `brains` and `decisions`, as `verifyHarnessReadiness` returns them. Records the
+ * finished harness checks in `finished`, for a caller that can stop the checks.
  */
 export const sshMachinePreflightFor = (
   catalog: HarnessCatalog,
@@ -108,6 +115,8 @@ export const sshMachinePreflightFor = (
     brains: ReadonlyArray<BrainSpec>,
     maxConcurrentAttempts: number,
     image: PreflightImage = "pull",
+    decisions: ReadonlyArray<BrainSpec> = [],
+    finished?: FinishedChecks,
   ) {
     const worker = machine.address.name;
     const host = machine.shell.destination;
@@ -230,14 +239,17 @@ export const sshMachinePreflightFor = (
     }
     const harnesses = Arr.dedupe(brains.map(({ harness }) => harness));
     const probe = (shell: RemoteHost) =>
-      verifyHarnessReadiness(worker, machine.provisioned, brains, harnessProbe(machine, shell));
-    yield* Match.valueTags(containerCheck, {
+      verifyHarnessReadiness(worker, machine.provisioned, brains, harnessProbe(machine, shell), {
+        decisions,
+        ...(finished !== undefined && { finished }),
+      });
+    const models = yield* Match.valueTags(containerCheck, {
       Container: ({ settings, image: attemptImage }) =>
         attemptImage === "missing"
           ? Effect.logInfo(
               "The worker doesn't have the attempt image, so the preflight that pulls it checks the harnesses",
               { worker, host, harnesses: harnesses.join(",") },
-            )
+            ).pipe(Effect.as<ReadonlyArray<HarnessModels>>([]))
           : Effect.scoped(
               containerLogins(catalog, machine, brains).pipe(
                 Effect.flatMap((logins) =>
@@ -288,6 +300,7 @@ export const sshMachinePreflightFor = (
             containerLimits: Option.some(limits.limits),
             findings,
             gatewayUpgrade,
+            models,
           } satisfies PreflightReport,
         ),
       SharedUser: ({ degraded }) =>
@@ -298,6 +311,7 @@ export const sshMachinePreflightFor = (
           containerLimits: Option.none(),
           findings,
           gatewayUpgrade,
+          models,
         } satisfies PreflightReport),
     });
   });
@@ -321,13 +335,15 @@ export const sshPreflightFor = (
       brains: ReadonlyArray<BrainSpec>,
       maxConcurrentAttempts: number,
       image: PreflightImage = "pull",
+      decisions: ReadonlyArray<BrainSpec> = [],
     ) {
       yield* Effect.annotateCurrentSpan({ worker, maxConcurrentAttempts, image });
       const entry = yield* workerFor(worker);
       // A provisioned Worker has no machine, so its preflight pulls no image.
       return yield* Option.match(entry.machine, {
         onNone: () => verifyProvisioned(entry, brains, maxConcurrentAttempts),
-        onSome: (machine) => verifyMachine(machine, brains, maxConcurrentAttempts, image),
+        onSome: (machine) =>
+          verifyMachine(machine, brains, maxConcurrentAttempts, image, decisions),
       });
     },
     (effect, worker) => classifyDiskFull(worker, effect),

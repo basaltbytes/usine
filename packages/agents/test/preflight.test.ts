@@ -334,13 +334,14 @@ describe("worker harness readiness", () => {
       exitCode: 1,
     },
     { auth: { loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty" }, exitCode: 0 },
+    { auth: { loggedIn: false, authMethod: "claude.ai", apiProvider: "firstParty" }, exitCode: 0 },
   ]) {
     it.effect(
-      `checks Claude ${status.auth.authMethod} login exiting ${status.exitCode} without probing Codex or Pi`,
+      `checks Claude ${status.auth.authMethod} login exiting ${status.exitCode} with loggedIn ${status.auth.loggedIn} without probing Codex or Pi`,
       () => {
         const server = account(Effect.succeed(null));
         return Effect.gen(function* () {
-          if (["claude.ai", "oauth_token", "api_key"].includes(status.auth.authMethod)) {
+          if (status.auth.loggedIn) {
             const available = yield* verifyHarness(
               brain(Harness.make("claude")),
               local,

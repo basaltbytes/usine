@@ -439,6 +439,8 @@ describe("Provisioned SSH Worker behind a Gateway", () => {
   );
 });
 
+const clean = { findings: [], gatewayUpgrade: Option.none(), models: [] };
+
 describe("Provisioned SSH Worker", () => {
   it.live(
     "creates a machine for the Run, runs the Attempt on it with the API key, and deletes it on release",
@@ -473,8 +475,7 @@ describe("Provisioned SSH Worker", () => {
             MachineCheck.make({
               brains: [TEST_AGENT.brain],
               containerLimits: Option.none(),
-              findings: [],
-              gatewayUpgrade: Option.none(),
+              ...clean,
             }),
           ),
         );
@@ -775,8 +776,7 @@ describe("Provisioned SSH Worker", () => {
                     pids: ContainerPids.make(60976),
                   }),
                 ),
-                findings: [],
-                gatewayUpgrade: Option.none(),
+                ...clean,
               }),
             ),
           );
