@@ -4,8 +4,9 @@ import { fixedInstanceLayer } from "./support/current-instance.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
-import { AttemptId, AttemptNumber } from "@usine/core/attempt";
-import { AttemptCanceled } from "@usine/core/attempt/outcome";
+import { Attempt, AttemptId, AttemptNumber } from "@usine/core/attempt";
+import { AgentFailure } from "@usine/core/attempt/failure";
+import { AttemptCanceled, AttemptFailed } from "@usine/core/attempt/outcome";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -13,7 +14,7 @@ import * as RunState from "@usine/core/run/state";
 import { WorkerName } from "@usine/core/worker";
 import { EnginePersistenceError, UnconfirmedStop } from "@usine/engine/engine";
 import { LoopSighting, RunSummary } from "@usine/engine/run-reader";
-import { DateTime, Effect, Layer, Option, Schema } from "effect";
+import { DateTime, Effect, Fiber, Layer, Logger, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { OperatorObservation } from "../src/operator/operator.ts";
 import { UnconfirmedStopView } from "@usine/api/run";
@@ -32,6 +33,7 @@ import {
   sighting,
   canceledByOperator,
   ask,
+  sessionReports,
   tokenReports,
   deskLayer,
 } from "./support/desk.ts";
@@ -339,8 +341,92 @@ describe("Operator desk", () => {
       }),
   );
 
-  it.effect("keeps the desk and the other Runs' usage when one Run's usage can't be read", () =>
-    Effect.gen(function* () {
+  /** Catches a total of only the last Attempt or the first session, and a partly priced Run. */
+  it.effect("sums every session of every Attempt and prices only the Runs with every price", () => {
+    const retried = summary("running-retried", 1, RunState.Running.make(), "11:00:00", [
+      Attempt.make({
+        ...attempt(
+          "running-retried",
+          "11:01:00",
+          Option.some(
+            AttemptFailed.make({ failure: AgentFailure.make({ message: "Timed out." }) }),
+          ),
+          Option.some("11:10:00"),
+        ),
+        id: AttemptId.make("running-retried-first"),
+      }),
+      attempt("running-retried", "11:11:00", Option.none()),
+    ]);
+    const sessions = new Map<string, Parameters<typeof sessionReports>[1]>([
+      ["running-retried-first", [{ tokens: 1_000, usd: 1, pool: "apiKeys" }]],
+      ["running-retried-attempt", [{ tokens: 2_000, usd: 2, pool: "apiKeys" }]],
+      [
+        "running-8-attempt",
+        [
+          { tokens: 4_000, usd: 4, pool: "apiKeys" },
+          { tokens: 8_000, usd: null, pool: "apiKeys" },
+        ],
+      ],
+      ["running-20-attempt", [{ tokens: 16_000, usd: 8, pool: "claudePlan" }]],
+    ]);
+    return Effect.gen(function* () {
+      const { usage } = yield* (yield* OperatorObservation).desk;
+      assert.deepStrictEqual(
+        [usage.measured, usage.tokens, usage.cost?.priced, usage.cost?.usd, usage.cost?.estimate],
+        [3, 31_000, 2, 11, true],
+      );
+    }).pipe(
+      Effect.provide(
+        deskLayer({
+          runs: [retried],
+          unconfirmed: [],
+          reports: (attemptId) =>
+            Effect.succeed(sessionReports(attemptId, sessions.get(attemptId) ?? [])),
+        }),
+      ),
+    );
+  });
+
+  /** Catches a desk that reads the usage of all running Runs from the store at once. */
+  it.effect("reads the usage of at most four Runs at a time", () => {
+    const more = [1, 2, 3].map((item) =>
+      summary(`running-more-${item}`, item, RunState.Running.make(), "11:00:00", [
+        attempt(`running-more-${item}`, "11:01:00", Option.none()),
+      ]),
+    );
+    let reading = 0;
+    let most = 0;
+    return Effect.gen(function* () {
+      const observation = yield* OperatorObservation;
+      const loading = yield* Effect.forkChild(observation.desk);
+      yield* TestClock.adjust("1 minute");
+      const { usage } = yield* Fiber.join(loading);
+      assert.strictEqual(usage.measured, 5);
+      assert.strictEqual(most, 4);
+    }).pipe(
+      Effect.provide(
+        deskLayer({
+          runs: more,
+          unconfirmed: [],
+          reports: (attemptId) =>
+            Effect.gen(function* () {
+              reading += 1;
+              most = Math.max(most, reading);
+              yield* Effect.sleep("1 second");
+              reading -= 1;
+              return sessionReports(attemptId, [{ tokens: 1_000, usd: 0.5 }]);
+            }),
+        }),
+      ),
+    );
+  });
+
+  it.effect("keeps the desk and the other Runs' usage when one Run's usage can't be read", () => {
+    const warnings: Array<unknown> = [];
+    const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+      if (logLevel === "Warn") warnings.push(message);
+    });
+    return Effect.gen(function* () {
       const desk = yield* (yield* OperatorObservation).desk;
       assert.deepStrictEqual(
         desk.running.map(({ run }) => run.id),
@@ -350,7 +436,14 @@ describe("Operator desk", () => {
         [desk.usage.measured, desk.usage.tokens, desk.usage.cost?.usd],
         [1, 1_000, 0.5],
       );
+      assert.deepStrictEqual(warnings, [
+        [
+          "Could not read the usage of a running Run; the desk's usage leaves it out",
+          { runId: RunId.make("running-20"), errorTag: "EnginePersistenceError" },
+        ],
+      ]);
     }).pipe(
+      Effect.withLogger(logger),
       Effect.provide(
         deskLayer({
           runs: [],
@@ -363,6 +456,6 @@ describe("Operator desk", () => {
               : tokenReports(attemptId, 1_000, 0.5),
         }),
       ),
-    ),
-  );
+    );
+  });
 });

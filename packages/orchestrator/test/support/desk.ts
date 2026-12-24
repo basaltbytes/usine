@@ -16,6 +16,7 @@ import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { Trigger } from "@usine/config/stream";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
+import { BillingPool } from "@usine/core/agent/pool";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
@@ -510,24 +511,41 @@ const transcript = [
   outbound(4, "11:57:00", retrying(2)),
 ];
 
-/** Returns the token reports of an Attempt whose only session used `tokens` at a price of `usd`. */
-export const tokenReports = (attemptId: AttemptId, tokens: number, usd: number) =>
-  Effect.succeed([
+/** What one session of an Attempt reported. */
+interface SessionReport {
+  readonly tokens: number;
+  /** The price that the harness reported, or `null` for none. */
+  readonly usd: number | null;
+  /** The pool that paid for the session; `claudePlan` by default, whose prices are estimates. */
+  readonly pool?: "apiKeys" | "claudePlan";
+}
+
+/** Returns the token reports of an Attempt, one for each of `sessions`. */
+export const sessionReports = (attemptId: AttemptId, sessions: ReadonlyArray<SessionReport>) =>
+  sessions.map(({ tokens, usd, pool = "claudePlan" }, index) =>
     outbound(
-      1,
+      index + 1,
       "11:30:00",
       AttemptChannel.SessionEvent.make({
         event: SessionTokensUpdated.make({
-          session: parent,
+          session: ParentSession.make({
+            ...parent,
+            id: AgentSessionId.make(`session-${index + 1}`),
+            pool: Option.some(BillingPool.make(pool)),
+          }),
           totalTokens: TokenCount.make(tokens),
-          costUsd: Option.some(UsdAmount.make(usd)),
+          costUsd: Option.map(Option.fromNullishOr(usd), UsdAmount.make),
           breakdown: Option.none(),
           longContext: Option.none(),
         }),
       }),
       attemptId,
     ),
-  ]);
+  );
+
+/** Returns the token reports of an Attempt whose only session used `tokens` at a price of `usd`. */
+export const tokenReports = (attemptId: AttemptId, tokens: number, usd: number) =>
+  Effect.succeed(sessionReports(attemptId, [{ tokens, usd }]));
 
 export const deskLayer = (
   stopped: {

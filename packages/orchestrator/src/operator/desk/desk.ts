@@ -23,7 +23,17 @@ import {
   TranscriptPageQuery,
   TranscriptWorkerQuery,
 } from "@usine/engine/transcript";
-import { Context, DateTime, Effect, Layer, Match, Option, Order, Result } from "effect";
+import {
+  Array as Arr,
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Match,
+  Option,
+  Order,
+  Result,
+} from "effect";
 import { projectedItem } from "../../board/items.ts";
 import { LoopMatches } from "../../loop-matches.ts";
 import { gitHubPluginName } from "@usine/github/items";
@@ -354,31 +364,19 @@ const makeDesk = Effect.gen(function* () {
     return attemptActivity([...entries, ...worker]);
   });
 
-  /**
-   * Sums the usage of `running`, each Run with all its Attempts. A Run whose usage can't be read is
-   * left out, so it doesn't fail the desk.
-   */
-  const runningUsage = Effect.fn("Operator.desk.runningUsage")(function* (
-    running: ReadonlyArray<RunSummary>,
-  ) {
-    const sessions = yield* Effect.forEach(
-      running,
-      (summary) =>
-        usageReader.read(runUsageSource(summary)).pipe(
-          Effect.map((usage) => [usage.sessions]),
-          Effect.catch((error) =>
-            Effect.as(
-              Effect.logWarning(
-                "Could not read the usage of a running Run; the desk's usage leaves it out",
-                { runId: summary.run.id, errorTag: error._tag },
-              ),
-              [],
-            ),
-          ),
-        ),
-      { concurrency: 4 },
+  /** Reads the sessions of all Attempts of a Run, or `None` if they can't be read. */
+  const runSessions = Effect.fn("Operator.desk.runSessions")(function* (summary: RunSummary) {
+    const runId = summary.run.id;
+    yield* Effect.annotateCurrentSpan({ runId });
+    return yield* usageReader.read(runUsageSource(summary)).pipe(
+      Effect.map(({ sessions }) => Option.some(sessions)),
+      Effect.catch((error) =>
+        Effect.logWarning(
+          "Could not read the usage of a running Run; the desk's usage leaves it out",
+          { runId, errorTag: error._tag },
+        ).pipe(Effect.as(Option.none())),
+      ),
     );
-    return usageSummary(pools, sessions.flat());
   });
 
   const desk = Effect.fn("Operator.desk")(function* (instance: LoadedInstance) {
@@ -609,7 +607,12 @@ const makeDesk = Effect.gen(function* () {
     );
 
     const running = allRunning.filter(({ run }) => visible(run.repository));
-    const usage = yield* runningUsage(running.flatMap(({ run }) => summaryOf.get(run.id) ?? []));
+    const sessions = yield* Effect.forEach(
+      running.flatMap(({ run }) => summaryOf.get(run.id) ?? []),
+      runSessions,
+      { concurrency: 4 },
+    );
+    const usage = usageSummary(pools, Arr.getSomes(sessions));
 
     const lastOutcomes = closed
       .filter((summary) => visible(summary.repository) && !replacedBeforeStart(summary))
