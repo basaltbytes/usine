@@ -118,14 +118,31 @@ export const ModelListParams = Schema.Struct({
 });
 export type ModelListParams = typeof ModelListParams.Type;
 
-export const ConfigReadParams = Schema.Struct({ includeLayers: Schema.Boolean });
+export const ConfigReadParams = Schema.Struct({
+  includeLayers: Schema.Boolean,
+  /** The directory whose project configuration applies. */
+  cwd: Schema.String,
+});
 export type ConfigReadParams = typeof ConfigReadParams.Type;
 
-/** The part of the effective configuration that names the member's MCP servers. */
+/** A source of the effective configuration, with the file or the folder that it comes from. */
+const ConfigLayer = Schema.Struct({
+  name: Schema.Struct({
+    type: Schema.String,
+    file: Schema.optionalKey(Schema.String),
+    dotCodexFolder: Schema.optionalKey(Schema.String),
+  }),
+  /** Why the layer doesn't apply, such as a project that isn't trusted. */
+  disabledReason: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
+});
+
+/** The part of the effective configuration that has its MCP servers, and the layers it is from. */
 export const ConfigReadResponse = Schema.Struct({
   config: Schema.Struct({
     mcp_servers: Schema.Record(Schema.String, Schema.Json).pipe(Schema.NullOr, Schema.optionalKey),
   }),
+  /** Present because `ConfigReadParams` asks for them. */
+  layers: Schema.Array(ConfigLayer),
 });
 
 export interface GetAccountParams {

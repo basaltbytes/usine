@@ -1,5 +1,6 @@
 import type { OperatorMessageId } from "@usine/core/attempt/channel";
 import { childContinuation, checkContinuationHome, environmentHome } from "../continuation.ts";
+import { codexComputerEnvironment } from "./home.ts";
 import { codexInspection } from "./inspect.ts";
 import { codexPreflight } from "./preflight.ts";
 import { chatgptPlan, codex } from "./descriptor.ts";
@@ -957,5 +958,11 @@ export const codexRuntime = Effect.gen(function* () {
   const sessions = yield* makeCodexSessions;
   const preflight = yield* codexPreflight;
   const inspect = yield* codexInspection;
-  return { id: codex.id, preflight, inspect, ...sessions } satisfies HarnessRuntime;
+  return {
+    id: codex.id,
+    preflight,
+    computerEnvironment: codexComputerEnvironment,
+    inspect,
+    ...sessions,
+  } satisfies HarnessRuntime;
 });

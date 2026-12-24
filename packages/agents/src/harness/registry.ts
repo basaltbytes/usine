@@ -72,6 +72,7 @@ export class Harnesses extends Context.Service<
             Effect.andThen(() => runtime.preflight(brain, target)),
             Effect.catchTag("HarnessUnavailableError", (error) => Effect.succeed(error)),
           ),
+        computerEnvironment: runtime.computerEnvironment,
         inspect: runtime.inspect,
       });
     }

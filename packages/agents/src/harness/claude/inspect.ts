@@ -1,5 +1,4 @@
-import { ModelId } from "@usine/core/agent/brain";
-import { API_KEY_SIGN_IN, OfferedModel, type SignInLabel } from "@usine/core/computer";
+import { API_KEY_SIGN_IN, type SignInLabel } from "@usine/core/computer";
 import { Effect, Option } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { probeOutput } from "../../preflight/command.ts";
@@ -65,9 +64,7 @@ export const claudeInspection = Effect.gen(function* () {
       try: () => query.opened.supportedModels(),
       catch: () => ({ message: "Claude Code listed no models" }),
     });
-    return listed.map(({ value, displayName }) =>
-      OfferedModel.make({ id: ModelId.make(value), label: displayName ?? value }),
-    );
+    return listed.map(({ value, displayName }) => ({ id: value, label: displayName }));
   }, Effect.scoped);
 
   return (target: ProbeTarget) =>
@@ -76,7 +73,8 @@ export const claudeInspection = Effect.gen(function* () {
       target,
       Effect.gen(function* () {
         const label = yield* signIn(target);
-        return Option.isNone(label) ? signedOut : { signIn: label, models: yield* models(target) };
+        if (Option.isNone(label)) return signedOut;
+        return { ...signedOut, signIn: label, models: yield* models(target) };
       }).pipe(logins.withLock(claude.id, target.worker, target.machine)),
     ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
 });

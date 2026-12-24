@@ -1,5 +1,6 @@
 import { LocalProcess } from "@usine/agents/child-host";
 import { Harnesses, ProbeTarget } from "@usine/agents/harness/node";
+import { SupervisorUnavailable } from "@usine/agents/supervisor";
 import type { Harness } from "@usine/core/agent/brain";
 import { WorkerName } from "@usine/core/worker";
 import { Array as Arr, Duration, Effect, FileSystem, Option } from "effect";
@@ -112,34 +113,65 @@ export const makeComputerSeats = Effect.fn("SupervisorComputer.make")(function* 
   options: ComputerSeatOptions,
 ) {
   const harnesses = yield* Harnesses;
-  const environment = yield* computerEnvironment(options);
+  const fs = yield* FileSystem.FileSystem;
+  const member = yield* computerEnvironment(options);
+  /**
+   * Returns the environment of `harness` here. A harness that keeps its own folder on a computer
+   * prepares it each time, so that a sign-in that changed meanwhile applies.
+   */
+  const environmentOf = Effect.fn("SupervisorComputer.environmentOf")(function* (harness: Harness) {
+    const runtime = yield* harnesses.runtime(harness);
+    const environment =
+      runtime.computerEnvironment === undefined
+        ? member
+        : yield* runtime
+            .computerEnvironment({
+              directory: `${options.root}/harnesses/${harness}`,
+              environment: member,
+            })
+            .pipe(Effect.provideService(FileSystem.FileSystem, fs));
+    return environment;
+  });
   const seats = yield* processSeats({
     worker: COMPUTER_WORKER,
     root: `${options.root}/conversations`,
-    environment,
+    environment: (harness) =>
+      environmentOf(harness).pipe(
+        Effect.mapError(({ message }) => SupervisorUnavailable.make({ message })),
+      ),
     placement: "computer",
     tools: "read",
   });
-  const target = ProbeTarget.make({
-    host: LocalProcess.make(),
-    environment: { ...environment, ...harnessDefaults },
-    placement: "computer",
-    credential: "host-login",
-    worker: COMPUTER_WORKER,
-    machine: Option.none(),
-  });
-  const inspect = Effect.fn("SupervisorComputer.inspect")(function* () {
-    const reports = yield* Effect.forEach(
-      harnesses.catalog.ids,
-      (id) =>
-        Effect.flatMap(harnesses.runtime(id), (runtime) =>
-          runtime.inspect === undefined
-            ? Effect.succeedNone
-            : Effect.asSome(runtime.inspect(target)),
+  const inspectOne = Effect.fn("SupervisorComputer.inspectOne")(
+    function* (harness: Harness) {
+      const { inspect } = yield* harnesses.runtime(harness);
+      if (inspect === undefined) return Option.none();
+      const environment = yield* environmentOf(harness);
+      const target = ProbeTarget.make({
+        host: LocalProcess.make(),
+        environment: { ...environment, ...harnessDefaults },
+        placement: "computer",
+        credential: "host-login",
+        worker: COMPUTER_WORKER,
+        machine: Option.none(),
+      });
+      return yield* Effect.asSome(inspect(target));
+    },
+    // The instance can't choose a harness that the report leaves out.
+    (effect, harness) =>
+      effect.pipe(
+        Effect.catch(({ message }) =>
+          Effect.logWarning("Left a harness out of the computer's report", {
+            harness,
+            reason: message,
+          }).pipe(Effect.as(Option.none())),
         ),
-      { concurrency: "unbounded" },
-      // Every harness of the catalog has a runtime.
-    ).pipe(Effect.orDie);
+      ),
+  );
+  const inspect = Effect.fn("SupervisorComputer.inspect")(function* () {
+    const reports = yield* Effect.forEach(harnesses.catalog.ids, inspectOne, {
+      concurrency: "unbounded",
+    });
     return Arr.getSomes(reports);
   });
   return { ...seats, inspect: inspect() };

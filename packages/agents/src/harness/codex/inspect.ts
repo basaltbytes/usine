@@ -1,5 +1,4 @@
-import { ModelId } from "@usine/core/agent/brain";
-import { API_KEY_SIGN_IN, OfferedModel, type SignInLabel } from "@usine/core/computer";
+import { API_KEY_SIGN_IN, type SignInLabel } from "@usine/core/computer";
 import { Effect, Option, Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { AccountResponse } from "../../protocol/codex/codex.ts";
@@ -9,6 +8,7 @@ import type { ProbeTarget } from "../runtime.ts";
 import { initializeCodex } from "./account.ts";
 import { CodexAppServer, type CodexClient } from "./app-server.ts";
 import { codex } from "./descriptor.ts";
+import { keychainSignIn } from "./home.ts";
 import { listCodexModels } from "./model.ts";
 
 /** Returns the label of the account that Codex is signed in with, without its email address. */
@@ -48,15 +48,14 @@ export const codexInspection = Effect.gen(function* () {
     yield* initializeCodex(connection);
     const account = yield* connection.request("launch", "account/read", { refreshToken: false });
     const signIn = signInOf(account);
-    if (Option.isNone(signIn)) return signedOut;
+    if (Option.isNone(signIn)) return { ...signedOut, problem: yield* keychainSignIn(target) };
     const listed = yield* listCodexModels(connection, client);
     return {
+      ...signedOut,
       signIn,
       models: listed
         .filter(({ hidden }) => hidden !== true)
-        .map(({ id, displayName }) =>
-          OfferedModel.make({ id: ModelId.make(id), label: displayName ?? id }),
-        ),
+        .map(({ id, displayName }) => ({ id, label: displayName })),
     };
   }, Effect.scoped);
   return (target: ProbeTarget) =>

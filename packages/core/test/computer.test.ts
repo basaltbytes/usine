@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
-import { ComputerId, ComputerName, HarnessReport, RanOn } from "../src/computer.ts";
+import { Effect, Option, Schema } from "effect";
+import { ComputerId, ComputerName, HarnessReport, HarnessReports, RanOn } from "../src/computer.ts";
 
 it.effect("refuses a computer ID or name that a member can't use, and says why", () =>
   Effect.gen(function* () {
@@ -32,11 +32,43 @@ it.effect("keeps every field of the harness report that a computer sends", () =>
       meetsMinimum: true,
       signedIn: true,
       signIn: "Claude Max",
+      problem: null,
       models: [{ id: "claude-sonnet-5-5", label: "Sonnet 5.5" }],
     };
     const report = yield* Schema.decodeEffect(codec)(sent);
     const encoded = yield* Schema.encodeEffect(codec)(report);
     assert.deepStrictEqual(encoded, sent);
+  }),
+);
+
+it.effect("takes the largest report that a computer can send, and nothing larger", () =>
+  Effect.gen(function* () {
+    const decode = Schema.decodeEffect(Schema.toCodecJson(HarnessReports));
+    const models = (length: number) =>
+      Array.from({ length }, () => ({ id: "m".repeat(200), label: "l".repeat(200) }));
+    const largest = {
+      harness: "claude",
+      found: true,
+      version: "9".repeat(100),
+      minimumVersion: "2".repeat(100),
+      meetsMinimum: true,
+      signedIn: false,
+      signIn: null,
+      problem: "p".repeat(500),
+      models: models(200),
+    };
+    const reports = yield* decode(Array.from({ length: 16 }, () => largest));
+    assert.lengthOf(reports, 16);
+    const larger = [
+      { version: "9".repeat(101) },
+      { minimumVersion: "2".repeat(101) },
+      { problem: "p".repeat(501) },
+      { models: models(201) },
+      { models: [{ id: "m".repeat(201), label: "l" }] },
+      { models: [{ id: "m", label: "l".repeat(201) }] },
+    ];
+    for (const change of larger) yield* Effect.flip(decode([{ ...largest, ...change }]));
+    yield* Effect.flip(decode(Array.from({ length: 17 }, () => largest)));
   }),
 );
 
@@ -51,6 +83,7 @@ it.effect("refuses a report whose sign-in contradicts the rest of it", () =>
       meetsMinimum: false,
       signedIn: false,
       signIn: null,
+      problem: null,
       models: [],
     };
     const accepted = yield* decode(missing);
@@ -73,6 +106,16 @@ it.effect("refuses a report whose sign-in contradicts the rest of it", () =>
       assert.include(
         refused.message,
         "Expected a sign-in label exactly when the harness is signed in",
+      );
+    }
+    const problem = "Sign in with a file.";
+    const signedOut = yield* decode({ ...missing, found: true, problem });
+    assert.deepStrictEqual(signedOut.problem, Option.some(problem));
+    for (const usable of [{}, { found: true, signedIn: true, signIn: "Claude Max" }]) {
+      const refused = yield* Effect.flip(decode({ ...missing, problem, ...usable }));
+      assert.include(
+        refused.message,
+        "Expected a problem only for a harness that was found and isn't signed in",
       );
     }
   }),

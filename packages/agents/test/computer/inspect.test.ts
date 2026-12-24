@@ -12,9 +12,14 @@ import { LocalProcess } from "../../src/child-host/child-host.ts";
 import { catalog, HarnessCatalog } from "../../src/harness/catalog.ts";
 import { Harnesses } from "../../src/harness/registry.ts";
 import { claudeRuntime } from "../../src/harness/claude/claude.ts";
-import { type ClaudeQueryOptions, ClaudeSdk } from "../../src/harness/claude/sdk.ts";
+import {
+  type ClaudeModelInfo,
+  type ClaudeQueryOptions,
+  ClaudeSdk,
+} from "../../src/harness/claude/sdk.ts";
 import { CodexAppServer } from "../../src/harness/codex/app-server.ts";
 import { codexRuntime } from "../../src/harness/codex/codex.ts";
+import { CODEX_MEMBER_HOME } from "../../src/harness/codex/home.ts";
 import { type HarnessRuntime, ProbeTarget } from "../../src/harness/runtime.ts";
 import { meetsMinimum } from "../../src/harness/version.ts";
 import { HostLoginLock } from "../../src/runtime.ts";
@@ -23,14 +28,14 @@ const EMAIL = "ada@example.com";
 const chatgptPlus = { type: "chatgpt", email: EMAIL, planType: "plus" };
 
 /**
- * A `claude` or `codex` on `PATH` that prints `version`, and Claude Code's login status. It appends
- * its arguments to `calls` in the home folder.
+ * A `claude` or `codex` on `PATH` that prints `version`, and its login status, with which it exits
+ * with `exitCode`. It appends its arguments to `calls` in the home folder.
  */
-const installed = (command: string, version: string, status = "{}") =>
+const installed = (command: string, version: string, status = "{}", exitCode = 0) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const directory = yield* fs.makeTempDirectoryScoped();
-    const script = `#!/bin/sh\necho "$*" >> '${directory}/calls'\ncase "$*" in *--version*) echo '${version}';; *) echo '${status}';; esac\n`;
+    const script = `#!/bin/sh\necho "$*" >> '${directory}/calls'\ncase "$*" in *--version*) echo '${version}';; *) echo '${status}'; exit ${exitCode};; esac\n`;
     yield* fs.writeFileString(`${directory}/${command}`, script, { mode: 0o755 });
     return ProbeTarget.make({
       host: LocalProcess.make(),
@@ -60,14 +65,17 @@ const inspect = <E, R>(runtime: Effect.Effect<HarnessRuntime, E, R>, target: Pro
   );
 
 /** Claude Code's SDK, which adds the options of each session that opens to `opened`. */
-const sdkWith = (opened: Array<ClaudeQueryOptions>) =>
+const sdkWith = (
+  opened: Array<ClaudeQueryOptions>,
+  models: ReadonlyArray<ClaudeModelInfo> = [{ value: "sonnet", displayName: "Sonnet 5.5" }],
+) =>
   Layer.succeed(ClaudeSdk)({
     open: (_input, options) => {
       opened.push(options);
       return {
         close: () => undefined,
         interrupt: () => Promise.resolve(),
-        supportedModels: () => Promise.resolve([{ value: "sonnet", displayName: "Sonnet 5.5" }]),
+        supportedModels: () => Promise.resolve(models),
         usesApiKey: () => Promise.resolve(false),
         [Symbol.asyncIterator]: () => {
           throw new Error("The report reads no message");
@@ -119,6 +127,7 @@ describe("the report of a member's computer", () => {
       assert.lengthOf(opened, 1);
       const confined = { settingSources: [], tools: [], strictMcpConfig: true };
       assert.deepInclude(opened[0], confined, "the check starts none of the member's tools");
+      assert.strictEqual(opened[0]?.env?.["CLAUDE_CODE_DISABLE_ATTACHMENTS"], "1");
       assert.deepInclude(claude, { found: true, meetsMinimum: true, signedIn: true });
       assert.deepStrictEqual(claude.version, Option.some("2.1.400"));
       assert.strictEqual(Option.getOrNull(claude.signIn), "Claude Max");
@@ -181,6 +190,56 @@ describe("the report of a member's computer", () => {
       Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped,
     ),
+  );
+
+  it.effect("says what to do about a Codex sign-in that is only in the keychain", () =>
+    Effect.gen(function* () {
+      const runtime = yield* codex;
+      const brain = BrainSpec.make({
+        harness: Harness.make("codex"),
+        model: ModelId.make("gpt-6-astra"),
+        effort: "low",
+      });
+      const at = Effect.fn(function* (exitCode: number) {
+        const target = yield* installed("codex", "codex-cli 0.177.1", "", exitCode);
+        const member = { ...target.environment, [CODEX_MEMBER_HOME]: "/Users/ada/.codex" };
+        const own = ProbeTarget.make({ ...target, environment: member });
+        const report = yield* inspect(Effect.succeed(runtime), own);
+        assert.isFalse(report.signedIn);
+        const refused = yield* runtime.preflight(brain, own);
+        assert(refused._tag === "HarnessUnavailableError");
+        return { problem: Option.getOrNull(report.problem), refusal: refused.message };
+      });
+      const keychain = yield* at(0);
+      assert.include(keychain.problem, 'cli_auth_credentials_store = "file"');
+      assert.strictEqual(keychain.refusal, keychain.problem);
+      const signedOut = yield* at(1);
+      assert.isNull(signedOut.problem);
+      assert.include(signedOut.refusal, "Run codex login");
+    }).pipe(
+      Effect.provide(appServer(Effect.succeed(null))),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+      Effect.scoped,
+    ),
+  );
+
+  it.effect("reports at most 200 models, with names that fit", () =>
+    Effect.gen(function* () {
+      const target = yield* installed(
+        "claude",
+        "2.1.400",
+        '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}',
+      );
+      const models = Array.from({ length: 201 }, (_, index) => ({
+        value: `model-${index}`,
+        displayName: "x".repeat(201),
+      }));
+      const { models: reported } = yield* inspect(claudeCode, target).pipe(
+        Effect.provide(sdkWith([], models)),
+      );
+      assert.lengthOf(reported, 200);
+      assert.strictEqual(reported[0]?.label, "x".repeat(200));
+    }).pipe(run, Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped),
   );
 
   it.effect("refuses a turn on a harness older than the minimum, and takes a newer one", () =>

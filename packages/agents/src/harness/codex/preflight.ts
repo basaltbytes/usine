@@ -14,6 +14,7 @@ import { type CodexClient, CodexRequestRefused } from "./connection.ts";
 import { initializeCodex, verifyCodexAccount } from "./account.ts";
 import { requireMinimumVersion } from "../version.ts";
 import { codex } from "./descriptor.ts";
+import { keychainSignIn } from "./home.ts";
 import { codexModelNames, listCodexModels } from "./model.ts";
 
 /**
@@ -108,7 +109,19 @@ const check = Effect.fn("CodexRuntime.check")(function* (brain: BrainSpec, targe
       yield* verifyCodexAccount(connection, brain.model);
     }),
   ).pipe(
-    Effect.catchTag("PoolUnavailableError", (error) => loginUnavailable(brain, error.message)),
+    Effect.catchTag("PoolUnavailableError", (error) =>
+      target.placement === "computer"
+        ? Effect.flatMap(keychainSignIn(target), (problem) =>
+            loginUnavailable(
+              brain,
+              Option.getOrElse(
+                problem,
+                () => "Codex isn't signed in on this computer. Run codex login there.",
+              ),
+            ),
+          )
+        : loginUnavailable(brain, error.message),
+    ),
   );
 });
 

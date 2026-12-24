@@ -40,6 +40,15 @@ export type SignInLabel = typeof SignInLabel.Type;
 /** The label of a harness that uses an API key. */
 export const API_KEY_SIGN_IN = SignInLabel.make("API key");
 
+/** The most characters of a model's name in a report. */
+export const MAX_MODEL_NAME = 200;
+
+/** The most models that a report has for one harness. */
+export const MAX_REPORTED_MODELS = 200;
+
+/** The most harnesses that a computer reports. */
+export const MAX_REPORTED_HARNESSES = 16;
+
 /** A model that a computer's harness offers. */
 export class OfferedModel extends Schema.Class<
   OfferedModel,
@@ -48,9 +57,11 @@ export class OfferedModel extends Schema.Class<
   // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
   "Computer/OfferedModel",
 )({
-  id: ModelId,
-  label: Schema.NonEmptyString,
+  id: ModelId.check(Schema.isMaxLength(MAX_MODEL_NAME)),
+  label: Schema.NonEmptyString.check(Schema.isMaxLength(MAX_MODEL_NAME)),
 }) {}
+
+const Version = Schema.NonEmptyString.check(Schema.isMaxLength(100));
 
 /** What passive checks on a computer found about one harness, without a model call or a sign-in. */
 export class HarnessReport extends Schema.Class<
@@ -64,14 +75,16 @@ export class HarnessReport extends Schema.Class<
     harness: Harness,
     /** Whether the harness's binary runs. */
     found: Schema.Boolean,
-    version: Schema.OptionFromNullOr(Schema.NonEmptyString),
+    version: Schema.OptionFromNullOr(Version),
     /** The oldest version that usine runs turns on. */
-    minimumVersion: Schema.NonEmptyString,
+    minimumVersion: Version,
     meetsMinimum: Schema.Boolean,
     signedIn: Schema.Boolean,
     /** `None` when the harness is signed out. */
     signIn: Schema.OptionFromNullOr(SignInLabel),
-    models: Schema.Array(OfferedModel),
+    /** What the member does so that usine can use the harness, when signing in isn't enough. */
+    problem: Schema.OptionFromNullOr(Schema.NonEmptyString.check(Schema.isMaxLength(500))),
+    models: Schema.Array(OfferedModel).check(Schema.isMaxLength(MAX_REPORTED_MODELS)),
   }).check(
     Schema.makeFilter(
       ({ found, version, meetsMinimum, signedIn, models }) =>
@@ -81,8 +94,19 @@ export class HarnessReport extends Schema.Class<
     Schema.makeFilter(({ signedIn, signIn }) => signedIn === Option.isSome(signIn), {
       message: "Expected a sign-in label exactly when the harness is signed in",
     }),
+    Schema.makeFilter(
+      ({ found, signedIn, problem }) => Option.isNone(problem) || (found && !signedIn),
+      {
+        message: "Expected a problem only for a harness that was found and isn't signed in",
+      },
+    ),
   ),
 ) {}
+
+/** What a computer reports about its harnesses. */
+export const HarnessReports = Schema.Array(HarnessReport).check(
+  Schema.isMaxLength(MAX_REPORTED_HARNESSES),
+);
 
 /** The instance, at the supervisor placement that it chose at startup. */
 export class InstancePlace extends Schema.TaggedClass<

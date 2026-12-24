@@ -1,7 +1,7 @@
 // A stand-in for the Codex CLI on a member's computer. It speaks the app-server protocol, answers
 // every turn with "Nothing.", and appends its own arguments and each request that it gets to
-// `codex.jsonl` in its home folder.
-import { appendFileSync } from "node:fs";
+// `codex.jsonl` in its home folder. `layers.json` there has the layers of its configuration.
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { argv, env, exit, stdin, stdout } from "node:process";
 import { createInterface } from "node:readline";
@@ -14,11 +14,13 @@ if (argv.includes("--version")) {
 const log = (entry) => appendFileSync(join(env.HOME, "codex.jsonl"), `${JSON.stringify(entry)}\n`);
 const send = (message) => stdout.write(`${JSON.stringify(message)}\n`);
 const model = "gpt-6-astra";
+const layers = join(env.HOME, "layers.json");
 const thread = { thread: { id: "thread-1", turns: [] }, model, modelProvider: "openai" };
 const responses = {
   "account/read": { account: { type: "chatgpt", planType: "plus" }, requiresOpenaiAuth: true },
   "config/read": {
     config: { mcp_servers: { "team.files": { command: "files" }, other: { command: "other" } } },
+    layers: existsSync(layers) ? JSON.parse(readFileSync(layers, "utf8")) : [],
   },
   "model/list": { data: [{ id: model, model }], nextCursor: null },
   "thread/start": thread,

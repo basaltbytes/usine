@@ -5,7 +5,7 @@ import {
   HarnessSession,
   SessionTokensUpdated,
 } from "@usine/core/agent/session";
-import { ComputerId, ComputerName, HarnessReport } from "@usine/core/computer";
+import { ComputerId, ComputerName, HarnessReports } from "@usine/core/computer";
 import { ConversationId, MessageAttachments, TurnId } from "@usine/core/conversation";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { Option, Schema } from "effect";
@@ -57,7 +57,7 @@ export const Hello = Schema.TaggedStruct("Hello", {
   computer: ComputerId,
   /** The computer's name on the instance, until its member renames it. */
   name: ComputerName,
-  harnesses: Schema.Array(HarnessReport),
+  harnesses: HarnessReports,
 });
 export type Hello = typeof Hello.Type;
 
@@ -119,9 +119,7 @@ export const TurnMessage = Schema.Union([
 export type TurnMessage = typeof TurnMessage.Type;
 
 /** The harnesses after a `CheckHarnesses`. */
-const HarnessesChecked = Schema.TaggedStruct("HarnessesChecked", {
-  harnesses: Schema.Array(HarnessReport),
-});
+const HarnessesChecked = Schema.TaggedStruct("HarnessesChecked", { harnesses: HarnessReports });
 
 /** A message from the computer to the instance. */
 export const ComputerMessage = Schema.Union([Ping, Hello, HarnessesChecked, TurnMessage]);

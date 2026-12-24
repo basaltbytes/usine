@@ -5,6 +5,7 @@ import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
+import { jsonKey } from "@usine/core/json-key";
 import { WorkerName } from "@usine/core/worker";
 import { Effect, FileSystem, Layer, Option, Result, Schema } from "effect";
 import { Toolkit } from "effect/ai";
@@ -91,7 +92,7 @@ const codexHome = Effect.gen(function* () {
   const cwd = WorkingDirectory.make(`${home}/conversation`);
   yield* fs.makeDirectory(cwd);
   const environment = { HOME: home, PATH: `${home}:/usr/bin:/bin` };
-  return { there: SupervisorSeat.make({ ...seat, cwd, environment }), log };
+  return { home, there: SupervisorSeat.make({ ...seat, cwd, environment }), log };
 });
 
 /**
@@ -153,9 +154,11 @@ describe("a supervisor session on a member's computer", () => {
       const [options, resumed] = opened;
       assert(options !== undefined && resumed !== undefined);
       assert.strictEqual(resumed.resume, saved.id);
-      for (const { settingSources, strictMcpConfig } of opened) {
+      for (const { env, settingSources, strictMcpConfig, verbatimPrompts } of opened) {
         assert.deepStrictEqual(settingSources, []);
         assert.isTrue(strictMcpConfig, "no MCP server of the member's starts");
+        assert.isTrue(verbatimPrompts, "no text of a prompt is a command");
+        assert.strictEqual(env?.["CLAUDE_CODE_DISABLE_ATTACHMENTS"], "1");
       }
       assert.strictEqual(options.permissionMode, "default");
       assert.isUndefined(options.allowDangerouslySkipPermissions);
@@ -233,10 +236,11 @@ describe("a supervisor session on a member's computer", () => {
             'web_search="disabled"',
             "features.hooks=false",
             "notify=[]",
+            "skills.include_instructions=false",
+            'cli_auth_credentials_store="file"',
           ],
         );
         assert.notInclude(launch, 'sandbox_mode="danger-full-access"');
-        assert.notInclude(launch, 'cli_auth_credentials_store="file"');
       }
       const paramsOf = (name: string) =>
         entries.flatMap(({ method, params }) => (method === name ? [params] : []));
@@ -255,6 +259,51 @@ describe("a supervisor session on a member's computer", () => {
         assert.deepInclude(started, {
           sandboxPolicy: { type: "readOnly", networkAccess: false },
         });
+    }).pipe(
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+      Effect.provideService(HostLoginLock, { withLock: () => (effect) => effect }),
+      Effect.scoped,
+    ),
+  );
+
+  it.live("starts no Codex thread with rules, which run commands outside the sandbox", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { home, there, log } = yield* codexHome;
+      const live = registry("codex", codexRuntime).pipe(Layer.provide(codexAppServerLive));
+      const brain = brainOf("codex", "gpt-6-astra");
+      const layer = (name: Schema.JsonObject, disabledReason: string | null = null) => ({
+        name,
+        version: "1",
+        config: {},
+        disabledReason,
+      });
+      const system = layer({ type: "system", file: `${home}/system/config.toml` });
+      const project = { type: "project", dotCodexFolder: `${home}/conversation/.codex` };
+      const run = Effect.fn(function* (layers: ReadonlyArray<Schema.Json>) {
+        yield* fs.writeFileString(`${home}/layers.json`, jsonKey(layers));
+        return yield* turn(brain, Option.none(), there).pipe(Effect.provide(live), Effect.result);
+      });
+      yield* fs.makeDirectory(`${home}/conversation/.codex/rules`, { recursive: true });
+      yield* fs.writeFileString(`${home}/conversation/.codex/rules/project.rules`, "");
+      const untrusted = yield* run([system, layer(project, "The project isn't trusted")]);
+      assert.isTrue(Result.isSuccess(untrusted), "Codex loads no rules of an untrusted project");
+      const trusted = yield* run([system, layer(project)]);
+      assert(Result.isFailure(trusted));
+      yield* fs.makeDirectory(`${home}/system/rules`, { recursive: true });
+      yield* fs.writeFileString(`${home}/system/rules/readme.md`, "");
+      const documented = yield* run([system]);
+      assert.isTrue(Result.isSuccess(documented));
+      yield* fs.writeFileString(`${home}/system/rules/default.rules`, "");
+      const refused = yield* run([system]);
+      assert(Result.isFailure(refused));
+      assert.include(
+        refused.failure.message,
+        `Codex has rules in ${home}/system/rules, which can run commands outside its sandbox.`,
+      );
+      const entries = yield* log;
+      const threads = entries.filter(({ method }) => method === "thread/start");
+      assert.lengthOf(threads, 2, "a refused turn starts no thread");
     }).pipe(
       Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.provideService(HostLoginLock, { withLock: () => (effect) => effect }),

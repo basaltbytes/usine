@@ -47,7 +47,7 @@ export const hostPlacementLayer = (options: HostPlacementOptions) =>
       const environment = yield* allowlistedEnvironment(HOST_ENVIRONMENT_ALLOWLIST);
       const { brainUnavailable, open } = yield* processSeats({
         ...options,
-        environment,
+        environment: () => Effect.succeed(environment),
         placement: "orchestrator",
         tools: "all",
       });

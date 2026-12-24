@@ -324,6 +324,7 @@ it.live(
         meetsMinimum: true,
         signedIn: false,
         signIn: Option.none(),
+        problem: Option.none(),
         models: [],
       });
       yield* link.send({ _tag: "HarnessesChecked", harnesses: [report] });

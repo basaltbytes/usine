@@ -13,7 +13,7 @@ import {
   type SupervisorTools,
   SupervisorUnavailable,
 } from "@usine/agents/supervisor";
-import type { BrainSpec } from "@usine/core/agent/brain";
+import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { WorkerName } from "@usine/core/worker";
 import { Cache, Effect, Exit, FileSystem, Option, Result } from "effect";
 import { harnessDefaults } from "../child-environment.ts";
@@ -28,8 +28,10 @@ export interface ProcessSeatOptions {
   readonly worker: WorkerName;
   /** The directory that holds each conversation's working directory. */
   readonly root: string;
-  /** The harness's complete environment, without usine's defaults. */
-  readonly environment: Readonly<Record<string, string>>;
+  /** Returns the complete environment of a harness here, without usine's defaults. */
+  readonly environment: (
+    harness: Harness,
+  ) => Effect.Effect<Readonly<Record<string, string>>, SupervisorUnavailable>;
   readonly placement: SupervisorRolePlacement;
   readonly tools: SupervisorTools;
 }
@@ -69,9 +71,7 @@ export const processSeats = Effect.fn("SupervisorProcess.make")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const harnesses = yield* Harnesses;
-  const probe = agentsHarnessProbe(harnesses, LocalProcess.make(), options.environment, {
-    placement: options.placement === "computer" ? "computer" : "local",
-  });
+  const placement = options.placement === "computer" ? "computer" : "local";
 
   const check = Effect.fn("SupervisorProcess.check")(function* (brain: BrainSpec) {
     yield* Effect.annotateCurrentSpan({
@@ -88,11 +88,14 @@ export const processSeats = Effect.fn("SupervisorProcess.make")(function* (
     );
     if (Result.isFailure(admitted))
       return Option.some(SupervisorUnavailable.make({ message: admitted.failure.message }));
-    const readiness = yield* probe(brain, {
-      worker: options.worker,
-      machine: Option.none(),
-      modelPolicy: "refuse-unlisted",
-    }).pipe(
+    const readiness = yield* options.environment(brain.harness).pipe(
+      Effect.flatMap((environment) =>
+        agentsHarnessProbe(harnesses, LocalProcess.make(), environment, { placement })(brain, {
+          worker: options.worker,
+          machine: Option.none(),
+          modelPolicy: "refuse-unlisted",
+        }),
+      ),
       Effect.map((result) =>
         result._tag === "HarnessReady" ? Option.none<string>() : Option.some(result.message),
       ),
@@ -126,6 +129,7 @@ export const processSeats = Effect.fn("SupervisorProcess.make")(function* (
       harness: request.harness,
       sources: request.sources.length,
     });
+    const environment = yield* options.environment(request.harness);
     const key = conversationKey(request.conversation);
     yield* Effect.acquireRelease(
       Effect.suspend(() => {
@@ -201,7 +205,7 @@ export const processSeats = Effect.fn("SupervisorProcess.make")(function* (
       host: LocalProcess.make(),
       worker: options.worker,
       cwd: WorkingDirectory.make(cwd),
-      environment: { ...options.environment, ...harnessDefaults },
+      environment: { ...environment, ...harnessDefaults },
       credential: "host-login",
       placement: options.placement,
       tools: options.tools,

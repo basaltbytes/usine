@@ -23,6 +23,7 @@ const report = (signIn: string) =>
     meetsMinimum: true,
     signedIn: true,
     signIn: Option.some(SignInLabel.make(signIn)),
+    problem: Option.none(),
     models: [],
   });
 const sighting = (member: GitHubUserId, name: string, minute: number, signIn = "Claude Max") => ({

@@ -174,14 +174,16 @@ const sandboxBaseUrlOverride = (environment: CodexClient["environment"]) => {
 };
 
 /**
- * The overrides on a member's computer: Codex starts in its read-only sandbox, and nothing that
- * the member configured runs a command outside it. Their sign-in stays in the store they chose.
+ * The overrides on a member's computer: Codex starts in its read-only sandbox, and the computer's
+ * system configuration, which applies in every Codex home, starts no hook, notification, or web
+ * search outside it. The skills in the member's home folder aren't listed.
  */
 const confinedConfigArgs: ReadonlyArray<string> = [
   'sandbox_mode="read-only"',
   'web_search="disabled"',
   "features.hooks=false",
   "notify=[]",
+  "skills.include_instructions=false",
 ].flatMap((override) => ["-c", override]);
 
 const appServerArgs = (client: CodexClient) => [
@@ -194,9 +196,7 @@ const appServerArgs = (client: CodexClient) => [
   ...(client.confined === true ? confinedConfigArgs : ["-c", 'sandbox_mode="danger-full-access"']),
   ...codexConfigArgs,
   ...sandboxBaseUrlOverride(client.environment),
-  ...(client.host._tag === "LocalProcess" && client.confined !== true
-    ? ["-c", 'cli_auth_credentials_store="file"']
-    : []),
+  ...(client.host._tag === "LocalProcess" ? ["-c", 'cli_auth_credentials_store="file"'] : []),
 ];
 
 /**

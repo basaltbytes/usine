@@ -5,10 +5,20 @@ import { catalog, HarnessCatalog } from "@usine/agents/harness";
 import { Harnesses, type HarnessRuntime, type ProbeTarget } from "@usine/agents/harness/node";
 import { SeatRequest } from "@usine/agents/supervisor";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
-import { HarnessReady } from "@usine/core/agent/capability";
+import { HarnessReady, HarnessUnavailableError } from "@usine/core/agent/capability";
 import { AgentSessionId } from "@usine/core/agent/session";
 import { HarnessReport } from "@usine/core/computer";
-import { ConfigProvider, Effect, Exit, Fiber, FileSystem, Option, Schedule, Scope } from "effect";
+import {
+  ConfigProvider,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Option,
+  Ref,
+  Schedule,
+  Scope,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { makeComputerSeats } from "../../src/supervisor/supervisor.ts";
 
@@ -35,14 +45,18 @@ const billed = {
   CLAUDE_CODE_OAUTH_TOKEN: "billed",
 };
 
-/** A Claude Code runtime that records each target it checks. Its sessions are never opened. */
-const checking = (targets: Array<ProbeTarget>) => {
+/**
+ * A Claude Code runtime that records each target it checks, and prepares its environment with
+ * `prepare`. Its sessions are never opened.
+ */
+const checking = (targets: Array<ProbeTarget>, prepare?: HarnessRuntime["computerEnvironment"]) => {
   const unused = () => Effect.die("The seat opens no session");
   const runtime: HarnessRuntime = {
     id: claude,
     open: unused,
     complete: unused,
     stop: unused,
+    computerEnvironment: prepare,
     preflight: (_brain, target) =>
       Effect.sync(() => {
         targets.push(target);
@@ -59,6 +73,7 @@ const checking = (targets: Array<ProbeTarget>) => {
           meetsMinimum: true,
           signedIn: false,
           signIn: Option.none(),
+          problem: Option.none(),
           models: [],
         });
       }),
@@ -86,9 +101,13 @@ const seatsWith = (
   env: Record<string, string>,
   targets: Array<ProbeTarget>,
   binaries: ReadonlyMap<Harness, string> = new Map(),
+  prepare?: HarnessRuntime["computerEnvironment"],
 ) =>
   makeComputerSeats({ root, binaries }).pipe(
-    Effect.provide([checking(targets), ConfigProvider.layer(ConfigProvider.fromEnv({ env }))]),
+    Effect.provide([
+      checking(targets, prepare),
+      ConfigProvider.layer(ConfigProvider.fromEnv({ env })),
+    ]),
   );
 
 describe("the supervisor on a member's computer", () => {
@@ -135,6 +154,43 @@ describe("the supervisor on a member's computer", () => {
           ["computer", "host-login", "read"],
         );
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("runs a harness with the environment that it prepared, and never with another", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "computer-" });
+      const targets: Array<ProbeTarget> = [];
+      const broken = yield* Ref.make(false);
+      const seats = yield* seatsWith(
+        root,
+        { HOME: "/home/ada", SHELL: `${root}/missing-shell`, PATH: "/usr/bin:/bin" },
+        targets,
+        new Map(),
+        ({ directory, environment }) =>
+          Effect.flatMap(Ref.get(broken), (fails) =>
+            fails
+              ? HarnessUnavailableError.make({
+                  harness: claude,
+                  capability: "login",
+                  message: "The folder is gone",
+                })
+              : Effect.succeed({ ...environment, OWN: directory }),
+          ),
+      );
+      const seat = yield* Effect.scoped(seats.open(request));
+      yield* seats.brainUnavailable(brain);
+      yield* seats.inspect;
+      assert.lengthOf(targets, 2);
+      for (const { environment } of [seat, ...targets])
+        assert.strictEqual(environment["OWN"], `${root}/harnesses/claude`);
+      yield* Ref.set(broken, true);
+      const refused = yield* seats.open(request).pipe(Effect.scoped, Effect.flip);
+      assert.strictEqual(refused.message, "The folder is gone");
+      const reports = yield* seats.inspect;
+      assert.lengthOf(reports, 0);
+      assert.lengthOf(targets, 2, "no process of the harness starts");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect("uses this process's PATH when the login shell hangs", () =>

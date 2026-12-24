@@ -17,10 +17,7 @@ export interface CodexClient {
   readonly environment: Readonly<Record<string, string>>;
   /** The local or remote host on which to start the app-server process. */
   readonly host: ChildHost;
-  /**
-   * Whether Codex starts in its own read-only sandbox, without the member's hooks and with the
-   * sign-in store that they configured, as on a member's computer.
-   */
+  /** Whether Codex starts in its own read-only sandbox, as on a member's computer. */
   readonly confined?: boolean;
   /** Incoming frame bound for roles that protect the orchestrator host. */
   readonly protocolFrameMib?: MessageSizeMib | undefined;

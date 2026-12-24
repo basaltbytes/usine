@@ -36,6 +36,7 @@ export const reportOf = (signIn: string) =>
     meetsMinimum: true,
     signedIn: true,
     signIn: Option.some(SignInLabel.make(signIn)),
+    problem: Option.none(),
     models: [],
   });
 
