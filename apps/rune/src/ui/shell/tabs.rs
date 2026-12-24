@@ -1,6 +1,6 @@
 //! The tabs in the toolbar row, and the menu of one of them.
 
-use rune::{Cx, El, Icon, PointerPress, Tx, el};
+use rune::{Cx, El, PointerPress, Tx, el};
 use rune_kit::shell::{TabItem, TabOrientation, TabOverflow, TabReorder, TabStrip};
 use rune_kit::{
     ControlSize, IconButton, IconButtonVariant, MenuItem, context_menu, shell::TabDensity,
@@ -81,8 +81,10 @@ fn item<'a>(
         .icon(state.tab_icon(id))
         .closable(several)
         .pulse(tab.rings)
-        .marked(lit)
-        .decorate(move |el: El, _: TabDensity| {
+        .marked(lit);
+    // The only tab can't close, so its menu would be empty.
+    if several {
+        item = item.decorate(move |el: El, _: TabDensity| {
             let el =
                 el.on_secondary_press(move |s: &mut AppState, at: PointerPress, _: &mut Tx| {
                     s.close_menus();
@@ -90,6 +92,7 @@ fn item<'a>(
                 });
             context_menu(menu_key(id), el, None).build_trigger(&theme.kit)
         });
+    }
     if state.tab_unsaved(id) {
         item = item.help_detail("Unsaved changes");
     }
@@ -131,30 +134,23 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
     let Some(at) = state.workspace.position(id) else {
         return;
     };
-    let item = |label: &str, glyph: Option<&'static Icon>, access: char, command: CommandId| {
+    let item = |label: &str, access: char, command: CommandId| {
         let call = command.on(tab_target(at));
-        let item = MenuItem::new(label)
+        MenuItem::new(label)
             .key(label.to_lowercase().replace(' ', "-"))
             .access_key(access)
             .shortcut(access.to_ascii_uppercase().to_string())
             .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.workspace.menu = None;
                 s.run_command(call.clone(), tx);
-            });
-        match glyph {
-            Some(glyph) => item.icon(glyph),
-            None => item,
-        }
+            })
     };
-    let count = state.workspace.len();
-    let mut menu = context_menu(menu_key(id), el(), Some(press)).label(state.tab_title(id));
-    if count > 1 {
-        menu = menu
-            .item(item("Close", Some(&icons::CLOSE), 'c', ids::TAB_CLOSE))
-            .item(item("Close others", None, 'o', ids::TAB_CLOSE_OTHERS));
-    }
-    if at + 1 < count {
-        menu = menu.item(item("Close to the right", None, 'r', ids::TAB_CLOSE_RIGHT));
+    let mut menu = context_menu(menu_key(id), el(), Some(press))
+        .label(state.tab_title(id))
+        .item(item("Close", 'c', ids::TAB_CLOSE))
+        .item(item("Close others", 'o', ids::TAB_CLOSE_OTHERS));
+    if at + 1 < state.workspace.len() {
+        menu = menu.item(item("Close to the right", 'r', ids::TAB_CLOSE_RIGHT));
     }
     menu.min_width(MENU_WIDTH)
         .on_close(|s: &mut AppState| s.workspace.menu = None)

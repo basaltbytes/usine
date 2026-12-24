@@ -570,3 +570,19 @@ fn a_dragged_tab_lands_where_it_is_dropped() {
     expected.insert(2, moved);
     assert_eq!(pages(&rt.state), expected);
 }
+
+/// Catches an empty menu on the only tab, which can't close.
+#[test]
+fn only_a_tab_that_can_close_has_a_menu() {
+    for (scene, opens) in [("tabs", true), ("tabs-one", false)] {
+        let (mut rt, _rx) = open(scene, 860.0, |_| {});
+        let tab = rt.state.workspace.tab_at(0).expect("a tab");
+        let (x, y) = rt.find(&format!("t-{tab}")).expect("the tab");
+        rt.pointer_move(x, y);
+        rt.button_down(x, y, PointerButton::Secondary);
+        rt.button_up(x, y, PointerButton::Secondary);
+        settle(&mut rt);
+        assert_eq!(rt.state.workspace.menu.is_some(), opens, "{scene}");
+        assert_eq!(on_screen(&rt, "Close others"), opens, "{scene}");
+    }
+}
