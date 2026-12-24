@@ -298,9 +298,10 @@ impl AppState {
             BackendEvent::RunAgainFinished {
                 item_key,
                 run_id,
+                project,
                 result,
                 open_on_claim,
-            } => self.on_run_again_finished(item_key, run_id, result, open_on_claim),
+            } => self.on_run_again_finished(item_key, run_id, project, result, open_on_claim),
             BackendEvent::ConfigurationLoaded(config) => {
                 self.configuration = Some(config);
                 self.loops_ui

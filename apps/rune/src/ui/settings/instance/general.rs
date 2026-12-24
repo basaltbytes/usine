@@ -7,7 +7,8 @@ use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::ConfigurationCapabilitiesView;
 
 use super::serialize::{string_field_from_value, value_at};
-use crate::state::{AppState, Route};
+use crate::commands::ids;
+use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, compact_empty_state};
 use crate::ui::markdown::sanitize_key_segment;
@@ -428,7 +429,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
                 .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                    s.request_navigate_tx(Route::Plugins, tx);
+                    s.follow_link_at_once(ids::NAV_PLUGINS, tx);
                 })
                 .build(&theme.kit)
                 .key("instance-open-plugins-link"),

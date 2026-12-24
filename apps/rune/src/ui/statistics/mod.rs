@@ -24,6 +24,8 @@ use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
 use usine_rune_core::api::types::{StatisticsView, StatisticsWindow, UntimedTasksView};
 use usine_rune_core::commands::AppCommand;
 
+#[cfg(test)]
+pub(crate) use crate::ui::statistics::charts::scatter_point_px;
 pub(crate) use crate::ui::statistics::charts::{
     CachedScatterPlot, ScatterContextFingerprint, ScatterFingerprint, ScatterPlotData,
 };

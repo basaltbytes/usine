@@ -7,9 +7,9 @@ use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar, TextInput};
 use usine_rune_core::api::types::RepositoryConfigView;
 use usine_rune_core::commands::AppCommand;
 
-use crate::commands::ids;
 use crate::commands::page::{self, PageControl};
-use crate::state::{AppState, Route};
+use crate::commands::{ids, repository_target};
+use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
     Callout, compact_empty_state, nested_standard_card, repository_mark_with_pixels, surface_card,
@@ -397,7 +397,7 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
     } else {
         let mut list = col().w_full().gap(6.0);
         for repo in unassigned {
-            let repo_name = repo.name.clone();
+            let command = repository_target(None, &repo.name);
             let safe_repo = sanitize_key_segment(&repo.name);
             let mut tags_row = row().gap(6.0).center_y().flex_wrap();
             for tag in &repo.tags {
@@ -415,10 +415,8 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
                 .hover_fill(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .focusable(true)
-                .on_press(move |s: &mut AppState| {
-                    s.request_navigate(Route::InstanceRepository {
-                        repository: repo_name.clone(),
-                    });
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    s.follow_link(command.clone(), tx);
                 })
                 .child(
                     row()

@@ -5,12 +5,12 @@ use serde_json::json;
 use usine_rune_core::api::types::{
     ATTACHMENT_LIMIT, AttachmentUpload, AuthMember, Can, ConversationMessageView,
     ConversationRecord, ConversationStatusView, ConversationView, InstanceCan,
-    MAX_ATTACHMENT_BYTES, TurnView, Uploads,
+    MAX_ATTACHMENT_BYTES, Message, TurnView, Uploads,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 
 use super::short_anchor_reference;
-use crate::state::{AppState, Route};
+use crate::state::{AppState, ConversationPanelView, Route};
 use crate::ui::view;
 
 #[test]
@@ -80,6 +80,7 @@ fn conversation_thread_virtualizes_80_turns_and_preserves_scroll_anchor_with_zer
             reply: reply_seq.to_string(),
             queued_at: "2026-12-08T21:00:00Z".to_owned(),
             state: json!({ "_tag": "Succeeded" }),
+            notice: None,
         });
     }
 
@@ -189,6 +190,7 @@ fn conversation_thread_virtualizes_80_turns_and_preserves_scroll_anchor_with_zer
             reply: "pending".to_owned(),
             queued_at: "2026-12-08T21:31:00Z".to_owned(),
             state: json!({ "_tag": "Running" }),
+            notice: None,
         });
     }
     rt.invalidate();
@@ -272,6 +274,7 @@ fn check_pending_turn(order: DeliveryOrder) {
             reply: reply_seq.to_string(),
             queued_at: "2026-12-08T21:00:00Z".to_owned(),
             state: json!({ "_tag": "Succeeded" }),
+            notice: None,
         });
     }
 
@@ -367,6 +370,7 @@ fn check_pending_turn(order: DeliveryOrder) {
             reply: "6".to_owned(),
             queued_at: "2026-12-08T21:00:50Z".to_owned(),
             state: json!({ "_tag": "Succeeded" }),
+            notice: None,
         });
     }
 
@@ -432,6 +436,50 @@ fn check_pending_turn(order: DeliveryOrder) {
     assert!(rt.find("conv-turn-pending_8").is_none());
     assert!(rt.find("conv-turn-turn-4").is_some());
     assert_eq!(rt.paint_keep_mismatches(), 0);
+}
+
+#[test]
+fn a_notice_that_arrives_alone_shows_above_the_prompt_of_its_turn() {
+    let notice = "The supervisor started a new session. Earlier messages were sent again, without tool results.";
+    // Only the panel keeps its rows between frames: a page builds them again for its commands.
+    for prefix in ["page", "panel"] {
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-conv-restarted"), None);
+        crate::ui::scenes::detail::scene_conversations(&mut state);
+        if prefix == "panel" {
+            state.route = Route::Overview;
+            state.conversation_panel.open = true;
+            state.conversation_panel.view = ConversationPanelView::Thread("conv-1".to_owned());
+        }
+        let mut rt = Runtime::new(state, view, (1360.0, 1400.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find(&format!("{prefix}-prompt-turn-2")).is_some());
+        assert!(rt.find(&format!("{prefix}-turn-notice-turn-2")).is_none());
+
+        let conversation = rt.state.active_conversation.as_mut().expect("conversation");
+        conversation.turns.last_mut().expect("turn").notice = Some(Message {
+            code: "conversation.session_restarted".to_owned(),
+            message: notice.to_owned(),
+            ..Message::default()
+        });
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let (_, notice_y) = rt
+            .find(&format!("{prefix}-turn-notice-turn-2"))
+            .unwrap_or_else(|| panic!("no notice line in the {prefix}"));
+        let (_, prompt_y) = rt
+            .find(&format!("{prefix}-prompt-turn-2"))
+            .expect("prompt of the turn");
+        assert!(notice_y < prompt_y, "{notice_y} must be above {prompt_y}");
+        assert!(rt.find(&format!("{prefix}-turn-notice-turn-1")).is_none());
+        assert!(
+            rt.elements()
+                .into_iter()
+                .any(|element| element.text.as_deref() == Some(notice))
+        );
+    }
 }
 
 const PNG_1X1: &[u8] = &[

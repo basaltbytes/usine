@@ -2,8 +2,8 @@ use rune::TextEdit;
 use serde_json::json;
 
 use super::*;
-use crate::state::{ConversationPanelView, ScopeFilter};
-use crate::ui::tests::sample_conversation_view;
+use crate::state::ScopeFilter;
+use crate::ui::tests::{run, sample_conversation_view};
 
 /// Presses the secondary button on the element keyed `key`.
 fn open_menu(rt: &mut Runtime<AppState>, key: &str) {
@@ -92,8 +92,7 @@ fn archive_in_the_menu_of_a_row_takes_it_out_at_once_and_a_refusal_puts_it_back(
     ] {
         let (mut rt, mut rx) = mount("sidebar");
         if prefix == INBOX {
-            rt.state
-                .open_conversation_panel(ConversationPanelView::Inbox);
+            rt.state.toggle_conversation_panel();
             refresh(&mut rt);
         }
         let row = format!("{prefix}conv-4");
@@ -183,8 +182,7 @@ fn a_row_of_either_list_shows_its_archive_button_under_the_pointer() {
     ] {
         let (mut rt, mut rx) = mount("sidebar");
         if prefix == INBOX {
-            rt.state
-                .open_conversation_panel(ConversationPanelView::Inbox);
+            rt.state.toggle_conversation_panel();
             refresh(&mut rt);
         }
         let row = format!("{prefix}conv-3");
@@ -207,8 +205,7 @@ fn a_row_of_either_list_shows_its_archive_button_under_the_pointer() {
 #[test]
 fn the_arrow_keys_show_the_archive_button_of_the_inbox_row_they_mark() {
     let (mut rt, _rx) = mount("sidebar");
-    rt.state
-        .open_conversation_panel(ConversationPanelView::Inbox);
+    rt.state.toggle_conversation_panel();
     refresh(&mut rt);
     keyboard::press(&mut rt, Key::Down);
     refresh(&mut rt);
@@ -250,8 +247,7 @@ fn the_inbox_shares_the_filter_and_its_keys_follow_the_listed_rows() {
         state.run_command(ids::CONVERSATION_FILTER_PROJECT.on("instance"), tx);
     });
     refresh(&mut rt);
-    rt.state
-        .open_conversation_panel(ConversationPanelView::Inbox);
+    rt.state.toggle_conversation_panel();
     refresh(&mut rt);
     assert_eq!(listed(&rt, INBOX), ["conv-2", "conv-4"]);
     for key in [Key::Down, Key::Down, Key::Enter] {
@@ -376,8 +372,7 @@ fn the_palette_archives_the_conversation_of_the_page_or_of_the_panel() {
     for in_panel in [false, true] {
         let (mut rt, mut rx) = mount("sidebar");
         if in_panel {
-            rt.state
-                .open_conversation_panel(ConversationPanelView::Inbox);
+            rt.state.toggle_conversation_panel();
             refresh(&mut rt);
             click(&mut rt, "panel-conv-row-conv-2");
         } else {
@@ -393,8 +388,7 @@ fn the_palette_archives_the_conversation_of_the_page_or_of_the_panel() {
 
     // The panel's conversation is out of reach once the palette that closed it is closed too.
     let (mut rt, mut rx) = mount("sidebar");
-    rt.state
-        .open_conversation_panel(ConversationPanelView::Thread("conv-2".to_owned()));
+    run(&mut rt.state, ids::SUPERVISOR_OPEN.on("conv-2"));
     refresh(&mut rt);
     command(&mut rt, 'k');
     command(&mut rt, 'k');

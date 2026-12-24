@@ -15,10 +15,9 @@ pub(super) fn mount_entity_leave_guard_dialog(
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) {
-    let Some((slot, pending)) = state.held_navigation() else {
+    let Some(slot) = state.held_editor() else {
         return;
     };
-    let pending = pending.clone();
 
     let footer = dialog_footer(vec![
         Button::new("Stay")
@@ -30,12 +29,7 @@ pub(super) fn mount_entity_leave_guard_dialog(
         Button::new("Discard & leave")
             .variant(ButtonVariant::Danger)
             .control_size(ControlSize::Regular)
-            .on_press(move |s: &mut AppState| {
-                let ed = s.editor_mut(slot);
-                ed.dirty = false;
-                ed.leave_guard = None;
-                s.open_destination(pending.clone());
-            })
+            .on_press(AppState::discard_and_leave)
             .build(&theme.kit)
             .key("entity-leave-guard-discard-btn"),
     ]);

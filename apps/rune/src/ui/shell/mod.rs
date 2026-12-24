@@ -221,7 +221,7 @@ pub(crate) fn dialog_open(state: &AppState) -> bool {
 
 /// Returns whether one of the dialogs and forms that the palette does not replace is open.
 pub(crate) fn dialog_blocks_palette(state: &AppState) -> bool {
-    state.held_navigation().is_some()
+    state.held_editor().is_some()
         || state.loops_ui.leave_guard.is_some()
         || state.pending_operation_confirm.is_some()
         || state.need_details_id.is_some()
@@ -234,7 +234,7 @@ pub(crate) fn dialog_blocks_palette(state: &AppState) -> bool {
 }
 
 fn dismiss_shell_dialog(state: &mut AppState) -> bool {
-    if let Some((slot, _)) = state.held_navigation() {
+    if let Some(slot) = state.held_editor() {
         state.editor_mut(slot).leave_guard = None;
         return true;
     }

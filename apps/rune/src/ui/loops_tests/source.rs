@@ -14,7 +14,7 @@ use crate::state::{AppState, EditorSlot, EntityEditorState, PendingConnectionSwi
 use crate::ui::live_clock::poll_live_timers;
 use crate::ui::loops::LoopsViewMode;
 use crate::ui::on_key;
-use crate::ui::tests::shortcut;
+use crate::ui::tests::{open_page, run, shortcut};
 
 const LOOP: &str = "core/implement";
 const AGENT: &str = "coding-agent";
@@ -250,7 +250,7 @@ fn leaving_during_a_save_waits_for_the_server() {
         paste(&mut rt, TEXTAREA, NEXT_EDIT);
         assert_eq!(rt.state.loops_ui.source.source_input.text, LOOP_EDIT);
         let loops = rt.state.route.clone();
-        rt.update(|s, _| s.request_navigate(Route::Overview));
+        rt.update(|s, _| open_page(s, Route::Overview));
         rt.frame(0.1);
         assert_eq!(rt.state.route, loops);
         assert!(rt.find(STAY).is_some());
@@ -269,8 +269,26 @@ fn leaving_during_a_save_waits_for_the_server() {
     let (mut rt, _rx, _, sent) = leave_during_save();
     apply(&mut rt, saved("loop", LOOP, &sent));
     assert_eq!(rt.state.route, Route::Overview);
-    assert!(rt.state.held_navigation().is_none());
+    assert!(rt.state.held_editor().is_none());
     assert!(is_closed(&rt.state.loops_ui.source));
+}
+
+/// Catches a command for another loop that closes the source before the server answers its save, or
+/// that is lost once the save succeeds.
+#[test]
+fn opening_another_loop_during_a_save_waits_for_the_server() {
+    let (mut rt, mut rx) = build_loops_runtime("loops-source");
+    paste(&mut rt, TEXTAREA, LOOP_EDIT);
+    let (.., sent) = save(&mut rt, &mut rx, SAVE);
+    rt.update(|s, _| run(s, "loop.open:core/review"));
+    rt.frame(0.1);
+    assert!(rt.find(STAY).is_some());
+    assert_eq!(rt.state.loops_ui.source.source_input.text, LOOP_EDIT);
+
+    apply(&mut rt, saved("loop", LOOP, &sent));
+    assert!(is_closed(&rt.state.loops_ui.source));
+    let drawer = rt.state.loops_ui.drawer_loop.as_deref();
+    assert_eq!(drawer, Some("core/review"));
 }
 
 /// Catches a settings page that keeps the operator while its save is pending.
@@ -280,20 +298,20 @@ fn leaving_a_settings_page_doesnt_wait_for_its_save() {
     rt.update(|s, _| s.loops_ui.source.reset());
     show(&mut rt, &agent_page());
     save(&mut rt, &mut rx, SAVE_AGENT);
-    rt.update(|s, _| s.request_navigate(Route::Overview));
+    rt.update(|s, _| open_page(s, Route::Overview));
     assert_eq!(rt.state.route, Route::Overview);
 }
 
 /// Leaves **Loops** and discards the edits, then opens the source of the loop again.
 fn leave_and_reopen(rt: &mut Runtime<AppState>) {
     let loops = rt.state.route.clone();
-    rt.update(|s, _| s.request_navigate(Route::Overview));
+    rt.update(|s, _| open_page(s, Route::Overview));
     rt.frame(0.1);
     if rt.find(DISCARD).is_some() {
         click_key(rt, DISCARD);
     }
     assert_eq!(rt.state.route, Route::Overview);
-    rt.update(|s, _| s.request_navigate(loops));
+    rt.update(|s, _| open_page(s, loops));
     open(rt, EditorSlot::LoopSource, "loop", LOOP);
     rt.frame(0.1);
     rt.settle_all();
@@ -327,12 +345,12 @@ fn a_late_save_keeps_the_next_draft() {
         keeps_next_edit(&rt);
 
         let (mut rt, _rx, old) = reopened();
-        rt.update(|s, _| s.request_navigate(Route::Overview));
+        rt.update(|s, _| open_page(s, Route::Overview));
         rt.frame(0.1);
         apply(&mut rt, result("loop", LOOP, &old));
         keeps_next_edit(&rt);
         assert!(rt.find(STAY).is_some());
-        assert!(rt.state.held_navigation().is_some());
+        assert!(rt.state.held_editor().is_some());
 
         let (mut rt, mut rx, old) = reopened();
         let (.., next) = save(&mut rt, &mut rx, SAVE);
@@ -398,12 +416,12 @@ fn a_late_deletion_keeps_the_next_draft() {
         let old = delete(&mut rt, &mut rx);
         leave_and_reopen(&mut rt);
         paste(&mut rt, TEXTAREA, NEXT_EDIT);
-        rt.update(|s, _| s.request_navigate(Route::Overview));
+        rt.update(|s, _| open_page(s, Route::Overview));
         rt.frame(0.1);
         apply(&mut rt, deleted(&old, refused));
         keeps_next_edit(&rt);
         assert!(rt.state.loops_ui.source.write_error.is_none());
-        assert!(rt.state.held_navigation().is_some());
+        assert!(rt.state.held_editor().is_some());
     }
 
     let (mut rt, mut rx) = build_loops_runtime("loops-source");
@@ -440,13 +458,13 @@ fn back_asks_before_it_closes_an_edited_source() {
     rt.frame(0.1);
     let back = |rt: &mut Runtime<AppState>| {
         click_key(rt, "loop-source-back");
-        assert!(rt.state.held_navigation().is_some());
+        assert!(rt.state.held_editor().is_some());
         assert!(rt.find(STAY).is_some());
     };
     let kept = |rt: &mut Runtime<AppState>| {
         rt.frame(0.1);
         rt.settle_all();
-        assert!(rt.state.held_navigation().is_none());
+        assert!(rt.state.held_editor().is_none());
         assert!(rt.find(TEXTAREA).is_some());
         assert_eq!(rt.state.loops_ui.source.source_input.text, LOOP_EDIT);
     };
@@ -479,13 +497,13 @@ fn back_asks_before_it_closes_an_edited_source() {
 fn a_source_closes_with_its_page() {
     let (mut rt, _rx) = build_loops_runtime("loops-source");
     let loops = rt.state.route.clone();
-    rt.update(|s, _| s.request_navigate(loops.clone()));
+    rt.update(|s, _| open_page(s, loops.clone()));
     assert!(is_closed(&rt.state.loops_ui.source));
 
     let (mut rt, _rx) = build_loops_runtime("loops-source");
     rt.update(|s, _| {
         edit(&mut s.loops_ui.source, LOOP_EDIT);
-        s.request_navigate(Route::Overview);
+        open_page(s, Route::Overview);
     });
     rt.frame(0.1);
     assert_eq!(rt.state.route, loops);

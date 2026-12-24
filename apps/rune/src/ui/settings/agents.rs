@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use usine_rune_core::api::types::{AgentConfigSummary, ConfigurationCapabilitiesView};
 
 use inspector::effort_tone;
-pub(crate) use inspector::{entries as inspector_entries, open_loop};
+pub(crate) use inspector::{entries as inspector_entries, loop_project_target};
 pub use list::list_view;
 
 const FALLBACK_EFFORTS: &[&str] = &["off", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -326,6 +326,7 @@ mod tests {
 
     use super::{build_agent_json, detail_view, list_view};
     use crate::state::{AppState, Route};
+    use crate::ui::tests::open_page;
 
     fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
         let mut out = Vec::new();
@@ -717,8 +718,8 @@ mod tests {
         };
 
         submit(&mut rt, "alpha");
-        rt.state.request_navigate(Route::Overview);
-        rt.state.request_navigate(Route::Agents);
+        open_page(&mut rt.state, Route::Overview);
+        open_page(&mut rt.state, Route::Agents);
         rt.invalidate();
         rt.frame(0.1);
         submit(&mut rt, "beta");

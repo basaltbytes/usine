@@ -1,5 +1,6 @@
 use super::{ensure_project_object, form_project_name, form_project_repositories};
-use crate::state::{AppState, Route};
+use crate::commands::{ids, repository_target};
+use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     compact_empty_state, mono_chip, repository_mark_with_pixels, surface_card,
@@ -8,7 +9,7 @@ use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     fact_row, field_block, field_divider, field_problem, settings_card, status_pill,
 };
-use rune::{Cursor, El, TextEdit, col, icon, row, text};
+use rune::{Cursor, El, TextEdit, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, TextInput};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -320,8 +321,8 @@ pub(super) fn identity_and_repos_card(
                             .icon(&icons::GEAR)
                             .variant(ButtonVariant::Ghost)
                             .control_size(ControlSize::Small)
-                            .on_press(|s: &mut AppState| {
-                                s.request_navigate(Route::InstanceSettings);
+                            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                                s.follow_link(ids::NAV_SETTINGS, tx);
                             })
                             .build(&theme.kit)
                             .key(format!("project-register-repos-link-{safe_id}")),
@@ -490,8 +491,7 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
             .child(field_divider(theme));
         for (idx, repo) in repos.iter().enumerate() {
             let safe_repo = sanitize_key_segment(&repo.name);
-            let target_project = project.to_owned();
-            let target_repo = repo.name.clone();
+            let command = repository_target(Some(project), &repo.name);
 
             let mut tags_row = row().gap(4.0).flex_wrap().center_y();
             if repo.tags.is_empty() {
@@ -564,11 +564,8 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
             .icon(&icons::CHEVRON_RIGHT)
             .variant(ButtonVariant::Ghost)
             .control_size(ControlSize::Small)
-            .on_press(move |s: &mut AppState| {
-                s.request_navigate(Route::ProjectRepository {
-                    project: target_project.clone(),
-                    repository: target_repo.clone(),
-                });
+            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                s.follow_link(command.clone(), tx);
             })
             .build(&theme.kit)
             .key(format!("project-repo-configure-{safe_project}-{safe_repo}"));

@@ -233,6 +233,7 @@ pub fn edit_and_retry_el(
             RunEditIntent::RunAgain => RunActionKind::RunAgain {
                 task: task_text,
                 agent: chosen_agent,
+                project: target.project(s),
             },
         };
         s.send(AppCommand::RunAction {

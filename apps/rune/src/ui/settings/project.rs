@@ -4,12 +4,13 @@ mod lanes;
 mod reorder;
 mod repositories;
 
-use rune::{DragAutoScroll, El, col, row, text};
+use rune::{DragAutoScroll, El, Tx, col, row, text};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use usine_rune_core::api::types::ConfigProjectView;
 use usine_rune_core::flow::{FlowLane, FlowLaneSource, lanes_array_json};
 
+use crate::commands::ids;
 use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::UsineTheme;
 use crate::ui::components::{compact_empty_state, github_label_chip};
@@ -301,9 +302,9 @@ pub fn new_project_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Ve
             let payload = build_project_json(&s.entity_editor.form_value, &proj_id);
             dispatch_entity_save(s, payload);
         },
-        |s: &mut AppState| {
+        |s: &mut AppState, tx: &mut Tx| {
             s.entity_editor.reset();
-            s.request_navigate(Route::Overview);
+            s.follow_link(ids::NAV_OVERVIEW, tx);
         },
         theme,
     );

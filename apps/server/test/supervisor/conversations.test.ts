@@ -21,6 +21,8 @@ import {
   PostedWithToken,
   type PostingCredential,
   posted,
+  restartTurn,
+  startTurn,
   TurnId,
   TurnMember,
 } from "@usine/core/conversation";
@@ -123,6 +125,7 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
       PostedWithToken.make({ tokenId: TokenId.make("stored-token-id") }),
       1,
     );
+    const second = postOf(aliceMember, PostedWithSession.make({}), 2);
     const isUnread = (member: number) =>
       member === alice.id && !reads.some((read) => read.member === member);
     const conversations = Layer.mock(Conversations)({
@@ -157,7 +160,11 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
         }),
       read: () =>
         Effect.succeed(
-          ConversationRecord.make({ conversation, messages: [first.message], turns: [first.turn] }),
+          ConversationRecord.make({
+            conversation,
+            messages: [first.message, second.message],
+            turns: [first.turn, restartTurn(startTurn(second.turn, at), "replayed")],
+          }),
         ),
       upload: (_id, { name, mediaType, data }) =>
         Effect.succeed({
@@ -223,6 +230,9 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
   });
 
 const message = { body: "And then?" };
+const Turns = Schema.fromJsonString(
+  Schema.Struct({ turns: Schema.Array(Schema.Struct({ notice: Schema.Json })) }),
+);
 
 describe("conversations over the operator API", () => {
   it.effect(
@@ -272,6 +282,19 @@ describe("conversations over the operator API", () => {
           body: Option.none(),
         });
         assert.strictEqual(read.status, 200);
+        const { turns } = yield* Schema.decodeEffect(Turns)(read.text);
+        assert.deepStrictEqual(
+          turns.map(({ notice }) => notice),
+          [
+            null,
+            {
+              code: "conversation.session_restarted",
+              data: {},
+              message:
+                "The supervisor started a new session. Earlier messages were sent again, without tool results.",
+            },
+          ],
+        );
         const refused = yield* request(viewer.secret)({
           method: "POST",
           url: "/api/conversations/c-1/messages",

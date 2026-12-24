@@ -265,6 +265,7 @@ export const withPendingPost = (
         reply: defaultFormat,
         queuedAt: at,
         state: Queued.make({}),
+        notice: null,
       },
     ],
   };

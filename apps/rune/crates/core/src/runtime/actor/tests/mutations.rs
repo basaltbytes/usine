@@ -323,6 +323,7 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
         AppCommand::RunAgainUnchanged {
             item_key: None,
             run_id: "r".into(),
+            project: None,
             open_on_claim: true,
             loaded: Some(EditAndRetryRequest {
                 task: "Review".into(),
@@ -492,6 +493,53 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                 sink.snapshot()
             )
         });
+    }
+}
+
+/// Catches a new run that opens in the wrong project, because the reply lost the project of the
+/// command.
+#[tokio::test]
+async fn run_again_replies_with_the_project_of_its_command() {
+    use crate::commands::RunActionKind;
+    use std::time::Duration;
+
+    let project = Some("billing".to_owned());
+    for command in [
+        AppCommand::RunAction {
+            run_id: "r".into(),
+            action: RunActionKind::RunAgain {
+                task: "Review".into(),
+                agent: "reviewer".into(),
+                project: project.clone(),
+            },
+        },
+        AppCommand::RunAgainUnchanged {
+            item_key: None,
+            run_id: "r".into(),
+            project: project.clone(),
+            open_on_claim: true,
+            loaded: Some(crate::api::types::EditAndRetryRequest {
+                task: "Review".into(),
+                agent: "reviewer".into(),
+            }),
+        },
+    ] {
+        let (url, _reads) = hold_reads().await;
+        let sink = Arc::new(RecordingSink::new());
+        let (mut actor, mut internal) = test_actor(sink.clone());
+        actor.client = Some(Arc::new(UsineClient::new_remote(url, "device").unwrap()));
+        actor.dispatch_mutation(command);
+        let finished = tokio::time::timeout(Duration::from_secs(10), internal.recv()).await;
+        assert!(finished.is_ok_and(|event| event.is_some()));
+        let events = sink.snapshot();
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                BackendEvent::RunAgainFinished { project: replied, result: Ok(_), .. }
+                    if *replied == project
+            )),
+            "{events:?}"
+        );
     }
 }
 

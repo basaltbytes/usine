@@ -169,6 +169,7 @@ impl AppState {
         &mut self,
         item_key: Option<String>,
         run_id: String,
+        project: Option<String>,
         result: Result<RunAgainResult, String>,
         open_on_claim: bool,
     ) {
@@ -232,13 +233,12 @@ impl AppState {
                 self.push_toast("Opened a new run".to_owned(), false);
                 if open_on_claim {
                     if matches!(self.route, Route::RunDetail { .. }) {
-                        let project = self.route.active_project().map(ToOwned::to_owned);
                         self.navigate(Route::RunDetail {
                             project,
                             run_id: new_run_id,
                         });
                     } else {
-                        self.open_run_drawer(new_run_id);
+                        self.open_project_run(new_run_id, project);
                     }
                 }
             }

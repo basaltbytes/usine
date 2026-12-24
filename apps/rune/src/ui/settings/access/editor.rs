@@ -2,6 +2,7 @@ use super::{
     MEMBER_ID_INPUT_KEY, normalize_role_for_scope, project_display_name, resolve_binding_draft,
     resolve_member_login, role_label, role_tone, serialize_binding_value, write_binding_draft,
 };
+use crate::commands::ids;
 use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{Pill, compact_empty_state, surface_card};
@@ -11,7 +12,7 @@ use crate::ui::settings::editor::{
     status_pill,
 };
 use crate::ui::settings::tabs::{instance_settings_tabs, project_settings_tabs};
-use rune::{Cursor, El, TextEdit, col, icon, row, text};
+use rune::{Cursor, El, TextEdit, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use usine_rune_core::api::types::PermissionScope;
 
@@ -66,9 +67,7 @@ pub(super) fn binding_create_panel(
             s.entity_editor.form_value = value.clone();
             dispatch_entity_save(s, value);
         },
-        |s: &mut AppState| {
-            s.entity_editor.reset();
-        },
+        |s: &mut AppState, _| s.entity_editor.reset(),
         theme,
     ))
 }
@@ -262,7 +261,9 @@ fn binding_form_body(
                     Button::new("Open Members")
                         .variant(ButtonVariant::Ghost)
                         .control_size(ControlSize::Small)
-                        .on_press(|s: &mut AppState| s.request_navigate(Route::Members))
+                        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                            s.follow_link(ids::NAV_MEMBERS, tx);
+                        })
                         .build(&theme.kit)
                         .key("binding-open-members"),
                 ),

@@ -182,13 +182,19 @@ impl FetchCtx {
             }
             AppCommand::RunAction {
                 run_id,
-                action: RunActionKind::RunAgain { task, agent },
+                action:
+                    RunActionKind::RunAgain {
+                        task,
+                        agent,
+                        project,
+                    },
             } => {
                 plan = self
                     .run_again(
                         run_id,
                         Some(EditAndRetryRequest { task, agent }),
                         None,
+                        project,
                         true,
                     )
                     .await;
@@ -218,11 +224,12 @@ impl FetchCtx {
             AppCommand::RunAgainUnchanged {
                 item_key,
                 run_id,
+                project,
                 open_on_claim,
                 loaded,
             } => {
                 plan = self
-                    .run_again(run_id, loaded, item_key, open_on_claim)
+                    .run_again(run_id, loaded, item_key, project, open_on_claim)
                     .await;
             }
             AppCommand::Intervene {
@@ -510,6 +517,7 @@ impl FetchCtx {
         run_id: String,
         loaded: Option<EditAndRetryRequest>,
         item_key: Option<String>,
+        project: Option<String>,
         open_on_claim: bool,
     ) -> RefreshPlan {
         let request = match loaded {
@@ -545,6 +553,7 @@ impl FetchCtx {
         self.emit(BackendEvent::RunAgainFinished {
             item_key,
             run_id,
+            project,
             result: result.map_err(|err| err.to_string()),
             open_on_claim,
         });

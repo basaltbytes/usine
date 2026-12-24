@@ -779,6 +779,7 @@ mod tests {
         use usine_rune_core::commands::{BackendEvent, ServerPhase};
 
         use crate::state::Route;
+        use crate::ui::tests::open_page;
 
         let mut init = AppState::new(PathBuf::from("/tmp/usine-clock-rt"), None);
         init.server.phase = ServerPhase::Ready;
@@ -901,10 +902,13 @@ mod tests {
             machine: None,
         };
         rt.update(|s, tx| {
-            s.navigate(Route::RunDetail {
-                project: None,
-                run_id: "run-wake-1".to_owned(),
-            });
+            open_page(
+                s,
+                Route::RunDetail {
+                    project: None,
+                    run_id: "run-wake-1".to_owned(),
+                },
+            );
             s.apply_backend_event(
                 BackendEvent::RunLoaded {
                     detail: running_detail.clone(),

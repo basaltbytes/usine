@@ -359,7 +359,7 @@ fn create_entity_panel_probes_name_and_primitives_toggle_and_select() {
                     .font(theme.kit.ty.ui)
                     .color(theme.colors.text),
                 |_| {},
-                |_| {},
+                |_, _| {},
                 theme,
             ))
     }

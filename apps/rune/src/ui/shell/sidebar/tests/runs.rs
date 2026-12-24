@@ -1,3 +1,4 @@
+use crate::ui::tests::open_page;
 use usine_rune_core::api::types::NeedView;
 
 use super::*;
@@ -5,10 +6,13 @@ use super::*;
 #[test]
 fn a_run_of_another_project_opens_under_its_own_project() {
     let (mut rt, _rx) = mount("sidebar");
-    rt.state.navigate(Route::RunDetail {
-        project: Some("core".to_owned()),
-        run_id: "run-142".to_owned(),
-    });
+    open_page(
+        &mut rt.state,
+        Route::RunDetail {
+            project: Some("core".to_owned()),
+            run_id: "run-142".to_owned(),
+        },
+    );
     refresh(&mut rt);
     click(&mut rt, "nav-run-run-31");
     assert_eq!(

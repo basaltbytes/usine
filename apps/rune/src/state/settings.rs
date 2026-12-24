@@ -507,14 +507,14 @@ impl AppState {
         self.send(AppCommand::ProbeConfigurationEntity { kind, identifier });
     }
 
-    /// Returns the editor whose unsaved edits hold a navigation back, and where it goes.
-    pub fn held_navigation(&self) -> Option<(EditorSlot, &Destination)> {
+    /// Returns the editor whose unsaved edits hold a navigation back.
+    pub fn held_editor(&self) -> Option<EditorSlot> {
         EditorSlot::ALL
             .into_iter()
-            .find_map(|slot| Some((slot, self.editor(slot).leave_guard.as_ref()?)))
+            .find(|slot| self.editor(*slot).leave_guard.is_some())
     }
 
-    pub fn open_entity_history(&mut self, route: Route, kind: &str, identifier: &str) {
+    pub(super) fn open_entity_history(&mut self, route: Route, kind: &str, identifier: &str) {
         self.history_ui = HistoryUiState {
             project: route.active_project().map(str::to_owned),
             kind_filter: Some(kind.to_owned()),

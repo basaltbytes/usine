@@ -1,7 +1,6 @@
 use super::*;
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton, Takes};
-use crate::state::ConversationPanelView;
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::stall::NoticeContext;
 use rune::Tx;
@@ -224,10 +223,8 @@ fn need_actions(
                     button("Open conversation")
                         .variant(ButtonVariant::Neutral)
                         .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| {
-                            s.open_conversation_panel(ConversationPanelView::Thread(
-                                conversation.clone(),
-                            ));
+                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                            s.follow_link(ids::SUPERVISOR_OPEN.on(conversation.as_str()), tx);
                         })
                         .build(&theme.kit)
                         .key(format!("{prefix}-open-conversation-{need_id}")),

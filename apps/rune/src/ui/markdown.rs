@@ -7,7 +7,8 @@ mod chips;
 mod inline;
 mod structure;
 
-use crate::state::{AppState, Route};
+use crate::commands::CommandCall;
+use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{inset_header_corners, open_markdown_link};
 use blocks::render_blocks;
@@ -470,25 +471,12 @@ fn collect_inline_replacements(
     non_overlapping
 }
 
-fn activate_loop_link(s: &mut AppState, project_id: &str, name: &str) {
-    s.close_conversation_panel();
-    s.close_run_drawer();
-    let target_project = if !project_id.is_empty() {
-        project_id.to_owned()
-    } else if let Some(first) = s.ordered_projects().first() {
-        first.project_id().into_owned()
-    } else {
-        return;
-    };
-    s.request_navigate(Route::Loops {
-        project: target_project.clone(),
-    });
-    if matches!(&s.route, Route::Loops { project } if project == &target_project) {
-        s.selected_loop = Some(name.to_owned());
-        if s.loops_ui.drawer_loop.as_deref() != Some(name) {
-            crate::ui::loops::open_loop_drawer(s, name);
-        }
-    }
+/// Opens the page of a reference in place of the panel and the drawer that cover the page. Returns
+/// whether its command was available.
+fn follow_reference(state: &mut AppState, link: CommandCall, tx: &mut Tx) -> bool {
+    state.close_conversation_panel();
+    state.close_run_drawer();
+    state.follow_link(link, tx)
 }
 
 #[cfg(test)]
@@ -764,7 +752,9 @@ mod tests {
             "dirty YAML editor must report unsaved changes"
         );
 
-        super::activate_loop_link(&mut rt.state, "other-proj", "other-proj/build");
+        rt.update(|state, tx| {
+            assert!(state.run_command("loop.open:other-proj/build", tx));
+        });
 
         assert!(
             rt.state.loops_ui.leave_guard.is_some(),
@@ -857,7 +847,7 @@ mod tests {
                 ))
         }
 
-        state.open_conversation_panel(crate::state::ConversationPanelView::Inbox);
+        state.toggle_conversation_panel();
         let mut rt = Runtime::new(state, render_dual_md, (420.0, 260.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
@@ -889,8 +879,7 @@ mod tests {
         );
 
         // Re-open ConversationPanel and click rendered worker link -> closes panel and navigates to WorkerDetail.
-        rt.state
-            .open_conversation_panel(crate::state::ConversationPanelView::Inbox);
+        rt.state.toggle_conversation_panel();
         let worker_rect = rt
             .elements()
             .into_iter()

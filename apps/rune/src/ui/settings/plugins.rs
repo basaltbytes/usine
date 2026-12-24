@@ -313,12 +313,7 @@ fn plugin_list_card(state: &AppState, plugin: &PluginView, theme: &UsineTheme) -
         .variant(ButtonVariant::Outline)
         .control_size(ControlSize::Regular)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            s.request_navigate_tx(
-                Route::PluginDetail {
-                    name: cfg_name.clone(),
-                },
-                tx,
-            )
+            s.follow_link_at_once(ids::PLUGIN_OPEN.on(cfg_name.as_str()), tx);
         })
         .build(&theme.kit)
         .key(format!("plugin-configure-{safe}"));
@@ -440,7 +435,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             "Lowercase letters, numbers, and hyphens. Stored under plugins.<name> in usine.yaml.",
             plugin_form_body(state, &id, None, theme),
             save_plugin_form,
-            |s: &mut AppState| s.entity_editor.reset(),
+            |s: &mut AppState, _| s.entity_editor.reset(),
             theme,
         );
         return settings_page("plugins-create-scroll", panel, theme);
@@ -596,7 +591,7 @@ pub fn detail_view(
                         .variant(ButtonVariant::Ghost)
                         .control_size(ControlSize::Regular)
                         .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                            s.request_navigate_tx(Route::InstanceHistory, tx)
+                            s.follow_link_at_once(ids::NAV_HISTORY, tx);
                         })
                         .build(&theme.kit)
                         .key(format!("plugin-missing-history-{safe}")),

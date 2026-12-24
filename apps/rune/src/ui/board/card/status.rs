@@ -1,4 +1,5 @@
 use super::{RunFailure, retry_description, run_line_since, run_line_time_title};
+use crate::commands::ids;
 use crate::state::{AppState, BoardMovePhase, elapsed_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
@@ -187,8 +188,8 @@ pub(super) fn ci_handoff_line(
             .hover(theme.colors.surface.alpha(0.60))
             .cursor(Cursor::Pointer)
             .prefetch_run(&fix_run_id)
-            .on_press(move |s: &mut AppState| {
-                s.open_run_drawer(fix_run_id.clone());
+            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                s.follow_link(ids::RUN_OPEN.on(fix_run_id.as_str()), tx);
             });
     }
 
@@ -282,6 +283,7 @@ pub(super) fn stall_note(
 
 pub(super) fn stall_action_button(
     state: &AppState,
+    project_id: &str,
     item: &BoardTaskView,
     stalled: &StalledItemView,
     read_only: bool,
@@ -289,6 +291,7 @@ pub(super) fn stall_action_button(
 ) -> Option<El> {
     stall::stall_action_button(
         state,
+        Some(project_id),
         &item.item_key,
         stalled,
         StallActionAppearance::Card,

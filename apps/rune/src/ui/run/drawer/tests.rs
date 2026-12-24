@@ -12,7 +12,9 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin, RunActionKind};
 
+use crate::commands::ids;
 use crate::state::{AppState, Route, RunDrawerTab, RunState, scenes};
+use crate::ui::tests::run;
 use crate::ui::view;
 
 fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
@@ -306,7 +308,7 @@ fn setup_drawer_runtime(
     };
 
     let rid = detail.run.id.clone();
-    state.open_run_drawer(rid);
+    run(&mut state, ids::RUN_OPEN.on(rid.as_str()));
     state.active_run = Some(RunState::from_detail(detail));
     while rx.try_recv().is_ok() {}
 
@@ -327,7 +329,7 @@ fn drawer_opens_switches_expands_and_closes() {
     );
 
     // Switch to another run without leaving overview
-    rt.state.open_run_drawer("run-2".to_owned());
+    run(&mut rt.state, ids::RUN_OPEN.on("run-2"));
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     assert_eq!(
@@ -344,7 +346,7 @@ fn drawer_opens_switches_expands_and_closes() {
     assert!(matches!(close_cmd, AppCommand::CloseRun));
 
     // Re-open and expand into full-page RunDetail
-    rt.state.open_run_drawer("run-1".to_owned());
+    run(&mut rt.state, ids::RUN_OPEN.on("run-1"));
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     while rx.try_recv().is_ok() {}
@@ -962,7 +964,7 @@ fn live_result_tab_latest_message_renders_framed_code_block_within_drawer_bounds
     let mut state = AppState::new(PathBuf::from("/tmp/usine-drawer-code"), None);
     state.server.phase = usine_rune_core::commands::ServerPhase::Ready;
     state.route = Route::Overview;
-    state.open_run_drawer("run-code-frame".to_owned());
+    run(&mut state, ids::RUN_OPEN.on("run-code-frame"));
     state.active_run = Some(RunState::from_detail(detail));
 
     let mut rt = Runtime::new(state, view, (1360.0, 860.0), Env::new(true, 1.0));

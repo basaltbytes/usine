@@ -362,11 +362,14 @@ fn a_late_files_lookup_cannot_route_the_next_tasks_question_to_the_previous_thre
     next.items[0].number = 143;
     next.items[0].item_key.clone_from(&next.current);
     rt.update(|s, tx| {
-        s.navigate(Route::TaskDetail {
-            project: "core".into(),
-            repository: next.repository.clone(),
-            number: next.number,
-        });
+        open_page(
+            s,
+            Route::TaskDetail {
+                project: "core".into(),
+                repository: next.repository.clone(),
+                number: next.number,
+            },
+        );
         s.apply_backend_event(
             BackendEvent::TaskLoaded {
                 key: s.active_task.as_ref().unwrap().key.clone(),

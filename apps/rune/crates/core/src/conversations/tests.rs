@@ -96,6 +96,7 @@ fn turn_view(id: &str, message: u64, member: &str, state: Value) -> TurnView {
         reply: "markdown".to_owned(),
         queued_at: format!("2026-12-10T09:{message:02}:00Z"),
         state,
+        notice: None,
     }
 }
 

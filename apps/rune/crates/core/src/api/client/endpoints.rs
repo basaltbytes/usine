@@ -576,7 +576,7 @@ impl UsineClient {
                     )
                     .await?;
             }
-            RunActionKind::RunAgain { task, agent } => {
+            RunActionKind::RunAgain { task, agent, .. } => {
                 let _ = self
                     .run_again(
                         run_id,

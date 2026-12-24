@@ -4,8 +4,10 @@ use std::path::PathBuf;
 
 use rune::Tx;
 use serde_json::json;
-use usine_rune_core::api::types::{BoardView, DeskView, FactoryOverview, NeedView, ProjectView};
-use usine_rune_core::commands::{BackendEvent, ServerPhase, ServerSnapshot};
+use usine_rune_core::api::types::{
+    BoardView, DeskView, FactoryOverview, NeedView, PermissionGrant, PermissionScope, ProjectView,
+};
+use usine_rune_core::commands::{AppCommand, BackendEvent, ServerPhase, ServerSnapshot};
 
 use super::toasts_notify::MAX_NOTIFIED_ATTENTION_IDS;
 use super::{AppState, Route};
@@ -770,4 +772,46 @@ fn dock_badge_shows_the_overview_need_count_and_clears_when_disconnected_or_sign
         &mut tx,
     );
     assert_eq!(state.dock_badge_count(), 0);
+}
+
+/// Catches a page that asks the server for what the member can't read, and Overview's statistics
+/// that go on loading behind it.
+#[test]
+fn a_page_that_the_member_cant_access_requests_no_data() {
+    let (mut rt, mut rx) = crate::ui::tests::build_scene_runtime("overview-stats");
+    let state = &mut rt.state;
+    state.session_loaded = true;
+    state.session_permissions = vec![PermissionGrant {
+        permission: "read".to_owned(),
+        scope: PermissionScope::Project {
+            project: "core".to_owned(),
+        },
+    }];
+    while rx.try_recv().is_ok() {}
+
+    for blocked in [
+        Route::InstanceSettings,
+        Route::Agents,
+        Route::Workers,
+        Route::Plugins,
+        Route::PluginDetail {
+            name: "source-sync".to_owned(),
+        },
+        Route::Members,
+        Route::ProjectBinding {
+            project: "core".to_owned(),
+            binding: "b1".to_owned(),
+        },
+        Route::ProjectHistory {
+            project: "core".to_owned(),
+        },
+    ] {
+        assert!(!state.can_access_route(&blocked));
+        let leaving_overview = state.route == Route::Overview;
+        state.navigate(blocked.clone());
+        if leaving_overview {
+            assert!(matches!(rx.try_recv(), Ok(AppCommand::CloseRunStatistics)));
+        }
+        assert!(rx.try_recv().is_err(), "{blocked:?}");
+    }
 }

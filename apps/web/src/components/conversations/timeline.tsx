@@ -13,6 +13,7 @@ import { ReferenceScopeContext } from "~/components/references/scope";
 import { StateMark, StatusBadge } from "~/components/status-badge";
 import { TwoStepButton } from "~/components/two-step-button";
 import { Bubble, BubbleContent } from "~/components/ui/bubble";
+import { Marker, MarkerContent } from "~/components/ui/marker";
 import { Message, MessageContent, MessageFooter, MessageHeader } from "~/components/ui/message";
 import { MessageScrollerItem } from "~/components/ui/message-scroller";
 import { PermissionRequestBlock } from "~/components/conversations/permission-request";
@@ -164,7 +165,7 @@ type TurnMessagesProps = {
 };
 
 /**
- * Renders one turn as two messages: the member's message, then the supervisor's texts, groups of
+ * Renders one turn as two messages, under its notice when it has one: the member's message, then the supervisor's texts, groups of
  * tool calls, state, and answer. The member's message is the scroll anchor while the answer
  * streams in. References in the turn's Markdown resolve in `project`, and source lines link to the
  * commits that the answer records.
@@ -183,6 +184,17 @@ export const TurnMessages = ({
     <ReferenceScopeContext
       value={{ project, repository: undefined, sources: reply?.sources ?? [] }}
     >
+      {entry.turn.notice !== null && (
+        <MessageScrollerItem messageId={`${entry.turn.id}:notice`}>
+          <Marker role="note">
+            <MarkerContent>
+              <Markdown className="text-xs text-muted-foreground">
+                {entry.turn.notice.message}
+              </Markdown>
+            </MarkerContent>
+          </Marker>
+        </MessageScrollerItem>
+      )}
       {outcomes !== undefined && (
         <MessageScrollerItem messageId={`${entry.turn.id}:outcomes`} scrollAnchor>
           <Message aria-label={outcomesLabel} role="group">

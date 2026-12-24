@@ -241,6 +241,7 @@ export const withFollowUp = (
           }),
           usage: Option.none(),
         }),
+        notice: null,
       },
     ],
   };

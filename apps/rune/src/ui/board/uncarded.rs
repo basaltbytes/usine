@@ -1,10 +1,11 @@
 //! Table card for project runs whose item has no card on the board, matching
 //! `apps/web/src/features/projects/components/uncarded-runs.tsx`.
 
+use crate::commands::ids;
 use crate::ui::components::read::DetailPrefetch;
 use std::collections::HashSet;
 
-use rune::{Cursor, El, col, el, row, text};
+use rune::{Cursor, El, Tx, col, el, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::{ProjectView, RunSummaryView};
 
@@ -97,8 +98,8 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
             .hover(theme.colors.surface.alpha(0.55))
             .cursor(Cursor::Pointer)
             .prefetch_run(&run_id_row)
-            .on_press(move |s: &mut AppState| {
-                s.open_run_drawer(run_id_row.clone());
+            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                s.follow_link(ids::RUN_OPEN.on(run_id_row.as_str()), tx);
             })
             .child(
                 text(run.loop_name.clone())
@@ -136,8 +137,8 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
                         .variant(IconButtonVariant::GhostMuted)
                         .control_size(ControlSize::Small)
                         .label(format!("Open run {}", run.id))
-                        .on_press(move |s: &mut AppState| {
-                            s.open_run_drawer(run_id_btn.clone());
+                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                            s.follow_link(ids::RUN_OPEN.on(run_id_btn.as_str()), tx);
                         })
                         .build(&theme.kit)
                         .key(format!("uncarded-open-run-{}", run.id)),
