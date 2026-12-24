@@ -317,6 +317,7 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
         stack = stack.child(
             row().pl(18.0).child(
                 row()
+                    .key(format!("task-ci-handoff-{fix_id}"))
                     .radius(theme.kit.radius.xs)
                     .hover(theme.colors.surface)
                     .cursor(Cursor::Pointer)
