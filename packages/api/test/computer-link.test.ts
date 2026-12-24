@@ -67,7 +67,7 @@ describe("a frame of a computer link", () => {
       const ping = yield* decodeComputerFrame('{"_tag":"Ping"}');
       assert.strictEqual(ping._tag, "Ping");
       const report =
-        '{"harness":"claude","found":false,"version":null,"minimumVersion":"2.1.311","meetsMinimum":false,"signedIn":false,"signIn":null,"models":[]';
+        '{"harness":"claude","found":false,"version":null,"minimumVersion":"2.1.311","meetsMinimum":false,"signedIn":false,"signIn":null,"problem":null,"models":[]';
       const known = yield* decodeComputerFrame(
         `{"_tag":"HarnessesChecked","harnesses":[${report}}]}`,
       );
