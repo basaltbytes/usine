@@ -83,9 +83,12 @@ const REASON_PHRASES = {
 const PHRASED_STATUS = Object.entries(REASON_PHRASES)
   .map(([status, phrase]) => String.raw`${status}[\s:(-]+${phrase}`)
   .join("|");
-/** The HTTP status in an error message: after `HTTP` or `status`, or before its reason phrase. */
+/**
+ * The HTTP status in an error message: after `HTTP`, `HTTP error` or `status`, or before its reason
+ * phrase.
+ */
 const HTTP_STATUS = new RegExp(
-  String.raw`\b(?:HTTP(?:/[\d.]+)?|status(?: code)?)[ :=]+([1-5]\d{2})\b|\b(?=(?:${PHRASED_STATUS})\b)(\d{3})`,
+  String.raw`\b(?:HTTP(?:/[\d.]+)?(?: error)?|status(?: code)?)[ :=]+([1-5]\d{2})\b|\b(?=(?:${PHRASED_STATUS})\b)(\d{3})`,
   "iu",
 );
 /** A message without a status that reports a refused credential. */
@@ -125,17 +128,16 @@ const httpStatusOf = ({ code, message, data }: RpcError): Option.Option<number> 
   return Option.map(Option.fromUndefinedOr(named ?? phrased), Number);
 };
 
+/** Classifies `error` by the HTTP status that it reports, or by its message if it reports none. */
 const refusedRequest = (error: RpcError): CodexRequestRefused =>
   CodexRequestRefused.make({
     code: error.code,
-    reason:
-      INVALID_API_KEY.test(error.message) ||
-      Option.match(httpStatusOf(error), {
-        onNone: () => UNAUTHORIZED.test(error.message),
-        onSome: (status) => status === 401,
-      })
-        ? "authentication"
-        : "other",
+    reason: Option.match(httpStatusOf(error), {
+      onNone: () => UNAUTHORIZED.test(error.message) || INVALID_API_KEY.test(error.message),
+      onSome: (status) => status === 401,
+    })
+      ? "authentication"
+      : "other",
   });
 
 const RpcResponse = Schema.Union([RpcSuccessResponse, RpcErrorResponse]);

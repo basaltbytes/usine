@@ -538,7 +538,12 @@ describe("the models that a preflight reads", () => {
 
   it.live("are none when Claude Code answers with something other than a model list", () =>
     Effect.gen(function* () {
-      const answers: ReadonlyArray<Schema.Json> = [[null], {}, [{ value: "opus" }, { value: 5 }]];
+      const answers: ReadonlyArray<Schema.Json> = [
+        [null],
+        {},
+        [{ value: "opus" }, { value: 5 }],
+        [{ value: "opus", resolvedModel: 5 }],
+      ];
       for (const models of answers) {
         const probe = claudeProcess(({ options }) =>
           scriptedHandle(options.stdin, (line) =>
@@ -653,6 +658,7 @@ describe("the models that a preflight reads", () => {
         refusing(`unexpected status 401 Unauthorized: Incorrect API key provided: ${KEY}`),
         refusing(`Refused ${KEY}`, 401),
         refusing(`HTTP 401: ${KEY}`),
+        refusing("HTTP error 401: invalid credentials"),
         refusing(`HTTP status client error (401 Unauthorized) for ${KEY}`),
         refusing(`401 unauthorized: ${KEY}`),
         refusing(`HTTP 401: ${KEY}`, -32000, { codexErrorInfo: {} }),
@@ -664,6 +670,12 @@ describe("the models that a preflight reads", () => {
         refusing(KEY, -32000, { codexErrorInfo: "unauthorized" }),
         refusing(KEY, -32000, {
           codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } },
+        }),
+        refusing(KEY, -32000, {
+          codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: 401 } },
+        }),
+        refusing(KEY, -32000, {
+          codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: 401 } },
         }),
       ]) {
         const probe = scriptedCodex(answer);
@@ -684,6 +696,11 @@ describe("the models that a preflight reads", () => {
         ["line 401 Column 3: invalid data"],
         ["unexpected status 500 Internal Server Error: request 401"],
         ["500 Internal Server Error: the proxy got 401 Unauthorized"],
+        ["HTTP 503 Service Unavailable: proxy unavailable (previous error: invalid_api_key)"],
+        [
+          "HTTP 503 Service Unavailable: proxy unavailable (previous error: invalid_api_key)",
+          { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 503 } } },
+        ],
         [
           "exceeded retry limit, last status: 401 Unauthorized",
           { codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 503 } } },
