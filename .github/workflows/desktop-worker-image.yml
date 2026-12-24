@@ -39,16 +39,19 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Read the base image and the Rune revision
+      - name: Read the base image and the pinned revisions
         id: pins
         run: |
           base=$(cat infra/worker-image/tag.txt)
           rev=$(sed -n 's/.*anomalyco\/rune", rev = "\([0-9a-f]\{40\}\)".*/\1/p' apps/rune/Cargo.toml | sort -u)
           [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo "Expected one Rune revision in apps/rune/Cargo.toml, got: $rev" >&2; exit 1; }
+          psychoscript=$(sed -n 's/.*anomalyco\/psychoscript?rev=\([0-9a-f]\{40\}\)#.*/\1/p' apps/rune/Cargo.lock | sort -u)
+          [[ "$psychoscript" =~ ^[0-9a-f]{40}$ ]] || { echo "Expected one PsychoScript revision in apps/rune/Cargo.lock, got: $psychoscript" >&2; exit 1; }
           content=$(sha256sum infra/desktop-worker-image/Dockerfile | cut -c1-12)
           {
             echo "base=$IMAGE:$base"
             echo "rev=$rev"
+            echo "psychoscript=$psychoscript"
             echo "tag=desktop-$base-rune-${rev::12}-$content"
           } >> "$GITHUB_OUTPUT"
       # A push that changes the attempt image publishes it from another workflow.
@@ -66,9 +69,11 @@ jobs:
         env:
           BASE: ${{ steps.pins.outputs.base }}
           REV: ${{ steps.pins.outputs.rev }}
+          PSYCHOSCRIPT: ${{ steps.pins.outputs.psychoscript }}
           TAG: ${{ steps.pins.outputs.tag }}
         run: |
           docker build --build-arg "BASE_IMAGE=$BASE" --build-arg "RUNE_REV=$REV" \
+            --build-arg "PSYCHOSCRIPT_REV=$PSYCHOSCRIPT" \
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --tag "$IMAGE:$TAG" infra/desktop-worker-image
