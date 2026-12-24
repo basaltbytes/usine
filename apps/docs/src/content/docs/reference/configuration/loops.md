@@ -138,7 +138,7 @@ Approval required: with a personal identity, label actors and authors can't tell
 
 ## Cycle budget
 
-Each loop can refund up to three runs per item between budget resets. Outcomes with `charge: false` and CI fixes share these three refunds. After the third refund, every subsequent run counts toward `max_cycles` until the next reset.
+Each loop can refund up to three runs per item between budget resets. Outcomes with `charge: false`, CI fixes, and [runs that only merge the base branch](#runs-that-only-merge-the-base-branch) share these three refunds. After the third refund, every subsequent run counts toward `max_cycles` until the next reset.
 
 A CI fix qualifies for a refund when every failed check run and commit status on the pull request also reports `failure` on the base branch’s head commit. The fix task lists the matching checks and that commit. A missing, passing, or unfinished check on the base leaves the fix charged. **Needs attention** and the desk show refunded runs separately from charged runs.
 
@@ -251,6 +251,14 @@ labels:
       when: You found nothing to fix and pushed no commit.
       add: [ready-for-review]
 ```
+
+#### Runs that only merge the base branch
+
+On a loop with `ci`, usine refunds the cycle of a run that only merges the base branch into the pull request that started it. Every commit that the run adds must be a merge commit with a base branch head as a parent: the head when the run was triggered, or one from the last 100 pushes to the base branch. A merge of another commit that the base branch contains, such as a commit of a merged side branch, doesn’t qualify. A merge in which the agent resolved conflicts also qualifies. The loop needs no setting for this, and the [three-refund limit](#cycle-budget) applies.
+
+A run gets no refund for a merge if it also pushes another commit, rebases the branch, or pushes to a different pull request, or if usine can’t read the commits from GitHub. A refund that the run already has for another reason isn’t affected.
+
+When you retry a run, usine withdraws its refund for a merge, then checks all commits that the run added when the next attempt starts to wait for CI.
 
 #### Retired outcome labels
 

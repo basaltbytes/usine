@@ -7,22 +7,46 @@ import { CommitSha, RepositoryName } from "./repository.ts";
 import { type Brand, Effect, Schema } from "effect";
 
 /** The loop declares that this successful outcome costs no cycle. */
-export class OutcomeRefund extends Schema.TaggedClass<
+export class OutcomeRefund extends Schema.Class<
   OutcomeRefund,
   Brand.Brand<"@usine/core/cycle-budget/OutcomeRefund">
->()("OutcomeRefund", { outcome: OutcomeName }) {}
+>(
+  // Stryker disable next-line StringLiteral: The identifier only names the schema. The fields validate the refund.
+  "OutcomeRefund",
+)(closedStruct({ _tag: Schema.tag("OutcomeRefund"), outcome: OutcomeName })) {}
 
 /** Every check that triggered the fix also failed on the base head. */
-export class BaseBranchFailsRefund extends Schema.TaggedClass<
+export class BaseBranchFailsRefund extends Schema.Class<
   BaseBranchFailsRefund,
   Brand.Brand<"@usine/core/cycle-budget/BaseBranchFailsRefund">
->()("BaseBranchFailsRefund", {
-  base: CommitSha,
-  checks: Schema.NonEmptyArray(ObservedCheckName),
-}) {}
+>(
+  // Stryker disable next-line StringLiteral: The identifier only names the schema. The fields validate the refund.
+  "BaseBranchFailsRefund",
+)(
+  closedStruct({
+    _tag: Schema.tag("BaseBranchFailsRefund"),
+    base: CommitSha,
+    checks: Schema.NonEmptyArray(ObservedCheckName),
+  }),
+) {}
+
+/** The run added only merges of the base branch to the pull request that started it. */
+export class BaseMergeRefund extends Schema.Class<
+  BaseMergeRefund,
+  Brand.Brand<"@usine/core/cycle-budget/BaseMergeRefund">
+>(
+  // Stryker disable next-line StringLiteral: The identifier only names the schema. The fields validate the refund.
+  "BaseMergeRefund",
+)(
+  closedStruct({
+    _tag: Schema.tag("BaseMergeRefund"),
+    /** The newest base branch head that the run merged. */
+    base: CommitSha,
+  }),
+) {}
 
 /** Why a reservation is excluded from the cycle budget. */
-export const CycleRefund = Schema.Union([OutcomeRefund, BaseBranchFailsRefund]);
+export const CycleRefund = Schema.Union([OutcomeRefund, BaseBranchFailsRefund, BaseMergeRefund]);
 export type CycleRefund = typeof CycleRefund.Type;
 
 /** The maximum number of Runs one Loop can open for an Item between operator resets. */
