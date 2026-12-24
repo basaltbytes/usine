@@ -18,8 +18,8 @@ use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::board::card::{current_run, origin_number, retry_description};
 use crate::ui::board::commit_board_move;
 use crate::ui::components::{
-    compact_empty_state, item_state_icon, open_external_url, surface_card, usine_mark_running_el,
-    with_menu_shortcut,
+    MENU_MAX_WIDTH, compact_empty_state, item_state_icon, keycaps, open_external_url, surface_card,
+    usine_mark_running_el, with_menu_shortcut,
 };
 
 /// Formats an item kind + number for sentences, e.g. `issue #142` or `pull request #188`.
@@ -269,7 +269,7 @@ pub fn mount_card_menu(
         .gutter(4.0)
         .padding(4.0)
         .min_width(220.0)
-        .max_width(304.0)
+        .max_width(MENU_MAX_WIDTH)
         .open(true)
         .on_close(|s: &mut AppState| close_menu(s))
         .child(body)
@@ -452,7 +452,8 @@ fn run_history_section(
             sub_list = sub_list.child(compact_empty_state("No earlier runs", theme));
         } else {
             for r in past_runs {
-                let rid = r.id.clone();
+                let open_run = ids::RUN_OPEN.on(r.id.as_str());
+                let chord = state.commands.chord(open_run.clone());
                 let indicator = if r.state == "Running" {
                     usine_mark_running_el(12.0, theme)
                 } else {
@@ -461,48 +462,51 @@ fn run_history_section(
                         .fill(theme.colors.state_tone(r.state.as_str()))
                         .a11y_hidden()
                 };
-                sub_list = sub_list.child(
-                    row()
-                        .key(format!("card-menu-history-run-{}", r.id))
-                        .w_full()
-                        .h(26.0)
-                        .px(8.0)
-                        .gap(8.0)
-                        .center_y()
-                        .justify_between()
-                        .radius(theme.kit.radius.xs)
-                        .hover(theme.colors.surface)
-                        .cursor(Cursor::Pointer)
-                        .prefetch_run(&rid)
-                        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                            close_menu(s);
-                            s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);
-                        })
-                        .child(
-                            text(r.loop_name.clone())
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.text)
-                                .truncate()
-                                .shrink(),
-                        )
-                        .child(
-                            row()
-                                .gap(6.0)
-                                .center_y()
-                                .child(indicator)
-                                .child(
-                                    text(r.state.label_text())
-                                        .font(theme.kit.ty.small)
-                                        .color(theme.colors.text_muted),
-                                )
-                                .child(
-                                    text(elapsed_label(&r.opened_at))
-                                        .font(theme.mono_sm())
-                                        .color(theme.colors.text_muted)
-                                        .help(format!("Opened {}", full_time_label(&r.opened_at))),
-                                ),
-                        ),
-                );
+                let mut entry = row()
+                    .key(format!("card-menu-history-run-{}", r.id))
+                    .w_full()
+                    .h(26.0)
+                    .px(8.0)
+                    .gap(8.0)
+                    .center_y()
+                    .justify_between()
+                    .radius(theme.kit.radius.xs)
+                    .hover(theme.colors.surface)
+                    .cursor(Cursor::Pointer)
+                    .prefetch_run(&r.id)
+                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                        close_menu(s);
+                        s.follow_link(open_run.clone(), tx);
+                    })
+                    .child(
+                        text(r.loop_name.clone())
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.text)
+                            .truncate()
+                            .shrink(),
+                    )
+                    .child(
+                        row()
+                            .gap(6.0)
+                            .center_y()
+                            .child(indicator)
+                            .child(
+                                text(r.state.label_text())
+                                    .font(theme.kit.ty.small)
+                                    .color(theme.colors.text_muted),
+                            )
+                            .child(
+                                text(elapsed_label(&r.opened_at))
+                                    .font(theme.mono_sm())
+                                    .color(theme.colors.text_muted)
+                                    .help(format!("Opened {}", full_time_label(&r.opened_at))),
+                            )
+                            .children(chord.map(|chord| keycaps(chord, theme))),
+                    );
+                if let Some(chord) = chord {
+                    entry = entry.shortcut_hint(chord.label());
+                }
+                sub_list = sub_list.child(entry);
             }
         }
     }

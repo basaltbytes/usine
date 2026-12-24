@@ -169,7 +169,7 @@ Select your account at the bottom of the sidebar to open **Tokens**, **Connectio
 
 To take a conversation out of your lists, hover over it in the sidebar or the supervisor inbox and select the archive button, or right-click it and select **Archive**. The conversation leaves the lists at once, and returns with an error if the server refuses. It is archived only for you and marked read. When someone posts a message or a later turn fails, it returns to your lists. To return it yourself, turn on the **Archived** filter, hover over the conversation, and select the unarchive button, or right-click it and select **Unarchive**.
 
-The same menu has **Open** and **Copy link**, which copies the conversation's address in the web UI. While the menu is open, press the letter beside an entry to select it.
+The same menu has **Open** and **Copy link**, which copies the conversation's address in the web UI. While the menu is open, press the letter beside an entry to select it. If you set a shortcut for an entry of that conversation, the menu shows it before the letter, for example `Ctrl+J or O`.
 
 To filter the conversations, select the filter button beside **Conversations** in the sidebar or in the supervisor inbox:
 
@@ -304,7 +304,7 @@ To choose your own shortcuts, edit `usine-rune/config.json` under your platform'
 }
 ```
 
-To apply your changes without restarting the app, open the command palette and run **Reload config.json**. Tooltips, buttons, and the palette show the new shortcuts, as do the account menu, the filter menu of the conversation lists, and the menus of loops, runs, and tasks.
+To apply your changes without restarting the app, open the command palette and run **Reload config.json**. Tooltips, buttons, and the palette show the new shortcuts, as do the account menu, the filter menu of the conversation lists, and the menus of conversations, loops, runs, and tasks.
 
 - Write a shortcut as modifiers and one key, joined by `+`. Uppercase and lowercase are the same.
 - The modifiers are `mod`, `ctrl`, `alt`, `shift`, and `cmd`. `mod` is **Command** on macOS and **Ctrl** on Windows and Linux.

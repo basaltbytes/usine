@@ -499,18 +499,20 @@ fn hands_off_and_runs_without_a_card(state: &mut AppState) {
     }
 }
 
-fn opens_a_card_menu(state: &mut AppState) {
+/// Opens **Run history** in the menu of a card, with two past runs.
+pub(super) fn opens_a_card_menu(state: &mut AppState) {
     let task = task(projects(state).next().expect("project"));
-    let run = RunSummaryView {
-        id: "run-older".to_owned(),
-        ..task.run.clone().expect("run")
-    };
+    let run = task.run.clone().expect("run");
+    let runs = ["run-older", "run-oldest"].map(|id| RunSummaryView {
+        id: id.to_owned(),
+        ..run.clone()
+    });
     let of = (task.repository.clone(), task.number);
     let menu = &mut state.board_ui;
     menu.open_menu_item = Some("acme/core#142".to_owned());
     menu.open_menu_sub = Some(BoardMenuSub::RunHistory);
     let history = TaskRunHistoryCache {
-        runs: Some(vec![run]),
+        runs: Some(runs.to_vec()),
         ..Default::default()
     };
     menu.run_history.insert(of, history);

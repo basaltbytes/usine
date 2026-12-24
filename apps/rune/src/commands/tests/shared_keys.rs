@@ -3,10 +3,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use super::controls::opens_a_card_menu;
 use super::presses::{PERSONA, command_enter, hold};
 use super::scripts::{NOTHING, SYNC, Said, acme, chord, hears, says};
 use super::*;
 use crate::commands::{ids, page_call};
+use crate::state::ConversationMenu;
 
 const LIST: CommandId = CommandId::new("acme.list");
 
@@ -290,16 +292,119 @@ fn a_step_shows_no_key_that_acts_on_another_run() {
     }
 }
 
+/// Registers a command that never applies on ⌘J, and `id` on the same key for one target.
+fn share_on_target(rt: &mut Runtime<AppState>, id: CommandId, target: &str) {
+    let commands = &mut rt.state.commands;
+    let list = says(LIST, "List", &Said::default()).chord(chord("mod+j"));
+    commands.register_for(acme(), list.when(|_, _| false));
+    let command = Command::on_target(id, |_, _, _| {}).chord_on(chord("mod+j"), target);
+    commands.register_for(acme(), command);
+    rt.invalidate();
+    frame(rt);
+}
+
+/// Catches a past run on a card that shows no key though it has one, or that shows the key of the
+/// run beside it.
+#[test]
+fn a_past_run_on_a_card_shows_its_own_key() {
+    let (mut rt, _sent) = open("board", Value::Null);
+    opens_a_card_menu(&mut rt.state);
+    share_on_target(&mut rt, ids::RUN_OPEN, "run-older");
+    for (run, shows) in [("run-older", true), ("run-oldest", false)] {
+        let key = format!("card-menu-history-run-{run}");
+        let label = shows.then(|| chord("mod+j").label());
+        assert_eq!(shortcut_of(&rt, &key), json!(label), "{run}");
+        let texts = texts_in(&rt, &key);
+        assert_eq!(texts.last().is_some_and(|text| text == "J"), shows, "{run}");
+    }
+}
+
+/// Catches a conversation whose menu hides the key of an entry behind its letter, that loses the
+/// letter, or that shows the key of another conversation.
+#[test]
+fn the_menu_of_a_conversation_shows_its_own_key_beside_the_letter() {
+    for scene in ["sidebar-conversation-menu", "inbox-menu"] {
+        let (mut rt, _sent) = open(scene, Value::Null);
+        share_on_target(&mut rt, ids::CONVERSATION_OPEN, "conv-3");
+        let both = format!("{} or O", chord("mod+j").label());
+        for (conversation, open) in [("conv-3", both.as_str()), ("conv-2", "O")] {
+            let menu = rt.state.conversation_ui.menu.as_mut();
+            let Some(ConversationMenu::Row { id, .. }) = menu else {
+                panic!("{scene} has no open menu");
+            };
+            conversation.clone_into(id);
+            rt.invalidate();
+            frame(&mut rt);
+            for (item, shown) in [("open", open), ("archive", "A")] {
+                assert_eq!(shortcut_of(&rt, item), shown, "{scene}: {conversation}");
+                let texts = texts_in(&rt, item);
+                assert_eq!(texts.last().map(String::as_str), Some(shown), "{scene}");
+            }
+        }
+    }
+}
+
+/// Catches keycaps that run past the edge of a card's menu, or that push a label out of its row.
+#[test]
+fn long_keys_fit_in_the_menu_of_a_card() {
+    let long = "mod+alt+shift+cmd+backspace";
+    for (run, item, label) in [
+        ("run-142", "card-menu-open-run", "Open run"),
+        (
+            "run-older",
+            "card-menu-history-run-run-older",
+            "core/implement",
+        ),
+    ] {
+        let (mut rt, _sent) = open("board", json!({ long: format!("run.open:{run}") }));
+        opens_a_card_menu(&mut rt.state);
+        rt.invalidate();
+        frame(&mut rt);
+        assert_eq!(shortcut_of(&rt, item), chord(long).label());
+        let elements = rt.elements();
+        let find = |key: &str| elements.iter().find(|e| e.key.as_deref() == Some(key));
+        let surface = find("board-card-menu-content").expect("menu").rect;
+        let row = find(item).expect("item");
+        let inside = elements.iter().filter(|e| e.path.starts_with(&row.path));
+        let texts: Vec<_> = inside.filter(|e| e.text.is_some()).collect();
+        assert_eq!(texts[0].text.as_deref(), Some(label));
+        let ty = &rt.state.theme.kit.ty;
+        let font = match run {
+            "run-142" => ty.ui,
+            _ => ty.small_medium,
+        };
+        let (needed, _) = rune::text::measure(label, &[], font, None);
+        assert!(
+            texts[0].visible[2] >= needed - 0.5,
+            "{:?}",
+            texts[0].visible
+        );
+        for text in texts {
+            let end = text.rect[0] + text.rect[2];
+            assert!(
+                end <= surface[0] + surface[2],
+                "{:?} ends at {end}",
+                text.text
+            );
+        }
+    }
+}
+
+/// The texts of an element, in the order that they are drawn.
+fn texts_in(rt: &Runtime<AppState>, key: &str) -> Vec<String> {
+    let elements = rt.elements();
+    let item = elements.iter().find(|e| e.key.as_deref() == Some(key));
+    let item = item.unwrap_or_else(|| panic!("missing {key}"));
+    let inside = elements.iter().filter(|e| e.path.starts_with(&item.path));
+    inside.filter_map(|e| e.text.clone()).collect()
+}
+
 /// Checks the letter that a menu item shows with ⌘ after its label, on screen and to a screen
 /// reader.
 fn assert_item_shows(rt: &Runtime<AppState>, key: &str, letter: Option<char>) {
     let label = letter.map(|letter| chord(&format!("mod+{letter}")).label());
     assert_eq!(shortcut_of(rt, key), json!(label), "{key}");
-    let elements = rt.elements();
-    let item = elements.iter().find(|e| e.key.as_deref() == Some(key));
-    let item = item.unwrap_or_else(|| panic!("missing {key}"));
-    let inside = elements.iter().filter(|e| e.path.starts_with(&item.path));
-    let texts: Vec<_> = inside.filter_map(|e| e.text.as_deref()).collect();
+    let texts = texts_in(rt, key);
     match letter {
         Some(letter) => {
             let last = texts.last().filter(|_| texts.len() > 1);

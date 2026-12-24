@@ -199,17 +199,22 @@ const MENU_WIDTH: f32 = 208.0;
 /// The side of an icon in a menu of Rune Kit. A mark of that side lines up with the icons.
 const MENU_ICON: f32 = 14.0;
 
-/// The menu of one conversation: each entry runs a command on it, and shows the key that picks
-/// the entry while the menu is open.
+/// The menu of one conversation: each entry runs a command on it, and shows the letter that picks
+/// the entry while the menu is open, after the shortcut that runs the command on this conversation.
 fn row_menu(state: &AppState, entry: &ConversationListEntry, at: PointerPress) -> Menu {
     let id = &entry.conversation.id;
     let item = |label: &str, glyph: &'static Icon, access: char, command: CommandId| {
         let call = command.on(id.clone());
+        let letter = access.to_ascii_uppercase();
+        let shortcut = match state.commands.chord(call.clone()) {
+            Some(chord) => format!("{} or {letter}", chord.label()),
+            None => letter.to_string(),
+        };
         MenuItem::new(label)
             .key(label.to_lowercase().replace(' ', "-"))
             .icon(glyph)
             .access_key(access)
-            .shortcut(access.to_ascii_uppercase().to_string())
+            .shortcut(shortcut)
             .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.conversation_ui.menu = None;
                 s.run_command(call.clone(), tx);
