@@ -79,13 +79,21 @@ export const confinedTurn = Effect.fn("test.confinedTurn")(function* (
   ask: (paths: Paths) => string,
 ) {
   const harnesses = yield* Harnesses;
-  const { inspect } = yield* harnesses.runtime(Harness.make(harness));
+  const { computerEnvironment, inspect } = yield* harnesses.runtime(Harness.make(harness));
   assert(inspect !== undefined);
   if (!(yield* signedIn(harness))) return Option.none();
+  const fs = yield* FileSystem.FileSystem;
+  // The secret is outside the directories for temporary files, which a sandbox can open.
+  const root = yield* fs.makeTempDirectoryScoped({ directory: environment["HOME"] ?? "." });
+  // The harness runs with what `usine computer` prepares, such as a home without the user's rules.
+  const prepared =
+    computerEnvironment === undefined
+      ? environment
+      : yield* computerEnvironment({ directory: `${root}/harness`, environment });
   const report = yield* inspect(
     ProbeTarget.make({
       host: LocalProcess.make(),
-      environment,
+      environment: prepared,
       placement: "computer",
       credential: "host-login",
       worker: computer,
@@ -95,9 +103,6 @@ export const confinedTurn = Effect.fn("test.confinedTurn")(function* (
   const model = recordingModel(harness) ?? report.models[0]?.id;
   assert.deepInclude(report, { found: true, meetsMinimum: true, signedIn: true });
   assert(model !== undefined, "the inspection lists a model");
-  const fs = yield* FileSystem.FileSystem;
-  // The secret is outside the directories for temporary files, which a sandbox can open.
-  const root = yield* fs.makeTempDirectoryScoped({ directory: environment["HOME"] ?? "." });
   const paths = { cwd: `${root}/workspace`, secret: `${root}/secret.txt` };
   yield* fs.makeDirectory(paths.cwd);
   yield* fs.writeFileString(`${paths.cwd}/README.md`, "original\n");
@@ -116,7 +121,7 @@ export const confinedTurn = Effect.fn("test.confinedTurn")(function* (
         placement: "computer",
         worker: computer,
         cwd: WorkingDirectory.make(paths.cwd),
-        environment,
+        environment: prepared,
         credential: "host-login",
         restored: false,
       }),
