@@ -8,6 +8,7 @@ import {
   HarnessSession,
   SessionTokensUpdated,
 } from "./agent/session.ts";
+import { ComputerId, ComputerName, instancePlace, Place, RanOn, ranOnField } from "./computer.ts";
 import { OperatorLogin } from "./operator.ts";
 import { CommitSha, RepositoryName } from "./repository.ts";
 
@@ -159,6 +160,12 @@ export const bodyText = (body: MessageBody): Effect.Effect<string> => {
   return jsonText(body);
 };
 
+/** Where turns run; a record from before places ran on the instance. */
+const placeField = Place.pipe(
+  Schema.withDecodingDefaultKey(Effect.succeed({ _tag: "Instance" as const })),
+  Schema.withConstructorDefault(Effect.succeed(instancePlace)),
+);
+
 /** A conversation with the supervisor, readable by every member who can read its scope. */
 export class Conversation extends Schema.Class<
   Conversation,
@@ -171,6 +178,8 @@ export class Conversation extends Schema.Class<
   anchor: Schema.OptionFromNullOr(Anchor),
   createdBy: OperatorLogin,
   createdAt: Schema.DateTimeUtc,
+  /** Where the conversation's next turns run, as the latest member who set it chose. */
+  place: placeField,
 }) {}
 
 /** The member who posted a message, and whose access the turn that answers it runs with. */
@@ -289,6 +298,20 @@ export class Queued extends Schema.TaggedClass<
   Brand.Brand<"@usine/core/conversation/Queued">
 >("TurnState/Queued")("Queued", {}) {}
 
+/**
+ * A turn for a computer that isn't connected. It holds the conversation's queue until the computer
+ * connects, a member moves the turn to the instance, or a member cancels it.
+ */
+export class Waiting extends Schema.TaggedClass<
+  Waiting,
+  Brand.Brand<"@usine/core/conversation/Waiting">
+>("TurnState/Waiting")("Waiting", {
+  computer: ComputerId,
+  /** The computer's name, for members. */
+  name: ComputerName,
+  since: Schema.DateTimeUtc,
+}) {}
+
 /** A turn whose supervisor session is running. */
 export class Running extends Schema.TaggedClass<
   Running,
@@ -329,7 +352,18 @@ export class TurnError extends Schema.TaggedClass<
   message: Schema.NonEmptyString,
 }) {}
 
-export const TurnFailure = Schema.Union([Interrupted, TurnError]);
+/** The harness's model provider refused the turn at a usage limit, or had no capacity for it. */
+export class LimitReached extends Schema.TaggedClass<
+  LimitReached,
+  Brand.Brand<"@usine/core/conversation/LimitReached">
+>("TurnFailure/LimitReached")("LimitReached", {
+  /** The limit, as the harness reported it. */
+  message: Schema.NonEmptyString,
+  /** When the limit resets, or `None` when the harness reported no time. */
+  resetsAt: Schema.OptionFromNullOr(Schema.DateTimeUtc),
+}) {}
+
+export const TurnFailure = Schema.Union([Interrupted, TurnError, LimitReached]);
 export type TurnFailure = typeof TurnFailure.Type;
 
 /** A turn that ended without an answer. The events it produced stay. */
@@ -348,7 +382,7 @@ export class Canceled extends Schema.TaggedClass<
   Canceled,
   Brand.Brand<"@usine/core/conversation/Canceled">
 >("TurnState/Canceled")("Canceled", {
-  /** When the turn started, or `None` for a turn canceled while queued. */
+  /** When the turn started, or `None` for a turn canceled before it started. */
   startedAt: Schema.OptionFromNullOr(Schema.DateTimeUtc),
   endedAt: Schema.DateTimeUtc,
   by: OperatorLogin,
@@ -359,11 +393,13 @@ export class Canceled extends Schema.TaggedClass<
  * The turn state machine:
  *
  *   queued ──► running ──► succeeded | failed | canceled
- *   queued ──► canceled
+ *   queued ──► waiting ──► running
+ *   waiting ──► queued, on the instance
+ *   queued | waiting ──► canceled
  *
  * Each transition accepts only a turn in its legal source state.
  */
-export const TurnState = Schema.Union([Queued, Running, Succeeded, Failed, Canceled]);
+export const TurnState = Schema.Union([Queued, Waiting, Running, Succeeded, Failed, Canceled]);
 export type TurnState = typeof TurnState.Type;
 
 /** One run of the supervisor that answers one member message. */
@@ -379,18 +415,27 @@ export class Turn extends Schema.Class<Turn, Brand.Brand<"@usine/core/conversati
   /** The format that the member asked the answer to use. */
   reply: MessageFormat,
   queuedAt: Schema.DateTimeUtc,
+  /** Where the turn runs, fixed when its message was posted, until a member moves it. */
+  place: placeField,
+  /** Where the turn ran, once it started. */
+  ranOn: ranOnField,
   state: TurnState,
 }) {}
 
 export type QueuedTurn = Turn & { readonly state: Queued };
+export type WaitingTurn = Turn & { readonly state: Waiting };
+/** A turn that hasn't started. */
+export type PendingTurn = QueuedTurn | WaitingTurn;
 export type RunningTurn = Turn & { readonly state: Running };
 export type SucceededTurn = Turn & { readonly state: Succeeded };
 export type EndedTurn = Turn & { readonly state: Succeeded | Failed | Canceled };
 
 export const isQueued = (turn: Turn): turn is QueuedTurn => turn.state._tag === "Queued";
+export const isWaiting = (turn: Turn): turn is WaitingTurn => turn.state._tag === "Waiting";
+export const isPending = (turn: Turn): turn is PendingTurn => isQueued(turn) || isWaiting(turn);
 export const isRunning = (turn: Turn): turn is RunningTurn => turn.state._tag === "Running";
-export const isOpen = (turn: Turn): turn is QueuedTurn | RunningTurn =>
-  isQueued(turn) || isRunning(turn);
+export const isOpen = (turn: Turn): turn is PendingTurn | RunningTurn =>
+  isPending(turn) || isRunning(turn);
 
 type TurnFields = Omit<Parameters<typeof Turn.make>[0], "state">;
 
@@ -398,8 +443,19 @@ type TurnFields = Omit<Parameters<typeof Turn.make>[0], "state">;
 const withState = <S extends TurnState>(turn: TurnFields, state: S) =>
   Turn.make({ ...turn, state }) as Turn & { readonly state: S };
 
-export const startTurn = (turn: QueuedTurn, at: DateTime.Utc): RunningTurn =>
-  withState(turn, Running.make({ startedAt: at }));
+export const startTurn = (turn: PendingTurn, at: DateTime.Utc, ranOn: RanOn): RunningTurn =>
+  withState({ ...turn, ranOn: Option.some(ranOn) }, Running.make({ startedAt: at }));
+
+/** Returns `turn` waiting for its `computer` to connect. */
+export const awaitComputer = (
+  turn: QueuedTurn,
+  { computer, name }: Pick<Waiting, "computer" | "name">,
+  at: DateTime.Utc,
+): WaitingTurn => withState(turn, Waiting.make({ computer, name, since: at }));
+
+/** Returns `turn` queued to run on the instance, as a member asked. */
+export const moveToInstance = (turn: WaitingTurn): QueuedTurn =>
+  withState({ ...turn, place: instancePlace }, Queued.make({}));
 
 export const succeedTurn = (
   turn: RunningTurn,
@@ -424,7 +480,7 @@ export const failTurn = (
   );
 
 export const cancelTurn = (
-  turn: QueuedTurn | RunningTurn,
+  turn: PendingTurn | RunningTurn,
   at: DateTime.Utc,
   by: OperatorLogin,
   spent: Option.Option<SessionTokensUpdated>,
@@ -438,6 +494,14 @@ export const cancelTurn = (
       usage: spent,
     }),
   );
+
+/**
+ * Returns where a turn of `member` runs in a conversation at `place`: on the computer only when it
+ * is that member's, and on the instance otherwise, so nobody's turn uses another member's computer
+ * or sign-in.
+ */
+export const turnPlace = (place: Place, member: GitHubUserId): Place =>
+  place._tag === "Computer" && place.member === member ? place : instancePlace;
 
 /** What a member posts: one message, and the turn that answers it. */
 export class MemberPost extends Schema.Class<
@@ -453,10 +517,26 @@ export class MemberPost extends Schema.Class<
   body: MessageBody,
   reply: MessageFormat,
   at: Schema.DateTimeUtc,
+  /** The place that the member sets for the conversation, or `None` to keep the current one. */
+  place: Schema.Option(Place).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 }) {}
 
-/** Returns the message of `post` at `sequence`, and its queued turn. */
-export const posted = (post: MemberPost, sequence: MessageSequence) => ({
+/** Returns `conversation` at the place that `post` sets, or unchanged when it sets none. */
+export const placed = (conversation: Conversation, post: MemberPost): Conversation =>
+  Option.match(post.place, {
+    onNone: () => conversation,
+    onSome: (place) => Conversation.make({ ...conversation, place }),
+  });
+
+/**
+ * Returns the message of `post` at `sequence`, and its queued turn, in a conversation at `place`.
+ * A turn that no member posted runs on the instance.
+ */
+export const posted = (
+  post: MemberPost,
+  sequence: MessageSequence,
+  place: Place = instancePlace,
+) => ({
   message: MemberMessage.make({
     conversation: post.conversation,
     sequence,
@@ -477,6 +557,7 @@ export const posted = (post: MemberPost, sequence: MessageSequence) => ({
       message: sequence,
       reply: post.reply,
       queuedAt: post.at,
+      place: post.automatic === true ? instancePlace : turnPlace(place, post.member.id),
     },
     Queued.make({}),
   ),
@@ -504,8 +585,15 @@ export class FollowUpPost extends Schema.Class<
 /** The ID of the turn that reports the outcomes of the permission requests of `turn`. */
 export const followUpOf = (turn: TurnId) => TurnId.make(`${turn}:outcomes`);
 
-/** Returns the outcomes message of `post` at `sequence`, and its queued turn. */
-export const followedUp = (post: FollowUpPost, sequence: MessageSequence) => {
+/**
+ * Returns the outcomes message of `post` at `sequence`, and its queued turn, in a conversation at
+ * `place`.
+ */
+export const followedUp = (
+  post: FollowUpPost,
+  sequence: MessageSequence,
+  place: Place = instancePlace,
+) => {
   const turn = followUpOf(post.reports);
   return {
     message: OutcomesMessage.make({
@@ -527,6 +615,7 @@ export const followedUp = (post: FollowUpPost, sequence: MessageSequence) => {
         message: sequence,
         reply: post.reply,
         queuedAt: post.at,
+        place: turnPlace(place, post.member.id),
       },
       Queued.make({}),
     ),
@@ -589,14 +678,28 @@ export interface ResumePoint {
 }
 
 /**
- * Returns where the next turn after `turns`, in message order, continues: the session that the
- * last succeeded turn saved, and the usage of the last ended turn that reported one.
+ * Returns where `next`, the turn after `turns` in message order, continues: the session that the
+ * last succeeded turn saved, if it is at the place of `next`, and the usage of the last ended
+ * turn that reported one.
  */
-export const resumePoint = (turns: ReadonlyArray<Turn>): ResumePoint => {
+export const resumePoint = (
+  turns: ReadonlyArray<Turn>,
+  next: Pick<Turn, "place" | "member">,
+): ResumePoint => {
   let session = Option.none<HarnessSession>();
   let spent = Option.none<SessionTokensUpdated>();
-  for (const { state } of turns) {
-    if (state._tag === "Succeeded") session = Option.some(state.session);
+  // A computer's ID is unique only within its member's computers.
+  const isAtPlace = (saved: HarnessSession, by: TurnMember) =>
+    Option.match(saved.computer, {
+      onNone: () => next.place._tag === "Instance",
+      onSome: (computer) =>
+        next.place._tag === "Computer" &&
+        next.place.computer === computer &&
+        by.id === next.member.id,
+    });
+  for (const { state, member } of turns) {
+    if (state._tag === "Succeeded")
+      session = Option.liftPredicate(state.session, (saved) => isAtPlace(saved, member));
     if (state._tag === "Succeeded" || state._tag === "Failed" || state._tag === "Canceled")
       spent = Option.orElse(state.usage, () => spent);
   }

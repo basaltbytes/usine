@@ -19,10 +19,12 @@ import {
   SessionTokensUpdated,
   TokenCount,
 } from "../src/agent/session.ts";
+import { ComputerId, ComputerName, ComputerPlace, instancePlace, RanOn } from "../src/computer.ts";
 import {
   AttachmentId,
   AttachmentUpload,
   bodyText,
+  Conversation,
   ConversationId,
   defaultFormat,
   failTurn,
@@ -76,7 +78,16 @@ const post = (turn: string, sequence: number) =>
     at: at(sequence),
   });
 const running = (turn: string, sequence: number) =>
-  startTurn(posted(post(turn, sequence), MessageSequence.make(sequence)).turn, at(sequence));
+  startTurn(
+    posted(post(turn, sequence), MessageSequence.make(sequence)).turn,
+    at(sequence),
+    RanOn.make({
+      place: "instance",
+      computer: Option.none(),
+      member: OperatorLogin.make("ada"),
+      signIn: Option.none(),
+    }),
+  );
 
 it.effect(
   "distinguishes an event message from a manual post by the same member after storage",
@@ -206,9 +217,84 @@ it("resumes from the last saved session with the usage of the last ended turn", 
     failTurn(running("t2", 3), at(4), TurnError.make({ message: "The model refused" }), usage(25)),
     running("t3", 5),
   ];
-  assert.deepStrictEqual(resumePoint(turns), { session: Option.some(first), usage: usage(25) });
-  assert.deepStrictEqual(resumePoint([]), { session: Option.none(), usage: Option.none() });
+  const next = running("t4", 6);
+  assert.deepStrictEqual(resumePoint(turns, next), {
+    session: Option.some(first),
+    usage: usage(25),
+  });
+  assert.deepStrictEqual(resumePoint([], next), { session: Option.none(), usage: Option.none() });
 });
+
+const laptop = ComputerPlace.make({
+  computer: ComputerId.make("laptop"),
+  name: ComputerName.make("ada-laptop"),
+  member: GitHubUserId.make(1),
+  brain: BrainSpec.make({
+    harness: Harness.make("claude"),
+    model: ModelId.make("claude-sonnet-5-5"),
+    effort: "low",
+  }),
+});
+
+it("opens a new session after a change of place, also when an earlier turn saved one there", () => {
+  const onLaptop = HarnessSession.make({
+    id: HarnessSessionId.make("on-laptop"),
+    cwd: "/laptop",
+    computer: Option.some(laptop.computer),
+  });
+  const onInstance = HarnessSession.make({
+    id: HarnessSessionId.make("on-instance"),
+    cwd: "/instance",
+  });
+  const first = succeedTurn(running("t1", 1), at(2), onLaptop, usage(10));
+  const second = succeedTurn(running("t2", 3), at(4), onInstance, usage(20));
+  const { member } = first;
+  assert.deepStrictEqual(
+    resumePoint([first], { member, place: laptop }).session,
+    Option.some(onLaptop),
+  );
+  assert.deepStrictEqual(
+    resumePoint([first], { member, place: instancePlace }).session,
+    Option.none(),
+  );
+  assert.deepStrictEqual(
+    resumePoint([first, second], { member, place: laptop }).session,
+    Option.none(),
+  );
+  // Another member's computer can have the same ID.
+  const grace = TurnMember.make({ id: GitHubUserId.make(2), login: OperatorLogin.make("grace") });
+  assert.deepStrictEqual(
+    resumePoint([first], { member: grace, place: laptop }).session,
+    Option.none(),
+  );
+});
+
+it("runs a turn on a computer only for the member it belongs to, and never an event's turn", () => {
+  const sequence = MessageSequence.make(1);
+  const own = post("own", 1);
+  const other = MemberPost.make({
+    ...post("other", 1),
+    member: TurnMember.make({ id: GitHubUserId.make(2), login: OperatorLogin.make("grace") }),
+  });
+  const event = MemberPost.make({ ...own, automatic: true });
+  assert.deepStrictEqual(posted(own, sequence, laptop).turn.place, laptop);
+  assert.deepStrictEqual(posted(other, sequence, laptop).turn.place, instancePlace);
+  assert.deepStrictEqual(posted(event, sequence, laptop).turn.place, instancePlace);
+});
+
+it.effect("reads a conversation stored before places as one on the instance", () =>
+  Effect.gen(function* () {
+    const stored = yield* Schema.decodeEffect(Schema.toCodecJson(Conversation))({
+      id: "c1",
+      title: "Old",
+      scope: { _tag: "Instance" },
+      anchor: null,
+      createdBy: "ada",
+      createdAt: "2026-11-17T09:00:00.000Z",
+    });
+    assert.deepStrictEqual(stored.place, instancePlace);
+  }),
+);
 
 it("gives a turn only read on its scope, and nothing without read", () => {
   const alpha = ProjectScope.make({ project: ProjectId.make("alpha") });
