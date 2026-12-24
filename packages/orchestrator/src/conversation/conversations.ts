@@ -23,7 +23,6 @@ import {
   Conversation,
   ConversationId,
   type EndedTurn,
-  type EventSequence,
   failTurn,
   Interrupted,
   isOpen,
@@ -44,7 +43,6 @@ import {
   succeedTurn,
   type Turn,
   TurnError,
-  type TurnEvent,
   TurnFailure,
   TurnId,
   TurnSource,
@@ -52,7 +50,6 @@ import {
 import type { OperatorLogin } from "@usine/core/operator";
 import type { RepositoryName } from "@usine/core/repository";
 import {
-  Array as Arr,
   type Brand,
   Cause,
   Clock,
@@ -80,6 +77,7 @@ import { Conversations, SupervisorSourceTrees } from "./service.ts";
 import { Permissions } from "./permissions/permissions.ts";
 import { resolvePlaces, type TurnPlacement } from "./places.ts";
 import { ConversationStore, type ConversationStoreError, type TurnConflict } from "./store.ts";
+import { isUsage, ranAt, storedUsage } from "./usage.ts";
 import {
   type ConversationRecord,
   lastActivity,
@@ -135,9 +133,6 @@ interface Worker {
   readonly active: Option.Option<Active>;
 }
 
-/** How many events a page of the restart scan reads. */
-const EVENT_PAGE = 500;
-
 /** How many session events of a turn wait to be stored before its harness waits too. */
 const UNSTORED_EVENTS = 64;
 
@@ -163,34 +158,6 @@ const causeFields = <E>(cause: Cause.Cause<E>) => {
     cause: Cause.pretty(cause),
   };
 };
-
-/** Returns `usage` with where its turn ran. */
-const ranAt = (ranOn: RanOn) => (usage: SessionTokensUpdated) =>
-  SessionTokensUpdated.make({ ...usage, ranOn: Option.some(ranOn) });
-
-const isUsage = (event: AgentSessionEvent): event is SessionTokensUpdated =>
-  event._tag === "SessionTokensUpdated";
-
-/** The last usage that the stored events of `turn` reported. */
-const storedUsage = Effect.fn("Conversations.storedUsage")(function* (
-  store: ConversationStore["Service"],
-  turn: Turn,
-) {
-  let after: EventSequence | 0 = 0;
-  let usage = Option.none<SessionTokensUpdated>();
-  while (true) {
-    const page: ReadonlyArray<TurnEvent> = yield* store.events(
-      turn.conversation,
-      after,
-      EVENT_PAGE,
-    );
-    const own = page.flatMap(({ turn: id, event }) => (id === turn.id ? [event] : []));
-    usage = Option.orElse(Arr.findLast(own, isUsage), () => usage);
-    const last = page.at(-1);
-    if (last === undefined || page.length < EVENT_PAGE) return usage;
-    after = last.sequence;
-  }
-});
 
 /**
  * Runs members' conversations with the supervisor. At startup, a turn that was running ends as
