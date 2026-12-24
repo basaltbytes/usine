@@ -1,7 +1,7 @@
 // @module-tag timing
 import { assert, it } from "@effect/vitest";
 import { jsonKey } from "@usine/core/json-key";
-import { Effect, FileSystem, Result } from "effect";
+import { Effect, FileSystem, Option, Result } from "effect";
 import { live } from "../turn.ts";
 import { folders, scriptedTurn, SECRET, type Step } from "./turn.ts";
 
@@ -59,6 +59,31 @@ it.live(
       assert.include(grep, "The app's readme");
       assert.include(glob, "README.md");
       assert.isFalse(requests.some((request) => request.includes(SECRET)));
+    }).pipe(Effect.provide(live), Effect.scoped),
+  60_000,
+);
+
+it.live(
+  "Claude Code says that it no longer has a session, so that the turn can start another",
+  () =>
+    Effect.gen(function* () {
+      const paths = yield* folders;
+      const fs = yield* FileSystem.FileSystem;
+      const first = yield* scriptedTurn("claude", paths, "Hello", []);
+      const { saved } = yield* Effect.fromResult(first.result);
+      const kept = yield* scriptedTurn("claude", paths, "Again", [], Option.some(saved));
+      assert.isTrue(Result.isSuccess(kept.result));
+      yield* fs.remove(`${paths.home}/.claude/projects`, { recursive: true });
+      const { result, requests } = yield* scriptedTurn(
+        "claude",
+        paths,
+        "Again",
+        [],
+        Option.some(saved),
+      );
+      assert(Result.isFailure(result));
+      assert.strictEqual(result.failure._tag, "SupervisorSessionMissing");
+      assert.lengthOf(requests, 0);
     }).pipe(Effect.provide(live), Effect.scoped),
   60_000,
 );

@@ -169,7 +169,14 @@ it.live("a computer forwards only so many tool calls of a turn at once", () =>
     const opened = yield* Queue.take(sent);
     assert.strictEqual(opened._tag, "SeatOpened");
     const slow = { name: "slow", description: "Waits", parameters: { type: "object" } };
-    yield* receive({ _tag: "RunTurn", turn, prompt: "Hello", usage: Option.none(), tools: [slow] });
+    yield* receive({
+      _tag: "RunTurn",
+      turn,
+      prompt: "Hello",
+      resume: false,
+      usage: Option.none(),
+      tools: [slow],
+    });
     const calls = yield* Effect.replicateEffect(Queue.take(sent), LINK_MAX_CALLS);
     yield* Effect.sleep("50 millis");
     const more = yield* Queue.size(sent);

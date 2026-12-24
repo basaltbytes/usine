@@ -85,6 +85,18 @@ export class SupervisorTurnError extends Schema.TaggedError<
   message: Schema.NonEmptyString,
 }) {}
 
+/**
+ * The harness no longer has the session that a supervisor turn reopens, so the turn didn't run. It
+ * can run again as a new session.
+ */
+export class SupervisorSessionMissing extends Schema.TaggedError<
+  SupervisorSessionMissing,
+  Brand.Brand<"@usine/agents/harness/supervisor/SupervisorSessionMissing">
+>("@usine/agents/SupervisorSessionMissing")("SupervisorSessionMissing", {
+  sessionId: AgentSessionId,
+  message: Schema.NonEmptyString,
+}) {}
+
 /** The answer of a supervisor turn. */
 export interface SupervisorAnswer {
   readonly message: string;
@@ -144,7 +156,8 @@ const lastUsage = (events: ReadonlyArray<AgentSessionEvent>) =>
  * supervisor, opens a session that serves `tools` with the handlers of the calling context, or
  * reopens the saved session and sends the message, and returns the answer once the turn ends.
  * The turn's usage continues `turn.usage`. `observe` receives each session event as it arrives.
- * The session closes when the turn ends.
+ * The session closes when the turn ends. Fails with `SupervisorSessionMissing` when the harness no
+ * longer has the saved session.
  */
 export const runSupervisorTurn = Effect.fn("Supervisor.turn")(function* <
   Tools extends Record<string, Tool.Any>,
@@ -272,7 +285,24 @@ export const runSupervisorTurn = Effect.fn("Supervisor.turn")(function* <
     const result = yield* native.running.result.pipe(Effect.tapError(() => Fiber.await(collected)));
     yield* Fiber.join(collected);
     return result.message;
-  }).pipe(Effect.scoped, Effect.mapError(failed));
+  }).pipe(
+    Effect.scoped,
+    Effect.mapError((error) =>
+      resume && runtime.lacksConversation?.(error) === true
+        ? SupervisorSessionMissing.make({
+            sessionId: turn.session,
+            message: "The harness no longer has the conversation's saved session.",
+          })
+        : failed(error),
+    ),
+    Effect.tapErrorTag("SupervisorSessionMissing", () =>
+      Effect.logWarning("The harness no longer has the saved supervisor session", {
+        sessionId: turn.session,
+        harness: brain.harness,
+        harnessSessionId: Option.getOrUndefined(Option.map(turn.saved, ({ id }) => id)),
+      }),
+    ),
+  );
   const saved = Option.firstSomeOf(
     events.map((event) => (event._tag === "SessionStarted" ? event.harnessSession : Option.none())),
   );

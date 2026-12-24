@@ -13,7 +13,12 @@ import { CredentialRoute } from "../capability.ts";
 import type { Harnesses, UnknownHarnessError } from "../registry.ts";
 import type { HostToolServices, HostToolSet } from "../tools.ts";
 import { type SupervisorPlacementKind, SupervisorRolePlacement, SupervisorTools } from "./role.ts";
-import type { SupervisorAnswer, SupervisorTurn, SupervisorTurnError } from "./turn.ts";
+import type {
+  SupervisorAnswer,
+  SupervisorSessionMissing,
+  SupervisorTurn,
+  SupervisorTurnError,
+} from "./turn.ts";
 
 /**
  * A member's computer, on which its own usine process runs the session. Nothing on the
@@ -62,7 +67,8 @@ export class SupervisorSeat extends Schema.Class<
   tools: SupervisorTools.pipe(Schema.withConstructorDefault(Effect.succeed("read" as const))),
   /**
    * Whether the seat holds the state that an earlier turn of the conversation saved. Without it,
-   * the turn starts a new harness session.
+   * the turn starts a new harness session. The harness can still have removed the session itself,
+   * which `run` then reports as `SupervisorSessionMissing`.
    */
   restored: Schema.Boolean,
 }) {}
@@ -143,7 +149,7 @@ export type RunSupervisorTurn = <Tools extends Record<string, Tool.Any>>(
   observe: (event: AgentSessionEvent) => Effect.Effect<void>,
 ) => Effect.Effect<
   SupervisorAnswer,
-  SupervisorTurnError | UnknownHarnessError,
+  SupervisorTurnError | SupervisorSessionMissing | UnknownHarnessError,
   Harnesses | HostToolServices<Tools>
 >;
 
@@ -189,7 +195,10 @@ export interface SupervisorPlacementService<
   readonly open: (
     request: SeatRequest,
   ) => Effect.Effect<SupervisorSeat, SupervisorUnavailable, Scope.Scope>;
-  /** Runs a turn in the seat that `open` returned, with its tools on the orchestrator. */
+  /**
+   * Runs a turn in the seat that `open` returned, with its tools on the orchestrator. After
+   * `SupervisorSessionMissing`, the turn can run once more in the seat, without a saved session.
+   */
   readonly run: RunSupervisorTurn;
   /**
    * Saves the conversation's state from `seat` for the next turn. A failure keeps the state that

@@ -2,8 +2,8 @@
 // app-server protocol, and appends each start, thread, turn, and tool result to `codex.log` in its
 // home folder. A message asks for what it does: `CALL <tool> <json>` calls a tool, `READ <file>`
 // answers with a file of the working directory, `ATTACHED` with the turn's attachment, `WAIT` never answers, and `LIMIT` reaches the
-// plan's usage limit.
-import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+// plan's usage limit. It has no saved thread while the file `forgotten` is in its home folder.
+import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -118,7 +118,7 @@ const respond = (method, params) => {
     case "model/list":
       return { data: [{ id: model, model, displayName: "GPT-6 Astra" }], nextCursor: null };
     case "config/read":
-      return { config: {} };
+      return { config: {}, layers: [] };
     case "thread/start":
     case "thread/resume": {
       const id = params.threadId ?? `thread-${process.pid}`;
@@ -143,6 +143,11 @@ createInterface({ input: process.stdin })
   .on("line", (line) => {
     const { id, method, params, result } = JSON.parse(line);
     if (method === undefined) waiting.get(id)?.(result);
+    else if (method === "thread/resume" && existsSync(join(process.env.HOME, "forgotten")))
+      send({
+        id,
+        error: { code: -32600, message: `no rollout found for thread id ${params.threadId}` },
+      });
     else if (id !== undefined) send({ id, result: respond(method, params) });
   })
   .on("close", () => process.exit(0));

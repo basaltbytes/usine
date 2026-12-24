@@ -207,6 +207,40 @@ describe("a supervisor turn on a member's computer", () => {
   );
 
   it.live(
+    "goes on in a new session when the harness no longer has the saved one",
+    () =>
+      Effect.gen(function* () {
+        const { ask, client, laptop, start } = yield* setup;
+        yield* start;
+        yield* connected(client);
+        const conversation = yield* ask("Remember the heron.");
+        yield* untilState(client, conversation, "Succeeded");
+        yield* laptop.forget;
+        yield* client.conversation.postMessage({
+          params: { conversation },
+          payload: text("What needs me?"),
+        });
+        const { turns } = yield* until(
+          client,
+          conversation,
+          (record) =>
+            record.turns.length === 2 &&
+            lastTurn(record.turns).state._tag !== "Queued" &&
+            lastTurn(record.turns).state._tag !== "Running",
+        );
+        assert.strictEqual(lastTurn(turns).state._tag, "Succeeded");
+        const log = yield* laptop.log;
+        const prompts = log.flatMap(({ prompt }) => (prompt === undefined ? [] : [prompt]));
+        assert.lengthOf(prompts, 2);
+        assert.match(
+          prompts.at(-1) ?? "",
+          /Remember the heron\.[\s\S]*<\/usine-earlier-messages>[\s\S]*What needs me\?/u,
+        );
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  it.live(
     "stops the harness's process when a member cancels the turn",
     () =>
       Effect.gen(function* () {

@@ -9,6 +9,7 @@ import {
   type SupervisorPlacementService,
   type SupervisorAnswer,
   SupervisorSeat,
+  SupervisorSessionMissing,
   type SupervisorTurn,
   SupervisorTurnError,
   SupervisorUnavailable,
@@ -254,6 +255,7 @@ export const computerPlacement = (
       _tag: "RunTurn",
       turn: turn.id,
       prompt: request.message,
+      resume: Option.isSome(request.saved),
       usage: request.usage,
       tools: tools.map(definitionOf),
     });
@@ -288,6 +290,12 @@ export const computerPlacement = (
             saved: HarnessSession.make({ ...value.session, computer: Option.some(link.id) }),
             usage: value.usage,
           } satisfies SupervisorAnswer;
+        case "SessionMissing":
+          if (Option.isNone(request.saved)) return yield* outOfTurn;
+          return yield* SupervisorSessionMissing.make({
+            sessionId: request.session,
+            message: "The computer no longer has the conversation's saved session.",
+          });
         case "TurnFailed":
           return yield* failed(
             Option.match(value.limit, {

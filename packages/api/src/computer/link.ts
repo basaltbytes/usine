@@ -68,9 +68,15 @@ const SeatOpened = Schema.TaggedStruct("SeatOpened", {
   ...turn,
   /** The turn's working directory on the computer. */
   cwd: Schema.NonEmptyString,
-  /** Whether the computer still has the session that the conversation saved there. */
+  /** Whether the seat is where the conversation's saved session ran, so that it can resume. */
   restored: Schema.Boolean,
 });
+
+/**
+ * The harness no longer has the session that `RunTurn` resumes, so it didn't run. The seat stays
+ * open for a `RunTurn` that starts a new one.
+ */
+const SessionMissing = Schema.TaggedStruct("SessionMissing", turn);
 
 /** The computer can't run the turn, such as with a harness that isn't signed in. */
 const SeatRefused = Schema.TaggedStruct("SeatRefused", { ...turn, message: Schema.NonEmptyString });
@@ -111,6 +117,7 @@ const TurnFailed = Schema.TaggedStruct("TurnFailed", {
 export const TurnMessage = Schema.Union([
   SeatOpened,
   SeatRefused,
+  SessionMissing,
   TurnEmitted,
   ToolCalled,
   TurnAnswered,
@@ -170,6 +177,8 @@ const OpenSeat = Schema.TaggedStruct("OpenSeat", {
 const RunTurn = Schema.TaggedStruct("RunTurn", {
   ...turn,
   prompt: Schema.NonEmptyString,
+  /** Whether the harness resumes the `saved` session of `OpenSeat`, or starts a new one. */
+  resume: Schema.Boolean,
   usage,
   tools: Schema.Array(ToolDefinition),
 });

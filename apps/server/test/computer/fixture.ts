@@ -378,7 +378,9 @@ export const computer = Effect.gen(function* () {
       Schema.decodeEffect(LogEntry)(line),
     );
   });
-  return { start, log };
+  /** Has the scripted Codex remove its saved threads. */
+  const forget = fs.writeFileString(`${home}/forgotten`, "");
+  return { start, log, forget };
 });
 
 /** Waits until the member's computer is connected. */

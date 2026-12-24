@@ -107,7 +107,13 @@ import { structuredCompletion } from "../completion.ts";
 import { codexCompletion } from "./completion.ts";
 import { checkCodexModel } from "./model.ts";
 import { serveCodexTools } from "./tools.ts";
-import { readRestored, restoredState, resumeThread, type RestoredTurn } from "./restored.ts";
+import {
+  lacksCodexThread,
+  readRestored,
+  restoredState,
+  resumeThread,
+  type RestoredTurn,
+} from "./restored.ts";
 import { isConfined, threadSandbox, turnSandbox } from "./sandbox.ts";
 import {
   codexChildAccount,
@@ -963,6 +969,7 @@ export const codexRuntime = Effect.gen(function* () {
     preflight,
     computerEnvironment: codexComputerEnvironment,
     inspect,
+    lacksConversation: lacksCodexThread,
     ...sessions,
   } satisfies HarnessRuntime;
 });

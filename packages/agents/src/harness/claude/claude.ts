@@ -67,6 +67,7 @@ import { claudeSessionMeter, claudeTokenMeter, type RestoredUsage } from "../usa
 import { structuredCompletion } from "../completion.ts";
 import { claudeCompletion } from "./completion.ts";
 import { checkClaudeModel } from "./model.ts";
+import { lacksClaudeConversation } from "./missing.ts";
 import { launchOptions } from "./options.ts";
 import { claudeProviderFailures } from "./provider.ts";
 import {
@@ -953,5 +954,11 @@ export const claudeRuntime = Effect.gen(function* () {
   const sessions = yield* makeClaudeSessions;
   const preflight = yield* claudePreflight;
   const inspect = yield* claudeInspection;
-  return { id: claude.id, preflight, inspect, ...sessions } satisfies HarnessRuntime;
+  return {
+    id: claude.id,
+    preflight,
+    inspect,
+    lacksConversation: lacksClaudeConversation,
+    ...sessions,
+  } satisfies HarnessRuntime;
 });

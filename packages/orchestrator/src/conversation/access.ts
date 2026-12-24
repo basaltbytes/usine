@@ -2,6 +2,7 @@ import type { Harnesses, UnknownHarnessError } from "@usine/agents/harness/regis
 import type {
   RunSupervisorTurn,
   SupervisorAnswer,
+  SupervisorSessionMissing,
   SupervisorTurn,
   SupervisorTurnError,
 } from "@usine/agents/supervisor";
@@ -51,13 +52,17 @@ export interface MemberTurns {
   /**
    * Runs `turn` through `run`, its placement's runner, with the read operator tools that the turn's grants and the posting token's
    * operation ceiling allow, and the operator tools that need more than `read`, whose calls go to
-   * the turn's requests.
+   * the turn's requests. It can run again after `SupervisorSessionMissing`.
    */
   readonly run: (
     run: RunSupervisorTurn,
     turn: SupervisorTurn,
     observe: (event: AgentSessionEvent) => Effect.Effect<void>,
-  ) => Effect.Effect<SupervisorAnswer, SupervisorTurnError | UnknownHarnessError, Harnesses>;
+  ) => Effect.Effect<
+    SupervisorAnswer,
+    SupervisorTurnError | SupervisorSessionMissing | UnknownHarnessError,
+    Harnesses
+  >;
 }
 
 /** The most needs-you entries that a turn's context lists. */

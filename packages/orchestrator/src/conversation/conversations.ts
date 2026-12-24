@@ -36,6 +36,7 @@ import {
   type PendingTurn,
   Reply,
   restartTurn,
+  type ResumePoint,
   resumePoint,
   type RunningTurn,
   type SessionRestart,
@@ -231,8 +232,9 @@ export const conversationsLayer = Layer.effect(
 
     /**
      * Runs `running` at its placement with the member's access and passes each session event to
-     * `observe`. A turn that starts a new harness session after earlier messages sends them again: it
-     * runs `recordRestart` before the session opens, and again once the harness reports the session.
+     * `observe`. A turn that starts a new harness session after earlier messages, such as when the
+     * harness no longer has the saved one, sends them again: it runs `recordRestart` before the
+     * session opens, and again once the harness reports the session.
      * Returns the answer and the source that the turn read. Interrupting it stops the session and
      * releases its seat.
      */
@@ -336,8 +338,6 @@ export const conversationsLayer = Layer.effect(
             { conversation: conversation.id, turn: running.id },
           );
         const saved = seat.restored ? resume.session : Option.none();
-        const earlier = Option.isSome(saved) ? [] : earlierMessages(record, running);
-        const replay = yield* earlierPart(earlier);
         const storeRestart = (restarted: SessionRestart) =>
           recordRestart(restarted).pipe(
             Effect.tapError((error) =>
@@ -349,8 +349,32 @@ export const conversationsLayer = Layer.effect(
               }),
             ),
           );
-        if (Option.isSome(replay)) {
-          const { sent, leftOut } = replay.value;
+        /** Runs the turn in its seat with `text`, in the session `reopened` or a new one. */
+        const runIn = (
+          reopened: ResumePoint["session"],
+          text: string,
+          observed: typeof observe,
+        ) =>
+          member
+            .run(
+              placement.run,
+              SupervisorTurn.make({
+                session: AgentSessionId.make(conversation.id),
+                brain: supervisorBrain,
+                seat,
+                saved: reopened,
+                usage: resume.usage,
+                message: text,
+                attachments,
+              }),
+              observed,
+            )
+            .pipe(Effect.provide(harnesses));
+        /** Runs the turn in a new session, which gets the earlier messages first. */
+        const runAnew = Effect.gen(function* () {
+          const replay = yield* earlierPart(earlierMessages(record, running));
+          if (Option.isNone(replay)) return yield* runIn(Option.none(), current, observe);
+          const { sent, leftOut, text } = replay.value;
           yield* Effect.annotateCurrentSpan({ earlierSent: sent, earlierLeftOut: leftOut });
           yield* Effect.logInfo("Starting a new supervisor session with the earlier messages", {
             conversation: conversation.id,
@@ -361,53 +385,36 @@ export const conversationsLayer = Layer.effect(
           yield* storeRestart("starting").pipe(
             Effect.mapError(() => stopped("usine couldn't record the turn's new session.")),
           );
-        }
-        /** Records the new session when the harness reports it, then passes the event on. */
-        const observeRestart = Option.match(replay, {
-          onNone: () => observe,
-          onSome:
-            ({ sent }) =>
-            (event: AgentSessionEvent) =>
-              event._tag === "SessionStarted"
-                ? storeRestart(sent === 0 ? "omitted" : "replayed").pipe(
-                    // The write that ends the turn stores the record again.
-                    Effect.ignore,
-                    Effect.andThen(observe(event)),
-                  )
-                : observe(event),
+          return yield* runIn(Option.none(), `${text}\n\n${current}`, (event) =>
+            event._tag === "SessionStarted"
+              ? storeRestart(sent === 0 ? "omitted" : "replayed").pipe(
+                  // The write that ends the turn stores the record again.
+                  Effect.ignore,
+                  Effect.andThen(observe(event)),
+                )
+              : observe(event),
+          );
         });
-        const reply = yield* member
-          .run(
-            placement.run,
-            SupervisorTurn.make({
-              session: AgentSessionId.make(conversation.id),
-              brain: supervisorBrain,
-              seat,
-              saved,
-              usage: resume.usage,
-              message: Option.match(replay, {
-                onNone: () => current,
-                onSome: ({ text }) => `${text}\n\n${current}`,
-              }),
-              attachments,
-            }),
-            observeRestart,
-          )
-          .pipe(
-            Effect.provide(harnesses),
-            Effect.mapError((error) =>
+        const ran = Option.isNone(saved)
+          ? runAnew
+          : runIn(saved, current, observe).pipe(
+              // The harness removed the session, as Claude Code does with old ones.
+              Effect.catchTag("SupervisorSessionMissing", () => runAnew),
+            );
+        const reply = yield* ran.pipe(
+          Effect.catchTags({
+            SupervisorSessionMissing: ({ message }) => stopped(message),
+            UnknownHarnessError: ({ message }) => stopped(message),
+            SupervisorTurnError: ({ message, reason, usage }) =>
               TurnStopped.make({
                 failure:
-                  error._tag === "SupervisorTurnError" && error.reason._tag === "AgentCapacityError"
-                    ? LimitReached.make({
-                        message: error.message,
-                        resetsAt: error.reason.resetsAt,
-                      })
-                    : TurnError.make({ message: error.message }),
-                usage: error._tag === "SupervisorTurnError" ? error.usage : Option.none(),
+                  reason._tag === "AgentCapacityError"
+                    ? LimitReached.make({ message, resetsAt: reason.resetsAt })
+                    : TurnError.make({ message }),
+                usage,
               }),
-            ),
-          );
+          }),
+        );
         // The next turn reopens this turn's session only if its state was saved.
         yield* placement
           .save(seat)

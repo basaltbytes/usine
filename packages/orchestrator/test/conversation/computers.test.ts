@@ -99,6 +99,43 @@ describe("a conversation on a member's computer", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("starts a new session once, when the computer no longer has the saved one", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const { layer } = yield* conversations(store, { scripts: [] });
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const computer = yield* connect(ada);
+        const { conversation } = yield* service.start(
+          {
+            ...request("The word is heron"),
+            message: { ...message("The word is heron"), ...onLaptop },
+          },
+          as(ada),
+        );
+        yield* computer.answer("Noted", 10);
+        yield* lastState(conversation.id, "Succeeded");
+
+        yield* service.post(conversation.id, message("Which word?"), as(ada));
+        const { seat, run } = yield* computer.openSeat;
+        assert.isTrue(run.resume);
+        assert.notInclude(run.prompt, "heron");
+        yield* computer.say({ _tag: "SessionMissing", turn: seat.turn });
+        const again = yield* computer.take("RunTurn");
+        assert.isFalse(again.resume);
+        assert.include(again.prompt, "The word is heron");
+        // A computer that says it again has no other session to start.
+        yield* computer.say({ _tag: "SessionMissing", turn: seat.turn });
+        const failed = yield* lastState(conversation.id, "Failed");
+        assert.strictEqual(failed.turns.at(-1)?.restarted, "starting");
+        assert.lengthOf(
+          computer.sent.filter((tag) => tag === "RunTurn"),
+          3,
+        );
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
   it.live("waits for a computer that isn't connected, with the turns after it, and then runs", () =>
     Effect.gen(function* () {
       const store = yield* memoryStore;

@@ -114,6 +114,11 @@ export interface HarnessRuntime {
     prompt: string,
     output: CompletionOutput<A>,
   ) => Effect.Effect<Completion<A>, CompletionError>;
+  /**
+   * Whether `error`, which reopening a saved conversation failed with, says that the harness no
+   * longer has it, such as after it removed old ones. Absent for a harness that doesn't say so.
+   */
+  readonly lacksConversation?: ((error: AgentSessionError) => boolean) | undefined;
   /** Stops a retained native process of `spec` without reopening its conversation. */
   readonly stop: (spec: SessionSpec) => Effect.Effect<void, AgentSessionError>;
   readonly preflight: (

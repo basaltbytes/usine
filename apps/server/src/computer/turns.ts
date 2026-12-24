@@ -3,6 +3,7 @@ import {
   type HostToolSet,
   runSupervisorTurn,
   SeatRequest,
+  SupervisorSessionMissing,
   SupervisorTurn,
   SupervisorTurnError,
   SupervisorUnavailable,
@@ -17,7 +18,7 @@ import {
 import { type AgentSessionEvent, PoolRateLimitsUpdated } from "@usine/core/agent/session";
 import type { ConversationId, TurnId } from "@usine/core/conversation";
 import type { makeComputerSeats, makeSourceDownloads } from "@usine/executor/supervisor";
-import { Cause, Deferred, Effect, Exit, Option, Schema, Semaphore } from "effect";
+import { Cause, Deferred, Effect, Exit, Option, Queue, Schema, Semaphore } from "effect";
 import type { Instance } from "./instance.ts";
 
 type OpenSeat = Extract<TurnRequest, { readonly _tag: "OpenSeat" }>;
@@ -40,7 +41,8 @@ export interface TurnPlace {
 interface OpenTurn {
   /** Completes when the instance closes the turn. */
   readonly closed: Deferred.Deferred<void>;
-  readonly run: Deferred.Deferred<RunTurn>;
+  /** The instance's request to run the turn, and the next one after a session was missing. */
+  readonly run: Queue.Queue<RunTurn>;
   /** The tool calls that the instance runs now, by the computer's ID of the call. */
   readonly calls: Map<number, Deferred.Deferred<HostToolResult>>;
 }
@@ -144,27 +146,37 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnP
       }
       const { seat, attachments } = opened.value;
       yield* send({ _tag: "SeatOpened", turn, cwd: seat.cwd, restored: seat.restored });
-      const { prompt, usage, tools } = yield* Deferred.await(run);
-      yield* Effect.logInfo("Running a supervisor turn", {
-        turn,
-        harness: brain.harness,
-        model: brain.model,
-        restored: seat.restored,
+      /** Runs the turn as the instance's next request says. */
+      const runNext = Effect.gen(function* () {
+        const { prompt, resume, usage, tools } = yield* Queue.take(run);
+        yield* Effect.logInfo("Running a supervisor turn", {
+          turn,
+          harness: brain.harness,
+          model: brain.model,
+          resume,
+        });
+        const hostTools = yield* forwarded(turn, calls, tools);
+        return yield* runSupervisorTurn<Record<never, never>>(
+          SupervisorTurn.make({
+            session,
+            brain,
+            seat,
+            saved: resume && seat.restored ? saved : Option.none(),
+            usage,
+            message: prompt,
+            attachments,
+          }),
+          hostTools,
+          (event) => send({ _tag: "TurnEmitted", turn, event: withoutLogin(event) }),
+        );
       });
-      const hostTools = yield* forwarded(turn, calls, tools);
-      const reply = yield* runSupervisorTurn<Record<never, never>>(
-        SupervisorTurn.make({
-          session,
-          brain,
-          seat,
-          saved: seat.restored ? saved : Option.none(),
-          usage,
-          message: prompt,
-          attachments,
-        }),
-        hostTools,
-        (event) => send({ _tag: "TurnEmitted", turn, event: withoutLogin(event) }),
-      ).pipe(Effect.exit);
+      const reply = yield* runNext.pipe(
+        // A turn without a saved session never misses one, so the second run is the last.
+        Effect.catchIf(Schema.is(SupervisorSessionMissing), () =>
+          send({ _tag: "SessionMissing", turn }).pipe(Effect.andThen(runNext)),
+        ),
+        Effect.exit,
+      );
       if (Exit.isSuccess(reply)) {
         const { message, saved: reopened, usage: spent } = reply.value;
         yield* Effect.logInfo("A supervisor turn answered", { turn });
@@ -228,7 +240,7 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnP
         });
       const opened: OpenTurn = {
         closed: yield* Deferred.make<void>(),
-        run: yield* Deferred.make<RunTurn>(),
+        run: yield* Queue.dropping<RunTurn>(1),
         calls: new Map(),
       };
       open.set(request.turn, opened);
@@ -243,7 +255,10 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnP
       });
     switch (request._tag) {
       case "RunTurn":
-        yield* Deferred.succeed(turn.run, request);
+        if (!(yield* Queue.offer(turn.run, request)))
+          yield* Effect.logWarning("Ignored a second request to run a turn", {
+            turn: request.turn,
+          });
         return;
       case "ToolReturned": {
         const { isError, text } = request;
