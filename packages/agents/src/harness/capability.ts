@@ -15,7 +15,18 @@ export const Capability = Schema.Literals([
 ]);
 export type Capability = typeof Capability.Type;
 
-export const Placement = Schema.Literals(["orchestrator", "local", "ssh", "container", "sandbox"]);
+/**
+ * Where a session runs. `computer` is a member's own computer, where a session only reads: a
+ * harness that declares it confines its tools to reading there, itself.
+ */
+export const Placement = Schema.Literals([
+  "orchestrator",
+  "local",
+  "ssh",
+  "container",
+  "sandbox",
+  "computer",
+]);
 export type Placement = typeof Placement.Type;
 
 /**

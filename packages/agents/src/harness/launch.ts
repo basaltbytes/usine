@@ -182,7 +182,12 @@ export const admitSession = Effect.fn("HarnessAdmission.session")(function* (
       AgentResultError.make({ sessionId: Option.some(spec.session.id), message: error.message }),
     ),
   );
-  if (Option.isSome(admitted.ownToolsKept) && hostPlacement(spec.host) !== "container")
+  // On a member's computer, a harness that declares the placement confines its tools itself.
+  if (
+    Option.isSome(admitted.ownToolsKept) &&
+    hostPlacement(spec.host) !== "container" &&
+    context.placement !== "computer"
+  )
     return yield* refuse(
       "A harness that keeps all its own tools for a read-only role requires a container",
     );

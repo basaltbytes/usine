@@ -4,6 +4,7 @@ import {
   HarnessReady,
   HarnessUnavailableError,
 } from "@usine/core/agent/capability";
+import type { HarnessReport } from "@usine/core/computer";
 import type { Scope } from "effect";
 import type { AgentSessionError } from "../runtime.ts";
 import { MachineId, WorkerName } from "@usine/core/worker";
@@ -77,6 +78,11 @@ export interface HarnessRuntime {
     brain: BrainSpec,
     target: ProbeTarget,
   ) => Effect.Effect<HarnessReadiness, SessionOperationError>;
+  /**
+   * Reports the harness of a member's computer without a model call or a sign-in. Absent for a
+   * harness that doesn't run there.
+   */
+  readonly inspect?: (target: ProbeTarget) => Effect.Effect<HarnessReport>;
 }
 
 /** Opens a native session that serves `tools`, already bound to the opening role's handlers. */

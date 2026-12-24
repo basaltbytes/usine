@@ -21,12 +21,16 @@ import { SessionSpec, StartPrompt, StartResume } from "../contract.ts";
 import { Harnesses } from "../registry.ts";
 import { admitSupervisor, supervisor, supervisorAgent } from "./role.ts";
 import { attachmentPath, SupervisorSeat } from "./placement.ts";
+import type { HostToolSet } from "../tools.ts";
 import { taskTurn } from "../user-turn.ts";
 
 export {
+  type AnySupervisorPlacement,
   attachmentDirectory,
   attachmentPath,
+  LinkedComputer,
   refusingPlacement,
+  type RunSupervisorTurn,
   SeatRequest,
   SupervisorPlacement,
   type SupervisorPlacementService,
@@ -35,7 +39,12 @@ export {
   SupervisorUnavailable,
   supervisorUnavailable,
 } from "./placement.ts";
-export { SupervisorPlacementKind, SupervisorTools } from "./role.ts";
+export {
+  admitSupervisor,
+  SupervisorPlacementKind,
+  SupervisorRolePlacement,
+  SupervisorTools,
+} from "./role.ts";
 
 /** One member message to a supervisor conversation. */
 export class SupervisorTurn extends Schema.Class<
@@ -136,7 +145,7 @@ export const runSupervisorTurn = Effect.fn("Supervisor.turn")(function* <
   Tools extends Record<string, Tool.Any>,
 >(
   turn: SupervisorTurn,
-  tools: Toolkit.Toolkit<Tools>,
+  tools: Toolkit.Toolkit<Tools> | HostToolSet,
   observe: (event: AgentSessionEvent) => Effect.Effect<void> = () => Effect.void,
 ) {
   const { brain, seat } = turn;
@@ -157,7 +166,18 @@ export const runSupervisorTurn = Effect.fn("Supervisor.turn")(function* <
     tools: seat.tools,
   });
   const harnesses = yield* Harnesses;
-  const admitted = admitSupervisor(harnesses.catalog, brain, seat.credential, seat.tools);
+  const { host } = seat;
+  if (host._tag === "LinkedComputer")
+    return yield* Effect.die(
+      new Error(`Only the usine process on ${host.name} can run a session there`),
+    );
+  const admitted = admitSupervisor(
+    harnesses.catalog,
+    brain,
+    seat.credential,
+    seat.tools,
+    seat.placement,
+  );
   if (Result.isFailure(admitted)) {
     yield* Effect.logWarning("Supervisor brain refused", {
       sessionId: turn.session,
@@ -179,7 +199,7 @@ export const runSupervisorTurn = Effect.fn("Supervisor.turn")(function* <
       brain,
     }),
     admitted: admitted.success,
-    host: seat.host,
+    host,
     protocolFrameMib: Option.some(seat.protocolFrameMib),
     worker: seat.worker,
     machine: Option.none(),

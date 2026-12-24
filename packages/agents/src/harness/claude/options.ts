@@ -20,8 +20,10 @@ export const brainOptions = (
     // The Worker-provisioned binary that the readiness checks inspect.
     pathToClaudeCodeExecutable: "claude",
     // The worktree is untrusted, so its project and local settings (hooks, env) are not loaded into
-    // a child that has the App credential; only the Worker user's settings apply.
-    settingSources: ["user"],
+    // a child that has the App credential; only the Worker user's settings apply. On a member's
+    // computer their settings don't apply either: a hook could run a command, a permission rule
+    // could allow an edit, and an API key in `env` could bill the turn instead of the sign-in.
+    settingSources: spec.admitted.context.placement === "computer" ? [] : ["user"],
   };
   return effort === "off"
     ? { ...shared, thinking: { type: "disabled" } }

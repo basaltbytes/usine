@@ -40,6 +40,7 @@ export interface ClaudeUserMessage {
 export type ClaudeQueryOptions = Pick<
   Options,
   | "allowDangerouslySkipPermissions"
+  | "canUseTool"
   | "cwd"
   | "effort"
   | "env"
@@ -94,6 +95,8 @@ export interface ClaudeModelInfo {
   readonly value: string;
   /** The concrete model ID behind an alias, when Claude Code reports it. */
   readonly resolvedModel?: string;
+  /** The name that Claude Code shows for the model. */
+  readonly displayName?: string;
   readonly supportsEffort?: boolean;
   readonly supportedEffortLevels?: ReadonlyArray<string>;
   /** Whether the model accepts disabled thinking. */

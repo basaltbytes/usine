@@ -9,6 +9,7 @@ import { probeBinary } from "../../preflight/command.ts";
 import { WorkingDirectory } from "../../runtime.ts";
 import { CodexAppServer, codexConfigArgs } from "./app-server.ts";
 import { initializeCodex, verifyCodexAccount } from "./account.ts";
+import { requireMinimumVersion } from "../version.ts";
 import { codex } from "./descriptor.ts";
 /**
  * The accepted Codex CLI versions: the installed release, then the release that recorded the Codex
@@ -39,8 +40,11 @@ const check = Effect.fn("CodexRuntime.check")(function* (brain: BrainSpec, targe
     probeBinary(codex, target, command, args);
   if (isRemoteHost(host)) yield* probe("node", ["--version"]);
   const version = yield* probe("codex", [...codexConfigArgs, "--version"]);
-  const unsupported = unsupportedCodexVersion(version);
-  if (Option.isSome(unsupported)) return yield* unsupported.value;
+  if (target.placement === "computer") yield* requireMinimumVersion(codex, target, version);
+  else {
+    const unsupported = unsupportedCodexVersion(version);
+    if (Option.isSome(unsupported)) return yield* unsupported.value;
+  }
   if (target.credential !== "host-login") {
     yield* Effect.logInfo("Harness uses an external credential; skipped the host login check", {
       harness: brain.harness,
@@ -57,6 +61,7 @@ const check = Effect.fn("CodexRuntime.check")(function* (brain: BrainSpec, targe
         sessionId: Option.none(),
         environment,
         host,
+        confined: target.placement === "computer",
       });
       yield* initializeCodex(connection);
       yield* verifyCodexAccount(connection, brain.model);

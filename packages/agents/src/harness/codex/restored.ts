@@ -13,6 +13,7 @@ import {
 import type { InterruptedTool, RestartState } from "../../runtime.ts";
 import { checkContinuation } from "../continuation.ts";
 import type { SessionSpec, Start } from "../contract.ts";
+import { threadSandbox } from "./sandbox.ts";
 import type { RestoredItems } from "../conversation/conversation.ts";
 import { type CodexClient, type CodexConnection, operationError } from "./app-server.ts";
 import {
@@ -45,7 +46,7 @@ export const resumeThread = Effect.fn("CodexRuntime.resumeThread")(function* (
     model: spec.session.brain.model,
     cwd: spec.cwd,
     approvalPolicy: "never",
-    sandbox: "danger-full-access",
+    ...(yield* threadSandbox(connection, client, spec)),
     excludeTurns: false,
   };
   const encoded = yield* Schema.encodeEffect(Schema.toCodecJson(ThreadResumeParams))(params).pipe(
