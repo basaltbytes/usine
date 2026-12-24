@@ -1,6 +1,6 @@
 use super::chips::{CHIP_HEIGHT, build_label_chip, build_run_chip, build_task_chip};
 use super::{RenderCtx, collect_inline_replacements, follow_reference};
-use crate::commands::ids;
+use crate::commands::{CommandId, ids};
 use crate::state::AppState;
 use crate::ui::components::{
     is_http_or_https_url, is_root_relative_link, open_external_url, open_markdown_link,
@@ -30,6 +30,14 @@ pub(super) fn render_inline_el(
 ) -> El {
     let theme = ctx.theme;
     let replacements = collect_inline_replacements(inl, ctx.scope, ctx.catalog);
+    // The tooltip of a link has no keycaps, so its shortcut is text.
+    let open_help = |kind: &str, open: CommandId, name: &str| {
+        let help = format!("Open {kind} {name}");
+        match ctx.commands.chord(open.on(name)) {
+            Some(chord) => format!("{help} ({})", chord.label()),
+            None => help,
+        }
+    };
 
     let mut out_text = String::with_capacity(inl.text.len());
     let mut out_spans: Vec<Span> = Vec::new();
@@ -150,7 +158,7 @@ pub(super) fn render_inline_el(
         match rep.resolved {
             ResolvedReference::Task(task_ref) => {
                 let (chip_el, width) =
-                    build_task_chip(&task_ref, place, key_prefix, chip_idx, theme);
+                    build_task_chip(&task_ref, place, key_prefix, chip_idx, ctx.commands, theme);
                 let at = out_text.len();
                 inline_boxes.push((
                     at,
@@ -159,7 +167,8 @@ pub(super) fn render_inline_el(
                 ));
             }
             ResolvedReference::Run(run_ref) => {
-                let (chip_el, width) = build_run_chip(&run_ref, key_prefix, chip_idx, theme);
+                let (chip_el, width) =
+                    build_run_chip(&run_ref, key_prefix, chip_idx, ctx.commands, theme);
                 let at = out_text.len();
                 inline_boxes.push((
                     at,
@@ -230,7 +239,7 @@ pub(super) fn render_inline_el(
                 let end = out_text.len();
                 let lid = format!("ref-loop-{next_link_id}");
                 next_link_id += 1;
-                let help = format!("Open loop {}", loop_ref.name);
+                let help = open_help("loop", ids::LOOP_OPEN, &loop_ref.name);
                 link_actions.insert(lid.clone(), LinkAction::Loop(loop_ref.name));
                 out_spans.push(
                     Span::new(start, end)
@@ -253,7 +262,7 @@ pub(super) fn render_inline_el(
                 let end = out_text.len();
                 let lid = format!("ref-agent-{next_link_id}");
                 next_link_id += 1;
-                let help = format!("Open agent {name}");
+                let help = open_help("agent", ids::AGENT_OPEN, &name);
                 link_actions.insert(lid.clone(), LinkAction::Agent(name));
                 out_spans.push(
                     Span::new(start, end)
@@ -276,7 +285,7 @@ pub(super) fn render_inline_el(
                 let end = out_text.len();
                 let lid = format!("ref-worker-{next_link_id}");
                 next_link_id += 1;
-                let help = format!("Open worker {name}");
+                let help = open_help("worker", ids::WORKER_OPEN, &name);
                 link_actions.insert(lid.clone(), LinkAction::Worker(name));
                 out_spans.push(
                     Span::new(start, end)

@@ -208,7 +208,7 @@ fn inbox_row(
         })
         .shrink_by(0.0)
         .help(full_time_label(&entry.last_activity));
-    let time = match menu::archive_button(entry, ConversationList::Inbox, theme) {
+    let time = match menu::archive_button(state, entry, ConversationList::Inbox) {
         // The arrow keys move over the rows without the focus that lights a hover group.
         Some(archive) => menu::swap_on_hover(time, archive, kb_focused),
         None => time,

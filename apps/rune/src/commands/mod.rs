@@ -16,7 +16,7 @@ mod tests;
 
 pub(crate) use dispatch::{Press, before_fields, dispatch};
 pub use keymap::SkippedBinding;
-pub(crate) use keymap::json_type;
+pub(crate) use keymap::{is_plain, json_type};
 pub(crate) use pages::{
     binding_target, history_target, page_call, repository_target, rule_target, run_page_target,
     run_target, task_route, task_target,
@@ -513,10 +513,20 @@ impl Commands {
     /// target shows on the item of the page that it acts on.
     pub fn chord(&self, call: impl Into<CommandCall>) -> Option<Chord> {
         let call = call.into();
-        self.keymap.chord(&call).or_else(|| {
-            let chord = self.keymap.chord(&call.id.clone().into())?;
+        self.keymap.chords(&call).next().or_else(|| {
+            let chord = self.keymap.chords(&call.id.clone().into()).next()?;
             page::is_first(&self.page.borrow(), &call).then_some(chord)
         })
+    }
+
+    /// All the chords bound to `call`, with the one to show first.
+    pub(crate) fn chords(&self, call: &CommandCall) -> impl Iterator<Item = Chord> {
+        self.keymap.chords(call)
+    }
+
+    /// Changes when [`Self::chord`] can return something else, for content that is memoized.
+    pub(crate) fn keys_revision(&self) -> u64 {
+        self.keymap.revision
     }
 
     /// The commands that `ev` can run, in the order to try them, and the chord that matched.

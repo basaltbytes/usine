@@ -7,7 +7,7 @@ mod chips;
 mod inline;
 mod structure;
 
-use crate::commands::CommandCall;
+use crate::commands::{CommandCall, Commands};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{inset_header_corners, open_markdown_link};
@@ -219,6 +219,7 @@ pub fn usine_markdown_el(
     let mut ctx = RenderCtx {
         scope,
         catalog,
+        commands: &state.commands,
         muted,
         theme,
         fence_langs: &structure.code_langs,
@@ -234,6 +235,7 @@ pub fn usine_markdown_el(
 struct RenderCtx<'a> {
     scope: ReferenceScope<'a>,
     catalog: ReferenceCatalog<'a>,
+    commands: &'a Commands,
     muted: bool,
     theme: &'a UsineTheme,
     fence_langs: &'a [Option<String>],

@@ -12,7 +12,7 @@ use crate::commands::ids;
 use crate::commands::page::{self, PageButton, Takes};
 use crate::state::{AppState, OutlineSelection, RunState};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{key_legend, tone_pill};
+use crate::ui::components::{key_legend, tone_pill, with_shortcut_help};
 use crate::ui::run::parts::inline_error_el;
 use crate::ui::transcript::session_display_name;
 
@@ -92,6 +92,7 @@ pub fn intervention_target_for(session: &TranscriptSession) -> InterventionTarge
 /// Returns `None` if no live session is available for the selection or the run
 /// disallows intervention.
 pub fn session_composer_view(
+    state: &AppState,
     run_state: &RunState,
     document: &ReaderDocument,
     selection: &OutlineSelection,
@@ -182,7 +183,7 @@ pub fn session_composer_view(
         .child(send_btn);
 
     if !paused {
-        controls = controls.child(
+        controls = controls.child(with_shortcut_help(
             Button::new("Interrupt")
                 .icon(&icons::PAUSE)
                 .variant(ButtonVariant::Neutral)
@@ -204,7 +205,8 @@ pub fn session_composer_view(
                 )
                 .build(&theme.kit)
                 .key("session-composer-interrupt"),
-        );
+            state.commands.chord(ids::SESSION_PAUSE),
+        ));
     }
 
     if releasable {
@@ -218,7 +220,7 @@ pub fn session_composer_view(
         } else {
             "Release parent to continue the task"
         };
-        controls = controls.child(
+        controls = controls.child(with_shortcut_help(
             Button::new("Release")
                 .icon(&icons::PLAY)
                 .variant(release_variant)
@@ -244,7 +246,8 @@ pub fn session_composer_view(
                 )
                 .build(&theme.kit)
                 .key("session-composer-release"),
-        );
+            state.commands.chord(ids::SESSION_RELEASE),
+        ));
     }
 
     let hold_notice = if held || paused {

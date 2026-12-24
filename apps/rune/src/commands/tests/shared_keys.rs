@@ -344,6 +344,43 @@ fn the_menu_of_a_conversation_shows_its_own_key_beside_the_letter() {
     }
 }
 
+/// Catches the menu of a conversation that offers a key which picks another entry or goes to the
+/// list under the menu, and one that hides a key which works.
+#[test]
+fn the_menu_of_a_conversation_offers_the_keys_that_work_while_it_is_open() {
+    let typed = |text: &str, shift| {
+        let mut ev = letter(text);
+        ev.mods.shift = shift;
+        ev
+    };
+    let f5 = KeyEvent::from(Key::Function(5));
+    for scene in ["sidebar-conversation-menu", "inbox-menu"] {
+        for (bound, offered, ev) in [
+            (&["a"][..], None, typed("a", false)),
+            (&["shift+a"], None, typed("A", true)),
+            (&["j"], Some("j"), typed("j", false)),
+            (&["f5"], Some("f5"), f5.clone()),
+            (&["mod+j"], Some("mod+j"), shortcut('j')),
+            (&["a", "mod+j"], Some("mod+j"), shortcut('j')),
+        ] {
+            let keymap = bound
+                .iter()
+                .map(|keys| ((*keys).to_owned(), json!("conversation.open:conv-3")));
+            let (mut rt, mut sent) = open(scene, Value::Object(keymap.collect()));
+            let shown = match offered {
+                Some(keys) => format!("{} or O", chord(keys).label()),
+                None => "O".to_owned(),
+            };
+            assert_eq!(shortcut_of(&rt, "open"), shown, "{scene}: {bound:?}");
+            press(&mut rt, ev);
+            let mut sent = sent_commands(&mut sent).into_iter();
+            let opened =
+                sent.any(|cmd| matches!(cmd, AppCommand::SelectConversation(id) if id == "conv-3"));
+            assert_eq!(opened, offered.is_some(), "{scene}: {bound:?}");
+        }
+    }
+}
+
 /// Catches keycaps that run past the edge of a card's menu, or that push a label out of its row.
 #[test]
 fn long_keys_fit_in_the_menu_of_a_card() {

@@ -19,6 +19,7 @@ use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
     MENU_MAX_WIDTH, Pill, external_pill, item_mark_el, item_mark_width, open_external_url,
     page_header, panel_card, project_label_chip, section_heading, status_badge, with_menu_shortcut,
+    with_shortcut_help,
 };
 use crate::ui::run::parts::short_prefix;
 use crate::ui::task_detail::merge;
@@ -160,7 +161,7 @@ pub fn view(
     );
     let can_maintain = state.can("maintain", Some(resolved_project_id.as_ref()));
     let mut action_items: Vec<El> = if can_maintain {
-        merge::merge_controls(task, task_state, disabled, theme, overlays)
+        merge::merge_controls(state, task, task_state, disabled, theme, overlays)
     } else {
         Vec::new()
     };
@@ -273,7 +274,7 @@ pub fn view(
         ));
     }
     if let Some(opened_by) = &task.opened_by {
-        subtitle = subtitle.child(opened_by_line(opened_by, theme));
+        subtitle = subtitle.child(opened_by_line(state, opened_by, theme));
     }
 
     if let Some(move_err) = state.board_ui.move_errors.get(project_id) {
@@ -442,7 +443,7 @@ fn move_to_dropdown(
         .key(trigger_key)
 }
 
-fn opened_by_line(opened_by: &TaskOpenedByView, theme: &UsineTheme) -> El {
+fn opened_by_line(state: &AppState, opened_by: &TaskOpenedByView, theme: &UsineTheme) -> El {
     let mut line = row()
         .key("task-header-opened-by")
         .w_full()
@@ -481,24 +482,24 @@ fn opened_by_line(opened_by: &TaskOpenedByView, theme: &UsineTheme) -> El {
 
     let rid = opened_by.run_id.clone();
     let short_run = short_prefix(&opened_by.run_id, 8);
-    line.child(
-        Pill::new(format!("Run {short_run}"))
-            .pressable()
-            .build(theme)
-            .key("task-opened-by-run-link")
-            .role("button")
-            .label(format!("Run {short_run}"))
-            .cursor(Cursor::Pointer)
-            .help(format!("Open originating run {}", opened_by.run_id))
-            .prefetch_run(&rid)
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);
-            }),
-    )
+    let chord = state.commands.chord(ids::RUN_OPEN.on(rid.as_str()));
+    let run_pill = Pill::new(format!("Run {short_run}"))
+        .pressable()
+        .build(theme)
+        .key("task-opened-by-run-link")
+        .role("button")
+        .label(format!("Run {short_run}"))
+        .cursor(Cursor::Pointer)
+        .help(format!("Open originating run {}", opened_by.run_id))
+        .prefetch_run(&rid)
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            s.follow_link(ids::RUN_OPEN.on(rid.as_str()), tx);
+        });
+    line.child(with_shortcut_help(run_pill, chord))
 }
 
 /// Renders the compact "Opened issues" section listing verified issues opened by this task's runs (`#1670`).
-pub fn opened_issues_section(task: &TaskView, theme: &UsineTheme) -> Option<El> {
+pub fn opened_issues_section(state: &AppState, task: &TaskView, theme: &UsineTheme) -> Option<El> {
     if task.issues.is_empty() {
         return None;
     }
@@ -551,6 +552,7 @@ pub fn opened_issues_section(task: &TaskView, theme: &UsineTheme) -> Option<El> 
                 );
         }
 
+        let chord = state.commands.chord(ids::RUN_OPEN.on(rid.as_str()));
         let run_pill = Pill::new(format!("Run {short_run}"))
             .pressable()
             .build(theme)
@@ -572,7 +574,7 @@ pub fn opened_issues_section(task: &TaskView, theme: &UsineTheme) -> Option<El> 
             .center_y()
             .justify_between()
             .child(issue_el)
-            .child(run_pill);
+            .child(with_shortcut_help(run_pill, chord));
         if idx > 0 {
             entry = entry.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
         }

@@ -2,6 +2,7 @@ use super::*;
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton, Takes};
 use crate::ui::components::read::DetailPrefetch;
+use crate::ui::components::with_shortcut_help;
 use crate::ui::stall::NoticeContext;
 use rune::Tx;
 use usine_rune_core::api::types::{Action, Can};
@@ -424,10 +425,11 @@ fn need_actions(
                     short_loop_name(&att.loop_name),
                     att.attempt_number
                 );
-                actions = actions.child(
+                let button =
                     open_run_button(Button::new(label).help(full_tip), &att.run_id, held, theme)
-                        .key(format!("{prefix}-attempt-{need_id}-{}", att.attempt_id)),
-                );
+                        .key(format!("{prefix}-attempt-{need_id}-{}", att.attempt_id));
+                let chord = state.commands.chord(ids::RUN_OPEN.on(att.run_id.as_str()));
+                actions = actions.child(with_shortcut_help(button, chord));
             }
         }
         "UpgradeDrainNeed" => {

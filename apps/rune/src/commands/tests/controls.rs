@@ -5,12 +5,13 @@ use std::rc::Rc;
 
 use serde_json::from_value;
 use usine_rune_core::api::types::{
-    BoardLaneView, BoardTaskView, HandedOffView, PermissionScope, ProjectView, RunSummaryView,
+    BoardLaneView, BoardTaskView, Can, HandedOffView, PermissionScope, ProjectView, RunSummaryView,
     SupervisorRuleView,
 };
 
+use super::scripts::chord;
 use super::*;
-use crate::state::{BoardMenuSub, CreateEntityStep, TaskRunHistoryCache};
+use crate::state::{BoardMenuSub, ConversationPanelView, CreateEntityStep, TaskRunHistoryCache};
 use crate::ui::statistics::scatter_point_px;
 use crate::ui::tests_layout::mount_scene;
 
@@ -32,6 +33,17 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
             ("toolbar-conversations", "supervisor.toggle"),
             ("toolbar-notifications", "tray.toggle"),
             ("toolbar-open-browser", "browser.open"),
+            ("toolbar-refresh", "view.refresh"),
+            ("nav-start-conversation", "conversation.new-instance"),
+            ("nav-new-project", "project.new"),
+            (
+                "nav-filter-conversations-archive-conv-2",
+                "conversation.archive:conv-2",
+            ),
+            (
+                "nav-filter-conversations-archive-conv-3",
+                "conversation.archive:conv-3",
+            ),
         ],
     ),
     (
@@ -125,6 +137,11 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
             ("step-menu-open-run-142", "run.open:run-142"),
             ("step-menu-page-run-142", "run.open-page:core/run-142"),
         ],
+    ),
+    (
+        "task-refresh-failed",
+        as_is,
+        &[("task-merge-btn-188", "task.merge:188")],
     ),
     (
         "task-multi-repo",
@@ -231,7 +248,17 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
     (
         "inbox-hover",
         as_is,
-        &[("conv-panel-popout", "supervisor.open-page")],
+        &[
+            ("conv-panel-popout", "supervisor.open-page"),
+            (
+                "panel-conv-filter-archive-conv-2",
+                "conversation.archive:conv-2",
+            ),
+            (
+                "panel-conv-filter-archive-conv-3",
+                "conversation.archive:conv-3",
+            ),
+        ],
     ),
     // The drawer of a loop.
     (
@@ -455,6 +482,67 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
     ),
 ];
 
+/// Controls with a tooltip that run a command of the page, which [`replace`] can't stand in for, or
+/// that need more than a scene has.
+const MORE_TOOLTIPS: &[(&str, Prepare, &[Control])] = &[
+    (
+        "run",
+        |s| {
+            let run = &mut s.active_run.as_mut().expect("run").detail;
+            let run = &mut run.as_mut().expect("detail").run;
+            run.can.apply_ci_labels = Can::allowed();
+            run.can.pick_outcome = Can::allowed();
+            run.pickable_outcomes = Some(vec!["fixed".to_owned(), "stuck".to_owned()]);
+        },
+        &[
+            ("run-page-action-ci-labels", "run.apply-ci-labels"),
+            ("run-page-action-pick-0", "run.pick-outcome:fixed"),
+            ("run-page-action-pick-1", "run.pick-outcome:stuck"),
+            ("session-composer-interrupt", "session.pause"),
+        ],
+    ),
+    (
+        "overview",
+        |s| {
+            let Some(FactoryOverview::Ready { needs_you, .. }) = &mut s.overview else {
+                panic!("overview")
+            };
+            let attempt = |id: u8| {
+                json!({
+                    "attemptId": format!("attempt-{id}"), "runId": format!("run-{id}"),
+                    "loop": "core/review", "repository": "acme/core", "attemptNumber": 1,
+                })
+            };
+            needs_you.push(NeedView::from_raw(json!({
+                "_tag": "UnresponsiveWorkerNeed", "id": "lost", "worker": "local-worker",
+                "attempts": [attempt(1), attempt(2)],
+            })));
+        },
+        &[
+            ("need-attempt-lost-attempt-1", "run.open:run-1"),
+            ("need-attempt-lost-attempt-2", "run.open:run-2"),
+        ],
+    ),
+    // The panel keeps the turns that it drew before, where a page draws them again.
+    (
+        "conversations",
+        |s| {
+            let view = s.active_conversation.as_ref().expect("conversation");
+            let id = view.conversation.id.clone();
+            s.route = Route::Overview;
+            s.conversation_panel.open = true;
+            s.conversation_panel.view = ConversationPanelView::Thread(id);
+        },
+        &[
+            ("ref-loop-0", "loop.open:core/review"),
+            (
+                "ref-run-panel-reply-turn-1-b0-01234567-3",
+                "run.open:0123456789abcdef0123456789abcdef",
+            ),
+        ],
+    ),
+];
+
 fn serves_the_web_app(state: &mut AppState) {
     state.server.url = Some("http://127.0.0.1:4000".to_owned());
 }
@@ -599,6 +687,50 @@ fn every_control_runs_the_command_that_a_key_would_run() {
                 problems.push(format!("{scene}: {control} ran {ran:?}, opened {opened:?}"));
             }
         }
+    }
+    assert!(problems.is_empty(), "{problems:#?}");
+}
+
+/// Catches a control whose tooltip shows no key though its command has one, on screen or to a screen
+/// reader, that shows the key of the control beside it, or that keeps a key from before a change of
+/// the keymap.
+#[test]
+fn every_tooltip_of_a_control_shows_the_key_of_its_command() {
+    let mut problems = Vec::new();
+    let mut checked = HashSet::new();
+    for (scene, prepare, controls) in CONTROLS.iter().chain(MORE_TOOLTIPS) {
+        let (mut rt, _sent) = mount_scene(scene, (1360.0, 3600.0), prepare);
+        for (_, bound) in *controls {
+            let keymap = json!({ "mod+j": bound });
+            let config = OperatorConfig {
+                keymap,
+                ..Default::default()
+            };
+            load(&mut rt, Ok(config));
+            for element in rt.elements() {
+                let (Some(key), Some(help)) = (element.key, element.help) else {
+                    continue;
+                };
+                let Some((_, call)) = controls.iter().find(|(control, _)| *control == key) else {
+                    continue;
+                };
+                // The tooltip of a link in a text is its address.
+                if key.starts_with("md-link") {
+                    continue;
+                }
+                checked.insert(*call);
+                let shown = help.trim_end_matches(')').ends_with('J');
+                // A link in a text has no place for a shortcut but its tooltip.
+                let read = element.role == "link"
+                    || (shortcut_of(&rt, &key) == chord("mod+j").label()) == shown;
+                if shown != (call == bound) || !read {
+                    problems.push(format!("{scene}: {key} has {help:?} with ⌘J on {bound}"));
+                }
+            }
+        }
+    }
+    for (_, call) in MORE_TOOLTIPS.iter().flat_map(|(_, _, controls)| *controls) {
+        assert!(checked.contains(call), "no tooltip for {call}");
     }
     assert!(problems.is_empty(), "{problems:#?}");
 }

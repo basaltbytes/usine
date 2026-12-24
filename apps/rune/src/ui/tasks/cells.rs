@@ -8,6 +8,7 @@ use super::{
 };
 use crate::commands::{ids, task_target};
 use crate::ui::components::read::DetailPrefetch;
+use crate::ui::components::with_shortcut_help;
 
 pub(super) fn task_row_memo_version(
     task_row: &TaskRow<'_>,
@@ -24,6 +25,7 @@ pub(super) fn task_row_memo_version(
     show_repository.hash(&mut hasher);
     has_live_elapsed.hash(&mut hasher);
     state.capabilities_revision.hash(&mut hasher);
+    state.commands.keys_revision().hash(&mut hasher);
 
     t.item_key.hash(&mut hasher);
     t.kind.hash(&mut hasher);
@@ -314,26 +316,24 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
             short_loop_name(&handoff.fix_loop),
             short_prefix(&handoff.fix_run_id, 7)
         );
-        stack = stack.child(
-            row().pl(18.0).child(
-                row()
-                    .key(format!("task-ci-handoff-{fix_id}"))
-                    .radius(theme.kit.radius.xs)
-                    .hover(theme.colors.surface)
-                    .cursor(Cursor::Pointer)
-                    .help(handoff.reason.clone())
-                    .prefetch_run(&fix_id)
-                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                        s.follow_link(ids::RUN_OPEN.on(fix_id.as_str()), tx);
-                    })
-                    .child(
-                        text(label)
-                            .font(theme.body_sm())
-                            .color(theme.colors.accent)
-                            .truncate(),
-                    ),
-            ),
-        );
+        let chord = state.commands.chord(ids::RUN_OPEN.on(fix_id.as_str()));
+        let link = row()
+            .key(format!("task-ci-handoff-{fix_id}"))
+            .radius(theme.kit.radius.xs)
+            .hover(theme.colors.surface)
+            .cursor(Cursor::Pointer)
+            .help(handoff.reason.clone())
+            .prefetch_run(&fix_id)
+            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                s.follow_link(ids::RUN_OPEN.on(fix_id.as_str()), tx);
+            })
+            .child(
+                text(label)
+                    .font(theme.body_sm())
+                    .color(theme.colors.accent)
+                    .truncate(),
+            );
+        stack = stack.child(row().pl(18.0).child(with_shortcut_help(link, chord)));
     }
 
     stack

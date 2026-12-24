@@ -1,15 +1,15 @@
 //! The filters of the conversation lists, and the menu of one of their rows.
 
-use rune::{El, Icon, PointerPress, Tx, el, icon, row};
+use rune::{Chord, ChordKey, ChordMod, El, Icon, PointerPress, Tx, el, icon, row};
 use rune_kit::{
     ControlSize, IconButton, IconButtonVariant, Menu, MenuItem, Placement, context_menu,
 };
 use usine_rune_core::api::types::ConversationListEntry;
 
-use crate::commands::{CommandCall, CommandId, ids};
+use crate::commands::{CommandCall, CommandId, ids, is_plain};
 use crate::state::{AppState, ConversationFilter, ConversationList, ConversationMenu, ScopeFilter};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::repository_mark_with_pixels;
+use crate::ui::components::{repository_mark_with_pixels, with_shortcut_help};
 use crate::ui::markdown::sanitize_key_segment;
 
 pub(crate) const FILTER_LABEL: &str = "Filter conversations";
@@ -66,23 +66,28 @@ pub(crate) fn filter_button(state: &AppState, list: ConversationList, size: Cont
         .shrink_by(0.0)
 }
 
-/// What a row offers for the archive of its conversation. A credential without a member has no
-/// archive.
-struct ArchiveEntry {
+/// What a row offers for its conversation.
+struct RowAction {
     label: &'static str,
+    /// Picks the action while the menu of the row is open.
+    access: char,
     glyph: &'static Icon,
     command: CommandId,
 }
 
-fn archive_entry(entry: &ConversationListEntry) -> Option<ArchiveEntry> {
+/// Archives the conversation or returns it to the lists. A credential without a member has no
+/// archive.
+fn archive_action(entry: &ConversationListEntry) -> Option<RowAction> {
     Some(match entry.archived? {
-        true => ArchiveEntry {
+        true => RowAction {
             label: "Unarchive",
+            access: 'u',
             glyph: &icons::UNARCHIVE,
             command: ids::CONVERSATION_UNARCHIVE,
         },
-        false => ArchiveEntry {
+        false => RowAction {
             label: "Archive",
+            access: 'a',
             glyph: &icons::ARCHIVE,
             command: ids::CONVERSATION_ARCHIVE,
         },
@@ -100,14 +105,15 @@ pub(crate) fn row_menu_open(state: &AppState, conversation_id: &str) -> bool {
 
 /// The button that archives a row's conversation, or returns it to the lists, in one press.
 pub(crate) fn archive_button(
+    state: &AppState,
     entry: &ConversationListEntry,
     list: ConversationList,
-    theme: &UsineTheme,
 ) -> Option<El> {
-    let archive = archive_entry(entry)?;
+    let archive = archive_action(entry)?;
     let id = entry.conversation.id.clone();
     let key = format!("{}-archive-{}", filter_key(list), sanitize_key_segment(&id));
     let call = archive.command.on(id);
+    let chord = state.commands.chord(call.clone());
     let button = IconButton::new(archive.glyph)
         .variant(IconButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
@@ -116,9 +122,9 @@ pub(crate) fn archive_button(
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(call.clone(), tx);
         })
-        .build(&theme.kit)
+        .build(&state.theme.kit)
         .key(key);
-    Some(button)
+    Some(with_shortcut_help(button, chord))
 }
 
 /// Shows `action` in the place of `rest` while the pointer or the keyboard is on the row, which
@@ -149,7 +155,7 @@ const HOVER_ACTION: f32 = 24.0;
 pub(crate) fn with_menu(row: El, entry: &ConversationListEntry, theme: &UsineTheme) -> El {
     let id = entry.conversation.id.clone();
     let key = row_menu_key(&id);
-    let row = match archive_entry(entry) {
+    let row = match archive_action(entry) {
         Some(archive) => {
             let call = archive.command.on(id.clone());
             row.a11y_action(
@@ -171,6 +177,22 @@ pub(crate) fn with_menu(row: El, entry: &ConversationListEntry, theme: &UsineThe
         .w_full()
 }
 
+fn row_entry<'a>(state: &'a AppState, id: &str) -> Option<&'a ConversationListEntry> {
+    let mut entries = state.conversations.iter();
+    entries.find(|entry| entry.conversation.id == id)
+}
+
+/// Whether a menu of [`mount_menu`] is on screen. It has the keyboard: a key that it leaves goes to
+/// the commands, not to the list under it.
+pub(crate) fn has_keyboard(state: &AppState) -> bool {
+    state.shows_conversations()
+        && match &state.conversation_ui.menu {
+            Some(ConversationMenu::Filter(_)) => true,
+            Some(ConversationMenu::Row { id, .. }) => row_entry(state, id).is_some(),
+            None => false,
+        }
+}
+
 /// Mounts the open menu of a list of conversations.
 pub(crate) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
     if !state.shows_conversations() {
@@ -179,11 +201,7 @@ pub(crate) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
     let menu = match &state.conversation_ui.menu {
         Some(ConversationMenu::Filter(list)) => filter_menu(state, *list),
         Some(ConversationMenu::Row { id, at }) => {
-            let entry = state
-                .conversations
-                .iter()
-                .find(|e| e.conversation.id == *id);
-            let Some(entry) = entry else {
+            let Some(entry) = row_entry(state, id) else {
                 return;
             };
             row_menu(state, entry, *at)
@@ -199,21 +217,51 @@ const MENU_WIDTH: f32 = 208.0;
 /// The side of an icon in a menu of Rune Kit. A mark of that side lines up with the icons.
 const MENU_ICON: f32 = 14.0;
 
+/// Whether an open menu whose entries have the access keys `letters` uses `chord` itself, so that
+/// the chord runs no command.
+fn menu_takes(chord: &Chord, letters: &[char]) -> bool {
+    is_plain(chord)
+        && match chord.key() {
+            // Shift changes neither an access key nor the letter that starts a label.
+            ChordKey::Char(c) => c == ' ' || letters.contains(&c),
+            // Shift+F10 opens a context menu.
+            ChordKey::Function(n) => n == 10 && chord.has(ChordMod::Shift),
+            _ => true,
+        }
+}
+
 /// The menu of one conversation: each entry runs a command on it, and shows the letter that picks
-/// the entry while the menu is open, after the shortcut that runs the command on this conversation.
+/// the entry while the menu is open. Before the letter comes the shortcut that runs the command on
+/// this conversation, unless the menu [takes](menu_takes) its key.
 fn row_menu(state: &AppState, entry: &ConversationListEntry, at: PointerPress) -> Menu {
     let id = &entry.conversation.id;
-    let item = |label: &str, glyph: &'static Icon, access: char, command: CommandId| {
-        let call = command.on(id.clone());
-        let letter = access.to_ascii_uppercase();
-        let shortcut = match state.commands.chord(call.clone()) {
+    let open = RowAction {
+        label: "Open",
+        access: 'o',
+        glyph: &icons::CONVERSATIONS,
+        command: ids::CONVERSATION_OPEN,
+    };
+    let copy_link = state.server.url.is_some().then_some(RowAction {
+        label: "Copy link",
+        access: 'c',
+        glyph: &icons::LINK,
+        command: ids::CONVERSATION_COPY_LINK,
+    });
+    let archive = archive_action(entry);
+    let shown = [Some(&open), copy_link.as_ref(), archive.as_ref()];
+    let letters: Vec<char> = shown.into_iter().flatten().map(|a| a.access).collect();
+    let item = |action: RowAction| {
+        let call = action.command.on(id.clone());
+        let letter = action.access.to_ascii_uppercase();
+        let usable = |chord: &Chord| !menu_takes(chord, &letters);
+        let shortcut = match state.commands.chords(&call).find(usable) {
             Some(chord) => format!("{} or {letter}", chord.label()),
             None => letter.to_string(),
         };
-        MenuItem::new(label)
-            .key(label.to_lowercase().replace(' ', "-"))
-            .icon(glyph)
-            .access_key(access)
+        MenuItem::new(action.label)
+            .key(action.label.to_lowercase().replace(' ', "-"))
+            .icon(action.glyph)
+            .access_key(action.access)
             .shortcut(shortcut)
             .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.conversation_ui.menu = None;
@@ -222,28 +270,13 @@ fn row_menu(state: &AppState, entry: &ConversationListEntry, at: PointerPress) -
     };
     let menu = context_menu(row_menu_key(id), el(), Some(at))
         .label(entry.conversation.title.clone())
-        .item(item(
-            "Open",
-            &icons::CONVERSATIONS,
-            'o',
-            ids::CONVERSATION_OPEN,
-        ));
-    let menu = if state.server.url.is_some() {
-        menu.item(item(
-            "Copy link",
-            &icons::LINK,
-            'c',
-            ids::CONVERSATION_COPY_LINK,
-        ))
-    } else {
-        menu
+        .item(item(open));
+    let menu = match copy_link {
+        Some(copy_link) => menu.item(item(copy_link)),
+        None => menu,
     };
-    match archive_entry(entry) {
-        Some(archive) => {
-            let access = archive.label.chars().next().unwrap_or('a');
-            menu.separator()
-                .item(item(archive.label, archive.glyph, access, archive.command))
-        }
+    match archive {
+        Some(archive) => menu.separator().item(item(archive)),
         None => menu,
     }
 }

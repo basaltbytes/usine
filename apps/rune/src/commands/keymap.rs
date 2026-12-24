@@ -97,6 +97,8 @@ pub(super) struct Keymap {
     hints: Vec<(CommandCall, Chord)>,
     /// The default chords that have no effect, though nothing overrides them.
     skipped_defaults: Vec<SkippedBinding>,
+    /// Changes with the bindings.
+    pub(super) revision: u64,
 }
 
 impl Keymap {
@@ -158,6 +160,7 @@ impl Keymap {
     }
 
     pub(super) fn rebuild(&mut self, commands: &Registry<Command>) {
+        self.revision += 1;
         let mut taken: Vec<Chord> = Vec::new();
         let mut layer = |bindings: &mut dyn DoubleEndedIterator<Item = &Binding>| {
             let mut own = Vec::new();
@@ -212,10 +215,10 @@ impl Keymap {
         self.bindings.extend(defaults);
     }
 
-    pub(super) fn chord(&self, call: &CommandCall) -> Option<Chord> {
-        let mut hints = self.hints.iter();
-        let hint = hints.find(|(shown, _)| shown == call);
-        hint.map(|(_, chord)| *chord)
+    /// The chords that run `call`, with the one to show first.
+    pub(super) fn chords(&self, call: &CommandCall) -> impl Iterator<Item = Chord> {
+        let hints = self.hints.iter();
+        hints.filter_map(move |(shown, chord)| (shown == call).then_some(*chord))
     }
 
     pub(super) fn resolve(&self, ev: &KeyEvent, tx: &Tx) -> Option<(Chord, &[CommandCall])> {
@@ -230,7 +233,7 @@ impl Keymap {
 }
 
 /// Whether a chord holds no modifier but Shift, so that a text field types it.
-pub(super) fn is_plain(chord: &Chord) -> bool {
+pub(crate) fn is_plain(chord: &Chord) -> bool {
     let mods = chord.mods_on(KeyPlatform::current());
     mods.iter().all(|modifier| *modifier == ChordMod::Shift)
 }

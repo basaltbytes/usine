@@ -401,6 +401,10 @@ fn handle_view_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
     }
 
+    if conversations::menu::has_keyboard(state) {
+        return false;
+    }
+
     if (state.conversation_panel.open || state.route == Route::Conversations)
         && state.run_drawer.is_none()
         && conversations::handle_key(state, ev, tx)

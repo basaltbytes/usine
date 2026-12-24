@@ -11,10 +11,10 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::commands::page::{self, PageButton, Takes};
-use crate::commands::{CommandId, ids};
+use crate::commands::{CommandCall, CommandId, ids};
 use crate::state::{AppState, RunEditFormState, RunEditIntent};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::{MENU_MAX_WIDTH, with_menu_shortcut};
+use crate::ui::components::{MENU_MAX_WIDTH, with_menu_shortcut, with_shortcut_help};
 
 use super::{RUN_AGAIN_BLOCKED_NOTE, RunTarget, harness_label_for, inline_error_el};
 
@@ -235,7 +235,7 @@ impl RunTarget {
     }
 
     /// The key that runs `command` on this run. While the drawer is open, the keys mean its run.
-    fn run_chord(self, state: &AppState, command: CommandId) -> Option<Chord> {
+    fn run_chord(self, state: &AppState, command: impl Into<CommandCall>) -> Option<Chord> {
         let in_reach = matches!(self, Self::Drawer) || state.run_drawer.is_none();
         in_reach.then(|| state.commands.chord(command)).flatten()
     }
@@ -368,7 +368,8 @@ pub fn contextual_actions_el(
         }
         if has_ci_labels && let Some(aid) = latest_attempt_id.clone() {
             let rid = run.id.clone();
-            bar = bar.child(
+            let chord = target.run_chord(state, ids::RUN_APPLY_CI_LABELS);
+            bar = bar.child(with_shortcut_help(
                 Button::new("Apply CI labels")
                     .variant(ButtonVariant::Neutral)
                     .control_size(target.action_size())
@@ -384,7 +385,8 @@ pub fn contextual_actions_el(
                     })
                     .build(&theme.kit)
                     .key(format!("{prefix}-action-ci-labels")),
-            );
+                chord,
+            ));
         }
         if !plan.more.is_empty() {
             let more_key = format!("{prefix}-actions-more");
@@ -469,14 +471,16 @@ pub fn contextual_actions_el(
             let rid = run.id.clone();
             let aid_c = aid.clone();
             let out_c = outcome.clone();
-            pick_row = pick_row.child(
+            let pick = ids::RUN_PICK_OUTCOME.on(outcome);
+            let chord = target.run_chord(state, pick.clone());
+            pick_row = pick_row.child(with_shortcut_help(
                 Button::new(outcome.clone())
                     .variant(ButtonVariant::Neutral)
                     .control_size(target.action_size())
                     .help(format!(
                         "Apply the label changes of outcome {outcome}, record it, and close the run as succeeded"
                     ))
-                    .page_action(ids::RUN_PICK_OUTCOME.on(outcome), format!("Pick {outcome}"), Takes::unless(busy, true), move |s: &mut AppState| {
+                    .page_action(pick, format!("Pick {outcome}"), Takes::unless(busy, true), move |s: &mut AppState| {
                         target.begin_action(s, "Applying the outcome…");
                         s.send(AppCommand::RunAction {
                             run_id: rid.clone(),
@@ -488,7 +492,8 @@ pub fn contextual_actions_el(
                     })
                     .build(&theme.kit)
                     .key(format!("{prefix}-action-pick-{idx}")),
-            );
+                chord,
+            ));
         }
         details.push(pick_row);
     }
