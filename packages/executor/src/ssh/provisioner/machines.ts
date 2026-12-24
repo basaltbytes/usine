@@ -29,6 +29,7 @@ import {
   MachineGrant,
   MachineHold,
   MachineUnavailableError,
+  fullPreflight,
   type PreflightReport,
   WorkerCapabilityError,
   WorkerMachines,
@@ -965,15 +966,12 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
       },
     );
     return {
-      degraded: Option.none(),
+      ...fullPreflight,
       deferred: Option.some(
         Option.isSome(machineReuseOf(provisioner.value))
           ? "Checked before every attempt while machine reuse is enabled."
           : `Checked on the first machine, then every ${provisioner.value.timings.machineCheckInterval} seconds when a machine is created.`,
       ),
-      missingImage: Option.none(),
-      containerLimits: Option.none(),
-      findings: [],
       gatewayUpgrade,
     } satisfies PreflightReport;
   });

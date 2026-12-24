@@ -58,7 +58,7 @@ import {
 } from "../executor.ts";
 import { agentsHarnessProbe, verifyHarnessReadiness } from "../harness-preflight.ts";
 import { cacheDirectoryName, CheckoutDisposition } from "../provision.ts";
-import { remoteCommandsFor } from "../remote/commands.ts";
+import { redactedValues, remoteCommandsFor, sendingShell } from "../remote/commands.ts";
 import { renewableCredential } from "../renewable-credential.ts";
 import type { SandboxRequestError } from "./client.ts";
 import { CloudflareWorkers, cloudflareWorkersFor, type CloudflareWorker } from "./workers.ts";
@@ -223,6 +223,27 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
       worker: CloudflareWorker,
       harness: Option.Option<Harness> = Option.none(),
     ) => harnessEnvironment(worker.providers, harness);
+
+    /**
+     * Returns the probe of a brain in the sandbox `name`. Only the model list gets the environment
+     * of the Attempt's sessions.
+     */
+    const sandboxProbe = (worker: CloudflareWorker, name: SandboxName) => {
+      const shell = worker.shellFor(name);
+      return agentsHarnessProbe(
+        harnesses,
+        shell,
+        {},
+        {
+          credential: "api-key",
+          placement: "sandbox",
+          modelHost: ({ harness }) =>
+            Effect.succeedSome(
+              sendingShell(shell, redactedValues(sandboxEnvironment(worker, Option.some(harness)))),
+            ),
+        },
+      );
+    };
 
     /** Returns the credential kind the outbound handlers inject for `harness`. */
     const gatewayCredential = (
@@ -607,9 +628,9 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
         const gap = brainGap(address, brain);
         if (Option.isSome(gap)) return yield* gap.value;
       }
-      if (distinct.length > 0) {
+      const checkInSandbox = Effect.suspend(() => {
         const name = sandboxName(worker.owner, PREFLIGHT_ATTEMPT);
-        yield* Effect.scoped(
+        return Effect.scoped(
           Effect.gen(function* () {
             yield* claim(name);
             yield* Effect.addFinalizer(() =>
@@ -627,15 +648,17 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
               ),
             );
             yield* createSandbox("preflight", worker, name, PREFLIGHT_ATTEMPT);
-            yield* verifyHarnessReadiness(
+            return yield* verifyHarnessReadiness(
               workerName,
               Option.none(),
               distinct,
-              agentsHarnessProbe(harnesses, worker.shellFor(name), {}, "api-key", "sandbox"),
+              sandboxProbe(worker, name),
+              "read",
             );
           }),
         );
-      }
+      });
+      const models = distinct.length === 0 ? [] : yield* checkInSandbox;
       yield* Effect.logInfo("Cloudflare Worker preflight verified", {
         worker: workerName,
         workerUrl: address.workerUrl.origin,
@@ -644,7 +667,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
         providers: worker.providers.join(","),
       });
       // Each Attempt has a sandbox of its own, so none shares a machine with another.
-      return fullPreflight;
+      return { ...fullPreflight, models };
     }, logPreflightFailure);
 
     /**
@@ -803,7 +826,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
                   request.worker,
                   Option.none(),
                   [request.agent.brain],
-                  agentsHarnessProbe(harnesses, worker.shellFor(name), {}, "api-key", "sandbox"),
+                  sandboxProbe(worker, name),
                 ),
               ),
             ),

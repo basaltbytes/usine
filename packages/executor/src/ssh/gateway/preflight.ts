@@ -9,7 +9,7 @@ import type { ModelProvider, ModelProviderCatalog } from "@usine/core/agent/prov
 import type { GatewayCredentialKind, WorkerName } from "@usine/core/worker";
 import { Effect, Option, Redacted, Ref } from "effect";
 import { WorkerCapabilityError } from "../../executor.ts";
-import type { HarnessProbe } from "../../harness-preflight.ts";
+import type { HarnessProbe, ProbeRequest } from "../../harness-preflight.ts";
 import { type RemoteCommands, sendingShell } from "../../remote/commands.ts";
 import type { GatewayCredentials, MachineGateway, SshMachine } from "../model.ts";
 import { type ReportedProviders, reportedProviders } from "./admin.ts";
@@ -500,7 +500,7 @@ export const gatewayHarnessProbe = (
     brain: BrainSpec,
     descriptor: HarnessDescriptor,
     credential: HarnessCredential,
-    login: Parameters<HarnessProbe>[1],
+    login: ProbeRequest,
   ) {
     const harness = descriptor.id;
     yield* Effect.annotateCurrentSpan({ worker, host, domain, harness });

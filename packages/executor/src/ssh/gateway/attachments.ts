@@ -5,8 +5,9 @@ import { reclaimOnceFor } from "../../remote/reclaim.ts";
 import type { RemoteHost } from "@usine/agents/child-host";
 import type { AttemptId } from "@usine/core/attempt";
 import type { LoopPermissions } from "@usine/core/loop";
-import type { RepositoryName } from "@usine/core/repository";
+import { RepositoryName } from "@usine/core/repository";
 import type { WorkerName } from "@usine/core/worker";
+import { AnonymousCredential } from "@usine/gateway";
 import { AttachRequest, type AttachmentId, InstallationCredential } from "@usine/gateway/admin";
 import { DateTime, Effect, Option, Redacted, Ref, Semaphore } from "effect";
 import {
@@ -43,6 +44,12 @@ done
 
 /** The interval for restoring a live attempt's attachment if gateway state is lost. */
 const RESTORE_INTERVAL = "2 minutes";
+
+/** The repository that a preflight's attachment records, which has no credential for it. */
+const PREFLIGHT_REPOSITORY = RepositoryName.make("usine/preflight");
+
+/** Longer than a harness has to list its models, so the token outlives the list. */
+const PREFLIGHT_ATTACHMENT_LIFETIME = "5 minutes";
 
 interface CurrentAttachment {
   readonly id: AttachmentId;
@@ -380,5 +387,48 @@ export const gatewayAttachmentsFor = Effect.fn("SshExecutor.gatewayAttachmentsFo
     } satisfies RemoteAccess;
   });
 
-  return { acquire, reclaim };
+  /**
+   * Attaches a caller token for a preflight of `worker` until the scope closes, and returns it. The
+   * attachment has no repository credential: the token only calls the Gateway's model slots, with
+   * the credential that Attempts use there.
+   */
+  const attachPreflight = Effect.fn("SshExecutor.attachPreflight")(function* (
+    worker: WorkerName,
+    { admin, settings }: MachineGateway,
+  ) {
+    const fields = { worker, domain: settings.domain };
+    yield* Effect.annotateCurrentSpan(fields);
+    const { callerToken } = yield* Effect.acquireRelease(
+      DateTime.now.pipe(
+        Effect.flatMap((now) =>
+          admin.attach(
+            AttachRequest.make({
+              worker,
+              repository: PREFLIGHT_REPOSITORY,
+              credential: AnonymousCredential.make(),
+              expiresAt: DateTime.addDuration(now, PREFLIGHT_ATTACHMENT_LIFETIME),
+            }),
+          ),
+        ),
+        Effect.tap(({ attachment }) => Effect.sync(() => active.add(attachment.id))),
+        membership.withPermit,
+      ),
+      ({ attachment }) =>
+        admin.detach(attachment.id).pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning("Could not detach a preflight's Gateway attachment; it expires", {
+              ...fields,
+              attachment: attachment.id,
+              message: error.message,
+            }),
+          ),
+          Effect.ignore,
+          Effect.ensuring(Effect.sync(() => active.delete(attachment.id))),
+        ),
+    );
+    yield* Effect.logDebug("Attached a preflight's caller token to the Gateway", fields);
+    return callerToken;
+  });
+
+  return { acquire, reclaim, attachPreflight };
 });

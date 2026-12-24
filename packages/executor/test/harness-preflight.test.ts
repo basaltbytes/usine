@@ -72,6 +72,8 @@ const probeHarness =
 const login = {
   worker: WorkerName.make("test-worker"),
   machine: Option.none(),
+  readModels: false,
+  unlistedModel: "refuse" as const,
 };
 
 describe("harness probe on a remote host", () => {

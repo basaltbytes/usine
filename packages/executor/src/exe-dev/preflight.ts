@@ -123,11 +123,12 @@ export const preflightFor = Effect.fn("ExeDevExecutor.preflightFor")(function* (
       commands.remote("preflight", vm.sshDest, "cat", ["/proc/meminfo"]),
     );
 
-    yield* verifyHarnessReadiness(
+    const models = yield* verifyHarnessReadiness(
       worker,
       Option.none(),
       brains,
       harnessProbe(commands.childHost(vm.sshDest)),
+      "read",
     );
 
     for (const integration of options.githubIntegrations) {
@@ -151,7 +152,7 @@ export const preflightFor = Effect.fn("ExeDevExecutor.preflightFor")(function* (
       harnesses: [...new Set(brains.map(({ harness }) => harness))].join(","),
       integrations: options.githubIntegrations.length,
     });
-    return fullPreflight;
+    return { ...fullPreflight, models };
   }, logPreflightFailure);
 
   const vmFor = Effect.fn("ExeDevExecutor.vmFor")(function* (worker: WorkerName) {

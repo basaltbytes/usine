@@ -175,13 +175,19 @@ const makeLocalExecutor = (options: LocalExecutorOptions) =>
             maxConcurrentAttempts,
             onHost("preflight", "cat", ["/proc/meminfo"]),
           );
-      yield* verifyHarnessReadiness(worker, Option.none(), brains, harnessReadiness);
+      const models = yield* verifyHarnessReadiness(
+        worker,
+        Option.none(),
+        brains,
+        harnessReadiness,
+        "read",
+      );
       yield* Effect.logInfo("Worker preflight verified", {
         worker,
         host: "local",
         gitVersion,
       });
-      return fullPreflight;
+      return { ...fullPreflight, models };
     }, logPreflightFailure);
 
     return Executor.of({

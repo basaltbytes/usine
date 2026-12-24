@@ -145,7 +145,8 @@ describe(
         const codex = CheckoutRequest.make({ ...request, agent: brain(Harness.make("codex")) });
         const probes: Array<{ sandbox: string; words: ReadonlyArray<string> }> = [];
         worker.state.respond = (sandbox, words) => {
-          if (words[0] === "codex") probes.push({ sandbox: sandbox.name, words });
+          if (words[0] === "codex" && words.includes("--version"))
+            probes.push({ sandbox: sandbox.name, words });
           return Option.none();
         };
         const refused = yield* Effect.gen(function* () {

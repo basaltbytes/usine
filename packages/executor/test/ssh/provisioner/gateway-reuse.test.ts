@@ -97,9 +97,19 @@ describe("Provisioned machine reuse behind a gateway", () => {
           const changes = gateway.calls.filter(
             ({ method }) => method === "POST" || method === "DELETE",
           );
+          // For each of the two machine checks and the two attempts, in turn.
           assert.deepStrictEqual(
-            changes.map(({ method }) => method),
-            ["POST", "DELETE", "POST", "DELETE"],
+            changes.map(({ method, body }) => [method, Option.isSome(body)]),
+            [
+              ["POST", false],
+              ["DELETE", false],
+              ["POST", true],
+              ["DELETE", false],
+              ["POST", false],
+              ["DELETE", false],
+              ["POST", true],
+              ["DELETE", false],
+            ],
           );
           yield* machines.release(second.hold);
         }).pipe(

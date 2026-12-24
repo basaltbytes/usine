@@ -178,6 +178,7 @@ export const machineChecksFor = (
         containerLimits: report.containerLimits,
         findings: report.findings,
         gatewayUpgrade: report.gatewayUpgrade,
+        models: report.models,
       }),
     );
   });

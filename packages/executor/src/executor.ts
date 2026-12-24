@@ -6,6 +6,7 @@ import type {
 } from "@usine/core/attempt/salvage";
 import { Agent } from "@usine/core/agent";
 import { BrainSpec } from "@usine/core/agent/brain";
+import { HarnessModels } from "@usine/core/agent/capability";
 import { ChildSessionBudget } from "@usine/core/agent/session";
 import { AttemptTask, AttemptId, type StopReason } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
@@ -200,6 +201,11 @@ export interface PreflightReport {
    * if the Worker has no Gateway or its Gateway matches.
    */
   readonly gatewayUpgrade: Option.Option<string>;
+  /**
+   * The models that the harnesses of the checked brains offer, one list per harness and provider.
+   * A harness that keeps no list, such as Pi, or whose list couldn't be read has none.
+   */
+  readonly models: ReadonlyArray<HarnessModels>;
 }
 
 /** The report of a Worker that runs Attempts as designed, without containers. */
@@ -210,6 +216,7 @@ export const fullPreflight: PreflightReport = {
   containerLimits: Option.none(),
   findings: [],
   gatewayUpgrade: Option.none(),
+  models: [],
 };
 
 /** Logs each preflight failure at error level. */
@@ -505,6 +512,8 @@ export class MachineCheck extends Schema.Class<
   findings: Schema.Array(Schema.String),
   /** Why the Worker's Gateway needs an upgrade, as in `PreflightReport`. */
   gatewayUpgrade: Schema.Option(Schema.String),
+  /** The models that the harnesses offer on the machine, as in `PreflightReport`. */
+  models: Schema.Array(HarnessModels),
 }) {}
 
 /** A machine that a provisioned Worker created for an Attempt and holds until `release`. */

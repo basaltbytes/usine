@@ -119,6 +119,16 @@ export const gatewayConfigFiles = (
 };
 
 /**
+ * Returns the configuration files that `harness` reads for the Gateway's slots, as
+ * `gatewayConfigFiles` returns them for every harness.
+ */
+export const gatewayHarnessFiles = (
+  options: Omit<GatewayEnvironmentOptions, "callerToken">,
+  harness: Harness,
+): ReadonlyArray<readonly [path: string, contents: string]> =>
+  gatewayWirings(options).flatMap((wiring) => (wiring.harness === harness ? wiring.files : []));
+
+/**
  * An Attempt's environment behind a Gateway. `exported` has no secrets and goes in each command
  * line; `sent` contains the caller token and goes only through the SSH connection.
  */

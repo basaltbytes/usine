@@ -733,7 +733,7 @@ describe("SSH Worker behind a Gateway", () => {
   });
 
   it.effect(
-    "preflight checks the admin API, stdin variables, and git.<domain>, changing nothing",
+    "preflight checks the admin API, stdin variables, and git.<domain>, and leaves nothing attached",
     () => {
       const machine = fakeMachine();
       const credentials = mintingProvider();
@@ -741,10 +741,10 @@ describe("SSH Worker behind a Gateway", () => {
       return Effect.gen(function* () {
         const executor = yield* Executor;
         yield* executor.preflight(WORKER, [TEST_AGENT.brain], 1);
-        assert.deepStrictEqual(
-          gateway.calls.map(({ method, path }) => `${method} ${path}`),
-          ["GET /v1/attachments", "GET /v1/providers", "GET /v1/provider-credentials"],
-        );
+        const calls = gateway.calls.map(({ method }) => method);
+        assert.deepStrictEqual(calls, ["GET", "GET", "GET", "POST", "DELETE"]);
+        const left = yield* attachmentsInForce;
+        assert.deepStrictEqual(left, []);
         const lines = machine.state.calls.map(({ line }) => line);
         assert(
           lines.some(

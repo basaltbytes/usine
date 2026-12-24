@@ -27,6 +27,7 @@ import { GitHubIntegration, IntegrationName } from "../../src/exe-dev/model.ts";
 import { Deferred, Effect, Layer, Option, Redacted, Ref, Sink, Stream } from "effect";
 
 import { claudeVersionOutput } from "../claude-code.ts";
+import { oneShotHandle } from "../handles.ts";
 
 /** Returns the command's arguments with any `Redacted` value revealed. */
 const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
@@ -76,7 +77,6 @@ export const TEST_AGENT = Agent.make({
   persona: AgentPersona.make("Implement the task."),
 });
 const INTEGRATION = IntegrationName.make("usine-acme-demo");
-const encoder = new TextEncoder();
 export const SSH_ENVIRONMENT_ALLOWLIST = new Set([
   "HOME",
   "LANG",
@@ -114,24 +114,6 @@ interface FakeSshState {
   /** Called each time `gh` lists Item 42's conversation comments, before it responds. */
   onIssueComments: () => void;
 }
-
-const oneShotHandle = (stdout: string, exitCode: number, stderr = "") => {
-  const stdoutBytes = encoder.encode(stdout);
-  const stderrBytes = encoder.encode(stderr);
-  return ChildProcessSpawner.makeHandle({
-    pid: ChildProcessSpawner.ProcessId(1),
-    stdin: Sink.drain,
-    stdout: stdout.length === 0 ? Stream.empty : Stream.make(stdoutBytes),
-    stderr: stderr.length === 0 ? Stream.empty : Stream.make(stderrBytes),
-    all: Stream.make(stdoutBytes, stderrBytes),
-    exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
-    isRunning: Effect.succeed(false),
-    kill: () => Effect.void,
-    getInputFd: () => Sink.drain,
-    getOutputFd: () => Stream.empty,
-    unref: Effect.succeed(Effect.void),
-  });
-};
 
 const hangingHandle = Effect.gen(function* () {
   const exit = yield* Deferred.make<ChildProcessSpawner.ExitCode>();

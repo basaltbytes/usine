@@ -1,6 +1,7 @@
 import type { HarnessCatalog } from "@usine/agents/harness";
 import type { RemoteHost } from "@usine/agents/child-host";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
+import type { HarnessModels } from "@usine/core/agent/capability";
 import type { WorkerName } from "@usine/core/worker";
 import { Array as Arr, Effect, Match, Option } from "effect";
 import {
@@ -230,14 +231,20 @@ export const sshMachinePreflightFor = (
     }
     const harnesses = Arr.dedupe(brains.map(({ harness }) => harness));
     const probe = (shell: RemoteHost) =>
-      verifyHarnessReadiness(worker, machine.provisioned, brains, harnessProbe(machine, shell));
-    yield* Match.valueTags(containerCheck, {
+      verifyHarnessReadiness(
+        worker,
+        machine.provisioned,
+        brains,
+        harnessProbe(machine, shell),
+        "read",
+      );
+    const models = yield* Match.valueTags(containerCheck, {
       Container: ({ settings, image: attemptImage }) =>
         attemptImage === "missing"
           ? Effect.logInfo(
               "The worker doesn't have the attempt image, so the preflight that pulls it checks the harnesses",
               { worker, host, harnesses: harnesses.join(",") },
-            )
+            ).pipe(Effect.as<ReadonlyArray<HarnessModels>>([]))
           : Effect.scoped(
               containerLogins(catalog, machine, brains).pipe(
                 Effect.flatMap((logins) =>
@@ -288,6 +295,7 @@ export const sshMachinePreflightFor = (
             containerLimits: Option.some(limits.limits),
             findings,
             gatewayUpgrade,
+            models,
           } satisfies PreflightReport,
         ),
       SharedUser: ({ degraded }) =>
@@ -298,6 +306,7 @@ export const sshMachinePreflightFor = (
           containerLimits: Option.none(),
           findings,
           gatewayUpgrade,
+          models,
         } satisfies PreflightReport),
     });
   });
