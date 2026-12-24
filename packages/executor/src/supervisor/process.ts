@@ -1,6 +1,6 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's FileSystem can't clone a tree by its blocks.
 import { constants } from "node:fs";
-// @effect-diagnostics-next-line nodeBuiltinImport:off
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's FileSystem can't clone a tree by its blocks.
 import { cp } from "node:fs/promises";
 import { LocalProcess } from "@usine/agents/child-host";
 import { admitSupervisor } from "@usine/agents/harness";
