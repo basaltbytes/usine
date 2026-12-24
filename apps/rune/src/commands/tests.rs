@@ -14,6 +14,7 @@ use crate::ui::tests::{build_scene_runtime, shortcut};
 
 mod presses;
 mod scripts;
+mod shared_keys;
 
 type Sent = mpsc::UnboundedReceiver<AppCommand>;
 

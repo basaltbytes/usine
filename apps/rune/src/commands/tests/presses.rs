@@ -5,10 +5,10 @@ use usine_rune_core::commands::RunActionKind;
 
 use super::*;
 
-const PERSONA: &str = "agent-persona-textarea-coding-agent";
+pub(super) const PERSONA: &str = "agent-persona-textarea-coding-agent";
 
 /// Holds a key: one press, then the repeats that the system sends.
-fn hold(rt: &mut Runtime<AppState>, ev: &KeyEvent) {
+pub(super) fn hold(rt: &mut Runtime<AppState>, ev: &KeyEvent) {
     press(rt, ev.clone());
     for _ in 0..3 {
         rt.repeat_key(ev.clone());
@@ -16,7 +16,7 @@ fn hold(rt: &mut Runtime<AppState>, ev: &KeyEvent) {
     }
 }
 
-fn command_enter() -> KeyEvent {
+pub(super) fn command_enter() -> KeyEvent {
     KeyEvent {
         key: Key::Enter,
         mods: Mods {

@@ -1,5 +1,5 @@
 //! Which chord runs which command: the operator's own bindings, then those that code sets, then
-//! the commands' default chords.
+//! the commands' default chords, which several commands can share.
 
 use std::fmt;
 
@@ -32,11 +32,6 @@ enum SkipReason {
         id: String,
         target: String,
     },
-    /// Another command registered the same default chord first.
-    Taken {
-        id: String,
-        by: String,
-    },
 }
 
 pub(crate) fn json_type(value: &Value) -> &'static str {
@@ -67,7 +62,6 @@ impl fmt::Display for SkippedBinding {
             SkipReason::Target { id, target } => {
                 write!(f, "{entry} ({id} can't use the target \"{target}\")")
             }
-            SkipReason::Taken { id, by } => write!(f, "{entry} (runs {by}, not {id})"),
         }
     }
 }
@@ -95,8 +89,9 @@ pub(super) struct Keymap {
     operator: Vec<Binding>,
     /// The bindings from code, kept whole too. A later one goes before an earlier one.
     code: Vec<(Owner, Binding)>,
-    /// The bindings in effect: the operator's, those from code, then the default ones.
-    bindings: Vec<(Chord, CommandCall)>,
+    /// The bindings in effect: the operator's, those from code, then the default ones. Only a
+    /// default chord can hold several commands, in the order of registration.
+    bindings: Vec<(Chord, Vec<CommandCall>)>,
     /// The default chords that have no effect, though nothing overrides them.
     skipped_defaults: Vec<SkippedBinding>,
 }
@@ -170,7 +165,7 @@ impl Keymap {
                     continue;
                 }
                 taken.push(binding.chord);
-                own.extend(binding.call.clone().map(|call| (binding.chord, call)));
+                own.extend(binding.call.clone().map(|call| (binding.chord, vec![call])));
             }
             own.reverse();
             own
@@ -180,7 +175,7 @@ impl Keymap {
         self.bindings.extend(code);
 
         self.skipped_defaults.clear();
-        let mut defaults: Vec<(Chord, CommandCall)> = Vec::new();
+        let mut defaults: Vec<(Chord, Vec<CommandCall>)> = Vec::new();
         for command in commands.by_registration() {
             for (chord, target) in &command.chords {
                 if taken.iter().any(|other| same_keys(chord, other)) {
@@ -190,40 +185,39 @@ impl Keymap {
                     id: command.id.clone(),
                     target: target.clone(),
                 };
-                let first = defaults.iter().find(|(other, _)| same_keys(chord, other));
-                let reason = match (check(&call, commands), first) {
-                    (Err(reason), _) => reason,
-                    (Ok(()), Some((_, by))) => SkipReason::Taken {
-                        id: call.to_string(),
-                        by: by.to_string(),
-                    },
-                    (Ok(()), None) => {
-                        defaults.push((*chord, call));
-                        continue;
-                    }
-                };
-                self.skipped_defaults.push(SkippedBinding {
-                    entry: format!("\"{}\"", chord.label()),
-                    reason,
-                });
+                if let Err(reason) = check(&call, commands) {
+                    self.skipped_defaults.push(SkippedBinding {
+                        entry: format!("\"{}\"", chord.label()),
+                        reason,
+                    });
+                    continue;
+                }
+                let shared = defaults
+                    .iter_mut()
+                    .find(|(other, _)| same_keys(chord, other));
+                match shared {
+                    Some((_, calls)) => calls.push(call),
+                    None => defaults.push((*chord, vec![call])),
+                }
             }
         }
         self.bindings.extend(defaults);
     }
 
     pub(super) fn chord(&self, call: &CommandCall) -> Option<Chord> {
-        let bound = self.bindings.iter().find(|(_, bound)| bound == call);
+        let mut bindings = self.bindings.iter();
+        let bound = bindings.find(|(_, calls)| calls.contains(call));
         bound.map(|(chord, _)| *chord)
     }
 
-    pub(super) fn resolve(&self, ev: &KeyEvent, tx: &Tx) -> Option<(Chord, &CommandCall)> {
+    pub(super) fn resolve(&self, ev: &KeyEvent, tx: &Tx) -> Option<(Chord, &[CommandCall])> {
         let exact = |chord: &Chord| chord.matches_tx(ev, tx);
         let shifted = |chord: &Chord| is_shifted_digit(chord, ev, tx);
         self.bindings
             .iter()
             .find(|(chord, _)| exact(chord))
             .or_else(|| self.bindings.iter().find(|(chord, _)| shifted(chord)))
-            .map(|(chord, call)| (*chord, call))
+            .map(|(chord, calls)| (*chord, calls.as_slice()))
     }
 }
 

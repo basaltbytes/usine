@@ -417,8 +417,9 @@ pub struct Commands {
     registered: Registry<Command>,
     keymap: Keymap,
     page: RefCell<Vec<PageCommand>>,
-    /// The chord whose latest press ran a command. Its repeats belong to that press.
-    ran: Option<Chord>,
+    /// The chord whose latest press ran a command, and that command. Its repeats belong to that
+    /// press.
+    ran: Option<(Chord, CommandCall)>,
 }
 
 impl Default for Commands {
@@ -446,8 +447,8 @@ impl Commands {
     /// Adds a command of `owner`. It covers another owner's command with the same ID, along with
     /// that command's default chords, until its own owner removes it.
     ///
-    /// Of two commands with the same default chord, the one registered first keeps it.
-    /// [`Self::unresolved_in_code`] names the other.
+    /// Several commands can have the same default chord. A press runs the first one, in the order
+    /// of registration, whose [`Command::when`] holds and that can run now.
     pub fn register_for(&mut self, owner: Owner, command: Command) {
         self.registered.register(owner, command);
         self.keymap.rebuild(&self.registered);
@@ -510,8 +511,8 @@ impl Commands {
         })
     }
 
-    /// The command that `ev` runs, and the chord that matched.
-    fn resolve(&self, ev: &KeyEvent, tx: &Tx) -> Option<(Chord, &CommandCall)> {
+    /// The commands that `ev` can run, in the order to try them, and the chord that matched.
+    fn resolve(&self, ev: &KeyEvent, tx: &Tx) -> Option<(Chord, &[CommandCall])> {
         self.keymap.resolve(ev, tx)
     }
 
