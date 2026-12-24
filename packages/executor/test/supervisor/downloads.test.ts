@@ -39,7 +39,8 @@ describe("the sources of a member's computer", () => {
             const archive = yield* spawner.spawn(
               ChildProcess.make("tar", ["-czf", "-", "-C", tree, "."]),
             );
-            return archive.stdout;
+            // The tar of macOS fills the last block of an archive with zeros.
+            return Stream.concat(archive.stdout, Stream.make(new Uint8Array(10_240)));
           }),
         ),
       { ...limits, ...changed },

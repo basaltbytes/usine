@@ -1,3 +1,5 @@
+import { createGunzip } from "node:zlib";
+import { NodeStream } from "@effect/platform-node";
 import { SupervisorSource, SupervisorUnavailable } from "@usine/agents/supervisor";
 import type { CommitSha, RepositoryName } from "@usine/core/repository";
 import { ByteSize, Deferred, Effect, FileSystem, Semaphore, Stream } from "effect";
@@ -24,19 +26,15 @@ export interface DownloadLimits {
 
 type Bytes = Stream.Stream<Uint8Array, { readonly message: string }>;
 
-/** Unpacks a gzipped `archive`, and fails when it isn't one. */
+/**
+ * Unpacks a gzipped `archive`, and fails when it isn't one. Zeros can follow the gzip data, as in an
+ * archive from the tar of macOS; `DecompressionStream` refuses them.
+ */
 const gunzip = (archive: Bytes): Bytes =>
-  archive.pipe(
-    Stream.map((chunk): BufferSource => new Uint8Array(chunk)),
-    Stream.toReadableStreamEffect(),
-    Effect.map((compressed) =>
-      Stream.fromReadableStream({
-        evaluate: () => compressed.pipeThrough(new DecompressionStream("gzip")),
-        onError: () => ({ message: "the archive isn't complete gzip data" }),
-      }),
-    ),
-    Stream.unwrap,
-  );
+  NodeStream.pipeThroughDuplex(archive, {
+    evaluate: () => createGunzip(),
+    onError: () => ({ message: "the archive isn't complete gzip data" }),
+  });
 
 /** Passes `content` on, and fails before the first chunk that takes it beyond `limit`. */
 const within = (content: Bytes, limit: ByteSize.ByteSize, name: string): Bytes =>
