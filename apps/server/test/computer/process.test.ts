@@ -1,3 +1,4 @@
+// @module-tag timing
 import { NodeServices, NodeWS } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { catalog } from "@usine/agents/harness";
