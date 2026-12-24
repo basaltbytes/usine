@@ -26,15 +26,15 @@ use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{Callout, empty_state, page_frame, page_header};
 use crate::ui::loops::state::{
-    DrawerOverlay, FlowSceneData, discard_flow_changes, open_new_loop_modal, request_view_mode,
+    DrawerOverlay, FlowSceneData, open_new_loop_modal, request_view_mode,
 };
 
-pub(crate) use actions::{can_save, covers_flow, fit_active_project, shows_flow};
+pub(crate) use actions::{can_save, covers_flow, fit_active_project, show_loop_drawer, shows_flow};
 pub use actions::{handle_key, handle_key_up};
 pub(crate) use state::save_flow_changes;
 pub use state::{
     DrawerEditorMode, LabelFormState, LoopsUiState, LoopsViewMode, PendingLeave,
-    open_label_popover, open_loop_drawer,
+    discard_flow_changes, open_label_popover, open_loop_drawer,
 };
 
 /// Returns whether the page shows a dialog, or a form that the project's drafts don't hold yet.
@@ -59,7 +59,7 @@ fn outcome_form_shown(state: &AppState) -> bool {
 
 /// Returns whether the source of one loop takes the place of the loops.
 pub(crate) fn shows_source(state: &AppState) -> bool {
-    state.entity_editor.kind == "loop"
+    state.loops_ui.source.kind == "loop"
 }
 
 /// Main Loops screen entry point rendered inside the application shell.
@@ -682,16 +682,17 @@ pub fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: 
             Button::new("Discard")
                 .variant(ButtonVariant::Danger)
                 .control_size(ControlSize::Regular)
-                .on_press(move |s: &mut AppState| {
-                    discard_flow_changes(s);
-                    s.loops_ui.leave_guard = None;
-                    match pending.clone() {
-                        PendingLeave::To(destination) => s.open_destination(destination),
-                        PendingLeave::LoopSource(id) => source::open(s, &id),
-                        PendingLeave::ViewMode(mode) => {
-                            s.loops_ui.view_mode = mode;
-                            s.loops_ui.live_hover.clear();
-                        }
+                .on_press(move |s: &mut AppState| match &pending {
+                    PendingLeave::To(_) => s.discard_and_leave(),
+                    PendingLeave::LoopSource(id) => {
+                        discard_flow_changes(s);
+                        s.loops_ui.leave_guard = None;
+                        source::open(s, id);
+                    }
+                    PendingLeave::ViewMode(mode) => {
+                        discard_flow_changes(s);
+                        s.loops_ui.leave_guard = None;
+                        actions::set_view_mode(s, *mode);
                     }
                 })
                 .build(&theme.kit)

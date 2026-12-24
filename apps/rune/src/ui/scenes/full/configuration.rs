@@ -480,6 +480,7 @@ pub(super) fn demo_configuration() -> ConfigurationView {
                 persona: "Implement changes cleanly, verify every invariant, and keep diffs focused."
                     .to_owned(),
                 loops: vec!["core/implement".to_owned()],
+                model_warnings: Vec::new(),
             },
             AgentConfigSummary {
                 name: "reviewer-agent".to_owned(),
@@ -490,6 +491,7 @@ pub(super) fn demo_configuration() -> ConfigurationView {
                 persona: "Review pull requests for concurrency bugs, regressions, and API drift."
                     .to_owned(),
                 loops: vec!["core/review".to_owned()],
+                model_warnings: Vec::new(),
             },
             AgentConfigSummary {
                 name: "triage-agent".to_owned(),
@@ -500,6 +502,7 @@ pub(super) fn demo_configuration() -> ConfigurationView {
                 persona: "Summarize incoming issues, detect duplicates, and attach severity labels."
                     .to_owned(),
                 loops: vec!["core/triage".to_owned()],
+                model_warnings: Vec::new(),
             },
         ],
         invalid_agents: vec![InvalidAgentView {

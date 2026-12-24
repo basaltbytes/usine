@@ -16,9 +16,16 @@ import type { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
 import { RunEngine, Submission } from "@usine/engine/engine";
 import { TranscriptAllQuery } from "@usine/engine/transcript";
-import { HarnessReady } from "@usine/core/agent/capability";
+import { HarnessModels, HarnessReady } from "@usine/core/agent/capability";
+import { anthropic } from "@usine/core/agent/provider";
+import {
+  ContainerCpus,
+  ContainerLimits,
+  ContainerMemoryMib,
+  ContainerPids,
+} from "@usine/core/worker";
 import type { AttemptRuntime } from "@usine/durable/attempt-runtime";
-import { hostLoginLockLayer, CodeHost, WorkerCredential } from "@usine/executor";
+import { hostLoginLockLayer, CodeHost, MachineCheck, WorkerCredential } from "@usine/executor";
 import type { HarnessProbe, LocalExecutorOptions } from "@usine/executor/local";
 import { DateTime, Effect, FileSystem, Layer, Option, Path, Redacted, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -72,6 +79,29 @@ export const testAgent = Agent.make({
     effort: "high",
   }),
   persona: AgentPersona.make("Implement the task."),
+});
+
+/** The check of a machine that lists the models of `testAgent`'s harness and has a finding. */
+export const testMachineCheck = MachineCheck.make({
+  brains: [testAgent.brain],
+  containerLimits: Option.some(
+    ContainerLimits.make({
+      cpus: ContainerCpus.make(3.5),
+      memoryMib: ContainerMemoryMib.make(7168),
+      pids: ContainerPids.make(60976),
+    }),
+  ),
+  findings: ["The SSH user can't read the kernel journal"],
+  gatewayUpgrade: Option.some(
+    "Gateway usine-gateway is older than this orchestrator: it has no provider-credentials admin API, so Settings can't manage its provider logins. Upgrade @usine/gateway on it to the release that matches the orchestrator.",
+  ),
+  models: [
+    HarnessModels.make({
+      harness: testAgent.brain.harness,
+      provider: anthropic.id,
+      models: [testAgent.brain.model],
+    }),
+  ],
 });
 
 /** The `settings` block of a `usine.yaml`, with snake_case keys. */

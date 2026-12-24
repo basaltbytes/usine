@@ -15,7 +15,7 @@ pub(super) fn mount_entity_leave_guard_dialog(
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) {
-    let Some(pending) = state.entity_editor.leave_guard.clone() else {
+    let Some(slot) = state.held_editor() else {
         return;
     };
 
@@ -23,17 +23,13 @@ pub(super) fn mount_entity_leave_guard_dialog(
         Button::new("Stay")
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Regular)
-            .on_press(|s: &mut AppState| s.entity_editor.leave_guard = None)
+            .on_press(move |s: &mut AppState| s.editor_mut(slot).leave_guard = None)
             .build(&theme.kit)
             .key("entity-leave-guard-stay-btn"),
         Button::new("Discard & leave")
             .variant(ButtonVariant::Danger)
             .control_size(ControlSize::Regular)
-            .on_press(move |s: &mut AppState| {
-                s.entity_editor.dirty = false;
-                s.entity_editor.leave_guard = None;
-                s.open_destination(pending.clone());
-            })
+            .on_press(AppState::discard_and_leave)
             .build(&theme.kit)
             .key("entity-leave-guard-discard-btn"),
     ]);
@@ -42,7 +38,7 @@ pub(super) fn mount_entity_leave_guard_dialog(
         .open(true)
         .fit()
         .body_padded(true)
-        .on_close(|s: &mut AppState| s.entity_editor.leave_guard = None)
+        .on_close(move |s: &mut AppState| s.editor_mut(slot).leave_guard = None)
         .child(
             text("You have unsaved configuration changes. Leaving this page will discard them.")
                 .font(theme.kit.ty.ui)

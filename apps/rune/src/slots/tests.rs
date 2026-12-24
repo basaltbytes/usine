@@ -11,6 +11,7 @@ use super::{Entry, StatusItem};
 use crate::commands::ids;
 use crate::registry::Owner;
 use crate::state::{AppState, Route};
+use crate::ui::tests::open_page;
 use crate::ui::tests_layout::mount_scene;
 
 type Mounted = (Runtime<AppState>, UnboundedReceiver<AppCommand>);
@@ -197,10 +198,13 @@ fn an_entry_registered_later_takes_its_place_runs_its_command_and_leaves_again()
 #[test]
 fn the_project_of_the_open_run_is_highlighted_when_the_layout_hides_running() {
     let (mut rt, _rx) = mount("sidebar");
-    rt.state.navigate(Route::RunDetail {
-        project: Some("core".to_owned()),
-        run_id: "run-142".to_owned(),
-    });
+    open_page(
+        &mut rt.state,
+        Route::RunDetail {
+            project: Some("core".to_owned()),
+            run_id: "run-142".to_owned(),
+        },
+    );
     refresh(&mut rt);
     let selected = |rt: &Runtime<AppState>| {
         let rows = rt.elements().into_iter().filter(|e| e.item_selected);
@@ -264,9 +268,9 @@ fn a_hidden_overview_section_costs_no_timer_and_no_request() {
     };
     let mut visit = |rt: &mut Runtime<AppState>, sections: Value| {
         arrange(rt, json!({ "overview": sections }));
-        rt.state.navigate(Route::Conversations);
+        open_page(&mut rt.state, Route::Conversations);
         asked();
-        rt.state.navigate(Route::Overview);
+        open_page(&mut rt.state, Route::Overview);
         asked()
     };
     assert!(visit(&mut rt, json!(["statistics", "running"])));

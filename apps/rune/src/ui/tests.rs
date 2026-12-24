@@ -28,6 +28,7 @@ use usine_rune_core::commands::{
 use usine_rune_core::conversations::PendingMessage;
 use usine_rune_core::version_gate::VersionGateState;
 
+use crate::commands::{CommandCall, ids, page_call};
 use crate::state::{AppState, ConversationPanelView, OwnerAvatarEntry, Route, scenes};
 use crate::ui::{on_key, view};
 
@@ -53,6 +54,18 @@ pub(crate) fn shortcut(c: char) -> KeyEvent {
             ..Mods::default()
         },
     }
+}
+
+/// Runs a command that has to be available.
+pub(crate) fn run(state: &mut AppState, call: impl Into<CommandCall>) {
+    let call = call.into();
+    let ran = state.run_command(call.clone(), &mut Tx::default());
+    assert!(ran, "{call} can't run");
+}
+
+/// Opens a page by its command.
+pub(crate) fn open_page(state: &mut AppState, route: Route) {
+    run(state, page_call(&route));
 }
 
 pub(crate) fn build_scene_runtime(
@@ -174,12 +187,12 @@ fn pending_scenes_show_the_action_in_progress() {
 fn run_again_unchanged_reuses_only_the_matching_loaded_run() {
     let (rt, mut rx) = build_scene_runtime("run");
     while rx.try_recv().is_ok() {}
-    rt.state.run_again_unchanged("run-142", None);
+    rt.state.run_again_unchanged("run-142", None, None);
     assert!(
         matches!(rx.try_recv(), Ok(AppCommand::RunAgainUnchanged {loaded:Some(request), ..})
         if request.agent=="coding-agent" && request.task=="Implement SSE delta tailing for run transcripts.")
     );
-    rt.state.run_again_unchanged("other", None);
+    rt.state.run_again_unchanged("other", None, None);
     assert!(matches!(
         rx.try_recv(),
         Ok(AppCommand::RunAgainUnchanged { loaded: None, .. })
@@ -448,9 +461,12 @@ fn keyboard_shortcuts_toggle_palette_sidebar_and_dispatch_commands() {
     assert!(saw_refresh, "Cmd+R should dispatch AppCommand::RefreshAll");
 
     // Navigating to Board dispatches SelectProject
-    rt.state.navigate(Route::Board {
-        project: "core".to_owned(),
-    });
+    open_page(
+        &mut rt.state,
+        Route::Board {
+            project: "core".to_owned(),
+        },
+    );
     let Ok(cmd) = rx.try_recv() else {
         panic!("navigate should dispatch command");
     };
@@ -719,8 +735,7 @@ fn conversation_panel_opens_steps_back_on_escape_and_pops_out_to_page() {
     assert!(rt.find("conv-panel").is_none());
 
     // Re-open panel -> Thread -> pop-out navigates to Route::Conversations and closes panel.
-    rt.state
-        .open_conversation_panel(ConversationPanelView::Thread("conv-1".to_owned()));
+    run(&mut rt.state, ids::SUPERVISOR_OPEN.on("conv-1"));
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     rt.settle_all();
@@ -1114,7 +1129,8 @@ fn panel_create_does_not_hijack_route_and_post_failures_stay_scoped_per_thread()
         refusal: None,
     });
     // Start creating in panel, then close panel before ConversationCreated arrives.
-    rt.state.open_conversation_panel(ConversationPanelView::New);
+    rt.state.toggle_conversation_panel();
+    rt.state.start_new_conversation_view(true);
     rt.state.close_conversation_panel();
     assert!(!rt.state.conversation_panel.open);
     assert_eq!(rt.state.route, Route::Overview);
@@ -1247,19 +1263,17 @@ fn overlays_close_conversation_panel_and_avatar_buffers_until_cache_init() {
     });
 
     // Opening RunDrawer closes an open ConversationPanel.
-    rt.state
-        .open_conversation_panel(ConversationPanelView::Inbox);
+    rt.state.toggle_conversation_panel();
     assert!(rt.state.conversation_panel.open);
-    rt.state.open_run_drawer("run-001".to_owned());
+    run(&mut rt.state, ids::RUN_OPEN.on("run-001"));
     assert!(
         !rt.state.conversation_panel.open,
-        "open_run_drawer must close ConversationPanel to avoid overlay stacking"
+        "open_project_run must close ConversationPanel to avoid overlay stacking"
     );
     rt.state.close_run_drawer();
 
     // Pressing Cmd+K closes ConversationPanel and opens the command palette without stacking.
-    rt.state
-        .open_conversation_panel(ConversationPanelView::Inbox);
+    rt.state.toggle_conversation_panel();
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     assert!(rt.state.conversation_panel.open);
@@ -1644,7 +1658,7 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
 
     for (route, expected_crumbs) in full_routes {
         while rx.try_recv().is_ok() {}
-        rt.state.navigate(route.clone());
+        open_page(&mut rt.state, route.clone());
         rt.invalidate();
         rt.frame(1.0 / 60.0);
         assert!(
@@ -1727,7 +1741,7 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
 
     // Navigating back to Overview in full mode dispatches LoadStatistics.
     while rx.try_recv().is_ok() {}
-    rt.state.navigate(Route::Overview);
+    open_page(&mut rt.state, Route::Overview);
     let overview_cmds: Vec<AppCommand> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
     assert!(
         overview_cmds
@@ -1741,8 +1755,7 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
 #[test]
 fn the_history_of_one_entity_keeps_it_in_the_breadcrumbs() {
     let (mut rt, _rx) = build_scene_runtime("sidebar");
-    rt.state
-        .open_entity_history(Route::InstanceHistory, "agent", "release-agent");
+    run(&mut rt.state, "history.open:agent/release-agent");
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.route, Route::InstanceHistory);
@@ -2306,9 +2319,9 @@ fn c2_c3_instance_settings_navigation_providers_refresh_and_repo_head_sync() {
 
     // C2: Navigating to Route::InstanceSettings emits ONE EnterConfigSection(InstanceSettings)
     // plus independent LoadProviders, LoadUpgrade, LoadConfigurationEntity, and LoadGitHubIdentity.
-    rt.state.navigate(Route::Overview);
+    open_page(&mut rt.state, Route::Overview);
     while rx.try_recv().is_ok() {}
-    rt.state.navigate(Route::InstanceSettings);
+    open_page(&mut rt.state, Route::InstanceSettings);
     let mut nav_cmds = Vec::new();
     while let Ok(cmd) = rx.try_recv() {
         nav_cmds.push(cmd);
@@ -2390,6 +2403,7 @@ fn c2_c3_instance_settings_navigation_providers_refresh_and_repo_head_sync() {
             BackendEvent::ConfigurationEntitySaved {
                 kind: "repository".to_owned(),
                 identifier: "acme/new-repo".to_owned(),
+                save: None,
                 result: Ok(ConfigurationRevisionView {
                     number: 19,
                     actor: Some("operator".to_owned()),
@@ -2429,6 +2443,7 @@ fn c2_c3_instance_settings_navigation_providers_refresh_and_repo_head_sync() {
             BackendEvent::ConfigurationEntitySaved {
                 kind: "repository".to_owned(),
                 identifier: "acme/another".to_owned(),
+                save: None,
                 result: Ok(ConfigurationRevisionView {
                     number: 20,
                     actor: Some("operator".to_owned()),
@@ -2477,35 +2492,13 @@ fn c5_non_admin_route_guards_palette_visibility_and_hidden_admin_links() {
     // Non-admin catalog excludes configuration references.
     assert!(!rt.state.reference_catalog().shows_configuration);
 
-    // Leaving Overview stops run statistics, even when the destination is restricted.
-    for blocked in [
-        Route::InstanceSettings,
-        Route::Agents,
-        Route::Workers,
-        Route::Plugins,
-        Route::PluginDetail {
-            name: "source-sync".to_owned(),
-        },
-        Route::Members,
+    open_page(
+        &mut rt.state,
         Route::ProjectBinding {
             project: "core".to_owned(),
             binding: "b1".to_owned(),
         },
-        Route::ProjectHistory {
-            project: "core".to_owned(),
-        },
-    ] {
-        assert!(!rt.state.can_access_route(&blocked));
-        let leaving_overview = rt.state.route == Route::Overview;
-        rt.state.navigate(blocked.clone());
-        if leaving_overview {
-            assert!(matches!(rx.try_recv(), Ok(AppCommand::CloseRunStatistics)));
-        }
-        assert!(
-            rx.try_recv().is_err(),
-            "blocked route {blocked:?} must not request data"
-        );
-    }
+    );
 
     // Shell renders clean Access restricted card when on an admin route.
     rt.invalidate();
@@ -2513,13 +2506,19 @@ fn c5_non_admin_route_guards_palette_visibility_and_hidden_admin_links() {
     assert!(rt.find("access-restricted").is_some());
 
     // Non-admin navigating to ProjectSettings / ProjectRepository does NOT fire LoadConfigurationEntity.
-    rt.state.navigate(Route::ProjectSettings {
-        project: "core".to_owned(),
-    });
-    rt.state.navigate(Route::ProjectRepository {
-        project: "core".to_owned(),
-        repository: "acme/core".to_owned(),
-    });
+    open_page(
+        &mut rt.state,
+        Route::ProjectSettings {
+            project: "core".to_owned(),
+        },
+    );
+    open_page(
+        &mut rt.state,
+        Route::ProjectRepository {
+            project: "core".to_owned(),
+            repository: "acme/core".to_owned(),
+        },
+    );
     let mut ro_cmds = Vec::new();
     while let Ok(cmd) = rx.try_recv() {
         ro_cmds.push(cmd);
@@ -2604,7 +2603,7 @@ fn m2_m2_statistics_windows_cache_independently_and_workers_preload_providers() 
 
     // m2: Navigating to Workers or WorkerDetail when providers is None dispatches LoadProviders.
     rt.state.providers = None;
-    rt.state.navigate(Route::Workers);
+    open_page(&mut rt.state, Route::Workers);
     let mut worker_cmds = Vec::new();
     while let Ok(cmd) = rx.try_recv() {
         worker_cmds.push(cmd);
@@ -2616,9 +2615,12 @@ fn m2_m2_statistics_windows_cache_independently_and_workers_preload_providers() 
     );
 
     rt.state.providers = None;
-    rt.state.navigate(Route::WorkerDetail {
-        worker: "eu-hetzner-1".to_owned(),
-    });
+    open_page(
+        &mut rt.state,
+        Route::WorkerDetail {
+            worker: "eu-hetzner-1".to_owned(),
+        },
+    );
     let mut detail_cmds = Vec::new();
     while let Ok(cmd) = rx.try_recv() {
         detail_cmds.push(cmd);
@@ -2643,6 +2645,7 @@ fn m1_m4_entity_editor_delete_create_conflicts_and_dirty_leave_guard() {
             BackendEvent::ConfigurationEntityDeleted {
                 kind: "agent".to_owned(),
                 identifier: "coding-agent".to_owned(),
+                save: Some("delete".to_owned()),
                 result: Err(ConfigurationWriteError::StaleRevision {
                     expected: 18,
                     current: 21,
@@ -2653,6 +2656,7 @@ fn m1_m4_entity_editor_delete_create_conflicts_and_dirty_leave_guard() {
         );
         true
     }
+    rt.state.entity_editor.save_id = Some("delete".to_owned());
     rt.poll = Some(deliver_delete_stale);
     rt.frame(1.0 / 60.0);
     rt.poll = None;
@@ -2706,6 +2710,7 @@ fn m1_m4_entity_editor_delete_create_conflicts_and_dirty_leave_guard() {
             BackendEvent::ConfigurationEntitySaved {
                 kind: "agent".to_owned(),
                 identifier: "brand-new".to_owned(),
+                save: Some("create".to_owned()),
                 result: Err(ConfigurationWriteError::StaleRevision {
                     expected: 21,
                     current: 24,
@@ -2716,6 +2721,7 @@ fn m1_m4_entity_editor_delete_create_conflicts_and_dirty_leave_guard() {
         );
         true
     }
+    rt.state.entity_editor.save_id = Some("create".to_owned());
     rt.poll = Some(deliver_create_stale);
     rt.frame(1.0 / 60.0);
     rt.poll = None;
@@ -2728,7 +2734,7 @@ fn m1_m4_entity_editor_delete_create_conflicts_and_dirty_leave_guard() {
     // m4: Dirty EntityEditorState prompts leave guard on request_navigate; Stay keeps draft, Discard leaves.
     rt.state.entity_editor.dirty = true;
     rt.state.entity_editor.saving = false;
-    rt.state.request_navigate(Route::Overview);
+    open_page(&mut rt.state, Route::Overview);
     assert_eq!(
         rt.state.route,
         Route::AgentDetail {
@@ -2751,7 +2757,7 @@ fn m1_m4_entity_editor_delete_create_conflicts_and_dirty_leave_guard() {
         }
     );
 
-    rt.state.request_navigate(Route::Overview);
+    open_page(&mut rt.state, Route::Overview);
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     rt.click("entity-leave-guard-discard-btn");

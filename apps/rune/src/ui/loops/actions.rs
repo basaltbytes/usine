@@ -290,6 +290,17 @@ pub fn open_loop_drawer(state: &mut AppState, loop_id: &str) {
     trigger_loop_check(state, loop_id, None);
 }
 
+/// Shows the drawer of a loop on the Flow canvas, the only view that has it. Unlike
+/// [`open_loop_drawer`], leaves a drawer that is open already as it is.
+pub(crate) fn show_loop_drawer(state: &mut AppState, loop_id: &str) {
+    if state.loops_ui.view_mode != LoopsViewMode::Flow {
+        set_view_mode(state, LoopsViewMode::Flow);
+    }
+    if state.loops_ui.drawer_loop.as_deref() != Some(loop_id) {
+        open_loop_drawer(state, loop_id);
+    }
+}
+
 pub fn close_loop_drawer(state: &mut AppState) {
     if let Some(id) = state.loops_ui.drawer_loop.take()
         && matches!(&state.loops_ui.selected, Some(Focus::Loop(sel)) if sel == &id)
@@ -535,11 +546,16 @@ pub fn request_view_mode(state: &mut AppState, mode: LoopsViewMode) {
     if state.loops_ui.has_unsaved_changes() {
         state.loops_ui.leave_guard = Some(PendingLeave::ViewMode(mode));
     } else {
-        state.loops_ui.view_mode = mode;
-        state.loops_ui.open_moment = None;
-        state.loops_ui.open_label = None;
-        state.loops_ui.live_hover.clear();
+        set_view_mode(state, mode);
     }
+}
+
+/// Switches the view without checking for unsaved edits.
+pub(super) fn set_view_mode(state: &mut AppState, mode: LoopsViewMode) {
+    state.loops_ui.view_mode = mode;
+    state.loops_ui.open_moment = None;
+    state.loops_ui.open_label = None;
+    state.loops_ui.live_hover.clear();
 }
 
 // ---------------------------------------------------------------------------
@@ -548,7 +564,7 @@ pub fn request_view_mode(state: &mut AppState, mode: LoopsViewMode) {
 
 /// Loops-scoped keyboard handler called from `shell::on_key` while on `Route::Loops`.
 pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if state.entity_editor.kind == "loop" {
+    if super::shows_source(state) {
         return false;
     }
     if ev.key == Key::Escape {

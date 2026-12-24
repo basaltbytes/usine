@@ -69,13 +69,9 @@ export const processSeats = Effect.fn("SupervisorProcess.make")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const harnesses = yield* Harnesses;
-  const probe = agentsHarnessProbe(
-    harnesses,
-    LocalProcess.make(),
-    options.environment,
-    "host-login",
-    options.placement === "computer" ? "computer" : "local",
-  );
+  const probe = agentsHarnessProbe(harnesses, LocalProcess.make(), options.environment, {
+    placement: options.placement === "computer" ? "computer" : "local",
+  });
 
   const check = Effect.fn("SupervisorProcess.check")(function* (brain: BrainSpec) {
     yield* Effect.annotateCurrentSpan({
@@ -95,6 +91,7 @@ export const processSeats = Effect.fn("SupervisorProcess.make")(function* (
     const readiness = yield* probe(brain, {
       worker: options.worker,
       machine: Option.none(),
+      modelPolicy: "refuse-unlisted",
     }).pipe(
       Effect.map((result) =>
         result._tag === "HarnessReady" ? Option.none<string>() : Option.some(result.message),

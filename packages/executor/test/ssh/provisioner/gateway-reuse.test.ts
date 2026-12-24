@@ -7,7 +7,7 @@ import { CheckoutRequest, Executor, WorkerMachines } from "../../../src/executor
 import type { SshWorkerAddress } from "../../../src/ssh/model.ts";
 import { fakeMachine, request, TEST_AGENT, WORKER } from "../support.ts";
 import { hetznerSettings } from "./support.ts";
-import { attachmentsInForce, fakeGateway, gatewayAddress } from "../gateway/support.ts";
+import { attachmentsInForce, fakeGateway, gatewayAddress, sentToken } from "../gateway/support.ts";
 import { fakeProviders } from "./fake-providers.ts";
 import { MACHINE_RUN, ROOT, sink, gatewayRuntimeOf } from "./fixtures.ts";
 
@@ -97,9 +97,19 @@ describe("Provisioned machine reuse behind a gateway", () => {
           const changes = gateway.calls.filter(
             ({ method }) => method === "POST" || method === "DELETE",
           );
+          // For each of the two machine checks and the two attempts, in turn.
           assert.deepStrictEqual(
-            changes.map(({ method }) => method),
-            ["POST", "DELETE", "POST", "DELETE"],
+            changes.map((call) => [call.method, Option.isSome(sentToken(call))]),
+            [
+              ["POST", false],
+              ["DELETE", false],
+              ["POST", true],
+              ["DELETE", false],
+              ["POST", false],
+              ["DELETE", false],
+              ["POST", true],
+              ["DELETE", false],
+            ],
           );
           yield* machines.release(second.hold);
         }).pipe(

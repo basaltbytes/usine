@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use usine_rune_core::api::types::{AgentConfigSummary, ConfigurationCapabilitiesView};
 
 use inspector::effort_tone;
-pub(crate) use inspector::{entries as inspector_entries, open_loop};
+pub(crate) use inspector::{entries as inspector_entries, loop_project_target};
 pub use list::list_view;
 
 const FALLBACK_EFFORTS: &[&str] = &["off", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -303,7 +303,7 @@ pub fn detail_view(
                 &agent_for_save,
                 &s.capabilities,
             );
-            dispatch_entity_save(s, "agent", &agent_for_save, Some(payload), None);
+            dispatch_entity_save(s, payload);
         },
         theme,
     )
@@ -326,6 +326,7 @@ mod tests {
 
     use super::{build_agent_json, detail_view, list_view};
     use crate::state::{AppState, Route};
+    use crate::ui::tests::open_page;
 
     fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
         let mut out = Vec::new();
@@ -439,6 +440,7 @@ mod tests {
                 effort: "high".to_owned(),
                 persona: "Build things.".to_owned(),
                 loops: vec!["core/implement".to_owned()],
+                model_warnings: Vec::new(),
             }],
             invalid_agents: vec![InvalidAgentView {
                 name: "broken".to_owned(),
@@ -494,6 +496,7 @@ mod tests {
                     effort: "medium".to_owned(),
                     persona: "# Builder\nWrite tests.".to_owned(),
                     loops: vec!["core/work".to_owned()],
+                    model_warnings: Vec::new(),
                 },
                 AgentConfigSummary {
                     name: "specialist".to_owned(),
@@ -503,6 +506,7 @@ mod tests {
                     effort: "high".to_owned(),
                     persona: "Specialized.".to_owned(),
                     loops: Vec::new(),
+                    model_warnings: Vec::new(),
                 },
             ],
             ..ConfigurationView::default()
@@ -635,5 +639,168 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.find("agent-persona-textarea-builder").is_some());
         assert_eq!(rt.state.entity_editor.form_value, value);
+    }
+
+    /// Catches a late reply that renames, unlocks, or refuses the agent that is being created.
+    #[test]
+    fn only_the_reply_for_the_submitted_name_changes_a_new_agent() {
+        use usine_rune_core::api::types::ConfigurationDraftView;
+        use usine_rune_core::commands::{
+            BackendEvent, ConfigurationEntityProbe, ConfigurationWriteError,
+        };
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-agent-probe-test"), Some(tx));
+        state.route = Route::Agents;
+        state.capabilities = sample_capabilities();
+        state.configuration = Some(ConfigurationView::default());
+
+        fn view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
+            let mut overlays = Vec::new();
+            col()
+                .w(1024.0)
+                .h(1600.0)
+                .child(list_view(state, &state.theme, &mut overlays))
+        }
+
+        let mut rt = Runtime::new(state, view, (1024.0, 1600.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let submit = |rt: &mut Runtime<AppState>, name: &str| {
+            rt.settle_all();
+            rt.click("agents-new-button");
+            rt.frame(0.1);
+            rt.click("create-entity-name-agent");
+            rt.paste(name);
+            rt.frame(0.1);
+            rt.click("create-entity-continue-agent");
+            rt.frame(0.1);
+        };
+        let apply = |rt: &mut Runtime<AppState>, event| {
+            rt.update(|s, tx| s.apply_backend_event(event, tx));
+            rt.frame(0.1);
+        };
+        let probed = |kind: &str, name: &str, result| BackendEvent::ConfigurationEntityProbed {
+            kind: kind.into(),
+            identifier: name.into(),
+            result,
+        };
+        let entity = |name: &str| ConfigurationEntityView {
+            key: ConfigurationEntityKey::new("agent", name),
+            value: json!({ "name": name, "persona": "Stored" }),
+            text: "Stored".into(),
+            number: 3,
+            quarantine: None,
+            can: None,
+        };
+        let available = |name: &str, head| {
+            Ok(ConfigurationEntityProbe::Available {
+                head,
+                template: Box::new(ConfigurationDraftView {
+                    key: ConfigurationEntityKey::new("agent", name),
+                    value: json!({ "name": name, "harness": "harness-beta", "persona": "" }),
+                    text: "---\nharness: harness-beta\n---\n".into(),
+                    problems: vec![],
+                }),
+            })
+        };
+        let mut create = |rt: &mut Runtime<AppState>| {
+            while rx.try_recv().is_ok() {}
+            rt.click("entity-save-agent-beta");
+            rt.frame(0.1);
+            let Ok(AppCommand::SaveConfigurationEntity {
+                kind,
+                identifier,
+                replacement,
+            }) = rx.try_recv()
+            else {
+                panic!("expected the new agent");
+            };
+            assert_eq!((kind.as_str(), identifier.as_str()), ("agent", "beta"));
+            assert_eq!(replacement.value.expect("agent json")["name"], "beta");
+            (replacement.expected, replacement.save)
+        };
+
+        submit(&mut rt, "alpha");
+        open_page(&mut rt.state, Route::Overview);
+        open_page(&mut rt.state, Route::Agents);
+        rt.invalidate();
+        rt.frame(0.1);
+        submit(&mut rt, "beta");
+
+        let exists = ConfigurationEntityProbe::Exists(Box::new(entity("alpha")));
+        for late in [
+            probed("agent", "alpha", Err("Connection reset".into())),
+            probed("agent", "alpha", Ok(exists)),
+            probed("worker", "beta", available("beta", 9)),
+        ] {
+            apply(&mut rt, late);
+            assert!(rt.find("create-entity-step-name-agent").is_some());
+            assert!(rt.state.entity_editor.create_probe_error.is_none());
+            assert!(
+                rt.elements()
+                    .iter()
+                    .any(|e| e.text.as_deref() == Some("Checking…"))
+            );
+        }
+
+        apply(&mut rt, probed("agent", "beta", available("beta", 12)));
+        apply(&mut rt, probed("agent", "alpha", available("alpha", 11)));
+        let form = rt.state.entity_editor.form_value.clone();
+        apply(
+            &mut rt,
+            BackendEvent::ConfigurationEntityLoaded {
+                kind: "agent".into(),
+                identifier: "beta".into(),
+                result: Ok(entity("beta")),
+            },
+        );
+        assert_eq!(rt.state.entity_editor.form_value, form);
+        let (expected, save) = create(&mut rt);
+        assert_eq!(expected, 12);
+
+        apply(
+            &mut rt,
+            BackendEvent::ConfigurationEntitySaved {
+                kind: "agent".into(),
+                identifier: "beta".into(),
+                save,
+                result: Err(ConfigurationWriteError::StaleRevision {
+                    expected: 12,
+                    current: 14,
+                    message: "Head moved".into(),
+                }),
+            },
+        );
+        rt.settle_all();
+        rt.click("entity-create-conflict-refresh-agent-beta");
+        rt.frame(0.1);
+        apply(&mut rt, probed("agent", "alpha", available("alpha", 13)));
+        assert!(rt.state.entity_editor.write_error.is_some());
+        apply(&mut rt, probed("agent", "beta", available("beta", 15)));
+        let (expected, save) = create(&mut rt);
+        assert_eq!(expected, 15);
+
+        // The check that a save overtakes can find the agent that the save created.
+        apply(
+            &mut rt,
+            BackendEvent::ConfigurationEntitySaved {
+                kind: "agent".into(),
+                identifier: "beta".into(),
+                save,
+                result: Err(ConfigurationWriteError::StaleRevision {
+                    expected: 15,
+                    current: 16,
+                    message: "Head moved".into(),
+                }),
+            },
+        );
+        rt.settle_all();
+        rt.click("entity-create-conflict-refresh-agent-beta");
+        rt.frame(0.1);
+        create(&mut rt);
+        let exists = ConfigurationEntityProbe::Exists(Box::new(entity("beta")));
+        apply(&mut rt, probed("agent", "beta", Ok(exists)));
+        assert!(rt.state.entity_editor.saving);
+        assert!(rt.state.entity_editor.write_error.is_none());
     }
 }

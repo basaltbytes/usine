@@ -193,6 +193,8 @@ While the instance is connected, the app's icon in the macOS Dock or on the Wind
 
 An agent page shows the prompt in the middle of the window. A worker page shows the worker's status, machines, and last preflight. The settings appear in the inspector on the right. Drag the inspector's edge to resize it. To hide or show it, select the inspector button in the page header, or press **Option+Command+I** on macOS or **Ctrl+Alt+I** on Windows and Linux.
 
+If no connected worker offers an agent's model, a warning mark follows the model in the **Agents** list. Hover over the mark to read which workers were checked. The agent's inspector shows the same text above the settings. See [Model warnings](/reference/configuration/agents/#model-warnings).
+
 ## Visible pages and essential mode
 
 The desktop app reads `settings.web_pages` from the connected instance and shows the same set of screens as the browser UI:
@@ -343,8 +345,16 @@ These commands work on any page where they apply:
 | `project.new` | Open **New project** | None |
 | `agent.open:<agent>`, `worker.open:<worker>` | Open the page of an agent or worker | None |
 | `task.open:<project>/<owner>/<repository>#<number>`, `run.open:<run ID>` | Open a task or run | None |
-| `loop.open:<loop>`, such as `loop.open:core/implement` | Open a loop on its project's **Loops** page | None |
+| `run.open-page[:<project>/<run ID>]` | Open a run on its own page. Without a run, the command opens the run in the drawer. The palette lists it as **Open run page**. | None |
+| `loop.open:<loop>`, such as `loop.open:core/implement` | Open a loop's drawer on its project's **Loops** page | None |
+| `repository.open:<project>/<owner>/<repository>`, `repository.open:<owner>/<repository>` | Open the settings of a repository, from its project or from the instance | None |
+| `binding.open:<project>/<binding>`, `binding.open:<binding>` | Open a role binding of a project or of the instance. If the name of an instance binding contains `/`, start the target with another `/`. | None |
+| `binding.new[:<GitHub login>]` | Create a role binding of the instance, for a member if you name one | None |
+| `rule.open:<rule>`, `rule.new` | Open or create a supervisor rule | None |
+| `plugin.open:<plugin>` | Open the settings of a plugin | None |
 | `conversation.open:<conversation ID>` | Open a conversation | None |
+| `supervisor.open:<conversation ID>` | Open a conversation in the supervisor panel | None |
+| `supervisor.open-page` | Open what the supervisor panel shows on **Conversations**. The palette lists it as **Open conversations page**. | None |
 | `conversation.new-instance` | Start a conversation that belongs to no project | None |
 | `conversation.refresh`, `conversation.show-more` | Reload the conversations in the sidebar, or list 20 more | None |
 | `conversation.archive[:<conversation ID>]`, `conversation.unarchive[:<conversation ID>]` | Archive a conversation, or return it to your lists. Without an ID, the command acts on the open conversation. | None |
@@ -352,12 +362,15 @@ These commands work on any page where they apply:
 | `conversation.toggle-filter:unread`, `conversation.toggle-filter:archived` | Turn a filter of the conversations on or off | None |
 | `conversation.clear-filters` | Turn off every filter of the conversations | None |
 | `conversation.filter-project:all`, `conversation.filter-project:instance`, `conversation.filter-project:<project>` | List the conversations of every scope, of the instance, or of a project. For a project whose ID is `all` or `instance`, use `project:all` or `project:instance` as the target. | None |
-| `history.open:agent/<agent>`, `history.open:worker/<worker>` | Open the history of an agent or worker | None |
+| `history.open:<kind>/<identifier>@<project>`, such as `history.open:loop/core/implement@core` | Open the history of a loop or of another entity in a project | None |
+| `history.open:<kind>/<identifier>`, such as `history.open:agent/<agent>` or `history.open:worker/<worker>` | Open the history of an entity in the instance. If the identifier contains `@`, end the target with another `@`. | None |
 | `sidebar.fold:<group>`, `sidebar.unfold:<group>` | Fold or unfold a sidebar group: `running`, `conversations`, `agents`, `workers`, or `project:<project>` | None |
 | `flow.save` | Save pending changes on **Loops** | `mod+s` |
 | `flow.zoom-in` | Zoom in on **Loops > Flow** | `+`, `=`, `mod++`, `mod+=` |
 | `flow.zoom-out` | Zoom out on **Loops > Flow** | `-`, `_`, `mod+-` |
 | `flow.fit` | Fit the flow in view | `0`, `mod+0` |
+
+In the target of `binding.open`, `rule.open`, or `history.open`, write a `%` in the name as `%25`. If the name starts or ends with `/`, or contains `//`, write each `/` in it as `%2F`. For example, `binding.open:%2Fops%2Fadmin` opens the instance binding `/ops/admin`.
 
 These commands work while the page or run drawer offers the action. For a command in the form `command:<target>`, name the item to act on. Where the target is in brackets, you can leave it out to act on the first item on the page that allows the action. The palette shows such a shortcut on the row of that item. While an item on the page is still busy with one of these commands or asks you to confirm it, on the page or in the notification tray, the shortcut without a target does nothing, so a second press can't act on the next item.
 
@@ -411,11 +424,11 @@ This table lists the entries in their default order:
 | --- | --- |
 | `sidebar` | `new-conversation`, `overview`, `setup`, `running`, `conversations`, `projects`, `instance` |
 | `status_bar` | `connection`, `running`, `needs-you`, `slots` |
-| `inspector.agent` | `execution`, `used-by`, `history`, `delete` |
+| `inspector.agent` | `model-warning`, `execution`, `used-by`, `history`, `delete` |
 | `inspector.worker` | `settings`, `logins`, `history`, `delete` |
 | `overview` | `statistics`, `no-projects`, `needs-attention`, `running`, `stalled`, `recent-runs`, `workers` |
 
-Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, and `instance` shows only the pages that you can open.
+Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, `model-warning` shows while no connected worker offers the agent's model, and `instance` shows only the pages that you can open.
 
 If a list has an unknown entry ID, the app skips it, names it in an error message, and applies the rest.
 

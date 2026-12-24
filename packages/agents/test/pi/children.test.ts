@@ -89,7 +89,7 @@ const extended = HarnessCatalog.make({
 const runtimes = extended.ids.map((id): HarnessRuntime => ({
   id,
   ...backend(id),
-  preflight: checkedPreflight(() => Effect.void),
+  preflight: checkedPreflight(() => Effect.succeedNone),
 }));
 
 describe("harness runtime registration", () => {
@@ -106,7 +106,7 @@ describe("harness runtime registration", () => {
         Effect.sync(() => {
           seen.push({ operation: "stop", environment: spec.environment });
         }),
-      preflight: checkedPreflight(() => Effect.void),
+      preflight: checkedPreflight(() => Effect.succeedNone),
       open: (spec, start, continuation) => {
         seen.push({ operation: "open", environment: spec.environment });
         return backend(claude.id).open(spec, start, continuation);
@@ -147,7 +147,7 @@ describe("harness runtime registration", () => {
                 .map((id): HarnessRuntime => ({
                   id,
                   ...backend(id),
-                  preflight: checkedPreflight(() => Effect.void),
+                  preflight: checkedPreflight(() => Effect.succeedNone),
                 })),
             ]),
           ),
@@ -162,7 +162,7 @@ describe("harness runtime registration", () => {
       id,
       complete: backend(id).complete,
       stop: () => Effect.void,
-      preflight: checkedPreflight(() => Effect.void),
+      preflight: checkedPreflight(() => Effect.succeedNone),
       open: (spec, start, continuation) => {
         opened.push(`${id}:${spec.admitted.context.placement}:${start._tag}`);
         return backend(id).open(spec, start, continuation);
@@ -365,7 +365,11 @@ describe("harness runtime registration", () => {
           childDispatcher.pipe(
             Layer.provideMerge(
               Harnesses.layerFrom(activeCatalog, [
-                { id: extra, ...backend(extra), preflight: checkedPreflight(() => Effect.void) },
+                {
+                  id: extra,
+                  ...backend(extra),
+                  preflight: checkedPreflight(() => Effect.succeedNone),
+                },
               ]),
             ),
           ),

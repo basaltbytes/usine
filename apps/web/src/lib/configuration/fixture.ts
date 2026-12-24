@@ -197,6 +197,7 @@ export const configurationJson = {
       effort: "high",
       persona: "You implement issues.\n\n- Keep changes small.\n- Run the tests.",
       loops: ["start-dev"],
+      modelWarnings: [],
     },
     {
       name: "reviewer",
@@ -206,6 +207,7 @@ export const configurationJson = {
       effort: "xhigh",
       persona: "You review pull requests.",
       loops: ["review-pr"],
+      modelWarnings: [],
     },
   ],
   invalidAgents: [

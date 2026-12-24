@@ -10,7 +10,7 @@ use usine_rune_core::commands::{AppCommand, BackendEvent};
 
 use crate::commands::ids;
 use crate::state::{AppState, Route};
-use crate::ui::tests::shortcut;
+use crate::ui::tests::{open_page, shortcut};
 use crate::ui::tests_layout::{accessibility_node as node, mount_scene};
 
 const SIZE: (f32, f32) = (1360.0, 1400.0);
@@ -287,7 +287,7 @@ fn the_account_menu_closes_on_a_press_elsewhere_and_opens_tokens() {
 fn a_shortcut_that_opens_a_page_closes_the_account_menu() {
     for (key, route) in [('n', Route::Conversations), ('1', Route::Overview)] {
         let (mut rt, _rx) = mount("sidebar");
-        rt.state.navigate(Route::Plugins);
+        open_page(&mut rt.state, Route::Plugins);
         refresh(&mut rt);
         click(&mut rt, "sidebar-account");
         assert!(rt.find("sidebar-account-menu-item-tokens").is_some());
@@ -313,9 +313,12 @@ fn a_screen_reader_hears_a_row_and_its_shortcut_as_one_item() {
 fn command_n_starts_a_conversation_in_the_project_on_screen() {
     let (mut rt, _rx) = mount("sidebar");
     let mut board = |project: &str| {
-        rt.state.navigate(Route::Board {
-            project: project.to_owned(),
-        });
+        open_page(
+            &mut rt.state,
+            Route::Board {
+                project: project.to_owned(),
+            },
+        );
         rt.key(shortcut('n'));
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.route, Route::Conversations);

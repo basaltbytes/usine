@@ -82,9 +82,9 @@ pub use run::{
     RunDrawerState, RunDrawerTab, RunEditFormState, RunEditIntent, RunState,
 };
 pub use settings::{
-    AccessUiState, ConfigCatalogState, CreateEntityStep, EntityEditorState, HistoryUiState,
-    MembersUiState, PendingConnectionSwitch, StatisticsBreakdownTab, StatisticsUiState,
-    TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
+    AccessUiState, ConfigCatalogState, CreateEntityStep, EditorSlot, EntityEditorState,
+    HistoryUiState, MembersUiState, PendingConnectionSwitch, StatisticsBreakdownTab,
+    StatisticsUiState, TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
 };
 pub use sidebar::{CONVERSATIONS, RUNNING, SidebarUiState};
 pub use task::{
@@ -198,7 +198,6 @@ pub struct AppState {
     review_requests: rune::machine::Seq,
     pub agents: Vec<String>,
     pub refresh: refresh::RefreshStatus,
-    pub selected_loop: Option<String>,
     pub loops_ui: crate::ui::loops::LoopsUiState,
     pub statistics: StatisticsUiState,
     pub entity_editor: EntityEditorState,

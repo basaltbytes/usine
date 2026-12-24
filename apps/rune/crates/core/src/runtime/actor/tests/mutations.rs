@@ -253,7 +253,9 @@ async fn hold_reads() -> (String, mpsc::UnboundedReceiver<String>) {
 
 #[tokio::test]
 async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
-    use crate::api::types::{ChangeTarget, ConfigurationReplacement, EditAndRetryRequest};
+    use crate::api::types::{
+        ChangeTarget, ConfigurationReplacement, ConfigurationWrite, EditAndRetryRequest,
+    };
     use crate::commands::RunActionKind;
     use std::time::Duration;
 
@@ -297,8 +299,17 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                 value: Some(json!({})),
                 text: None,
                 message: None,
-                save: None,
+                save: Some("save-1".into()),
                 position: None,
+            },
+        },
+        AppCommand::DeleteConfigurationEntity {
+            kind: "worker".into(),
+            identifier: "test".into(),
+            write: ConfigurationWrite {
+                expected: 17,
+                message: None,
+                save: Some("save-2".into()),
             },
         },
         AppCommand::SaveLoopText {
@@ -312,6 +323,7 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
         AppCommand::RunAgainUnchanged {
             item_key: None,
             run_id: "r".into(),
+            project: None,
             open_on_claim: true,
             loaded: Some(EditAndRetryRequest {
                 task: "Review".into(),
@@ -338,7 +350,12 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
         if yaml {
             actor.active_view.enter_loops(Some("main".into()));
         }
-        let config = matches!(command, AppCommand::SaveConfigurationEntity { .. });
+        let sent = match &command {
+            AppCommand::SaveConfigurationEntity { replacement, .. } => replacement.save.clone(),
+            AppCommand::DeleteConfigurationEntity { write, .. } => write.save.clone(),
+            _ => None,
+        };
+        let config = sent.is_some();
         if config {
             actor
                 .active_view
@@ -427,6 +444,9 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                         AppCommand::SaveConfigurationEntity { .. },
                         BackendEvent::ConfigurationEntitySaved { result: Ok(_), .. }
                     ) | (
+                        AppCommand::DeleteConfigurationEntity { .. },
+                        BackendEvent::ConfigurationEntityDeleted { result: Ok(_), .. }
+                    ) | (
                         AppCommand::RunAgainUnchanged { .. },
                         BackendEvent::RunAgainFinished { result: Ok(_), .. }
                     ) | (
@@ -436,6 +456,12 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                 )),
                 "{command:?}: {events:?}"
             );
+            let finished = events.iter().find_map(|event| match event {
+                BackendEvent::ConfigurationEntitySaved { save, .. }
+                | BackendEvent::ConfigurationEntityDeleted { save, .. } => save.clone(),
+                _ => None,
+            });
+            assert_eq!(finished, sent);
             assert_eq!(actor.config_save_in_flight, 0);
             if matches!(command, AppCommand::RunAction { .. }) {
                 actor.handle_change_notice(ChangeNotice {
@@ -467,6 +493,53 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                 sink.snapshot()
             )
         });
+    }
+}
+
+/// Catches a new run that opens in the wrong project, because the reply lost the project of the
+/// command.
+#[tokio::test]
+async fn run_again_replies_with_the_project_of_its_command() {
+    use crate::commands::RunActionKind;
+    use std::time::Duration;
+
+    let project = Some("billing".to_owned());
+    for command in [
+        AppCommand::RunAction {
+            run_id: "r".into(),
+            action: RunActionKind::RunAgain {
+                task: "Review".into(),
+                agent: "reviewer".into(),
+                project: project.clone(),
+            },
+        },
+        AppCommand::RunAgainUnchanged {
+            item_key: None,
+            run_id: "r".into(),
+            project: project.clone(),
+            open_on_claim: true,
+            loaded: Some(crate::api::types::EditAndRetryRequest {
+                task: "Review".into(),
+                agent: "reviewer".into(),
+            }),
+        },
+    ] {
+        let (url, _reads) = hold_reads().await;
+        let sink = Arc::new(RecordingSink::new());
+        let (mut actor, mut internal) = test_actor(sink.clone());
+        actor.client = Some(Arc::new(UsineClient::new_remote(url, "device").unwrap()));
+        actor.dispatch_mutation(command);
+        let finished = tokio::time::timeout(Duration::from_secs(10), internal.recv()).await;
+        assert!(finished.is_ok_and(|event| event.is_some()));
+        let events = sink.snapshot();
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                BackendEvent::RunAgainFinished { project: replied, result: Ok(_), .. }
+                    if *replied == project
+            )),
+            "{events:?}"
+        );
     }
 }
 

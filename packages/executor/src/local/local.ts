@@ -19,6 +19,7 @@ import {
   CodeHost,
   Executor,
   fullPreflight,
+  type PreflightImage,
   logPreflightFailure,
   WorkerCapabilityError,
 } from "../executor.ts";
@@ -152,6 +153,8 @@ const makeLocalExecutor = (options: LocalExecutorOptions) =>
       worker: CheckoutRequest["worker"],
       brains: ReadonlyArray<BrainSpec>,
       maxConcurrentAttempts: number,
+      _image?: PreflightImage,
+      decisions: ReadonlyArray<BrainSpec> = [],
     ) {
       yield* Effect.annotateCurrentSpan({ worker, host: "local", maxConcurrentAttempts });
       const gitVersion = (yield* onHost("preflight", "git", ["--version"])).trim();
@@ -175,13 +178,19 @@ const makeLocalExecutor = (options: LocalExecutorOptions) =>
             maxConcurrentAttempts,
             onHost("preflight", "cat", ["/proc/meminfo"]),
           );
-      yield* verifyHarnessReadiness(worker, Option.none(), brains, harnessReadiness);
+      const models = yield* verifyHarnessReadiness(
+        worker,
+        Option.none(),
+        brains,
+        harnessReadiness,
+        { decisions },
+      );
       yield* Effect.logInfo("Worker preflight verified", {
         worker,
         host: "local",
         gitVersion,
       });
-      return fullPreflight;
+      return { ...fullPreflight, models };
     }, logPreflightFailure);
 
     return Executor.of({

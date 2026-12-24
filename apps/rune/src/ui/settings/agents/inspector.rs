@@ -1,14 +1,15 @@
 //! The inspector of an agent's page: how the agent runs, and what uses it.
 
 use rune::{Color, Cursor, El, Tx, col, icon, row, text};
-use usine_rune_core::api::types::AgentConfigSummary;
+use usine_rune_core::api::types::{AgentConfigSummary, Message};
 
 use super::form::execution_section;
 use super::{harness_badge_el, stored_field};
 use crate::commands::ids;
 use crate::slots::{Entry, InspectorSection};
-use crate::state::{AppState, Route};
+use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::Callout;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EntityEditorConfig, can_replace_open, entity_entries, fact_row, shows_source, status_pill,
@@ -16,6 +17,9 @@ use crate::ui::settings::editor::{
 
 pub(crate) fn entries() -> Vec<Entry<Vec<InspectorSection>>> {
     let mut entries = vec![
+        Entry::new("model-warning", model_warning)
+            .at(5)
+            .visible(|s| open_summary(s).is_some_and(|agent| !agent.model_warnings.is_empty())),
         Entry::new("execution", execution)
             .at(10)
             .visible(|s| open_config(s).is_some_and(|config| !shows_source(s, &config))),
@@ -34,6 +38,12 @@ fn open_agent(state: &AppState) -> Option<&str> {
     }
 }
 
+fn open_summary(state: &AppState) -> Option<&AgentConfigSummary> {
+    let agent = open_agent(state)?;
+    let configuration = state.configuration.as_ref()?;
+    configuration.agents.iter().find(|a| a.name == agent)
+}
+
 fn open_config(state: &AppState) -> Option<EntityEditorConfig> {
     open_agent(state).map(|agent| config(state, agent))
 }
@@ -41,6 +51,7 @@ fn open_config(state: &AppState) -> Option<EntityEditorConfig> {
 pub(super) fn config(state: &AppState, agent: &str) -> EntityEditorConfig {
     let is_admin = state.is_admin();
     EntityEditorConfig {
+        slot: EditorSlot::Settings,
         title: agent.to_owned(),
         subtitle: None,
         file_path: Some(format!("agents/{agent}.md")),
@@ -55,6 +66,19 @@ pub(super) fn config(state: &AppState, agent: &str) -> EntityEditorConfig {
     }
 }
 
+/// The server's sentences about the agent's models that no connected worker offers.
+fn model_warning(state: &AppState) -> Vec<InspectorSection> {
+    let Some(agent) = open_summary(state) else {
+        return Vec::new();
+    };
+    let sentences: Vec<String> = agent.model_warnings.iter().map(Message::plain).collect();
+    let callout = Callout::warning()
+        .description(sentences.join("\n"))
+        .build(&state.theme.kit)
+        .key("agent-model-warning");
+    vec![InspectorSection::new(callout)]
+}
+
 /// How the agent runs: a form for people who can change it, and facts for the others.
 fn execution(state: &AppState) -> Vec<InspectorSection> {
     let Some(agent) = open_agent(state) else {
@@ -64,9 +88,7 @@ fn execution(state: &AppState) -> Vec<InspectorSection> {
         let theme = state.theme.with_small_field_labels();
         execution_section(state, agent, &theme).inspect(&theme)
     } else {
-        let configuration = state.configuration.as_ref();
-        let summary = configuration.and_then(|c| c.agents.iter().find(|a| a.name == agent));
-        execution_facts(state, summary, &state.theme)
+        execution_facts(state, open_summary(state), &state.theme)
     };
     vec![section]
 }
@@ -176,17 +198,8 @@ fn loop_row(state: &AppState, name: &str, theme: &UsineTheme) -> El {
         .focusable(true)
         .hover_fill(theme.colors.hover_subtle)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            s.run_command(command.clone(), tx);
+            s.follow_link(command.clone(), tx);
         })
-}
-
-/// Opens the project's Loops page on `name`.
-pub(crate) fn open_loop(state: &mut AppState, name: &str, _tx: &mut Tx) {
-    let Some(project) = loop_project_target(state, name) else {
-        return;
-    };
-    state.selected_loop = Some(name.to_owned());
-    state.request_navigate(Route::Loops { project });
 }
 
 fn loop_references(state: &AppState, agent: &str) -> Vec<String> {
@@ -205,7 +218,8 @@ fn loop_references(state: &AppState, agent: &str) -> Vec<String> {
         .collect()
 }
 
-fn loop_project_target(state: &AppState, loop_name: &str) -> Option<String> {
+/// The project whose Loops page shows the loop.
+pub(crate) fn loop_project_target(state: &AppState, loop_name: &str) -> Option<String> {
     if let Some((proj, _)) = loop_name.split_once('/')
         && !proj.is_empty()
     {

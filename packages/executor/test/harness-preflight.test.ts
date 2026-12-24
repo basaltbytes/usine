@@ -10,7 +10,10 @@ import { MachineId, WorkerName } from "@usine/core/worker";
 import { Deferred, Effect, Fiber, Layer, Option, Redacted, Sink, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
-import { hostLoginLockLayer } from "../src/executor.ts";
+import { HarnessModels, HarnessReady } from "@usine/core/agent/capability";
+import { anthropic } from "@usine/core/agent/provider";
+import { classifyDiskFull } from "../src/disk-full.ts";
+import { ExecutorOperationError, HarnessProgress, hostLoginLockLayer } from "../src/executor.ts";
 import {
   agentsHarnessProbe,
   type HarnessProbe,
@@ -72,6 +75,7 @@ const probeHarness =
 const login = {
   worker: WorkerName.make("test-worker"),
   machine: Option.none(),
+  modelPolicy: "refuse-unlisted" as const,
 };
 
 describe("harness probe on a remote host", () => {
@@ -151,6 +155,72 @@ describe("harness probe on a remote host", () => {
 });
 
 describe("harness readiness on a Worker", () => {
+  it.effect("reports the lists read before a probe can't reach the Worker", () =>
+    Effect.gen(function* () {
+      const codex = BrainSpec.make({
+        harness: Harness.make("codex"),
+        model: ModelId.make("gpt-5.6-sol"),
+        effort: "low",
+      });
+      const models = HarnessModels.make({
+        harness: claude.harness,
+        provider: anthropic.id,
+        models: [ModelId.make("opus")],
+      });
+      const probe: HarnessProbe = (brain) =>
+        brain.harness === claude.harness
+          ? Effect.succeed(
+              HarnessReady.make({ harness: brain.harness, models: Option.some(models) }),
+            )
+          : Effect.fail(
+              ExecutorOperationError.make({
+                operation: "preflight",
+                message: "The connection closed",
+                cause: new Error("closed"),
+              }),
+            );
+      const check = (listing?: { readonly decisions: ReadonlyArray<BrainSpec> }) =>
+        verifyHarnessReadiness(
+          WorkerName.make("lost-worker"),
+          Option.none(),
+          [claude, codex],
+          probe,
+          listing,
+        ).pipe(Effect.flip);
+      const lost = yield* check({ decisions: [] });
+      assert(lost._tag === "ExecutorOperationError");
+      assert.strictEqual(lost.message, "The connection closed");
+      assert.deepStrictEqual(
+        lost.progress,
+        Option.some(
+          HarnessProgress.make({
+            passed: [claude],
+            decisions: [],
+            failed: Option.some(codex),
+            models: [models],
+          }),
+        ),
+      );
+      const full = yield* classifyDiskFull(
+        WorkerName.make("lost-worker"),
+        Effect.fail(
+          ExecutorOperationError.make({
+            operation: "preflight",
+            message: "write failed: no space left on device",
+            progress: lost.progress,
+            cause: new Error("ENOSPC"),
+          }),
+        ),
+      ).pipe(Effect.flip);
+      assert(full._tag === "WorkerCapabilityError");
+      assert.strictEqual(full.capability, "disk");
+      assert.deepStrictEqual(full.progress, lost.progress);
+      const preparing = yield* check();
+      assert(preparing._tag === "ExecutorOperationError");
+      assert.deepStrictEqual(preparing.progress, Option.none(), "a preparation reads no list");
+    }),
+  );
+
   it.effect("waits for a busy login before starting the preflight deadline", () =>
     Effect.gen(function* () {
       const logins = yield* HostLoginLock;

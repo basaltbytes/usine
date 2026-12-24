@@ -13,7 +13,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton};
-use crate::state::{AppState, Route};
+use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     Callout, compact_empty_state, empty_state, inset_header_corners, loading_skeleton_panel,
@@ -313,12 +313,7 @@ fn plugin_list_card(state: &AppState, plugin: &PluginView, theme: &UsineTheme) -
         .variant(ButtonVariant::Outline)
         .control_size(ControlSize::Regular)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            s.request_navigate_tx(
-                Route::PluginDetail {
-                    name: cfg_name.clone(),
-                },
-                tx,
-            )
+            s.follow_link_at_once(ids::PLUGIN_OPEN.on(cfg_name.as_str()), tx);
         })
         .build(&theme.kit)
         .key(format!("plugin-configure-{safe}"));
@@ -439,11 +434,8 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             "tracker",
             "Lowercase letters, numbers, and hyphens. Stored under plugins.<name> in usine.yaml.",
             plugin_form_body(state, &id, None, theme),
-            |s: &mut AppState| {
-                let plugin_id = s.entity_editor.identifier.clone();
-                save_plugin_form(s, &plugin_id);
-            },
-            |s: &mut AppState| s.entity_editor.reset(),
+            save_plugin_form,
+            |s: &mut AppState, _| s.entity_editor.reset(),
             theme,
         );
         return settings_page("plugins-create-scroll", panel, theme);
@@ -599,7 +591,7 @@ pub fn detail_view(
                         .variant(ButtonVariant::Ghost)
                         .control_size(ControlSize::Regular)
                         .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                            s.request_navigate_tx(Route::InstanceHistory, tx)
+                            s.follow_link_at_once(ids::NAV_HISTORY, tx);
                         })
                         .build(&theme.kit)
                         .key(format!("plugin-missing-history-{safe}")),
@@ -642,6 +634,7 @@ pub fn detail_view(
 
     let entity_can = ed.entity.as_ref().and_then(|e| e.can.as_ref());
     let cfg = EntityEditorConfig {
+        slot: EditorSlot::Settings,
         title: name.to_owned(),
         subtitle,
         file_path: Some(format!("plugin:{name}")),
@@ -696,7 +689,7 @@ pub fn detail_view(
                     .icon(&icons::ARROW_LEFT)
                     .variant(ButtonVariant::GhostMuted)
                     .control_size(ControlSize::Small)
-                    .disabled(ed.saving)
+                    .disabled(ed.is_writing())
                     .on_press(move |s: &mut AppState| {
                         s.entity_editor
                             .open_for("plugin", cancel_name.clone(), false);
@@ -727,14 +720,13 @@ pub fn detail_view(
                 theme,
             ));
     } else {
-        let plugin_for_save = name.to_owned();
         page_body = page_body.child(entity_editor_shell(
             state,
             &cfg,
             EditorLayout::Page(navigation),
             Some(read_body),
             plugin_form_body(state, name, plugin, theme),
-            move |s: &mut AppState| save_plugin_form(s, &plugin_for_save),
+            save_plugin_form,
             theme,
         ));
     }
@@ -1175,6 +1167,28 @@ mod tests {
             AppCommand::ProbeConfigurationEntity { kind, identifier }
                 if kind == "plugin" && identifier == "source-sync"
         ));
+        assert!(rt.find("entity-save-plugin-source-sync").is_none());
+
+        rt.update(|s, rtx| {
+            s.apply_backend_event(
+                BackendEvent::ConfigurationEntityProbed {
+                    kind: "plugin".to_owned(),
+                    identifier: "source-sync".to_owned(),
+                    result: Ok(ConfigurationEntityProbe::Available {
+                        head: 12,
+                        template: Box::new(ConfigurationDraftView {
+                            key: ConfigurationEntityKey::new("plugin", "source-sync"),
+                            value: json!({}),
+                            text: "{}".into(),
+                            problems: vec![],
+                        }),
+                    }),
+                },
+                rtx,
+            );
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("entity-save-plugin-source-sync").is_some());
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { Context, Effect, Option, Schema, type Scope, Stream } from "effect";
+import { type Brand, Context, Effect, Option, Schema, type Scope, Stream } from "effect";
 import type { AgentSessionId } from "@usine/core/agent/session";
 import type { MessageSizeMib } from "@usine/core/worker";
 import type { ChildHost } from "../../child-host/child-host.ts";
@@ -24,6 +24,11 @@ export interface CodexClient {
   readonly confined?: boolean;
   /** Incoming frame bound for roles that protect the orchestrator host. */
   readonly protocolFrameMib?: MessageSizeMib | undefined;
+  /**
+   * `withhold` keeps every text that the app server sends out of errors, logs, and spans, because a
+   * server that refuses a credential can repeat it. Defaults to `report`.
+   */
+  readonly serverText?: "report" | "withhold";
   /** Reattach the retained process, or confirm its termination before replacement. */
   readonly transport?: "replace" | "resume";
   /**
@@ -40,6 +45,17 @@ export interface CodexServerRequest {
   /** The protocol payload, decoded by the handler for the named method. */
   readonly params: Schema.Json;
 }
+
+/** The cause of a failed request that the app server refused, without the text that it sent. */
+export class CodexRequestRefused extends Schema.TaggedError<
+  CodexRequestRefused,
+  Brand.Brand<"@usine/agents/harness/codex/connection/CodexRequestRefused">
+>("@usine/agents/CodexRequestRefused")("CodexRequestRefused", {
+  /** The JSON-RPC error code. */
+  code: Schema.Finite,
+  /** `authentication` if OpenAI or the Gateway refused the credential. */
+  reason: Schema.Literals(["authentication", "other"]),
+}) {}
 
 /** A server event received without a client request ID. */
 export interface CodexNotification {

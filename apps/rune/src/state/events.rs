@@ -298,9 +298,10 @@ impl AppState {
             BackendEvent::RunAgainFinished {
                 item_key,
                 run_id,
+                project,
                 result,
                 open_on_claim,
-            } => self.on_run_again_finished(item_key, run_id, result, open_on_claim),
+            } => self.on_run_again_finished(item_key, run_id, project, result, open_on_claim),
             BackendEvent::ConfigurationLoaded(config) => {
                 self.configuration = Some(config);
                 self.loops_ui
@@ -576,13 +577,15 @@ impl AppState {
             BackendEvent::ConfigurationEntitySaved {
                 kind,
                 identifier,
+                save,
                 result,
-            } => self.on_configuration_entity_saved(kind, identifier, result),
+            } => self.on_configuration_entity_saved(kind, identifier, save, result),
             BackendEvent::ConfigurationEntityDeleted {
                 kind,
                 identifier,
+                save,
                 result,
-            } => self.on_configuration_entity_deleted(kind, identifier, result),
+            } => self.on_configuration_entity_deleted(kind, identifier, save, result),
             BackendEvent::ConfigurationWritesLoaded(writes) => {
                 self.on_configuration_writes_loaded(writes);
             }

@@ -8,6 +8,8 @@ In **Instance > Settings**, edit the supervisor persona, set a daily event turn 
 
 The [configuration editor](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) shows line numbers, file errors, and the latest change. Inspect the gutter at different widths with the debug scenes `editor-9`, `editor-99`, and `editor-1000`. Use `editor-file-error` for a failing expression and `editor-changed-by` for the revision author and relative time.
 
+The agents list marks an agent whose model no connected worker offers, and the agent's inspector has the server's sentence. Inspect both with `--scene agent-model-warning`: select the marked row to open the inspector.
+
 Configuration forms preserve keys that the server supplies even when the desktop app has no control for them. Changing a worker kind removes settings specific to the previous kind.
 
 [Factory setup](../docs/src/content/docs/guides/use-the-desktop-app.md#set-up-a-local-instance) suggests the GitHub App owner, lists fixes for each access problem, and lets you recheck GitHub access. It warns when a personal token lacks workflow access and shows supervisor readiness above the optional form.
@@ -93,6 +95,10 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
   - Essential-mode screens: Overview (without Statistics), Project Board, Tasks, Task detail with PR merge check and merge, Run detail with Markdown transcript and live Steer composer, Loops, conditional Supervisor Conversations (one-time approval or denial only), Setup, and `⌘K` command palette (`ui/`)
 
 [Check when a page last updated](../docs/src/content/docs/guides/use-the-desktop-app.md#check-when-a-page-last-updated) explains refresh warnings, retries, and how to finish GitHub setup.
+
+### Commands that open pages
+
+A control that opens a page runs a command, so a key and a script can do the same. The palette lists the commands of the pages in the navigation, and of the run or conversation that a drawer or panel shows. It leaves out commands on one item, such as `repository.open`, and those marked `unlisted`, such as `rule.new`. `page_call` in `src/commands/pages.rs` gives the command of each `Route`. In a page, run it with `AppState::follow_link`, which fades to the next page. The state methods that open a page take a `CommandScope`, which only `crate::commands` can create. `src/commands/tests/controls.rs` lists controls with the command that each one runs. Add a row there for a new control.
 
 ### Page layout
 

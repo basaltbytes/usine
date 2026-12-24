@@ -173,14 +173,9 @@ impl Route {
 impl AppState {
     /// Opens (or switches) the non-modal floating `RunDrawer` for `run_id` without leaving the
     /// active page. When already on `Route::RunDetail`, navigates directly to the requested run
-    /// page so the underlying full-page view is never stranded on a loading screen.
-    pub fn open_run_drawer(&mut self, run_id: String) {
-        let project = self.route.active_project().map(ToOwned::to_owned);
-        self.open_project_run(run_id, project);
-    }
-
-    /// Like [`Self::open_run_drawer`], for a run whose project can differ from the page's.
-    pub fn open_project_run(&mut self, run_id: String, project: Option<String>) {
+    /// page so the underlying full-page view is never stranded on a loading screen. The run's
+    /// `project` can differ from the page's.
+    pub(in crate::state) fn open_project_run(&mut self, run_id: String, project: Option<String>) {
         self.close_conversation_panel();
         self.notification_tray_open = false;
         self.tray_confirm_cancel = None;
@@ -193,9 +188,11 @@ impl AppState {
             return;
         }
 
-        let same_drawer = self.run_drawer.as_ref().is_some_and(|d| d.run_id == run_id);
-        if !same_drawer {
-            self.run_drawer = Some(RunDrawerState::new(run_id.clone()));
+        match &mut self.run_drawer {
+            Some(drawer) if drawer.run_id == run_id => {
+                drawer.project = project.or(drawer.project.take());
+            }
+            drawer => *drawer = Some(RunDrawerState::new(run_id.clone(), project)),
         }
         self.select_run(&run_id);
     }
@@ -220,26 +217,18 @@ impl AppState {
         }
     }
 
-    /// Expands the active floating `RunDrawer` into the full-page `Route::RunDetail`, preserving
-    /// the already-loaded `RunDetailView` and transcript. Unsaved edits on the page hold it back.
-    pub fn expand_run_drawer(&mut self) {
-        let Some(drawer) = &self.run_drawer else {
-            return;
-        };
-        let project = self
-            .active_run
-            .as_ref()
-            .and_then(|r| r.detail.as_ref())
+    /// The run in the drawer, and the project that its page belongs to.
+    pub fn drawer_run(&self) -> Option<(Option<String>, &str)> {
+        let drawer = self.run_drawer.as_ref()?;
+        let detail = self.active_run.as_ref().and_then(|r| r.detail.as_ref());
+        let project = detail
             .and_then(|d| self.project_for_repository(&d.run.repository))
-            .or_else(|| self.route.active_project().map(ToOwned::to_owned));
-        self.request_navigate(Route::RunDetail {
-            project,
-            run_id: drawer.run_id.clone(),
-        });
+            .or_else(|| drawer.project.clone());
+        Some((project, &drawer.run_id))
     }
 
     /// Opens `route`. The Conversations page resumes the conversation it last showed.
-    pub fn navigate(&mut self, route: Route) {
+    pub(in crate::state) fn navigate(&mut self, route: Route) {
         self.enter(route);
         if self.route == Route::Conversations {
             self.resume_conversation();
@@ -271,6 +260,9 @@ impl AppState {
         }
         if matches!(self.route, Route::Loops { .. }) && self.route != route {
             self.loops_ui.clear_transient_overlays();
+        }
+        if matches!(self.route, Route::Loops { .. }) {
+            self.loops_ui.source.reset();
         }
         if matches!(self.route, Route::RunDetail { .. })
             && !matches!(route, Route::RunDetail { .. })

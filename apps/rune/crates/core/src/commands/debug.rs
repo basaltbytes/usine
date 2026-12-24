@@ -286,12 +286,14 @@ impl std::fmt::Debug for AppCommand {
             Self::RunAgainUnchanged {
                 item_key,
                 run_id,
+                project,
                 open_on_claim,
                 ..
             } => f
                 .debug_struct("RunAgainUnchanged")
                 .field("item_key", item_key)
                 .field("run_id", run_id)
+                .field("project", project)
                 .field("open_on_claim", open_on_claim)
                 .finish(),
             Self::Intervene {

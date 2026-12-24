@@ -1,6 +1,7 @@
 use super::form::agent_form_body;
 use super::{build_agent_json, effort_tone, harness_badge_el};
-use crate::state::{AppState, Route};
+use crate::commands::ids;
+use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Column, data_table, empty_state, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
@@ -8,9 +9,9 @@ use crate::ui::settings::editor::{
     EditorLayout, create_entity_panel, dispatch_entity_save, settings_page, settings_page_header,
     status_pill,
 };
-use rune::{Cursor, El, col, row, text};
+use rune::{Cursor, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
-use usine_rune_core::api::types::{AgentConfigSummary, InvalidAgentView};
+use usine_rune_core::api::types::{AgentConfigSummary, InvalidAgentView, Message};
 
 // ---------------------------------------------------------------------------
 // List View Components
@@ -52,11 +53,8 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
             .cursor(Cursor::Pointer)
             .focusable(true)
             .hover_fill(theme.colors.run_failed.alpha(0.14))
-            .on_press(move |s: &mut AppState| {
-                s.request_navigate(Route::AgentDetail {
-                    agent: target_name.clone(),
-                });
-                s.entity_editor.text_mode = true;
+            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                s.follow_link(ids::AGENT_OPEN.on(target_name.as_str()), tx);
             })
             .child(status_pill("Not loaded", theme.colors.run_failed, theme))
             .child(
@@ -85,6 +83,28 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
     }
 
     list.build(&theme.kit).key("agents-invalid-alert")
+}
+
+/// The mark of an agent whose model no connected worker offers, with the server's sentences in its
+/// tooltip.
+fn model_warning_mark(agent: &AgentConfigSummary, theme: &UsineTheme) -> Option<El> {
+    if agent.model_warnings.is_empty() {
+        return None;
+    }
+    let sentences: Vec<String> = agent.model_warnings.iter().map(Message::plain).collect();
+    let sentences = sentences.join(" ");
+    Some(
+        icon(&icons::ALERT, 13.0)
+            .key(format!(
+                "agent-model-warning-{}",
+                sanitize_key_segment(&agent.name)
+            ))
+            .color(theme.colors.warning)
+            .shrink_by(0.0)
+            .role("img")
+            .label(sentences.clone())
+            .help(sentences),
+    )
 }
 
 fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &UsineTheme) -> El {
@@ -123,10 +143,8 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                 .cursor(Cursor::Pointer)
                 .focusable(true)
                 .hover_fill(theme.colors.hover_subtle)
-                .on_press(move |s: &mut AppState| {
-                    s.request_navigate(Route::AgentDetail {
-                        agent: target.clone(),
-                    });
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    s.follow_link(ids::AGENT_OPEN.on(target.as_str()), tx);
                 }),
             [
                 row().child(
@@ -140,14 +158,18 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                 row()
                     .center_y()
                     .child(harness_badge_el(state, &agent.harness, theme)),
-                row().child(
-                    text(agent.model.clone())
-                        .font(theme.mono_sm())
-                        .color(theme.colors.text_secondary)
-                        .truncate()
-                        .shrink()
-                        .min_w(0.0),
-                ),
+                row()
+                    .gap(6.0)
+                    .center_y()
+                    .child(
+                        text(agent.model.clone())
+                            .font(theme.mono_sm())
+                            .color(theme.colors.text_secondary)
+                            .truncate()
+                            .shrink()
+                            .min_w(0.0),
+                    )
+                    .children(model_warning_mark(agent, theme)),
                 row().center_y().child(status_pill(
                     &agent.effort,
                     effort_tone(&agent.effort, theme),
@@ -190,11 +212,9 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                 let agent_id = s.entity_editor.identifier.clone();
                 let payload =
                     build_agent_json(&s.entity_editor.form_value, &agent_id, &s.capabilities);
-                dispatch_entity_save(s, "agent", &agent_id, Some(payload), None);
+                dispatch_entity_save(s, payload);
             },
-            |s: &mut AppState| {
-                s.entity_editor.reset();
-            },
+            |s: &mut AppState, _| s.entity_editor.reset(),
             theme,
         );
         return settings_page("agents-create-scroll", panel, theme);

@@ -7,20 +7,16 @@ import { ReadyOverview } from "@usine/api/overview";
 import { assert, describe, it } from "@effect/vitest";
 import { LoadedInstance } from "@usine/config/instance";
 import { CurrentInstance, type WorkerReload } from "../src/current-instance/current-instance.ts";
+import { AgentFile } from "@usine/config/agent";
+import { DecisionBrain } from "@usine/core/agent";
+import { ModelId } from "@usine/core/agent/brain";
 import { UsineConfig } from "@usine/config/factory";
 import { Attempt, AttemptId, AttemptNumber } from "@usine/core/attempt";
 import { InfraFailure } from "@usine/core/attempt/failure";
 import { Run, RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import { Step } from "@usine/core/step";
-import {
-  ContainerCpus,
-  ContainerLimits,
-  ContainerMemoryMib,
-  ContainerPids,
-  MachineId,
-  WorkerName,
-} from "@usine/core/worker";
+import { MachineId, WorkerName } from "@usine/core/worker";
 import { StepExecution, StepExecutor } from "@usine/engine/step-executor";
 import {
   type CheckoutRequest,
@@ -52,7 +48,7 @@ import { type ExecutorWorkers, stepExecutorLayer } from "../src/scheduler/schedu
 import { WorkerStatus } from "../src/worker-status.ts";
 import { fixedConfigLayer, fixedInstance } from "./support/current-instance.ts";
 import { testAppLayer } from "./support/github-app.ts";
-import { submission, testAgent } from "./local-worker/support.ts";
+import { submission, testAgent, testMachineCheck } from "./local-worker/support.ts";
 import { schedulerTestLayer } from "./support/sources.ts";
 
 const POOL = WorkerName.make("pool");
@@ -93,6 +89,8 @@ const configWithTimings = (
 const fakeMachines = () =>
   Effect.gen(function* () {
     const calls: Array<string> = [];
+    /** The models of the decision brains that each creation checks. */
+    const decided: Array<string> = [];
     const failures: Array<MachineUnavailableError | WorkerCapabilityError> = [];
     const checks: Array<MachineCheck> = [];
     const gate = yield* Ref.make(Option.none<Deferred.Deferred<void>>());
@@ -101,10 +99,11 @@ const fakeMachines = () =>
     const machines = WorkerMachines.of({
       provisions: (worker) =>
         Ref.get(provisioned).pipe(Effect.map((enabled) => enabled && worker === POOL)),
-      create: (worker, run, attemptId) =>
+      create: (worker, run, attemptId, _brains, decisions = []) =>
         Effect.gen(function* () {
           const runId = run.id;
           calls.push(`create ${worker} ${runId} ${attemptId}`);
+          decided.push(...decisions.map(({ model }) => model));
           const waiting = yield* Ref.get(gate);
           if (Option.isSome(waiting)) yield* Deferred.await(waiting.value);
           const failure = failures.shift();
@@ -138,7 +137,7 @@ const fakeMachines = () =>
         }),
       ]),
     });
-    return { calls, failures, checks, gate, machines, provisioned };
+    return { calls, decided, failures, checks, gate, machines, provisioned };
   });
 
 const prepared: Array<AttemptId> = [];
@@ -247,8 +246,6 @@ const sink = {
 };
 
 /** The reason a machine check gives for a Gateway that is older than the orchestrator. */
-const GATEWAY_UPGRADE =
-  "Gateway usine-gateway is older than this orchestrator: it has no provider-credentials admin API, so Settings can't manage its provider logins. Upgrade @usine/gateway on it to the release that matches the orchestrator.";
 
 /** Lets the scheduler's fibers run until they wait. */
 const settle = Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, {
@@ -261,20 +258,18 @@ describe("Worker scheduler on a provisioned Worker", () => {
     () =>
       Effect.gen(function* () {
         const fake = yield* fakeMachines();
-        const limits = ContainerLimits.make({
-          cpus: ContainerCpus.make(3.5),
-          memoryMib: ContainerMemoryMib.make(7168),
-          pids: ContainerPids.make(60976),
+        fake.checks.push(testMachineCheck);
+        const config = yield* configWithTimings({});
+        const { name, persona, brain } = testAgent;
+        const agent = AgentFile.make({
+          name,
+          persona,
+          ...brain,
+          decision: Option.some(
+            DecisionBrain.make({ model: ModelId.make("decision-model"), effort: "low" }),
+          ),
         });
-        fake.checks.push(
-          MachineCheck.make({
-            brains: [testAgent.brain],
-            containerLimits: Option.some(limits),
-            findings: ["The SSH user can't read the kernel journal"],
-            gatewayUpgrade: Option.some(GATEWAY_UPGRADE),
-          }),
-        );
-        const context = yield* scheduler(fake.machines);
+        const context = yield* scheduler(fake.machines, config, fixedConfigLayer(config, [agent]));
         const steps = Context.get(context, StepExecutor);
         const status = Context.get(context, WorkerStatus);
         const run = RunId.make("run-1");
@@ -288,11 +283,13 @@ describe("Worker scheduler on a provisioned Worker", () => {
         assert(Schema.is(InfraFailure)(failure), failure._tag);
         assert.include(fake.calls, `create pool ${run} ${attempt}`);
         assert.include(prepared, attempt);
+        assert.deepStrictEqual(fake.decided, ["decision-model"]);
 
         const checked = (yield* status.preflights).find(({ worker }) => worker === POOL);
-        assert.deepStrictEqual(checked?.containerLimits, Option.some(limits));
-        assert.deepStrictEqual(checked?.findings, ["The SSH user can't read the kernel journal"]);
-        assert.deepStrictEqual(checked?.gatewayUpgrade, Option.some(GATEWAY_UPGRADE));
+        assert.deepStrictEqual(checked?.containerLimits, testMachineCheck.containerLimits);
+        assert.deepStrictEqual(checked?.findings, testMachineCheck.findings);
+        assert.deepStrictEqual(checked?.gatewayUpgrade, testMachineCheck.gatewayUpgrade);
+        assert.deepStrictEqual(checked?.harnesses[0]?.models, testMachineCheck.models);
 
         yield* lease.release;
         assert.deepStrictEqual(fake.calls.at(-1), "release hold-1");

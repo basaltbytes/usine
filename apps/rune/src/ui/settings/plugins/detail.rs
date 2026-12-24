@@ -2,7 +2,6 @@ use rune::{El, TextEdit, col, row, text};
 use rune_kit::TextInput;
 use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::{PluginManifestView, PluginView};
-use usine_rune_core::commands::AppCommand;
 
 use crate::state::AppState;
 use crate::theme::UsineTheme;
@@ -316,7 +315,7 @@ pub(super) fn plugin_form_body(
 ) -> El {
     let ed = &state.entity_editor;
     let safe = sanitize_key_segment(name);
-    let busy = ed.saving;
+    let busy = ed.is_writing();
     let mut body = col().w_full().gap(12.0);
     if plugin.is_none_or(|p| !p.bundled)
         || ed.form_value.get("package").is_some_and(Value::is_string)
@@ -370,13 +369,13 @@ pub(super) fn plugin_form_body(
     settings_card("Plugin configuration", None, None, body, theme)
 }
 
-pub(super) fn save_plugin_form(state: &mut AppState, identifier: &str) {
+pub(super) fn save_plugin_form(state: &mut AppState) {
     let payload = if state.entity_editor.form_value.is_object() {
         state.entity_editor.form_value.clone()
     } else {
         json!({})
     };
-    dispatch_entity_save(state, "plugin", identifier, Some(payload), None);
+    dispatch_entity_save(state, payload);
 }
 
 pub(super) fn start_add_existing_plugin_entry(state: &mut AppState, name: &str) {
@@ -385,9 +384,5 @@ pub(super) fn start_add_existing_plugin_entry(state: &mut AppState, name: &str) 
     state.entity_editor.identifier = name.to_owned();
     state.entity_editor.creating = true;
     state.entity_editor.editing = true;
-    state.entity_editor.create_probing = true;
-    state.send(AppCommand::ProbeConfigurationEntity {
-        kind: "plugin".to_owned(),
-        identifier: name.to_owned(),
-    });
+    state.probe_entity_name("plugin".to_owned(), name.to_owned());
 }

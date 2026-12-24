@@ -153,12 +153,14 @@ impl RuntimeActor {
                 AppCommand::RunAgainUnchanged {
                     item_key,
                     run_id,
+                    project,
                     open_on_claim,
                     ..
                 } => {
                     self.sink.emit(BackendEvent::RunAgainFinished {
                         item_key,
                         run_id,
+                        project,
                         result: Err("Local server is not running".to_owned()),
                         open_on_claim,
                     });
@@ -299,11 +301,14 @@ impl RuntimeActor {
                     });
                 }
                 AppCommand::SaveConfigurationEntity {
-                    kind, identifier, ..
+                    kind,
+                    identifier,
+                    replacement,
                 } => {
                     self.sink.emit(BackendEvent::ConfigurationEntitySaved {
                         kind,
                         identifier,
+                        save: replacement.save,
                         result: Err(ConfigurationWriteError::offline(
                             "Local server is not running",
                         )),
@@ -313,17 +318,21 @@ impl RuntimeActor {
                     self.sink.emit(BackendEvent::ConfigurationEntitySaved {
                         kind: "repository".to_owned(),
                         identifier: repository,
+                        save: None,
                         result: Err(ConfigurationWriteError::offline(
                             "Local server is not running",
                         )),
                     });
                 }
                 AppCommand::DeleteConfigurationEntity {
-                    kind, identifier, ..
+                    kind,
+                    identifier,
+                    write,
                 } => {
                     self.sink.emit(BackendEvent::ConfigurationEntityDeleted {
                         kind,
                         identifier,
+                        save: write.save,
                         result: Err(ConfigurationWriteError::offline(
                             "Local server is not running",
                         )),

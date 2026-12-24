@@ -6,8 +6,9 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar, SegmentedC
 use usine_rune_core::api::types::{ConversationAnchorPayload, RunDetailView};
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 
+use crate::commands::{ids, task_target};
 use crate::state::{
-    AppState, Route, RunDrawerState, RunDrawerTab, RunState, day_time_label, full_time_label,
+    AppState, RunDrawerState, RunDrawerTab, RunState, day_time_label, full_time_label,
 };
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{item_mark_el, loading_skeleton_panel, overlay_surface};
@@ -278,8 +279,7 @@ fn drawer_window_controls(theme: &UsineTheme) -> El {
                 .label("Open run page")
                 .help("Open run page")
                 .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                    tx.instant();
-                    s.expand_run_drawer();
+                    s.follow_link_at_once(ids::RUN_OPEN_PAGE, tx);
                 })
                 .build(&theme.kit)
                 .key("run-drawer-expand"),
@@ -301,8 +301,7 @@ fn clickable_task_heading(task: &ResolvedTaskHeading, state: &AppState, theme: &
         .project_for_repository(&task.repository)
         .or_else(|| state.route.active_project().map(ToOwned::to_owned))
         .unwrap_or_else(|| usine_rune_core::api::types::repository_project_slug(&task.repository));
-    let repo = task.repository.clone();
-    let number = task.number;
+    let command = task_target(&project, &task.repository, task.number);
 
     row()
         .key("run-drawer-task-link")
@@ -314,13 +313,9 @@ fn clickable_task_heading(task: &ResolvedTaskHeading, state: &AppState, theme: &
         .radius(theme.kit.radius.sm)
         .hover(theme.colors.surface.alpha(0.65))
         .cursor(Cursor::Pointer)
-        .on_press(move |s: &mut AppState| {
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.close_run_drawer();
-            s.request_navigate(Route::TaskDetail {
-                project: project.clone(),
-                repository: repo.clone(),
-                number,
-            });
+            s.follow_link(command.clone(), tx);
         })
         .child(item_mark_el(
             &task.kind,

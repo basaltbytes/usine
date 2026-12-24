@@ -143,7 +143,7 @@ fn removable_label_chip(
 pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
     let ed = &state.entity_editor;
     let safe_id = sanitize_key_segment(project_id);
-    let busy = ed.saving;
+    let busy = ed.is_writing();
     let lanes = form_project_lanes(&ed.form_value);
     let selected_repos = form_project_repositories(&ed.form_value);
     let (label_suggestions, color_map) =

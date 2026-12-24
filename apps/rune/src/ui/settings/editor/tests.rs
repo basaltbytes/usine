@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use rune::{Cx, El, Env, Runtime, TextEdit, col, text};
+use rune::{Cx, El, Env, Key, KeyEvent, Runtime, TextEdit, col, text};
 use serde_json::json;
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
@@ -13,7 +13,7 @@ use super::{
     DiffLineKind, EditorLayout, EntityEditorConfig, choice_pills, compute_line_diff,
     create_entity_panel, entity_editor_shell, field_problem, generate_save_token, toggle_switch,
 };
-use crate::state::{AppState, CreateEntityStep, Route};
+use crate::state::{AppState, CreateEntityStep, EditorSlot, Route};
 
 fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
     let mut out = Vec::new();
@@ -49,6 +49,7 @@ fn make_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
 
 fn test_config() -> EntityEditorConfig {
     EntityEditorConfig {
+        slot: EditorSlot::Settings,
         title: "developer".to_owned(),
         subtitle: Some("Coding agent".to_owned()),
         file_path: Some("agents/developer.md".to_owned()),
@@ -86,13 +87,7 @@ fn editor(state: &AppState) -> El {
             None,
             form,
             |s: &mut AppState| {
-                super::dispatch_entity_save(
-                    s,
-                    "agent",
-                    "developer",
-                    Some(json!({ "model": "model-2" })),
-                    None,
-                );
+                super::dispatch_entity_save(s, json!({ "model": "model-2" }));
             },
             theme,
         ))
@@ -325,7 +320,6 @@ fn create_entity_panel_probes_name_and_primitives_toggle_and_select() {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let mut state = AppState::new(PathBuf::from("/tmp/usine-create-test"), Some(tx));
     state.entity_editor.start_create("agent", None, None);
-    state.entity_editor.create_name_input = TextEdit::new("reviewer");
 
     fn create_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         let theme = &state.theme;
@@ -365,7 +359,7 @@ fn create_entity_panel_probes_name_and_primitives_toggle_and_select() {
                     .font(theme.kit.ty.ui)
                     .color(theme.colors.text),
                 |_| {},
-                |_| {},
+                |_, _| {},
                 theme,
             ))
     }
@@ -376,18 +370,27 @@ fn create_entity_panel_probes_name_and_primitives_toggle_and_select() {
 
     rt.click("test-switch");
     rt.click("test-pills-b");
-    rt.click("create-entity-continue-agent");
-    rt.frame(1.0 / 60.0);
-
     assert!(rt.state.entity_editor.persona_preview);
     assert!(rt.state.entity_editor.dirty);
-    assert!(rt.state.entity_editor.create_probing);
+
+    // Enter ignores a name of spaces only, and sends the trimmed name once.
+    rt.click("create-entity-name-agent");
+    rt.paste("   ");
+    rt.key(KeyEvent::from(Key::Enter));
+    rt.frame(1.0 / 60.0);
+    assert!(rx.try_recv().is_err());
+    rt.paste("reviewer ");
+    rt.key(KeyEvent::from(Key::Enter));
+    rt.key(KeyEvent::from(Key::Enter));
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("create-entity-continue-agent").is_some());
     let cmd = rx.try_recv().expect("expected ProbeConfigurationEntity");
     assert!(matches!(
         cmd,
         AppCommand::ProbeConfigurationEntity { ref kind, ref identifier }
             if kind == "agent" && identifier == "reviewer"
     ));
+    assert!(rx.try_recv().is_err());
 
     rt.state.entity_editor.create_step = CreateEntityStep::Form;
     rt.state.entity_editor.identifier = "reviewer".to_owned();
@@ -535,6 +538,7 @@ fn entity_editor_agent_markdown_mode_toggle_form_conflict_and_readonly_fallback(
 
     fn ro_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         let cfg = EntityEditorConfig {
+            slot: EditorSlot::Settings,
             title: "Core".to_owned(),
             subtitle: None,
             file_path: Some("projects/core.yaml".to_owned()),
@@ -626,7 +630,7 @@ fn invalid_yaml_stays_editable_and_late_diagnostics_do_not_replace_new_edits() {
 
     state.entity_editor.source_input = TextEdit::new(&invalid.text);
     state.entity_editor.changed();
-    super::draft::toggle(&mut state);
+    super::draft::toggle(&mut state, EditorSlot::Settings);
     let AppCommand::CheckConfigurationDraft { request, .. } = rx.try_recv().unwrap() else {
         panic!("expected source conversion")
     };
@@ -703,11 +707,15 @@ fn editor_shows_only_the_current_revision_author_across_saves_and_conflicts() {
     assert_eq!(byline(&rt).as_deref(), Some("Changed by Local operator ·"));
     assert!(collect_texts(&rt).iter().any(|s| s == "12m ago"));
 
+    rt.click("entity-save-agent-developer");
+    let save = rt.state.entity_editor.save_id.clone();
+    assert!(save.is_some());
     apply(
         &mut rt,
         BackendEvent::ConfigurationEntitySaved {
             kind: "agent".into(),
             identifier: "developer".into(),
+            save,
             result: Ok(serde_json::from_value(json!({"number": 5})).expect("saved revision")),
         },
     );
@@ -727,7 +735,7 @@ fn editor_shows_only_the_current_revision_author_across_saves_and_conflicts() {
 
 #[test]
 fn primary_enter_saves_the_active_form_or_source_once() {
-    use rune::{Key, KeyEvent, Mods};
+    use rune::Mods;
     for text_mode in [false, true] {
         let (mut state, mut rx) = make_state();
         state.entity_editor.text_mode = text_mode;

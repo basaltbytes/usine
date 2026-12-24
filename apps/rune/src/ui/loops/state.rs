@@ -19,7 +19,7 @@ use usine_rune_core::flow::{
     read_lanes, same_label,
 };
 
-use crate::state::Destination;
+use crate::state::{Destination, EntityEditorState};
 
 pub use crate::ui::loops::actions::{
     close_loop_drawer, discard_flow_changes, edit_loop_field_and_check, edit_loop_full_and_check,
@@ -210,6 +210,9 @@ pub struct LoopsUiState {
     pub new_loop: Option<NewLoopModalState>,
     pub preview: Option<PreviewModalState>,
     pub leave_guard: Option<PendingLeave>,
+
+    /// The editor of a loop's source. It takes the place of the loops while its kind is `loop`.
+    pub source: EntityEditorState,
 }
 
 impl Default for LoopsUiState {
@@ -276,6 +279,7 @@ impl Default for LoopsUiState {
             new_loop: None,
             preview: None,
             leave_guard: None,
+            source: EntityEditorState::default(),
         }
     }
 }

@@ -600,7 +600,7 @@ const deskLayer = (
         worker: WorkerName.make("local"),
         prerequisites: Option.some(passed("05:00:00")),
         harnesses: [
-          { harness: Harness.make("claude"), check: passed("06:30:00") },
+          { harness: Harness.make("claude"), check: passed("06:30:00"), models: [] },
           {
             harness: Harness.make("codex"),
             check: {
@@ -609,6 +609,7 @@ const deskLayer = (
               capability: Option.none(),
               message: "Codex is not logged in",
             },
+            models: [],
           },
         ],
         containerLimits: Option.none(),
@@ -618,7 +619,7 @@ const deskLayer = (
       {
         worker: WorkerName.make("spare"),
         prerequisites: Option.some(passed("05:00:00")),
-        harnesses: [{ harness: Harness.make("claude"), check: passed("05:30:00") }],
+        harnesses: [{ harness: Harness.make("claude"), check: passed("05:30:00"), models: [] }],
         containerLimits: Option.none(),
         findings: [],
         gatewayUpgrade: Option.none(),

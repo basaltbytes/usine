@@ -183,13 +183,21 @@ impl AppState {
             .collect()
     }
 
-    /// The conversation that a command without a target acts on: the open one, or while the palette
-    /// is open, the one of the panel that it closed.
+    /// What the panel shows, or while the palette is open, what the panel that it closed showed.
+    pub(in crate::state) fn commanded_panel(&self) -> Option<&ConversationPanelView> {
+        let panel = &self.conversation_panel;
+        let open = panel.open.then_some(&panel.view);
+        let covered = self.conversation_ui.palette_panel.as_ref();
+        open.or(covered.filter(|_| self.palette_open))
+    }
+
+    /// The conversation that a command without a target acts on: that of the panel, or else that
+    /// of the page.
     fn commanded_conversation(&self) -> Option<&str> {
-        let covered = self.conversation_ui.palette_thread.as_deref();
-        covered
-            .filter(|_| self.palette_open)
-            .or_else(|| self.shown_conversation())
+        match self.commanded_panel() {
+            Some(ConversationPanelView::Thread(id)) => Some(id),
+            _ => self.page_conversation(),
+        }
     }
 
     /// The conversation that a command without a target acts on, when the lists hold it.

@@ -192,6 +192,8 @@ pub enum BackendEvent {
     RunAgainFinished {
         item_key: Option<String>,
         run_id: String,
+        /// The project that the new run opens in.
+        project: Option<String>,
         result: Result<RunAgainResult, String>,
         open_on_claim: bool,
     },
@@ -361,14 +363,18 @@ pub enum BackendEvent {
         identifier: String,
         result: Result<ConfigurationEntityProbe, String>,
     },
+    /// `save` is the ID in the command that wrote the entity, or `None` when no editor sent it.
     ConfigurationEntitySaved {
         kind: String,
         identifier: String,
+        save: Option<String>,
         result: Result<ConfigurationRevisionView, ConfigurationWriteError>,
     },
+    /// `save` is the ID in the command that deleted the entity.
     ConfigurationEntityDeleted {
         kind: String,
         identifier: String,
+        save: Option<String>,
         result: Result<ConfigurationRevisionView, ConfigurationWriteError>,
     },
     ConfigurationWritesLoaded(Vec<ConfigurationWriteProgress>),

@@ -1,9 +1,9 @@
 use rune::{Key, KeyEvent, Mods};
 use usine_rune_core::api::types::{
-    ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView, FactoryOverview,
-    PermissionGrant, PermissionScope,
+    ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView,
+    ConfigurationRevisionSummary, FactoryOverview, PermissionGrant, PermissionScope,
 };
-use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigSection};
+use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigSection, EntityRevisions};
 
 use super::{build_loops_runtime, click_key};
 use crate::state::{AppState, Route};
@@ -62,6 +62,28 @@ fn editing_loop_tools_writes_the_full_source_and_reloads_the_form() {
     rt.frame(0.1);
     assert!(rt.find("flow-loop-drawer").is_none());
     assert!(rt.find("entity-view-history-loop-core_implement").is_some());
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::EntityRevisionsLoaded(EntityRevisions {
+                key: ConfigurationEntityKey::new("loop", ID),
+                head: 42,
+                revisions: vec![ConfigurationRevisionSummary {
+                    number: 42,
+                    actor: Some("Alex".into()),
+                    time: "2026-12-10T17:48:00Z".into(),
+                    message: None,
+                    entities: vec![],
+                }],
+            }),
+            tx,
+        )
+    });
+    rt.frame(0.1);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Changed by Alex ·"))
+    );
     rt.key(KeyEvent::from(Key::Escape));
     rt.frame(0.1);
     click_key(&mut rt, "entity-source-textarea-loop-core_implement");
@@ -72,24 +94,30 @@ fn editing_loop_tools_writes_the_full_source_and_reloads_the_form() {
             ..Mods::default()
         },
     });
-    let source = &rt.state.entity_editor.source_input.text;
+    let source = &rt.state.loops_ui.source.source_input.text;
     assert!(source.contains("tools:\n  - tracker.get_issue"));
     let edited = source.replace("tracker.get_issue", "tracker.list_issues");
     rt.paste(&edited);
     rt.frame(0.1);
     click_key(&mut rt, "entity-save-loop-core_implement");
-    assert!(
-        matches!(rx.try_recv(), Ok(AppCommand::SaveConfigurationEntity {
-        kind, identifier, replacement,
-    }) if kind == "loop" && identifier == ID && replacement.expected == 42
-        && replacement.value.is_none() && replacement.text.as_ref() == Some(&edited))
-    );
+    let Ok(AppCommand::SaveConfigurationEntity {
+        kind,
+        identifier,
+        replacement,
+    }) = rx.try_recv()
+    else {
+        panic!("expected the save of the loop");
+    };
+    assert_eq!((kind.as_str(), identifier.as_str()), ("loop", ID));
+    assert_eq!((replacement.expected, replacement.value), (42, None));
+    assert_eq!(replacement.text.as_ref(), Some(&edited));
 
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::ConfigurationEntitySaved {
                 kind: "loop".into(),
                 identifier: ID.into(),
+                save: replacement.save,
                 result: Ok(serde_json::from_str(r#"{"number":43}"#).unwrap()),
             },
             tx,

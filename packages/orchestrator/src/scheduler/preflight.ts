@@ -1,7 +1,6 @@
 import { InstanceScope } from "@usine/core/access";
 import { ChangeBus } from "@usine/core/changes";
 import type { Worker } from "@usine/config/factory";
-import type { BrainSpec } from "@usine/core/agent/brain";
 import type { ContainerImage, WorkerName } from "@usine/core/worker";
 import {
   type Executor,
@@ -14,6 +13,7 @@ import {
   type WorkerCapabilityError,
 } from "@usine/executor";
 import {
+  Array as Arr,
   DateTime,
   Duration,
   Effect,
@@ -31,6 +31,7 @@ import {
   WorkerPreflightRejectedError,
   type WorkerPreflight,
 } from "../worker-status.ts";
+import type { PreflightRoster, ReloadCheck } from "./roster.ts";
 
 const withoutWorker = <A>(
   current: ReadonlyMap<WorkerName, A>,
@@ -48,20 +49,17 @@ interface PreflightRecords {
   readonly beforeMachineFailures: ReadonlyMap<WorkerName, WorkerPreflight>;
 }
 
-/** A passed preflight of `worker` for `brains` that ended at `checkedAt`. */
+/** A passed preflight of `worker` for `roster` that ended at `checkedAt`. */
 export interface PassedCheck {
   readonly worker: WorkerName;
-  readonly brains: ReadonlyArray<BrainSpec>;
+  readonly roster: PreflightRoster;
   readonly checkedAt: DateTime.Utc;
   readonly report: PreflightReport;
 }
 
 /** Returns `preflight` without the harnesses that no brain of `roster` uses. */
-const withRoster = (
-  preflight: WorkerPreflight,
-  roster: ReadonlyArray<BrainSpec>,
-): WorkerPreflight => {
-  const harnesses = new Set(roster.map(({ harness }) => harness));
+const withRoster = (preflight: WorkerPreflight, roster: PreflightRoster): WorkerPreflight => {
+  const harnesses = new Set(roster.brains.map(({ harness }) => harness));
   return {
     ...preflight,
     harnesses: preflight.harnesses.filter(({ harness }) => harnesses.has(harness)),
@@ -70,7 +68,7 @@ const withRoster = (
 
 interface PreflightConfiguration {
   readonly workers: ReadonlyArray<Worker>;
-  readonly roster: ReadonlyArray<BrainSpec>;
+  readonly roster: PreflightRoster;
 }
 
 /**
@@ -93,7 +91,10 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
   const bus = yield* ChangeBus;
   const changed = (worker: WorkerName) =>
     bus.publish([{ audience: InstanceScope.make(), target: { kind: "worker", id: worker } }]);
-  const configuration = yield* Ref.make<PreflightConfiguration>({ workers: [], roster: [] });
+  const configuration = yield* Ref.make<PreflightConfiguration>({
+    workers: [],
+    roster: { brains: [], decisions: [] },
+  });
   const records = yield* Ref.make<PreflightRecords>({
     current: new Map(),
     beforeMachineFailures: new Map(),
@@ -109,7 +110,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
 
   const record = Effect.fn("WorkerScheduler.recordPreflight")(function* (
     worker: WorkerName,
-    roster: ReadonlyArray<BrainSpec>,
+    roster: PreflightRoster,
     checkedAt: DateTime.Utc,
     outcome: Result.Result<PreflightReport, ExecutorError>,
   ) {
@@ -119,7 +120,13 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
       {
         current: new Map(current).set(
           worker,
-          recordPreflight(current.get(worker) ?? unchecked(worker), roster, checkedAt, outcome),
+          recordPreflight(
+            current.get(worker) ?? unchecked(worker),
+            roster.brains,
+            checkedAt,
+            outcome,
+            roster.decisions,
+          ),
         ),
         beforeMachineFailures: withoutWorker(beforeMachineFailures, worker),
       },
@@ -134,7 +141,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
   /** Records a check that ends now with `exit`, unless it was interrupted. */
   const recordExit = Effect.fn("WorkerScheduler.recordPreflightExit")(function* (
     worker: WorkerName,
-    roster: ReadonlyArray<BrainSpec>,
+    roster: PreflightRoster,
     exit: Exit.Exit<PreflightReport, ExecutorError>,
   ) {
     const outcome: Option.Option<Result.Result<PreflightReport, ExecutorError>> = Exit.isSuccess(
@@ -153,7 +160,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
    */
   const machineFailed = Effect.fn("WorkerScheduler.recordMachineFailure")(function* (
     worker: WorkerName,
-    roster: ReadonlyArray<BrainSpec>,
+    roster: PreflightRoster,
     error: WorkerCapabilityError,
   ) {
     yield* Effect.annotateCurrentSpan({ worker });
@@ -163,7 +170,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
       return {
         current: new Map(current).set(
           worker,
-          recordPreflight(previous, roster, checkedAt, Result.fail(error)),
+          recordPreflight(previous, roster.brains, checkedAt, Result.fail(error), roster.decisions),
         ),
         beforeMachineFailures: beforeMachineFailures.has(worker)
           ? beforeMachineFailures
@@ -184,7 +191,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
    */
   const attemptFailed = Effect.fn("WorkerScheduler.recordAttemptCheckFailure")(function* (
     worker: WorkerName,
-    roster: ReadonlyArray<BrainSpec>,
+    roster: PreflightRoster,
     error: WorkerCapabilityError,
   ) {
     yield* Effect.annotateCurrentSpan({ worker, capability: error.capability });
@@ -208,11 +215,12 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
   ) {
     yield* Effect.annotateCurrentSpan({ worker });
     if (Option.isSome(checked)) {
-      const { brains, containerLimits, findings, gatewayUpgrade } = checked.value;
+      const { brains, decisions, containerLimits, findings, gatewayUpgrade, models } =
+        checked.value;
       yield* recordExit(
         worker,
-        brains,
-        Exit.succeed({ ...fullPreflight, containerLimits, findings, gatewayUpgrade }),
+        { brains, decisions },
+        Exit.succeed({ ...fullPreflight, containerLimits, findings, gatewayUpgrade, models }),
       );
       return yield* changed(worker);
     }
@@ -244,7 +252,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
    */
   const preflightWorker = (
     worker: Worker,
-    roster: ReadonlyArray<BrainSpec>,
+    roster: PreflightRoster,
     image: PreflightImage,
     onExit: (exit: Exit.Exit<PassedCheck, ExecutorError>) => Effect.Effect<void>,
   ) =>
@@ -255,7 +263,13 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
       () =>
         initialize(worker).pipe(
           Effect.andThen(
-            executor.preflight(worker.name, roster, worker.maxConcurrentAttempts, image),
+            executor.preflight(
+              worker.name,
+              roster.brains,
+              worker.maxConcurrentAttempts,
+              image,
+              roster.decisions,
+            ),
           ),
           Effect.mapError((error) =>
             error._tag === "ExecutorOperationError"
@@ -263,13 +277,14 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
                   operation: error.operation,
                   cause: error.cause,
                   message: `worker "${worker.name}": ${error.message}`,
+                  progress: error.progress,
                 })
               : error,
           ),
           Effect.flatMap((report) =>
             Effect.map(DateTime.now, (checkedAt): PassedCheck => ({
               worker: worker.name,
-              brains: roster,
+              roster,
               checkedAt,
               report,
             })),
@@ -286,7 +301,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
   /** Preflights `worker` for `roster` and records the result. */
   const check = Effect.fn("WorkerScheduler.checkPreflight")(function* (
     worker: Worker,
-    roster: ReadonlyArray<BrainSpec>,
+    roster: PreflightRoster,
     image: PreflightImage,
   ) {
     yield* Effect.annotateCurrentSpan({ worker: worker.name, image });
@@ -306,11 +321,39 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
    */
   const probe = Effect.fn("WorkerScheduler.probePreflight")(function* (
     worker: Worker,
-    roster: ReadonlyArray<BrainSpec>,
+    roster: PreflightRoster,
     image: PreflightImage,
   ) {
     yield* Effect.annotateCurrentSpan({ worker: worker.name, image });
     return yield* preflightWorker(worker, roster, image, () => Effect.void);
+  });
+
+  /**
+   * Runs the checks of a configuration reload at once, without recording them, and returns those
+   * that passed. They leave image pulls to a preflight that runs after the save applies, because
+   * the save waits for them. A failed check that isn't required is logged.
+   */
+  const probeReload = Effect.fn("WorkerScheduler.probeReload")(function* (
+    checks: ReadonlyArray<ReloadCheck>,
+  ) {
+    yield* Effect.annotateCurrentSpan({ workers: checks.map(({ worker }) => worker.name) });
+    const passed = yield* Effect.forEach(
+      checks,
+      ({ worker, roster, required }) =>
+        probe(worker, roster, "defer").pipe(
+          Effect.asSome,
+          Effect.catchIf(
+            () => !required,
+            (cause) =>
+              Effect.logInfo(
+                "The preflight of the reload's decision brains failed; the reload applies without their model lists",
+                { worker: worker.name, errorTag: cause._tag, message: cause.message },
+              ).pipe(Effect.as(Option.none<PassedCheck>())),
+          ),
+        ),
+      { concurrency: "unbounded" },
+    );
+    return Arr.getSomes(passed);
   });
 
   /**
@@ -408,7 +451,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
 
   const start = Effect.fn("WorkerScheduler.preflight")(function* (
     workers: ReadonlyArray<Worker>,
-    roster: ReadonlyArray<BrainSpec>,
+    roster: PreflightRoster,
   ) {
     yield* Ref.set(configuration, { workers, roster });
     const results = yield* Effect.forEach(
@@ -544,19 +587,19 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
    */
   const accept = Effect.fn("WorkerScheduler.acceptPreflight")(function* (
     declared: ReadonlyArray<Worker>,
-    roster: ReadonlyArray<BrainSpec>,
+    roster: PreflightRoster,
     passed: ReadonlyArray<PassedCheck>,
   ) {
-    const kept = new Set(roster.map(({ harness }) => harness));
+    const kept = new Set(roster.brains.map(({ harness }) => harness));
     const droppedHarnesses = new Set(
-      (yield* Ref.get(configuration)).roster.flatMap(({ harness }) =>
+      (yield* Ref.get(configuration)).roster.brains.flatMap(({ harness }) =>
         kept.has(harness) ? [] : [harness],
       ),
     );
     yield* Ref.set(configuration, { workers: declared, roster });
     yield* Effect.forEach(
       passed,
-      (check) => record(check.worker, check.brains, check.checkedAt, Result.succeed(check.report)),
+      (check) => record(check.worker, check.roster, check.checkedAt, Result.succeed(check.report)),
       { discard: true },
     );
     const checked = new Set(passed.map(({ worker }) => worker));
@@ -652,7 +695,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
     checking: inFlight,
     refresh,
     check,
-    probe,
+    probeReload,
     machineFailed,
     attemptFailed,
     machineCreated,

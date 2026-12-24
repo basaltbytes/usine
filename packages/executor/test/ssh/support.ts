@@ -74,6 +74,13 @@ import {
   type SshWorkerAddress,
 } from "../../src/ssh/ssh.ts";
 import { claudeVersionOutput } from "../claude-code.ts";
+import {
+  type ListedModels,
+  modelListHandle,
+  oneShotHandle,
+  stalledHandle,
+  startsModelList,
+} from "../handles.ts";
 
 /** Returns the command's arguments with any `Redacted` value revealed. */
 const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
@@ -109,6 +116,10 @@ export const TEST_AGENT = Agent.make({
   persona: AgentPersona.make("Implement the task."),
 });
 
+/** The OpenCode release that the harness catalog installs on Workers. */
+const OPENCODE_VERSION = catalog.descriptors.find(({ id }) => id === "opencode")?.worker
+  .versions[0];
+
 const NUL = String.fromCharCode(0);
 
 /** Matches an Attempt's harness home in a Worker directory, `<workers>/<worker>/<harness>/<attempt>`. */
@@ -120,6 +131,8 @@ const ATTEMPT_HOME = new RegExp(
 const isAttemptHome = (path: string): boolean => ATTEMPT_HOME.test(path);
 /** The temporary directory the fake local file system creates. */
 export const LOCAL_TEMPORARY_DIRECTORY = "/tmp/usine-known-hosts-test";
+/** The temporary directory that `mktemp -d` creates on the fake machine. */
+export const TEMPORARY_HOME = "/tmp/tmp.preflight";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -196,8 +209,12 @@ interface FakeMachineState {
   salvage: "clean" | "dirty" | "stalls";
   salvageCommitted: boolean;
   claudeLoggedIn: boolean;
-  /** What `codex --version` prints on the machine. */
-  codexVersion: string;
+  /** The models that each harness lists on the machine; a harness without them lists none. */
+  models: ListedModels;
+  /** Runs while a harness has started and hasn't listed its models yet. */
+  whileListing: Effect.Effect<void>;
+  /** What `codex --version` prints on the machine; without it, the SSH connection drops. */
+  codexVersion: string | undefined;
   /**
    * How a command that starts with the stdin environment block runs: `received` decodes the block,
    * as POSIX `sh` with `base64` does; `dropped` runs the command without the variables; `no-base64`
@@ -294,39 +311,6 @@ interface FakeMachineState {
 /** Returns the ID of the `count`th container that the fake machine created, as Docker prints it. */
 export const fakeContainerId = (count: number): string => count.toString(16).padStart(64, "0");
 
-const oneShotHandle = (stdout: string, exitCode: number, stderr = "") => {
-  const stdoutBytes = encoder.encode(stdout);
-  const stderrBytes = encoder.encode(stderr);
-  return ChildProcessSpawner.makeHandle({
-    pid: ChildProcessSpawner.ProcessId(1),
-    stdin: Sink.drain,
-    stdout: stdout.length === 0 ? Stream.empty : Stream.make(stdoutBytes),
-    stderr: stderr.length === 0 ? Stream.empty : Stream.make(stderrBytes),
-    all: Stream.make(stdoutBytes, stderrBytes),
-    exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
-    isRunning: Effect.succeed(false),
-    kill: () => Effect.void,
-    getInputFd: () => Sink.drain,
-    getOutputFd: () => Stream.empty,
-    unref: Effect.succeed(Effect.void),
-  });
-};
-
-/** An SSH client handle that never outputs or exits, like one waiting for a banner. */
-const stalledHandle = ChildProcessSpawner.makeHandle({
-  pid: ChildProcessSpawner.ProcessId(1),
-  stdin: Sink.drain,
-  stdout: Stream.never,
-  stderr: Stream.never,
-  all: Stream.never,
-  exitCode: Effect.never,
-  isRunning: Effect.succeed(true),
-  kill: () => Effect.void,
-  getInputFd: () => Sink.drain,
-  getOutputFd: () => Stream.empty,
-  unref: Effect.succeed(Effect.void),
-});
-
 /** Returns a Linux `/proc/meminfo` with `memoryGib` of memory and `swapGib` of swap. */
 const meminfo = (memoryGib: number, swapGib: number): string => {
   const kib = (gib: number) => Math.round(gib * 1024 * 1024);
@@ -362,7 +346,7 @@ export const stdinValue = (host: ChildHost, name: string): string => {
 };
 
 /** Returns the variables in a stdin environment block: a base64 line of `export NAME='value'`. */
-const stdinExports = (block: string): Record<string, string> =>
+export const stdinExports = (block: string): Record<string, string> =>
   Object.fromEntries(
     [
       ...Buffer.from(block, "base64")
@@ -410,6 +394,8 @@ export const fakeMachine = () => {
     salvage: "clean",
     salvageCommitted: false,
     claudeLoggedIn: true,
+    models: {},
+    whileListing: Effect.void,
     codexVersion: `codex-cli ${CODEX_CLI_VERSION}`,
     stdinVariables: "received",
     gatewayReachable: true,
@@ -927,12 +913,15 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
     if (line.includes("const collect = () =>")) return oneShotHandle(state.outputCollection, 0);
     if (line === "exec 'git' '--version'") return oneShotHandle("git version 2.47.3\n", 0);
     if (line === "exec 'claude' '--version'") return oneShotHandle(claudeVersionOutput, 0);
+    if (line === "exec 'mktemp' '-d'") return oneShotHandle(`${TEMPORARY_HOME}\n`, 0);
     if (line === "exec 'node' '--version'") return oneShotHandle("v24.11.0\n", 0);
+    if (line.includes('opencode "$@"') && line.endsWith("'--version'"))
+      return oneShotHandle(`opencode v${OPENCODE_VERSION}\n`, 0);
     if (
       line ===
       "exec 'codex' '-c' 'features.multi_agent=false' '-c' 'features.plugins=false' '-c' 'features.remote_plugin=false' '-c' 'features.apps=false' '-c' 'check_for_update_on_startup=false' '-c' 'analytics.enabled=false' '--version'"
     )
-      return oneShotHandle(`${state.codexVersion}\n`, 0);
+      return oneShotHandle(state.codexVersion ?? "", state.codexVersion === undefined ? 255 : 0);
     if (line === "exec 'claude' 'auth' 'status' '--json'")
       return oneShotHandle(
         jsonKey({
@@ -1043,6 +1032,17 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
     Effect.fn("FakeMachine.spawn")(function* (command) {
       if (command._tag !== "StandardCommand") return yield* Effect.die("unexpected pipeline");
       let line = remoteLine(command);
+      const contained = /^exec '(?:docker|podman)' 'exec' '-i' /u.test(line);
+      const [, , , container = "", , , inner = ""] = contained ? remoteWords(line) : [];
+      const harnessLine = contained ? inner : line;
+      if (startsModelList(harnessLine))
+        return yield* modelListHandle(command, harnessLine, state.models, (environment) =>
+          Effect.suspend(() => {
+            const call = { command, line: harnessLine, input: "", ...(contained && { container }) };
+            state.calls.push({ ...call, stdinEnvironment: stdinExports(environment) });
+            return state.whileListing;
+          }),
+        );
       let input = yield* standardInput(command);
       let stdinEnvironment: Readonly<Record<string, string>> = {};
       if (line.startsWith(STDIN_ENVIRONMENT_PREFIX)) {
@@ -1065,8 +1065,7 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
         return yield* startForward(command);
       }
       // Runs a `docker exec` line's command as if inside the container.
-      if (/^exec '(?:docker|podman)' 'exec' '-i' /u.test(line)) {
-        const [, , , container = "", , , inner = ""] = remoteWords(line);
+      if (contained) {
         state.calls.push({ command, line: inner, input, stdinEnvironment, container });
         const running = state.containers.get(container)?.running;
         if (running === undefined)
