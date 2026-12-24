@@ -6,7 +6,7 @@ import {
   type SupervisorSeat,
   SupervisorSource,
 } from "@usine/agents/supervisor";
-import { GitHubUserId, PermissionGrant, permits, ProjectScope } from "@usine/core/access";
+import { GitHubUserId, PermissionGrant, permits, ProjectScope, TokenId } from "@usine/core/access";
 import { ChangeBus, changeBusLayer, type ScopedChange } from "@usine/core/changes";
 import {
   AnchorKind,
@@ -14,6 +14,7 @@ import {
   defaultFormat,
   MessageBody,
   PostedWithSession,
+  PostedWithToken,
   type Turn,
   turnGrants,
   TurnMember,
@@ -56,6 +57,11 @@ export const grace = TurnMember.make({
   login: OperatorLogin.make("grace"),
 });
 export const as = (member: TurnMember) => ({ member, credential: PostedWithSession.make({}) });
+/** A poster with a device token that has less access than `member`. */
+export const withNarrowToken = (member: TurnMember) => ({
+  member,
+  credential: PostedWithToken.make({ tokenId: TokenId.make("narrow") }),
+});
 
 export const message = (text: string) => ({
   body: MessageBody.make(text),
@@ -92,7 +98,7 @@ const access = (
   });
   return Layer.succeed(TurnAccess)({
     posterGrants: () => posterGrants,
-    usesComputers: () => Effect.succeed(true),
+    usesComputers: (_member, { _tag }) => Effect.succeed(_tag === "PostedWithSession"),
     open: (_member, _credential, scope, requests) =>
       Effect.gen(function* () {
         const current = yield* posterGrants;

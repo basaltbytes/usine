@@ -1,8 +1,11 @@
 import type { PlacePayload } from "@usine/api/conversation";
+import { AccessDenied } from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
 import { admitSupervisor } from "@usine/agents/harness";
 import { Harnesses } from "@usine/agents/harness/registry";
 import {
   type AnySupervisorPlacement,
+  refusingPlacement,
   SupervisorPlacement,
   SupervisorUnavailable,
 } from "@usine/agents/supervisor";
@@ -33,6 +36,15 @@ export interface TurnPlacement {
   readonly ranOn: RanOn;
 }
 
+/** What a member reads when their credential has less access than they have. */
+const needsFullAccess = apiError(AccessDenied, {
+  reason: "full_access_required",
+  permission: "operate",
+  operation: "conversation.postMessage",
+  scope: "any",
+  project: "",
+}).message;
+
 const storeError = ({ operation, cause }: ComputerStoreError) =>
   ConversationStoreError.make({ operation, cause });
 
@@ -50,6 +62,36 @@ export const resolvePlaces = Effect.fn("Conversations.places")(function* (
   const computers = yield* Computers;
   const { catalog } = yield* Harnesses;
 
+  /**
+   * Why `turn` can't run on its member's computer with the credential that posted it, or `None`
+   * when it can.
+   */
+  const accessRefusal = Effect.fn("Conversations.accessRefusal")(function* ({
+    id,
+    member,
+    credential,
+  }: Turn) {
+    const refusal = yield* access.usesComputers(member, credential).pipe(
+      Effect.match({
+        onFailure: ({ message }) => Option.some(message),
+        onSuccess: (uses) => (uses ? Option.none() : Option.some(needsFullAccess)),
+      }),
+    );
+    if (Option.isSome(refusal))
+      yield* Effect.logWarning("Kept a turn from its member's computer: its token can't use it", {
+        turn: id,
+        member: member.login,
+        reason: refusal.value,
+      });
+    return Option.map(refusal, (message) => SupervisorUnavailable.make({ message }));
+  });
+
+  /**
+   * Returns where `turn` runs, or fails with `AwaitsComputer` while its computer can't take it.
+   * Every turn passes here before it starts. A turn whose credential can't use the member's
+   * computer fails with the reason, and doesn't run on the instance instead: only a member changes
+   * the place of a turn.
+   */
   const resolve = Effect.fn("Conversations.resolvePlace")(function* (turn: Turn) {
     const { place, member } = turn;
     yield* Effect.annotateCurrentSpan({ turn: turn.id, place: place._tag });
@@ -65,6 +107,20 @@ export const resolvePlaces = Effect.fn("Conversations.places")(function* (
         }),
       } satisfies TurnPlacement;
     const { brain, computer: id } = place;
+    // A post checks this too, but the conversation's place can change before the store adds the
+    // turn, and the credential can lose access while the turn waits.
+    const denied = yield* accessRefusal(turn);
+    if (Option.isSome(denied))
+      return {
+        placement: refusingPlacement(onInstance.kind, denied.value),
+        brain: Effect.fail(denied.value),
+        ranOn: RanOn.make({
+          place: "computer",
+          computer: Option.some(place.name),
+          member: member.login,
+          signIn: Option.none(),
+        }),
+      } satisfies TurnPlacement;
     const link = yield* computers.link(member.id, id);
     if (Option.isNone(link)) {
       const computerName = yield* computers.get(member.id, id).pipe(
@@ -155,7 +211,13 @@ export const resolvePlaces = Effect.fn("Conversations.places")(function* (
     place: Place,
     { member, credential }: Poster,
   ) {
-    if (place._tag === "Instance" || (yield* access.usesComputers(member, credential))) return;
+    if (place._tag === "Instance") return;
+    const uses = yield* access
+      .usesComputers(member, credential)
+      .pipe(
+        Effect.catchTag("TurnAccessError", ({ message }) => SupervisorNotReady.make({ message })),
+      );
+    if (uses) return;
     yield* Effect.logWarning(
       "Supervisor message refused: its token has less access than its member",
       { member: member.login, computer: place.computer },

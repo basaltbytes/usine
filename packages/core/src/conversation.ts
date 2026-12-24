@@ -628,6 +628,8 @@ export class FollowUpPost extends Schema.Class<
   reports: TurnId,
   member: TurnMember,
   credential: PostingCredential,
+  /** The place of the turn `reports`, which a later message can't change. */
+  place: Place,
   /** The outcomes as Markdown text, for members. */
   body: MessageBody,
   reply: MessageFormat,
@@ -637,15 +639,8 @@ export class FollowUpPost extends Schema.Class<
 /** The ID of the turn that reports the outcomes of the permission requests of `turn`. */
 export const followUpOf = (turn: TurnId) => TurnId.make(`${turn}:outcomes`);
 
-/**
- * Returns the outcomes message of `post` at `sequence`, and its queued turn, in a conversation at
- * `place`.
- */
-export const followedUp = (
-  post: FollowUpPost,
-  sequence: MessageSequence,
-  place: Place = instancePlace,
-) => {
+/** Returns the outcomes message of `post` at `sequence`, and its queued turn. */
+export const followedUp = (post: FollowUpPost, sequence: MessageSequence) => {
   const turn = followUpOf(post.reports);
   return {
     message: OutcomesMessage.make({
@@ -667,7 +662,7 @@ export const followedUp = (
         message: sequence,
         reply: post.reply,
         queuedAt: post.at,
-        place: turnPlace(place, post.member.id),
+        place: turnPlace(post.place, post.member.id),
       },
       Queued.make({}),
     ),

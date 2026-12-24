@@ -315,7 +315,7 @@ export const sqliteConversationStoreLayer = Layer.effect(
             yield* sql`SELECT id FROM usine_conversation_turns WHERE id = ${followUpOf(post.reports)}`;
           if (queued !== undefined) return Option.none<Turn>();
           const sequence = yield* nextMessage(post.conversation);
-          const { message, turn } = followedUp(post, sequence, conversation.place);
+          const { message, turn } = followedUp(post, sequence);
           yield* insertMessage(message);
           yield* insertTurn(turn);
           return Option.some<Turn>(turn);

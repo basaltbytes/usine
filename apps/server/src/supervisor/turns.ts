@@ -210,14 +210,9 @@ export const turnAccessLayer = Layer.effect(
       }),
       usesComputers: Effect.fn("Supervisor.usesComputers")(function* (member, credential) {
         yield* Effect.annotateCurrentSpan({ member: member.login });
-        return yield* authentication.postingAccess(member.id, credential).pipe(
-          Effect.flatMap((posting) => hasFullAccess(authentication, member.id, posting)),
-          Effect.catch(({ code }) =>
-            Effect.logWarning("Could not check whether a message can use its member's computer", {
-              member: member.login,
-              reason: code,
-            }).pipe(Effect.as(false)),
-          ),
+        const posting = yield* postingAccess(member, credential);
+        return yield* hasFullAccess(authentication, member.id, posting).pipe(
+          Effect.mapError(({ message }) => TurnAccessError.make({ message })),
         );
       }),
       open: Effect.fn("Supervisor.turnAccess")(function* (member, credential, scope, requests) {

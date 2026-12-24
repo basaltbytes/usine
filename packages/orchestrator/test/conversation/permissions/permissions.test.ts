@@ -580,6 +580,7 @@ describe("supervisor permissions", () => {
               member: turn.member,
               credential: turn.credential,
               reply: turn.reply,
+              place: turn.place,
               body: MessageBody.make("Retry denied."),
               at,
             }),

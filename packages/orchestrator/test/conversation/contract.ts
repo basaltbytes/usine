@@ -307,6 +307,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
               member,
               credential: post.credential,
               reply: post.reply,
+              place: running.place,
               body: MessageBody.make("Retry denied."),
               at: at(4),
             });

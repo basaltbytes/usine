@@ -180,11 +180,7 @@ export const memoryConversationStoreLayer = Layer.effect(
             return yield* ConversationNotFound.make({ conversation: post.conversation });
           const id = followUpOf(post.reports);
           if (stored.value.turns.some((turn) => turn.id === id)) return Option.none<Turn>();
-          const { message, turn } = followedUp(
-            post,
-            nextMessage(stored.value),
-            stored.value.conversation.place,
-          );
+          const { message, turn } = followedUp(post, nextMessage(stored.value));
           yield* save({
             ...stored.value,
             messages: [...stored.value.messages, message],
