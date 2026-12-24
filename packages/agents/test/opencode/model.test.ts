@@ -357,6 +357,12 @@ describe("OpenCode model check", () => {
       'The gateway holds no OpenCode Go credential for the model "opencode-go/glm-test". Connect one for opencode-go at the gateway, and list its slot opencode-go in the worker\'s llm_providers.',
     ],
     [
+      "an OpenAI model on a gateway route whose gateway holds only the plan's slot",
+      withModel(goRequest, "gpt-test"),
+      "PoolUnavailableError",
+      'The gateway holds no OpenAI credential for the model "gpt-test". Connect one for openai at the gateway, and list its slot openai-responses in the worker\'s llm_providers.',
+    ],
+    [
       "a Go model on the api-key route",
       withModel(childRequest, "opencode-go/glm-test"),
       "AgentResultError",
@@ -627,27 +633,13 @@ describe("OpenCode session configuration", () => {
           unheld.message,
           'The gateway holds no OpenCode Go credential for the model "opencode-go/glm-test". Connect one for opencode-go at the gateway, and list its slot opencode-go in the worker\'s llm_providers.',
         );
-        // The environment of an Attempt whose main brain runs on OpenCode Go and whose decision
-        // brain names an OpenAI model.
-        const decision = yield* Effect.flip(
-          sessionCredential(
-            goRequest.environment,
-            BrainSpec.make({ ...goBrain, model: ModelId.make("gpt-test") }),
-            openai,
-            context("gateway-api-key"),
-          ),
-        );
-        assert.strictEqual(
-          decision.message,
-          'The gateway holds no OpenAI credential for the model "gpt-test". Connect one for openai at the gateway, and list its slot openai-responses in the worker\'s llm_providers.',
-        );
         const direct = yield* Effect.flip(
           sessionCredential({ [OPENCODE_GO_BASE_URL]: "set" }, goBrain, go, context("api-key")),
         );
         assert.include(direct.message, "only through a gateway that holds its key");
         assert.deepStrictEqual(
-          [unheld._tag, decision._tag, direct._tag],
-          ["PoolUnavailableError", "PoolUnavailableError", "PoolUnavailableError"],
+          [unheld._tag, direct._tag],
+          ["PoolUnavailableError", "PoolUnavailableError"],
           "the worker's credential or gateway needs the fix, not the Agent",
         );
       }),

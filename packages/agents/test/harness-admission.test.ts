@@ -169,13 +169,14 @@ describe("brain admission", () => {
   });
 
   it("admits any model of a harness that lists no providers", () => {
-    const pi = Option.getOrThrow(catalog.get(Harness.make("pi")));
+    const pi = catalog.get(Harness.make("pi"));
+    assert(Option.isSome(pi));
     const own = HarnessDescriptor.make({
-      ...pi,
+      ...pi.value,
       id: Harness.make("own-models"),
-      worker: WorkerRequirements.make({ ...pi.worker, credential: Option.none() }),
+      worker: WorkerRequirements.make({ ...pi.value.worker, credential: Option.none() }),
       providers: [],
-      pools: [HarnessPool.make({ pool: pi.pools[0].pool, routes: [] })],
+      pools: [HarnessPool.make({ pool: pi.value.pools[0].pool, routes: [] })],
     });
     admitBrain(
       HarnessCatalog.make({ descriptors: [own] }),

@@ -230,7 +230,36 @@ workers:
         const stored = yield* validateConfiguration(parser, entities);
         expect(stored.agents.map(({ model }) => model)).toEqual(["anthropic/claude-x"]);
         const replayed = yield* replay(parser, Configuration.empty, zero, changes, metadata);
-        expect(Option.isSome(replayed.configuration.instance)).toBe(true);
+        const save = (change: ConfigurationChange) =>
+          commit(parser, replayed.configuration, replayed.configuration.number, [change], metadata);
+        const unrelated = yield* save(
+          ConfigurationChange.make({
+            key: ConfigurationEntityKey.make({
+              kind: "repository",
+              identifier: ConfigurationEntityId.make("acme/extra"),
+            }),
+            before: Option.none(),
+            after: Option.some({ name: "acme/extra" }),
+          }),
+        ).pipe(Effect.flip);
+        assert(unrelated._tag === "ConfigurationInvalid");
+        expect(unrelated.problems.map(({ file }) => file)).toEqual(["agents/developer.md"]);
+        const agent = changes.find(({ key }) => key.kind === "agent");
+        assert(agent !== undefined);
+        const legacy = yield* Effect.fromOption(agent.after).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)),
+        );
+        const repaired = yield* save(
+          ConfigurationChange.make({
+            key: agent.key,
+            before: agent.after,
+            after: Option.some({ ...legacy, model: "gpt-test" }),
+          }),
+        );
+        assert(Option.isSome(repaired.configuration.instance));
+        expect(repaired.configuration.instance.value.agents.map(({ model }) => model)).toEqual([
+          "gpt-test",
+        ]);
         // A worker without an API key adds a refusal that earlier versions also made.
         const keyless = yield* validateConfiguration(parser, [
           ...entities,

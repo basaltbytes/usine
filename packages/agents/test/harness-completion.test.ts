@@ -2,6 +2,7 @@ import { apiKeys } from "../src/harness/pool.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec, type Harness, ModelId } from "@usine/core/agent/brain";
+import { anthropic } from "@usine/core/agent/provider";
 import {
   AgentSessionId,
   RoleName,
@@ -10,11 +11,11 @@ import {
   TokenCount,
 } from "@usine/core/agent/session";
 import { WorkerName } from "@usine/core/worker";
-import { Effect, Fiber, Option, Predicate, Schema } from "effect";
+import { Effect, Fiber, Option, Predicate, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { LocalProcess } from "../src/child-host/child-host.ts";
-import { AdmissionContext, AdmittedBrain } from "../src/harness/admission.ts";
-import { catalog } from "../src/harness/catalog.ts";
+import { admitBrain, AdmissionContext, AdmittedBrain } from "../src/harness/admission.ts";
+import { catalog, HarnessCatalog, HarnessDescriptor } from "../src/harness/catalog.ts";
 import {
   CompletionReply,
   type CompletionRequest,
@@ -26,6 +27,8 @@ import { claude } from "../src/harness/claude/descriptor.ts";
 import { continuationPolicy } from "../src/harness/continuation.ts";
 import { SessionSpec, StartPrompt } from "../src/harness/contract.ts";
 import { Harnesses, type HarnessRuntime } from "../src/harness/node.ts";
+import { codingAgent } from "../src/harness/launch.ts";
+import { opencode } from "../src/harness/opencode/descriptor.ts";
 import { pi } from "../src/harness/pi/descriptor.ts";
 import { RolePlacements, RoleSpec } from "../src/harness/role.ts";
 import { checkedPreflight } from "../src/harness/runtime.ts";
@@ -247,6 +250,46 @@ describe("structured completions through the registry", () => {
             `${role.persistence} ${role.output}`,
           );
         }
+      }).pipe(Effect.provide(Harnesses.layerFrom(catalog, answering().runtimes))),
+  );
+
+  it.effect(
+    "refuses to open an admitted session whose harness no longer lists its model's provider, as the Agent's to fix",
+    () =>
+      Effect.gen(function* () {
+        const listing = HarnessCatalog.make({
+          descriptors: [
+            HarnessDescriptor.make({ ...opencode, providers: [...opencode.providers, anthropic] }),
+          ],
+        });
+        const brain = BrainSpec.make({
+          harness: opencode.id,
+          model: ModelId.make("anthropic/claude-test"),
+          effort: "low",
+        });
+        const admitted = admitBrain(
+          listing,
+          codingAgent,
+          brain,
+          AdmissionContext.make({ placement: "local", credential: "api-key" }),
+        );
+        assert(Result.isSuccess(admitted));
+        const base = specFor(codingAgent, opencode.id);
+        const spec = SessionSpec.make({
+          ...base,
+          session: { ...base.session, brain },
+          admitted: admitted.success,
+        });
+        const policy = yield* continuationPolicy(spec, "Fix it.", RestartState.make({})).pipe(
+          Effect.provideService(ChildSessionJournal, ChildSessionJournal.noop),
+        );
+        const runtime = yield* (yield* Harnesses).runtime(opencode.id);
+        const refused = yield* runtime
+          .open(spec, StartPrompt.make({ text: "Fix it." }), policy)
+          .pipe(Effect.scoped, Effect.flip);
+        assert(refused._tag === "UnknownModelError", refused._tag);
+        assert.deepStrictEqual([refused.harness, refused.model], [brain.harness, brain.model]);
+        assert.include(refused.message, 'OpenCode has no provider "anthropic"');
       }).pipe(Effect.provide(Harnesses.layerFrom(catalog, answering().runtimes))),
   );
 });

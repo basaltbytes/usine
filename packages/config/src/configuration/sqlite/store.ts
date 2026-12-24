@@ -3,6 +3,7 @@ import { getTableName } from "drizzle-orm";
 import { Array as Arr, DateTime, Effect, Layer, Option, Schema } from "effect";
 
 import { UsineConfig } from "../../factory.ts";
+import { brainRefusals } from "../../instance/admission.ts";
 import { LoadedInstance } from "../../instance/instance.ts";
 import { ConfigParser } from "../../parser.ts";
 import { ConfigFileError, InstancePath } from "../../file.ts";
@@ -296,6 +297,12 @@ export const sqliteConfigurationLayer = Layer.effect(
         yield* Effect.logWarning(
           "Quarantined a stored loop that the current rules reject; rewrite it as the message says",
           { file, message: error.message },
+        );
+      // Validation let through only the refusals for a model's provider.
+      for (const { agent, worker, problem } of brainRefusals(instance.config, instance.agents))
+        yield* Effect.logWarning(
+          "Loaded a stored agent whose harness doesn't list its model's provider; usine refuses every save until you change its model or harness, or remove it",
+          { revision: latest.value, agent, worker, message: problem.message },
         );
       return Configuration.make({
         number: latest.value,

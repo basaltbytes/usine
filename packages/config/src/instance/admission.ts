@@ -13,7 +13,7 @@ import type { UsineConfig } from "../factory.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
 
 /** Returns the refusal of each agent's brain on each worker that can't run it, with its problem. */
-const brainRefusals = (config: UsineConfig, agents: ReadonlyArray<AgentFile>) =>
+export const brainRefusals = (config: UsineConfig, agents: ReadonlyArray<AgentFile>) =>
   agents.flatMap((file) =>
     config.workers.flatMap((worker) => {
       const brain = file.agent.brain;
@@ -43,6 +43,8 @@ const brainRefusals = (config: UsineConfig, agents: ReadonlyArray<AgentFile>) =>
         ? []
         : [
             {
+              agent: file.name,
+              worker: worker.name,
               missing: admitted.failure.missing,
               problem: ConfigFileError.make({
                 file: InstancePath.make(`agents/${file.name}.md`),
