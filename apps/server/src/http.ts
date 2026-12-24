@@ -1,6 +1,8 @@
 import { CreateIssue } from "@usine/api/board";
 import { webSecurityHeaders } from "@usine/web";
 import { GitHubFiles } from "@usine/github/files";
+import { GitHubChecks } from "@usine/github/checks";
+import { CommitCheckView } from "@usine/api/github";
 import { GitHubBlobs } from "@usine/github/blobs";
 import { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/github/file-changes";
 import type { ProviderLogins } from "./providers/control.ts";
@@ -18,6 +20,7 @@ import {
   requestInvalid,
 } from "./operator/failure.ts";
 import {
+  activityRead,
   attentionRead,
   configurationRead,
   deskRead,
@@ -111,7 +114,7 @@ import { catalogHandlers } from "./operator/catalog.ts";
 import { operationsHandlers } from "./operator/operations.ts";
 import type { PluginOperations } from "@usine/orchestrator/plugins/operations";
 import type { PluginRegistry } from "@usine/orchestrator/plugins/registry";
-import { ByteSize, Effect, Layer, Option, Path, Schema } from "effect";
+import { ByteSize, DateTime, Effect, Layer, Option, Path, Schema } from "effect";
 import {
   Headers,
   HttpPlatform,
@@ -300,6 +303,42 @@ const pullRequestFiles = Effect.fn("Http.pullRequestFiles")(function* (
   );
 });
 
+/** Reads the checks of a commit from GitHub, after it checks that the repository belongs to the project. */
+const commitChecks = Effect.fn("Http.commitChecks")(function* (params: {
+  readonly project: ProjectId;
+  readonly repository: RepositoryName;
+  readonly head: CommitSha;
+}) {
+  yield* Effect.annotateCurrentSpan(params);
+  yield* requireProjectRepository(params.project, params.repository);
+  const reader = yield* Effect.serviceOption(GitHubChecks);
+  if (Option.isNone(reader)) return yield* apiError(Unavailable, { feature: "commit_checks" });
+  const checks = yield* reader.value.all(params.repository, params.head).pipe(
+    Effect.tapError((error) =>
+      Effect.logWarning("The checks of a commit could not be read", {
+        repository: params.repository,
+        head: params.head,
+        errorTag: error._tag,
+      }),
+    ),
+    Effect.catch(failWithApiError),
+  );
+  const time = (at: Option.Option<DateTime.Utc>) =>
+    Option.getOrNull(Option.map(at, DateTime.formatIso));
+  return {
+    checks: checks.map((check) =>
+      CommitCheckView.make({
+        name: check.name,
+        status: check.status,
+        conclusion: Option.getOrNull(check.conclusion),
+        startedAt: time(check.startedAt),
+        completedAt: time(check.completedAt),
+        url: Option.getOrNull(check.url),
+      }),
+    ),
+  };
+});
+
 const acknowledge = <E, R>(effect: Effect.Effect<void, E, R>) =>
   Effect.as(effect, { ok: true } as const);
 
@@ -378,6 +417,8 @@ const handlers = HttpApiBuilder.group(
           Effect.andThen(blobResponse(params.repository, params.sha)),
         ),
       )
+      .handle("commitChecks", ({ params }) => commitChecks(params))
+      .handle("activity", ({ query }) => activityRead(query))
       .handle("projectTask", ({ params, query }) =>
         requireProjectRepository(params.project, query.repository).pipe(
           Effect.andThen(taskRead(query.repository, params.item)),
@@ -833,6 +874,7 @@ export const serverLayer = (
         | ConfigurationEditor
         | GitHubIdentity
         | GitHubPolling
+        | GitHubChecks
         | GitHubFiles
         | GitHubBlobs
         | ProviderLogins

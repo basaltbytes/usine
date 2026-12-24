@@ -6,6 +6,7 @@ import { conversationReader } from "../supervisor/conversations-http.ts";
 import { LaneNotFound, ProjectNotFound, StoreFailed } from "@usine/api/errors";
 import type { FactoryOverview } from "@usine/api/overview";
 import { apiError } from "@usine/api/messages";
+import type { ActivityLogQuery } from "@usine/api/operator";
 import type { ConfigurationEntityRequest } from "@usine/api/configuration";
 import type { TranscriptRequest } from "@usine/api/transcript";
 import type { ConfigurationRevisionNumber } from "@usine/config/configuration";
@@ -129,6 +130,17 @@ export const navigationRead = Effect.map(fullOverviewRead, navigationView);
 
 /** Serves `GET /api/views/attention`: the attention entries for the caller. */
 export const attentionRead = Effect.map(fullOverviewRead, attentionView);
+
+/** Serves `GET /api/activity`: a page of the activity log. */
+export const activityRead = (query: ActivityLogQuery) =>
+  fromOperator((operator) => operator.activity(query)).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.fail(apiError(ProjectNotFound, { project: query.project ?? "" })),
+        onSome: Effect.succeed,
+      }),
+    ),
+  );
 
 const findProject = (id: ProjectId) => (overview: FactoryOverview) => {
   const project = overview.projects.find((candidate) => candidate.id === id);
