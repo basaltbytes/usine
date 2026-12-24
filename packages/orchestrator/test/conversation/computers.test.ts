@@ -400,7 +400,7 @@ describe("a conversation on a member's computer", () => {
 });
 
 describe("a member's computers", () => {
-  const expectComputers = (member: GitHubUserId, expected: ReadonlyArray<[string, boolean]>) =>
+  const expectComputers = (member: GitHubUserId, expected: Array<[string, boolean]>) =>
     Effect.gen(function* () {
       const computers = yield* Computers;
       const all = yield* computers.list(member);
