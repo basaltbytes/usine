@@ -462,13 +462,14 @@ impl PersistedConfig {
         }
     }
 
-    /// Returns the active update channel, falling back to the build's default channel.
+    /// Returns how the app shows itself outside its window. The badge is on by default.
     pub fn presence(&self) -> Presence {
         Presence {
             app_badge: self.app_badge.unwrap_or(true),
         }
     }
 
+    /// Returns the active update channel, falling back to the build's default channel.
     pub fn resolved_update_channel(&self) -> UpdateChannel {
         self.update_channel.unwrap_or_else(default_update_channel)
     }

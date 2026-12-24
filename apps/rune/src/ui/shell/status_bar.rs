@@ -174,7 +174,11 @@ mod tests {
 
     #[test]
     fn items_open_their_page() {
-        let mut rt = mount("workers", |_| {});
+        let mut rt = mount("workers", |s| s.desk.usage.tokens = 1_000);
+        rt.click("status-usage");
+        assert_eq!(rt.state.route, Route::Overview);
+        rt.click("status-slots");
+        assert_eq!(rt.state.route, Route::Workers);
         rt.click("status-needs-you");
         assert_eq!(rt.state.route, Route::Overview);
         rt.click("status-slots");
@@ -263,6 +267,24 @@ mod tests {
             desk.usage = Default::default();
         });
         assert_eq!(label(&rt), None);
+    }
+
+    /// Catches usage that shows to a member without Overview, before a run reports tokens, or
+    /// after the last run ended.
+    #[test]
+    fn usage_needs_overview_a_running_run_and_tokens() {
+        type Change = fn(&mut AppState);
+        let cases: [(&str, bool, Change); 4] = [
+            ("as it is", true, |_| {}),
+            ("no access", false, |s| s.session_permissions.clear()),
+            ("no run", false, |s| s.desk.running.clear()),
+            ("no tokens", false, |s| s.desk.usage.tokens = 0),
+        ];
+        for (case, shows, change) in cases {
+            let rt = mount("status-bar-usage", change);
+            assert!(rt.find("status-connection").is_some(), "{case}");
+            assert_eq!(rt.find("status-usage").is_some(), shows, "{case}");
+        }
     }
 
     #[test]
