@@ -113,7 +113,11 @@ describe("the supervisor on a member's computer", () => {
           reports.map(({ harness }) => harness),
           [claude],
         );
-        assert.strictEqual(targets.length, 2);
+        assert.deepStrictEqual(
+          targets.map(({ placement }) => placement),
+          ["computer", "computer"],
+          "the preflight and the inspection both run confined, as a turn does",
+        );
         for (const environment of [
           seat.environment,
           ...targets.map((target) => target.environment),

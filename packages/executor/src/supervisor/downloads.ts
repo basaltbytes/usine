@@ -50,8 +50,9 @@ const within = (content: Bytes, limit: ByteSize.ByteSize, name: string): Bytes =
 
 /**
  * The sources that a member's computer downloads from its instance, one tree per revision under
- * `root`. `hold` downloads a revision that isn't there yet, and keeps it until the scope closes. It
- * removes the repository's other revisions, except those that a turn holds. An archive beyond
+ * `root`. `hold` downloads a revision that isn't there yet, and keeps it until the scope closes. That
+ * revision becomes the repository's current one, whose tree stays. The trees of other revisions are
+ * removed once no turn holds them, in the background when a turn's scope closes. An archive beyond
  * `limits` fails and leaves nothing. Make one per `root`.
  */
 export const makeSourceDownloads = Effect.fn("SupervisorDownloads.make")(function* (
@@ -66,6 +67,9 @@ export const makeSourceDownloads = Effect.fn("SupervisorDownloads.make")(functio
   const slots = yield* Semaphore.make(limits.concurrency);
   /** The number of turns that hold each tree, by its directory. */
   const holds = new Map<string, number>();
+  /** The revision of each repository that a turn asked for last. */
+  const current = new Map<RepositoryName, CommitSha>();
+  const scope = yield* Effect.scope;
 
   const unavailable =
     (repository: RepositoryName, action: string) => (error: { readonly message: string }) =>
@@ -142,7 +146,8 @@ export const makeSourceDownloads = Effect.fn("SupervisorDownloads.make")(functio
       for (const entry of yield* fs.readDirectory(trees)) {
         const tree = `${trees}/${entry}`;
         if (entry === revision || (holds.get(tree) ?? 0) > 0) continue;
-        yield* fs.remove(tree, { recursive: true });
+        // Half a tree would pass for a whole one at the next `hold`.
+        yield* Effect.uninterruptible(fs.remove(tree, { recursive: true }));
         yield* Effect.logInfo("Removed an older supervisor source", { repository, tree: entry });
       }
     },
@@ -154,6 +159,16 @@ export const makeSourceDownloads = Effect.fn("SupervisorDownloads.make")(functio
         }),
       ),
   );
+
+  /** Removes the trees that a newer revision of `repository` replaced and that no turn holds. */
+  const removeReplaced = Effect.fn("SupervisorDownloads.removeReplaced")(function* (
+    repository: RepositoryName,
+    trees: string,
+  ) {
+    yield* Effect.annotateCurrentSpan({ repository });
+    const revision = current.get(repository);
+    if (revision !== undefined) yield* removeOthers(repository, revision, trees);
+  });
 
   const hold = Effect.fn("SupervisorDownloads.hold")(function* (
     repository: RepositoryName,
@@ -172,15 +187,25 @@ export const makeSourceDownloads = Effect.fn("SupervisorDownloads.make")(functio
             .exists(directory)
             .pipe(Effect.mapError(unavailable(repository, "read")));
           if (!there) yield* download(repository, revision, trees);
+          current.set(repository, revision);
           yield* removeOthers(repository, revision, trees);
           holds.set(directory, (holds.get(directory) ?? 0) + 1);
         }),
       ),
       () =>
-        Effect.sync(() => {
+        Effect.suspend(() => {
           const remaining = (holds.get(directory) ?? 1) - 1;
-          if (remaining > 0) holds.set(directory, remaining);
-          else holds.delete(directory);
+          if (remaining > 0) {
+            holds.set(directory, remaining);
+            return Effect.void;
+          }
+          holds.delete(directory);
+          if (current.get(repository) === revision) return Effect.void;
+          // The lock can be busy with another turn's download, which this turn's end doesn't wait for.
+          return removeReplaced(repository, trees).pipe(
+            locks.withLock(repository),
+            Effect.forkIn(scope),
+          );
         }),
       { interruptible: true },
     );

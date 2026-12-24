@@ -2,13 +2,36 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
-import { ByteSize, Deferred, Effect, Exit, Fiber, FileSystem, Scope, Stream } from "effect";
+import {
+  ByteSize,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Option,
+  Schedule,
+  Scope,
+  Stream,
+} from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { type DownloadLimits, makeSourceDownloads } from "../../src/supervisor/downloads.ts";
 
 const repository = RepositoryName.make("acme/demo");
 const first = CommitSha.make("1".repeat(40));
 const second = CommitSha.make("2".repeat(40));
+const third = CommitSha.make("3".repeat(40));
+
+/** Waits until the tree at `directory` is gone. */
+const removed = Effect.fn(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem;
+  yield* fs
+    .exists(directory)
+    .pipe(
+      Effect.repeat({ until: (there) => !there, schedule: Schedule.spaced("10 millis") }),
+      Effect.timeout("25 seconds"),
+    );
+});
 
 describe("the sources of a member's computer", () => {
   const limits: DownloadLimits = {
@@ -21,6 +44,7 @@ describe("the sources of a member's computer", () => {
     corrupt: boolean,
     changed: Partial<DownloadLimits> = {},
     content: (revision: string) => string = (revision) => revision,
+    ready: (revision: string) => Effect.Effect<void> = () => Effect.void,
   ) {
     const fs = yield* FileSystem.FileSystem;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -32,6 +56,7 @@ describe("the sources of a member's computer", () => {
         Stream.unwrap(
           Effect.gen(function* () {
             read.push(revision);
+            yield* ready(revision);
             if (corrupt) return Stream.make(new TextEncoder().encode("not an archive"));
             const tree = `${root}/${revision}`;
             yield* fs.makeDirectory(tree);
@@ -59,16 +84,53 @@ describe("the sources of a member's computer", () => {
       yield* Effect.scoped(service.hold(repository, first));
       assert.deepStrictEqual(read, [first]);
 
-      yield* Effect.scoped(service.hold(repository, second));
-      const held = yield* fs.exists(old.directory);
-      assert.isTrue(held, "a turn still reads the older revision");
-      yield* Scope.close(older, Exit.void);
       const current = yield* service.hold(repository, second);
-      assert.deepStrictEqual(read, [first, second]);
-      const kept = yield* fs.exists(old.directory);
-      assert.isFalse(kept);
+      const held = yield* fs.readFileString(`${old.directory}/README.md`);
+      assert.strictEqual(held, first, "a turn still reads the older revision");
+      yield* Scope.close(older, Exit.void);
+      yield* removed(old.directory);
       const currentReadme = yield* fs.readFileString(`${current.directory}/README.md`);
       assert.strictEqual(currentReadme, second);
+      assert.deepStrictEqual(read, [first, second]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("keeps the current revision after its last turn ends", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { read, service } = yield* downloads(false);
+      const older = yield* Scope.make();
+      const old = yield* service.hold(repository, first).pipe(Scope.provide(older));
+      const current = yield* Effect.scoped(service.hold(repository, second));
+      yield* Scope.close(older, Exit.void);
+      yield* removed(old.directory);
+      const readme = yield* fs.readFileString(`${current.directory}/README.md`);
+      assert.strictEqual(readme, second);
+      yield* Effect.scoped(service.hold(repository, second));
+      assert.deepStrictEqual(read, [first, second]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("ends a turn on an older revision while another turn downloads a newer one", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const { service } = yield* downloads(false, {}, undefined, (revision) =>
+        revision === third
+          ? Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release)))
+          : Effect.void,
+      );
+      const older = yield* Scope.make();
+      const old = yield* service.hold(repository, first).pipe(Scope.provide(older));
+      yield* service.hold(repository, second);
+      const downloading = yield* service.hold(repository, third).pipe(Effect.forkScoped);
+      yield* Deferred.await(started);
+      const closing = yield* Scope.close(older, Exit.void).pipe(Effect.forkScoped);
+      const ended = yield* Fiber.join(closing).pipe(Effect.timeoutOption("20 seconds"));
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(downloading);
+      assert.isTrue(Option.isSome(ended), "the end of a turn doesn't wait for the download");
+      yield* removed(old.directory);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
