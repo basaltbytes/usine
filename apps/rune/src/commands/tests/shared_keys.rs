@@ -344,8 +344,8 @@ fn the_menu_of_a_conversation_shows_its_own_key_beside_the_letter() {
     }
 }
 
-/// Catches the menu of a conversation that offers a key which picks another entry or goes to the
-/// list under the menu, and one that hides a key which works.
+/// Catches the menu of a conversation that offers a key which picks another entry, moves the
+/// highlight, or goes to the list under the menu, and one that hides a key which works.
 #[test]
 fn the_menu_of_a_conversation_offers_the_keys_that_work_while_it_is_open() {
     let typed = |text: &str, shift| {
@@ -353,13 +353,34 @@ fn the_menu_of_a_conversation_offers_the_keys_that_work_while_it_is_open() {
         ev.mods.shift = shift;
         ev
     };
-    let f5 = KeyEvent::from(Key::Function(5));
+    let named = |key: Key, shift| {
+        let mut ev = KeyEvent::from(key);
+        ev.mods.shift = shift;
+        ev
+    };
     for scene in ["sidebar-conversation-menu", "inbox-menu"] {
         for (bound, offered, ev) in [
             (&["a"][..], None, typed("a", false)),
             (&["shift+a"], None, typed("A", true)),
             (&["j"], Some("j"), typed("j", false)),
-            (&["f5"], Some("f5"), f5.clone()),
+            (&["f5"], Some("f5"), named(Key::Function(5), false)),
+            (
+                &["shift+f10"],
+                Some("shift+f10"),
+                named(Key::Function(10), true),
+            ),
+            (
+                &["backspace"],
+                Some("backspace"),
+                named(Key::Backspace, false),
+            ),
+            (&["left"], Some("left"), named(Key::Left, false)),
+            (&["down"], None, named(Key::Down, false)),
+            (&["pagedown"], None, named(Key::PageDown, false)),
+            (&["shift+down"], Some("shift+down"), named(Key::Down, true)),
+            (&["shift+space"], Some("shift+space"), typed(" ", true)),
+            (&["shift+tab"], None, named(Key::Tab, true)),
+            (&["shift+escape"], None, named(Key::Escape, true)),
             (&["mod+j"], Some("mod+j"), shortcut('j')),
             (&["a", "mod+j"], Some("mod+j"), shortcut('j')),
         ] {

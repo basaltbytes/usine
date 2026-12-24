@@ -120,6 +120,11 @@ pub(super) fn is_first(commands: &[PageCommand], call: &CommandCall) -> bool {
     call.target.is_some() && first(commands, &call.id, false) == Some(call)
 }
 
+/// [`is_first`] among the commands that the page being built has supplied so far.
+pub(super) fn is_first_supplied(call: &CommandCall) -> bool {
+    provided::<Collector>().is_some_and(|commands| is_first(&commands.borrow(), call))
+}
+
 /// Puts the commands of a drawer before those of the page beside it.
 ///
 /// Of a command that both supply, the drawer's is the only one. The page keeps no command on a

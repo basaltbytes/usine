@@ -170,14 +170,13 @@ fn pr_merge_control(
             let a11y_label = format!("Merge PR ({method}) #{pr_num}");
 
             let merge = ids::TASK_MERGE.on(pr_num.to_string());
-            let chord = state.commands.chord(merge.clone());
             let merge_btn = Button::new(format!("Merge #{pr_num}"))
                 .icon(&icons::CHECK)
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Regular)
                 .help(tip)
                 .page_action(
-                    merge,
+                    merge.clone(),
                     format!("Merge #{pr_num}"),
                     Takes::unless(task_state.merging_pr.is_some(), true),
                     move |s: &mut AppState| {
@@ -190,6 +189,7 @@ fn pr_merge_control(
                 .build(&theme.kit)
                 .key(format!("task-merge-btn-{pr_num}"))
                 .label(a11y_label);
+            let chord = state.commands.chord_of_supplied(&merge);
 
             Some(
                 row()

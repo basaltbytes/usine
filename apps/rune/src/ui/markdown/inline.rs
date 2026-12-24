@@ -1,9 +1,9 @@
 use super::chips::{CHIP_HEIGHT, build_label_chip, build_run_chip, build_task_chip};
 use super::{RenderCtx, collect_inline_replacements, follow_reference};
-use crate::commands::{CommandId, ids};
+use crate::commands::{CommandCall, CommandId, ids};
 use crate::state::AppState;
 use crate::ui::components::{
-    is_http_or_https_url, is_root_relative_link, open_external_url, open_markdown_link,
+    in_app_link, is_http_or_https_url, is_root_relative_link, open_external_url, open_markdown_link,
 };
 use rune::{Color, El, InlineAlign, InlineBox, Link, LinkPaint, Span, TextStyle, Tx, rich};
 use rune_kit::markdown::{Inline, Style};
@@ -31,12 +31,16 @@ pub(super) fn render_inline_el(
     let theme = ctx.theme;
     let replacements = collect_inline_replacements(inl, ctx.scope, ctx.catalog);
     // The tooltip of a link has no keycaps, so its shortcut is text.
+    let with_key = |help: String, call: CommandCall| match ctx.state.commands.chord(call) {
+        Some(chord) => format!("{help} ({})", chord.label()),
+        None => help,
+    };
     let open_help = |kind: &str, open: CommandId, name: &str| {
-        let help = format!("Open {kind} {name}");
-        match ctx.commands.chord(open.on(name)) {
-            Some(chord) => format!("{help} ({})", chord.label()),
-            None => help,
-        }
+        with_key(format!("Open {kind} {name}"), open.on(name))
+    };
+    let address_help = |url: &str| match in_app_link(ctx.state, url) {
+        Some(link) => with_key(url.to_owned(), link),
+        None => url.to_owned(),
     };
 
     let mut out_text = String::with_capacity(inl.text.len());
@@ -92,9 +96,9 @@ pub(super) fn render_inline_el(
                     .underline(theme.colors.accent),
             );
             if is_http_or_https_url(url) {
-                link = link.href(url.clone()).help(url.clone());
+                link = link.href(url.clone()).help(address_help(url));
             } else if is_root_relative_link(url) {
-                link = link.help(url.clone());
+                link = link.help(address_help(url));
             }
             out_links.push(link);
         }
@@ -157,8 +161,14 @@ pub(super) fn render_inline_el(
 
         match rep.resolved {
             ResolvedReference::Task(task_ref) => {
-                let (chip_el, width) =
-                    build_task_chip(&task_ref, place, key_prefix, chip_idx, ctx.commands, theme);
+                let (chip_el, width) = build_task_chip(
+                    &task_ref,
+                    place,
+                    key_prefix,
+                    chip_idx,
+                    &ctx.state.commands,
+                    theme,
+                );
                 let at = out_text.len();
                 inline_boxes.push((
                     at,
@@ -168,7 +178,7 @@ pub(super) fn render_inline_el(
             }
             ResolvedReference::Run(run_ref) => {
                 let (chip_el, width) =
-                    build_run_chip(&run_ref, key_prefix, chip_idx, ctx.commands, theme);
+                    build_run_chip(&run_ref, key_prefix, chip_idx, &ctx.state.commands, theme);
                 let at = out_text.len();
                 inline_boxes.push((
                     at,

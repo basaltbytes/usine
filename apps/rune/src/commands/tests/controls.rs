@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use serde_json::from_value;
 use usine_rune_core::api::types::{
-    BoardLaneView, BoardTaskView, Can, HandedOffView, PermissionScope, ProjectView, RunSummaryView,
-    SupervisorRuleView,
+    AuthInfoView, BoardLaneView, BoardTaskView, Can, HandedOffView, PermissionScope, ProjectView,
+    RunSummaryView, SupervisorRuleView,
 };
 
 use super::scripts::chord;
@@ -526,13 +526,7 @@ const MORE_TOOLTIPS: &[(&str, Prepare, &[Control])] = &[
     // The panel keeps the turns that it drew before, where a page draws them again.
     (
         "conversations",
-        |s| {
-            let view = s.active_conversation.as_ref().expect("conversation");
-            let id = view.conversation.id.clone();
-            s.route = Route::Overview;
-            s.conversation_panel.open = true;
-            s.conversation_panel.view = ConversationPanelView::Thread(id);
-        },
+        opens_the_panel,
         &[
             ("ref-loop-0", "loop.open:core/review"),
             (
@@ -542,6 +536,15 @@ const MORE_TOOLTIPS: &[(&str, Prepare, &[Control])] = &[
         ],
     ),
 ];
+
+/// Shows the conversation in the panel over another page.
+fn opens_the_panel(state: &mut AppState) {
+    let view = state.active_conversation.as_ref().expect("conversation");
+    let id = view.conversation.id.clone();
+    state.route = Route::Overview;
+    state.conversation_panel.open = true;
+    state.conversation_panel.view = ConversationPanelView::Thread(id);
+}
 
 fn serves_the_web_app(state: &mut AppState) {
     state.server.url = Some("http://127.0.0.1:4000".to_owned());
@@ -714,10 +717,6 @@ fn every_tooltip_of_a_control_shows_the_key_of_its_command() {
                 let Some((_, call)) = controls.iter().find(|(control, _)| *control == key) else {
                     continue;
                 };
-                // The tooltip of a link in a text is its address.
-                if key.starts_with("md-link") {
-                    continue;
-                }
                 checked.insert(*call);
                 let shown = help.trim_end_matches(')').ends_with('J');
                 // A link in a text has no place for a shortcut but its tooltip.
@@ -733,6 +732,98 @@ fn every_tooltip_of_a_control_shows_the_key_of_its_command() {
         assert!(checked.contains(call), "no tooltip for {call}");
     }
     assert!(problems.is_empty(), "{problems:#?}");
+}
+
+/// Catches a link in a text that hides the key of its page, that shows it for another address, or
+/// that keeps its tooltip from before the address of the web app was known.
+#[test]
+fn a_link_in_a_text_shows_its_address_and_the_key_of_its_page() {
+    let (mut rt, _sent) = mount_scene("conversations", (1360.0, 3600.0), |state| {
+        let text = "See [loops](/projects/core/loops), [board](https://usine.acme.dev/projects/core), \
+                    and [docs](https://docs.acme.dev/projects/core) after `core/review`.";
+        says(state, text);
+        opens_the_panel(state);
+    });
+    let config = OperatorConfig {
+        keymap: json!({ "mod+j": "nav.board:core" }),
+        ..Default::default()
+    };
+    load(&mut rt, Ok(config));
+    let links = |rt: &Runtime<AppState>| -> Vec<String> {
+        let mut links = rt.elements();
+        links.retain(|e| e.key.as_deref().is_some_and(|k| k.starts_with("md-link")));
+        links.into_iter().filter_map(|link| link.help).collect()
+    };
+    let loops = "/projects/core/loops";
+    let board = "https://usine.acme.dev/projects/core";
+    let docs = "https://docs.acme.dev/projects/core";
+    assert_eq!(links(&rt), [loops, board, docs]);
+
+    let info = AuthInfoView {
+        github: true,
+        ui_url: Some("https://usine.acme.dev".to_owned()),
+    };
+    rt.update(|state, tx| state.apply_backend_event(BackendEvent::AuthInfoLoaded(info), tx));
+    frame(&mut rt);
+    let board = format!("{board} ({})", chord("mod+j").label());
+    assert_eq!(links(&rt), [loops, board.as_str(), docs]);
+}
+
+/// Catches a **Merge** button that hides the key of `task.merge` though the key acts on its pull
+/// request, and one that shows the key though it acts on another pull request, or on none.
+#[test]
+fn the_key_of_merge_shows_on_the_pull_request_that_it_merges() {
+    let (mut rt, _sent) = mount_scene("task-refresh-failed", (1360.0, 860.0), |state| {
+        let page = state.active_task.as_mut().expect("page");
+        let task = page.task.as_mut().expect("task");
+        let mut items = task.items.iter();
+        let mut second = items.find(|item| item.number == 188).expect("pull").clone();
+        second.number = 189;
+        second.item_key = "acme/core#189".to_owned();
+        task.items.push(second);
+        let mut check = page.merge.clone().expect("check");
+        page.merges.insert(188, check.clone());
+        check.pull_request = 189;
+        page.merges.insert(189, check);
+    });
+    let config = OperatorConfig {
+        keymap: json!({ "mod+j": "task.merge" }),
+        ..Default::default()
+    };
+    load(&mut rt, Ok(config));
+    let shows = |rt: &Runtime<AppState>, pull: u64| {
+        let key = format!("task-merge-btn-{pull}");
+        let label = shortcut_of(rt, &key);
+        assert!(
+            label.is_null() || label == chord("mod+j").label(),
+            "{label}"
+        );
+        !label.is_null()
+    };
+    let merges = |rt: &mut Runtime<AppState>| {
+        press(rt, shortcut('j'));
+        let page = rt.state.active_task.as_mut().expect("page");
+        let confirms = page.confirm_merge_pr.take();
+        rt.invalidate();
+        frame(rt);
+        confirms.map(|(pull, _)| pull)
+    };
+    assert_eq!([188, 189].map(|pull| shows(&rt, pull)), [true, false]);
+    assert_eq!(merges(&mut rt), Some(188));
+
+    let page = rt.state.active_task.as_mut().expect("page");
+    page.merges.get_mut(&188).expect("check").can.merge.allowed = false;
+    rt.invalidate();
+    frame(&mut rt);
+    assert_eq!([188, 189].map(|pull| shows(&rt, pull)), [false, true]);
+    assert_eq!(merges(&mut rt), Some(189));
+
+    let page = rt.state.active_task.as_mut().expect("page");
+    page.merging_pr = Some(188);
+    rt.invalidate();
+    frame(&mut rt);
+    assert!(!shows(&rt, 189));
+    assert_eq!(merges(&mut rt), None);
 }
 
 /// Catches a point of the chart that opens its task by itself.

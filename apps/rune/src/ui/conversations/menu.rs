@@ -218,15 +218,24 @@ const MENU_WIDTH: f32 = 208.0;
 const MENU_ICON: f32 = 14.0;
 
 /// Whether an open menu whose entries have the access keys `letters` uses `chord` itself, so that
-/// the chord runs no command.
+/// the chord runs no command. Rune leaves every other key to the commands.
 fn menu_takes(chord: &Chord, letters: &[char]) -> bool {
+    let shift = chord.has(ChordMod::Shift);
     is_plain(chord)
         && match chord.key() {
-            // Shift changes neither an access key nor the letter that starts a label.
-            ChordKey::Char(c) => c == ' ' || letters.contains(&c),
-            // Shift+F10 opens a context menu.
-            ChordKey::Function(n) => n == 10 && chord.has(ChordMod::Shift),
-            _ => true,
+            // These move the highlight or pick its entry, but not with Shift.
+            ChordKey::Up
+            | ChordKey::Down
+            | ChordKey::Home
+            | ChordKey::End
+            | ChordKey::PageUp
+            | ChordKey::PageDown
+            | ChordKey::Enter
+            | ChordKey::Char(' ') => !shift,
+            ChordKey::Tab | ChordKey::Escape => true,
+            // Shift doesn't change an access key.
+            ChordKey::Char(c) => letters.contains(&c),
+            _ => false,
         }
 }
 

@@ -82,6 +82,7 @@ pub(super) fn turn_memo_version(
     repo_scope.hash(&mut hasher);
     state.capabilities_revision.hash(&mut hasher);
     state.commands.keys_revision().hash(&mut hasher);
+    state.ui_url().hash(&mut hasher);
     state
         .shows_view(OperatorView::Configuration)
         .hash(&mut hasher);

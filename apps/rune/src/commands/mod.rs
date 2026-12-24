@@ -512,10 +512,26 @@ impl Commands {
     /// The chord to show for a command, or `None` when no key runs it. A chord bound without a
     /// target shows on the item of the page that it acts on.
     pub fn chord(&self, call: impl Into<CommandCall>) -> Option<Chord> {
-        let call = call.into();
-        self.keymap.chords(&call).next().or_else(|| {
+        self.chord_if_first(&call.into(), |call| {
+            page::is_first(&self.page.borrow(), call)
+        })
+    }
+
+    /// Like [`Self::chord`], for the control that has just supplied `call` to a page that is still
+    /// being built. While one item of the command is [held](page::Takes::Held), the page must hold
+    /// them all: this doesn't know the items after the control.
+    pub(crate) fn chord_of_supplied(&self, call: &CommandCall) -> Option<Chord> {
+        self.chord_if_first(call, page::is_first_supplied)
+    }
+
+    fn chord_if_first(
+        &self,
+        call: &CommandCall,
+        is_first: impl FnOnce(&CommandCall) -> bool,
+    ) -> Option<Chord> {
+        self.keymap.chords(call).next().or_else(|| {
             let chord = self.keymap.chords(&call.id.clone().into()).next()?;
-            page::is_first(&self.page.borrow(), &call).then_some(chord)
+            is_first(call).then_some(chord)
         })
     }
 

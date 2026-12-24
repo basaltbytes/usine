@@ -209,13 +209,13 @@ fn estimate_cell_width(inl: &Inline, font: TextStyle, ctx: &RenderCtx<'_>) -> f3
                     ReferencePlace::Cell,
                     "est",
                     0,
-                    ctx.commands,
+                    &ctx.state.commands,
                     ctx.theme,
                 )
                 .1
             }
             ResolvedReference::Run(run_ref) => {
-                build_run_chip(run_ref, "est", 0, ctx.commands, ctx.theme).1
+                build_run_chip(run_ref, "est", 0, &ctx.state.commands, ctx.theme).1
             }
             ResolvedReference::Label(label_ref) => {
                 build_label_chip(label_ref, "est", 0, ctx.theme).1
