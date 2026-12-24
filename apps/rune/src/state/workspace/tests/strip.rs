@@ -151,6 +151,19 @@ fn a_page_returns_with_its_draft_and_without_its_popovers() {
     let run_state = rt.state.active_run.as_ref().expect("the run");
     assert!(!run_state.usage_open);
     assert!(run_state.expanded_tools.contains("tool-1"));
+
+    let (mut rt, _rx) = open("task", 860.0, |_| {});
+    let task = rt.state.active_task.as_mut().expect("a task");
+    task.move_menu_open = true;
+    task.step_menu_run = Some("run-142".to_owned());
+    task.step_confirm_cancel = Some("run-142".to_owned());
+    task.body_expanded = true;
+    run(&mut rt, "tab.open:nav.board:core");
+    press(&mut rt, shortcut('1'));
+    let task = rt.state.active_task.as_ref().expect("the task");
+    assert!(!task.move_menu_open);
+    assert!(task.step_menu_run.is_none() && task.step_confirm_cancel.is_none());
+    assert!(task.body_expanded);
 }
 
 /// Catches a menu item that opens the conversation in the place of the page on screen.

@@ -68,19 +68,30 @@ fn a_failed_board_and_a_failed_run_keep_their_errors_behind_another_tab() {
     assert_eq!(rt.state.refresh.warning(), Some("Project not found"));
 }
 
-/// Catches the conversation of the supervisor panel on the page of another tab.
+/// Catches the conversation of the supervisor panel, or its draft, on the page of another tab.
 #[test]
 fn the_supervisor_panel_leaves_the_conversation_of_a_tab() {
     let (mut rt, _rx) = open("conversations", 860.0, |_| {});
+    let mut other = rt.state.active_conversation.clone().expect("conv-1");
+    other.conversation.id = "conv-2".to_owned();
     run(&mut rt, "conversation.open:conv-1");
     run(&mut rt, "tab.open:nav.overview");
     run(&mut rt, "supervisor.open:conv-2");
     let shown = |rt: &Runtime<AppState>| rt.state.conversation_ui.selected_conversation_id.clone();
     assert_eq!(shown(&rt).as_deref(), Some("conv-2"));
+    apply(&mut rt, BackendEvent::ConversationLoaded(other.clone()));
+    click(&mut rt, "panel-conv-composer-input");
+    rt.paste("Two words");
+    settle(&mut rt);
 
     press(&mut rt, shortcut('1'));
     assert_eq!(rt.state.page_conversation(), Some("conv-1"));
     assert!(!rt.state.conversation_panel.open);
+    assert!(!on_screen(&rt, "Two words"));
+    press(&mut rt, shortcut('2'));
+    run(&mut rt, "supervisor.open:conv-2");
+    apply(&mut rt, BackendEvent::ConversationLoaded(other));
+    assert!(on_screen(&rt, "Two words"));
 }
 
 /// Catches a run in a tab whose read moves the drawer of another run.
