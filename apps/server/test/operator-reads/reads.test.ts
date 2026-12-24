@@ -1,14 +1,26 @@
-// @module-tag timing
-import { it } from "@effect/vitest";
-import { Effect } from "effect";
-import { checkReads } from "./fixture.ts";
+import { it, layer } from "@effect/vitest";
+import { checkHistory, checkOverview, operatorReads } from "./fixture.ts";
+import { checkReadTools, TOOL_CHECKS } from "./tools.ts";
 
-it.live.each([
-  {
-    fixture:
-      "keeps 300 done tasks and 837 runs below 1 MB, and reads every card, run, and item text through the operator tools in results that fit one tool result",
-    initialItems: 301,
-    openRuns: 1,
-    history: true,
-  },
-])("$fixture", (fixture) => checkReads(fixture).pipe(Effect.asVoid), 120_000);
+const size = { initialItems: 301, openRuns: 1, history: true };
+// The shared instance starts an HTTP server.
+const options = { tags: ["timing"] };
+
+layer(operatorReads(size), { excludeTestServices: true })((it) => {
+  it.effect("keeps 300 done tasks and 837 runs below 1 MB", () => checkOverview(size), options);
+
+  it.effect(
+    "holds each run with its own item's event, prompt, and close time",
+    checkHistory,
+    options,
+  );
+
+  for (const { reads, tools, check } of TOOL_CHECKS)
+    it.effect(
+      `reads ${reads} through the operator tools in results that fit one tool result`,
+      () => check(tools),
+      options,
+    );
+});
+
+it.effect("calls every read tool, or says why not", () => checkReadTools);
