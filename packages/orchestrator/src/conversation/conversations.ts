@@ -34,6 +34,7 @@ import {
   restartTurn,
   resumePoint,
   type RunningTurn,
+  type SessionRestart,
   startTurn,
   succeedTurn,
   type Turn,
@@ -231,13 +232,16 @@ export const conversationsLayer = Layer.effect(
     /**
      * Runs `running` on the instance's supervisor placement with the member's access and passes each
      * session event to `observe`. A turn that starts a new harness session after earlier messages
-     * sends them again, and runs `markRestarted` before the session starts. Returns the answer and the
-     * source that the turn read. Interrupting it stops the session and releases its seat.
+     * sends them again: it runs `recordRestart` before the session opens, and again once the harness
+     * reports the session. Returns the answer and the source that the turn read. Interrupting it
+     * stops the session and releases its seat.
      */
     const execute = (
       record: ConversationRecord,
       running: RunningTurn,
-      markRestarted: Effect.Effect<void, ConversationStoreError | TurnConflict>,
+      recordRestart: (
+        restarted: SessionRestart,
+      ) => Effect.Effect<void, ConversationStoreError | TurnConflict>,
       observe: (event: AgentSessionEvent) => Effect.Effect<void>,
     ) =>
       Effect.gen(function* () {
@@ -335,24 +339,44 @@ export const conversationsLayer = Layer.effect(
         const saved = seat.restored ? resume.session : Option.none();
         const earlier = Option.isSome(saved) ? [] : earlierMessages(record, running);
         const replay = yield* earlierPart(earlier);
-        if (Option.isSome(replay)) {
-          yield* Effect.logInfo("Sending the earlier messages to a new supervisor session", {
-            conversation: conversation.id,
-            turn: running.id,
-            sent: replay.value.sent,
-            leftOut: replay.value.leftOut,
-          });
-          yield* markRestarted.pipe(
+        const storeRestart = (restarted: SessionRestart) =>
+          recordRestart(restarted).pipe(
             Effect.tapError((error) =>
               Effect.logError("The turn's new session could not be recorded", {
                 conversation: conversation.id,
                 turn: running.id,
+                restarted,
                 error: error._tag,
               }),
             ),
+          );
+        if (Option.isSome(replay)) {
+          const { sent, leftOut } = replay.value;
+          yield* Effect.annotateCurrentSpan({ earlierSent: sent, earlierLeftOut: leftOut });
+          yield* Effect.logInfo("Starting a new supervisor session with the earlier messages", {
+            conversation: conversation.id,
+            turn: running.id,
+            sent,
+            leftOut,
+          });
+          yield* storeRestart("starting").pipe(
             Effect.mapError(() => stopped("usine couldn't record the turn's new session.")),
           );
         }
+        /** Records the new session when the harness reports it, then passes the event on. */
+        const observeRestart = Option.match(replay, {
+          onNone: () => observe,
+          onSome:
+            ({ sent }) =>
+            (event: AgentSessionEvent) =>
+              event._tag === "SessionStarted"
+                ? storeRestart(sent === 0 ? "omitted" : "replayed").pipe(
+                    // The write that ends the turn stores the record again.
+                    Effect.ignore,
+                    Effect.andThen(observe(event)),
+                  )
+                : observe(event),
+        });
         const reply = yield* member
           .run(
             SupervisorTurn.make({
@@ -367,7 +391,7 @@ export const conversationsLayer = Layer.effect(
               }),
               attachments,
             }),
-            observe,
+            observeRestart,
           )
           .pipe(
             Effect.provide(harnesses),
@@ -453,16 +477,14 @@ export const conversationsLayer = Layer.effect(
           Effect.andThen(isUsage(event) ? Ref.set(seen, Option.some(event)) : Effect.void),
         );
       const latest = yield* Ref.make(started);
-      const restarted = restartTurn(started);
-      // Uninterruptible, so that a cancel ends the turn as the store holds it.
-      const markRestarted = store
-        .transition(started, restarted)
-        .pipe(
-          Effect.andThen(Ref.set(latest, restarted)),
+      // `latest` changes before the store does, so a cancel or a failure during the write still
+      // ends the turn with the record.
+      const recordRestart = (restarted: SessionRestart) =>
+        Ref.updateAndGet(latest, (turn) => restartTurn(turn, restarted)).pipe(
+          Effect.flatMap((turn) => store.transition(started, turn)),
           Effect.andThen(notify(conversation)),
-          Effect.uninterruptible,
         );
-      const outcome = yield* execute(record, started, markRestarted, observe).pipe(
+      const outcome = yield* execute(record, started, recordRestart, observe).pipe(
         // A defect ends this turn as failed, and the worker goes on with the next queued turn.
         Effect.catchDefect((defect) => {
           const { error, ...fields } = causeFields(Cause.die(defect));

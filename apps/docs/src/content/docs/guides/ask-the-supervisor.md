@@ -30,7 +30,13 @@ Each turn continues the harness session that the previous turn saved. When no sa
 
 The supervisor reads each earlier message with its author, and each earlier answer. It doesn't read the results of earlier tool calls or the content of earlier attachments, only the attachments' names. If a later turn needs one of those files, attach it again.
 
-usine sends the newest messages, up to 100,000 characters in total, and tells the supervisor how many older messages it left out.
+usine sends the newest messages, up to 100,000 characters in total, and tells the supervisor how many older messages it left out. If the latest earlier message alone is longer than that, usine sends none of them, and the line says so:
+
+> The supervisor started a new session without the earlier messages, because the latest one is too long to send again.
+
+If the turn fails or you stop it before the new session is confirmed, the line says that the earlier messages might not have been sent:
+
+> The turn ended before the supervisor confirmed its new session. Earlier messages might not have been sent again.
 
 ## Attach images and files
 

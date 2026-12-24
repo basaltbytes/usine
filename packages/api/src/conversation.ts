@@ -106,7 +106,7 @@ export const TurnView = Schema.Struct({
   state: TurnState,
   /**
    * What a client shows above the turn, such as that the supervisor started a new session and
-   * read the earlier messages again; null for most turns.
+   * whether it got the earlier messages again; null for most turns.
    */
   notice: Schema.NullOr(CatalogMessage),
 }).annotate({ title: "Turn" });

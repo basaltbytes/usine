@@ -60,10 +60,11 @@ import {
 } from "./events/fixture.ts";
 import { memoryPermissionStoreLayer } from "../../src/conversation/permissions/memory.ts";
 import { Permissions } from "../../src/conversation/permissions/permissions.ts";
+import { turnView } from "../../src/conversation/projection.ts";
 import { ConversationStore } from "../../src/conversation/store.ts";
 import { supervisorPlacementLayer } from "../../src/supervisor-placement.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
-import { available, brain, queueLog, seat, script } from "./harness.ts";
+import { available, brain, earlierOf, queueLog, seat, script } from "./harness.ts";
 import {
   ada,
   as,
@@ -419,11 +420,18 @@ describe("conversations with the supervisor", () => {
             ["supervisor", "answered after restart"],
           ],
         );
+        assert.deepStrictEqual(
+          done.turns.map((turn) => turnView(turn).notice?.code),
+          [undefined, "conversation.session_restarted"],
+        );
       }).pipe(asOperator, Effect.provide(after.layer));
       assert.deepStrictEqual(
         after.starts.map(({ _tag }) => _tag),
         ["StartPrompt"],
       );
+      // The home was restored, but no turn saved a session in it.
+      const earlier = yield* earlierOf(after.observed[0]?.message ?? "");
+      assert.deepStrictEqual(earlier, [{ role: "member", author: "ada", text: "Long question" }]);
     }).pipe(Effect.scoped),
   );
 
@@ -630,7 +638,7 @@ describe("conversations with the supervisor", () => {
               : failed?._tag,
             lost,
           );
-          assert.isTrue(done.turns[1]?.restarted, "the failed turn still says that it restarted");
+          assert.strictEqual(done.turns[1]?.restarted, "replayed");
           assert.deepStrictEqual(
             done.messages.map(({ role }) => role),
             ["member", "supervisor", "member"],

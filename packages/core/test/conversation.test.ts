@@ -23,6 +23,7 @@ import {
   AttachmentId,
   AttachmentUpload,
   bodyText,
+  cancelTurn,
   ConversationId,
   defaultFormat,
   failTurn,
@@ -212,20 +213,46 @@ it("resumes from the last saved session with the usage of the last ended turn", 
   assert.deepStrictEqual(resumePoint([]), { session: Option.none(), usage: Option.none() });
 });
 
-it.effect("keeps the record of a new harness session when the turn fails and is stored", () =>
+it.effect("keeps the record of a new harness session through its end and storage", () =>
   Effect.gen(function* () {
     const codec = Schema.toCodecJson(Turn);
     const started = running("t1", 1);
     const failure = TurnError.make({ message: "The harness did not start" });
     for (const [turn, restarted] of [
-      [restartTurn(started), true],
+      [restartTurn(started, "starting"), "starting"],
+      [restartTurn(started, "replayed"), "replayed"],
+      [restartTurn(started, "omitted"), "omitted"],
+      // A turn stored before turns had the record.
       [started, undefined],
-    ] as const) {
-      const failed = failTurn(turn, at(2), failure, usage(10));
-      const stored = yield* Schema.encodeEffect(codec)(failed);
-      const restored = yield* Schema.decodeEffect(codec)(stored);
-      assert.strictEqual(restored.restarted, restarted);
-      assert.deepStrictEqual(restored, failed);
+    ] as const)
+      for (const next of [
+        turn,
+        failTurn(turn, at(2), failure, usage(10)),
+        cancelTurn(turn, at(2), OperatorLogin.make("ada"), usage(10)),
+      ]) {
+        const stored = yield* Schema.encodeEffect(codec)(next);
+        const restored = yield* Schema.decodeEffect(codec)(stored);
+        assert.strictEqual(restored.restarted, restarted);
+        assert.deepStrictEqual(restored, next);
+      }
+  }),
+);
+
+it.effect("refuses the record of a new harness session on a turn that never started", () =>
+  Effect.gen(function* () {
+    const codec = Schema.toCodecJson(Turn);
+    const { turn: queued } = posted(post("t1", 1), MessageSequence.make(1));
+    const canceled = cancelTurn(queued, at(2), OperatorLogin.make("ada"), Option.none());
+    for (const turn of [queued, canceled]) {
+      assert.throws(() => Turn.make({ ...turn, restarted: "starting" }));
+      const stored = yield* Schema.encodeEffect(codec)(turn).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.Json))),
+      );
+      const refused = yield* Schema.decodeEffect(codec)({
+        ...stored,
+        restarted: "starting",
+      }).pipe(Effect.flip);
+      assert.include(refused.message, "A turn that never started");
     }
   }),
 );

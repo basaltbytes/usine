@@ -18,7 +18,7 @@ import {
   TokenCount,
 } from "@usine/core/agent/session";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { Deferred, Effect, Logger, Option, Schema, Stream } from "effect";
+import { Deferred, Effect, Logger, Option, Ref, Schema, Stream } from "effect";
 
 const container = { runtime: "docker", name: "test-container" };
 export const seat = SupervisorSeat.make({
@@ -152,6 +152,40 @@ export const script = (answer: string, gate = Option.none<Deferred.Deferred<void
   gate,
   dies: false,
 });
+
+const EarlierLine = Schema.fromJsonString(
+  Schema.Struct({
+    role: Schema.String,
+    author: Schema.optionalKey(Schema.String),
+    text: Schema.String,
+    attachments: Schema.String.pipe(Schema.Array, Schema.optionalKey),
+  }),
+);
+
+/** The messages in the earlier part of `prompt`, oldest first. */
+export const earlierOf = (prompt: string) => {
+  const lines = prompt.split("\n");
+  return Effect.forEach(
+    lines.slice(
+      lines.indexOf("<usine-earlier-messages>") + 1,
+      lines.indexOf("</usine-earlier-messages>"),
+    ),
+    (line) => Schema.decodeEffect(EarlierLine)(line),
+  );
+};
+
+/** A placement whose saved session is missing at the turn numbered `lost`. */
+export const losingSession = (lost: number) =>
+  Effect.gen(function* () {
+    const opened = yield* Ref.make(0);
+    return {
+      ...available,
+      open: () =>
+        Ref.updateAndGet(opened, (count) => count + 1).pipe(
+          Effect.map((count) => SupervisorSeat.make({ ...seat, restored: count !== lost })),
+        ),
+    } satisfies SupervisorPlacementService;
+  });
 
 /** Collects what the service logs for each message it queues. */
 export const queueLog = () => {
