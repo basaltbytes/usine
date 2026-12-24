@@ -32,7 +32,7 @@ import {
   PullRequest,
   type StepResultFact,
 } from "./result.ts";
-import { type PullRequestHarvest, timedReads, verificationOutcome } from "./verification.ts";
+import { type PullRequestHarvest, timedReads, verifyPushed } from "./verification.ts";
 
 /** The fields of `RunSpec` that harvesting reads. */
 export type HarvestSpec = Pick<
@@ -663,7 +663,7 @@ const harvestPullRequests = Effect.fn("StepResult.harvestPullRequests")(function
     item: Option.getOrNull(Option.map(decodePayloadItem(spec.payload), ({ number }) => number)),
   });
   return yield* spec.requiresCi
-    ? verificationOutcome(spec, verifyBranch(spec, timedReads(spec, run)))
+    ? verifyPushed(spec, run, verifyBranch(spec, timedReads(spec, run)))
     : enrichment(spec, "Pull request", findPullRequests(spec, run), []).pipe(
         Effect.map((pullRequests) => Result.succeed(pullRequests)),
       );

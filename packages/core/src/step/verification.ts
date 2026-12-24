@@ -1,4 +1,4 @@
-import { Clock, Duration, Effect, Exit, Result, Schema } from "effect";
+import { Array as Arr, Clock, Duration, Effect, Exit, Option, Result, Schema } from "effect";
 import {
   describeUnverifiedHandoff,
   GitReadFailed,
@@ -7,7 +7,8 @@ import {
 } from "../ci.ts";
 import { retryTransient } from "../retry.ts";
 import type { HarvestCommand, HarvestSpec } from "./harvest.ts";
-import type { PullRequest } from "./result.ts";
+import { mergedBaseOf } from "./base-merge.ts";
+import { PullRequest } from "./result.ts";
 
 /** The fields that name the Attempt in the verification's logs. */
 type VerificationSpec = Pick<HarvestSpec, "attemptId" | "repository">;
@@ -54,7 +55,7 @@ const isUnretriedRead = Schema.is(Schema.Union([GitReadFailed, VerificationTimed
  * with `VerificationTimedOut` if the last try doesn't finish.
  */
 // Stryker disable next-line StringLiteral: The span name only labels traces of the verification.
-export const verificationOutcome = Effect.fn("StepResult.verificationOutcome")(function* (
+const verificationOutcome = Effect.fn("StepResult.verificationOutcome")(function* (
   spec: VerificationSpec,
   verification: Effect.Effect<ReadonlyArray<PullRequest>, UnverifiedHandoff>,
 ): Effect.fn.Return<PullRequestHarvest> {
@@ -97,4 +98,28 @@ export const verificationOutcome = Effect.fn("StepResult.verificationOutcome")(f
       }),
     ),
   );
+});
+
+/**
+ * Runs `verification` as `verificationOutcome` does. Returns its pull requests with the base branch
+ * commit that their head merged, if the Run only merged the base branch.
+ */
+// Stryker disable next-line StringLiteral: The span name only labels traces of the verification.
+export const verifyPushed = Effect.fn("StepResult.verifyPushed")(function* <
+  E extends { readonly _tag: string; readonly message: string },
+>(
+  spec: HarvestSpec,
+  run: HarvestCommand<E>,
+  verification: Effect.Effect<ReadonlyArray<PullRequest>, UnverifiedHandoff>,
+): Effect.fn.Return<PullRequestHarvest> {
+  // Stryker disable next-line ObjectLiteral: The annotations only label traces of the verification.
+  yield* Effect.annotateCurrentSpan({ attemptId: spec.attemptId, repository: spec.repository });
+  const verified = yield* verificationOutcome(spec, verification);
+  if (Result.isFailure(verified)) return verified;
+  // Every verified pull request has the checkout's HEAD as its head.
+  const head = Option.flatMap(Arr.head(verified.success), (pr) => pr.head);
+  const mergedBase = yield* Effect.transposeOption(
+    Option.map(head, (sha) => mergedBaseOf(spec, run, sha)),
+  ).pipe(Effect.map(Option.flatten));
+  return Result.succeed(verified.success.map((pr) => PullRequest.make({ ...pr, mergedBase })));
 });

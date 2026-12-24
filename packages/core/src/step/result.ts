@@ -34,6 +34,13 @@ export class PullRequest extends Schema.TaggedClass<
   head: Schema.OptionFromOptionalKey(CommitSha).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
+  /**
+   * The newest base branch commit that the pushed head merged, when the Run added only merges of
+   * the base branch. `None` for any other push, and when CI doesn't decide the Run.
+   */
+  mergedBase: Schema.OptionFromOptionalKey(CommitSha).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
 }) {}
 
 /**

@@ -21,8 +21,17 @@ export class BaseBranchFailsRefund extends Schema.TaggedClass<
   checks: Schema.NonEmptyArray(ObservedCheckName),
 }) {}
 
+/** The run added only merges of the base branch to the pull request that started it. */
+export class BaseMergeRefund extends Schema.TaggedClass<
+  BaseMergeRefund,
+  Brand.Brand<"@usine/core/cycle-budget/BaseMergeRefund">
+>()("BaseMergeRefund", {
+  /** The newest base branch commit that the run merged. */
+  base: CommitSha,
+}) {}
+
 /** Why a reservation is excluded from the cycle budget. */
-export const CycleRefund = Schema.Union([OutcomeRefund, BaseBranchFailsRefund]);
+export const CycleRefund = Schema.Union([OutcomeRefund, BaseBranchFailsRefund, BaseMergeRefund]);
 export type CycleRefund = typeof CycleRefund.Type;
 
 /** The maximum number of Runs one Loop can open for an Item between operator resets. */

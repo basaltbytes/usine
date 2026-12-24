@@ -3,12 +3,13 @@ import { Effect, Schema } from "effect";
 import { CycleBudgetAsk, CycleLimit, CycleRefund, LoopCycleCount } from "../src/cycle-budget.ts";
 
 describe("cycle budget boundaries", () => {
-  it.effect("preserves the outcome or base commit and failed checks in a stored refund", () =>
+  it.effect("preserves the outcome, failed checks, or base commit in a stored refund", () =>
     Effect.gen(function* () {
       const base = "a".repeat(40);
       for (const stored of [
         { _tag: "OutcomeRefund", outcome: "head-moved" },
         { _tag: "BaseBranchFailsRefund", base, checks: ["test (web)", "lint"] },
+        { _tag: "BaseMergeRefund", base },
       ] as const) {
         const refund = yield* Schema.decodeEffect(CycleRefund)(stored);
         const encoded = yield* Schema.encodeEffect(CycleRefund)(refund);
