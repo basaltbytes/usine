@@ -72,9 +72,11 @@ impl ThemedOverlay for Popover {
 }
 
 impl ThemedOverlay for Menu {
+    /// Insets the rows from the surface, so that the lit row is a rounded shape inside it.
     fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>) {
         let start = overlays.len();
-        self.build_overlay(&theme.overlay_kit(), overlays);
+        self.padding(4.0)
+            .build_overlay(&theme.overlay_kit(), overlays);
         if let Some(surface) = overlays[start..].last_mut() {
             surface.set_border(1.0, theme.colors.border_overlay);
         }

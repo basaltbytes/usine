@@ -301,6 +301,12 @@ pub enum BackendEvent {
         conversation_id: String,
         archived: bool,
     },
+    /// The request to set a conversation's archive to `archived` did not reach the server, or the
+    /// server refused it.
+    ConversationArchiveFailed {
+        conversation_id: String,
+        archived: bool,
+    },
     ConversationTurnCancelFailed {
         conversation_id: String,
         turn_id: String,

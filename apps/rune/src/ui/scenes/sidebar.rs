@@ -151,6 +151,12 @@ pub(super) fn conversation_menu(state: &mut AppState) {
     });
 }
 
+/// The pointer on a conversation, whose row shows its archive button.
+pub(super) fn conversation_hover(state: &mut AppState) {
+    tree(state);
+    rune::scene_hover("nav-conversation-conv-2");
+}
+
 /// The unread conversations of one project, with the filter menu open.
 pub(super) fn conversations_filtered(state: &mut AppState) {
     tree(state);

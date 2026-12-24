@@ -167,15 +167,17 @@ Select your account at the bottom of the sidebar to open **Tokens**, **Connectio
 
 ### Archive and filter conversations
 
-To take a conversation out of your lists, right-click it in the sidebar or the supervisor inbox and select **Archive**. The conversation is archived only for you and marked read. When someone posts a message or a later turn fails, it returns to your lists. To return it yourself, turn on the **Archived** filter, right-click the conversation, and select **Unarchive**.
+To take a conversation out of your lists, hover over it in the sidebar and select the archive button, or right-click it in the sidebar or the supervisor inbox and select **Archive**. The conversation leaves the lists at once, and returns with an error if the server refuses. It is archived only for you and marked read. When someone posts a message or a later turn fails, it returns to your lists. To return it yourself, turn on the **Archived** filter, right-click the conversation, and select **Unarchive**.
 
-To filter the conversations, hover over **Conversations** in the sidebar and select the filter button, or select it in the supervisor inbox:
+The same menu has **Open** and **Copy link**, which copies the conversation's address in the web UI. While the menu is open, press the letter beside an entry to select it.
+
+To filter the conversations, select the filter button beside **Conversations** in the sidebar or in the supervisor inbox:
 
 - **Unread** lists only unread conversations.
 - **Archived** lists only archived conversations.
 - **All projects**, **Instance**, or a project's name sets which scope to list.
 
-Filters combine and apply to both lists. In the sidebar, **Conversations** then lists the five most recent matches, and **Show more** lists 20 more of them. While one is on, the button stays visible in the accent color. The open conversation stays listed. The app clears the filters when you switch connections or restart it.
+Filters combine and apply to both lists. In the sidebar, **Conversations** then lists the five most recent matches, and **Show more** lists 20 more of them. While one is on, the button uses the accent color, and **Clear filters** in its menu turns them all off. Under **Unread**, a conversation you open stays listed until you change the filters. The app clears the filters when you switch connections or restart it.
 
 ### Read the status bar
 
@@ -346,7 +348,9 @@ These commands work on any page where they apply:
 | `conversation.new-instance` | Start a conversation that belongs to no project | None |
 | `conversation.refresh`, `conversation.show-more` | Reload the conversations in the sidebar, or list 20 more | None |
 | `conversation.archive[:<conversation ID>]`, `conversation.unarchive[:<conversation ID>]` | Archive a conversation, or return it to your lists. Without an ID, the command acts on the open conversation. | None |
+| `conversation.copy-link[:<conversation ID>]` | Copy the address of a conversation in the web UI. Without an ID, the command acts on the open conversation. | None |
 | `conversation.toggle-filter:unread`, `conversation.toggle-filter:archived` | Turn a filter of the conversations on or off | None |
+| `conversation.clear-filters` | Turn off every filter of the conversations | None |
 | `conversation.filter-project:all`, `conversation.filter-project:instance`, `conversation.filter-project:<project>` | List the conversations of every scope, of the instance, or of a project. For a project whose ID is `all` or `instance`, use `project:all` or `project:instance` as the target. | None |
 | `history.open:agent/<agent>`, `history.open:worker/<worker>` | Open the history of an agent or worker | None |
 | `sidebar.fold:<group>`, `sidebar.unfold:<group>` | Fold or unfold a sidebar group: `running`, `conversations`, `agents`, `workers`, or `project:<project>` | None |

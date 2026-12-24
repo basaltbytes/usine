@@ -20,6 +20,7 @@ import { PromptInput } from "~/components/conversations/prompt-input";
 import { TimelineEmpty, TurnMessages } from "~/components/conversations/timeline";
 import { ConversationUsage } from "~/components/conversations/usage";
 import { useMember, useReadOnlyReason, useScopeName } from "~/hooks/use-conversation-access";
+import { useConversationFilter } from "~/components/conversations/filter/provider";
 import { useMarkRead } from "~/hooks/use-mark-read";
 import { type Draft, draftText, messageBody } from "~/lib/conversations/attachments";
 import { conversationApi, rejectionMessage } from "~/lib/api";
@@ -102,7 +103,8 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
   const member = useMember();
   const readOnly = useReadOnlyReason(record.conversation.scope);
   const events = useQuery(conversationEventsQuery(queryClient, id));
-  useMarkRead(id, record);
+  const { keepRead } = useConversationFilter();
+  useMarkRead(id, record, keepRead);
   const [draft, setDraft] = useState("");
   const timeline = conversationTimeline(record, events.data ?? []);
   const refresh = () =>

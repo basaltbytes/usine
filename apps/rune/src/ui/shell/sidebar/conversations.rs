@@ -28,14 +28,9 @@ pub(super) fn section(state: &AppState) -> El {
             .key("nav-start-conversation")
     });
     let filter = menu::filter_button(state, ConversationList::Sidebar, ControlSize::Small);
-    let section = Section::new(CONVERSATIONS, "Conversations");
-    let section = if menu::pins_filter(state, ConversationList::Sidebar) {
-        section.pinned_action(filter)
-    } else {
-        section.action(Some(filter))
-    };
-    section
+    Section::new(CONVERSATIONS, "Conversations")
         .action(start)
+        .pinned_action(filter)
         .unread(has_unread(&state.conversations))
         .build(state, theme, || {
             if state.conversation_ui.inbox_error.is_some() {
@@ -126,8 +121,13 @@ fn conversation_row(
             row.icon(&icons::CONVERSATIONS)
         };
     }
+    let trailing = match menu::archive_button(entry, ConversationList::Sidebar, theme) {
+        Some(archive) => menu::swap_on_hover(trailing, archive),
+        None => trailing,
+    };
     let row = row
         .selected(selected)
+        .lit(menu::row_menu_open(state, &id))
         .trailing(trailing)
         .description(description)
         .build(key, theme, ids::CONVERSATION_OPEN.on(id));

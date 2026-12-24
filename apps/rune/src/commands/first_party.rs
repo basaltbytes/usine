@@ -390,6 +390,21 @@ fn row_commands() -> Vec<Command> {
         .available(AppState::shows_conversations),
         archives(ids::CONVERSATION_ARCHIVE, "Archive", true),
         archives(ids::CONVERSATION_UNARCHIVE, "Unarchive", false),
+        Command::on_target(ids::CONVERSATION_COPY_LINK, |s, conversation, tx| {
+            if let Some(link) = s.conversation_link(conversation) {
+                tx.copy(link);
+                s.push_toast_tx("Link copied", false, tx);
+            }
+        })
+        .default_target(AppState::commanded_conversation_listed)
+        .titled(|_| "Copy link".into())
+        .section(Section::Page)
+        .available(|s| s.shows_conversations() && s.server.url.is_some()),
+        Command::new(ids::CONVERSATION_CLEAR_FILTERS, "Clear filters", |s, _| {
+            s.clear_conversation_filters();
+        })
+        .subtitle(FILTER_LABEL)
+        .available(|s| s.shows_conversations() && s.conversation_ui.filter.is_on()),
         Command::on_target(ids::CONVERSATION_TOGGLE_FILTER, |s, filter, _| {
             s.toggle_conversation_filter(filter)
         })

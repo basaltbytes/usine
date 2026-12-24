@@ -1,6 +1,6 @@
 //! The filters of the conversation lists, and the menu of one of their rows.
 
-use rune::{El, PointerPress, Tx, icon};
+use rune::{El, Icon, PointerPress, Tx, el, icon, row};
 use rune_kit::{
     ControlSize, IconButton, IconButtonVariant, Menu, MenuItem, Placement, context_menu,
 };
@@ -9,6 +9,7 @@ use usine_rune_core::api::types::ConversationListEntry;
 use crate::commands::{CommandCall, CommandId, ids};
 use crate::state::{AppState, ConversationFilter, ConversationList, ConversationMenu, ScopeFilter};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::repository_mark_with_pixels;
 use crate::ui::markdown::sanitize_key_segment;
 
 pub(crate) const FILTER_LABEL: &str = "Filter conversations";
@@ -31,11 +32,6 @@ fn filter_key(list: ConversationList) -> &'static str {
         ConversationList::Sidebar => "nav-filter-conversations",
         ConversationList::Inbox => "panel-conv-filter",
     }
-}
-
-/// Whether the filter button of `list` has to stay on screen.
-pub(crate) fn pins_filter(state: &AppState, list: ConversationList) -> bool {
-    state.conversation_ui.filter.is_on() || filter_open(state, list)
 }
 
 fn filter_open(state: &AppState, list: ConversationList) -> bool {
@@ -70,11 +66,26 @@ pub(crate) fn filter_button(state: &AppState, list: ConversationList, size: Cont
         .shrink_by(0.0)
 }
 
-/// The command that a row's menu offers. A credential without a member has no archive.
-fn archive_entry(entry: &ConversationListEntry) -> Option<(&'static str, CommandId)> {
+/// What a row offers for the archive of its conversation. A credential without a member has no
+/// archive.
+struct ArchiveEntry {
+    label: &'static str,
+    glyph: &'static Icon,
+    command: CommandId,
+}
+
+fn archive_entry(entry: &ConversationListEntry) -> Option<ArchiveEntry> {
     Some(match entry.archived? {
-        true => ("Unarchive", ids::CONVERSATION_UNARCHIVE),
-        false => ("Archive", ids::CONVERSATION_ARCHIVE),
+        true => ArchiveEntry {
+            label: "Unarchive",
+            glyph: &icons::UNARCHIVE,
+            command: ids::CONVERSATION_UNARCHIVE,
+        },
+        false => ArchiveEntry {
+            label: "Archive",
+            glyph: &icons::ARCHIVE,
+            command: ids::CONVERSATION_ARCHIVE,
+        },
     })
 }
 
@@ -82,23 +93,78 @@ fn row_menu_key(id: &str) -> String {
     format!("conversation-menu-{}", sanitize_key_segment(id))
 }
 
+/// Whether the menu of this conversation's row is open. The row stays lit under it.
+pub(crate) fn row_menu_open(state: &AppState, conversation_id: &str) -> bool {
+    matches!(&state.conversation_ui.menu, Some(ConversationMenu::Row { id, .. }) if id == conversation_id)
+}
+
+/// The button that archives a row's conversation, or returns it to the lists, in one press.
+pub(crate) fn archive_button(
+    entry: &ConversationListEntry,
+    list: ConversationList,
+    theme: &UsineTheme,
+) -> Option<El> {
+    let archive = archive_entry(entry)?;
+    let id = entry.conversation.id.clone();
+    let key = format!("{}-archive-{}", filter_key(list), sanitize_key_segment(&id));
+    let call = archive.command.on(id);
+    let button = IconButton::new(archive.glyph)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .label(archive.label)
+        .help(archive.label)
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            s.run_command(call.clone(), tx);
+        })
+        .build(&theme.kit)
+        .key(key);
+    Some(button)
+}
+
+/// Shows `action` in the place of `rest` while the pointer or the keyboard is on the row, which
+/// has to be a hover group.
+pub(crate) fn swap_on_hover(rest: El, action: El) -> El {
+    row()
+        .min_w(HOVER_ACTION)
+        .h(HOVER_ACTION)
+        .center_y()
+        .justify_end()
+        .shrink_by(0.0)
+        .child(rest.group_opacity(1.0, 0.0))
+        .child(
+            row()
+                .pin(None, Some(0.0), Some(0.0), Some(0.0))
+                .center()
+                .child(action)
+                .group_opacity(0.0, 1.0),
+        )
+}
+
+/// The side of a small icon button.
+const HOVER_ACTION: f32 = 24.0;
+
 /// Opens the menu of `entry` on a secondary press of its row, and offers the menu's entry to
 /// assistive technology.
 pub(crate) fn with_menu(row: El, entry: &ConversationListEntry, theme: &UsineTheme) -> El {
-    let Some((label, command)) = archive_entry(entry) else {
-        return row;
-    };
     let id = entry.conversation.id.clone();
     let key = row_menu_key(&id);
-    let call = command.on(id.clone());
-    let row = row
-        .a11y_action("archive", label, move |s: &mut AppState, tx: &mut Tx| {
-            s.run_command(call.clone(), tx);
-        })
-        .on_secondary_press(move |s: &mut AppState, at: PointerPress, _: &mut Tx| {
-            let id = id.clone();
-            s.conversation_ui.menu = Some(ConversationMenu::Row { id, at });
-        });
+    let row = match archive_entry(entry) {
+        Some(archive) => {
+            let call = archive.command.on(id.clone());
+            row.a11y_action(
+                "archive",
+                archive.label,
+                move |s: &mut AppState, tx: &mut Tx| {
+                    s.run_command(call.clone(), tx);
+                },
+            )
+        }
+        None => row,
+    };
+    let row = row.on_secondary_press(move |s: &mut AppState, at: PointerPress, _: &mut Tx| {
+        let id = id.clone();
+        s.conversation_ui.menu = Some(ConversationMenu::Row { id, at });
+    });
     context_menu(key, row, None)
         .build_trigger(&theme.kit)
         .w_full()
@@ -116,51 +182,156 @@ pub(crate) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
                 .conversations
                 .iter()
                 .find(|e| e.conversation.id == *id);
-            let Some((label, command)) = entry.and_then(archive_entry) else {
+            let Some(entry) = entry else {
                 return;
             };
-            context_menu(row_menu_key(id), rune::el(), Some(*at)).item(
-                MenuItem::new(label).key("archive").on_select_tx(
-                    move |s: &mut AppState, tx: &mut Tx| {
-                        if let Some(ConversationMenu::Row { id, .. }) =
-                            s.conversation_ui.menu.take()
-                        {
-                            s.run_command(command.clone().on(id), tx);
-                        }
-                    },
-                ),
-            )
+            row_menu(state, entry, *at)
         }
         None => return,
     };
-    menu.on_close(|s: &mut AppState| s.conversation_ui.menu = None)
+    menu.min_width(MENU_WIDTH)
+        .on_close(|s: &mut AppState| s.conversation_ui.menu = None)
         .mount(theme, overlays);
 }
 
+const MENU_WIDTH: f32 = 208.0;
+/// The side of an icon in a menu of Rune Kit. A mark of that side lines up with the icons.
+const MENU_ICON: f32 = 14.0;
+
+/// The menu of one conversation: each entry runs a command on it, and shows the key that picks
+/// the entry while the menu is open.
+fn row_menu(state: &AppState, entry: &ConversationListEntry, at: PointerPress) -> Menu {
+    let id = &entry.conversation.id;
+    let item = |label: &str, glyph: &'static Icon, access: char, command: CommandId| {
+        let call = command.on(id.clone());
+        MenuItem::new(label)
+            .key(label.to_lowercase().replace(' ', "-"))
+            .icon(glyph)
+            .access_key(access)
+            .shortcut(access.to_ascii_uppercase().to_string())
+            .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
+                s.conversation_ui.menu = None;
+                s.run_command(call.clone(), tx);
+            })
+    };
+    let menu = context_menu(row_menu_key(id), el(), Some(at))
+        .label(entry.conversation.title.clone())
+        .item(item(
+            "Open",
+            &icons::CONVERSATIONS,
+            'o',
+            ids::CONVERSATION_OPEN,
+        ));
+    let menu = if state.server.url.is_some() {
+        menu.item(item(
+            "Copy link",
+            &icons::LINK,
+            'c',
+            ids::CONVERSATION_COPY_LINK,
+        ))
+    } else {
+        menu
+    };
+    match archive_entry(entry) {
+        Some(archive) => {
+            let access = archive.label.chars().next().unwrap_or('a');
+            menu.separator()
+                .item(item(archive.label, archive.glyph, access, archive.command))
+        }
+        None => menu,
+    }
+}
+
 fn filter_menu(state: &AppState, list: ConversationList) -> Menu {
+    let theme = &state.theme;
     let filter = &state.conversation_ui.filter;
-    let toggle = |label: &str, target: &'static str, on: bool| {
-        check_item(label, on, ids::CONVERSATION_TOGGLE_FILTER.on(target)).key(target)
+    let toggle = |label: &str, glyph: &'static Icon, target: &'static str, on: bool| {
+        check_item(label, on, ids::CONVERSATION_TOGGLE_FILTER.on(target))
+            .icon(glyph)
+            .key(target)
+    };
+    // Beside the sidebar's button, so that the list it filters stays in view.
+    let placement = match list {
+        ConversationList::Sidebar => Placement::RightStart,
+        ConversationList::Inbox => Placement::BottomEnd,
     };
     let menu = Menu::new(filter_key(list))
         .label(FILTER_LABEL)
-        .placement(Placement::BottomEnd)
-        .gutter(4.0)
+        .placement(placement)
+        .gutter(6.0)
         .open(true)
-        .item(toggle("Unread", ConversationFilter::UNREAD, filter.unread))
+        .item(
+            check_item(
+                "Unread",
+                filter.unread,
+                ids::CONVERSATION_TOGGLE_FILTER.on(ConversationFilter::UNREAD),
+            )
+            .lead(unread_lead(theme))
+            .key(ConversationFilter::UNREAD),
+        )
         .item(toggle(
             "Archived",
+            &icons::ARCHIVE,
             ConversationFilter::ARCHIVED,
             filter.archived,
         ))
         .separator();
-    scope_filters(state)
+    let menu = scope_filters(state)
         .into_iter()
         .fold(menu, |menu, (scope, label)| {
             let key = format!("scope-{}", sanitize_key_segment(&scope.target()));
             let call = ids::CONVERSATION_FILTER_PROJECT.on(scope.target());
-            menu.item(check_item(&label, filter.scope == scope, call).key(key))
-        })
+            let item = check_item(&label, filter.scope == scope, call).key(key);
+            menu.item(match scope_lead(state, &scope, theme) {
+                ScopeLead::Glyph(glyph) => item.icon(glyph),
+                ScopeLead::Mark(mark) => item.lead(mark),
+            })
+        });
+    if !filter.is_on() {
+        return menu;
+    }
+    menu.separator().item(
+        MenuItem::new("Clear filters")
+            .key("clear")
+            .icon(&icons::CLOSE)
+            .on_select_tx(|s: &mut AppState, tx: &mut Tx| {
+                s.conversation_ui.menu = None;
+                s.run_command(ids::CONVERSATION_CLEAR_FILTERS, tx);
+            }),
+    )
+}
+
+/// The dot of an unread row, in the space of an icon.
+fn unread_lead(theme: &UsineTheme) -> El {
+    row()
+        .size(MENU_ICON, MENU_ICON)
+        .center()
+        .child(el().size(7.0, 7.0).radius(999.0).fill(theme.colors.accent))
+}
+
+enum ScopeLead {
+    Glyph(&'static Icon),
+    Mark(El),
+}
+
+/// What stands before a scope in the menu: the mark its conversations carry in the lists.
+fn scope_lead(state: &AppState, scope: &ScopeFilter, theme: &UsineTheme) -> ScopeLead {
+    let id = match scope {
+        ScopeFilter::All => return ScopeLead::Glyph(&icons::LAYERS),
+        ScopeFilter::Instance => return ScopeLead::Glyph(&icons::CONVERSATIONS),
+        ScopeFilter::Project(id) => id,
+    };
+    let projects = state.ordered_projects();
+    let project = projects.iter().find(|project| project.project_id() == *id);
+    match project {
+        Some(project) => ScopeLead::Mark(repository_mark_with_pixels(
+            &project.repository,
+            MENU_ICON,
+            state.owner_avatar_pixels(&project.repository),
+            theme,
+        )),
+        None => ScopeLead::Glyph(&icons::FOLDER),
+    }
 }
 
 /// An entry with a check while it is on. The menu stays open, so that filters can be combined.
