@@ -1,8 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import { CHILD_KILL_SCRIPT, RemoteShell } from "@usine/agents/child-host";
-import { BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessModels } from "@usine/core/agent/capability";
-import { anthropic } from "@usine/core/agent/provider";
+import { anthropic, openai } from "@usine/core/agent/provider";
 import type { AttemptRequest } from "@usine/durable/attempt-runtime";
 import { completes, type StubParent, StubStorage } from "@usine/durable/testing";
 import { Deferred, Effect, Fiber, Option, Schema } from "effect";
@@ -180,19 +180,31 @@ describe("exe.dev launch", () => {
     "checks the roster and its models on the VM and refuses login loss before preparation",
     () => {
       const ssh = fakeSsh();
-      ssh.state.claudeModels = ["opus"];
+      ssh.state.models = { claude: ["opus"], codex: ["gpt-5.6-sol"] };
+      const decision = BrainSpec.make({
+        harness: Harness.make("codex"),
+        model: ModelId.make("gpt-5.6-sol"),
+        effort: "low",
+      });
       return Effect.gen(function* () {
         const executor = yield* Executor;
         const report = yield* executor.preflight(
           WORKER,
           [TEST_AGENT.brain, BrainSpec.make({ ...TEST_AGENT.brain })],
           1,
+          "pull",
+          [decision],
         );
         assert.deepStrictEqual(report.models, [
           HarnessModels.make({
             harness: TEST_AGENT.brain.harness,
             provider: anthropic.id,
             models: [ModelId.make("opus")],
+          }),
+          HarnessModels.make({
+            harness: decision.harness,
+            provider: openai.id,
+            models: [decision.model],
           }),
         ]);
         assert.strictEqual(
@@ -201,15 +213,21 @@ describe("exe.dev launch", () => {
           ).length,
           1,
         );
-        ssh.state.claudeModels = ["sonnet"];
+        // Codex lists no models this time.
+        ssh.state.models = { claude: ["sonnet"] };
         ssh.state.failIntegration = true;
         const refused = yield* executor
-          .preflight(WORKER, [TEST_AGENT.brain], 1, "pull", [TEST_AGENT.brain])
+          .preflight(WORKER, [TEST_AGENT.brain], 1, "pull", [decision])
           .pipe(Effect.flip);
         assert(refused._tag === "WorkerCapabilityError");
         assert.strictEqual(refused.capability, "credentials");
         assert(Option.isSome(refused.progress), "the harnesses finished their checks");
         assert.deepStrictEqual(refused.progress.value.passed, [TEST_AGENT.brain]);
+        assert.deepStrictEqual(
+          refused.progress.value.decisions,
+          [decision],
+          "the unread list of the decision's provider is out of date",
+        );
         assert.deepStrictEqual(
           refused.progress.value.models.map(({ models }) => models.map(String)),
           [["sonnet"]],

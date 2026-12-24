@@ -312,7 +312,13 @@ describe("Worker preflight record", () => {
           list(opencode, "opencode-go", "opencode-go/glm-5.3"),
         ],
       }),
+      [openCodeGpt],
     );
+    assert.deepStrictEqual(lists(before), [
+      "claude anthropic: opus",
+      "opencode openai: gpt-old",
+      "opencode opencode-go: opencode-go/glm-5.3",
+    ]);
     const failed = WorkerCapabilityError.make({
       worker,
       capability: "credentials",

@@ -1,6 +1,7 @@
 // @stub-spawner
 import { singleAttemptWindows } from "../windows.ts";
 import { harnessesLive } from "@usine/agents/harness/node";
+import { CODEX_CLI_VERSION } from "@usine/agents/preflight";
 import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto } from "@effect/platform-node";
 import { type ChildProcess, ChildProcessSpawner, type CommandLine } from "effect/process";
@@ -27,7 +28,7 @@ import { GitHubIntegration, IntegrationName } from "../../src/exe-dev/model.ts";
 import { Deferred, Effect, Layer, Option, Redacted, Ref, Sink, Stream } from "effect";
 
 import { claudeVersionOutput } from "../claude-code.ts";
-import { modelListHandle, oneShotHandle, startsModelList } from "../handles.ts";
+import { type ListedModels, modelListHandle, oneShotHandle, startsModelList } from "../handles.ts";
 
 /** Returns the command's arguments with any `Redacted` value revealed. */
 const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
@@ -97,8 +98,8 @@ interface FakeSshState {
   failWorktreeRm: boolean;
   /** Whether the VM's Claude Code reports a subscription login. */
   claudeLoggedIn: boolean;
-  /** The models that the VM's Claude Code lists; `undefined` if it lists none. */
-  claudeModels: ReadonlyArray<string> | undefined;
+  /** The models that each harness lists on the VM; a harness without them lists none. */
+  models: ListedModels;
   /** Whether exe.dev's test of the GitHub integration fails. */
   failIntegration: boolean;
   /** The remote operation that hangs until its SSH client is killed. */
@@ -153,7 +154,7 @@ export const fakeSsh = (sweepMode: SweepMode = "valid") => {
     commands: [],
     failWorktreeRm: false,
     claudeLoggedIn: true,
-    claudeModels: undefined,
+    models: {},
     failIntegration: false,
     hangPreparation: "none",
     parked: false,
@@ -171,12 +172,7 @@ export const fakeSsh = (sweepMode: SweepMode = "valid") => {
       if (command._tag !== "StandardCommand") return yield* Effect.die("unexpected pipeline");
       state.commands.push(command);
       const line = remoteLine(command);
-      if (startsModelList(line))
-        return yield* modelListHandle(
-          command,
-          line,
-          state.claudeModels === undefined ? {} : { claude: state.claudeModels },
-        );
+      if (startsModelList(line)) return yield* modelListHandle(command, line, state.models);
       if (state.failIntegration && plainArgs(command).join(" ").includes("integrations test"))
         return oneShotHandle("", 1, "the integration has no access");
       if (state.failStop && line.startsWith("exec 'sh' '-c'")) {
@@ -220,6 +216,8 @@ export const fakeSsh = (sweepMode: SweepMode = "valid") => {
       if (line === "exec 'cat' '/proc/meminfo'")
         return oneShotHandle("MemTotal:        8074035 kB\nSwapTotal:       2097148 kB\n", 0);
       if (line === "exec 'claude' '--version'") return oneShotHandle(claudeVersionOutput, 0);
+      if (line.startsWith("exec 'codex' ") && line.endsWith(" '--version'"))
+        return oneShotHandle(`codex-cli ${CODEX_CLI_VERSION}\n`, 0);
       if (line === "exec 'claude' 'auth' 'status' '--json'") {
         const json2 = jsonKey({
           loggedIn: state.claudeLoggedIn,
