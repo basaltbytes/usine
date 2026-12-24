@@ -53,6 +53,7 @@ import {
   EVENTS_PAGE,
   TurnView,
 } from "@usine/api/conversation";
+import { coreMessage } from "@usine/api/messages";
 import { DateTime, Option, Schema } from "effect";
 
 /** The project of `taskOverview`, whose repository is `basaltbytes/usine`. */
@@ -85,6 +86,8 @@ type Post = {
   readonly minute: number;
   readonly state: TurnState;
   readonly answer?: string;
+  /** Whether the turn started a new session and sent the earlier messages again. */
+  readonly restarted?: boolean;
   /** The source that the answer read. */
   readonly sources?: ReadonlyArray<TurnSource>;
 };
@@ -131,6 +134,7 @@ export const conversationOf = (
       reply: defaultFormat,
       queuedAt: at(post.minute),
       state: post.state,
+      notice: post.restarted === true ? coreMessage("conversation.session_restarted", {}) : null,
       answer: post.answer,
       sources: post.sources ?? [],
       minute: post.minute,
