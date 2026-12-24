@@ -78,6 +78,7 @@ const lockfilePatch = `@@ -1,1 +1,3000 @@\n${"+  resolution: {integrity: sha512-
 const SIZE_BUDGET_BYTES = 1_000_000;
 export const longBody = "Dependency release notes and migration instructions. ".repeat(500);
 export const longTask = `Implement the issue.\n${longBody.repeat(4)}`;
+const shortTask = "Review the change again.";
 const LABELS = [
   "ready-for-agent",
   "agent-in-progress",
@@ -345,7 +346,7 @@ const writeHistory = Effect.fn("test.writeHistory")(function* () {
   yield* items.upsert(issue(BUSY_ITEM));
   const first = yield* cancelRound(1, AttemptTask.make(longTask), issue(BUSY_ITEM).payload);
   // The busy item's later rounds add runs to page through, so their text is short.
-  const later = yield* cancelRound(BUSY_RUNS, AttemptTask.make("Review the change again."), {
+  const later = yield* cancelRound(BUSY_RUNS, AttemptTask.make(shortTask), {
     number: BUSY_ITEM,
   });
   yield* items.upsert(closedIssue(BUSY_ITEM));
@@ -604,16 +605,27 @@ export const checkOverview = Effect.fn("test.checkOverview")(function* ({
 
 /**
  * Checks the stored history: each canceled run has the event, the prompt, and the close time that
- * the engine writes for its item and round, and each loop observed its item's last event.
+ * the engine writes for its item and round, and each loop observed its item's last event. SQLite
+ * compares the prompts and payloads, so their text isn't read into the test.
  */
 export const checkHistory = Effect.fn("test.checkHistory")(function* () {
   yield* Effect.annotateCurrentSpan({ project });
   const sql = yield* SqlClient.SqlClient;
   const stored = yield* sql<{ eventId: string }>`
     SELECT runs.event_id AS eventId, events.dedup_key AS dedupKey, trigger.item_key AS itemKey,
-      json_extract(events.payload_json, '$.number') AS eventNumber,
       json_extract(items.payload_json, '$.number') AS itemNumber,
-      runs.task = ${longTask} AS longPrompt, loop_items.observed_event_id AS observedEventId,
+      CASE events.payload_json
+        WHEN json_set(items.payload_json, '$.state', 'OPEN', '$.closedAt', NULL) THEN 'open item'
+        WHEN json_object('number', json_extract(items.payload_json, '$.number')) THEN 'number only'
+        ELSE 'unexpected'
+      END AS eventPayload,
+      CASE
+        WHEN runs.task IS NOT trigger.task THEN 'not the trigger prompt'
+        WHEN runs.task = ${longTask} THEN 'long'
+        WHEN runs.task = ${shortTask} THEN 'short'
+        ELSE 'unexpected'
+      END AS prompt,
+      loop_items.observed_event_id AS observedEventId,
       (SELECT count(*) FROM usine_factory_events AS closed
         WHERE closed.kind = 'run.closed'
           AND json_extract(closed.payload_json, '$.run.id') = runs.run_id
@@ -629,16 +641,20 @@ export const checkHistory = Effect.fn("test.checkHistory")(function* () {
     WHERE runs.closed_at IS NOT NULL`;
   const expected = [{ number: BUSY_ITEM, rounds: BUSY_RUNS }, ...doneItems].flatMap(
     ({ number, rounds }) =>
-      Array.from({ length: rounds }, (_, index) => ({
-        eventId: historyEventId(number, index + 1),
-        dedupKey: historyDedupKey(number, index + 1),
-        itemKey: itemKey(number),
-        eventNumber: number,
-        itemNumber: number,
-        longPrompt: number === BUSY_ITEM && index >= 3 ? 0 : 1,
-        observedEventId: historyEventId(number, rounds),
-        closures: 1,
-      })),
+      Array.from({ length: rounds }, (_, index) => {
+        // Only the busy item has more than three rounds, and its later ones are short.
+        const short = index >= 3;
+        return {
+          eventId: historyEventId(number, index + 1),
+          dedupKey: historyDedupKey(number, index + 1),
+          itemKey: itemKey(number),
+          itemNumber: number,
+          eventPayload: short ? "number only" : "open item",
+          prompt: short ? "short" : "long",
+          observedEventId: historyEventId(number, rounds),
+          closures: 1,
+        };
+      }),
   );
   const byEvent = (rows: ReadonlyArray<{ readonly eventId: string }>) =>
     Object.fromEntries(rows.map((row) => [row.eventId, { ...row }]));
