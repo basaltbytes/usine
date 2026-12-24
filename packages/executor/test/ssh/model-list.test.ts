@@ -5,7 +5,7 @@ import { HarnessModels } from "@usine/core/agent/capability";
 import { Agent } from "@usine/core/agent";
 import { anthropic, CredentialUpstream, openai, opencodeGo } from "@usine/core/agent/provider";
 import { ApiKey, type Attachments, ChatGptLogin, HostFilePath, LlmProvider } from "@usine/gateway";
-import { Clock, Duration, Effect, Fiber, Layer, Option, Redacted } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option, Redacted, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 import { CheckoutRequest, Executor, HarnessProgress, WorkerMachines } from "../../src/executor.ts";
 import { startsModelList } from "../handles.ts";
@@ -69,6 +69,22 @@ const claudeListed = Option.some(
 /** Returns the calls that started a harness to list its models. */
 const listCalls = (machine: ReturnType<typeof fakeMachine>) =>
   machine.state.calls.filter(({ line }) => startsModelList(line));
+
+/** Returns `effect` with a tracer that completes `started` when a span named `name` starts. */
+const signalSpan =
+  (name: string, started: Deferred.Deferred<void>) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.flatMap(Effect.tracer, (native) =>
+      Effect.withTracer(
+        effect,
+        Tracer.make({
+          span: (options) => {
+            if (options.name === name) Deferred.doneUnsafe(started, Effect.void);
+            return native.span(options);
+          },
+        }),
+      ),
+    );
 
 describe("model lists of an SSH Worker's preflight", () => {
   it.effect("asks each harness once for its models with the machine's login", () => {
@@ -344,8 +360,10 @@ describe("model lists of an SSH Worker's preflight", () => {
     return Effect.gen(function* () {
       const executor = yield* Executor;
       const context = yield* Effect.context<Attachments>();
-      const requests = (expected: string) =>
-        gateway.calls.filter(({ method, path }) => `${method} ${path}`.startsWith(expected)).length;
+      const listings = () =>
+        gateway.calls.filter(({ method, path }) => `${method} ${path}` === "GET /v1/attachments")
+          .length;
+      const reclaiming = yield* Deferred.make<void>();
       let kept = 0;
       let listed = 0;
       machine.state.whileListing = attachmentsInForce.pipe(
@@ -358,14 +376,20 @@ describe("model lists of an SSH Worker's preflight", () => {
       gateway.switches.beforeAttachResponse = Effect.gen(function* () {
         gateway.switches.beforeAttachResponse = Effect.void;
         // The first Attempt on the Worker detaches what an earlier process left. It has to wait for
-        // the response. Without that wait, it detaches the new attachment within a few turns.
+        // the response. Without that wait, it lists the attachments in the next scheduler turn.
         const attempt = yield* executor
           .prepare(request)
-          .pipe(Effect.scoped, Effect.asVoid, Effect.orDie, Effect.forkDetach);
+          .pipe(
+            Effect.scoped,
+            Effect.asVoid,
+            Effect.orDie,
+            signalSpan("SshExecutor.detachLeftoverAttachments", reclaiming),
+            Effect.forkDetach,
+          );
         preparing = Option.some(attempt);
-        for (let turn = 0; turn < 60 && requests("DELETE") === 0; turn += 1)
-          yield* Clock.Clock.defaultValue().sleep(Duration.millis(5));
-        listed = requests("GET /v1/attachments");
+        yield* Deferred.await(reclaiming);
+        yield* Effect.repeat(Effect.yieldNow, { times: 4 });
+        listed = listings();
       });
       const report = yield* executor.preflight(WORKER, [TEST_AGENT.brain], 1);
       assert.deepStrictEqual(report.models, claudeModels);
@@ -373,7 +397,7 @@ describe("model lists of an SSH Worker's preflight", () => {
       assert(Option.isSome(preparing));
       yield* Fiber.join(preparing.value);
       assert.isAbove(
-        requests("GET /v1/attachments"),
+        listings(),
         listed,
         "the Attempt looks for leftovers once the executor has the token",
       );
