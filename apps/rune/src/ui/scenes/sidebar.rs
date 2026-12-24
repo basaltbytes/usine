@@ -140,6 +140,7 @@ pub(super) fn arranged(state: &mut AppState) {
 
 pub(super) fn account_menu(state: &mut AppState) {
     tree(state);
+    state.assume_app_badge();
     state.sidebar_ui.account_menu_open = true;
 }
 

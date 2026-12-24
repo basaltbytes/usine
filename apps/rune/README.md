@@ -42,6 +42,10 @@ The run page and drawer share reading positions, expanded transcript details, an
 
 Use `--scene run-earlier-stop`, `run-paused`, or `run-creating` to inspect waiting runs. Compare `run-token-read` with `run-token-write` and `run-long-output` with `run-long-output-expanded`. The `run-trigger` scene opens the copyable JSON payload.
 
+## Status bar and app settings
+
+The [status bar](../docs/src/content/docs/guides/use-the-desktop-app.md) shows the cost and tokens so far of the running runs. Use `--scene status-bar-usage`, `status-bar-usage-partial`, or `status-bar-usage-tokens` to inspect an estimate, a run without a price, and tokens alone. The `app-settings` and `app-settings-focus` scenes open the **Settings** dialog on every platform, although the app hides it on Linux.
+
 ## Command palette
 
 Press **Command+K** on macOS or **Ctrl+K** on Windows and Linux. [On this page](../docs/src/content/docs/guides/use-the-desktop-app.md#find-page-actions) lists commands from the active page or run drawer. Use `--scene task-palette` to inspect task moves, merge, and history actions.

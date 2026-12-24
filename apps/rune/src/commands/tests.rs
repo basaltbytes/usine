@@ -405,6 +405,11 @@ fn every_control_runs_the_command_that_a_key_would_run() {
         ),
         (
             "sidebar-account-menu",
+            "sidebar-account-menu-item-settings",
+            "settings.open",
+        ),
+        (
+            "sidebar-account-menu",
             "sidebar-account-menu-item-updates",
             "updates.open",
         ),

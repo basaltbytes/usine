@@ -15,7 +15,7 @@ use crate::state::{AppState, Route};
 use crate::ui::scenes::seed_ready_base;
 
 /// Deterministic anchor instant (`2026-12-10T18:00:00Z`) matching `scenes_full`.
-const SCENE_NOW_MS: i64 = 1_796_925_600_000;
+pub(super) const SCENE_NOW_MS: i64 = 1_796_925_600_000;
 const REMOTE_CONN_ID: &str = "conn-remote-example";
 const REMOTE_ORIGIN: &str = "https://usine.example.com";
 const REMOTE_HOST: &str = "usine.example.com";

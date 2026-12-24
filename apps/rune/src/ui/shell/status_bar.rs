@@ -154,7 +154,8 @@ fn glyph(glyph: &'static Icon, theme: &UsineTheme) -> El {
 #[cfg(test)]
 mod tests {
     use rune::{Key, KeyEvent, Mods, Runtime};
-    use usine_rune_core::api::types::FactoryOverview;
+    use usine_rune_core::api::types::{DeskView, FactoryOverview};
+    use usine_rune_core::commands::BackendEvent;
 
     use crate::state::{AppState, Route};
     use crate::ui::tests_layout;
@@ -228,6 +229,40 @@ mod tests {
         assert!(without_access.find("status-connection").is_some());
         assert!(without_access.find("status-running").is_none());
         assert!(without_access.find("status-needs-you").is_none());
+    }
+
+    /// Catches a partial cost shown as the total, and a cost that stays after the last run ends.
+    #[test]
+    fn an_unpriced_run_makes_the_cost_a_minimum_until_the_last_run_ends() {
+        let label = |rt: &Runtime<AppState>| {
+            let mut shown = rt.elements().into_iter().filter(|e| !e.exiting);
+            shown
+                .find(|e| e.key.as_deref() == Some("status-usage"))?
+                .label
+        };
+        let desk = |rt: &mut Runtime<AppState>, change: fn(&mut DeskView)| {
+            let mut desk = rt.state.desk.clone();
+            change(&mut desk);
+            rt.update(|s, tx| s.apply_backend_event(BackendEvent::DeskLoaded(desk), tx));
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+        };
+        let mut rt = mount("status-bar-usage", |_| {});
+        let total = "~$3.42, 1.24M tokens, 2 running runs";
+        assert_eq!(label(&rt).as_deref(), Some(total));
+
+        desk(&mut rt, |desk| {
+            let cost = desk.usage.cost.as_mut().expect("cost");
+            (cost.estimate, cost.priced) = (false, 1);
+        });
+        let minimum = "at least $3.42, 1.24M tokens, 2 running runs";
+        assert_eq!(label(&rt).as_deref(), Some(minimum));
+
+        desk(&mut rt, |desk| {
+            desk.running.clear();
+            desk.usage = Default::default();
+        });
+        assert_eq!(label(&rt), None);
     }
 
     #[test]

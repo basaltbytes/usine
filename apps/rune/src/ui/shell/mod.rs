@@ -26,7 +26,7 @@ use crate::commands::{Press, dispatch, ids, page};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::{
-    board, boot,
+    app_settings, board, boot,
     components::{keycaps, mount_toasts, tooltip_look, with_shortcut_help},
     connections, conversations, first_launch, loops, notification_tray, overview, overview_needs,
     palette, run, settings, setup, task_detail, tasks, updates,
@@ -152,6 +152,7 @@ fn mount_shell_dialogs(state: &AppState, overlays: &mut Vec<El>) {
     let theme = &state.theme;
     connections::mount_connections_modal(state, theme, overlays);
     updates::mount_updates_modal(state, theme, overlays);
+    app_settings::mount(state, theme, overlays);
     sidebar::mount_account_menu(state, theme, overlays);
     conversations::menu::mount_menu(state, theme, overlays);
     dialogs::mount_sign_out_dialog(state, theme, overlays);
@@ -210,11 +211,27 @@ fn split_view(
     )
 }
 
+/// Closes the menus, the palette, the tray, and the other dialogs of the shell, before one of its
+/// dialogs opens.
+pub(crate) fn make_room_for_dialog(state: &mut AppState) {
+    state.close_menus();
+    state.connections_modal_open = false;
+    state.add_remote_error = None;
+    state.renaming_connection_id = None;
+    state.updates_modal_open = false;
+    state.app_settings_open = false;
+    state.palette_open = false;
+    state.notification_tray_open = false;
+    state.tray_confirm_cancel = None;
+    state.sign_out_confirm_open = false;
+}
+
 /// Returns whether a dialog covers the page, or a popover on it holds a form. Leaving the page
 /// would close either without asking.
 pub(crate) fn dialog_open(state: &AppState) -> bool {
     state.connections_modal_open
         || state.updates_modal_open
+        || app_settings::is_open(state)
         || state.sign_out_confirm_open
         || dialog_blocks_palette(state)
 }
@@ -246,6 +263,10 @@ fn dismiss_shell_dialog(state: &mut AppState) -> bool {
     }
     if state.updates_modal_open {
         state.updates_modal_open = false;
+        return true;
+    }
+    if state.app_settings_open {
+        state.app_settings_open = false;
         return true;
     }
     if state.sign_out_confirm_open {

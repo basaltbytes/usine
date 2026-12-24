@@ -771,3 +771,35 @@ fn dock_badge_shows_the_overview_need_count_and_clears_when_disconnected_or_sign
     );
     assert_eq!(state.dock_badge_count(), 0);
 }
+
+/// Catches a badge that keeps an old count when the operator turns it off, or back on.
+#[test]
+fn turning_the_app_badge_off_clears_it_and_turning_it_on_shows_the_current_count() {
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-badge-switch-test"), None);
+    let mut tx = Tx::at(1.0);
+    let mut server = ServerSnapshot::idle(PathBuf::from("/tmp/usine-badge-switch-test"));
+    server.phase = ServerPhase::Ready;
+    state.apply_backend_event(BackendEvent::ServerStatusChanged(server), &mut tx);
+    state.apply_backend_event(BackendEvent::SseConnectionChanged(true), &mut tx);
+    let needs = |count: u64| {
+        let need = |n| budget_need(&format!("need-{n}"), n);
+        BackendEvent::AttentionLoaded {
+            needs_you: (1..=count).map(need).collect(),
+            dismissed_needs: Vec::new(),
+        }
+    };
+    state.apply_backend_event(
+        BackendEvent::OverviewShellLoaded(ready_overview(Vec::new())),
+        &mut tx,
+    );
+    state.apply_backend_event(needs(2), &mut tx);
+    assert_eq!(state.dock_badge_count(), 2);
+
+    state.toggle_app_badge();
+    assert_eq!(state.dock_badge_count(), 0);
+    state.apply_backend_event(needs(3), &mut tx);
+    assert_eq!(state.dock_badge_count(), 0);
+
+    state.toggle_app_badge();
+    assert_eq!(state.dock_badge_count(), 3);
+}

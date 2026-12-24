@@ -1,5 +1,6 @@
 //! Deterministic headless UI scenes (part 1): registry, shared fixtures, boot, overview.
 
+mod app_settings;
 mod attention;
 mod desktop;
 pub(crate) mod detail;
@@ -10,6 +11,7 @@ pub(crate) mod review;
 mod run;
 mod setup;
 mod sidebar;
+mod status_bar;
 
 use serde_json::json;
 use usine_rune_core::api::types::{
@@ -170,6 +172,12 @@ static SCENES: &[SceneEntry] = &[
     ("browser-sign-in", desktop::scene_browser_sign_in),
     ("version-mismatch", desktop::scene_version_mismatch),
     ("desktop-updates", desktop::scene_desktop_updates),
+    ("app-settings", app_settings::dialog),
+    ("app-settings-focus", app_settings::focused),
+    ("status-bar-usage", status_bar::priced),
+    ("status-bar-usage-partial", status_bar::partial),
+    ("status-bar-usage-tokens", status_bar::tokens_only),
+    ("status-bar-usage-hover", status_bar::hovered),
     (
         "version-mismatch-channel",
         desktop::scene_version_mismatch_channel,
@@ -710,6 +718,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
             repository: "acme/core".to_owned(),
             polled_at: Some("2026-12-08T21:45:55Z".to_owned()),
         }],
+        usage: status_bar::usage(1, 1, false),
     };
     state.agents = vec!["coding-agent".to_owned(), "reviewer-agent".to_owned()];
     state.capabilities = usine_rune_core::api::types::ConfigurationCapabilitiesView {
