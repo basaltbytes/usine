@@ -43,28 +43,36 @@ pub(crate) struct EntityDocument<'a> {
 /// Whether the open entity is loaded and the signed-in user can replace it.
 pub(crate) fn document_editable(state: &AppState, config: &EntityEditorConfig) -> bool {
     config.can_edit
-        && state.entity_editor.entity.as_ref().is_some_and(|entity| {
-            let replace = entity
-                .can
-                .as_ref()
-                .map(|can| &can.replace_configuration_entity);
-            page::permitted(ids::EDITOR_EDIT, "Edit", replace)
-        })
+        && state
+            .editor(config.slot)
+            .entity
+            .as_ref()
+            .is_some_and(|entity| {
+                let replace = entity
+                    .can
+                    .as_ref()
+                    .map(|can| &can.replace_configuration_entity);
+                page::permitted(ids::EDITOR_EDIT, "Edit", replace)
+            })
 }
 
 /// Like [`document_editable`], without supplying the page's Edit command.
 pub(crate) fn can_replace_open(state: &AppState, config: &EntityEditorConfig) -> bool {
     config.can_edit
-        && state.entity_editor.entity.as_ref().is_some_and(|entity| {
-            let can = entity.can.as_ref();
-            can.is_none_or(|can| can.replace_configuration_entity.allowed)
-        })
+        && state
+            .editor(config.slot)
+            .entity
+            .as_ref()
+            .is_some_and(|entity| {
+                let can = entity.can.as_ref();
+                can.is_none_or(|can| can.replace_configuration_entity.allowed)
+            })
 }
 
 /// Whether the page shows the entity's source. The source and the form hold separate drafts, so
 /// the inspector then leaves the form out.
 pub(crate) fn shows_source(state: &AppState, config: &EntityEditorConfig) -> bool {
-    state.entity_editor.text_mode && can_replace_open(state, config)
+    state.editor(config.slot).text_mode && can_replace_open(state, config)
 }
 
 /// The inspector entries that the pages of every entity share. `open` describes the entity of
@@ -83,7 +91,8 @@ pub(crate) fn entity_entries(
             .at(90)
             .visible(move |s| open(s).is_some_and(|config| config.history_route.is_some())),
         entry("delete", delete_section).at(100).visible(move |s| {
-            s.entity_editor.entity.is_some() && open(s).is_some_and(|config| config.can_delete)
+            open(s)
+                .is_some_and(|config| config.can_delete && s.editor(config.slot).entity.is_some())
         }),
     ]
 }
@@ -103,7 +112,7 @@ pub(crate) fn entity_document(
         center,
         inspector: entries,
     } = document;
-    let ed = &state.entity_editor;
+    let ed = state.editor(config.slot);
     let safe_id = config.safe_id();
     let source = editable && ed.text_mode;
     let savable = editable && ed.dirty && !ed.confirm_delete;
@@ -211,7 +220,7 @@ fn header(
     trailing: Vec<El>,
     theme: &UsineTheme,
 ) -> El {
-    let ed = &state.entity_editor;
+    let ed = state.editor(config.slot);
     // An item that doesn't fit wraps to a line below the clip, so the last ones drop out whole.
     let mut lead = row()
         .key("document-identity")
@@ -298,7 +307,7 @@ fn save_button(
     shortcut: Option<Chord>,
     theme: &UsineTheme,
 ) -> El {
-    let saving = state.entity_editor.saving;
+    let saving = state.editor(config.slot).saving;
     let save = save.clone();
     let mut button = Button::new(if saving { "Saving…" } else { "Save" })
         .variant(ButtonVariant::Contrast)
@@ -327,7 +336,8 @@ fn view_switch(
     view_label: &str,
     theme: &UsineTheme,
 ) -> El {
-    let ed = &state.entity_editor;
+    let slot = config.slot;
+    let ed = state.editor(slot);
     let busy = ed.saving || matches!(ed.draft_check, DraftCheck::Switching(_));
     let (shown, other) = (("view", view_label), ("source", "Source"));
     let options = [shown, other].map(|(value, label)| (value.to_owned(), label.to_owned()));
@@ -337,9 +347,9 @@ fn view_switch(
         &options,
         selected,
         busy,
-        |s: &mut AppState, value| {
-            if (value == "source") != s.entity_editor.text_mode {
-                draft::toggle(s);
+        move |s: &mut AppState, value| {
+            if (value == "source") != s.editor(slot).text_mode {
+                draft::toggle(s, slot);
             }
         },
         theme,
@@ -348,7 +358,8 @@ fn view_switch(
 }
 
 fn source_editor(state: &AppState, config: &EntityEditorConfig, theme: &UsineTheme) -> El {
-    let ed = &state.entity_editor;
+    let slot = config.slot;
+    let ed = state.editor(slot);
     CodeEditor::new(&ed.source_input)
         .plain()
         .language(source_language(&config.kind))
@@ -361,8 +372,8 @@ fn source_editor(state: &AppState, config: &EntityEditorConfig, theme: &UsineThe
         .width(None)
         .rows(14)
         .read_only(ed.saving)
-        .on_edit(|s: &mut AppState| &mut s.entity_editor.source_input)
-        .on_change(|s: &mut AppState, _| s.entity_editor.changed())
+        .on_edit(move |s: &mut AppState| &mut s.editor_mut(slot).source_input)
+        .on_change(move |s: &mut AppState, _| s.editor_mut(slot).changed())
         .build(&theme.kit)
         .key(format!("entity-source-textarea-{}", config.safe_id()))
 }
@@ -372,7 +383,7 @@ fn history_section(state: &AppState, config: &EntityEditorConfig) -> InspectorSe
     let safe_id = config.safe_id();
     let history = ids::HISTORY_OPEN.on(format!("{}/{}", config.kind, config.identifier));
     let rows = state
-        .entity_editor
+        .editor(config.slot)
         .revisions
         .iter()
         .enumerate()
@@ -414,7 +425,8 @@ fn history_section(state: &AppState, config: &EntityEditorConfig) -> InspectorSe
 
 fn delete_section(state: &AppState, config: &EntityEditorConfig) -> InspectorSection {
     let theme = &state.theme;
-    let ed = &state.entity_editor;
+    let slot = config.slot;
+    let ed = state.editor(slot);
     if ed.confirm_delete {
         return InspectorSection::new(delete_confirmation(state, config, theme));
     }
@@ -426,17 +438,24 @@ fn delete_section(state: &AppState, config: &EntityEditorConfig) -> InspectorSec
         .icon(&icons::TRASH)
         .variant(ButtonVariant::Danger)
         .control_size(ControlSize::Regular)
-        .page_action(ids::EDITOR_DELETE, "Delete", takes, |s: &mut AppState| {
-            s.entity_editor.confirm_delete = true;
-            s.entity_editor.write_error = None;
-            s.inspector.open();
-        })
+        .page_action(
+            ids::EDITOR_DELETE,
+            "Delete",
+            takes,
+            move |s: &mut AppState| {
+                let ed = s.editor_mut(slot);
+                ed.confirm_delete = true;
+                ed.write_error = None;
+                s.inspector.open();
+            },
+        )
         .build(&theme.kit)
         .key(format!("entity-delete-arm-{}", config.safe_id()));
     InspectorSection::new(row().child(button))
 }
 
 fn change_footer(state: &AppState, config: &EntityEditorConfig, kit: &Kit) -> El {
+    let slot = config.slot;
     row()
         .w_full()
         .gap(8.0)
@@ -451,8 +470,8 @@ fn change_footer(state: &AppState, config: &EntityEditorConfig, kit: &Kit) -> El
             Button::new("Discard")
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Regular)
-                .disabled(state.entity_editor.saving)
-                .on_press(|s: &mut AppState| discard_entity_draft(s, true))
+                .disabled(state.editor(slot).saving)
+                .on_press(move |s: &mut AppState| discard_entity_draft(s, slot, true))
                 .build(kit)
                 .key(format!("entity-discard-{}", config.safe_id())),
         )

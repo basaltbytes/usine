@@ -13,7 +13,7 @@ use super::{
     DiffLineKind, EditorLayout, EntityEditorConfig, choice_pills, compute_line_diff,
     create_entity_panel, entity_editor_shell, field_problem, generate_save_token, toggle_switch,
 };
-use crate::state::{AppState, CreateEntityStep, Route};
+use crate::state::{AppState, CreateEntityStep, EditorSlot, Route};
 
 fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
     let mut out = Vec::new();
@@ -49,6 +49,7 @@ fn make_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
 
 fn test_config() -> EntityEditorConfig {
     EntityEditorConfig {
+        slot: EditorSlot::Settings,
         title: "developer".to_owned(),
         subtitle: Some("Coding agent".to_owned()),
         file_path: Some("agents/developer.md".to_owned()),
@@ -535,6 +536,7 @@ fn entity_editor_agent_markdown_mode_toggle_form_conflict_and_readonly_fallback(
 
     fn ro_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         let cfg = EntityEditorConfig {
+            slot: EditorSlot::Settings,
             title: "Core".to_owned(),
             subtitle: None,
             file_path: Some("projects/core.yaml".to_owned()),
@@ -626,7 +628,7 @@ fn invalid_yaml_stays_editable_and_late_diagnostics_do_not_replace_new_edits() {
 
     state.entity_editor.source_input = TextEdit::new(&invalid.text);
     state.entity_editor.changed();
-    super::draft::toggle(&mut state);
+    super::draft::toggle(&mut state, EditorSlot::Settings);
     let AppCommand::CheckConfigurationDraft { request, .. } = rx.try_recv().unwrap() else {
         panic!("expected source conversion")
     };

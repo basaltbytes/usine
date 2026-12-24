@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use usine_rune_core::api::types::ConfigProjectView;
 use usine_rune_core::flow::{FlowLane, FlowLaneSource, lanes_array_json};
 
-use crate::state::{AppState, Route};
+use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::UsineTheme;
 use crate::ui::components::{compact_empty_state, github_label_chip};
 use crate::ui::markdown::sanitize_key_segment;
@@ -336,6 +336,7 @@ pub fn settings_view(
         .unwrap_or_else(|| project.to_owned());
 
     let cfg = EntityEditorConfig {
+        slot: EditorSlot::Settings,
         title: display_title,
         subtitle: None,
         file_path: None,

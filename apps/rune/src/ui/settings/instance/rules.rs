@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use usine_rune_core::api::types::PermissionScope;
 use usine_rune_core::flow::{field_value, with_field};
 
-use crate::state::{AppState, CreateEntityStep, HistoryUiState, Route};
+use crate::state::{AppState, CreateEntityStep, EditorSlot, HistoryUiState, Route};
 use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::access::scope_value;
@@ -174,6 +174,7 @@ fn editor(state: &AppState, theme: &UsineTheme) -> El {
         );
     }
     let cfg = EntityEditorConfig {
+        slot: EditorSlot::Settings,
         title: format!("Supervisor rule · {}", ed.identifier),
         subtitle: None,
         file_path: None,

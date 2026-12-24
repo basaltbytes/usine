@@ -2,7 +2,7 @@ use super::{
     MEMBER_ID_INPUT_KEY, normalize_role_for_scope, project_display_name, resolve_binding_draft,
     resolve_member_login, role_label, role_tone, serialize_binding_value, write_binding_draft,
 };
-use crate::state::{AppState, Route};
+use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{Pill, compact_empty_state, surface_card};
 use crate::ui::settings::editor::{
@@ -94,6 +94,7 @@ pub(super) fn binding_detail_page(
     };
 
     let cfg = EntityEditorConfig {
+        slot: EditorSlot::Settings,
         title: binding.to_owned(),
         subtitle: None,
         file_path: Some(format!("binding:{binding}")),

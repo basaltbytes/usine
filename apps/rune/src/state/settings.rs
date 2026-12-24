@@ -151,6 +151,20 @@ pub enum CreateEntityStep {
     Form,
 }
 
+/// An entity editor of the app. Each slot keeps its own [`EntityEditorState`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorSlot {
+    /// The editor of the settings pages.
+    Settings,
+    /// The editor of a loop's source on **Loops**.
+    LoopSource,
+}
+
+impl EditorSlot {
+    /// The source comes first: it is only open while **Loops** is on screen.
+    pub const ALL: [Self; 2] = [Self::LoopSource, Self::Settings];
+}
+
 /// Shared state for viewing, creating, editing, saving, conflict-resolving, and deleting
 /// configuration entities across settings, agents, workers, repositories, projects, and bindings.
 #[derive(Clone, Debug)]
@@ -436,6 +450,35 @@ pub struct ConfigCatalogState {
 }
 
 impl AppState {
+    pub fn editor(&self, slot: EditorSlot) -> &EntityEditorState {
+        match slot {
+            EditorSlot::Settings => &self.entity_editor,
+            EditorSlot::LoopSource => &self.loops_ui.source,
+        }
+    }
+
+    pub fn editor_mut(&mut self, slot: EditorSlot) -> &mut EntityEditorState {
+        match slot {
+            EditorSlot::Settings => &mut self.entity_editor,
+            EditorSlot::LoopSource => &mut self.loops_ui.source,
+        }
+    }
+
+    /// Returns the editor that `(kind, identifier)` is open in.
+    pub(super) fn editor_for(&self, kind: &str, identifier: &str) -> Option<EditorSlot> {
+        EditorSlot::ALL.into_iter().find(|slot| {
+            let ed = self.editor(*slot);
+            ed.kind == kind && ed.identifier == identifier
+        })
+    }
+
+    /// Returns the editor whose unsaved edits hold a navigation back, and where it goes.
+    pub fn held_navigation(&self) -> Option<(EditorSlot, &Destination)> {
+        EditorSlot::ALL
+            .into_iter()
+            .find_map(|slot| Some((slot, self.editor(slot).leave_guard.as_ref()?)))
+    }
+
     pub fn open_entity_history(&mut self, route: Route, kind: &str, identifier: &str) {
         self.history_ui = HistoryUiState {
             project: route.active_project().map(str::to_owned),

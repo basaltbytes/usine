@@ -2,7 +2,7 @@
 
 use rune::Tx;
 
-use super::{AppState, PendingConnectionSwitch, Route};
+use super::{AppState, EditorSlot, PendingConnectionSwitch, Route};
 use crate::commands::CommandCall;
 use crate::ui::loops::PendingLeave;
 
@@ -56,7 +56,10 @@ impl AppState {
         let loops = matches!(self.route, Route::Loops { .. })
             && leaves
             && self.loops_ui.has_unsaved_changes();
-        if !loops && !self.entity_editor.has_unsaved_changes() {
+        let edited = EditorSlot::ALL
+            .into_iter()
+            .find(|slot| self.editor(*slot).has_unsaved_changes());
+        if !loops && edited.is_none() {
             return false;
         }
         self.palette_open = false;
@@ -65,8 +68,8 @@ impl AppState {
         self.tray_confirm_cancel = None;
         if loops {
             self.loops_ui.leave_guard = Some(PendingLeave::To(destination.clone()));
-        } else if leaves {
-            self.entity_editor.leave_guard = Some(destination.clone());
+        } else if leaves && let Some(slot) = edited {
+            self.editor_mut(slot).leave_guard = Some(destination.clone());
         }
         true
     }

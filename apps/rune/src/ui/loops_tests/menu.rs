@@ -72,7 +72,7 @@ fn editing_loop_tools_writes_the_full_source_and_reloads_the_form() {
             ..Mods::default()
         },
     });
-    let source = &rt.state.entity_editor.source_input.text;
+    let source = &rt.state.loops_ui.source.source_input.text;
     assert!(source.contains("tools:\n  - tracker.get_issue"));
     let edited = source.replace("tracker.get_issue", "tracker.list_issues");
     rt.paste(&edited);

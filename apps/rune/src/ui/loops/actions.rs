@@ -548,7 +548,7 @@ pub fn request_view_mode(state: &mut AppState, mode: LoopsViewMode) {
 
 /// Loops-scoped keyboard handler called from `shell::on_key` while on `Route::Loops`.
 pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if state.entity_editor.kind == "loop" {
+    if super::shows_source(state) {
         return false;
     }
     if ev.key == Key::Escape {

@@ -7,7 +7,7 @@ use super::form::execution_section;
 use super::{harness_badge_el, stored_field};
 use crate::commands::ids;
 use crate::slots::{Entry, InspectorSection};
-use crate::state::{AppState, Route};
+use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -41,6 +41,7 @@ fn open_config(state: &AppState) -> Option<EntityEditorConfig> {
 pub(super) fn config(state: &AppState, agent: &str) -> EntityEditorConfig {
     let is_admin = state.is_admin();
     EntityEditorConfig {
+        slot: EditorSlot::Settings,
         title: agent.to_owned(),
         subtitle: None,
         file_path: Some(format!("agents/{agent}.md")),

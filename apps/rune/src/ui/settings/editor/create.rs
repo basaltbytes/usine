@@ -8,7 +8,7 @@ use super::{
     EditorLayout, EntityEditorConfig, entity_editor_shell, field_block, settings_card,
     settings_page_header,
 };
-use crate::state::{AppState, CreateEntityStep};
+use crate::state::{AppState, CreateEntityStep, EditorSlot};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::markdown::sanitize_key_segment;
 
@@ -120,6 +120,7 @@ pub fn create_entity_panel(
         }
         CreateEntityStep::Form => {
             let cfg = EntityEditorConfig {
+                slot: EditorSlot::Settings,
                 title: format!("{title}: {}", ed.identifier),
                 subtitle: None,
                 file_path: None,

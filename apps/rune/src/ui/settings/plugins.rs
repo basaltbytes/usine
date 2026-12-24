@@ -13,7 +13,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton};
-use crate::state::{AppState, Route};
+use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     Callout, compact_empty_state, empty_state, inset_header_corners, loading_skeleton_panel,
@@ -642,6 +642,7 @@ pub fn detail_view(
 
     let entity_can = ed.entity.as_ref().and_then(|e| e.can.as_ref());
     let cfg = EntityEditorConfig {
+        slot: EditorSlot::Settings,
         title: name.to_owned(),
         subtitle,
         file_path: Some(format!("plugin:{name}")),

@@ -59,7 +59,7 @@ fn outcome_form_shown(state: &AppState) -> bool {
 
 /// Returns whether the source of one loop takes the place of the loops.
 pub(crate) fn shows_source(state: &AppState) -> bool {
-    state.entity_editor.kind == "loop"
+    state.loops_ui.source.kind == "loop"
 }
 
 /// Main Loops screen entry point rendered inside the application shell.

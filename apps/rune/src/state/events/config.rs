@@ -7,7 +7,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, ConfigurationEntityProbe, ConfigurationWriteError};
 
-use crate::state::{AppState, CreateEntityStep, Route};
+use crate::state::{AppState, CreateEntityStep, EditorSlot, Route};
 
 impl AppState {
     pub(super) fn on_configuration_entity_loaded(
@@ -16,42 +16,44 @@ impl AppState {
         identifier: String,
         result: Result<ConfigurationEntityView, String>,
     ) {
-        if self.entity_editor.kind == kind
-            && self.entity_editor.identifier == identifier
-            && !self.entity_editor.creating
-        {
-            self.entity_editor.loading = false;
-            let is_conflict_reload = self.entity_editor.entity.is_some()
-                && (self.entity_editor.dirty
-                    || matches!(
-                        self.entity_editor.write_error,
-                        Some(ConfigurationWriteError::StaleRevision { .. })
-                    ));
-            match result {
-                Ok(entity) => {
-                    self.entity_editor.revisions.clear();
-                    if is_conflict_reload {
-                        self.entity_editor.conflict_latest = Some(entity);
-                        self.entity_editor.conflict_deleted = false;
-                    } else {
-                        self.entity_editor.reset_check();
-                        self.entity_editor.source_input = TextEdit::new(entity.text.clone());
-                        self.entity_editor.form_value = entity.value.clone();
-                        self.entity_editor.form_inputs.clear();
-                        self.entity_editor.entity = Some(entity);
-                        self.entity_editor.load_error = None;
-                        self.entity_editor.conflict_latest = None;
-                        self.entity_editor.conflict_deleted = false;
-                    }
+        let Some(slot) = self.editor_for(&kind, &identifier) else {
+            return;
+        };
+        let ed = self.editor_mut(slot);
+        if ed.creating {
+            return;
+        }
+        ed.loading = false;
+        let is_conflict_reload = ed.entity.is_some()
+            && (ed.dirty
+                || matches!(
+                    ed.write_error,
+                    Some(ConfigurationWriteError::StaleRevision { .. })
+                ));
+        match result {
+            Ok(entity) => {
+                ed.revisions.clear();
+                if is_conflict_reload {
+                    ed.conflict_latest = Some(entity);
+                    ed.conflict_deleted = false;
+                } else {
+                    ed.reset_check();
+                    ed.source_input = TextEdit::new(entity.text.clone());
+                    ed.form_value = entity.value.clone();
+                    ed.form_inputs.clear();
+                    ed.entity = Some(entity);
+                    ed.load_error = None;
+                    ed.conflict_latest = None;
+                    ed.conflict_deleted = false;
                 }
-                Err(err) => {
-                    if is_conflict_reload
-                        && (err.contains("404") || err.to_ascii_lowercase().contains("not found"))
-                    {
-                        self.entity_editor.conflict_deleted = true;
-                    } else {
-                        self.entity_editor.load_error = Some(err);
-                    }
+            }
+            Err(err) => {
+                if is_conflict_reload
+                    && (err.contains("404") || err.to_ascii_lowercase().contains("not found"))
+                {
+                    ed.conflict_deleted = true;
+                } else {
+                    ed.load_error = Some(err);
                 }
             }
         }
@@ -61,7 +63,10 @@ impl AppState {
         &mut self,
         change: usine_rune_core::commands::EntityRevisions,
     ) {
-        let ed = &mut self.entity_editor;
+        let Some(slot) = self.editor_for(&change.key.kind, &change.key.identifier) else {
+            return;
+        };
+        let ed = self.editor_mut(slot);
         if let Some(entity) = ed.conflict_latest.as_ref().or(ed.entity.as_ref())
             && entity.key == change.key
             && entity.number == change.head
@@ -70,6 +75,8 @@ impl AppState {
         }
     }
 
+    /// Only the settings pages create an entity through an editor. The editor has no identifier
+    /// until the first probe returns, so the kind alone names it.
     pub(super) fn on_configuration_entity_probed(
         &mut self,
         kind: String,
@@ -136,32 +143,34 @@ impl AppState {
         if kind == "repository" {
             self.config_catalog.adding_repo = false;
         }
+        let slot = self.editor_for(&kind, &identifier);
         match result {
             Ok(rev) => {
-                let matches_editor =
-                    self.entity_editor.kind == kind && self.entity_editor.identifier == identifier;
-                let was_creating = matches_editor && self.entity_editor.creating;
-                if matches_editor {
-                    self.entity_editor.revisions.clear();
-                    self.entity_editor.saving = false;
-                    self.entity_editor.save_id = None;
-                    self.entity_editor.save_progress = None;
-                    self.entity_editor.write_error = None;
-                    self.entity_editor.conflict_latest = None;
-                    self.entity_editor.conflict_deleted = false;
-                    self.entity_editor.dirty = false;
-                    self.entity_editor.commit_message = TextEdit::default();
-                    self.entity_editor.creating = false;
-                    self.entity_editor.editing = false;
-                    if kind == "loop"
+                let mut was_creating = false;
+                if let Some(slot) = slot {
+                    let ed = self.editor_mut(slot);
+                    was_creating = ed.creating;
+                    ed.revisions.clear();
+                    ed.saving = false;
+                    ed.save_id = None;
+                    ed.save_progress = None;
+                    ed.write_error = None;
+                    ed.conflict_latest = None;
+                    ed.conflict_deleted = false;
+                    ed.dirty = false;
+                    ed.commit_message = TextEdit::default();
+                    ed.creating = false;
+                    ed.editing = false;
+                    if slot == EditorSlot::LoopSource
                         && let Route::Loops { project } = &self.route
                         && self.loops_ui.drawer_loop.as_ref() == Some(&identifier)
                     {
+                        let text = self.loops_ui.source.source_input.text.clone();
                         self.loops_ui.handle_loop_text_saved(
                             project,
                             identifier.clone(),
                             rev.number,
-                            self.entity_editor.source_input.text.clone(),
+                            text,
                         );
                     }
                 }
@@ -174,7 +183,7 @@ impl AppState {
                     format!("Saved {kind} {identifier} (rev #{})", rev.number),
                     false,
                 );
-                if matches_editor && self.finish_loop_repair(&kind) {
+                if self.finish_loop_repair(slot) {
                     return;
                 }
                 if was_creating {
@@ -207,10 +216,10 @@ impl AppState {
                     };
                     if let Some(target) = next_route {
                         self.navigate(target);
-                    } else if matches_editor {
+                    } else {
                         self.send(AppCommand::LoadConfigurationEntity { kind, identifier });
                     }
-                } else if matches_editor {
+                } else if slot.is_some() {
                     self.send(AppCommand::LoadConfigurationEntity { kind, identifier });
                 } else if self.route == Route::InstanceSettings
                     && kind == "repository"
@@ -232,14 +241,15 @@ impl AppState {
                 if kind == "repository" && self.config_catalog.creating_repo_picker_open {
                     self.config_catalog.add_repo_error = Some(err.message().to_owned());
                 }
-                if self.entity_editor.kind == kind && self.entity_editor.identifier == identifier {
-                    self.entity_editor.saving = false;
-                    self.entity_editor.save_id = None;
-                    self.entity_editor.save_progress = None;
-                    self.entity_editor.write_error = Some(err.clone());
+                if let Some(slot) = slot {
+                    let ed = self.editor_mut(slot);
+                    ed.saving = false;
+                    ed.save_id = None;
+                    ed.save_progress = None;
+                    ed.write_error = Some(err.clone());
                     if let ConfigurationWriteError::StaleRevision { current, .. } = &err {
-                        if self.entity_editor.creating {
-                            self.entity_editor.create_head = Some(*current);
+                        if ed.creating {
+                            ed.create_head = Some(*current);
                         } else {
                             self.send(AppCommand::LoadConfigurationEntity {
                                 kind: kind.clone(),
@@ -253,11 +263,13 @@ impl AppState {
         }
     }
 
-    fn finish_loop_repair(&mut self, kind: &str) -> bool {
-        if kind == "loop"
+    /// Closes the source of a loop that was saved or deleted, and reads the loops again. Returns
+    /// whether it closed.
+    fn finish_loop_repair(&mut self, slot: Option<EditorSlot>) -> bool {
+        if slot == Some(EditorSlot::LoopSource)
             && let Route::Loops { project } = &self.route
         {
-            self.entity_editor.reset();
+            self.loops_ui.source.reset();
             self.send(AppCommand::FetchFlowProject {
                 project: project.clone(),
             });
@@ -272,21 +284,23 @@ impl AppState {
         identifier: String,
         result: Result<ConfigurationRevisionView, ConfigurationWriteError>,
     ) {
+        let slot = self.editor_for(&kind, &identifier);
         match result {
             Ok(rev) => {
-                if self.entity_editor.kind == kind && self.entity_editor.identifier == identifier {
-                    self.entity_editor.deleting = false;
-                    self.entity_editor.confirm_delete = false;
-                    self.entity_editor.delete_message = TextEdit::default();
-                    self.entity_editor.dirty = false;
-                    self.entity_editor.write_error = None;
-                    self.entity_editor.entity = None;
+                if let Some(slot) = slot {
+                    let ed = self.editor_mut(slot);
+                    ed.deleting = false;
+                    ed.confirm_delete = false;
+                    ed.delete_message = TextEdit::default();
+                    ed.dirty = false;
+                    ed.write_error = None;
+                    ed.entity = None;
                 }
                 self.push_toast(
                     format!("Deleted {kind} {identifier} (rev #{})", rev.number),
                     false,
                 );
-                if self.entity_editor.identifier == identifier && self.finish_loop_repair(&kind) {
+                if self.finish_loop_repair(slot) {
                     return;
                 }
                 let fallback = match (&self.route, kind.as_str()) {
@@ -334,9 +348,10 @@ impl AppState {
             }
             Err(err) => {
                 let is_stale = matches!(err, ConfigurationWriteError::StaleRevision { .. });
-                if self.entity_editor.kind == kind && self.entity_editor.identifier == identifier {
-                    self.entity_editor.deleting = false;
-                    self.entity_editor.write_error = Some(err.clone());
+                if let Some(slot) = slot {
+                    let ed = self.editor_mut(slot);
+                    ed.deleting = false;
+                    ed.write_error = Some(err.clone());
                     if is_stale {
                         self.send(AppCommand::LoadConfigurationEntity {
                             kind: kind.clone(),
@@ -353,15 +368,14 @@ impl AppState {
         &mut self,
         writes: Vec<ConfigurationWriteProgress>,
     ) {
-        if self.entity_editor.saving {
-            let matched = match self.entity_editor.save_id.as_deref() {
-                Some(sid) => writes
+        for slot in EditorSlot::ALL {
+            let ed = self.editor_mut(slot);
+            if ed.saving {
+                ed.save_progress = writes
                     .iter()
-                    .find(|w| w.save.as_deref() == Some(sid))
-                    .or_else(|| writes.first()),
-                None => writes.first(),
-            };
-            self.entity_editor.save_progress = matched.map(|w| w.step.clone());
+                    .find(|write| write.save.is_some() && write.save == ed.save_id)
+                    .map(|write| write.step.clone());
+            }
         }
     }
 

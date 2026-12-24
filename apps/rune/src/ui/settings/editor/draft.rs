@@ -5,10 +5,11 @@ use usine_rune_core::api::types::{ConfigurationDraft, ConfigurationDraftView};
 use usine_rune_core::commands::AppCommand;
 
 use super::generate_save_token;
-use crate::state::{AppState, Route};
+use crate::state::{AppState, EditorSlot, Route};
 use crate::ui::settings::{access, agents, instance, project, repository, workers};
 
-const VALIDATE: WakeKey = WakeKey::new(0x5553_494E_455F_4452);
+const VALIDATE_SETTINGS: WakeKey = WakeKey::new(0x5553_494E_455F_4452);
+const VALIDATE_LOOP_SOURCE: WakeKey = WakeKey::new(0x5553_494E_455F_4453);
 
 #[derive(Clone, Debug, Default)]
 pub enum DraftCheck {
@@ -21,28 +22,35 @@ pub enum DraftCheck {
 }
 
 pub fn poll_draft(state: &mut AppState, now: f64, tx: &mut Tx) {
-    match state.entity_editor.draft_check {
-        DraftCheck::Changed => {
-            let due = now + 0.3;
-            state.entity_editor.draft_check = DraftCheck::Waiting(due);
-            tx.wake_at_key(VALIDATE, due);
+    for slot in EditorSlot::ALL {
+        let ed = state.editor_mut(slot);
+        match ed.draft_check {
+            DraftCheck::Changed => {
+                let due = now + 0.3;
+                ed.draft_check = DraftCheck::Waiting(due);
+                let key = match slot {
+                    EditorSlot::Settings => VALIDATE_SETTINGS,
+                    EditorSlot::LoopSource => VALIDATE_LOOP_SOURCE,
+                };
+                tx.wake_at_key(key, due);
+            }
+            DraftCheck::Waiting(due) if now >= due => check(state, slot, false),
+            _ => {}
         }
-        DraftCheck::Waiting(due) if now >= due => check(state, false),
-        _ => {}
     }
 }
 
-pub(super) fn toggle(state: &mut AppState) {
-    let ed = &mut state.entity_editor;
+pub(super) fn toggle(state: &mut AppState, slot: EditorSlot) {
+    let ed = state.editor_mut(slot);
     if !ed.dirty && !ed.text_mode && !ed.source_input.text.is_empty() {
         ed.text_mode = true;
     } else {
-        check(state, true);
+        check(state, slot, true);
     }
 }
 
-fn check(state: &mut AppState, switch: bool) {
-    let ed = &state.entity_editor;
+fn check(state: &mut AppState, slot: EditorSlot, switch: bool) {
+    let ed = state.editor(slot);
     let id = &ed.identifier;
     let form = &ed.form_value;
     let draft = if ed.text_mode {
@@ -81,7 +89,7 @@ fn check(state: &mut AppState, switch: bool) {
         identifier: id.clone(),
         draft,
     });
-    state.entity_editor.draft_check = if switch {
+    state.editor_mut(slot).draft_check = if switch {
         DraftCheck::Switching(request)
     } else {
         DraftCheck::Checking(request)
@@ -93,12 +101,18 @@ pub fn apply_draft(
     request: String,
     result: Result<ConfigurationDraftView, String>,
 ) {
-    let ed = &mut state.entity_editor;
-    let switch = match &ed.draft_check {
-        DraftCheck::Switching(id) if *id == request => true,
-        DraftCheck::Checking(id) if *id == request => false,
-        _ => return,
+    let found =
+        EditorSlot::ALL
+            .into_iter()
+            .find_map(|slot| match &state.editor(slot).draft_check {
+                DraftCheck::Switching(id) if *id == request => Some((slot, true)),
+                DraftCheck::Checking(id) if *id == request => Some((slot, false)),
+                _ => None,
+            });
+    let Some((slot, switch)) = found else {
+        return;
     };
+    let ed = state.editor_mut(slot);
     ed.draft_check = DraftCheck::Idle;
     ed.draft_error = None;
     match result {

@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::{ConfigProjectView, LabelStateView, RepositoryConfigView};
 use usine_rune_core::flow::parse_hex_rgb;
 
-use crate::state::{AppState, Route};
+use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, rgb};
 use crate::ui::components::{
     Pill, compact_empty_state, github_label_chip, mono_chip, repository_mark_with_pixels,
@@ -620,6 +620,7 @@ fn repository_detail_page(
     }
 
     let cfg = EntityEditorConfig {
+        slot: EditorSlot::Settings,
         title: canonical_name.to_owned(),
         subtitle: None,
         file_path: None,

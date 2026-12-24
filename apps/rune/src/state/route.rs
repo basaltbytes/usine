@@ -272,6 +272,9 @@ impl AppState {
         if matches!(self.route, Route::Loops { .. }) && self.route != route {
             self.loops_ui.clear_transient_overlays();
         }
+        if matches!(self.route, Route::Loops { .. }) || matches!(route, Route::Loops { .. }) {
+            self.loops_ui.source.reset();
+        }
         if matches!(self.route, Route::RunDetail { .. })
             && !matches!(route, Route::RunDetail { .. })
             && self.run_drawer.is_none()
