@@ -6,20 +6,18 @@ import { assert, describe, it } from "@effect/vitest";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
 import { WorkerName } from "@usine/core/worker";
-import { Effect, Layer, Option, Result, Schema, Stream } from "effect";
+import { Effect, FileSystem, Layer, Option, Result, Schema } from "effect";
 import { Toolkit } from "effect/ai";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { LocalProcess } from "../../src/child-host/child-host.ts";
 import { catalog, HarnessCatalog } from "../../src/harness/catalog.ts";
 import { claudeRuntime } from "../../src/harness/claude/claude.ts";
 import { ClaudeSdk, type ClaudeQueryOptions } from "../../src/harness/claude/sdk.ts";
-import {
-  CodexAppServer,
-  type CodexClient,
-  codexAppServerCommand,
-} from "../../src/harness/codex/app-server.ts";
+import { codexAppServerLive } from "../../src/harness/codex/app-server.ts";
 import { codexRuntime } from "../../src/harness/codex/codex.ts";
 import { Harnesses } from "../../src/harness/registry.ts";
-import type { HarnessRuntime } from "../../src/harness/runtime.ts";
+import { type HarnessRuntime, ProbeTarget } from "../../src/harness/runtime.ts";
 import {
   admitSupervisor,
   runSupervisorTurn,
@@ -53,12 +51,12 @@ const registry = <E, R>(harness: string, runtime: Effect.Effect<HarnessRuntime, 
     ),
   );
 
-const turn = (brain: BrainSpec, saved = Option.none<HarnessSession>()) =>
+const turn = (brain: BrainSpec, saved = Option.none<HarnessSession>(), at = seat) =>
   runSupervisorTurn(
     SupervisorTurn.make({
       session: AgentSessionId.make("conversation-1"),
       brain,
-      seat,
+      seat: SupervisorSeat.make({ ...at, restored: Option.isSome(saved) }),
       saved,
       usage: Option.none(),
       message: "What needs me?",
@@ -66,17 +64,35 @@ const turn = (brain: BrainSpec, saved = Option.none<HarnessSession>()) =>
     Toolkit.empty,
   );
 
-const codexResponses = new Map<string, Schema.Json>([
-  ["account/read", { account: { type: "chatgpt", planType: "plus" }, requiresOpenaiAuth: true }],
-  ["config/read", { config: { mcp_servers: { "team.files": { command: "files" } } } }],
-  ["model/list", { data: [{ id: "gpt-6-astra", model: "gpt-6-astra" }], nextCursor: null }],
-  ["thread/start", { thread: { id: "thread-1" }, model: "gpt-6-astra", modelProvider: "openai" }],
-  [
-    "thread/resume",
-    { thread: { id: "thread-1", turns: [] }, model: "gpt-6-astra", modelProvider: "openai" },
-  ],
-  ["turn/start", { turn: { id: "turn-1" } }],
-]);
+const CODEX = fileURLToPath(new URL("../fixtures/computer-codex.mjs", import.meta.url));
+const CodexEntry = Schema.fromJsonString(
+  Schema.Struct({
+    launch: Schema.String.pipe(Schema.Array, Schema.optionalKey),
+    method: Schema.optionalKey(Schema.String),
+    params: Schema.optionalKey(Schema.Json),
+  }),
+);
+
+/** A seat with a scripted Codex in its home folder, and what that Codex logged. */
+const codexHome = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: "usine-codex-" });
+  yield* fs.writeFileString(
+    `${home}/codex`,
+    `#!/bin/sh\nexec "${process.execPath}" "${CODEX}" "$@"\n`,
+    { mode: 0o755 },
+  );
+  const log = Effect.gen(function* () {
+    const lines = yield* fs.readFileString(`${home}/codex.jsonl`);
+    return yield* Effect.forEach(lines.trim().split("\n"), (line) =>
+      Schema.decodeEffect(CodexEntry)(line),
+    );
+  });
+  const cwd = WorkingDirectory.make(`${home}/conversation`);
+  yield* fs.makeDirectory(cwd);
+  const environment = { HOME: home, PATH: `${home}:/usr/bin:/bin` };
+  return { there: SupervisorSeat.make({ ...seat, cwd, environment }), log };
+});
 
 /**
  * The first hook decision about a call, which fails when no installed hook decides. Claude Code
@@ -126,14 +142,23 @@ describe("a supervisor session on a member's computer", () => {
           };
         },
       });
-      yield* turn(brainOf("claude", "claude-sonnet-5-5")).pipe(
-        Effect.provide(registry("claude", claudeRuntime).pipe(Layer.provide(sdk))),
-      );
-      const [options] = opened;
-      assert(options !== undefined);
+      const live = registry("claude", claudeRuntime).pipe(Layer.provide(sdk));
+      const brain = brainOf("claude", "claude-sonnet-5-5");
+      yield* turn(brain).pipe(Effect.provide(live));
+      const saved = HarnessSession.make({
+        id: HarnessSessionId.make("11111111-1111-4111-8111-111111111111"),
+        cwd: "/conversation",
+      });
+      yield* turn(brain, Option.some(saved)).pipe(Effect.provide(live));
+      const [options, resumed] = opened;
+      assert(options !== undefined && resumed !== undefined);
+      assert.strictEqual(resumed.resume, saved.id);
+      for (const { settingSources, strictMcpConfig } of opened) {
+        assert.deepStrictEqual(settingSources, []);
+        assert.isTrue(strictMcpConfig, "no MCP server of the member's starts");
+      }
       assert.strictEqual(options.permissionMode, "default");
       assert.isUndefined(options.allowDangerouslySkipPermissions);
-      assert.deepStrictEqual(options.settingSources, []);
       assert.sameMembers(Array.isArray(options.tools) ? options.tools : [], [
         "Read",
         "Grep",
@@ -165,83 +190,72 @@ describe("a supervisor session on a member's computer", () => {
     ),
   );
 
-  it.effect(
-    "runs a new and a resumed Codex thread in its sandbox, without the member's tools",
-    () =>
-      Effect.gen(function* () {
-        const clients: Array<CodexClient> = [];
-        const requests = new Map<string, Schema.Json>();
-        const appServer = Layer.succeed(CodexAppServer)({
-          stop: () => Effect.void,
-          open: (client) =>
-            Effect.sync(() => {
-              clients.push(client);
-              return {
-                close: Effect.void,
-                notify: () => Effect.void,
-                request: (_operation: string, method: string, params: Schema.Json) =>
-                  Effect.sync(() => {
-                    requests.set(method, params);
-                    return codexResponses.get(method) ?? {};
-                  }),
-                notifications: Stream.make(
-                  {
-                    method: "item/completed",
-                    params: {
-                      threadId: "thread-1",
-                      turnId: "turn-1",
-                      item: { type: "agentMessage", id: "message-1", text: "Nothing." },
-                    },
-                  },
-                  {
-                    method: "turn/completed",
-                    params: {
-                      threadId: "thread-1",
-                      turn: { id: "turn-1", status: "completed", error: null },
-                    },
-                  },
-                ),
-              };
-            }),
-        });
-        yield* turn(brainOf("codex", "gpt-6-astra")).pipe(
-          Effect.provide(registry("codex", codexRuntime).pipe(Layer.provide(appServer))),
+  it.live("starts every Codex process and thread in its sandbox, without the member's tools", () =>
+    Effect.gen(function* () {
+      const { there, log } = yield* codexHome;
+      const brain = brainOf("codex", "gpt-6-astra");
+      const live = registry("codex", codexRuntime).pipe(Layer.provide(codexAppServerLive));
+      const report = yield* Effect.gen(function* () {
+        const harnesses = yield* Harnesses;
+        const { inspect } = yield* harnesses.runtime(brain.harness);
+        assert(inspect !== undefined);
+        return yield* inspect(
+          ProbeTarget.make({
+            host: LocalProcess.make(),
+            environment: there.environment,
+            placement: "computer",
+            credential: "host-login",
+            worker: seat.worker,
+            machine: Option.none(),
+          }),
         );
-        const saved = HarnessSession.make({
-          id: HarnessSessionId.make("thread-1"),
-          cwd: "/conversation",
-        });
-        const newTurn = requests.get("turn/start");
-        requests.delete("turn/start");
-        yield* turn(brainOf("codex", "gpt-6-astra"), Option.some(saved)).pipe(
-          Effect.provide(registry("codex", codexRuntime).pipe(Layer.provide(appServer))),
+      }).pipe(Effect.provide(live));
+      assert.isTrue(report.signedIn);
+      const saved = HarnessSession.make({
+        id: HarnessSessionId.make("thread-1"),
+        cwd: there.cwd,
+      });
+      yield* turn(brain, Option.none(), there).pipe(Effect.provide(live));
+      yield* turn(brain, Option.some(saved), there).pipe(Effect.provide(live));
+
+      const entries = yield* log;
+      const launches = entries.flatMap(({ launch }) => (launch === undefined ? [] : [launch]));
+      assert.lengthOf(launches, 3, "the inspection, the new thread, and the resumed one");
+      for (const launch of launches) {
+        assert.includeMembers(
+          [...launch],
+          [
+            'sandbox_mode="read-only"',
+            'web_search="disabled"',
+            "features.hooks=false",
+            "notify=[]",
+          ],
         );
-        const confined = {
+        assert.notInclude(launch, 'sandbox_mode="danger-full-access"');
+        assert.notInclude(launch, 'cli_auth_credentials_store="file"');
+      }
+      const paramsOf = (name: string) =>
+        entries.flatMap(({ method, params }) => (method === name ? [params] : []));
+      for (const method of ["thread/start", "thread/resume"]) {
+        const threads = paramsOf(method);
+        assert.lengthOf(threads, 1, method);
+        assert.deepInclude(threads[0], {
           sandbox: "read-only",
           approvalPolicy: "never",
           config: { mcp_servers: { "team.files": { enabled: false } } },
-        };
-        const sandboxPolicy = { type: "readOnly", networkAccess: false };
-        for (const method of ["thread/start", "thread/resume"])
-          assert.deepInclude(requests.get(method), confined, method);
-        assert.deepInclude(newTurn, { sandboxPolicy });
-        assert.deepInclude(requests.get("turn/start"), { sandboxPolicy });
-        assert.lengthOf(clients, 2);
-        for (const client of clients) {
-          const command = codexAppServerCommand(client);
-          assert(command._tag === "StandardCommand");
-          assert.includeMembers(
-            [...command.args],
-            [
-              'sandbox_mode="read-only"',
-              'web_search="disabled"',
-              "features.hooks=false",
-              "notify=[]",
-            ],
-          );
-          assert.notInclude(command.args, 'cli_auth_credentials_store="file"');
-        }
-      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped),
+        });
+      }
+      const turns = paramsOf("turn/start");
+      assert.lengthOf(turns, 2);
+      for (const started of turns)
+        assert.deepInclude(started, {
+          sandboxPolicy: { type: "readOnly", networkAccess: false },
+        });
+    }).pipe(
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+      Effect.provideService(HostLoginLock, { withLock: () => (effect) => effect }),
+      Effect.scoped,
+    ),
   );
 
   it("admits only a harness's own login, on a harness that confines itself to reading", () => {

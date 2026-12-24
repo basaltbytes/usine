@@ -20,7 +20,13 @@ import {
   type Scope,
   Semaphore,
 } from "effect";
-import type { ComputerLink, LinkChannel, LinkedTurn, LinkEnd } from "./link.ts";
+import {
+  type ComputerLink,
+  type LinkChannel,
+  type LinkedTurn,
+  type LinkEnd,
+  linkFrame,
+} from "./link.ts";
 import {
   type Computer,
   computerKey,
@@ -30,7 +36,8 @@ import {
 } from "./store.ts";
 
 export { Computer, computerKey, ComputerStore, ComputerStoreError } from "./store.ts";
-export type { ComputerLink, LinkChannel, LinkEnd } from "./link.ts";
+export { linkFrame } from "./link.ts";
+export type { ComputerLink, LinkChannel, LinkEnd, LinkFrame } from "./link.ts";
 
 /** The member has no computer with this ID. */
 export class ComputerNotFound extends Schema.TaggedError<
@@ -110,8 +117,8 @@ export class Computers extends Context.Service<
       channel: LinkChannel,
     ) => Effect.Effect<OpenedLink, ComputerStoreError, Scope.Scope>;
     /**
-     * The open link of a computer, if it is connected. Ends a link whose token no longer has all of
-     * its member's access.
+     * The open link of a computer, if it is connected and its token passes its check now. Ends a
+     * link whose token doesn't.
      */
     readonly link: (
       member: GitHubUserId,
@@ -311,7 +318,7 @@ export const computersLayer = Layer.effect(
         const waiting = checks.get(link.value) ?? new Set();
         checks.set(link.value, waiting);
         waiting.add(reported);
-        yield* link.value.send({ _tag: "CheckHarnesses" });
+        yield* Effect.flatMap(linkFrame({ _tag: "CheckHarnesses" }), link.value.send);
         yield* Deferred.await(reported).pipe(
           Effect.timeoutOrElse({
             duration: CHECK_TIMEOUT,
@@ -362,7 +369,7 @@ export const computersLayer = Layer.effect(
         const link = linkOf(member, id);
         if (Option.isNone(link)) return link;
         if (yield* link.value.admitted) return Option.filter(link, ({ isOpen }) => isOpen());
-        yield* Effect.logWarning("A computer's token no longer has all of its member's access", {
+        yield* Effect.logWarning("Ending a computer's link whose token didn't pass its check", {
           member,
           computer: id,
         });

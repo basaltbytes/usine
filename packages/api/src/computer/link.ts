@@ -6,7 +6,7 @@ import {
   SessionTokensUpdated,
 } from "@usine/core/agent/session";
 import { ComputerId, ComputerName, HarnessReport } from "@usine/core/computer";
-import { Attachment, ConversationId, TurnId } from "@usine/core/conversation";
+import { ConversationId, MessageAttachments, TurnId } from "@usine/core/conversation";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { Option, Schema } from "effect";
 
@@ -31,7 +31,7 @@ export const LINK_MAX_FRAME_BYTES = 16 * 1024 * 1024;
 /** How many tool calls of one turn can wait for their results at once. */
 export const LINK_MAX_CALLS = 16;
 
-/** How much one turn can send over a link in both directions, in bytes. More fails the turn. */
+/** How many bytes the frames of one turn can have, in both directions together. More fails the turn. */
 export const LINK_MAX_TURN_BYTES = 256 * 1024 * 1024;
 
 /** How many turns can be open on one computer at once. */
@@ -165,7 +165,7 @@ const OpenSeat = Schema.TaggedStruct("OpenSeat", {
   /** The session that the conversation saved on this computer, or null. */
   saved: Schema.OptionFromNullOr(HarnessSession),
   sources: Schema.Array(Schema.Struct({ repository: RepositoryName, revision: CommitSha })),
-  attachments: Schema.Array(Attachment),
+  attachments: MessageAttachments,
 });
 
 /** Runs the harness in the seat that the turn opened. */

@@ -2,7 +2,7 @@ import { LINK_PATH, sourcePath } from "@usine/api/computer/link";
 import type { ServerOrigin } from "../deployment.ts";
 import type { ComputerId } from "@usine/core/computer";
 import {
-  type Attachment,
+  Attachment,
   type ConversationId,
   MAX_ATTACHMENT_BYTES,
   StoredAttachment,
@@ -24,6 +24,8 @@ const decodeRefusal = Schema.decodeEffect(Schema.fromJsonString(Refusal));
 const decodeAttachment = Schema.decodeEffect(
   StoredAttachment.pipe(Schema.toCodecJson, Schema.fromJsonString),
 );
+
+const sameAttachment = Schema.toEquivalence(Attachment);
 
 /** The size of the largest JSON answer: an attachment in Base64 with its description. */
 const ANSWER_BYTES = 2 * MAX_ATTACHMENT_BYTES;
@@ -65,15 +67,28 @@ export const instanceAt = Effect.fn("Computer.instance")(function* (
   const failed = (error: { readonly message: string }) =>
     InstanceRequestError.make({ message: error.message });
 
-  /** Reads an attachment of a conversation. */
+  /** Reads the attachment `reference` of a conversation, and refuses any other file. */
   const attachment = Effect.fn("Computer.attachment")(function* (
     conversation: ConversationId,
-    { id }: Attachment,
+    reference: Attachment,
   ) {
+    const { id, size } = reference;
     yield* Effect.annotateCurrentSpan({ conversation, attachment: id });
-    return yield* found
+    const stored = yield* found
       .get(`/api/conversations/${conversation}/attachments/${id}`)
       .pipe(Effect.flatMap(textOf), Effect.flatMap(decodeAttachment), Effect.mapError(failed));
+    if (sameAttachment(stored.reference, reference) && stored.data.byteLength === size)
+      return stored;
+    yield* Effect.logWarning("The instance answered with another attachment", {
+      conversation,
+      attachment: id,
+      answered: stored.reference.id,
+      size,
+      bytes: stored.data.byteLength,
+    });
+    return yield* InstanceRequestError.make({
+      message: `The instance answered with another file than attachment ${id}`,
+    });
   });
 
   const sources =

@@ -30,6 +30,8 @@ import {
 import {
   AttachmentId,
   AttachmentUpload,
+  MAX_ATTACHMENT_BYTES,
+  MessageAttachments,
   awaitComputer,
   bodyText,
   cancelTurn,
@@ -167,6 +169,20 @@ it("accepts eight distinct files and rejects a ninth even when all are small", (
   }));
   assert.isTrue(isAttachedMessage({ text: "", attachments: attachments.slice(0, 8) }));
   assert.isFalse(isAttachedMessage({ text: "", attachments }));
+});
+
+it("takes no file or those of one message as a turn's files", () => {
+  const accepts = Schema.is(MessageAttachments);
+  const files = Array.from({ length: 9 }, (_, index) => ({
+    ...log,
+    id: AttachmentId.make(`eb6a77dd-3390-404b-9128-d65e67493f4${index}`),
+  }));
+  assert.isTrue(accepts([]));
+  assert.isTrue(accepts(files.slice(0, 8)));
+  assert.isFalse(accepts(files));
+  assert.isFalse(accepts([log, log]), "a repeated file");
+  const large = files.slice(0, 2).map((file) => ({ ...file, size: MAX_ATTACHMENT_BYTES }));
+  assert.isFalse(accepts(large), "more bytes than a message can have");
 });
 
 it("limits a single upload to 2 MiB of decoded data", () => {

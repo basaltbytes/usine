@@ -123,6 +123,8 @@ export interface Setup {
   readonly published?: Array<ScopedChange>;
   /** The directory that holds each repository's exported source; `/sources` by default. */
   readonly sources?: string;
+  /** Runs before each turn has its sources. */
+  readonly preparing?: Effect.Effect<void>;
   /** The store of the members' computers; an empty one in memory by default. */
   readonly computers?: Layer.Layer<ComputerStore>;
 }
@@ -172,7 +174,8 @@ export const conversations = (
           Layer.succeed(CurrentInstance)({ ...fixedInstance(loaded), get: Ref.get(current) }),
           Layer.succeed(SupervisorSourceTrees)({
             prepare: (repositories) =>
-              Effect.succeed(
+              Effect.as(
+                setup.preparing ?? Effect.void,
                 repositories.map((repository) =>
                   SupervisorSource.make({
                     repository,

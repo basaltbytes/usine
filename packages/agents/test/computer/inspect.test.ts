@@ -12,7 +12,7 @@ import { LocalProcess } from "../../src/child-host/child-host.ts";
 import { catalog, HarnessCatalog } from "../../src/harness/catalog.ts";
 import { Harnesses } from "../../src/harness/registry.ts";
 import { claudeRuntime } from "../../src/harness/claude/claude.ts";
-import { ClaudeSdk } from "../../src/harness/claude/sdk.ts";
+import { type ClaudeQueryOptions, ClaudeSdk } from "../../src/harness/claude/sdk.ts";
 import { CodexAppServer } from "../../src/harness/codex/app-server.ts";
 import { codexRuntime } from "../../src/harness/codex/codex.ts";
 import { type HarnessRuntime, ProbeTarget } from "../../src/harness/runtime.ts";
@@ -59,17 +59,23 @@ const inspect = <E, R>(runtime: Effect.Effect<HarnessRuntime, E, R>, target: Pro
     report === undefined ? Effect.die("The harness reports nothing") : report(target),
   );
 
-const sdk = Layer.succeed(ClaudeSdk)({
-  open: () => ({
-    close: () => undefined,
-    interrupt: () => Promise.resolve(),
-    supportedModels: () => Promise.resolve([{ value: "sonnet", displayName: "Sonnet 5.5" }]),
-    usesApiKey: () => Promise.resolve(false),
-    [Symbol.asyncIterator]: () => {
-      throw new Error("The report reads no message");
+/** Claude Code's SDK, which adds the options of each session that opens to `opened`. */
+const sdkWith = (opened: Array<ClaudeQueryOptions>) =>
+  Layer.succeed(ClaudeSdk)({
+    open: (_input, options) => {
+      opened.push(options);
+      return {
+        close: () => undefined,
+        interrupt: () => Promise.resolve(),
+        supportedModels: () => Promise.resolve([{ value: "sonnet", displayName: "Sonnet 5.5" }]),
+        usesApiKey: () => Promise.resolve(false),
+        [Symbol.asyncIterator]: () => {
+          throw new Error("The report reads no message");
+        },
+      };
     },
-  }),
-});
+  });
+const sdk = sdkWith([]);
 
 const appServer = (account: Effect.Effect<Schema.Json>) =>
   Layer.succeed(CodexAppServer)({
@@ -108,7 +114,11 @@ describe("the report of a member's computer", () => {
         "2.1.400 (Claude Code)",
         `{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"max","email":"${EMAIL}"}`,
       );
-      const claude = yield* inspect(claudeCode, claudeTarget).pipe(Effect.provide(sdk));
+      const opened: Array<ClaudeQueryOptions> = [];
+      const claude = yield* inspect(claudeCode, claudeTarget).pipe(Effect.provide(sdkWith(opened)));
+      assert.lengthOf(opened, 1);
+      const confined = { settingSources: [], tools: [], strictMcpConfig: true };
+      assert.deepInclude(opened[0], confined, "the check starts none of the member's tools");
       assert.deepInclude(claude, { found: true, meetsMinimum: true, signedIn: true });
       assert.deepStrictEqual(claude.version, Option.some("2.1.400"));
       assert.strictEqual(Option.getOrNull(claude.signIn), "Claude Max");

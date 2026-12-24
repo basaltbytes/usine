@@ -67,8 +67,8 @@ export const linkAccess = Effect.fn("ComputerLink.access")(function* (
 });
 
 /**
- * Whether the token `secret` could still open its link now. A store that can't answer doesn't end
- * the link; a turn reads the same store before it runs, and fails.
+ * Whether the token `secret` could open its link now. A check that can't finish, such as when the
+ * store doesn't answer, doesn't admit it: the computer then opens a new link, which checks again.
  */
 export const stillAdmitted = (
   authentication: Pick<Authentication["Service"], "authenticate" | "postingAccess">,
@@ -79,8 +79,8 @@ export const stillAdmitted = (
     Effect.flatMap((access) => linkMember(authentication, Option.some(access), operation)),
     Effect.as(true),
     Effect.catch(({ code }) =>
-      Effect.logInfo("A computer link's token didn't pass its check", { reason: code }).pipe(
-        Effect.as(code === "usine.store_failed"),
+      Effect.logWarning("A computer link's token didn't pass its check", { reason: code }).pipe(
+        Effect.as(false),
       ),
     ),
   );

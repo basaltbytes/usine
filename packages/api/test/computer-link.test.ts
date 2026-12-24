@@ -44,6 +44,24 @@ describe("the protocol version of a computer link", () => {
 });
 
 describe("a frame of a computer link", () => {
+  it.effect("opens a turn with the files of one message, and never the same file twice", () =>
+    Effect.gen(function* () {
+      const file =
+        '{"id":"11111111-1111-4111-8111-111111111111","name":"a.txt","mediaType":"text/plain","size":2097152}';
+      const openSeat = (files: ReadonlyArray<string>) =>
+        decodeInstanceFrame(
+          `{"_tag":"OpenSeat","turn":"turn-1","conversation":"conversation-1","session":"session-1","brain":{"harness":"codex","model":"gpt-6-astra","effort":"low"},"saved":null,"sources":[],"attachments":[${files.join()}]}`,
+        );
+      for (const files of [[], [file]]) {
+        const opened = yield* openSeat(files);
+        assert(opened._tag === "OpenSeat");
+        assert.lengthOf(opened.attachments, files.length);
+      }
+      const refused = yield* Effect.flip(openSeat(Array.from({ length: 1_024 }, () => file)));
+      assert.strictEqual(refused._tag, "SchemaError");
+    }),
+  );
+
   it.effect("is refused with a field that this version doesn't know, at any depth", () =>
     Effect.gen(function* () {
       const ping = yield* decodeComputerFrame('{"_tag":"Ping"}');

@@ -93,7 +93,10 @@ const SOURCE_LIMITS: DownloadLimits = {
 };
 
 /** Opens WebSockets that refuse a frame larger than a link's. */
-const webSocketConstructorLayer = Layer.succeed(Socket.WebSocketConstructor)((url, options) => {
+export const webSocketConstructorLayer = Layer.succeed(Socket.WebSocketConstructor)((
+  url,
+  options,
+) => {
   const { protocols, headers } =
     Predicate.isString(options) || Array.isArray(options)
       ? { protocols: options, headers: {} }

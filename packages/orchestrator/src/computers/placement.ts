@@ -24,12 +24,14 @@ import type { Turn } from "@usine/core/conversation";
 import {
   LINK_MAX_CALLS,
   LINK_MAX_TURN_BYTES,
+  LINK_MAX_TURNS,
   type ToolDefinition,
   type TurnMessage,
+  type TurnRequest,
 } from "@usine/api/computer/link";
 import { WorkerName } from "@usine/core/worker";
 import { type Cause, Effect, Option, Queue, Ref, type Schema, Semaphore } from "effect";
-import type { ComputerLink } from "./link.ts";
+import { type ComputerLink, type LinkedTurn, linkFrame } from "./link.ts";
 
 /** The worker name that a turn on a member's computer carries in logs. */
 const COMPUTER_WORKER = WorkerName.make("computer");
@@ -75,6 +77,32 @@ export const computerPlacement = (
 ): SupervisorPlacementService<"computer"> => {
   const nameNow = Effect.map(Ref.get(link.computer), ({ name }) => name);
 
+  /**
+   * Sends `message` while the link is open and the turn has bytes left. A message beyond the bytes
+   * ends the turn's messages, so that `run` fails at the limit.
+   */
+  const sendWithin = Effect.fnUntraced(function* (linked: LinkedTurn, message: TurnRequest) {
+    // The messages of a link that closed have ended, and its token may have lost its access.
+    if (!link.isOpen())
+      return yield* Effect.logInfo("Dropped a message to a computer whose link closed", {
+        computer: link.id,
+        turn: turn.id,
+        message: message._tag,
+      });
+    const frame = yield* linkFrame(message);
+    const total = yield* Ref.updateAndGet(linked.bytes, (sent) => sent + frame.bytes);
+    if (total <= LINK_MAX_TURN_BYTES) return yield* link.send(frame);
+    yield* Effect.logWarning("Kept back a message beyond the bytes of a computer's turn", {
+      computer: link.id,
+      turn: turn.id,
+      message: message._tag,
+      bytes: frame.bytes,
+      total,
+      limit: LINK_MAX_TURN_BYTES,
+    });
+    yield* Queue.end(linked.messages);
+  });
+
   const open = Effect.fn("SupervisorComputerLink.open")(function* (request: SeatRequest) {
     yield* Effect.annotateCurrentSpan({
       computer: link.id,
@@ -83,26 +111,39 @@ export const computerPlacement = (
       sources: request.sources.length,
     });
     const name = yield* nameNow;
-    const messages = yield* Effect.acquireRelease(
+    const linked = yield* Effect.acquireRelease(
       Effect.gen(function* () {
-        const queue = yield* Queue.bounded<TurnMessage, Cause.Done>(TURN_MESSAGES);
-        // A link that closed before this turn registered has no one left to end its queue.
-        if (!link.isOpen()) yield* Queue.end(queue);
-        else {
-          const bytes = yield* Ref.make(0);
-          link.turns.set(turn.id, { messages: queue, bytes, sources: request.sources });
+        const registered: LinkedTurn = {
+          messages: yield* Queue.bounded<TurnMessage, Cause.Done>(TURN_MESSAGES),
+          bytes: yield* Ref.make(0),
+          sources: request.sources,
+        };
+        // A link that closed before this turn registered has no one left to end its messages.
+        if (!link.isOpen()) return yield* unavailable(disconnectedMessage(name));
+        // The computer has the same limit, but the instance can't rely on it.
+        if (link.turns.size >= LINK_MAX_TURNS) {
+          yield* Effect.logWarning("Refused a turn beyond the limit of a computer's link", {
+            computer: link.id,
+            turn: turn.id,
+            limit: LINK_MAX_TURNS,
+          });
+          return yield* unavailable(
+            `${name} already runs ${LINK_MAX_TURNS} turns. Try again when one ends.`,
+          );
         }
-        return queue;
+        link.turns.set(turn.id, registered);
+        return registered;
       }),
-      (queue) =>
+      ({ messages }) =>
         Effect.gen(function* () {
           link.turns.delete(turn.id);
           // The link goes on reading when it waits to add a message of this turn.
-          yield* Queue.shutdown(queue);
-          yield* link.send({ _tag: "CloseSeat", turn: turn.id });
+          yield* Queue.shutdown(messages);
+          // The computer stops the turn even when the turn has no bytes left.
+          yield* Effect.flatMap(linkFrame({ _tag: "CloseSeat", turn: turn.id }), link.send);
         }),
     );
-    yield* link.send({
+    yield* sendWithin(linked, {
       _tag: "OpenSeat",
       turn: turn.id,
       conversation: turn.conversation,
@@ -112,7 +153,7 @@ export const computerPlacement = (
       sources: request.sources.map(({ repository, revision }) => ({ repository, revision })),
       attachments: request.attachments.map(({ reference }) => reference),
     });
-    const answer = yield* Queue.take(messages).pipe(
+    const answer = yield* Queue.take(linked.messages).pipe(
       Effect.mapError(() => unavailable(disconnectedMessage(name))),
     );
     if (answer._tag === "SeatRefused") {
@@ -176,8 +217,12 @@ export const computerPlacement = (
         tool === undefined
           ? { isError: true, text: `This turn has no tool ${called.tool}` }
           : yield* tool.call(called.input, called.callId);
-      yield* Ref.update(registered.bytes, (sent) => sent + result.text.length);
-      yield* link.send({ _tag: "ToolReturned", turn: turn.id, call: called.call, ...result });
+      yield* sendWithin(registered, {
+        _tag: "ToolReturned",
+        turn: turn.id,
+        call: called.call,
+        ...result,
+      });
     });
     const outOfTurn = failed(
       AgentResultError.make({
@@ -197,7 +242,7 @@ export const computerPlacement = (
         tool: called.tool,
         limit: LINK_MAX_CALLS,
       });
-      yield* link.send({
+      yield* sendWithin(registered, {
         _tag: "ToolReturned",
         turn: turn.id,
         call: called.call,
@@ -205,7 +250,7 @@ export const computerPlacement = (
         text: `This turn already waits for ${LINK_MAX_CALLS} tool calls. Call the tool again when one returns.`,
       });
     });
-    yield* link.send({
+    yield* sendWithin(registered, {
       _tag: "RunTurn",
       turn: turn.id,
       prompt: request.message,
@@ -215,7 +260,6 @@ export const computerPlacement = (
     let started = false;
     while (true) {
       const message = yield* Effect.option(Queue.take(registered.messages));
-      if (Option.isNone(message)) return yield* lost;
       if ((yield* Ref.get(registered.bytes)) > LINK_MAX_TURN_BYTES)
         return yield* failed(
           AgentResultError.make({
@@ -223,6 +267,7 @@ export const computerPlacement = (
             message: `The turn sent more than ${LINK_MAX_TURN_BYTES / 1024 ** 2} MiB between the computer and the instance.`,
           }),
         );
+      if (Option.isNone(message)) return yield* lost;
       const { value } = message;
       switch (value._tag) {
         case "TurnEmitted":

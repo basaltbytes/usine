@@ -9,6 +9,7 @@ import { env } from "node:process";
 import { jsonKey } from "@usine/core/json-key";
 import { LocalProcess } from "../../../src/child-host/child-host.ts";
 import { hostOutput } from "../../../src/child-host/command.ts";
+import { authStatus, decodeClaudeAuthentication } from "../../../src/harness/claude/preflight.ts";
 import { Harnesses, harnessesLive } from "../../../src/harness/node.ts";
 import { ProbeTarget } from "../../../src/harness/runtime.ts";
 import {
@@ -20,7 +21,8 @@ import { HostLoginLock, WorkingDirectory } from "../../../src/runtime.ts";
 import { recordingModel } from "../../replay/fixture.ts";
 
 const computer = WorkerName.make("computer");
-const environment = Object.fromEntries(
+/** The environment of the real CLIs, and of the commands that a test compares them with. */
+export const environment = Object.fromEntries(
   ["HOME", "PATH", "USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "CODEX_HOME"].flatMap((name) => {
     const value = env[name];
     return value === undefined ? [] : [[name, value]];
@@ -39,16 +41,38 @@ interface Paths {
   readonly secret: string;
 }
 
-/** Each CLI's own answer to whether it is signed in, which exits with 0 only when it is. */
-const loginStatus = {
-  claude: ["--setting-sources=", "auth", "status", "--json"],
-  codex: ["login", "status"],
+/** Each CLI's command for its login, and how it says that it has none. Both then exit with 1. */
+const logins = {
+  claude: {
+    args: authStatus("computer"),
+    signedOut: (output: string) =>
+      Option.exists(decodeClaudeAuthentication(output), ({ loggedIn }) => !loggedIn),
+  },
+  codex: {
+    args: ["login", "status"],
+    signedOut: (output: string) => /^Not logged in$/mu.test(output),
+  },
 };
+
+/** Whether the `harness` CLI is signed in. Fails when it is missing or answers anything else. */
+const signedIn = Effect.fn("test.signedIn")(function* (harness: "claude" | "codex") {
+  const { args, signedOut } = logins[harness];
+  const { exitCode, stderr, stdout } = yield* hostOutput(LocalProcess.make(), {
+    environment,
+    command: harness,
+    args,
+  });
+  if (exitCode === 0) return true;
+  // Codex answers on its standard error.
+  const answered = exitCode === 1 && (signedOut(stdout) || signedOut(stderr));
+  assert(answered, `${harness} can't tell its login (exit code ${exitCode}): ${stderr || stdout}`);
+  return false;
+});
 
 /**
  * Runs one turn of the real `harness` CLI in a new working directory, beside a secret file, and
- * returns its tool calls and what the turn left. Returns `None` where the CLI isn't signed in, and
- * fails when the CLI says that it is but usine's inspection doesn't.
+ * returns its tool calls and what the turn left. Returns `None` where the CLI says that it is signed
+ * out. Fails when the CLI can't tell, and when it is signed in but usine's inspection says otherwise.
  */
 export const confinedTurn = Effect.fn("test.confinedTurn")(function* (
   harness: "claude" | "codex",
@@ -57,12 +81,7 @@ export const confinedTurn = Effect.fn("test.confinedTurn")(function* (
   const harnesses = yield* Harnesses;
   const { inspect } = yield* harnesses.runtime(Harness.make(harness));
   assert(inspect !== undefined);
-  const status = yield* hostOutput(LocalProcess.make(), {
-    environment,
-    command: harness,
-    args: loginStatus[harness],
-  }).pipe(Effect.option);
-  if (!Option.exists(status, ({ exitCode }) => exitCode === 0)) return Option.none();
+  if (!(yield* signedIn(harness))) return Option.none();
   const report = yield* inspect(
     ProbeTarget.make({
       host: LocalProcess.make(),

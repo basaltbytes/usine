@@ -1,6 +1,5 @@
 import {
   decodeComputerFrame,
-  encodeInstanceFrame,
   type InstanceMessage,
   LINK_PING_MILLIS,
   LINK_SILENCE_MILLIS,
@@ -8,7 +7,7 @@ import {
 } from "@usine/api/computer/link";
 import { Unavailable } from "@usine/api/errors";
 import { apiError } from "@usine/api/messages";
-import { Computers } from "@usine/orchestrator/computers";
+import { Computers, type LinkFrame, linkFrame } from "@usine/orchestrator/computers";
 import { Clock, Duration, Effect, Option, Ref } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { Socket } from "effect/socket";
@@ -23,7 +22,7 @@ const HELLO_TIMEOUT = Duration.seconds(30);
 /** The WebSocket close codes of a link, from the range that applications define. */
 const CLOSE = { protocol: 4000, ended: 4001, unreadable: 4002, silent: 4003, credential: 4004 };
 
-const LOST_ACCESS = "The token no longer has all of its member's access";
+const NOT_ADMITTED = "The token didn't pass its check";
 
 /** Speaks the link protocol with the computer of `member` on `socket` until either side closes. */
 const converse = Effect.fn("ComputerLink.converse")(
@@ -35,10 +34,8 @@ const converse = Effect.fn("ComputerLink.converse")(
     yield* Effect.annotateCurrentSpan({ member: member.id });
     const pull = yield* Socket.readerString(socket);
     const { write } = yield* socket.writer;
-    const send = (message: InstanceMessage) =>
-      encodeInstanceFrame(message).pipe(
-        Effect.orDie,
-        Effect.flatMap(write),
+    const sendFrame = ({ message, text }: LinkFrame) =>
+      write(text).pipe(
         Effect.catchTag("SocketError", (error) =>
           Effect.logInfo("A closed computer link dropped a message", {
             member: member.id,
@@ -48,6 +45,7 @@ const converse = Effect.fn("ComputerLink.converse")(
           }),
         ),
       );
+    const send = (message: InstanceMessage) => Effect.flatMap(linkFrame(message), sendFrame);
     const close = (code: number, reason: string) =>
       write(new Socket.CloseEvent(code, reason)).pipe(
         Effect.tapError((error) =>
@@ -76,7 +74,7 @@ const converse = Effect.fn("ComputerLink.converse")(
     );
     if (hello._tag !== "Hello") return yield* close(CLOSE.unreadable, "Expected Hello");
     yield* Effect.annotateCurrentSpan({ computer: hello.computer });
-    const link = yield* computers.connect(member.id, hello, { send, admitted });
+    const link = yield* computers.connect(member.id, hello, { send: sendFrame, admitted });
     yield* send({ _tag: "Welcome", name: link.name });
 
     const welcomedAt = yield* Clock.currentTimeMillis;
@@ -111,11 +109,11 @@ const converse = Effect.fn("ComputerLink.converse")(
           return yield* close(CLOSE.silent, "No message in time");
         }
         if (!(yield* admitted)) {
-          yield* Effect.logWarning("Closed a computer link whose token lost access", {
+          yield* Effect.logWarning("Closed a computer link whose token didn't pass its check", {
             member: member.id,
             computer: hello.computer,
           });
-          return yield* close(CLOSE.credential, LOST_ACCESS);
+          return yield* close(CLOSE.credential, NOT_ADMITTED);
         }
         yield* send({ _tag: "Ping" });
       }
@@ -123,7 +121,7 @@ const converse = Effect.fn("ComputerLink.converse")(
     const ended = Effect.gen(function* () {
       const reason = yield* link.ended;
       // The computer asks why over HTTPS, as for a link that the instance refuses to open.
-      if (reason === "unauthorized") return yield* close(CLOSE.credential, LOST_ACCESS);
+      if (reason === "unauthorized") return yield* close(CLOSE.credential, NOT_ADMITTED);
       yield* send({ _tag: "LinkEnded", reason });
       yield* close(CLOSE.ended, reason);
     });
@@ -143,8 +141,8 @@ const converse = Effect.fn("ComputerLink.converse")(
 /**
  * Serves the link of a member's computer on the current request, which it upgrades to a WebSocket,
  * until either side closes it. The computer speaks first. The instance checks the token again with
- * each ping and before each turn, so a computer whose token was revoked, or no longer has all of its
- * member's access, loses its link.
+ * each ping and before each turn. A computer loses its link when its token was revoked or no longer
+ * has all of its member's access, and when the check can't finish.
  */
 export const serveLink = Effect.fn("ComputerLink.serve")(function* (
   authentication: Authentication["Service"],

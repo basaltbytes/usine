@@ -13,6 +13,8 @@ import {
   LINK_PROTOCOL,
   sourcePath,
 } from "@usine/api/computer/link";
+import { StoreFailed } from "@usine/api/errors";
+import { apiError } from "@usine/api/messages";
 import { administratorPermissions, PermissionGrant } from "@usine/core/access";
 import { Harness } from "@usine/core/agent/brain";
 import { ComputerName, HarnessReport } from "@usine/core/computer";
@@ -29,6 +31,7 @@ import {
   Option,
   Queue,
   Redacted,
+  Ref,
   Schedule,
   Schema,
   Stream,
@@ -38,7 +41,8 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 import { SESSION_COOKIE } from "../../src/auth/cookies.ts";
-import { OperationId, TokenName } from "../../src/auth/model.ts";
+import { secretHash } from "../../src/auth/crypto.ts";
+import { OperationId, type TokenHash, TokenName } from "../../src/auth/model.ts";
 import { alice } from "../auth/fixture.ts";
 import { linkToken } from "../auth/requests.ts";
 import {
@@ -98,25 +102,48 @@ const openLink = Effect.fn(function* (origin: string, token: Redacted.Redacted<s
   /** Waits until the instance closes the link with `code`. */
   const closesWith = (code: number) =>
     Effect.map(Deferred.await(closed), (actual) => assert.strictEqual(actual, code));
-  return { write, send, take, hello, closed, closesWith };
+  /** The kinds of the messages that the link got and the test didn't take. */
+  const received = Effect.map(Queue.clear(inbox), (messages) => messages.map(({ _tag }) => _tag));
+  return { write, send, take, hello, closed, closesWith, received };
 });
 
 const recheck = OperationName.make("tool.recheck");
+const refresh = OperationName.make("tool.refresh");
 const plugins = Layer.mock(PluginOperations)({
-  loaded: [
-    {
-      plugin: PluginName.make("tool"),
-      label: "Check again",
-      descriptor: {
-        name: recheck,
-        label: MessageCode.make("tool.recheck_label"),
-        parameters: Schema.Struct({}),
-        permission: "read",
-        scope: "repository",
-        confirm: false,
-      },
+  loaded: [recheck, refresh].map((name) => ({
+    plugin: PluginName.make("tool"),
+    label: "Check again",
+    descriptor: {
+      name,
+      label: MessageCode.make("tool.recheck_label"),
+      parameters: Schema.Struct({}),
+      permission: "read",
+      scope: "repository",
+      confirm: false,
     },
-  ],
+  })),
+});
+
+/**
+ * An instance whose store fails to look up one token while `failing` holds it, and answers for
+ * every other token.
+ */
+const serveWithFailingLookup = Effect.gen(function* () {
+  const failing = yield* Ref.make(Option.none<TokenHash>());
+  const served = yield* serveWith({
+    wrapStore: (store) => ({
+      ...store,
+      authenticate: (hash, ...rest) =>
+        Effect.flatMap(Ref.get(failing), (failed) =>
+          Option.contains(failed, hash)
+            ? Effect.fail(apiError(StoreFailed, { store: "member", operation: "authenticate" }))
+            : store.authenticate(hash, ...rest),
+        ),
+    }),
+  });
+  const failLookupOf = (token: Redacted.Redacted<string>) =>
+    Ref.set(failing, token.pipe(Redacted.value, secretHash, Option.some));
+  return { ...served, failLookupOf, recover: Ref.set(failing, Option.none()) };
 });
 
 describe("the token of a computer's link", () => {
@@ -156,9 +183,12 @@ describe("the token of a computer's link", () => {
           scopes: administratorPermissions,
           operations: Option.none(),
           expiresAt: Option.none(),
-          pluginOperations: [recheck],
+          pluginOperations: [recheck, refresh],
         };
-        const declared = new Map([[recheck, "read" as const]]);
+        const declared = new Map([
+          [recheck, "read" as const],
+          [refresh, "read" as const],
+        ]);
         const limited = yield* authentication.createToken(
           session,
           { ...everything, operations: Option.some([OperationId.make("computer.computers")]) },
@@ -166,7 +196,13 @@ describe("the token of a computer's link", () => {
         );
         yield* expectStatus(bearer(limited.secret), 403, "a list of operations is a ceiling");
         const { token } = yield* signIn(alice);
-        yield* expectStatus(bearer(token), 403, "the token doesn't list the plugin's");
+        yield* expectStatus(bearer(token), 403, "the token lists none of the plugin's");
+        const partial = yield* authentication.createToken(
+          session,
+          { ...everything, pluginOperations: [recheck] },
+          declared,
+        );
+        yield* expectStatus(bearer(partial.secret), 403, "the token lists only one of the two");
         const complete = yield* authentication.createToken(session, everything, declared);
         yield* expectStatus(bearer(complete.secret), 426, "the link is a WebSocket");
       }).pipe(Effect.scoped, platform),
@@ -196,6 +232,48 @@ describe("the token of a computer's link", () => {
         grants = administratorPermissions;
         yield* TestClock.adjust(Duration.millis(LINK_PING_MILLIS));
         yield* promoted.closesWith(4004);
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  it.live(
+    "gets nothing of a turn when it is revoked and its check fails",
+    () =>
+      Effect.gen(function* () {
+        const { failLookupOf, origin, services, signIn } = yield* serveWithFailingLookup;
+        const { token } = yield* signIn(alice);
+        const [stored] = yield* services.store.tokens(alice.id);
+        assert(stored !== undefined);
+        const link = yield* openLink(origin, token);
+        yield* link.hello;
+        const { client } = yield* signIn(alice);
+        yield* services.store.revoke(alice.id, stored.id);
+        yield* failLookupOf(token);
+        const { conversation } = yield* client.conversation.startConversation({
+          payload: { scope: alpha, message: { ...text("A private question"), place: onLaptop } },
+        });
+        yield* untilState(client, conversation.id, "Waiting");
+        yield* link.closesWith(4004);
+        const after = yield* link.received;
+        assert.notInclude(after, "OpenSeat");
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  it.effect(
+    "loses its link at a ping when its check fails, and opens another once the store answers",
+    () =>
+      Effect.gen(function* () {
+        const { failLookupOf, origin, recover, signIn } = yield* serveWithFailingLookup;
+        const { token } = yield* signIn(alice);
+        const link = yield* openLink(origin, token);
+        yield* link.hello;
+        yield* failLookupOf(token);
+        yield* TestClock.adjust(Duration.millis(LINK_PING_MILLIS));
+        yield* link.closesWith(4004);
+        yield* recover;
+        const again = yield* openLink(origin, token);
+        yield* again.hello;
       }).pipe(Effect.scoped, platform),
     TIMEOUT,
   );

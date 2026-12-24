@@ -369,7 +369,7 @@ USINE_CLAUDE_INTEGRATION_MODEL=claude-sonnet-5-6 USINE_CODEX_INTEGRATION_MODEL=g
 USINE_PI_INTEGRATION_MODEL=openai/gpt-5.6-luna pnpm --filter @usine/agents test:integration:pi
 ```
 
-The Claude and Codex commands also run `test/integration/computer/`: one turn of the real CLI at the `computer` placement, with your own sign-in. Claude Code must have a read and a search outside the session's directory refused, and Codex a write and a network request. The test is skipped where the CLI says that it's signed out, and fails when the CLI says that it's signed in but `inspect` doesn't.
+The Claude and Codex commands also run `test/integration/computer/`: one turn of the real CLI at the `computer` placement, with your own sign-in. Claude Code must have a read and a search outside the session's directory refused. Codex must run a command that reads, and have a write and a request to a server on this machine refused; `curl` first makes the same request outside the sandbox. The test is skipped only where the CLI says that it's signed out. It fails when the CLI is missing, when it answers with another error, and when it says that it's signed in but `inspect` doesn't.
 
 The Pi recorder uses the worker user's Pi credentials and model configuration, and keeps the user's Pi settings out of the session. Set `PI_CODING_AGENT_DIR` to record with a `models.json` and `auth.json` other than the user's, such as one that points a provider at a gateway.
 

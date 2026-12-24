@@ -119,15 +119,24 @@ export type Attachment = typeof Attachment.Type;
 export const StoredAttachment = Schema.Struct({ reference: Attachment, data: fileData });
 export type StoredAttachment = typeof StoredAttachment.Type;
 
+/** Accepts files with distinct IDs that together are no larger than one message can have. */
+const fitOneMessage = Schema.makeFilter(
+  (files: ReadonlyArray<Attachment>) =>
+    new Set(files.map(({ id }) => id)).size === files.length &&
+    files.reduce((total, file) => total + file.size, 0) <= MAX_ATTACHMENT_BYTES,
+);
+
+/** The files of one message, which can have none. */
+export const MessageAttachments = Schema.Array(Attachment).check(
+  Schema.isMaxLength(MAX_ATTACHMENTS),
+  fitOneMessage,
+);
+
 export const AttachedMessage = Schema.Struct({
   text: Schema.String,
   attachments: Schema.NonEmptyArray(Attachment).check(
     Schema.isMaxLength(MAX_ATTACHMENTS),
-    Schema.makeFilter(
-      (files) =>
-        new Set(files.map(({ id }) => id)).size === files.length &&
-        files.reduce((total, file) => total + file.size, 0) <= MAX_ATTACHMENT_BYTES,
-    ),
+    fitOneMessage,
   ),
 });
 export const isAttachedMessage = Schema.is(AttachedMessage);

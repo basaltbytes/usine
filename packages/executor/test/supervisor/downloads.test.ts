@@ -2,7 +2,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
-import { ByteSize, Effect, Exit, FileSystem, Scope, Stream } from "effect";
+import { ByteSize, Deferred, Effect, Exit, Fiber, FileSystem, Scope, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { type DownloadLimits, makeSourceDownloads } from "../../src/supervisor/downloads.ts";
 
@@ -79,6 +79,38 @@ describe("the sources of a member's computer", () => {
       assert.match(failed.message, /Can't unpack the source of acme\/demo/u);
       yield* Effect.flip(service.hold(repository, first));
       assert.lengthOf(read, 2);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("downloads only so many repositories at once", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-downloads-" });
+      const release = yield* Deferred.make<void>();
+      const reading: Array<string> = [];
+      const service = yield* makeSourceDownloads(
+        `${root}/sources`,
+        (name) =>
+          Stream.unwrap(
+            Effect.gen(function* () {
+              reading.push(name);
+              yield* Deferred.await(release);
+              return Stream.fail({ message: "stopped" });
+            }),
+          ),
+        limits,
+      );
+      const names = ["acme/one", "acme/two", "acme/three", "acme/four"];
+      const holding = yield* Effect.forEach(
+        names,
+        (name) => Effect.flip(service.hold(RepositoryName.make(name), first)),
+        { concurrency: "unbounded" },
+      ).pipe(Effect.forkScoped);
+      yield* Effect.sleep("100 millis");
+      assert.lengthOf(reading, limits.concurrency);
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(holding);
+      assert.sameMembers(reading, names);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

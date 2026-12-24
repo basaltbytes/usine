@@ -28,7 +28,7 @@ Run your supervisor turns on your own computer, with the Claude Code or Codex th
 
 3. Wait for `Connected to the instance`. The line lists the harnesses that can run turns.
 
-The instance checks the token again every 15 seconds and before each turn. If you get more access than the token has, or a new plugin adds an operation that you can call, the instance closes the connection, the command ends, and your turns wait. Edit the token's scopes on **Tokens**, or sign in again, and restart the command.
+The instance checks the token again every 15 seconds and before each turn. If you get more access than the token has, or a new plugin adds an operation that you can call, the instance closes the connection, the command ends, and your turns wait. Edit the token's scopes on **Tokens**, or sign in again, and restart the command. If the instance can't complete the check, it also closes the connection; the command connects again when the instance answers.
 
 Leave the command running. It connects again after a network failure or sleep. It ends when the instance refuses the token, when you remove the computer, or when the two sides need the same usine version. See [`usine computer`](/reference/cli/#usine-computer) for the options.
 

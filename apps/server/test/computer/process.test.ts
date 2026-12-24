@@ -1,12 +1,18 @@
 // @module-tag timing
-import { NodeServices, NodeWS } from "@effect/platform-node";
+import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
+import { LocalProcess } from "@usine/agents/child-host";
 import { catalog } from "@usine/agents/harness";
+import type { HarnessRuntime } from "@usine/agents/harness/node";
 import { Harnesses } from "@usine/agents/harness/registry";
+import { WorkingDirectory } from "@usine/agents/runtime";
+import { SupervisorSeat } from "@usine/agents/supervisor";
 import {
   type ComputerMessage,
   decodeComputerFrame,
   encodeInstanceFrame,
+  LINK_MAX_CALLS,
+  LINK_MAX_FRAME_BYTES,
   LINK_MAX_TURNS,
   LINK_PATH,
   LINK_PING_MILLIS,
@@ -21,6 +27,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   TurnId,
 } from "@usine/core/conversation";
+import { WorkerName } from "@usine/core/worker";
 import {
   Duration,
   Effect,
@@ -35,7 +42,7 @@ import {
 import { FetchHttpClient, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
-import { dataFolder } from "../../src/computer/cli.ts";
+import { dataFolder, webSocketConstructorLayer } from "../../src/computer/cli.ts";
 import { instanceAt } from "../../src/computer/instance.ts";
 import { keepLinked } from "../../src/computer/link.ts";
 import { linkTurns, type TurnPlace } from "../../src/computer/turns.ts";
@@ -45,7 +52,7 @@ import { brain, laptopId, localServer, repository, revision } from "./fixture.ts
 const platform = Effect.provide([
   NodeServices.layer,
   FetchHttpClient.layer,
-  NodeWS.layerWebSocketConstructor,
+  webSocketConstructorLayer,
   Layer.mock(Harnesses)({ catalog }),
 ]);
 const token = Redacted.make("the-token");
@@ -79,18 +86,18 @@ const waitingPlace = (checks: Array<string>, inspect: TurnPlace["seats"]["inspec
     instance: { attachment: () => Effect.die("No turn passes its check") },
   }) satisfies TurnPlace;
 
-describe("the turns of a computer", () => {
-  const openSeat = (id: string): TurnRequest => ({
-    _tag: "OpenSeat",
-    turn: TurnId.make(id),
-    conversation: ConversationId.make(`conversation-${id}`),
-    session: AgentSessionId.make(`conversation-${id}`),
-    brain,
-    sources: [],
-    attachments: [],
-    saved: Option.none(),
-  });
+const openSeat = (id: string): TurnRequest => ({
+  _tag: "OpenSeat",
+  turn: TurnId.make(id),
+  conversation: ConversationId.make(`conversation-${id}`),
+  session: AgentSessionId.make(`conversation-${id}`),
+  brain,
+  sources: [],
+  attachments: [],
+  saved: Option.none(),
+});
 
+describe("the turns of a computer", () => {
   it.live("open once each, and only as many at once as the computer runs", () =>
     Effect.gen(function* () {
       const checks: Array<string> = [];
@@ -118,7 +125,105 @@ describe("the turns of a computer", () => {
   );
 });
 
+/** Codex sessions that call their first tool `count` times at once, and never answer. */
+const callingRuntime = (count: number): HarnessRuntime => ({
+  id: brain.harness,
+  open: (_spec, _start, _continuation, tools) => {
+    const [tool] = tools === undefined || Effect.isEffect(tools) ? [] : tools.tools;
+    if (tool === undefined) return Effect.die("The session has no tool");
+    return Effect.replicateEffect(tool.call({}, Option.none()), count, {
+      concurrency: "unbounded",
+    }).pipe(Effect.andThen(Effect.never));
+  },
+  complete: () => Effect.die("The turn calls only open"),
+  stop: () => Effect.die("The turn calls only open"),
+  preflight: () => Effect.die("The turn calls only open"),
+});
+
+it.live("a computer forwards only so many tool calls of a turn at once", () =>
+  Effect.gen(function* () {
+    const seat = SupervisorSeat.make({
+      host: LocalProcess.make(),
+      placement: "computer",
+      worker: WorkerName.make("computer"),
+      cwd: WorkingDirectory.make("/conversation"),
+      environment: {},
+      credential: "host-login",
+      restored: false,
+    });
+    const place = waitingPlace([], Effect.succeed([]));
+    const sent = yield* Queue.unbounded<ComputerMessage>();
+    const { receive } = yield* linkTurns(
+      {
+        ...place,
+        seats: {
+          ...place.seats,
+          brainUnavailable: () => Effect.succeedNone,
+          open: () => Effect.succeed(seat),
+        },
+      },
+      (message) => Effect.asVoid(Queue.offer(sent, message)),
+    );
+    const turn = TurnId.make("turn-1");
+    yield* receive(openSeat(turn));
+    const opened = yield* Queue.take(sent);
+    assert.strictEqual(opened._tag, "SeatOpened");
+    const slow = { name: "slow", description: "Waits", parameters: { type: "object" } };
+    yield* receive({ _tag: "RunTurn", turn, prompt: "Hello", usage: Option.none(), tools: [slow] });
+    const calls = yield* Effect.replicateEffect(Queue.take(sent), LINK_MAX_CALLS);
+    yield* Effect.sleep("50 millis");
+    const more = yield* Queue.size(sent);
+    assert.strictEqual(more, 0, "the other calls wait on the computer");
+    const [first] = calls;
+    assert(first?._tag === "ToolCalled");
+    yield* receive({ _tag: "ToolReturned", turn, call: first.call, isError: false, text: "done" });
+    const next = yield* Queue.take(sent);
+    assert.strictEqual(next._tag, "ToolCalled");
+  }).pipe(
+    Effect.scoped,
+    Effect.provide([
+      NodeServices.layer,
+      Layer.mock(Harnesses)({
+        catalog,
+        runtime: () => Effect.succeed(callingRuntime(LINK_MAX_CALLS + 1)),
+      }),
+    ]),
+  ),
+);
+
 describe("the link that a computer opens", () => {
+  it.live("closes on a frame larger than any message", () =>
+    Effect.gen(function* () {
+      const greeted = yield* Queue.unbounded<ComputerMessage["_tag"]>();
+      const origin = yield* listen(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          if (request.headers["upgrade"] === undefined)
+            return HttpServerResponse.empty({ status: 426 });
+          const socket = yield* Effect.orDie(request.upgrade);
+          const pull = yield* Socket.readerString(socket);
+          const { write } = yield* socket.writer;
+          const [hello] = yield* pull;
+          const { _tag } = yield* decodeComputerFrame(hello);
+          yield* Queue.offer(greeted, _tag);
+          // A message that the computer could read, if it took the frame.
+          const ping = yield* encodeInstanceFrame({ _tag: "Ping" });
+          yield* write(ping.padEnd(LINK_MAX_FRAME_BYTES + 1));
+          return yield* Effect.forever(pull);
+        }).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty())),
+      );
+      const instance = yield* instanceAt(origin, token);
+      yield* keepLinked(
+        { origin, token, id: laptopId, name: ComputerName.make("Laptop"), version: "0.0.0-test" },
+        waitingPlace([], Effect.succeed([])),
+        instance,
+      ).pipe(Effect.forkScoped);
+      yield* Queue.take(greeted);
+      const again = yield* Queue.take(greeted).pipe(Effect.timeout("4 seconds"));
+      assert.strictEqual(again, "Hello", "the computer closed the link and opened another");
+    }).pipe(Effect.scoped, platform),
+  );
+
   it.effect("says hello as soon as it opens, and opens again after the instance goes silent", () =>
     Effect.gen(function* () {
       const heard = yield* Queue.unbounded<ComputerMessage>();
@@ -211,6 +316,29 @@ describe("the requests of a computer to its instance", () => {
         .pipe(Stream.runDrain, Effect.flip);
       assert.include(source.message, "307");
       assert.isEmpty(reached);
+    }).pipe(Effect.scoped, platform),
+  );
+
+  it.live("take only the attachment that they ask for, with all of its bytes", () =>
+    Effect.gen(function* () {
+      const other = { ...note, id: AttachmentId.make("22222222-2222-4222-8222-222222222222") };
+      const answers = [
+        { reference: note, data: "YQ==" },
+        { reference: other, data: "YQ==" },
+        { reference: { ...note, size: 2 }, data: "YWI=" },
+        { reference: note, data: "YWI=" },
+      ];
+      const origin = yield* listen(
+        Effect.sync(() => HttpServerResponse.jsonUnsafe(answers.shift())),
+      );
+      const instance = yield* instanceAt(origin, token);
+      const read = yield* instance.attachment(conversation, note);
+      assert.deepStrictEqual(read.reference, note);
+      const refused = yield* Effect.replicateEffect(
+        Effect.flip(instance.attachment(conversation, note)),
+        3,
+      );
+      for (const { message } of refused) assert.include(message, "another file than attachment");
     }).pipe(Effect.scoped, platform),
   );
 

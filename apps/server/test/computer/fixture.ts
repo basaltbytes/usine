@@ -58,6 +58,7 @@ import { SupervisorSourceTrees } from "../../../../packages/orchestrator/src/con
 import { fixedInstance } from "../../../../packages/orchestrator/test/support/current-instance.ts";
 import { Authentication } from "../../src/auth/authentication.ts";
 import { type Member, TokenName } from "../../src/auth/model.ts";
+import type { AuthStore } from "../../src/auth/store.ts";
 import { serverLayer } from "../../src/http.ts";
 import { startupListener, webSocketLimits } from "../../src/listener.ts";
 import { actingCallsLayer } from "../../src/supervisor/acting.ts";
@@ -135,17 +136,20 @@ interface ServeOptions {
   readonly permissions?: () => ReadonlyArray<PermissionGrant>;
   /** The operations that the loaded plugins declare; none by default. */
   readonly plugins?: Layer.Layer<PluginOperations> | Layer.Layer<never>;
+  /** Changes how the instance reads its members and tokens. */
+  readonly wrapStore?: (store: AuthStore["Service"]) => AuthStore["Service"];
 }
 
 /** An instance on a local port, with the members alice and bob and a real `/api/computers/link`. */
 export const serveWith = Effect.fn("test.serve")(function* ({
   permissions,
   plugins = Layer.empty,
+  wrapStore,
 }: ServeOptions) {
   const fs = yield* FileSystem.FileSystem;
   const sources = yield* fs.makeTempDirectoryScoped({ prefix: "usine-instance-sources-" });
   yield* fs.writeFileString(`${sources}/README.md`, "The code word is heron.\n");
-  const services = yield* authFixture([alice, bob], alice, permissions);
+  const services = yield* authFixture([alice, bob], alice, permissions, wrapStore);
   const opened: Array<string> = [];
   const approvals: Array<RunId> = [];
   const requested: Array<string> = [];

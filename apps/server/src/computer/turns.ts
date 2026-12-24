@@ -235,14 +235,12 @@ export const linkTurns = Effect.fn("ComputerTurns.make")(function* (place: TurnP
       yield* start(request, opened).pipe(Effect.forkIn(scope));
       return;
     }
-    if (turn === undefined) {
-      // The instance also closes a turn that ended here.
-      if (request._tag === "CloseSeat") return;
+    if (turn === undefined)
+      // This includes the `CloseSeat` that the instance sends for a turn that ended here.
       return yield* Effect.logInfo("Ignored a message about a turn that isn't open", {
         turn: request.turn,
         message: request._tag,
       });
-    }
     switch (request._tag) {
       case "RunTurn":
         yield* Deferred.succeed(turn.run, request);
