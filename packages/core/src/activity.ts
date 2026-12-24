@@ -12,6 +12,7 @@ import { WorkerName } from "./worker.ts";
  * The first entry has 1, so reading after 0 starts at the oldest entry.
  */
 export const ActivitySequence = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
+  // Stryker disable next-line StringLiteral: The brand distinguishes types at compile time. The check validates the sequence.
   Schema.brand("ActivitySequence"),
 );
 export type ActivitySequence = typeof ActivitySequence.Type;
@@ -110,7 +111,14 @@ const categories = {
 export const activityCategory = (type: ActivityType): ActivityCategory => categories[type];
 
 /** Whether an event reports a failure: a failed attempt, failed checks, or a run closed as failed. */
-export const isActivityFailure = (event: ActivityEvent): boolean =>
-  event.type === "attempt.failed" ||
-  event.type === "checks.failed" ||
-  (event.type === "run.closed" && event.details.state === "Failed");
+export const isActivityFailure = (event: ActivityEvent): boolean => {
+  switch (event.type) {
+    case "attempt.failed":
+    case "checks.failed":
+      return true;
+    case "run.closed":
+      return event.details.state === "Failed";
+    default:
+      return false;
+  }
+};
