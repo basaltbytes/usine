@@ -5,12 +5,12 @@ use serde_json::json;
 use usine_rune_core::api::types::{
     ATTACHMENT_LIMIT, AttachmentUpload, AuthMember, Can, ConversationMessageView,
     ConversationRecord, ConversationStatusView, ConversationView, InstanceCan,
-    MAX_ATTACHMENT_BYTES, TurnView, Uploads,
+    MAX_ATTACHMENT_BYTES, Message, TurnView, Uploads,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 
 use super::short_anchor_reference;
-use crate::state::{AppState, Route};
+use crate::state::{AppState, ConversationPanelView, Route};
 use crate::ui::view;
 
 #[test]
@@ -439,30 +439,47 @@ fn check_pending_turn(order: DeliveryOrder) {
 }
 
 #[test]
-fn a_restarted_turn_shows_the_servers_notice_above_its_prompt() {
-    let mut state = AppState::new(PathBuf::from("/tmp/usine-conv-restarted"), None);
-    crate::ui::scenes::detail::scene_conversations(&mut state);
-    let mut rt = Runtime::new(state, view, (1360.0, 1400.0), Env::new(true, 1.0));
-    rt.frame(0.0);
-    rt.settle_all();
-    rt.frame(1.0 / 60.0);
-    assert!(rt.find("page-turn-notice-turn-2").is_none());
-
-    // The notice arrives while the turn runs, with no other change to the turn.
-    crate::ui::scenes::detail::scene_conversation_restarted(&mut rt.state);
-    rt.invalidate();
-    rt.settle_all();
-    rt.frame(1.0 / 60.0);
-    let (_, notice_y) = rt.find("page-turn-notice-turn-2").expect("notice line");
-    let (_, prompt_y) = rt.find("page-prompt-turn-2").expect("prompt of the turn");
-    assert!(notice_y < prompt_y, "{notice_y} must be above {prompt_y}");
-    assert!(rt.find("page-turn-notice-turn-1").is_none());
+fn a_notice_that_arrives_alone_shows_above_the_prompt_of_its_turn() {
     let notice = "The supervisor started a new session. Earlier messages were sent again, without tool results.";
-    assert!(
-        rt.elements()
-            .into_iter()
-            .any(|element| element.text.as_deref() == Some(notice))
-    );
+    // Only the panel keeps its rows between frames: a page builds them again for its commands.
+    for prefix in ["page", "panel"] {
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-conv-restarted"), None);
+        crate::ui::scenes::detail::scene_conversations(&mut state);
+        if prefix == "panel" {
+            state.route = Route::Overview;
+            state.conversation_panel.open = true;
+            state.conversation_panel.view = ConversationPanelView::Thread("conv-1".to_owned());
+        }
+        let mut rt = Runtime::new(state, view, (1360.0, 1400.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find(&format!("{prefix}-prompt-turn-2")).is_some());
+        assert!(rt.find(&format!("{prefix}-turn-notice-turn-2")).is_none());
+
+        let conversation = rt.state.active_conversation.as_mut().expect("conversation");
+        conversation.turns.last_mut().expect("turn").notice = Some(Message {
+            code: "conversation.session_restarted".to_owned(),
+            message: notice.to_owned(),
+            ..Message::default()
+        });
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let (_, notice_y) = rt
+            .find(&format!("{prefix}-turn-notice-turn-2"))
+            .unwrap_or_else(|| panic!("no notice line in the {prefix}"));
+        let (_, prompt_y) = rt
+            .find(&format!("{prefix}-prompt-turn-2"))
+            .expect("prompt of the turn");
+        assert!(notice_y < prompt_y, "{notice_y} must be above {prompt_y}");
+        assert!(rt.find(&format!("{prefix}-turn-notice-turn-1")).is_none());
+        assert!(
+            rt.elements()
+                .into_iter()
+                .any(|element| element.text.as_deref() == Some(notice))
+        );
+    }
 }
 
 const PNG_1X1: &[u8] = &[
