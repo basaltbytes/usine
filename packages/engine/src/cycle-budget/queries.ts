@@ -330,6 +330,7 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
   return {
     admit,
     reserve,
+    refund,
     refundOutcome,
     get,
     asks,

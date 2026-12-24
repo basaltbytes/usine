@@ -6,14 +6,19 @@ import { jsonKey } from "@usine/core/json-key";
 import { assert, it } from "@effect/vitest";
 import { NodeServices } from "@effect/platform-node";
 import { LoopFile } from "@usine/config/loop";
-import { AttemptTask } from "@usine/core/attempt";
+import { AttemptTask, emptyAttemptWindows } from "@usine/core/attempt";
+import { CiPassed, CiPolicy } from "@usine/core/ci";
 import { declaredWorkers, runView } from "../src/operator/projection.ts";
 import { runNeedsAttention } from "../src/board/items.ts";
 import { CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
 import { DedupKey } from "@usine/core/event";
-import { RepositoryRevision } from "@usine/core/repository";
+import { CommitSha, RepositoryRevision } from "@usine/core/repository";
+import { harvestFacts } from "@usine/core/step/harvest";
+import { StepResult } from "@usine/core/step/result";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { RunEngine } from "@usine/engine/engine";
+import type { StepExecution } from "@usine/engine/step-executor";
+import { LoadedInstance } from "@usine/config/instance";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { CheckSnapshot } from "@usine/github/checks";
 import { GitHubApiError } from "@usine/github/github-app";
@@ -36,6 +41,7 @@ import {
   waitForFixTask,
   passCiDeadline,
   openWait,
+  waitForProgress,
 } from "./support/reconcile.ts";
 
 for (const { scenarioName, headFailures, baseResult, refunded, warning, status } of [
@@ -224,3 +230,103 @@ for (const { scenarioName, headFailures, baseResult, refunded, warning, status }
     ).pipe(Effect.provide(NodeServices.layer)),
   );
 }
+
+const mergeHead = CommitSha.make("b".repeat(40));
+
+/** Harvests a checkout whose only new commit merges the base branch into the failed head. */
+const mergeBase = (execution: StepExecution) =>
+  harvestFacts(
+    {
+      attemptId: execution.attempt.id,
+      repository: execution.repository,
+      revision: execution.revision,
+      baseCommit: head,
+      payload: execution.event.payload,
+      preparedAt: Option.none(),
+      botLogin: Option.none(),
+      agent: execution.agent,
+      requiresCi: execution.requiresCi,
+    },
+    (_command, [name, path = ""]) => {
+      if (path.includes(`/compare/main...${head}`)) return Effect.succeed([`${head} ${base}`]);
+      if (path.includes(`/compare/main...${mergeHead}`))
+        return Effect.succeed([`${head} ${base}`, `${mergeHead} ${head} ${"e".repeat(40)}`]);
+      if (name === "api")
+        return Effect.succeed([
+          jsonKey([
+            {
+              number: 815,
+              html_url: `https://github.com/${repository}/pull/815`,
+              state: "open",
+              merged_at: null,
+              head: { sha: mergeHead, ref: "change", repo: { id: 1, full_name: repository } },
+              base: { repo: { id: 1 } },
+            },
+          ]),
+        ]);
+      if (name === "ls-remote") return Effect.succeed([`${mergeHead}\trefs/heads/change`]);
+      if (name === "rev-parse") return Effect.succeed([mergeHead]);
+      return Effect.succeed(name === "branch" ? ["change"] : []);
+    },
+    Effect.succeed(emptyAttemptWindows),
+  ).pipe(
+    Effect.map((harvest) => StepResult.make({ message: "Merged the base branch.", ...harvest })),
+    Effect.orDie,
+  );
+
+it.live("a CI wait that ends on a conflict starts a refunded fix when the fix only merges", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const fixturePayload = yield* payload;
+      const fixLoop = LoopFile.make({
+        ...loop,
+        maxCycles: CycleLimit.make(1),
+        ci: Option.some(CiPolicy.make({ fixLoop: loop.name, timeoutSeconds: 3600 })),
+      });
+      const configured = LoadedInstance.make({ ...fixtureInstance, loops: [fixLoop] });
+      const setup = yield* scenario(3600, configured, mergeBase);
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const sourceId = yield* openWait(setup.timeoutSeconds);
+        yield* Ref.set(
+          setup.observed,
+          CheckSnapshot.make({ pullRequestState: "open", head, state: "conflict" }),
+        );
+        yield* (yield* CiMonitor).reconcile(configured, Option.none());
+        const source = yield* engine.inspect(sourceId);
+        assert(source.run.state._tag === "HandedOff");
+        assert.include(source.run.state.reason, "conflicts with its base branch");
+        const { fixRunId } = source.run.state;
+        const fix = yield* waitForProgress(
+          engine.inspect(fixRunId),
+          ({ run }) => run.state._tag === "AwaitingCi" || run.state._tag === "Failed",
+        );
+        assert.strictEqual(fix.run.state._tag, "AwaitingCi");
+        yield* engine.settleCi(fixRunId, mergeHead, CiPassed.make());
+
+        const expressions = yield* ExpressionEngine;
+        const next = yield* triggerSubmission(expressions, {
+          source: gitHubPluginName,
+          subject: Option.none(),
+          factoryDepth: FactoryDepth.make(0),
+          loop: fixLoop,
+          agent: agent.agent,
+          dedupKey: DedupKey.make("next-fix"),
+          cycleGeneration: CycleGeneration.make(0),
+          itemKey: gitHubItemKey(repository, 815),
+          lanes: Option.none(),
+          labels: Option.none(),
+          stream: { labels: true, subject: "item" },
+          approvalNotes: noApprovalNotes,
+          payload: fixturePayload,
+          receivedAt: yield* DateTime.now,
+          repository: fixtureInstance.config.repos[0] ?? assert.fail("missing repo"),
+          revision: RepositoryRevision.make(mergeHead),
+          task: AttemptTask.make("Fix again"),
+        });
+        assert.strictEqual((yield* engine.submit(next))._tag, "Claimed");
+      }).pipe(Effect.provide(setup.runtime));
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
