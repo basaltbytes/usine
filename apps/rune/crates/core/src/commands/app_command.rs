@@ -132,6 +132,18 @@ pub enum AppCommand {
     SetPresence(crate::config::Presence),
     /// Reads the operator's own settings from `config.json` again.
     ReloadConfig,
+    /// Reads `init.js` and the plugin folders of the desktop app again, or one of them, and starts
+    /// them again.
+    LoadDesktopPlugins {
+        id: Option<String>,
+    },
+    /// Turns a script of the desktop app on or off.
+    SetPluginEnabled {
+        id: String,
+        enabled: bool,
+    },
+    /// Makes the file or the folder if needed. [`super::BackendEvent::PathReady`] answers.
+    PreparePluginPath(crate::plugins::Reveal),
     OpenLoops,
     FetchFlowProject {
         project: String,

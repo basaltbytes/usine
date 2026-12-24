@@ -17,6 +17,7 @@ use crate::commands::{
 };
 use crate::config::{ConfigFile, DesktopPaths, LaunchOptions, resolve_instance_dir};
 use crate::keychain::SecretStore;
+use crate::plugins::PluginReader;
 use crate::runtime::ActorStartConfig;
 use crate::runtime::browser_auth::PendingBrowserAuth;
 use crate::runtime::connections::{ActiveTarget, VerifiedVersion, resolve_initial_target};
@@ -212,6 +213,7 @@ pub(super) struct RuntimeActor {
     pub(super) deferred_commands: VecDeque<AppCommand>,
     pub(super) headless: bool,
     pub(super) updater: Option<UpdaterHandle>,
+    plugins: Option<PluginReader>,
     #[cfg(test)]
     pub(super) preconnected_local: Option<(String, String)>,
     #[cfg(test)]
@@ -303,6 +305,7 @@ pub(crate) async fn run_actor(
         deferred_commands: VecDeque::new(),
         headless: config.headless,
         updater: None,
+        plugins: None,
         #[cfg(test)]
         preconnected_local: config.preconnected_local,
         #[cfg(test)]
@@ -314,6 +317,7 @@ pub(crate) async fn run_actor(
     actor.emit_preferences();
     actor.emit_presence();
     actor.emit_operator_config();
+    actor.start_plugins();
     actor.start_updater();
 
     if !actor.boot_loop(0, &mut cmd_rx).await {
@@ -603,6 +607,9 @@ impl RuntimeActor {
                 self.persist_sidebar_folded(key.clone(), *folded);
             }
             AppCommand::ReloadConfig => self.reload_config(),
+            AppCommand::LoadDesktopPlugins { .. }
+            | AppCommand::SetPluginEnabled { .. }
+            | AppCommand::PreparePluginPath(_) => self.handle_plugin_command(cmd),
             AppCommand::OpenTask {
                 repository, number, ..
             } => {
@@ -680,6 +687,7 @@ mod commands;
 mod config;
 mod dispatch;
 mod events;
+mod plugins;
 mod refresh;
 mod task;
 

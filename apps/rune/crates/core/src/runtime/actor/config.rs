@@ -124,6 +124,9 @@ impl RuntimeActor {
         if edits.presence {
             self.emit_presence();
         }
+        if edits.plugins {
+            self.emit_disabled_plugins();
+        }
         if edits.update_channel {
             self.start_updater();
         }

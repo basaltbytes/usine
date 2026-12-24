@@ -1709,6 +1709,7 @@ async fn version_gate_blocks_incompatible_before_any_followup_and_allows_compati
 }
 
 mod hand_edits;
+mod plugins;
 mod preferences;
 mod reconnect;
 mod tokens;

@@ -15,11 +15,11 @@ use tracing::{info, warn};
 
 use super::{
     ConfigError, MAX_FOLDED_LANES, MAX_RECENT_INSTANCES, OperatorConfig, PersistedConfig,
-    SavedConnection, is_id_like, same_origin, write_atomically,
+    PluginSettings, SavedConnection, is_id_like, same_origin, write_atomically,
 };
 
 /// The top-level keys that the app writes.
-const APP_KEYS: [&str; 8] = [
+const APP_KEYS: [&str; 9] = [
     "instance_dir",
     "recent_instances",
     FOLDED_LANES,
@@ -28,10 +28,12 @@ const APP_KEYS: [&str; 8] = [
     ACTIVE_CONNECTION,
     "update_channel",
     "app_badge",
+    PLUGINS,
 ];
 const CONNECTIONS: &str = "connections";
 const FOLDED_LANES: &str = "folded_lanes";
 const ACTIVE_CONNECTION: &str = "active_connection_id";
+const PLUGINS: &str = "plugins";
 
 /// The keys of a connection that the app leaves out when they have no value.
 const OPTIONAL_CONNECTION_KEYS: [&str; 2] = ["device_token_name", "last_used_at"];
@@ -73,6 +75,7 @@ pub(crate) struct HandEdits {
     pub folds: bool,
     pub update_channel: bool,
     pub presence: bool,
+    pub plugins: bool,
     pub operator: bool,
 }
 
@@ -300,6 +303,7 @@ impl ConfigFile {
                 || values.folded_sidebar != old.folded_sidebar;
             self.edits.update_channel |= values.update_channel != old.update_channel;
             self.edits.presence |= values.presence() != old.presence();
+            self.edits.plugins |= values.plugins != old.plugins;
             self.edits.operator |= values.operator != old.operator;
             let moved = moved_connections(&old.connections, &values.connections, &document);
             if !moved.is_empty() {
@@ -383,6 +387,14 @@ impl ConfigFile {
                 document.insert(key.to_owned(), Value::Array(list));
                 continue;
             }
+            if key == PLUGINS {
+                // The app never removes an entry, so without settings the key stays as it is.
+                if let Some(Value::Object(plugins)) = value {
+                    let entries = self.render_plugins(plugins);
+                    document.insert(key.to_owned(), Value::Object(entries));
+                }
+                continue;
+            }
             match unread.merge(key, value) {
                 Some(value) => {
                     document.insert(key.to_owned(), value);
@@ -413,6 +425,22 @@ impl ConfigFile {
         }
         list.extend(connections);
         list
+    }
+
+    /// Returns the file's object with the app's `plugins` set in it. An entry keeps its other keys,
+    /// and one that the app can't use stays until the app sets it.
+    fn render_plugins(&self, plugins: Document) -> Document {
+        let entries = self.document.get(PLUGINS).and_then(Value::as_object);
+        let mut entries = entries.cloned().unwrap_or_default();
+        for (id, settings) in plugins {
+            match (entries.get_mut(&id), settings) {
+                (Some(Value::Object(entry)), Value::Object(settings)) => entry.extend(settings),
+                (_, settings) => {
+                    entries.insert(id, settings);
+                }
+            }
+        }
+        entries
     }
 
     /// Whether `values` hold a new choice of the active connection, which can be the one that the
@@ -513,6 +541,7 @@ fn parse(document: &Document) -> (PersistedConfig, Unread) {
         active_connection_id: reader.key(ACTIVE_CONNECTION, "a string"),
         update_channel: reader.key("update_channel", "`stable` or `next`"),
         app_badge: reader.key("app_badge", "`true` or `false`"),
+        plugins: reader.plugins(),
         operator: OperatorConfig::default(),
     };
     values.recent_instances.truncate(MAX_RECENT_INSTANCES);
@@ -586,11 +615,7 @@ impl Reader<'_> {
             if let Some(folded) = value.as_bool() {
                 values.insert(lane.clone(), folded);
             } else {
-                let place = if is_id_like(lane) {
-                    format!("\"{lane}\"")
-                } else {
-                    index.to_string()
-                };
+                let place = place(lane, index);
                 let problem = format!("{FOLDED_LANES}[{place}] (expected `true` or `false`)");
                 self.skipped.push(problem);
                 self.unread.folded_lanes.insert(lane.clone(), value.clone());
@@ -599,9 +624,44 @@ impl Reader<'_> {
         values
     }
 
+    fn plugins(&mut self) -> BTreeMap<String, PluginSettings> {
+        let entries = match self.document.get(PLUGINS) {
+            None => return BTreeMap::new(),
+            Some(Value::Object(entries)) => entries,
+            Some(_) => {
+                self.skip_key(PLUGINS, "an object");
+                return BTreeMap::new();
+            }
+        };
+        let mut values = BTreeMap::new();
+        for (index, (id, entry)) in entries.iter().enumerate() {
+            let problem = match (entry.as_object(), &entry["enabled"]) {
+                (None, _) => " (expected an object)",
+                (_, Value::Null) => continue,
+                (_, Value::Bool(enabled)) => {
+                    values.insert(id.clone(), PluginSettings { enabled: *enabled });
+                    continue;
+                }
+                _ => ".enabled (expected `true` or `false`)",
+            };
+            let place = place(id, index);
+            self.skipped.push(format!("{PLUGINS}[{place}]{problem}"));
+        }
+        values
+    }
+
     fn skip_key(&mut self, key: &'static str, expected: &str) {
         self.skipped.push(format!("{key} (expected {expected})"));
         self.unread.keys.push(key);
+    }
+}
+
+/// Names a key of an object in a report, or its index when the key can be a secret.
+fn place(key: &str, index: usize) -> String {
+    if is_id_like(key) {
+        format!("\"{key}\"")
+    } else {
+        index.to_string()
     }
 }
 

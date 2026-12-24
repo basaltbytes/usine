@@ -9,6 +9,7 @@ pub mod conversations;
 pub mod env;
 pub mod flow;
 pub mod keychain;
+pub mod plugins;
 pub mod references;
 pub mod runtime;
 pub mod server;
