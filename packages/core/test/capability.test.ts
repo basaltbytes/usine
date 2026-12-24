@@ -23,7 +23,8 @@ describe("HarnessReadiness", () => {
 
   it.effect("refuses the model list of another harness when it is built or decoded", () =>
     Effect.gen(function* () {
-      yield* Effect.flip(decode(ready({ ...listed, harness: "pi" })));
+      const refused = yield* Effect.flip(decode(ready({ ...listed, harness: "pi" })));
+      assert.include(refused.message, "Expected the model list of the harness itself");
       const models = HarnessModels.make({
         harness: Harness.make("pi"),
         provider: ModelProviderId.make("anthropic"),
