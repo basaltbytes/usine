@@ -20,6 +20,18 @@ pub(super) fn render_turn(
         sources: &[],
     };
 
+    if let Some(notice) = &turn.notice {
+        turn_col = turn_col.child(
+            text(notice.clone())
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_muted)
+                .selectable(true)
+                .wrap_anywhere()
+                .w_full()
+                .key(format!("{prefix}-turn-notice-{safe_tid}")),
+        );
+    }
+
     if let Some(prompt) = &turn.prompt {
         turn_col = turn_col.child(render_prompt(
             state,

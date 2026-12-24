@@ -122,6 +122,35 @@ const answeredConversation = (fields?: { readonly id: string; readonly title: st
 const secondConversation = () =>
   answeredConversation({ id: "c-2", title: "Which loops are paused?" });
 
+it("shows that a turn started a new session above that turn only", async () => {
+  server.conversations.set(
+    conversationId,
+    conversationOf([
+      { turn: "t-1", member: ada, text: "First", minute: 1, state: answered(1), answer: "One." },
+      {
+        turn: "t-2",
+        member: ada,
+        text: "Second",
+        minute: 3,
+        state: answered(3),
+        answer: "Two.",
+        restarted: true,
+      },
+    ]),
+  );
+  await mount(`/tokens?conversation=${conversationId}`);
+  const line = messages().getByRole("note");
+  await expect
+    .element(line)
+    .toHaveTextContent(
+      "The supervisor started a new session. Earlier messages were sent again, without tool results.",
+    );
+  const above = (node: Element, other: Element) =>
+    (node.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  expect(above(messages().getByText("One.").element(), line.element())).toBe(true);
+  expect(above(line.element(), messages().getByText("Second").element())).toBe(true);
+});
+
 it("opens the conversation from the search parameter; Escape goes back to the list, then closes", async () => {
   server.conversations.set(conversationId, answeredConversation());
   const router = await mount(`/tokens?conversation=${conversationId}`);

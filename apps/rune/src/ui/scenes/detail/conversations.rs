@@ -4,7 +4,7 @@ use serde_json::json;
 use usine_rune_core::api::types::{
     AgentConfigSummary, AuthMember, BoardLaneView, ConfigProjectView, ConfigurationView,
     ConversationEventEntry, ConversationListEntry, ConversationMessageView, ConversationRecord,
-    ConversationStatusView, ConversationView, InstanceSettingsView, LoopFileView,
+    ConversationStatusView, ConversationView, InstanceSettingsView, LoopFileView, Message,
     PermissionRequestView, PermissionScope, RepositoryConfigView, RoleBindingView,
     SupervisorSettingsView, TurnSourceView, TurnView, WorkerConfigurationView, WorkerSlots,
 };
@@ -171,6 +171,7 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
         reply: "waiting".to_owned(),
         queued_at: "2026-12-08T19:45:00Z".to_owned(),
         state: json!({ "_tag": "Running", "startedAt": "2026-12-08T19:45:02Z" }),
+        notice: None,
     };
 
     state.conversations = vec![
@@ -436,6 +437,7 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
                     "startedAt": "2026-12-08T21:20:06Z",
                     "endedAt": "2026-12-08T21:20:14Z"
                 }),
+                notice: None,
             },
             TurnView {
                 id: "turn-2".to_owned(),
@@ -451,6 +453,7 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
                     "_tag": "Running",
                     "startedAt": "2026-12-08T21:43:52Z"
                 }),
+                notice: None,
             },
         ],
         requests: vec![
@@ -525,6 +528,22 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
             },
         ],
     });
+}
+
+/// A conversation whose last turn started a new session and sent the earlier messages again.
+pub(crate) fn scene_conversation_restarted(state: &mut AppState) {
+    scene_conversations(state);
+    if let Some(turn) = state
+        .active_conversation
+        .as_mut()
+        .and_then(|conversation| conversation.turns.last_mut())
+    {
+        turn.notice = Some(Message {
+            code: "conversation.session_restarted".to_owned(),
+            message: "The supervisor started a new session. Earlier messages were sent again, without tool results.".to_owned(),
+            ..Message::default()
+        });
+    }
 }
 
 /// A conversation whose first turn failed with a path that is wider than the thread.

@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use crate::api::types::{
-    Attachment, ConversationMessageView, ConversationTurnEventView, ConversationView,
+    Attachment, ConversationMessageView, ConversationTurnEventView, ConversationView, Message,
     PermissionRequestView, TurnEventPayload, TurnSourceView, TurnStateView, TurnView,
 };
 use crate::transcript::tool::{
@@ -108,6 +108,8 @@ pub struct ConversationTurn {
     pub message_sequence: u64,
     pub queued_at: String,
     pub member_login: String,
+    /// The plain sentence shown above the turn.
+    pub notice: Option<String>,
     pub prompt: Option<TurnPrompt>,
     pub activity: Vec<ActivityStep>,
     pub latest_reasoning: Option<String>,
@@ -165,6 +167,7 @@ pub fn build_conversation_timeline<'a>(
             message_sequence: turn.message,
             queued_at: turn.queued_at.clone(),
             member_login: turn.member.login.clone(),
+            notice: turn.notice.as_ref().map(Message::plain),
             prompt,
             latest_reasoning: activity.iter().rev().find_map(|step| {
                 let ActivityStep::ToolGroup(group) = step else {
@@ -202,6 +205,7 @@ pub fn build_conversation_timeline<'a>(
             message_sequence: next_seq,
             queued_at: pending.created_at.clone(),
             member_login: pending.author.clone(),
+            notice: None,
             prompt: Some(TurnPrompt::Member {
                 sequence: next_seq,
                 author: pending.author.clone(),

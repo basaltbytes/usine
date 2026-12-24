@@ -492,7 +492,7 @@ The scope picker lists only the projects and instance where you can post. Postin
 
 Select **Attach files**, paste a screenshot or copied files, or drop files onto the message box. A message can include up to eight files totaling 2 MiB. Select a filename to remove it before sending. The thread shows image previews and captions. Select an attachment's filename in the thread to save a copy. Everyone who can read the thread can download its files.
 
-While the supervisor replies, the status shows the latest reasoning line the harness provides. Expand a summary to read the reasoning and tool calls in order. A task lookup shows the task number, and a board move shows the destination lane.
+While the supervisor replies, the status shows the latest reasoning line the harness provides. Expand a summary to read the reasoning and tool calls in order. A task lookup shows the task number, and a board move shows the destination lane. If the supervisor can't reopen its saved session, a line above the turn says that it started a new one and whether the [earlier messages were sent again](/guides/ask-the-supervisor/#continue-after-a-new-session).
 
 The header shows cumulative token usage, reported cost, and the change since the preceding usage report. Select the token count for a breakdown. When the harness reports context usage, hover over **Context window** to see how many tokens the latest request used and the window size.
 

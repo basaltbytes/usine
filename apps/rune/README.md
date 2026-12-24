@@ -60,6 +60,8 @@ Use `--scene conversations-read-only`, `--scene run-without-intervene`, `--scene
 
 [Message the supervisor](../docs/src/content/docs/guides/use-the-desktop-app.md#message-the-supervisor) from a conversation or the run drawer. Attach files with the picker, paste, or drag and drop. Sent messages stay visible while the thread refreshes. The thread shows image previews, download links, live reasoning, operation targets, and reported token and cost totals. The composer shows context usage when available. The sidebar, toolbar, and inbox refresh their unread counts from the server when the window regains focus.
 
+A turn's `notice` from the server shows as a line above the turn. Inspect it with `--scene conversations-restarted`.
+
 A conversation row has a context menu that archives the conversation for the signed-in member. The sidebar and the inbox share one filter, which `AppState::listed_conversations` applies. Inspect the menus with `--scene sidebar-conversation-menu` and `--scene sidebar-conversations-filtered`.
 
 The Flow editor lists the selected stream's expression fields from the connected server. Search by path to insert a field in a condition or prompt. You can also copy paths from the repository selector and the project label form.
