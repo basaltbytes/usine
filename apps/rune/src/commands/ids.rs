@@ -61,7 +61,16 @@ ids! {
     HISTORY_OPEN = "history.open";
     TASK_OPEN = "task.open";
     RUN_OPEN = "run.open";
+    RUN_OPEN_PAGE = "run.open-page";
     LOOP_OPEN = "loop.open";
+    REPOSITORY_OPEN = "repository.open";
+    BINDING_OPEN = "binding.open";
+    BINDING_NEW = "binding.new";
+    RULE_OPEN = "rule.open";
+    RULE_NEW = "rule.new";
+    PLUGIN_OPEN = "plugin.open";
+    SUPERVISOR_OPEN = "supervisor.open";
+    SUPERVISOR_OPEN_PAGE = "supervisor.open-page";
     PROJECT_NEW = "project.new";
 
     FLOW_SAVE = "flow.save";

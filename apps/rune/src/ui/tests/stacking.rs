@@ -2,8 +2,10 @@
 
 use rune::{ElementInfo, Runtime};
 
+use crate::commands::ids;
 use crate::state::AppState;
 use crate::ui::loops::state::{DrawerOverlay, open_new_loop_modal, open_preview_modal};
+use crate::ui::tests::run;
 use crate::ui::tests_layout::mount_scene;
 
 /// The rectangle of the element `key`, as its left, top, right, and bottom edges.
@@ -63,7 +65,7 @@ fn a_dialog_lies_over_the_run_drawer_and_beside_readable_toasts() {
     for size in [(1360.0, 860.0), (900.0, 620.0)] {
         for (scene, open, button) in dialogs {
             let (rt, _sent) = mount_scene(scene, size, |s| {
-                s.open_run_drawer("run-142".to_owned());
+                run(s, ids::RUN_OPEN.on("run-142"));
                 s.push_toast("The desktop app is disconnected.", true);
                 open(s);
             });

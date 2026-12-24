@@ -176,17 +176,8 @@ fn loop_row(state: &AppState, name: &str, theme: &UsineTheme) -> El {
         .focusable(true)
         .hover_fill(theme.colors.hover_subtle)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            s.run_command(command.clone(), tx);
+            s.follow_link(command.clone(), tx);
         })
-}
-
-/// Opens the project's Loops page on `name`.
-pub(crate) fn open_loop(state: &mut AppState, name: &str, _tx: &mut Tx) {
-    let Some(project) = loop_project_target(state, name) else {
-        return;
-    };
-    state.selected_loop = Some(name.to_owned());
-    state.request_navigate(Route::Loops { project });
 }
 
 fn loop_references(state: &AppState, agent: &str) -> Vec<String> {
@@ -205,7 +196,8 @@ fn loop_references(state: &AppState, agent: &str) -> Vec<String> {
         .collect()
 }
 
-fn loop_project_target(state: &AppState, loop_name: &str) -> Option<String> {
+/// The project whose Loops page shows the loop.
+pub(crate) fn loop_project_target(state: &AppState, loop_name: &str) -> Option<String> {
     if let Some((proj, _)) = loop_name.split_once('/')
         && !proj.is_empty()
     {

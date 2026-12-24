@@ -220,6 +220,8 @@ pub enum AppCommand {
         loaded: Option<crate::api::types::EditAndRetryRequest>,
         item_key: Option<String>,
         run_id: String,
+        /// The project that the new run opens in.
+        project: Option<String>,
         open_on_claim: bool,
     },
     Intervene {

@@ -1,6 +1,7 @@
 use super::form::agent_form_body;
 use super::{build_agent_json, effort_tone, harness_badge_el};
-use crate::state::{AppState, Route};
+use crate::commands::ids;
+use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Column, data_table, empty_state, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
@@ -8,7 +9,7 @@ use crate::ui::settings::editor::{
     EditorLayout, create_entity_panel, dispatch_entity_save, settings_page, settings_page_header,
     status_pill,
 };
-use rune::{Cursor, El, col, row, text};
+use rune::{Cursor, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{AgentConfigSummary, InvalidAgentView};
 
@@ -52,11 +53,8 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
             .cursor(Cursor::Pointer)
             .focusable(true)
             .hover_fill(theme.colors.run_failed.alpha(0.14))
-            .on_press(move |s: &mut AppState| {
-                s.request_navigate(Route::AgentDetail {
-                    agent: target_name.clone(),
-                });
-                s.entity_editor.text_mode = true;
+            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                s.follow_link(ids::AGENT_OPEN.on(target_name.as_str()), tx);
             })
             .child(status_pill("Not loaded", theme.colors.run_failed, theme))
             .child(
@@ -123,10 +121,8 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                 .cursor(Cursor::Pointer)
                 .focusable(true)
                 .hover_fill(theme.colors.hover_subtle)
-                .on_press(move |s: &mut AppState| {
-                    s.request_navigate(Route::AgentDetail {
-                        agent: target.clone(),
-                    });
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    s.follow_link(ids::AGENT_OPEN.on(target.as_str()), tx);
                 }),
             [
                 row().child(
@@ -192,9 +188,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                     build_agent_json(&s.entity_editor.form_value, &agent_id, &s.capabilities);
                 dispatch_entity_save(s, "agent", &agent_id, Some(payload), None);
             },
-            |s: &mut AppState| {
-                s.entity_editor.reset();
-            },
+            |s: &mut AppState, _| s.entity_editor.reset(),
             theme,
         );
         return settings_page("agents-create-scroll", panel, theme);

@@ -2,6 +2,7 @@
 //! `CiHandoffLine`, `FailureNote`, `StallNote`, `StallAction`, and `RetryButton` matching
 //! `apps/web/src/features/projects/components/card/`.
 
+use crate::commands::task_target;
 use crate::ui::components::read::DetailPrefetch;
 mod status;
 
@@ -13,7 +14,7 @@ use usine_rune_core::api::types::{
     is_settled_item_state,
 };
 
-use crate::state::{AppState, BoardDragState, BoardMovePhase, Route, full_time_label};
+use crate::state::{AppState, BoardDragState, BoardMovePhase, full_time_label};
 use crate::theme::{UsineTheme, tone_border};
 use crate::ui::board::{commit_board_move, menu::card_menu_trigger};
 use crate::ui::components::{
@@ -182,7 +183,6 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
     } = params;
 
     let pid = project.project_id().into_owned();
-    let show_repository = project.repositories.len() > 1;
     let is_dragging = state
         .board_ui
         .drag
@@ -192,7 +192,7 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
 
     let face = card_face(CardFaceParams {
         state,
-        show_repository,
+        project,
         item,
         lane,
         project_labels,
@@ -231,13 +231,9 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
             );
         });
     } else {
-        let repo = item.repository.clone();
-        frame = frame.on_press(move |s: &mut AppState| {
-            s.navigate(Route::TaskDetail {
-                project: pid.clone(),
-                repository: repo.clone(),
-                number: orig_num,
-            });
+        let command = task_target(&pid, &item.repository, orig_num);
+        frame = frame.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            s.follow_link(command.clone(), tx);
         });
     }
 
@@ -265,7 +261,7 @@ pub fn dragged_card_overlay(
 ) -> El {
     let face = card_face(CardFaceParams {
         state,
-        show_repository: project.repositories.len() > 1,
+        project,
         item,
         lane,
         project_labels,
@@ -407,11 +403,7 @@ fn handle_card_drag(
                     || d.h <= 0.0
                     || (d.x >= 0.0 && d.x <= d.w && d.y >= 0.0 && d.y <= d.h);
                 if !d.cancelled() && inside_card {
-                    s.navigate(Route::TaskDetail {
-                        project: project_id.to_owned(),
-                        repository: item.repository.clone(),
-                        number: orig_num,
-                    });
+                    s.follow_link(task_target(project_id, &item.repository, orig_num), tx);
                 } else {
                     tx.live_only();
                 }
@@ -434,7 +426,7 @@ fn handle_card_drag(
 
 struct CardFaceParams<'a> {
     state: &'a AppState,
-    show_repository: bool,
+    project: &'a ProjectView,
     item: &'a BoardTaskView,
     lane: &'a BoardLaneView,
     project_labels: &'a HashMap<&'a str, &'a LabelView>,
@@ -448,7 +440,7 @@ struct CardFaceParams<'a> {
 fn card_face(params: CardFaceParams<'_>) -> El {
     let CardFaceParams {
         state,
-        show_repository,
+        project,
         item,
         lane,
         project_labels,
@@ -459,6 +451,8 @@ fn card_face(params: CardFaceParams<'_>) -> El {
         theme,
     } = params;
 
+    let show_repository = project.repositories.len() > 1;
+    let project_id = project.project_id();
     let failure = failed_run(item, state);
     let run = current_run(item);
     let handoff_source = run.and_then(|current| {
@@ -485,8 +479,8 @@ fn card_face(params: CardFaceParams<'_>) -> El {
     let retry_btn = failure
         .as_ref()
         .and_then(|f| retry_button(state, f, effective_read_only, theme));
-    let stall_btn =
-        stall.and_then(|s| stall_action_button(state, item, s, effective_read_only, theme));
+    let stall_btn = stall
+        .and_then(|s| stall_action_button(state, &project_id, item, s, effective_read_only, theme));
 
     let failure_action = if !stall_on_failure {
         retry_btn
@@ -505,7 +499,9 @@ fn card_face(params: CardFaceParams<'_>) -> El {
     let stall_note_action = if on_failure {
         None
     } else {
-        stall.and_then(|s| stall_action_button(state, item, s, effective_read_only, theme))
+        stall.and_then(|s| {
+            stall_action_button(state, &project_id, item, s, effective_read_only, theme)
+        })
     };
 
     let unexplained = item.needs_you

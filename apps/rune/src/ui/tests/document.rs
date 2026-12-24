@@ -6,6 +6,7 @@ use usine_rune_core::commands::AppCommand;
 
 use super::{build_scene_runtime, collect_visible_text};
 use crate::state::{AppState, Route};
+use crate::ui::tests::open_page;
 use crate::ui::tests_design::keyed;
 use crate::ui::tests_layout::mount_scene;
 
@@ -79,16 +80,19 @@ fn dragging_and_hiding_the_inspector_carries_over_to_the_next_page() {
     let worker = Route::WorkerDetail {
         worker: "eu-hetzner-1".into(),
     };
-    rt.state.navigate(worker);
+    open_page(&mut rt.state, worker);
     refresh(&mut rt);
     assert_eq!(width(&rt, "inspector"), 360.0);
 
     rt.key(chord(Key::Command('i'), true));
     refresh(&mut rt);
     assert_eq!(width(&rt, "inspector"), 0.0);
-    rt.state.navigate(Route::AgentDetail {
-        agent: "coding-agent".into(),
-    });
+    open_page(
+        &mut rt.state,
+        Route::AgentDetail {
+            agent: "coding-agent".into(),
+        },
+    );
     refresh(&mut rt);
     assert_eq!(width(&rt, "inspector"), 0.0);
     click(&mut rt, "inspector-toggle");
@@ -204,9 +208,12 @@ fn read_only_worker_facts_do_not_overlap() {
     for size in [(1360.0, 860.0), (960.0, 620.0)] {
         for worker in ["eu-hetzner-1", "edge-sandbox-1"] {
             let (mut rt, _rx) = mount_scene("workers", size, |_| {});
-            rt.state.navigate(Route::WorkerDetail {
-                worker: worker.into(),
-            });
+            open_page(
+                &mut rt.state,
+                Route::WorkerDetail {
+                    worker: worker.into(),
+                },
+            );
             refresh(&mut rt);
             let texts: Vec<_> = rt
                 .elements()
@@ -277,7 +284,10 @@ fn used_by_names_the_project_and_opens_the_loop() {
     let texts = collect_visible_text(&rt);
     assert!(texts.iter().any(|t| t == "Core / implement"), "{texts:?}");
     click(&mut rt, "agent-ref-loop-coding-agent-0");
-    assert_eq!(rt.state.selected_loop.as_deref(), Some("core/implement"));
+    assert_eq!(
+        rt.state.loops_ui.drawer_loop.as_deref(),
+        Some("core/implement")
+    );
     assert_eq!(
         rt.state.route,
         Route::Loops {

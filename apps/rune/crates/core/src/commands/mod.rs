@@ -452,11 +452,26 @@ pub enum RunActionKind {
     Cancel,
     Retry,
     RetryWithCurrentAgent,
-    ResolveFailure { attempt_id: String },
-    ApplyCiLabels { attempt_id: String },
-    PickOutcome { attempt_id: String, outcome: String },
-    EditAndRetry { task: String, agent: String },
-    RunAgain { task: String, agent: String },
+    ResolveFailure {
+        attempt_id: String,
+    },
+    ApplyCiLabels {
+        attempt_id: String,
+    },
+    PickOutcome {
+        attempt_id: String,
+        outcome: String,
+    },
+    EditAndRetry {
+        task: String,
+        agent: String,
+    },
+    RunAgain {
+        task: String,
+        agent: String,
+        /// The project that the new run opens in.
+        project: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug)]

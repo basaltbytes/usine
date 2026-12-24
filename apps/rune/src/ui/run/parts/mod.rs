@@ -56,6 +56,14 @@ impl RunTarget {
         }
     }
 
+    /// The project of the run that this part shows.
+    pub fn project(self, state: &AppState) -> Option<String> {
+        match self {
+            Self::Drawer => state.drawer_run().and_then(|(project, _)| project),
+            Self::Page => state.route.active_project().map(str::to_owned),
+        }
+    }
+
     pub fn editing(self, state: &AppState) -> Option<&RunEditFormState> {
         match self {
             Self::Drawer => state.run_drawer.as_ref().and_then(|d| d.editing.as_ref()),
