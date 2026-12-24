@@ -24,6 +24,12 @@ const checkRuns = [
   // The App of the test identity posts this one, so it's usine's own.
   run("usine", "usine-basaltbytes", { conclusion: "failure" }),
 ];
+/** Answers as GitHub does: without `filter=latest`, it can also list the runs before a rerun. */
+const checkRunsAt = (url: string) => {
+  const latest = new URL(url).searchParams.get("filter") === "latest";
+  const check_runs = latest ? checkRuns : [run("superseded", "github-actions", {}), ...checkRuns];
+  return json({ total_count: check_runs.length, check_runs });
+};
 const statuses = [
   { context: "deploy", state: "error", target_url: "https://deploy.example.com/1" },
   { context: "preview", state: "pending", target_url: null },
@@ -40,7 +46,15 @@ it.effect("lists a commit's check runs and statuses, failures first, without usi
   Effect.gen(function* () {
     const checks = yield* all;
     assert.deepStrictEqual(names(checks), ["test", "deploy", "build", "lint", "preview"]);
-    assert.deepStrictEqual(checks.slice(1, 2), [
+    assert.deepStrictEqual(checks.slice(0, 2), [
+      CommitCheck.make({
+        name: "test",
+        status: "completed",
+        conclusion: Option.some("timed_out"),
+        startedAt: time(started),
+        completedAt: time(ended),
+        url: Option.some(`https://github.com/${repository}/runs/test`),
+      }),
       CommitCheck.make({
         name: "deploy",
         status: "completed",
@@ -65,7 +79,7 @@ it.effect("lists a commit's check runs and statuses, failures first, without usi
     Effect.provide(
       withClient((url) =>
         url.includes("/check-runs?")
-          ? json({ total_count: checkRuns.length, check_runs: checkRuns })
+          ? checkRunsAt(url)
           : json({ total_count: statuses.length, statuses }),
       ),
     ),
@@ -80,7 +94,7 @@ it.effect("lists the check runs alone when GitHub refuses the statuses", () =>
     Effect.provide(
       withClient((url) =>
         url.includes("/check-runs?")
-          ? json({ total_count: checkRuns.length, check_runs: checkRuns })
+          ? checkRunsAt(url)
           : new Response('{"message":"Resource not accessible by integration"}', { status: 403 }),
       ),
     ),

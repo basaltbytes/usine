@@ -86,35 +86,49 @@ const fixture = Effect.fn(function* (
 
 const codeOf = Schema.decodeUnknownEffect(Schema.Struct({ code: Schema.String }));
 
-it.live("answers with the checks of a commit in GitHub's words", () =>
+it.live("answers each read with GitHub's checks at that time, in GitHub's words", () =>
   Effect.gen(function* () {
-    const { read } = yield* fixture(
-      Effect.succeed([
-        CommitCheck.make({
-          name: "test",
-          status: "in_progress",
-          conclusion: Option.none(),
-          startedAt: Option.some(DateTime.makeUnsafe("2026-12-20T10:00:00Z")),
-          completedAt: Option.none(),
-          url: Option.some("https://github.com/basaltbytes/usine/runs/1"),
-        }),
-      ]),
-    );
-    const { status, body } = yield* read();
-    assert.strictEqual(status, 200);
-    assert.deepStrictEqual(body, {
-      checks: [
-        {
-          name: "test",
-          status: "in_progress",
-          conclusion: null,
-          startedAt: "2026-12-20T10:00:00.000Z",
-          completedAt: null,
-          url: "https://github.com/basaltbytes/usine/runs/1",
-        },
-      ],
+    const running = CommitCheck.make({
+      name: "test",
+      status: "in_progress",
+      conclusion: Option.none(),
+      startedAt: Option.some(DateTime.makeUnsafe("2026-12-20T10:00:00Z")),
+      completedAt: Option.none(),
+      url: Option.some("https://github.com/basaltbytes/usine/runs/1"),
     });
-    yield* Schema.decodeUnknownEffect(CommitChecksView)(body);
+    const completed = CommitCheck.make({
+      ...running,
+      status: "completed",
+      conclusion: Option.some("timed_out"),
+      completedAt: Option.some(DateTime.makeUnsafe("2026-12-20T10:05:00Z")),
+    });
+    const answers = [[running], [completed]];
+    const { read } = yield* fixture(Effect.sync(() => answers.shift() ?? []));
+    const view = {
+      name: "test",
+      status: "in_progress",
+      conclusion: null,
+      startedAt: "2026-12-20T10:00:00.000Z",
+      completedAt: null,
+      url: "https://github.com/basaltbytes/usine/runs/1",
+    };
+    const first = yield* read();
+    assert.deepStrictEqual(first, { status: 200, body: { checks: [view] } });
+    const second = yield* read();
+    assert.deepStrictEqual(second, {
+      status: 200,
+      body: {
+        checks: [
+          {
+            ...view,
+            status: "completed",
+            conclusion: "timed_out",
+            completedAt: "2026-12-20T10:05:00.000Z",
+          },
+        ],
+      },
+    });
+    yield* Schema.decodeUnknownEffect(CommitChecksView)(second.body);
   }).pipe(Effect.scoped),
 );
 
