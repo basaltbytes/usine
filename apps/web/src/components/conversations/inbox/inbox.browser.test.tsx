@@ -155,6 +155,89 @@ it("archives a row before the server answers and puts it back when the request f
   await expect.element(list().getByText("Not archived.")).toBeVisible();
 });
 
+/** Holds each archive request of `first` until the returned function is called, and logs both. */
+const holdArchive = () => {
+  const log: Array<string> = [];
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  browser.intercept((next) => async (input, init) => {
+    const { pathname } = new URL(input instanceof Request ? input.url : input, location.href);
+    if (pathname !== "/api/conversations/first/archive") return next(input, init);
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    log.push(`${method} sent`);
+    await released;
+    const answer = await next(input, init);
+    log.push(`${method} answered`);
+    return answer;
+  });
+  return { log, release: () => release() };
+};
+
+it("keeps an archived row away when the list is read before and after the server answers", async () => {
+  add("first", conversationProject, "unread");
+  add("second", conversationProject, "unread");
+  await mount("inbox");
+  const { log, release } = holdArchive();
+  await list().getByRole("button", { name: "Actions for Question first" }).click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await expect.poll(inboxRows).toEqual(["second"]);
+  await expect.poll(() => log).toEqual(["POST sent"]);
+
+  const { requests } = browser.server;
+  requests.length = 0;
+  window.dispatchEvent(new Event("focus"));
+  await expect.poll(() => requests).toContain("GET /api/conversations");
+  await expect.poll(() => browser.queryClient.isFetching()).toBe(0);
+  expect(inboxRows()).toEqual(["second"]);
+  const header = page.getByRole("button", { name: "Ask the supervisor, 1 unread" });
+  await expect.element(header).toBeInTheDocument();
+
+  // The reads after the answer hang, so the row stays away only if the answer itself is kept.
+  browser.intercept((next) => (input, init) => {
+    const { pathname } = new URL(input instanceof Request ? input.url : input, location.href);
+    return pathname === "/api/conversations" || pathname === "/api/conversations/unread"
+      ? new Promise(() => {})
+      : next(input, init);
+  });
+  release();
+  await expect.poll(() => browser.queryClient.isMutating()).toBe(0);
+  await expect.poll(() => browser.queryClient.isFetching()).toBe(2);
+  expect(inboxRows()).toEqual(["second"]);
+  await expect.element(header).toBeInTheDocument();
+});
+
+it("sends an unarchive only after the archive before it is answered, and shows both at once", async () => {
+  add("first", conversationProject, "read");
+  add("second", conversationProject, "read");
+  await mount("inbox");
+  const { log, release } = holdArchive();
+  const actions = list().getByRole("button", { name: "Actions for Question first" });
+  const filters = list().getByRole("button", { name: "Filter conversations" });
+  const archived = page.getByRole("menuitemcheckbox", { name: "Archived" });
+  await actions.click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await filters.click();
+  await archived.click();
+  await expect.poll(inboxRows).toEqual(["first"]);
+  await userEvent.keyboard("{Escape}");
+  await actions.click();
+  await page.getByRole("menuitem", { name: "Unarchive" }).click();
+  await expect.poll(inboxRows).toEqual([]);
+  await filters.click();
+  await archived.click();
+  await expect.poll(inboxRows).toEqual(["first", "second"]);
+  release();
+  await expect
+    .poll(() => log)
+    .toEqual(["POST sent", "POST answered", "DELETE sent", "DELETE answered"]);
+  await expect
+    .poll(() => browser.queryClient.isMutating() + browser.queryClient.isFetching())
+    .toBe(0);
+  expect(inboxRows()).toEqual(["first", "second"]);
+});
+
 it("offers no archive for a credential without a member", async () => {
   add("unread", conversationProject, "unread");
   browser.server.memberless = true;

@@ -233,6 +233,53 @@ fn the_inbox_shares_the_filter_and_its_keys_follow_the_listed_rows() {
     assert_eq!(rt.state.shown_conversation(), Some("conv-4"));
 }
 
+/// Catches two requests for one conversation that are out together, which the server may apply
+/// in the wrong order, and a refused request that undoes a later choice.
+#[test]
+fn a_change_of_mind_waits_for_the_answer_of_the_request_that_is_out() {
+    let (mut rt, mut rx) = mount("sidebar");
+    let set = |rt: &mut Runtime<AppState>, archived| {
+        rt.update(|state, _| state.set_conversation_archived("conv-4", archived));
+        refresh(rt);
+    };
+    let has = |rt: &Runtime<AppState>| listed(rt, SIDEBAR).contains(&"conv-4".to_owned());
+    let refused = |archived| BackendEvent::ConversationArchiveFailed {
+        conversation_id: "conv-4".to_owned(),
+        archived,
+    };
+
+    set(&mut rt, true);
+    set(&mut rt, false);
+    assert_eq!(requests(&mut rx), [("conv-4".to_owned(), true)]);
+    assert!(has(&rt));
+    assert_eq!(rt.state.conversations[3].unread, Some(true), "as before");
+    apply(&mut rt, archived("conv-4", true));
+    assert_eq!(requests(&mut rx), [("conv-4".to_owned(), false)]);
+    assert!(has(&rt), "the answer to the first request does not hide it");
+    apply(&mut rt, archived("conv-4", false));
+    assert!(requests(&mut rx).is_empty());
+    assert!(has(&rt));
+
+    // The server refuses the first request and still holds what the member went back to.
+    set(&mut rt, true);
+    set(&mut rt, false);
+    apply(&mut rt, refused(true));
+    assert_eq!(requests(&mut rx), [("conv-4".to_owned(), true)]);
+    assert!(has(&rt));
+
+    // It refuses the second one: the conversation stays where the first request put it.
+    set(&mut rt, true);
+    apply(&mut rt, archived("conv-4", true));
+    set(&mut rt, false);
+    assert!(has(&rt));
+    apply(&mut rt, refused(false));
+    assert_eq!(
+        requests(&mut rx),
+        [("conv-4".to_owned(), true), ("conv-4".to_owned(), false)]
+    );
+    assert!(!has(&rt));
+}
+
 #[test]
 fn archiving_without_a_target_acts_on_the_open_conversation() {
     let (mut rt, mut rx) = mount("sidebar");
