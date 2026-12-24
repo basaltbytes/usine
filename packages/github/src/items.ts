@@ -3,8 +3,8 @@ import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import { GitHubLabelName, InvalidItemLabelsError } from "@usine/core/label";
 import { MessageCode } from "@usine/core/message";
 import { PluginName, StreamName } from "@usine/core/plugin";
-import { RepositoryName } from "@usine/core/repository";
-import { Effect, Option, Schema } from "effect";
+import { CommitSha, RepositoryName } from "@usine/core/repository";
+import { type DateTime, Effect, Option, Schema } from "effect";
 import { readsActors } from "./identity/identity.ts";
 import { IssuePayload, PullRequestPayload } from "./polling/payload.ts";
 
@@ -73,6 +73,102 @@ export const payloadLabels = (
     Effect.flatMap(({ labels }) => labelNames(labels.nodes.map(({ name }) => name))),
     Effect.mapError((error) => InvalidItemLabelsError.make({ message: error.message })),
   );
+
+const Time = Schema.DateTimeUtcFromString;
+const eventFields = {
+  state: Schema.String,
+  createdAt: Time,
+  updatedAt: Time,
+  author: IssuePayload.fields.author,
+  labelEvents: IssuePayload.fields.labelEvents,
+};
+const IssueFacts = Schema.Struct({ ...eventFields, closedAt: Schema.NullOr(Time) });
+const PullRequestFacts = Schema.Struct({
+  ...eventFields,
+  mergedAt: Schema.NullOr(Time),
+  headRefOid: CommitSha,
+  statusCheckRollup: PullRequestPayload.fields.statusCheckRollup,
+  reviews: PullRequestPayload.fields.reviews,
+});
+const decodeTime = Schema.decodeUnknownEffect(Time);
+
+/** Who last added a label that an item has, and when. */
+export interface GitHubLabelSetter {
+  /** `None` when GitHub no longer names the account. */
+  readonly actor: Option.Option<{ readonly login: string; readonly type: string }>;
+  readonly at: DateTime.Utc;
+}
+
+export interface GitHubReview {
+  readonly author: Option.Option<string>;
+  readonly state: string;
+  readonly at: DateTime.Utc;
+}
+
+/** The parts of a GitHub item that change when something happens to it. */
+export interface GitHubItemFacts {
+  readonly state: "open" | "closed" | "merged";
+  readonly createdAt: DateTime.Utc;
+  readonly updatedAt: DateTime.Utc;
+  /** GitHub's close or merge time; `None` for a closed pull request, whose payload has none. */
+  readonly settledAt: Option.Option<DateTime.Utc>;
+  readonly author: Option.Option<string>;
+  readonly labels: ReadonlyArray<GitHubLabelName>;
+  /** By label name; a label can have no record. */
+  readonly labelSetters: ReadonlyMap<string, GitHubLabelSetter>;
+  /** The combined state of the checks on the head, or `None` for an issue or without checks. */
+  readonly checks: Option.Option<{ readonly head: CommitSha; readonly state: string }>;
+  /** The submitted reviews. */
+  readonly reviews: ReadonlyArray<GitHubReview>;
+}
+
+/**
+ * Returns what the `payload` of an issue or a pull request of `stream` says about the item. Fails
+ * when a field that it reads doesn't decode.
+ */
+export const gitHubItemFacts = Effect.fn("GitHubItems.facts")(function* (
+  stream: StreamName,
+  payload: Schema.Json,
+) {
+  const labels = yield* payloadLabels(stream, payload);
+  const pullRequest = stream === pullRequestStreamName;
+  const facts = pullRequest
+    ? yield* Schema.decodeUnknownEffect(PullRequestFacts)(payload)
+    : yield* Schema.decodeUnknownEffect(IssueFacts)(payload);
+  const settledAt = Option.fromNullOr("mergedAt" in facts ? facts.mergedAt : facts.closedAt);
+  const labelSetters = new Map<string, GitHubLabelSetter>();
+  for (const [name, { actor, createdAt }] of Object.entries(facts.labelEvents))
+    labelSetters.set(name, { actor: Option.fromNullOr(actor), at: yield* decodeTime(createdAt) });
+  const reviews: Array<GitHubReview> = [];
+  for (const { author, state, submittedAt } of "reviews" in facts ? facts.reviews.nodes : [])
+    // A pending review has no submission time.
+    if (submittedAt !== null)
+      reviews.push({
+        author: Option.map(Option.fromNullOr(author), ({ login }) => login),
+        state,
+        at: yield* decodeTime(submittedAt),
+      });
+  const item: GitHubItemFacts = {
+    state:
+      facts.state === "OPEN"
+        ? "open"
+        : pullRequest && Option.isSome(settledAt)
+          ? "merged"
+          : "closed",
+    createdAt: facts.createdAt,
+    updatedAt: facts.updatedAt,
+    settledAt,
+    author: Option.map(Option.fromNullOr(facts.author), ({ login }) => login),
+    labels,
+    labelSetters,
+    checks:
+      "headRefOid" in facts && facts.statusCheckRollup !== null
+        ? Option.some({ head: facts.headRefOid, state: facts.statusCheckRollup.state })
+        : Option.none(),
+    reviews,
+  };
+  return item;
+});
 
 const LabelHistory = Schema.Struct({ labelEvents: IssuePayload.fields.labelEvents });
 
