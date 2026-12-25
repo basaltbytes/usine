@@ -81,6 +81,7 @@ pub(super) fn subject(
         "pauseProjectLoop" | "unpauseProjectLoop" => &["project", "loop"],
         "boardLaneItems" => &["project", "lane"],
         "projectBlob" => &["project", "repository", "sha"],
+        "commitChecks" => &["project", "repository", "head"],
         "pause" | "unpause" => &["loop"],
         "runWorkerPreflight" | "discardLeftovers" => &["worker"],
         "runPluginPreflight" => &["name"],

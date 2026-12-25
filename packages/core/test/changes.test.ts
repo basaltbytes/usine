@@ -25,6 +25,15 @@ it.effect(
     }).pipe(Effect.provide(changeBusLayer)),
 );
 
+// Catches an unknown kind, which makes a client refresh every open view for each entry.
+it.effect("knows the change that an activity entry sends", () =>
+  Effect.gen(function* () {
+    const target = { kind: "activity-entry", id: "12" };
+    const decoded = yield* Schema.decodeUnknownEffect(ChangeTarget)(target);
+    assert.deepStrictEqual<unknown>(decoded, target);
+  }),
+);
+
 it.effect("decodes a change to a computer, which clients read from the event stream", () =>
   Effect.gen(function* () {
     const target = { kind: "computer", id: "laptop" } as const;

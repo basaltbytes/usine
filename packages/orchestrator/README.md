@@ -122,6 +122,18 @@ A `GitHubPushFailureView` shows a refused push in the run's attempt outcome and 
 
 A `FailedAttemptView` in a run detail read has `report`, the final report that the failed attempt kept: a successful report without an outcome that usine could apply, or the report that handed off to CI before CI failed, timed out, or ended incomplete. Run lists and other failures have null. Each `AttemptView` has `start`, the last reattach time, and `workerAccess`: `LocalWorkerAccess`, `SshWorkerAccess` with `destination` and `port` from `usine.yaml` (exe.dev reads as `<name>.exe.xyz`), or null if the worker is no longer declared. `detail`, like the overview, task, and desk reads, uses the current instance. `Operator.retry`, `Operator.retryWithCurrentAgent`, and `Operator.editAndRetry` pass the instance's `operator` login to the next attempt. `ConfigurationFailureView` has the `agent`, `harness`, and `model` of a configuration failure. `MissingLabelsFailureView` has the message of green CI on a wait that lacked a loop's label changes.
 
+### Activity log
+
+`Operator.activity` reads a page of the log of `@usine/engine/activity` with the entries that the caller can read, each with a sentence from `activitySummary`. An entry without a repository needs `read` on the instance. An entry whose item is stored in a repository that the caller can't read, or has no usable title or URL, has no item.
+
+`gitHubItemActivityLayer` (`src/activity/item-activity.ts`) compares the stored and the new payload of an issue or pull request. It logs an item that it sees for the first time only if the item was created in the last ten minutes, so a new repository doesn't fill the log. Each label difference between the two payloads is in a `labels.changed` entry. A read gives one entry for each actor and, when the actor is an agent, one for each of its runs, because an entry has one run.
+
+`src/activity/labels.ts` finds the actor of a label change. If usine's account made it, or it's a removal, the last board move or applied effect that asked for it in the ten minutes before made it. A board move gives its member, and an effect gives the agent and the run. A board move counts until GitHub's answer to it, or for 60 seconds while it has no answer, and the answer doesn't need to be an acceptance. The account that the move recorded decides whether usine set a label, then the account that usine has now, and then the account's type. Without such a write, the actor is usine for its App, or the account that GitHub gives.
+
+Only GitHub's answer to a board move adds `item.moved`, never a label difference. `moveBoardItem` records the account that it writes as, and `BoardMoves.answer` stores the answer and the entry in one transaction. If that fails, `moveBoardItem` tries again in the background. A refused move, or one whose answer usine never stored, has no `item.moved`.
+
+A payload that doesn't decode gives a warning and no entries.
+
 ### Task
 
 `Operator.task(repository, item)` accepts any issue or pull request on a task card. It returns a `TaskView` named for the earliest issue, or the earliest pull request if the task has no issue. Task reads and merge checks find the card in the same cached overview as the board. The card supplies the lane, title, current item, and member order. The reader loads the stored items and complete run history for those members, including runs outside the overview's recent window. An item absent from the board fails with `BoardItemNotFoundError`.

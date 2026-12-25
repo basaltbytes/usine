@@ -24,6 +24,7 @@ export const ChangeTarget = Schema.Struct({
     "configuration",
     "attention",
     "activity",
+    "activity-entry",
     "navigation",
     "conversation",
     "permission",

@@ -1,4 +1,4 @@
-import { EffectMoment } from "@usine/core/effect";
+import { EffectFailureState, EffectMoment } from "@usine/core/effect";
 import { AttemptId } from "@usine/core/attempt";
 import { ItemKey } from "@usine/core/item";
 import { GitHubLabelName } from "@usine/core/label";
@@ -8,7 +8,7 @@ import { RunId } from "@usine/core/run";
 import { type Brand, Schema } from "effect";
 
 /**
- * A label change that usine applied, or failed to apply, to a Run's Item for its Loop's `labels`.
+ * A label change that usine sends, or failed to send, to a Run's Item for its Loop's `labels`.
  * The lists hold every requested label, including labels that were already in the requested
  * state.
  */
@@ -37,6 +37,17 @@ export class LoopLabelRecord extends Schema.Class<
   added: Schema.Array(GitHubLabelName),
   /** The labels that usine removed. */
   removed: Schema.Array(GitHubLabelName),
-  /** Why GitHub refused the change, or `None` once every label request succeeded. */
+  /**
+   * How far the change is. Only `applied`, and `reverted` for one that a later change undid, mean
+   * that GitHub accepted every label request.
+   */
+  state: Schema.Literals([
+    "pending",
+    "applying",
+    "applied",
+    "reverted",
+    ...EffectFailureState.literals,
+  ]),
+  /** Why GitHub refused the change, or `None` for a change that it didn't refuse. */
   failure: Schema.Option(Schema.NonEmptyString),
 }) {}

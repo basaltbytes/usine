@@ -1,8 +1,8 @@
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { workspacePackages } from "./package-boundaries.mjs";
+import { workingFiles } from "./working-files.mjs";
 
 // The root scripts and tooling/oxlint use node:test, which has no Vitest tags.
 export const vitestPackages = () =>
@@ -56,9 +56,7 @@ export const missingTimingTag = (file, source, helpers = new Set()) =>
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const { path } of vitestPackages()) {
-    const files = execFileSync("git", ["ls-files", "-z", "--", path], { encoding: "utf8" }).split(
-      "\0",
-    );
+    const files = workingFiles(path);
     const helpers = new Set(
       files.filter((file) => !file.includes("/src/") && /\.[cm]?[jt]sx?$/u.test(file)),
     );

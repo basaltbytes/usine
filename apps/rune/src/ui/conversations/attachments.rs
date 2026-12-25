@@ -94,6 +94,11 @@ pub(super) fn attachment_el(
     let mut block = col().gap(4.0).max_w(280.0);
     if file.is_image() {
         let preview = match state.conversation_ui.previews.get(&file.id) {
+            // Rune can stretch an image whose decode finishes during the paint, and a rebuilt
+            // element with the same pixels keeps that paint.
+            Some(Ok(image)) if !image.is_ready() => {
+                el().size(248.0, 156.0).fill(theme.colors.surface)
+            }
             Some(Ok(image)) => el()
                 .size(248.0, 156.0)
                 .pixels_fit(image.pixels(), SurfaceFit::Fit)

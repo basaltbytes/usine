@@ -52,6 +52,18 @@ describe("staleness", () => {
     expect([...table.keys()].filter((key) => key.includes(":"))).toEqual([]);
   });
 
+  it("makes the activity log alone stale on a new entry, and only on one", () => {
+    const added = { kind: "activity-entry", id: "12" } as const;
+    const stale = [...table].filter(([, read]) => isStale(read, {}, added)).map(([key]) => key);
+    expect(stale).toEqual(["operator.activity"]);
+    const run = { kind: "run", id: "run-a" } as const;
+    expect(isStale(entry("operator.activity"), {}, run)).toBe(false);
+  });
+
+  it("never makes the checks of a commit stale, since usine doesn't learn when they change", () => {
+    expect(entry("operator.commitChecks")).toBe("never");
+  });
+
   it("makes a run page stale on a change of its own run only", () => {
     const detail = entry("operator.detail");
     expect(isStale(detail, { runId: "run-a" }, { kind: "run", id: "run-b" })).toBe(false);

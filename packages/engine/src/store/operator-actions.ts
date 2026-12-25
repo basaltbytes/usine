@@ -69,7 +69,7 @@ export const operatorActions = Effect.gen(function* () {
         }
 
         const resolution = FailureResolution.make({ resolvedAt: yield* DateTime.now, operator });
-        yield* tx.resolveFailure(runId, attemptId, resolution);
+        yield* tx.resolveFailure(runId, attemptId, resolution, "resolved");
         const lifted = yield* tx.loopItems.liftRun(runId);
         yield* Effect.logInfo("Run failure resolved", {
           runId,
@@ -116,7 +116,7 @@ export const operatorActions = Effect.gen(function* () {
           attemptId: Option.some(attempt.id),
           outcome: Option.some(outcome),
         });
-        yield* tx.resolveFailure(runId, attemptId, resolution);
+        yield* tx.resolveFailure(runId, attemptId, resolution, "outcome-picked");
         yield* tx.recordAttemptResult(attempt.id, recorded);
         yield* tx.updateStepResult(runId, attempt.stepName, recorded);
         if (!declaration.charge) yield* tx.cycles.refundOutcome(runId, outcome);
