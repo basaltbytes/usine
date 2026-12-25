@@ -90,9 +90,9 @@ fn a_message_runs_at_the_chosen_place_with_its_agent_model_and_effort() {
     click(&mut rt, "codex");
     assert_eq!(name(&rt, "conv-model"), json!("Model: GPT-6 Astra"));
     click(&mut rt, "conv-effort");
-    assert_eq!(name(&rt, "low"), json!("Low"));
+    assert_eq!(name(&rt, "low"), json!("low"));
     click(&mut rt, "xhigh");
-    assert_eq!(name(&rt, "conv-effort"), json!("Effort: Extra high"));
+    assert_eq!(name(&rt, "conv-effort"), json!("Effort: xhigh"));
     send(&mut rt, "What needs me?");
     let place = sent(&mut rx).into_iter().find_map(|command| match command {
         AppCommand::CreateConversation { place, .. } => Some(place),

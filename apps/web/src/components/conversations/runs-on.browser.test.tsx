@@ -119,9 +119,9 @@ it("sends a new conversation to the chosen computer with its agent, model, and e
     })
     .toBeVisible();
   await page.getByRole("combobox", { name: "Effort" }).click();
-  await page.getByRole("option", { name: "Extra high" }).click();
+  await page.getByRole("option", { name: "xhigh" }).click();
   await expect
-    .element(page.getByRole("combobox", { name: "Effort" }).getByText("Extra high"))
+    .element(page.getByRole("combobox", { name: "Effort" }).getByText("xhigh"))
     .toBeVisible();
   await send("What needs me?");
   await expect.poll(() => posted).toHaveLength(1);

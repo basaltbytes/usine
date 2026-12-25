@@ -4,7 +4,7 @@ use rune::Tx;
 use usine_rune_core::api::types::{Effort, HarnessReport, PlaceChoice};
 use usine_rune_core::commands::ComputerCommand;
 use usine_rune_core::conversations::computers::{
-    Sentence, TurnAction, agent_label, effort_choices, runnable_agents,
+    Sentence, TurnAction, agent_label, runnable_agents,
 };
 
 use super::{Command, CommandId, Section, Target, ids};
@@ -237,9 +237,9 @@ fn model_targets(agents: &[HarnessReport], harness: Option<&str>) -> Vec<Target>
 }
 
 fn effort_targets() -> Vec<Target> {
-    let targets = effort_choices().iter().map(|effort| Target {
-        id: effort.id.id().to_owned(),
-        title: labeled(Sentence::Effort, &effort.label),
+    let targets = Effort::ALL.iter().map(|effort| Target {
+        id: effort.id().to_owned(),
+        title: labeled(Sentence::Effort, effort.id()),
     });
     targets.collect()
 }

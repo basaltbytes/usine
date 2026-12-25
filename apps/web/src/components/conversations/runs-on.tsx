@@ -1,7 +1,6 @@
 import { agentLabel } from "@usine/api/computer/agents";
-import { effortChoices, effortLabel } from "@usine/api/computer/efforts";
 import { sentence } from "@usine/api/computer/sentences";
-import type { BrainSpec } from "@usine/core/agent/brain";
+import { type BrainSpec, EFFORTS } from "@usine/core/agent/brain";
 import { instancePlace } from "@usine/core/computer";
 import {
   Select,
@@ -78,7 +77,7 @@ const Control = ({ label, value, choices, disabled, choose }: ControlProps) => (
   </Select>
 );
 
-const efforts = effortChoices.map(({ id, label }) => ({ value: id, label }));
+const efforts = EFFORTS.map((effort) => ({ value: effort, label: effort }));
 
 type BrainControlsProps = {
   readonly computer: Computer;
@@ -122,15 +121,11 @@ const BrainControls = ({ computer, brain, disabled, change }: BrainControlsProps
       <Control
         label={sentence("effort")}
         value={brain.effort}
-        choices={
-          effortChoices.some(({ id }) => id === brain.effort)
-            ? efforts
-            : [{ value: brain.effort, label: effortLabel(brain.effort) }, ...efforts]
-        }
+        choices={efforts}
         disabled={disabled}
         choose={(next) => {
-          const effort = effortChoices.find(({ id }) => id === next);
-          if (effort !== undefined) set({ effort: effort.id });
+          const effort = EFFORTS.find((id) => id === next);
+          if (effort !== undefined) set({ effort });
         }}
       />
     </>

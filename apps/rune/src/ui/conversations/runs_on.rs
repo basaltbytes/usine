@@ -3,10 +3,8 @@
 
 use rune::{El, Tx, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement};
-use usine_rune_core::api::types::{BrainSpec, HarnessReport};
-use usine_rune_core::conversations::computers::{
-    Sentence, agent_label, effort_choices, effort_label, runnable_agents,
-};
+use usine_rune_core::api::types::{BrainSpec, Effort, HarnessReport};
+use usine_rune_core::conversations::computers::{Sentence, agent_label, runnable_agents};
 
 use crate::commands::{CommandId, ids};
 use crate::state::{AppState, Composer, ControlHost, PlaceControl};
@@ -170,10 +168,9 @@ fn brain_controls(
         .collect();
     let models = agent.into_iter().flat_map(|agent| &agent.models);
     let models = models.map(|model| Choice::new(&model.id, &model.label));
-    let efforts = effort_choices();
-    let efforts = efforts
+    let efforts = Effort::ALL
         .iter()
-        .map(|effort| Choice::new(effort.id.id(), &effort.label));
+        .map(|effort| Choice::new(effort.id(), effort.id()));
     let BrainCommands(set_agent, set_model, set_effort) = commands;
     let control = |kind, name: Sentence, command, chosen: &str, choices| Control {
         host,
@@ -196,24 +193,13 @@ fn brain_controls(
         let label = agent_label(&brain.harness);
         agent.choices.push(Choice::new(&brain.harness, label));
     }
-    let mut effort = control(
+    let effort = control(
         PlaceControl::Effort,
         Sentence::Effort,
         set_effort,
         brain.effort.id(),
         efforts.collect(),
     );
-    if !effort
-        .choices
-        .iter()
-        .any(|choice| choice.id == effort.chosen)
-    {
-        // `config.json` or an older message has an effort that the control doesn't offer.
-        let label = effort_label(brain.effort);
-        effort
-            .choices
-            .insert(0, Choice::new(brain.effort.id(), label));
-    }
     vec![
         agent,
         control(

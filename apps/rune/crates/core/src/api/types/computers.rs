@@ -79,7 +79,7 @@ pub enum Effort {
 }
 
 impl Effort {
-    const ALL: [Self; 7] = [
+    pub const ALL: [Self; 7] = [
         Self::Off,
         Self::Minimal,
         Self::Low,

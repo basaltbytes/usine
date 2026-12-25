@@ -86,35 +86,6 @@ impl Sentence {
     }
 }
 
-/// An effort that a member can choose, with the name that both apps show.
-#[derive(Deserialize)]
-pub struct EffortChoice {
-    pub id: Effort,
-    pub label: String,
-}
-
-static EFFORTS: LazyLock<Vec<EffortChoice>> = LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../../packages/api/src/computer/efforts.json"
-    ))
-    .unwrap_or_else(|error| {
-        tracing::error!(%error, "The names of the efforts can't be read");
-        Vec::new()
-    })
-});
-
-/// Returns the efforts that a member can choose for a turn on a computer.
-pub fn effort_choices() -> &'static [EffortChoice] {
-    &EFFORTS
-}
-
-/// Returns the name of `effort`, or its ID when no member can choose it.
-pub fn effort_label(effort: Effort) -> &'static str {
-    let mut choices = EFFORTS.iter();
-    let choice = choices.find(|choice| choice.id == effort);
-    choice.map_or_else(|| effort.id(), |choice| &choice.label)
-}
-
 /// Returns the name of an agent that a computer reports.
 pub fn agent_label(harness: &str) -> &str {
     match harness {
@@ -475,13 +446,9 @@ mod tests {
         assert_eq!(Sentence::AgentCodex as usize + 1, raw.len());
     }
 
-    /// Catches an effort without a name, and a value that no agent has: a message with it is refused.
+    /// Catches a value that no agent has: a message with it is refused.
     #[test]
-    fn names_the_efforts_and_reads_an_unknown_one_as_the_default() {
-        let labels: Vec<&str> = effort_choices().iter().map(|c| c.label.as_str()).collect();
-        assert_eq!(labels, ["Low", "Medium", "High", "Extra high", "Max"]);
-        assert_eq!(effort_label(Effort::XHigh), "Extra high");
-        assert_eq!(effort_label(Effort::Off), "off");
+    fn reads_an_unknown_effort_as_the_default() {
         let read = |json: &str| serde_json::from_str::<Effort>(json).expect("an effort");
         assert_eq!(read(r#""xhigh""#), Effort::XHigh);
         assert_eq!(read(r#""turbo""#), Effort::Medium);
