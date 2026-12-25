@@ -4,12 +4,12 @@ use rune::{El, Icon, Tx, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::{OperatorView, ProjectView};
 
-use super::row::{TreeRow, labelled_section, set_open};
+use super::row::{TreeRow, fold_command, labelled_section, set_open};
 use super::running;
 use crate::commands::{CommandId, ids};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::repository_mark_with_pixels;
+use crate::ui::components::{repository_mark_with_pixels, with_shortcut_help};
 
 fn can_create(state: &AppState) -> bool {
     !state.in_setup() && state.shows_view(OperatorView::Configuration) && state.is_admin()
@@ -22,7 +22,7 @@ pub(super) fn shows(state: &AppState) -> bool {
 pub(super) fn section(state: &AppState) -> El {
     let theme = &state.theme;
     let new_project = can_create(state).then(|| {
-        IconButton::new(&icons::PLUS)
+        let button = IconButton::new(&icons::PLUS)
             .variant(IconButtonVariant::GhostMuted)
             .control_size(ControlSize::Small)
             .label("New project")
@@ -31,7 +31,8 @@ pub(super) fn section(state: &AppState) -> El {
                 s.run_command(ids::PROJECT_NEW, tx);
             })
             .build(&theme.kit)
-            .key("nav-new-project")
+            .key("nav-new-project");
+        with_shortcut_help(button, state.chord(ids::PROJECT_NEW))
     });
     let run_listed = running::lists_open_run(state);
     let rows = state
@@ -79,11 +80,11 @@ fn project_rows(
     if project.repositories.len() > 1 {
         head = head.help(format!("{} repositories", project.repositories.len()));
     }
-    let mut rows = vec![
-        head.build_with(format!("nav-project-{pid}"), theme, move |s, tx| {
-            set_open(s, &fold_key, !open, tx);
-        }),
-    ];
+    let fold = fold_command(&fold_key, !open);
+    let head = head.build_with(format!("nav-project-{pid}"), theme, move |s, tx| {
+        set_open(s, &fold_key, !open, tx);
+    });
+    let mut rows = vec![with_shortcut_help(head, state.chord(fold))];
     if !open {
         return rows;
     }

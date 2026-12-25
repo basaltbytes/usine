@@ -6,7 +6,7 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, scrim};
 use crate::commands::ids;
 use crate::state::{AppState, ConversationPanelView};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::overlay_surface;
+use crate::ui::components::{overlay_surface, with_shortcut_help};
 use crate::ui::conversations::{composer, inbox, thread};
 
 const PANEL_WIDTH: f32 = 512.0;
@@ -25,7 +25,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         .fill(theme.colors.overlay_scrim.alpha(0.45)),
     );
 
-    let controls = panel_window_controls(theme);
+    let controls = panel_window_controls(state, theme);
 
     let body =
         match &state.conversation_panel.view {
@@ -72,23 +72,23 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
     );
 }
 
-fn panel_window_controls(theme: &UsineTheme) -> El {
+fn panel_window_controls(state: &AppState, theme: &UsineTheme) -> El {
+    let open_page = IconButton::new(&icons::ARROW_UP_RIGHT)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .label("Open conversations page")
+        .help("Open conversations page")
+        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            s.follow_link_at_once(ids::SUPERVISOR_OPEN_PAGE, tx);
+        })
+        .build(&theme.kit)
+        .key("conv-panel-popout");
+    let chord = state.chord(ids::SUPERVISOR_OPEN_PAGE);
     row()
         .gap(4.0)
         .center_y()
         .shrink_by(0.0)
-        .child(
-            IconButton::new(&icons::ARROW_UP_RIGHT)
-                .variant(IconButtonVariant::GhostMuted)
-                .control_size(ControlSize::Small)
-                .label("Open conversations page")
-                .help("Open conversations page")
-                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                    s.follow_link_at_once(ids::SUPERVISOR_OPEN_PAGE, tx);
-                })
-                .build(&theme.kit)
-                .key("conv-panel-popout"),
-        )
+        .child(with_shortcut_help(open_page, chord))
         .child(
             IconButton::new(&icons::CLOSE)
                 .variant(IconButtonVariant::GhostMuted)

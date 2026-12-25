@@ -219,6 +219,7 @@ pub fn usine_markdown_el(
     let mut ctx = RenderCtx {
         scope,
         catalog,
+        state,
         muted,
         theme,
         fence_langs: &structure.code_langs,
@@ -234,6 +235,7 @@ pub fn usine_markdown_el(
 struct RenderCtx<'a> {
     scope: ReferenceScope<'a>,
     catalog: ReferenceCatalog<'a>,
+    state: &'a AppState,
     muted: bool,
     theme: &'a UsineTheme,
     fence_langs: &'a [Option<String>],
