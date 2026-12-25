@@ -1,7 +1,12 @@
 //! The app's own themes, one file each.
 
+mod gruvbox_dark;
 mod latte;
 mod mocha;
+mod nord;
+mod rose_pine_dawn;
+mod solarized_light;
+mod tokyo_night;
 
 use std::borrow::Cow;
 
@@ -66,8 +71,13 @@ pub(crate) fn first_party() -> Vec<ThemePreset> {
     vec![
         // Dark.
         mocha::preset(),
+        tokyo_night::preset(),
+        gruvbox_dark::preset(),
+        nord::preset(),
         // Light.
         latte::preset(),
+        solarized_light::preset(),
+        rose_pine_dawn::preset(),
     ]
 }
 

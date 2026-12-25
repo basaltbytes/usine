@@ -204,7 +204,12 @@ To open them, select your account at the bottom of the sidebar and choose **Sett
 | Theme | ID | Look |
 | --- | --- | --- |
 | **Catppuccin Mocha** (default) | `catppuccin-mocha` | Dark |
+| **Tokyo Night** | `tokyo-night` | Dark |
+| **Gruvbox Dark** | `gruvbox-dark` | Dark |
+| **Nord** | `nord` | Dark |
 | **Catppuccin Latte** | `catppuccin-latte` | Light |
+| **Solarized Light** | `solarized-light` | Light |
+| **Rosé Pine Dawn** | `rose-pine-dawn` | Light |
 
 You can also search for `theme` in the command palette and choose one there. If no theme has the ID in the file, the app names it in an error message, uses the default theme, and keeps your value in the file.
 
