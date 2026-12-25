@@ -881,7 +881,10 @@ async fn the_instance_learns_of_changed_agents_and_of_a_removal() {
     app.wait("the changed agents", ThisComputer::is_signed_in);
     let computers = "/api/computers/";
     let checked = format!("POST /api/computers/{id}/check");
-    assert_eq!(instance.wait_for(computers, 1), std::slice::from_ref(&checked));
+    assert_eq!(
+        instance.wait_for(computers, 1),
+        std::slice::from_ref(&checked)
+    );
 
     app.send(ComputerCommand::Remove {
         id: "studio".to_owned(),

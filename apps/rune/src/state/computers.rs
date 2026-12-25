@@ -189,12 +189,6 @@ impl ComputersState {
         check.reports.is_none() && check.error.is_none()
     }
 
-    /// Whether the instance knows this computer, and so keeps a message for it. It learns the ID when
-    /// the computer connects for the first time.
-    fn is_known(&self) -> bool {
-        self.this.link == LinkState::Connected || self.registered().is_some()
-    }
-
     /// Returns the agents here: what the last check found, or else what the instance has.
     pub(crate) fn own_agents(&self) -> &[HarnessReport] {
         match (&self.this.check.reports, self.registered()) {
@@ -367,10 +361,9 @@ impl AppState {
     /// time. The instance refuses a message for a computer that it doesn't know.
     pub(crate) fn awaits_first_connection(&self) -> bool {
         let computers = &self.computers;
-        self.starts_here()
-            && !computers.awaits_agents()
-            && !computers.is_known()
-            && computers.defaults().is_some()
+        let known = computers.this.link == LinkState::Connected || computers.registered().is_some();
+        let agent_runs = !computers.awaits_agents() && computers.defaults().is_some();
+        self.starts_here() && agent_runs && !known
     }
 
     /// Returns where a new conversation starts: on this computer once the member turned that on,
