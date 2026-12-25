@@ -5,21 +5,13 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigSection, EntityRevisions};
 
-use super::{build_loops_runtime, click_key};
+use super::{build_loops_runtime, click_key, project_entity, stored_entity};
 use crate::state::{AppState, Route};
 
 const ID: &str = "core/implement";
 
 fn loop_entity(state: &AppState) -> ConfigurationEntityView {
-    let stored = &state.loops_ui.stored_loops[ID].0;
-    ConfigurationEntityView {
-        key: ConfigurationEntityKey::new("loop", ID),
-        value: stored.value.clone(),
-        text: stored.text.clone(),
-        number: stored.number,
-        quarantine: None,
-        can: None,
-    }
+    stored_entity("loop", ID, &state.loops_ui.stored_loops[ID].0)
 }
 
 #[test]
@@ -134,20 +126,21 @@ fn editing_loop_tools_writes_the_full_source_and_reloads_the_form() {
     entity.number = 43;
     entity.value["tools"] = serde_json::json!(["tracker.list_issues"]);
     entity.value["trigger"]["without"] = serde_json::json!([]);
+    let project = project_entity(&rt.state);
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::FlowProjectLoaded {
                 project: "core".into(),
                 error: None,
                 head_number: 43,
-                project_entity: None,
+                project_entity: Some(project),
                 loop_entities: vec![entity],
             },
             tx,
         )
     });
     rt.frame(0.1);
-    assert!(rt.find("drawer-section-toggle-0").is_some());
+    assert!(rt.find("drawer-condition-input").is_some());
     assert!(rt.find("drawer-trig-without-rm-blocked").is_none());
     assert!(!rt.state.loops_ui.has_unsaved_changes());
 }

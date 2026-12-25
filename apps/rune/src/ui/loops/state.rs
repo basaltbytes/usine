@@ -146,11 +146,13 @@ pub struct FlowSceneData {
 
 mod access;
 mod hover;
+pub use access::LoopsAccess;
 pub use hover::LoopsLiveHover;
 
 /// Complete client state for the Loops Flow canvas, popovers, drawer, and modals.
 pub struct LoopsUiState {
     pub project: Option<String>,
+    pub access: LoopsAccess,
     pub view_mode: LoopsViewMode,
     pub drafts: FlowDrafts,
     pub head_number: u64,
@@ -231,6 +233,7 @@ impl Default for LoopsUiState {
     fn default() -> Self {
         Self {
             project: None,
+            access: LoopsAccess::default(),
             view_mode: LoopsViewMode::Flow,
             drafts: FlowDrafts::default(),
             head_number: 0,
@@ -322,6 +325,7 @@ impl LoopsUiState {
             return;
         }
         self.project = Some(project.to_owned());
+        self.access = LoopsAccess::default();
         self.drafts = FlowDrafts::new(project);
         self.stored_project = None;
         self.stored_lanes.clear();
@@ -377,16 +381,15 @@ impl LoopsUiState {
         self.entities_hydrated = true;
         self.sync_from_configuration(config);
 
+        self.access = LoopsAccess::of(project_entity.as_ref());
         if let Some(proj_ent) = project_entity {
             if let Some(lanes) = read_lanes(&proj_ent.value) {
                 self.stored_lanes = lanes;
             }
             self.stored_project = Some(StoredEntity::from(proj_ent));
         }
-        if !self.can_edit() {
-            self.close_editors();
-        }
 
+        let yaml_edited = self.yaml_edited();
         let mut next_loops = BTreeMap::new();
         for ent in loop_entities {
             let id = ent.key.identifier.clone();
@@ -410,20 +413,7 @@ impl LoopsUiState {
         }
         self.stored_loops = next_loops;
 
-        if let Some(open_id) = self.drawer_loop.clone() {
-            if !self.stored_loops.contains_key(&open_id) {
-                self.drawer_loop = None;
-                self.writing_sheet_open = false;
-                self.open_moment = None;
-                self.open_moment_anchor = None;
-                self.drawer_overlay = None;
-                if matches!(&self.selected, Some(Focus::Loop(sel)) if sel == &open_id) {
-                    self.selected = None;
-                }
-            } else if !self.drafts.loops.contains_key(&open_id) && !self.is_yaml_dirty() {
-                self.sync_drawer_buffers(&open_id);
-            }
-        }
+        self.refresh_drawer(yaml_edited);
 
         if was_first_hydration && self.viewport_measured {
             let scene = self.build_scene_data(project, config);
@@ -464,6 +454,7 @@ impl LoopsUiState {
                 }
             }
             "project" => {
+                self.access = LoopsAccess::of(Some(&entity));
                 if let Some(lanes) = read_lanes(&entity.value) {
                     self.stored_lanes = lanes;
                 }

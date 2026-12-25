@@ -148,13 +148,14 @@ fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
     let refreshed = format!("{text} Check formatting.");
     let mut value = ui.stored_loops[id].0.value.clone();
     value["body"] = format!("{}\nAdd tests. Check formatting.", ui.prompt_edit.text).into();
+    let project = super::project_entity(&rt.state);
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::FlowProjectLoaded {
                 project: "core".into(),
                 error: None,
                 head_number: 14,
-                project_entity: None,
+                project_entity: Some(project),
                 loop_entities: vec![ConfigurationEntityView {
                     key: ConfigurationEntityKey::new("loop", id),
                     value,

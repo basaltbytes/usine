@@ -1,18 +1,19 @@
 //! The Loops page of a member who can read a project but can't change its loops.
 
 use rune::{Key, KeyEvent, Runtime};
+use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
-use usine_rune_core::api::types::{
-    ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView,
-};
+use usine_rune_core::api::types::{Can, ConfigurationEntityView, FactoryOverview, ProjectView};
 use usine_rune_core::commands::{AppCommand, BackendEvent};
-use usine_rune_core::flow::{Focus, StoredEntity};
+use usine_rune_core::flow::Focus;
 
 use super::drawer::click_in_drawer;
-use super::{build_loops_runtime, click_key};
+use super::{build_loops_runtime, can, click_key, project_entity, stored_entity};
 use crate::commands::ids;
-use crate::state::AppState;
+use crate::state::{AppState, Route};
 use crate::ui::loops::LoopsViewMode;
+use crate::ui::loops::state::LoopsAccess;
+use crate::ui::tests::open_page;
 
 const ID: &str = "core/implement";
 
@@ -45,15 +46,56 @@ fn shows_text(rt: &Runtime<AppState>, expected: &str) -> bool {
         .any(|element| element.text.as_deref() == Some(expected))
 }
 
+fn apply(rt: &mut Runtime<AppState>, event: BackendEvent) {
+    rt.update(|s, tx| s.apply_backend_event(event, tx));
+    refresh(rt);
+}
+
+fn implement(rt: &Runtime<AppState>) -> ConfigurationEntityView {
+    stored_entity("loop", ID, &rt.state.loops_ui.stored_loops[ID].0)
+}
+
+/// Delivers a read of the page. The read of the project's entity failed when `project` is `None`.
+fn read(
+    rt: &mut Runtime<AppState>,
+    project: Option<ConfigurationEntityView>,
+    entity: ConfigurationEntityView,
+) {
+    let loaded = BackendEvent::FlowProjectLoaded {
+        error: project.is_none().then(|| "service unavailable".into()),
+        project: "core".into(),
+        head_number: entity.number,
+        project_entity: project,
+        loop_entities: vec![entity],
+    };
+    apply(rt, loaded);
+}
+
+/// Returns the project of the page with other answers on what the member can create.
+fn creating(rt: &Runtime<AppState>, a_loop: Can, a_label: Can) -> ProjectView {
+    let mut project = rt.state.projects["core"].clone();
+    let create = &mut project.can.get_or_insert_default().create_entity;
+    create.loop_entity = a_loop;
+    create.label = a_label;
+    project
+}
+
 fn checks_a_loop(rx: &mut UnboundedReceiver<AppCommand>) -> bool {
     std::iter::from_fn(|| rx.try_recv().ok())
         .any(|command| matches!(command, AppCommand::CheckLoopDraft { .. }))
 }
 
+/// Catches **New loop** that follows another permission than the one to create loops.
 #[test]
 fn only_members_who_can_create_loops_see_new_loop() {
-    for (scene, creates) in [("loops", true), ("loops-read-only", false)] {
+    for (scene, a_loop, a_label) in [
+        ("loops", Can::denied(), Can::allowed()),
+        ("loops-read-only", Can::allowed(), Can::denied()),
+    ] {
+        let creates = a_loop.allowed;
         let (mut rt, _rx) = build_loops_runtime(scene);
+        let project = creating(&rt, a_loop, a_label);
+        apply(&mut rt, BackendEvent::ProjectLoaded(project));
         assert_eq!(rt.find("loops-new-btn").is_some(), creates, "{scene}");
 
         rt.state.loops_ui.view_mode = LoopsViewMode::List;
@@ -73,6 +115,78 @@ fn only_members_who_can_create_loops_see_new_loop() {
         let shown = rt.find("flow-empty-new-loop").is_some();
         assert_eq!(shown, creates, "empty canvas of {scene}");
     }
+}
+
+/// Catches a **New loop** dialog that stays open, or still sends, after the member loses access.
+#[test]
+fn losing_the_right_to_create_loops_closes_new_loop() {
+    let open_dialog = || {
+        let (mut rt, rx) = build_loops_runtime("loops");
+        click_key(&mut rt, "loops-new-btn");
+        rt.key(KeyEvent::from(Key::Text("demo".into())));
+        refresh(&mut rt);
+        (rt, rx)
+    };
+    let creates = |rx: &mut UnboundedReceiver<AppCommand>| {
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .any(|command| matches!(command, AppCommand::CreateLoop { .. }))
+    };
+    let (mut rt, mut rx) = open_dialog();
+    click_key(&mut rt, "new-loop-submit-btn");
+    assert!(creates(&mut rx));
+
+    let (mut rt, _rx) = open_dialog();
+    let project = creating(&rt, Can::denied(), Can::allowed());
+    apply(&mut rt, BackendEvent::ProjectLoaded(project.clone()));
+    assert!(rt.find("new-loop-submit-btn").is_none());
+
+    // The press reaches the dialog of the last frame.
+    let (mut rt, mut rx) = open_dialog();
+    rt.state.projects.insert("core".into(), project);
+    click_key(&mut rt, "new-loop-submit-btn");
+    assert!(!creates(&mut rx));
+}
+
+/// Catches editing that outlives the server's permission, or that follows another permission.
+#[test]
+fn editing_needs_the_permission_of_the_last_read() {
+    let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+    let editable = |rt: &Runtime<AppState>| {
+        let controls = ["flow-new-label", "drawer-condition-input"];
+        let [label, condition] = controls.map(|control| rt.find(control).is_some());
+        assert_eq!(label, condition);
+        label
+    };
+    assert!(editable(&rt));
+    let entity = implement(&rt);
+    let project = project_entity(&rt.state);
+    let answer = |can| {
+        let mut project = project.clone();
+        project.can = can;
+        Some(project)
+    };
+    for (case, refused) in [
+        ("failed read", None),
+        ("no permissions", answer(None)),
+        ("only delete", answer(Some(can(false, true)))),
+    ] {
+        read(&mut rt, refused, entity.clone());
+        assert!(!editable(&rt), "{case}");
+        read(&mut rt, answer(Some(can(true, false))), entity.clone());
+        assert!(editable(&rt), "only replace, after {case}");
+    }
+
+    let mut other = rt.state.projects["core"].clone();
+    other.id = Some("other".into());
+    let Some(FactoryOverview::Ready { projects, .. }) = rt.state.overview.as_mut() else {
+        panic!("expected a ready factory");
+    };
+    projects.push(other);
+    let other = Route::Loops {
+        project: "other".into(),
+    };
+    open_page(&mut rt.state, other);
+    assert!(!rt.state.loops_ui.can_edit(), "before the first read");
 }
 
 #[test]
@@ -123,15 +237,61 @@ fn a_viewer_reads_the_fields_of_a_loop_as_facts() {
 }
 
 #[test]
-fn a_viewer_reads_when_an_agent_picks_an_outcome() {
+fn a_viewer_opens_a_loop_from_the_canvas_and_reads_when_an_agent_picks_an_outcome() {
     let (mut rt, _rx) = build_loops_runtime("loops-read-only");
-    crate::ui::loops::open_loop_drawer(&mut rt.state, "core/review");
+    click_key(&mut rt, "flow-zoom-fit");
+    refresh(&mut rt);
+    click_key(&mut rt, "flow-loop-header-core/review");
     refresh(&mut rt);
     assert!(shows_text(
         &rt,
         "Review found blocking bugs or missing tests."
     ));
     assert!(rt.find("drawer-add-outcome-btn").is_none());
+}
+
+/// Catches a timeout that is rounded to whole minutes.
+#[test]
+fn a_viewer_reads_the_exact_ci_timeout() {
+    let (mut rt, _rx) = build_loops_runtime("loops-drawer-read-only");
+    for (seconds, shown) in [(29, "29s"), (90, "1 min 30s"), (3600, "60 min")] {
+        let project = project_entity(&rt.state);
+        let mut entity = implement(&rt);
+        entity.value["ci"]["value"]["timeoutSeconds"] = json!(seconds);
+        read(&mut rt, Some(project), entity);
+        assert!(shows_text(&rt, shown), "{seconds} seconds");
+    }
+}
+
+#[test]
+fn only_editors_add_label_changes_to_a_loop_without_any() {
+    for (scene, edits) in [("loops-drawer", true), ("loops-drawer-read-only", false)] {
+        let (mut rt, _rx) = build_loops_runtime(scene);
+        let project = project_entity(&rt.state);
+        let mut entity = implement(&rt);
+        entity.value["labels"] = json!({ "_tag": "None" });
+        read(&mut rt, Some(project), entity);
+        assert!(shows_text(&rt, "No label changes"), "{scene}");
+        let adds = rt.find("drawer-declare-labels-btn").is_some();
+        assert_eq!(adds, edits, "{scene}");
+    }
+}
+
+#[test]
+fn the_list_offers_view_instead_of_edit_to_a_viewer() {
+    for (scene, shown, hidden) in [
+        ("loops", "Edit", "View"),
+        ("loops-read-only", "View", "Edit"),
+    ] {
+        let (mut rt, _rx) = build_loops_runtime(scene);
+        click_key(&mut rt, "loops-view-switch/segment1");
+        refresh(&mut rt);
+        assert!(shows_text(&rt, shown), "{scene}");
+        assert!(!shows_text(&rt, hidden), "{scene}");
+        click_key(&mut rt, "list-loop-edit-core/implement");
+        refresh(&mut rt);
+        assert!(rt.find("flow-loop-drawer").is_some(), "{scene}");
+    }
 }
 
 #[test]
@@ -155,45 +315,118 @@ fn keys_in_the_source_of_a_loop_change_nothing_for_a_viewer() {
     }
 }
 
+/// Catches a new revision that shows up as an edit of the member, or that replaces a real one.
 #[test]
-fn losing_access_closes_the_open_form_and_removes_save() {
+fn a_new_revision_refreshes_the_source_and_keeps_edits() {
+    let revise = |rt: &mut Runtime<AppState>| {
+        let project = project_entity(&rt.state);
+        let mut entity = implement(rt);
+        entity.number += 1;
+        entity.text.push_str("Add tests.\n");
+        entity.value["body"] = json!("Add tests.");
+        let text = entity.text.clone();
+        read(rt, Some(project), entity);
+        text
+    };
+    let source = |rt: &Runtime<AppState>| rt.state.loops_ui.yaml_edit.text.clone();
+
+    let (mut rt, _rx) = build_loops_runtime("loops-drawer-read-only");
+    click_key(&mut rt, "drawer-mode-seg/segment1");
+    let revised = revise(&mut rt);
+    assert_eq!(source(&rt), revised);
+    click_key(&mut rt, "loops-view-switch/segment1");
+    refresh(&mut rt);
+    assert!(rt.find("leave-guard-discard-btn").is_none());
+    assert!(rt.find("loops-list-view").is_some());
+
+    // An edit in the form isn't an edit of the source.
     let (mut rt, _rx) = build_loops_runtime("loops-drawer");
     click_key(&mut rt, "drawer-trig-without-rm-blocked");
-    click_in_drawer(&mut rt, "drawer-row-core/implement-start");
-    assert!(rt.state.loops_ui.open_moment.is_some());
-    assert!(rt.find("loops-save-btn").is_some());
+    click_key(&mut rt, "drawer-mode-seg/segment1");
+    let revised = revise(&mut rt);
+    assert_eq!(source(&rt), revised);
+    assert!(rt.state.loops_ui.drafts.is_dirty());
 
-    let view = |kind: &str, identifier: &str, stored: &StoredEntity| ConfigurationEntityView {
-        key: ConfigurationEntityKey::new(kind, identifier),
-        value: stored.value.clone(),
-        text: stored.text.clone(),
-        number: stored.number,
-        quarantine: None,
-        can: Some(ConfigurationEntityCan::default()),
-    };
-    let ui = &rt.state.loops_ui;
-    let project_entity = ui
-        .stored_project
-        .as_ref()
-        .map(|stored| view("project", "core", stored));
-    let loop_entities = vec![view("loop", ID, &ui.stored_loops[ID].0)];
-    rt.update(|s, tx| {
-        s.apply_backend_event(
-            BackendEvent::FlowProjectLoaded {
-                error: None,
-                project: "core".into(),
-                head_number: 13,
-                project_entity,
-                loop_entities,
-            },
-            tx,
-        );
-    });
+    let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+    click_key(&mut rt, "drawer-mode-seg/segment1");
     refresh(&mut rt);
+    click_key(&mut rt, "drawer-yaml-editor");
+    rt.paste("# Mine");
+    refresh(&mut rt);
+    let edited = source(&rt);
+    revise(&mut rt);
+    assert_eq!(source(&rt), edited);
+    assert!(rt.find("loops-save-btn").is_some());
+}
 
-    assert!(rt.state.loops_ui.open_moment.is_none());
+/// Catches a form that outlives the permission to edit on one of the two reads that deliver it.
+#[test]
+fn losing_access_closes_each_open_form() {
+    for (scene, opens, form) in [
+        (
+            "loops-drawer",
+            Some("drawer-row-core/implement-start"),
+            "change-editor-body",
+        ),
+        (
+            "loops-drawer",
+            Some("drawer-prompt-expand-btn"),
+            "flow-writing-sheet",
+        ),
+        ("loops-label-edit", None, "label-form-apply"),
+    ] {
+        for reloads_lanes in [true, false] {
+            let (mut rt, _rx) = build_loops_runtime(scene);
+            if let Some(button) = opens {
+                click_in_drawer(&mut rt, button);
+                refresh(&mut rt);
+            }
+            assert!(rt.find(form).is_some(), "{form} doesn't open");
+
+            let mut project = project_entity(&rt.state);
+            project.can = Some(can(false, true));
+            if reloads_lanes {
+                let reloaded = BackendEvent::FlowEntityReloaded {
+                    project: "core".into(),
+                    entity: project,
+                };
+                apply(&mut rt, reloaded);
+            } else {
+                let entity = implement(&rt);
+                read(&mut rt, Some(project), entity);
+            }
+            assert!(rt.find(form).is_none(), "{form}, {reloads_lanes}");
+        }
+    }
+}
+
+/// Catches a save of the drafts that a member made before losing access.
+#[test]
+fn losing_access_keeps_drafts_from_being_saved() {
+    let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+    click_key(&mut rt, "drawer-trig-without-rm-blocked");
+    assert!(rt.find("loops-save-btn").is_some());
+    let mut project = project_entity(&rt.state);
+    project.can = Some(can(false, true));
+    let entity = implement(&rt);
+    read(&mut rt, Some(project), entity);
+    assert!(rt.state.loops_ui.drafts.is_dirty());
     assert!(rt.find("loops-save-btn").is_none());
-    rt.update(|s, tx| {
-        assert!(!s.run_command(ids::FLOW_SAVE, tx));
-    });
+    rt.update(|s, tx| assert!(!s.run_command(ids::FLOW_SAVE, tx)));
+
+    // The press reaches the button of the last frame.
+    let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+    click_key(&mut rt, "drawer-mode-seg/segment1");
+    refresh(&mut rt);
+    click_key(&mut rt, "drawer-yaml-editor");
+    rt.paste("# Mine");
+    refresh(&mut rt);
+    rt.update(|_, tx| tx.scroll_center_in_instant("loop-drawer-scroll", "drawer-yaml-save-btn"));
+    refresh(&mut rt);
+    rt.state.loops_ui.access = LoopsAccess::ReadOnly;
+    click_key(&mut rt, "drawer-yaml-save-btn");
+    assert!(
+        !std::iter::from_fn(|| rx.try_recv().ok())
+            .any(|command| matches!(command, AppCommand::SaveLoopText { .. }))
+    );
 }

@@ -298,16 +298,16 @@ pub(super) fn adds_outcome(state: &AppState, flow: &FlowLoop) -> bool {
     can_declare_outcomes(flow) && form.is_some_and(|form| form.editing_name.is_none())
 }
 
-/// Section 3: Label changes (`At start`, `Outcomes`, `CI`, `Stops`). Without `editable`, the rows
-/// only show the changes.
+/// Section 3: Label changes (`At start`, `Outcomes`, `CI`, `Stops`). For members who can't edit the
+/// loop, the rows only show the changes.
 pub fn labels_section(
     state: &AppState,
     flow: &FlowLoop,
     scene: &FlowSceneData,
     problems: &[ConfigProblem],
-    editable: bool,
     theme: &UsineTheme,
 ) -> El {
+    let editable = state.loops_ui.can_edit();
     let expanded_empty = state.loops_ui.labels_section_expanded.contains(&flow.id);
     if flow.labels.is_none() && !expanded_empty {
         let loop_id = flow.id.clone();
@@ -375,7 +375,6 @@ pub fn labels_section(
             m,
             &scene.labels,
             problems,
-            editable,
             theme,
         ));
     }
@@ -389,7 +388,6 @@ pub fn labels_section(
                 m,
                 &scene.labels,
                 problems,
-                editable,
                 theme,
             ));
         }
@@ -426,7 +424,6 @@ pub fn labels_section(
                 m,
                 &scene.labels,
                 problems,
-                editable,
                 theme,
             ));
         }
@@ -477,7 +474,6 @@ pub fn labels_section(
                 m,
                 &scene.labels,
                 problems,
-                editable,
                 theme,
             ));
         }
@@ -491,7 +487,6 @@ pub fn labels_section(
             m,
             &scene.labels,
             problems,
-            editable,
             theme,
         ));
     }
@@ -520,7 +515,6 @@ fn drawer_moment_row(
     moment: &Moment,
     labels: &[FlowLabel],
     problems: &[ConfigProblem],
-    editable: bool,
     theme: &UsineTheme,
 ) -> El {
     let (title, _) = moment_title_and_phrase(moment);
@@ -604,7 +598,7 @@ fn drawer_moment_row(
             .border(1.0, tone_border(theme.colors.run_failed))
             .child(icon(&icons::ALERT, 12.0).color(theme.colors.run_failed));
     }
-    if editable {
+    if state.loops_ui.can_edit() {
         let loop_id = flow.id.clone();
         let kind = moment.kind.clone();
         return row_el
@@ -640,6 +634,22 @@ mod tests {
 
     fn parse_loop(raw: serde_json::Value) -> FlowLoop {
         read_flow_loop("core/review", &raw).expect("valid loop fixture")
+    }
+
+    /// Returns the state of a member who can change the loops of `core`.
+    fn editor_state() -> AppState {
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-drawer-task-test"), None);
+        let project = serde_json::from_value(json!({
+            "key": { "kind": "project", "identifier": "core" },
+            "value": { "id": "core" },
+            "text": "",
+            "number": 1,
+            "can": { "replaceConfigurationEntity": { "allowed": true } }
+        }));
+        let project = project.expect("valid project fixture");
+        let ui = &mut state.loops_ui;
+        ui.hydrate_from_entities("core", 1, Some(project), Vec::new(), None);
+        state
     }
 
     fn mount_labels_section(
@@ -689,14 +699,13 @@ mod tests {
                 &flow,
                 &scene,
                 &[],
-                true,
                 &s.theme,
             ))
         }
 
         assert!(build_flow().has_top_level_outcomes);
 
-        let mut state = AppState::new(PathBuf::from("/tmp/usine-drawer-task-test"), None);
+        let mut state = editor_state();
         // Even if outcome_form was left open from another loop, it must not render here.
         state.loops_ui.outcome_form = Some(OutcomeFormState {
             editing_name: None,
@@ -748,7 +757,6 @@ mod tests {
                 &flow,
                 &scene,
                 &[],
-                true,
                 &s.theme,
             ))
         }
@@ -757,7 +765,7 @@ mod tests {
         assert!(flow.has_top_level_outcomes);
         assert!(flow.labels.is_none());
 
-        let state = AppState::new(PathBuf::from("/tmp/usine-drawer-task-empty-test"), None);
+        let state = editor_state();
         let rt = mount_labels_section(state, test_view);
         assert!(rt.find("drawer-top-level-outcomes-note").is_some());
         assert!(rt.find("drawer-add-outcome-btn").is_none());
@@ -792,14 +800,13 @@ mod tests {
                 &flow,
                 &scene,
                 &[],
-                true,
                 &s.theme,
             ))
         }
 
         assert!(!build_flow().has_top_level_outcomes);
 
-        let state = AppState::new(PathBuf::from("/tmp/usine-drawer-task-legacy-test"), None);
+        let state = editor_state();
         let rt = mount_labels_section(state, test_view);
         assert!(rt.find("drawer-top-level-outcomes-note").is_none());
         assert!(rt.find("drawer-add-outcome-btn").is_some());

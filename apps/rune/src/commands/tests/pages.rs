@@ -1,8 +1,8 @@
 //! The commands that open pages, and the targets that they read.
 
 use usine_rune_core::api::types::{
-    BoardItemLink, Can, ConfigurationEntityKey, ConfigurationEntityView, PermissionScope,
-    RunAgainResult, RunStateView, StallReasonView, StalledItemView,
+    BoardItemLink, Can, ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView,
+    PermissionScope, RunAgainResult, RunStateView, StallReasonView, StalledItemView,
 };
 use usine_rune_core::commands::RunActionKind;
 
@@ -228,18 +228,38 @@ fn a_link_to_a_loop_opens_its_drawer_before_and_after_the_loops_load() {
     frame(&mut rt);
     assert_eq!(rt.state.route, loops);
     assert!(!rt.state.loops_ui.entities_hydrated);
-    let loaded = BackendEvent::FlowProjectLoaded {
+    let loaded = |project_entity| BackendEvent::FlowProjectLoaded {
         project: "core".to_owned(),
         error: None,
         head_number: 1,
-        project_entity: None,
+        project_entity,
         loop_entities: vec![implement()],
     };
-    rt.update(|state, tx| state.apply_backend_event(loaded, tx));
+    rt.update(|state, tx| state.apply_backend_event(loaded(None), tx));
     frame(&mut rt);
     let drawer = |rt: &Runtime<AppState>| rt.state.loops_ui.drawer_loop.clone();
     assert_eq!(drawer(&rt).as_deref(), Some("core/implement"));
     assert!(rt.find("flow-loop-drawer").is_some());
+    // Nothing can be edited until the server says that the member can change the project.
+    for field in ["drawer-edit-agent-btn", "drawer-condition-input"] {
+        assert!(rt.find(field).is_none(), "{field}");
+    }
+    let project = ConfigurationEntityView {
+        key: ConfigurationEntityKey::new("project", "core"),
+        value: json!({ "id": "core" }),
+        text: String::new(),
+        number: 1,
+        quarantine: None,
+        can: Some(ConfigurationEntityCan {
+            replace_configuration_entity: Can::allowed(),
+            delete_configuration_entity: Can::denied(),
+        }),
+    };
+    rt.update(|state, tx| state.apply_backend_event(loaded(Some(project)), tx));
+    frame(&mut rt);
+    for field in ["drawer-edit-agent-btn", "drawer-condition-input"] {
+        assert!(rt.find(field).is_some(), "{field}");
+    }
 
     let (mut rt, _sent) = open("loops", Value::Null);
     // The second time, the drawer is open already, and stays open.

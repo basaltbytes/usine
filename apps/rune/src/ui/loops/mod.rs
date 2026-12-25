@@ -70,6 +70,19 @@ fn can_create_loop(state: &AppState, project_id: &str) -> bool {
         .is_some_and(|can| can.create_entity.loop_entity.allowed)
 }
 
+/// Closes each open form whose change the member can no longer make.
+pub(crate) fn close_refused_forms(state: &mut AppState) {
+    if !state.loops_ui.can_edit() {
+        state.loops_ui.close_editors();
+    }
+    if state.loops_ui.new_loop.is_some() {
+        let project = state.loops_ui.project.as_deref();
+        if !project.is_some_and(|project| can_create_loop(state, project)) {
+            state.loops_ui.new_loop = None;
+        }
+    }
+}
+
 /// Main Loops screen entry point rendered inside the application shell.
 pub fn view(
     state: &AppState,

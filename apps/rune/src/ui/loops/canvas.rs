@@ -310,7 +310,7 @@ fn build_world(state: &AppState, scene: &FlowSceneData, theme: &UsineTheme) -> E
                 label,
                 rect,
                 is_selected,
-                ui.can_edit(),
+                ui.access,
                 &opacity,
                 theme,
             ));
@@ -376,7 +376,7 @@ fn build_loop_card(
             changed,
             failed,
             selected,
-            editable: ui.can_edit(),
+            access: ui.access,
             opacity: &opacity,
             open_moment: ui.open_moment.as_ref(),
             problems: &problems,

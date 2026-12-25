@@ -181,6 +181,10 @@ pub fn mount_new_loop_dialog(
 }
 
 fn submit_new_loop(state: &mut AppState, project_id: &str) {
+    if !super::can_create_loop(state, project_id) {
+        state.loops_ui.new_loop = None;
+        return;
+    }
     let Some(modal) = state.loops_ui.new_loop.as_ref() else {
         return;
     };

@@ -184,7 +184,7 @@ pub fn loop_drawer(
                         LABELS,
                         "Label changes",
                         s2,
-                        labels_section(state, &flow, scene, &problems, editable, theme),
+                        labels_section(state, &flow, scene, &problems, theme),
                         theme,
                     )
                 }))

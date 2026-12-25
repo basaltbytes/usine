@@ -128,6 +128,15 @@ pub(super) fn task_facts(state: &AppState, flow: &FlowLoop, theme: &UsineTheme) 
         .child(prompt)
 }
 
+/// Returns the exact length of a timeout, such as `30 min` or `1 min 30s`.
+fn timeout_text(seconds: u64) -> String {
+    match (seconds / 60, seconds % 60) {
+        (0, rest) => format!("{rest}s"),
+        (minutes, 0) => format!("{minutes} min"),
+        (minutes, rest) => format!("{minutes} min {rest}s"),
+    }
+}
+
 /// Section 4: the settings that decide how the loop's runs behave.
 pub(super) fn settings_facts(state: &AppState, flow: &FlowLoop, theme: &UsineTheme) -> El {
     let mut facts = col().w_full();
@@ -152,10 +161,13 @@ pub(super) fn settings_facts(state: &AppState, flow: &FlowLoop, theme: &UsineThe
         theme,
     ));
     if let Some(ci) = &flow.ci {
-        let minutes = (ci.timeout_seconds as f64 / 60.0).round();
         facts = facts
             .child(text_fact("Fix loop", short_name(&ci.fix_loop), theme))
-            .child(text_fact("Timeout", format!("{minutes} min"), theme));
+            .child(text_fact(
+                "Timeout",
+                timeout_text(ci.timeout_seconds),
+                theme,
+            ));
     }
     let writes = if flow.permissions == "read" {
         "Read"

@@ -28,12 +28,42 @@ impl LoopsUiState {
     }
 
     pub fn is_yaml_dirty(&self) -> bool {
-        self.drawer_mode == DrawerEditorMode::Yaml
-            && self
-                .drawer_loop
-                .as_deref()
-                .and_then(|id| self.yaml_base(id))
-                .is_some_and(|(_, text)| self.yaml_edit.text != text)
+        self.drawer_mode == DrawerEditorMode::Yaml && self.yaml_edited()
+    }
+
+    /// Returns whether the drawer's YAML differs from the stored source, also while the form shows.
+    pub(super) fn yaml_edited(&self) -> bool {
+        self.drawer_loop
+            .as_deref()
+            .and_then(|id| self.yaml_base(id))
+            .is_some_and(|(_, text)| self.yaml_edit.text != text)
+    }
+
+    /// Shows the loops of a new read in the open drawer, except where the member has edits.
+    /// `yaml_edited` is [`Self::yaml_edited`] from before the read replaced the stored source.
+    pub(super) fn refresh_drawer(&mut self, yaml_edited: bool) {
+        let Some(open_id) = self.drawer_loop.clone() else {
+            return;
+        };
+        if !self.stored_loops.contains_key(&open_id) {
+            self.drawer_loop = None;
+            self.writing_sheet_open = false;
+            self.open_moment = None;
+            self.open_moment_anchor = None;
+            self.drawer_overlay = None;
+            if matches!(&self.selected, Some(Focus::Loop(selected)) if *selected == open_id) {
+                self.selected = None;
+            }
+            return;
+        }
+        let keeps_yaml = yaml_edited && self.yaml_edited();
+        if self.drafts.loops.contains_key(&open_id) {
+            if !keeps_yaml && let Some((_, source)) = self.yaml_base(&open_id) {
+                self.yaml_edit = TextEdit::new(source.to_owned());
+            }
+        } else if !keeps_yaml || self.drawer_mode == DrawerEditorMode::Form {
+            self.sync_drawer_buffers(&open_id);
+        }
     }
 
     pub fn handle_loop_text_saved(
@@ -454,7 +484,8 @@ pub fn trigger_loop_check(state: &mut AppState, loop_id: &str, text_override: Op
 }
 
 pub fn save_flow_changes(state: &mut AppState) {
-    if state.loops_ui.saving || !state.loops_ui.has_unsaved_changes() {
+    let ui = &state.loops_ui;
+    if ui.saving || !ui.can_edit() || !ui.has_unsaved_changes() {
         return;
     }
     let Some(project) = state.loops_ui.project.clone() else {

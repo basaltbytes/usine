@@ -14,7 +14,7 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, rgb, tone_border};
 pub use crate::ui::components::{brand_mark_el, with_raised_shadow};
 use crate::ui::loops::state::{
-    open_label_popover, open_loop_drawer, open_moment_popover, toggle_label_selection,
+    LoopsAccess, open_label_popover, open_loop_drawer, open_moment_popover, toggle_label_selection,
 };
 
 pub fn label_anchor_key(label_name: &str) -> String {
@@ -124,12 +124,12 @@ pub fn label_token_el(
 }
 
 /// Renders a positioned `LabelNode` (`200 × 52`) in world coordinates. A press opens the label's
-/// form when `editable`, and otherwise selects the label.
+/// form, or selects the label when the access is read-only.
 pub fn label_node(
     label: &FlowLabel,
     rect: [f32; 4],
     selected: bool,
-    editable: bool,
+    access: LoopsAccess,
     opacity: &Live<f32>,
     theme: &UsineTheme,
 ) -> El {
@@ -191,12 +191,11 @@ pub fn label_node(
                 .set_hover_for(Focus::Label(hover_name.clone()), inside);
             tx.live_only();
         })
-        .on_press(move |s: &mut AppState| {
-            if editable {
+        .on_press(move |s: &mut AppState| match access {
+            LoopsAccess::Edit => {
                 open_label_popover(s, Some(&label_clone), anchor_for_click.clone());
-            } else {
-                toggle_label_selection(s, &label_clone.name);
             }
+            LoopsAccess::ReadOnly => toggle_label_selection(s, &label_clone.name),
         })
         .child(top_row)
         .child(
@@ -249,7 +248,7 @@ pub struct LoopNodeProps<'a> {
     pub changed: bool,
     pub failed: bool,
     pub selected: bool,
-    pub editable: bool,
+    pub access: LoopsAccess,
     pub opacity: &'a Live<f32>,
     pub open_moment: Option<&'a (String, MomentRef)>,
     pub problems: &'a [ConfigProblem],
@@ -421,7 +420,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
                 props.labels,
                 is_open,
                 has_problem,
-                props.editable,
+                props.access,
                 theme,
             ));
         }
@@ -474,7 +473,7 @@ fn moment_row(
     labels: &[FlowLabel],
     is_open: bool,
     has_problem: bool,
-    editable: bool,
+    access: LoopsAccess,
     theme: &UsineTheme,
 ) -> El {
     let (title, phrase) = moment_title_and_phrase(moment);
@@ -550,7 +549,7 @@ fn moment_row(
         .child(lead)
         .child(tokens);
 
-    if editable {
+    if access == LoopsAccess::Edit {
         let loop_id = flow.id.clone();
         let kind = moment.kind.clone();
         btn = btn

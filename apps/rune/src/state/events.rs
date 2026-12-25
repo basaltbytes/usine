@@ -755,6 +755,7 @@ impl AppState {
             BackendEvent::UpdaterRestartRequested => tx.quit(),
             BackendEvent::ErrorBanner(banner) => self.error_banner = banner,
         }
+        crate::ui::loops::close_refused_forms(self);
         if self.toast_wake_dirty {
             self.anchor_unclocked_toasts(tx.clock());
             crate::ui::live_clock::sync_toast_wake(self, tx);
