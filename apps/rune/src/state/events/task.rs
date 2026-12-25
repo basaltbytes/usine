@@ -12,11 +12,8 @@ use usine_rune_core::walkthrough::{
     reconcile_review_state,
 };
 
-use crate::state::{AppState, BoardMovePhase, Route, TaskState};
-
-fn merge_head_moved(head: &str) -> String {
-    format!("Head moved to {head:.7} while you confirmed")
-}
+use crate::state::merge::merge_head_moved;
+use crate::state::{AppState, BoardMovePhase, MergeCheck, Route, TaskState};
 
 impl AppState {
     pub(super) fn on_board_move_finished(
@@ -94,7 +91,6 @@ impl AppState {
                         key: canonical_key,
                         task: Some(task),
                         item: item.or(prev.item),
-                        merge: merge.clone().or(prev.merge),
                         loading: false,
                         load_error: None,
                         ..prev
@@ -103,19 +99,20 @@ impl AppState {
                 _ => TaskState::loaded(canonical_key, task, item, merge.clone()),
             };
             if let Some(m) = merge {
-                next.merge_check_errors.remove(&m.pull_request);
-                next.merges.insert(m.pull_request, m);
+                next.record_merge_check(m.pull_request, MergeCheck::Checked(m));
             }
-            if let Some((pr_num, expected_head)) = &next.confirm_merge_pr
+            if let Some(confirmation) = &next.confirm_merge_pr
                 && let Some(t) = &next.task
             {
                 let current_open_head = t
                     .items
                     .iter()
-                    .find(|i| i.number == *pr_num && i.is_pull_request() && i.is_open())
+                    .find(|i| {
+                        i.number == confirmation.pull_number && i.is_pull_request() && i.is_open()
+                    })
                     .and_then(|i| i.pull_request.as_ref())
                     .map(|pr| pr.head.as_str());
-                if current_open_head != Some(expected_head.as_str()) {
+                if current_open_head != Some(confirmation.head.as_str()) {
                     next.confirm_merge_pr = None;
                     if let Some(head) = current_open_head {
                         next.merge_error = Some(merge_head_moved(head));
@@ -531,33 +528,7 @@ impl AppState {
         merge: PullRequestMergeCheckView,
     ) {
         if let Some(active) = self.task_for_pull(&repository, pull_number) {
-            if let Some((pr, expected_head)) = &active.confirm_merge_pr
-                && *pr == pull_number
-            {
-                if !merge.can.merge.allowed {
-                    active.confirm_merge_pr = None;
-                    active.merge_error =
-                        Some(merge.refusal_message().unwrap_or_else(|| {
-                            "Pull request cannot be merged right now.".to_owned()
-                        }));
-                } else if merge.head.as_deref() != Some(expected_head.as_str()) {
-                    active.confirm_merge_pr = None;
-                    active.merge_error = Some(
-                        merge
-                            .head
-                            .as_deref()
-                            .map(merge_head_moved)
-                            .unwrap_or_else(|| "Head not recorded yet".to_owned()),
-                    );
-                } else if merge.method.is_none() {
-                    active.confirm_merge_pr = None;
-                    active.merge_error =
-                        Some("Pull request cannot be merged right now.".to_owned());
-                }
-            }
-            active.merge_check_errors.remove(&pull_number);
-            active.merges.insert(pull_number, merge.clone());
-            active.merge = Some(merge);
+            active.record_merge_check(pull_number, MergeCheck::Checked(merge));
         }
     }
 
@@ -568,10 +539,7 @@ impl AppState {
         error: String,
     ) {
         if let Some(active) = self.task_for_pull(repository, pull_number) {
-            active
-                .confirm_merge_pr
-                .take_if(|(pull, _)| *pull == pull_number);
-            active.merge_check_errors.insert(pull_number, error);
+            active.record_merge_check(pull_number, MergeCheck::Failed(error));
         }
     }
 

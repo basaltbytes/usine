@@ -490,6 +490,8 @@ async fn successful_write_refreshes_the_task_inside_its_live_interval_and_consum
     assert!(actor.next_refresh_deadline().is_none());
 }
 
+/// Catches an operator's check whose error only reaches the toast, so the page keeps the answer of
+/// the earlier check, and one that reports its error twice.
 #[tokio::test(start_paused = true)]
 async fn operator_check_joining_a_queued_automatic_check_reports_its_error_once() {
     let sink = Arc::new(RecordingSink::new());
@@ -547,8 +549,24 @@ async fn operator_check_joining_a_queued_automatic_check_reports_its_error_once(
             "/api/projects/acme/core/pulls/188/merge?head=second",
         ]
     );
-    let actions: Vec<_> = sink
-        .snapshot()
+    let events = sink.snapshot();
+    let answers: Vec<_> = events
+        .iter()
+        .filter(|event| {
+            matches!(
+                event,
+                BackendEvent::MergeCheckLoaded { .. } | BackendEvent::MergeCheckFailed { .. }
+            )
+        })
+        .collect();
+    assert!(
+        matches!(answers.as_slice(), [
+            BackendEvent::MergeCheckLoaded { pull_number: 188, .. },
+            BackendEvent::MergeCheckFailed { repository, pull_number: 188, error },
+        ] if repository == "acme/core" && error.contains("Merge check unavailable")),
+        "{answers:?}"
+    );
+    let actions: Vec<_> = events
         .into_iter()
         .filter_map(|event| match event {
             BackendEvent::ActionFinished { label, error } => Some((label, error)),

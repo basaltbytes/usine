@@ -1,9 +1,10 @@
 use usine_rune_core::api::types::{
-    BoardLaneView, BoardTaskCan, Can, InstanceCan, Message, PermissionGrant, PermissionScope,
+    BoardLaneView, BoardTaskCan, Can, InstanceCan, MergeCan, Message, PermissionGrant,
+    PermissionScope, PullRequestMergeCheckView,
 };
 
 use super::{reads, scene_conversations, scene_overview, scene_run, scene_run_drawer, scene_task};
-use crate::state::AppState;
+use crate::state::{AppState, MergeCheck};
 
 fn reader(state: &mut AppState) {
     state.session_loaded = true;
@@ -60,12 +61,16 @@ pub(super) fn task(state: &mut AppState) {
     scene_task(state);
     reader(state);
     refuse_moves(state);
-    if let Some(check) = state
-        .active_task
-        .as_mut()
-        .and_then(|task| task.merges.get_mut(&188))
-    {
-        check.can.merge = access_denied("maintain", "operator.mergePullRequest");
+    if let Some(active) = state.active_task.as_mut() {
+        let check = PullRequestMergeCheckView {
+            pull_request: 188,
+            head: None,
+            method: None,
+            can: MergeCan {
+                merge: access_denied("maintain", "operator.mergePullRequest"),
+            },
+        };
+        active.merge_checks.insert(188, MergeCheck::Checked(check));
     }
 }
 

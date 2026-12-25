@@ -6,12 +6,15 @@ use std::rc::Rc;
 use serde_json::from_value;
 use usine_rune_core::api::types::{
     AuthInfoView, BoardLaneView, BoardTaskView, Can, HandedOffView, PermissionScope, ProjectView,
-    RunSummaryView, SupervisorRuleView,
+    PullRequestMergeCheckView, RunSummaryView, SupervisorRuleView,
 };
 
 use super::scripts::chord;
 use super::*;
-use crate::state::{BoardMenuSub, ConversationPanelView, CreateEntityStep, TaskRunHistoryCache};
+use crate::state::{
+    BoardMenuSub, ConversationPanelView, CreateEntityStep, MergeCheck, TaskRunHistoryCache,
+    TaskState,
+};
 use crate::ui::statistics::scatter_point_px;
 use crate::ui::tests_layout::mount_scene;
 
@@ -770,6 +773,14 @@ fn a_link_in_a_text_shows_its_address_and_the_key_of_its_page() {
     assert_eq!(links(&rt), [loops, board.as_str(), docs]);
 }
 
+/// The server's answer about merging `pull`.
+fn checked(page: &mut TaskState, pull: u64) -> &mut PullRequestMergeCheckView {
+    match page.merge_checks.get_mut(&pull) {
+        Some(MergeCheck::Checked(check)) => check,
+        other => panic!("no answer for #{pull}: {other:?}"),
+    }
+}
+
 /// Adds #189 to the task page that offers to merge #188.
 pub(super) fn offers_two_merges(state: &mut AppState) {
     let page = state.active_task.as_mut().expect("page");
@@ -779,10 +790,9 @@ pub(super) fn offers_two_merges(state: &mut AppState) {
     second.number = 189;
     second.item_key = "acme/core#189".to_owned();
     task.items.push(second);
-    let mut check = page.merge.clone().expect("check");
-    page.merges.insert(188, check.clone());
+    let mut check = checked(page, 188).clone();
     check.pull_request = 189;
-    page.merges.insert(189, check);
+    page.merge_checks.insert(189, MergeCheck::Checked(check));
 }
 
 /// Catches a **Merge** button that hides the key of `task.merge` though the key acts on its pull
@@ -810,13 +820,13 @@ fn the_key_of_merge_shows_on_the_pull_request_that_it_merges() {
         let confirms = page.confirm_merge_pr.take();
         rt.invalidate();
         frame(rt);
-        confirms.map(|(pull, _)| pull)
+        confirms.map(|confirmation| confirmation.pull_number)
     };
     assert_eq!([188, 189].map(|pull| shows(&rt, pull)), [true, false]);
     assert_eq!(merges(&mut rt), Some(188));
 
     let page = rt.state.active_task.as_mut().expect("page");
-    page.merges.get_mut(&188).expect("check").can.merge.allowed = false;
+    checked(page, 188).can.merge.allowed = false;
     rt.invalidate();
     frame(&mut rt);
     assert_eq!([188, 189].map(|pull| shows(&rt, pull)), [false, true]);

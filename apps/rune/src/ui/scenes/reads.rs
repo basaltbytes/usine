@@ -2,7 +2,7 @@ use super::{
     scene_conversations, scene_run_drawer, scene_setup, scene_task, scene_task_files,
     seed_ready_base,
 };
-use crate::state::{AppState, Route, TaskState, TaskTab};
+use crate::state::{AppState, MergeCheck, Route, TaskState, TaskTab};
 use usine_rune_core::commands::{ReadError, TaskKey};
 
 pub(super) fn board(state: &mut AppState) {
@@ -55,11 +55,10 @@ pub(super) fn task_refresh_failed(state: &mut AppState) {
 pub(super) fn merge_check_failed(state: &mut AppState) {
     scene_task(state);
     if let Some(active) = &mut state.active_task {
-        active.merge = None;
-        active.merges.clear();
-        active
-            .merge_check_errors
-            .insert(188, "HTTP 503: GitHub is unavailable".to_owned());
+        active.merge_checks.insert(
+            188,
+            MergeCheck::Failed("HTTP 503: GitHub is unavailable".to_owned()),
+        );
     }
 }
 

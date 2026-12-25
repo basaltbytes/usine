@@ -17,7 +17,7 @@ use usine_rune_core::walkthrough::{
     WalkthroughReviewState, build_file_diff_rows, decode_walkthrough, resolve_file_contents,
 };
 
-use super::{AppState, Route, RunEditFormState};
+use super::{AppState, MergeCheck, MergeConfirmation, Route, RunEditFormState};
 
 /// Active tab on the `TaskDetail` screen (matching `apps/web`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -228,10 +228,8 @@ pub struct TaskState {
     pub task: Option<TaskView>,
     pub item: Option<ItemView>,
     pub pr_item: Option<ItemView>,
-    pub merge: Option<PullRequestMergeCheckView>,
-    pub merges: HashMap<u64, PullRequestMergeCheckView>,
-    /// Why the latest merge check of a pull request failed, by its number.
-    pub merge_check_errors: HashMap<u64, String>,
+    /// The latest merge check of each pull request, by its number.
+    pub merge_checks: HashMap<u64, MergeCheck>,
     pub loading: bool,
     pub load_error: Option<ReadError>,
     pub description_errors: HashMap<u64, String>,
@@ -239,7 +237,7 @@ pub struct TaskState {
     pub selected_walkthrough: Option<String>,
     pub walkthrough: WalkthroughUiState,
     pub move_menu_open: bool,
-    pub confirm_merge_pr: Option<(u64, String)>,
+    pub confirm_merge_pr: Option<MergeConfirmation>,
     pub merge_error: Option<String>,
     pub merging_pr: Option<u64>,
     pub body_expanded: bool,
@@ -272,9 +270,7 @@ impl TaskState {
             task: None,
             item: None,
             pr_item: None,
-            merge: None,
-            merges: HashMap::new(),
-            merge_check_errors: HashMap::new(),
+            merge_checks: HashMap::new(),
             loading: true,
             load_error: None,
             description_errors: HashMap::new(),
@@ -312,10 +308,10 @@ impl TaskState {
         item: Option<ItemView>,
         merge: Option<PullRequestMergeCheckView>,
     ) -> Self {
-        let mut merges = HashMap::new();
-        if let Some(m) = &merge {
-            merges.insert(m.pull_request, m.clone());
-        }
+        let merge_checks = merge
+            .map(|check| (check.pull_request, MergeCheck::Checked(check)))
+            .into_iter()
+            .collect();
         Self {
             etag: None,
             updated: None,
@@ -324,8 +320,7 @@ impl TaskState {
             task: Some(task),
             item,
             pr_item: None,
-            merge,
-            merges,
+            merge_checks,
             loading: false,
             ..Self::loading(TaskKey {
                 repository: String::new(),

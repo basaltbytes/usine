@@ -9,7 +9,7 @@ use usine_rune_core::config::OperatorConfig;
 
 use super::{Command, CommandCall, CommandId};
 use crate::registry::Owner;
-use crate::state::{AppState, Route, scenes};
+use crate::state::{AppState, MergeConfirmation, Route, scenes};
 use crate::ui::tests::{build_scene_runtime, open_page, shortcut};
 
 mod controls;
@@ -242,7 +242,11 @@ fn a_chord_runs_a_page_command_while_its_page_offers_it() {
         .count()
     };
     let task = rt.state.active_task.as_mut().expect("task");
-    task.confirm_merge_pr = Some((188, "head".to_owned()));
+    task.confirm_merge_pr = Some(MergeConfirmation {
+        pull_number: 188,
+        head: "head".to_owned(),
+        method: "squash".to_owned(),
+    });
     rt.invalidate();
     frame(&mut rt);
     press(&mut rt, shortcut('m'));

@@ -237,7 +237,7 @@ On a task page, the app checks each open pull request when you open the task and
 
 If you don't have permission to merge, **Merge** is disabled. Hover over it to read the server's reason.
 
-If the head changes while you confirm a merge, the dialog closes and the task page shows the new commit’s short SHA. Review the new commits before you select **Merge** again.
+If the head changes while you confirm a merge, the dialog closes and the task page shows the new commit’s short SHA. Review the new commits before you select **Merge** again. The dialog also closes when a new check changes the merge method, refuses the merge, or fails.
 
 ## Manage project repositories and lanes
 
