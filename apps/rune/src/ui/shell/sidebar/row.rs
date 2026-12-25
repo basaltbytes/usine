@@ -290,12 +290,17 @@ fn chevron(open: bool, theme: &UsineTheme) -> El {
 
 /// Folds or unfolds the group saved as `key`.
 pub(super) fn set_open(state: &mut AppState, key: &str, open: bool, tx: &mut Tx) {
+    state.run_command(fold_command(key, open), tx);
+}
+
+/// The command that [`set_open`] runs.
+pub(super) fn fold_command(key: &str, open: bool) -> CommandCall {
     let command = if open {
         ids::SIDEBAR_UNFOLD
     } else {
         ids::SIDEBAR_FOLD
     };
-    state.run_command(command.on(key), tx);
+    command.on(key)
 }
 
 /// Folds an open group on Left and unfolds a closed one on Right, as a file tree does.

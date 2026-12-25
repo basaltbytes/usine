@@ -425,6 +425,10 @@ fn handle_view_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
     }
 
+    if conversations::menu::has_keyboard(state) {
+        return false;
+    }
+
     if (state.conversation_panel.open || state.route == Route::Conversations)
         && state.run_drawer.is_none()
         && conversations::handle_key(state, ev, tx)
@@ -646,7 +650,7 @@ fn build_toolbar(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> Too
         .on_press_tx(|s: &mut AppState, tx| {
             s.run_command(ids::PALETTE_OPEN, tx);
         });
-    let chord = state.commands.chord(ids::PALETTE_OPEN);
+    let chord = state.chord(ids::PALETTE_OPEN);
     if let Some(chord) = chord {
         palette_btn = palette_btn.trailing(keycaps(chord, theme));
     }
@@ -700,7 +704,7 @@ fn build_toolbar(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> Too
         }
         tb = tb.trailing(with_shortcut_help(
             conv_btn,
-            state.commands.chord(ids::SUPERVISOR_TOGGLE),
+            state.chord(ids::SUPERVISOR_TOGGLE),
         ));
     }
 
@@ -718,7 +722,7 @@ fn build_toolbar(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> Too
         .key("toolbar-refresh");
     tb = tb.trailing(with_shortcut_help(
         refresh_btn,
-        state.commands.chord(ids::VIEW_REFRESH),
+        state.chord(ids::VIEW_REFRESH),
     ));
 
     if state.server.url.is_some() {
@@ -734,7 +738,7 @@ fn build_toolbar(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> Too
             .key("toolbar-open-browser");
         tb = tb.trailing(with_shortcut_help(
             open_browser,
-            state.commands.chord(ids::BROWSER_OPEN),
+            state.chord(ids::BROWSER_OPEN),
         ));
     }
 

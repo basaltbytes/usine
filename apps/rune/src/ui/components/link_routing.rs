@@ -5,7 +5,7 @@ use std::net::Ipv6Addr;
 use rune::Tx;
 use usine_rune_core::api::types::{FactoryOverview, ProjectView};
 
-use crate::commands::page_call;
+use crate::commands::{CommandCall, page_call};
 use crate::state::{AppState, Route};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -299,15 +299,21 @@ pub fn resolve_in_app_route(
     }
 }
 
-/// Routes a Markdown link in-place when it targets an in-app route (root-relative or matching the
-/// connected instance's `uiUrl` origin); otherwise opens strict `http:`/`https:` links externally.
-pub fn open_markdown_link(state: &mut AppState, url: &str, tx: &mut Tx) {
+/// The command that opens the page of the Markdown link `url`, or `None` when the link leaves the app.
+pub(crate) fn in_app_link(state: &AppState, url: &str) -> Option<CommandCall> {
     let projects = state
         .overview
         .as_ref()
         .map_or(&[][..], FactoryOverview::projects);
-    if let Some(route) = resolve_in_app_route(url, state.ui_url(), projects) {
-        if state.follow_from_cover(page_call(&route), tx) {
+    let route = resolve_in_app_route(url, state.ui_url(), projects)?;
+    Some(page_call(&route))
+}
+
+/// Routes a Markdown link in-place when it targets an in-app route (root-relative or matching the
+/// connected instance's `uiUrl` origin); otherwise opens strict `http:`/`https:` links externally.
+pub fn open_markdown_link(state: &mut AppState, url: &str, tx: &mut Tx) {
+    if let Some(link) = in_app_link(state, url) {
+        if state.follow_from_cover(link, tx) {
             tx.instant();
         }
         return;

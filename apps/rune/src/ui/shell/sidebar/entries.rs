@@ -38,7 +38,7 @@ fn new_conversation(state: &AppState) -> El {
     let composing = state.route == Route::Conversations && state.page_conversation().is_none();
     TreeRow::new("New conversation")
         .icon(&icons::PLUS)
-        .shortcut(state.commands.chord(ids::CONVERSATION_NEW))
+        .shortcut(state.chord(ids::CONVERSATION_NEW))
         .selected(composing)
         .build("nav-new-conversation", &state.theme, ids::CONVERSATION_NEW)
 }

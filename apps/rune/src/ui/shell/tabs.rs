@@ -48,7 +48,7 @@ pub(super) fn strip(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> 
             })
             .build(&theme.kit)
             .key("tab-new"),
-        state.commands.chord(ids::TAB_NEW),
+        state.chord(ids::TAB_NEW),
     );
     let strip = TabStrip::new(STRIP, TabOrientation::Horizontal)
         .tabs(tabs)

@@ -3,10 +3,10 @@ use crate::commands::{CommandId, OpensPage, ids, run_page_target};
 use crate::state::{AppState, RunEditFormState, RunEditIntent, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
-use crate::ui::components::surface_card;
+use crate::ui::components::{MENU_MAX_WIDTH, surface_card, with_menu_shortcut};
 use crate::ui::run::parts::short_prefix;
 use crate::ui::stall::retry_description;
-use rune::{Color, Cursor, El, TextEdit, Tx, col, el, row, text};
+use rune::{Chord, Color, Cursor, El, TextEdit, Tx, col, el, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Placement, Popover, Select,
     SelectAppearance, SelectOption, SelectState, TextArea,
@@ -40,6 +40,12 @@ pub(super) fn step_menu_trigger_and_popover(
             .step_editing
             .as_ref()
             .is_some_and(|(id, form)| id == &run.id && form.submitting);
+    // While the drawer is open, the keys mean its run.
+    let keys_in_reach = state.run_drawer.is_none();
+    let command = |id: CommandId| {
+        let chord = keys_in_reach.then(|| state.chord(id.clone()));
+        (id, chord.flatten())
+    };
     if open || supplied {
         let mut menu = col()
             .key(format!("task-step-menu-{}", run.id))
@@ -47,7 +53,8 @@ pub(super) fn step_menu_trigger_and_popover(
             .gap(2.0);
 
         let open_run = ids::RUN_OPEN.on(run.id.as_str());
-        menu = menu.child(
+        let chord = state.chord(open_run.clone());
+        menu = menu.child(with_menu_shortcut(
             step_menu_item(
                 None,
                 &format!("step-menu-open-{}", run.id),
@@ -65,10 +72,13 @@ pub(super) fn step_menu_trigger_and_popover(
             )
             .opens_page(open_run)
             .prefetch_run(&run.id),
-        );
+            chord,
+            theme,
+        ));
 
         let run_page = run_page_target(Some(project_id), &run.id);
-        menu = menu.child(
+        let chord = state.chord(run_page.clone());
+        menu = menu.child(with_menu_shortcut(
             step_menu_item(
                 None,
                 &format!("step-menu-page-{}", run.id),
@@ -86,7 +96,9 @@ pub(super) fn step_menu_trigger_and_popover(
             )
             .opens_page(run_page)
             .prefetch_run(&run.id),
-        );
+            chord,
+            theme,
+        ));
 
         let has_actions = !busy
             && (run.can.approve.allowed
@@ -109,7 +121,7 @@ pub(super) fn step_menu_trigger_and_popover(
         if !busy && run.can.approve.allowed {
             let rid = run.id.clone();
             menu = menu.child(step_menu_item(
-                supplied.then_some(ids::RUN_APPROVE),
+                supplied.then(|| command(ids::RUN_APPROVE)),
                 &format!("step-menu-approve-{}", run.id),
                 "Approve",
                 theme.colors.text,
@@ -126,7 +138,7 @@ pub(super) fn step_menu_trigger_and_popover(
             let rid = run.id.clone();
             let tip = retry_description(&run.agent_brain, state);
             menu = menu.child(step_menu_item(
-                supplied.then_some(ids::RUN_RETRY),
+                supplied.then(|| command(ids::RUN_RETRY)),
                 &format!("step-menu-retry-{}", run.id),
                 "Retry",
                 theme.colors.text,
@@ -143,7 +155,7 @@ pub(super) fn step_menu_trigger_and_popover(
             let rid_edit = run.id.clone();
             let agent = run.agent.clone();
             menu = menu.child(step_menu_item(
-                supplied.then_some(ids::RUN_EDIT_AND_RETRY),
+                supplied.then(|| command(ids::RUN_EDIT_AND_RETRY)),
                 &format!("step-menu-edit-retry-{}", run.id),
                 "Edit and retry",
                 theme.colors.text,
@@ -177,7 +189,7 @@ pub(super) fn step_menu_trigger_and_popover(
             let rid = run.id.clone();
             let project = project_id.to_owned();
             menu = menu.child(step_menu_item(
-                supplied.then_some(ids::RUN_AGAIN),
+                supplied.then(|| command(ids::RUN_AGAIN)),
                 &format!("step-menu-run-again-{}", run.id),
                 "Run again",
                 theme.colors.text,
@@ -198,7 +210,7 @@ pub(super) fn step_menu_trigger_and_popover(
             let rid_edit = run.id.clone();
             let agent = run.agent.clone();
             menu = menu.child(step_menu_item(
-                supplied.then_some(ids::RUN_EDIT_AND_RUN_AGAIN),
+                supplied.then(|| command(ids::RUN_EDIT_AND_RUN_AGAIN)),
                 &format!("step-menu-edit-run-again-{}", run.id),
                 "Edit and run again",
                 theme.colors.text,
@@ -240,7 +252,7 @@ pub(super) fn step_menu_trigger_and_popover(
             let rid = run.id.clone();
             let aid = latest.id.clone();
             menu = menu.child(step_menu_item(
-                supplied.then_some(ids::RUN_RESOLVE),
+                supplied.then(|| command(ids::RUN_RESOLVE)),
                 &format!("step-menu-resolve-{}", run.id),
                 if is_question {
                     "Mark answered"
@@ -263,7 +275,7 @@ pub(super) fn step_menu_trigger_and_popover(
         if !busy && run.can.cancel.allowed {
             let rid = run.id.clone();
             menu = menu.child(step_menu_item(
-                supplied.then_some(ids::RUN_CANCEL),
+                supplied.then(|| command(ids::RUN_CANCEL)),
                 &format!("step-menu-cancel-{}", run.id),
                 "Cancel run",
                 theme.colors.run_failed,
@@ -286,6 +298,7 @@ pub(super) fn step_menu_trigger_and_popover(
                 .gutter(4.0)
                 .padding(4.0)
                 .min_width(184.0)
+                .max_width(MENU_MAX_WIDTH)
                 .open(true)
                 .on_close(|s: &mut AppState| close_step_menu(s))
                 .child(menu)
@@ -317,9 +330,9 @@ fn close_step_menu(state: &mut AppState) {
     }
 }
 
-/// An item of the menu, which also supplies `command`.
+/// An item of the menu, which also supplies `command` and shows the key that runs it.
 fn step_menu_item(
-    command: Option<CommandId>,
+    command: Option<(CommandId, Option<Chord>)>,
     key: &str,
     label: &str,
     ink: Color,
@@ -339,10 +352,15 @@ fn step_menu_item(
         .child(
             text(label.to_owned())
                 .font(theme.kit.ty.small_medium)
-                .color(ink),
+                .color(ink)
+                .nowrap()
+                .shrink_by(0.0),
         );
     item = match command {
-        Some(command) => item.page_press(command, label, on_press),
+        Some((command, chord)) => {
+            let item = item.page_press(command, label, on_press);
+            with_menu_shortcut(item, chord, theme)
+        }
         None => item.on_press_tx(on_press),
     };
     if let Some(help) = tip {

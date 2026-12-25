@@ -1,4 +1,4 @@
-use rune::{Cursor, El, Icon, col, icon, row, text};
+use rune::{Chord, Cursor, El, Icon, col, icon, row, text};
 use rune_kit::headless::{Menu, MenuItem};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Placement, Popover,
@@ -10,6 +10,7 @@ use usine_rune_core::flow::StoredEntity;
 use crate::commands::{OpensPage, history_target};
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::{MENU_MAX_WIDTH, with_menu_shortcut};
 use crate::ui::loops::{source, state::DrawerOverlay};
 
 pub(super) fn actions(
@@ -60,6 +61,7 @@ pub(super) fn actions(
             "Edit as text",
             &icons::CODE,
             true,
+            None,
             theme,
             |row| row,
         ))
@@ -68,6 +70,7 @@ pub(super) fn actions(
             "View history",
             &icons::HISTORY,
             can_view_history,
+            state.chord(open_history.clone()),
             theme,
             |row| row.opens_page(history_page),
         ))
@@ -88,6 +91,7 @@ pub(super) fn actions(
             "Delete loop",
             &icons::TRASH,
             true,
+            None,
             theme,
             |row| row,
         ));
@@ -97,6 +101,7 @@ pub(super) fn actions(
         .placement(Placement::BottomEnd)
         .gutter(4.0)
         .min_width(168.0)
+        .max_width(MENU_MAX_WIDTH)
         .padding(4.0)
         .open(true)
         .on_close(dismiss)
@@ -110,6 +115,7 @@ fn item(
     label: &str,
     glyph: &'static Icon,
     enabled: bool,
+    shortcut: Option<Chord>,
     theme: &UsineTheme,
     wire: impl FnOnce(El) -> El,
 ) -> MenuItem {
@@ -128,11 +134,23 @@ fn item(
         .center_y()
         .radius(theme.kit.radius.sm)
         .child(icon(glyph, 14.0).color(ink))
-        .child(text(label.to_owned()).font(theme.kit.ty.ui).color(ink));
+        .child(
+            text(label.to_owned())
+                .font(theme.kit.ty.ui)
+                .color(ink)
+                .nowrap()
+                .shrink_by(0.0),
+        );
     if enabled {
         content = wire(content.hover(theme.colors.surface).cursor(Cursor::Pointer));
     }
-    MenuItem::new(key, label).disabled(!enabled).visual(content)
+    let item = MenuItem::new(key, label)
+        .disabled(!enabled)
+        .visual(with_menu_shortcut(content, shortcut, theme));
+    match shortcut {
+        Some(chord) => item.shortcut(chord.label()),
+        None => item,
+    }
 }
 
 fn dismiss(state: &mut AppState) {

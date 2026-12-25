@@ -8,6 +8,7 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{
     Callout, Pill, external_pill, item_mark_el, open_external_url, panel_card, state_dot,
+    with_shortcut_help,
 };
 use crate::ui::live_clock::duration_placeholder;
 use crate::ui::run::parts::{run_verdict_el, run_who_el, short_loop_name, short_prefix};
@@ -65,6 +66,25 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         state_dot(verdict.state, theme)
     };
 
+    let chord = state.chord(ids::RUN_OPEN.on(rid_loop.as_str()));
+    let loop_link = row()
+        .key(format!("task-step-loop-{}", run.id))
+        .px(4.0)
+        .py(2.0)
+        .radius(theme.kit.radius.xs)
+        .hover(theme.colors.surface)
+        .cursor(Cursor::Pointer)
+        .help(format!("Open {} run", run.loop_name))
+        .prefetch_run(&rid_loop)
+        .opens_page(ids::RUN_OPEN.on(rid_loop.as_str()))
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+            s.follow_link(ids::RUN_OPEN.on(rid_loop.as_str()), tx);
+        })
+        .child(
+            text(short_loop_name(&run.loop_name).to_owned())
+                .font(theme.kit.ty.ui_medium)
+                .color(theme.colors.text),
+        );
     let mut header_left = row()
         .gap(8.0)
         .center_y()
@@ -73,26 +93,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         .shrink()
         .min_w(0.0)
         .child(node_glyph)
-        .child(
-            row()
-                .key(format!("task-step-loop-{}", run.id))
-                .px(4.0)
-                .py(2.0)
-                .radius(theme.kit.radius.xs)
-                .hover(theme.colors.surface)
-                .cursor(Cursor::Pointer)
-                .help(format!("Open {} run", run.loop_name))
-                .prefetch_run(&rid_loop)
-                .opens_page(ids::RUN_OPEN.on(rid_loop.as_str()))
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    s.follow_link(ids::RUN_OPEN.on(rid_loop.as_str()), tx);
-                })
-                .child(
-                    text(short_loop_name(&run.loop_name).to_owned())
-                        .font(theme.kit.ty.ui_medium)
-                        .color(theme.colors.text),
-                ),
-        );
+        .child(with_shortcut_help(loop_link, chord));
 
     if let Some(it) = item {
         header_left = header_left.child(item_mark_el(

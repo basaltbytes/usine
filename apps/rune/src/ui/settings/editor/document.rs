@@ -123,7 +123,7 @@ pub(crate) fn entity_document(
     let (file_name_width, _) =
         rune::text::measure(&format!("…{file_name}"), &[], theme.mono_table(), None);
     // The file name is the last thing in the header to give up space.
-    let shortcut = state.commands.chord(ids::EDITOR_SAVE).filter(|chord| {
+    let shortcut = state.chord(ids::EDITOR_SAVE).filter(|chord| {
         state.inspector.page_width()
             >= HEADER_CONTROLS_WIDTH + keycaps_width(*chord, theme) + file_name_width
     });
@@ -330,7 +330,7 @@ fn save_button(
         )
         .build(&theme.kit)
         .key(format!("entity-save-{}", config.safe_id()));
-    match state.commands.chord(ids::EDITOR_SAVE) {
+    match state.chord(ids::EDITOR_SAVE) {
         Some(chord) => button.shortcut_hint(chord.label()),
         None => button,
     }

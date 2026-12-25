@@ -51,7 +51,7 @@ pub fn bell_button(state: &AppState, theme: &UsineTheme) -> El {
                 .key("toolbar-notifications-badge"),
         );
     }
-    with_shortcut_help(btn, state.commands.chord(ids::TRAY_TOGGLE))
+    with_shortcut_help(btn, state.chord(ids::TRAY_TOGGLE))
 }
 
 /// Opens the tray in place of the conversation panel, or closes it.

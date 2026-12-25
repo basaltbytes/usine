@@ -409,7 +409,7 @@ fn hud_outline_btn(
     state: &AppState,
 ) -> El {
     let theme = &state.theme;
-    let chord = state.commands.chord(command.clone());
+    let chord = state.chord(command.clone());
     let button = row()
         .key(key)
         .size(28.0, 28.0)

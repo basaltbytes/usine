@@ -92,33 +92,84 @@ pub(crate) enum Press {
     Plain,
 }
 
-/// Runs the command bound to `ev`. Returns whether it took the key.
+/// Runs the command bound to `ev`: of several, the first whose `when` holds and that can run now.
+/// Returns whether it took the key.
 ///
 /// While a key is held, its repeats run only a command that [repeats](super::Command::repeats).
 /// The repeats of a press that ran another command are taken and do nothing.
 pub(crate) fn dispatch(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx, press: Press) -> bool {
-    let Some((chord, call)) = state.commands.resolve(ev, tx) else {
+    run_key(state, ev, tx, press, None)
+}
+
+/// Lets the chords of `ids` through before a text field inside `el` takes them, as a text area takes
+/// ⌘Enter for a new line. The field keeps a chord while it runs another command. An element holds
+/// one such list: a second call replaces the first.
+pub(crate) fn before_fields<const N: usize>(el: El, ids: [CommandId; N]) -> El {
+    el.on_key_preview(move |state: &mut AppState, ev, tx| {
+        run_key(state, ev, tx, Press::Shortcut, Some(&ids))
+    })
+}
+
+/// Does the work of [`dispatch`]. With `only`, leaves the key alone when it belongs to a
+/// command that isn't in the list.
+fn run_key(
+    state: &mut AppState,
+    ev: &KeyEvent,
+    tx: &mut Tx,
+    press: Press,
+    only: Option<&[CommandId]>,
+) -> bool {
+    let Some((chord, calls)) = state.commands.resolve(ev, tx) else {
         return false;
     };
     let plain = super::keymap::is_plain(&chord);
     if plain != (press == Press::Plain) || plain && tx.text_focused() {
         return false;
     }
-    let call = call.clone();
-    let command = state.commands.get(&call.id);
-    let active = command.is_some_and(|command| (command.when)(state, tx));
-    if tx.key_repeat() && !command.is_some_and(|command| command.repeats) {
-        return state.commands.ran == Some(chord);
+    let applies = |call: &&CommandCall| {
+        let command = state.commands.get(&call.id);
+        command.is_some_and(|command| (command.when)(state, tx))
+            && state.commands.can_run(call, state)
+    };
+    let keeps = |call: &&CommandCall| {
+        let command = state.commands.get(&call.id);
+        command.is_some_and(|command| (command.keeps_key)(state))
+    };
+    let picked = calls.iter().find(applies).cloned();
+    let keeper = calls.iter().find(keeps).cloned();
+    if !tx.key_repeat() {
+        state.commands.ran = None;
     }
-    let keeps_key = command.is_some_and(|command| (command.keeps_key)(state));
+    let ran = state.commands.ran.as_ref();
+    let held = ran.and_then(|(held, call)| (*held == chord).then_some(call));
+    let owner = held.or(picked.as_ref()).or(keeper.as_ref());
+    if only.is_some_and(|ids| owner.is_some_and(|call| !ids.contains(&call.id))) {
+        return false;
+    }
+    if tx.key_repeat() {
+        let repeats = |call: &CommandCall| {
+            let command = state.commands.get(&call.id);
+            command.is_some_and(|command| command.repeats)
+        };
+        let goes_on = owner == picked.as_ref() && owner.is_some_and(repeats);
+        if !goes_on {
+            return held.is_some_and(|call| picked.is_some() || !repeats(call));
+        }
+    }
+    if picked.is_none() {
+        debug!(chord = %chord.label(), "No command of the key can run");
+    }
     let tab = state.workspace.selected();
-    let ran = active && state.run_command(call, tx);
+    let ran = picked.filter(|call| state.run_command(call.clone(), tx));
     if state.workspace.selected() != tab {
         // The control that had focus is on the page before.
         tx.blur();
     }
-    let taken = ran || keeps_key;
-    state.commands.ran = taken.then_some(chord);
+    let taken_by = ran.or(keeper);
+    let taken = taken_by.is_some();
+    if let Some(call) = taken_by {
+        state.commands.ran = Some((chord, call));
+    }
     taken
 }
 
@@ -136,16 +187,4 @@ impl OpensPage for El {
             state.run_command(call.clone(), tx);
         })
     }
-}
-
-/// Lets the chords of `ids` through before a text field inside `el` takes them, as a text area takes
-/// ⌘Enter for a new line. An element holds one such list: a second call replaces the first.
-pub(crate) fn before_fields<const N: usize>(el: El, ids: [CommandId; N]) -> El {
-    el.on_key_preview(move |state: &mut AppState, ev, tx| {
-        let bound = state
-            .commands
-            .resolve(ev, tx)
-            .is_some_and(|(_, call)| ids.contains(&call.id));
-        bound && dispatch(state, ev, tx, Press::Shortcut)
-    })
 }

@@ -172,7 +172,7 @@ pub(crate) fn toggle_button(state: &AppState, theme: &UsineTheme) -> El {
         })
         .build(&theme.kit)
         .key("inspector-toggle");
-    with_shortcut_help(button, state.commands.chord(ids::INSPECTOR_TOGGLE))
+    with_shortcut_help(button, state.chord(ids::INSPECTOR_TOGGLE))
 }
 
 /// Lays out `page` with `content` in the inspector on its right.

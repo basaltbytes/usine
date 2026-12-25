@@ -440,7 +440,7 @@ fn result_tab_view(
         ));
     }
 
-    if let Some(issues_el) = header::opened_issues_section(task, theme) {
+    if let Some(issues_el) = header::opened_issues_section(state, task, theme) {
         stack = stack.child(issues_el);
     }
 

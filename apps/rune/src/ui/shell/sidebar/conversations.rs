@@ -8,7 +8,7 @@ use super::row::{Section, TreeRow, sub_label, unread_dot};
 use crate::commands::{OpensPage, ids};
 use crate::state::{AppState, CONVERSATIONS, ConversationList};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::repository_mark_with_pixels;
+use crate::ui::components::{repository_mark_with_pixels, with_shortcut_help};
 use crate::ui::conversations::menu;
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::markdown::sanitize_key_segment;
@@ -16,7 +16,7 @@ use crate::ui::markdown::sanitize_key_segment;
 pub(super) fn section(state: &AppState) -> El {
     let theme = &state.theme;
     let start = state.can_start_conversation().then(|| {
-        IconButton::new(&icons::PLUS)
+        let button = IconButton::new(&icons::PLUS)
             .variant(IconButtonVariant::GhostMuted)
             .control_size(ControlSize::Small)
             .label("New conversation")
@@ -26,7 +26,9 @@ pub(super) fn section(state: &AppState) -> El {
             })
             .build(&theme.kit)
             .opens_page(ids::CONVERSATION_NEW_INSTANCE)
-            .key("nav-start-conversation")
+            .key("nav-start-conversation");
+        let chord = state.chord(ids::CONVERSATION_NEW_INSTANCE);
+        with_shortcut_help(button, chord)
     });
     let filter = menu::filter_button(state, ConversationList::Sidebar, ControlSize::Small);
     Section::new(CONVERSATIONS, "Conversations")
@@ -122,7 +124,7 @@ fn conversation_row(
             row.icon(&icons::CONVERSATIONS)
         };
     }
-    let trailing = match menu::archive_button(entry, ConversationList::Sidebar, theme) {
+    let trailing = match menu::archive_button(state, entry, ConversationList::Sidebar) {
         Some(archive) => menu::swap_on_hover(trailing, archive, false),
         None => trailing,
     };

@@ -35,7 +35,7 @@ pub(super) fn button(state: &AppState, inset: f32, end: f32, motion: PaneMotion)
         .control_size(ControlSize::Large)
         .label(label)
         .help(label);
-    if let Some(chord) = state.commands.chord(ids::SIDEBAR_TOGGLE) {
+    if let Some(chord) = state.chord(ids::SIDEBAR_TOGGLE) {
         button = button.shortcut(chord.label());
     }
     let x = if open {
