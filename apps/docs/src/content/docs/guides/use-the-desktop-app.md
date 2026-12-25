@@ -401,8 +401,8 @@ These commands work while the page or run drawer offers the action. For a comman
 | `need.dismiss[:<entry ID>]`, `need.retry[:<entry ID>]`, `need.apply-ci-labels[:<entry ID>]` | Dismiss an entry, retry its run, or apply the CI labels of its run | None |
 | `need.undo-dismiss[:<entry ID>]` | Bring back a dismissed entry. It works while Overview shows the entries under **Dismissed** | None |
 | `need.pick-outcome:<outcome>/<entry ID>` | Pick the outcome of the run of an entry | None |
-| `need.discard-leftovers:<entry ID>` | Discard what an unconfigured worker left behind, without a confirmation | None |
-| `need.operate:<operation>/<entry ID>?<parameters>` | Run another action of a **Needs attention** entry. Write the parameters in alphabetical order, as in `usine.pick_outcome/need-9?outcome=ship&runId=run-9`. If the action names a repository, end with `@<owner>/<repository>` as another parameter | None |
+| `need.discard-leftovers:<entry ID>` | Discard what an unconfigured worker left behind, after a confirmation | None |
+| `need.operate:<operation>/<entry ID>?<parameters>` | Run another action of a **Needs attention** entry. Write the parameters in alphabetical order, as in `usine.retry_effect/need-9?applicationId=17&runId=run-9`. If the action names a repository, end with `@<owner>/<repository>` as another parameter | None |
 | `lane.fold:<lane ID>`, `lane.unfold:<lane ID>` | Fold or open a lane on **Board** | None |
 | `loop.pause:<loop>`, `loop.resume:<loop>` | Pause or resume a loop, such as `core/implement` | None |
 | `worker.preflight[:<worker>]`, `plugin.preflight[:<plugin>]` | Run a preflight | None |
@@ -468,11 +468,15 @@ If you see **Personal token**, attempts use the named account's GitHub token. Th
 
 Open **Overview** or select the bell in the toolbar. **Needs attention** groups entries by kind and shows the count for each group. Hover over a relative time to see the exact timestamp. If the server supplies no time for the entry or its run, **First seen** shows when the desktop app first received the entry during this session.
 
-Select **Details** to read the full notice with Markdown formatting. Select a linked heading to open the issue or pull request in your browser. For an exhausted cycle budget, you can also select **Open item**.
+Each entry shows the title, message, and buttons that the server supplies, the same as in the web app. A button that you can't use is disabled, and its tooltip gives the reason. When nothing is waiting, the list says **Nothing needs attention**.
 
-When you approve, cancel, or retry a run, the selected button shows progress, such as **Approving…**. The same applies when you dismiss an entry or reset a cycle budget. Until the server responds, you can’t repeat the action or select another action on that entry or run. On success, the entry disappears. If the action fails, the app shows the error and enables the buttons again. To restore a dismissed entry, expand **Dismissed** and select **Undo**.
+Select **Details** to read the full notice with Markdown formatting. Select a linked heading to open the issue or pull request in your browser.
 
-While an operation runs, its button shows a spinner. Other actions on the same target, including **Retry** and **Dismiss** for the same run, are disabled. If the operation fails or you lack permission, the reason appears beside the button. If the server restarts during an operation, the buttons become available again. Check the result before you retry.
+Some actions, such as **Discard leftovers**, ask you to confirm before they run. Under **Removed workers** in **Instance > Workers**, **Discard leftovers** asks the same way.
+
+While an action runs, its button shows a spinner, or its progress for **Cancel run** and **Dismiss**. Until the server responds, you can’t repeat the action or select another action on the same entry or run. When you act on a run or reset a cycle budget, the entry disappears on success. If the action fails, the error appears beside the button, and the buttons become available again. If the server restarts during an action, the buttons also become available again. Check the result before you retry. To restore a dismissed entry, expand **Dismissed** and select **Undo**.
+
+Each item under **Stalled**, and each stalled card on **Board**, shows the one action that the server picks to unblock it, such as **Resume** or **Reset cycle budget**. The action is disabled, with the reason in its tooltip, if you can't use it.
 
 On **Overview**, **Running** and **Recent runs** show the approval reason when the run has one. Hover over the reason to read the full text.
 
