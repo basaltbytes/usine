@@ -11,6 +11,7 @@ import {
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Ref } from "effect";
 import { CheckoutRequest, Executor } from "../../src/executor.ts";
 import { keptCheckoutRecovery } from "../../src/provision.ts";
+import { passingRetries } from "../checkout/support.ts";
 import { capturedLogs, COMMIT_AUTHOR, fails, mintingProvider } from "../ssh/support.ts";
 import { ACCESS_CLIENT_SECRET, type FakeWorkerState, fakeWorker } from "./fake-worker.ts";
 import {
@@ -273,6 +274,7 @@ describe("cloudflare Worker recovery", { timeout: SANDBOX_TEST_TIMEOUT }, () => 
           Effect.flip,
           Effect.scoped,
           Effect.provide(executor(worker, unreachableGitHub, completes, storage)),
+          passingRetries,
         );
         assert.strictEqual(refused._tag, "CredentialUnavailableError");
         const kept = worker.state.sandboxes.get(SANDBOX);

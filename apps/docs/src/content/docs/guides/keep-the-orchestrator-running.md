@@ -37,3 +37,7 @@ Run an initialized instance in the background without keeping its terminal open.
 Use `usine stop` to drain active attempts cleanly, or `usine restart` to restart an idle instance. Passing `--force` stops the orchestrator immediately without waiting for active attempts; see [CLI lifecycle commands](/reference/cli/) for timeouts.
 
 During a forced stop or upgrade restart, active attempts retain their checkouts and transcripts so the next `usine up` can reattach and resume saved child sessions. Operator holds and pauses remain active across restarts, and the runaway guard pauses its wall clock while a session is held. Keep the harness home directory and Codex `model_provider` unchanged across restarts so saved sessions can resume; if a saved session cannot be recovered, the coordinator starts a replacement within the child-session budget.
+
+A restart stops the background commands of an agent whose process it stops, and empties `/tmp` in an attempt container. The agent is told so in the message that continues its work, and the transcript shows **Server restarted** at that point.
+
+If GitHub or a worker can't be reached when an attempt reattaches, usine tries again for up to 15 minutes. The attempt keeps its worker slot, checkout, and saved session. A missing checkout, or access that GitHub or the worker's provider refuses, fails the attempt at once.

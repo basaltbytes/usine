@@ -2,8 +2,13 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { StubStorage } from "@usine/durable/testing";
-import { Cause, Effect, Exit, Option } from "effect";
-import { CheckoutRequest } from "../../src/executor.ts";
+import { DateTime, Deferred, Effect, Fiber, Layer, Option, Redacted } from "effect";
+import {
+  CheckoutRequest,
+  CodeHost,
+  CredentialUnavailableError,
+  WorkerCredential,
+} from "../../src/executor.ts";
 import {
   ATTEMPT_ID,
   childFinished,
@@ -12,9 +17,9 @@ import {
   inProcess,
   observe,
   originRef,
+  passingRetries,
   reattaching,
   recordingSink,
-  refusingCancel,
   removeCheckout,
   request,
   stopMidAttempt,
@@ -139,42 +144,135 @@ describe("checkout lifecycle", () => {
       ),
     );
 
-    it.live.each([
-      {
-        case: "keeps its checkout with a salvage that no record names",
-        refusing: false,
-        pushed: true,
-        disposal: "dispose Kept(unrecorded-salvage)",
-      },
-      {
-        case: "keeps its checkout when its parent task isn't confirmed stopped",
-        refusing: true,
-        pushed: false,
-        disposal: "dispose Kept(unconfirmed-stop)",
-      },
-    ])("a reattachment that can't prepare its outputs $case", ({ refusing, pushed, disposal }) =>
+    it.live("asks GitHub for the token again until it answers, and keeps the parent task", () =>
       withStand((stand) =>
         Effect.gen(function* () {
           const storage = new StubStorage();
           yield* stopMidAttempt(stand, storage);
-          yield* inProcess(
-            stand,
-            { storage, runtime: refusingCancel({ value: refusing }) },
-            ({ lifecycle, placeFor }) =>
-              Effect.gen(function* () {
-                const observed = observe(failingOutputs(placeFor(request)));
-                const worktree = observed.place.form.layout.worktree;
-                yield* writeWork(worktree);
-                const exit = yield* lifecycle
-                  .prepare(reattaching(), Effect.succeed(observed.place))
-                  .pipe(Effect.scoped, Effect.exit);
-                assert(Exit.isFailure(exit));
-                assert.include(Cause.pretty(exit.cause), "node exited with code 3");
-                yield* expectPath(worktree, true);
-                const salvage = yield* originRef(stand, request.salvageRef);
-                assert.strictEqual(Option.isSome(salvage), pushed);
-                assert.deepStrictEqual(observed.events.slice(-1), [disposal]);
-              }),
+          let asked = 0;
+          const credentials = Layer.succeed(CodeHost)({
+            cloneUrl: (name) => `https://github.com/${name}.git`,
+            webUrl: (name) => `https://github.com/${name}`,
+            credential: (repository) => {
+              asked++;
+              return asked <= 2
+                ? CredentialUnavailableError.make({
+                    repository,
+                    reason: "unreachable",
+                    message: "GitHub answered 502",
+                    cause: new Error("502"),
+                  })
+                : Effect.map(DateTime.now, (now) =>
+                    WorkerCredential.make({
+                      value: Redacted.make("checkout-test-token"),
+                      expiresAt: DateTime.add(now, { hours: 1 }),
+                    }),
+                  );
+            },
+          });
+          yield* inProcess(stand, { storage, credentials }, ({ lifecycle, placeFor }) =>
+            Effect.gen(function* () {
+              const place = placeFor(request);
+              const prepared = yield* passingRetries(
+                lifecycle.prepare(reattaching(), Effect.succeed(place)),
+              );
+              assert.strictEqual(asked, 3);
+              yield* lifecycle.isLive(ATTEMPT_ID).pipe(Effect.map((live) => assert.isTrue(live)));
+              const completed = yield* prepared.launch(recordingSink().sink);
+              assert.strictEqual(completed.result.message, `Completed: ${request.task}`);
+            }),
+          );
+        }),
+      ),
+    );
+
+    it.live("fails at once when GitHub refuses the token", () =>
+      withStand((stand) =>
+        Effect.gen(function* () {
+          const storage = new StubStorage();
+          yield* stopMidAttempt(stand, storage);
+          let asked = 0;
+          const credentials = Layer.succeed(CodeHost)({
+            cloneUrl: (name) => `https://github.com/${name}.git`,
+            webUrl: (name) => `https://github.com/${name}`,
+            credential: (repository) => {
+              asked++;
+              return CredentialUnavailableError.make({
+                repository,
+                reason: "refused",
+                message: "The installation doesn't cover acme/demo",
+                cause: new Error("404"),
+              });
+            },
+          });
+          yield* inProcess(stand, { storage, credentials }, ({ lifecycle, placeFor }) =>
+            Effect.gen(function* () {
+              const place = placeFor(request);
+              const error = yield* lifecycle
+                .prepare(reattaching(), Effect.succeed(place))
+                .pipe(Effect.scoped, Effect.flip);
+              assert.strictEqual(error._tag, "CredentialUnavailableError");
+              assert.strictEqual(asked, 1);
+              yield* lifecycle.isLive(ATTEMPT_ID).pipe(Effect.map((live) => assert.isFalse(live)));
+              yield* expectPath(place.form.layout.worktree, true);
+            }),
+          );
+        }),
+      ),
+    );
+
+    it.live("keeps the checkout and its work until its tries run out, then stops the parent", () =>
+      withStand((stand) =>
+        Effect.gen(function* () {
+          const storage = new StubStorage();
+          yield* stopMidAttempt(stand, storage);
+          yield* inProcess(stand, { storage }, ({ lifecycle, placeFor }) =>
+            Effect.gen(function* () {
+              const { events, place } = observe(failingOutputs(placeFor(request)));
+              const { worktree } = place.form.layout;
+              yield* writeWork(worktree);
+              const error = yield* passingRetries(
+                lifecycle.prepare(reattaching(), Effect.succeed(place)).pipe(Effect.scoped),
+              ).pipe(Effect.flip);
+              assert.include(error.message, "node exited with code 3");
+              const disposals = events.filter((event) => event.startsWith("dispose"));
+              assert.isAbove(disposals.length, 1);
+              assert.deepStrictEqual([...new Set(disposals)], ["dispose Kept(reattach)"]);
+              yield* expectPath(`${worktree}/work.txt`, true);
+              const salvage = yield* originRef(stand, request.salvageRef);
+              assert.isTrue(
+                Option.isNone(salvage),
+                "the engine's recovery salvages and records it",
+              );
+              yield* lifecycle.isLive(ATTEMPT_ID).pipe(Effect.map((live) => assert.isFalse(live)));
+            }),
+          );
+        }),
+      ),
+    );
+
+    it.live("keeps the checkout when the process stops before the reattached launch", () =>
+      withStand((stand) =>
+        Effect.gen(function* () {
+          const storage = new StubStorage();
+          yield* stopMidAttempt(stand, storage);
+          yield* inProcess(stand, { storage }, ({ lifecycle, placeFor }) =>
+            Effect.gen(function* () {
+              const { worktree } = placeFor(request).form.layout;
+              const prepared = yield* Deferred.make<void>();
+              const stopped = yield* lifecycle
+                .prepare(reattaching(), Effect.succeed(placeFor(request)))
+                .pipe(
+                  Effect.andThen(Deferred.succeed(prepared, undefined)),
+                  Effect.andThen(Effect.never),
+                  Effect.scoped,
+                  Effect.forkChild,
+                );
+              yield* Deferred.await(prepared);
+              yield* Fiber.interrupt(stopped);
+              yield* expectPath(worktree, true);
+              yield* lifecycle.isLive(ATTEMPT_ID).pipe(Effect.map((live) => assert.isTrue(live)));
+            }),
           );
         }),
       ),

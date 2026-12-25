@@ -54,6 +54,7 @@ import { keepingProgress, verifyHarnessReadiness } from "../harness-preflight.ts
 import { keyedLockFor } from "../keyed-lock.ts";
 import { cacheDirectoryName, CheckoutDisposition } from "../provision.ts";
 import { remoteCommandsFor } from "../remote/commands.ts";
+import { CheckoutGone } from "../reattachment.ts";
 import { renewableCredential } from "../renewable-credential.ts";
 import type { SandboxRequestError } from "./client.ts";
 import { CloudflareWorkers, cloudflareWorkersFor, type CloudflareWorker } from "./workers.ts";
@@ -805,7 +806,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
           return yield* ExecutorOperationError.make({
             operation: "prepare",
             message: "The reattached attempt's sandbox no longer runs, so its checkout is gone",
-            cause: new Error(name),
+            cause: CheckoutGone.make({ missing: name }),
           });
       }
       const fields = { attemptId: request.attemptId, worker: request.worker, host: name };

@@ -640,4 +640,6 @@ export class WorkerMachines extends Context.Service<
 
 export { hostLoginLockLayer } from "./host-login-lock.ts";
 
+export { retryReattachment } from "./reattachment.ts";
+
 export type { AttemptConnections } from "./attempt-connections.ts";

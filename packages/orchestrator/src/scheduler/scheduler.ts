@@ -21,6 +21,7 @@ import {
   CheckoutRequest,
   Executor,
   ExecutorError,
+  retryReattachment,
   writerLoginFor,
   type MachineHold,
   type WorkerMachines,
@@ -959,8 +960,8 @@ export const stepExecutorLayer = (
        * Returns the account that authors every Attempt's commits: the App's bot account, or the
        * operator's account with a personal identity.
        */
-      const commitAuthorFor = (attemptId: AttemptId) =>
-        identity.writer.pipe(
+      const commitAuthorFor = (attemptId: AttemptId, writer = identity.writer) =>
+        writer.pipe(
           Effect.tapError((error) =>
             Effect.logWarning(
               isRefusal(error)
@@ -978,9 +979,18 @@ export const stepExecutorLayer = (
 
       // Every Worker kind commits as the identity's writer account; only exe.dev writes to GitHub
       // through another bot.
-      const writerFor = Effect.fn("WorkerScheduler.writer")(function* (attemptId: AttemptId) {
-        yield* Effect.annotateCurrentSpan({ attemptId });
-        const commitAuthor = yield* commitAuthorFor(attemptId);
+      const writerFor = Effect.fn("WorkerScheduler.writer")(function* ({
+        attempt,
+        reattach,
+      }: Parameters<StepExecutor["Service"]["execute"]>[0]) {
+        const fields = { attemptId: attempt.id, worker: attempt.worker };
+        yield* Effect.annotateCurrentSpan({ ...fields, reattach });
+        const commitAuthor = yield* commitAuthorFor(
+          attempt.id,
+          reattach
+            ? identity.writer.pipe(retryReattachment(fields, (error) => !isRefusal(error)))
+            : identity.writer,
+        );
         const writerLogin = writerLoginFor(executor.kind, commitAuthor.login);
         return { commitAuthor, writerLogin };
       });
@@ -1008,7 +1018,7 @@ export const stepExecutorLayer = (
                   toolBudget: loop.toolBudget,
                   toolStream: Option.some(loop.trigger.on),
                 };
-          const { commitAuthor, writerLogin } = yield* writerFor(execution.attempt.id);
+          const { commitAuthor, writerLogin } = yield* writerFor(execution);
           yield* machineForAttempt(execution);
           const prepared = yield* executor
             .prepare(

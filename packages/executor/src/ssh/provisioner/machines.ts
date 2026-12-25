@@ -39,6 +39,7 @@ import {
   WorkerCapabilityError,
   WorkerMachines,
 } from "../../executor.ts";
+import { CheckoutGone } from "../../reattachment.ts";
 import type { RemoteCommands } from "../../remote/commands.ts";
 import {
   machineReuseOf,
@@ -870,7 +871,7 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
     return yield* ExecutorOperationError.make({
       operation: "prepare",
       message: `Worker "${worker}" has no machine for the attempt`,
-      cause: new Error(`no machine for attempt ${attemptId}`),
+      cause: CheckoutGone.make({ missing: `machine of attempt ${attemptId}` }),
     });
   });
 

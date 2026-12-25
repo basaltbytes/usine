@@ -29,6 +29,7 @@ import { keyedLockFor } from "../keyed-lock.ts";
 import { prepareOutputs, readOutputs } from "../outputs.ts";
 import { scrubbedCompletion, scrubbedSink } from "./scrub.ts";
 import type { AcquiredAttempt } from "../prepared-attempt.ts";
+import { CheckoutGone } from "../reattachment.ts";
 import {
   CheckoutDisposition,
   type CheckoutOps,
@@ -459,13 +460,13 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
       return yield* ExecutorOperationError.make({
         operation: "prepare",
         message: `The reattached attempt's checkout isn't on the machine of this ${label} worker`,
-        cause: new Error(cwd),
+        cause: CheckoutGone.make({ missing: worktree }),
       });
     if (!(yield* place.commands.exists("prepare", worktree)))
       return yield* ExecutorOperationError.make({
         operation: "prepare",
         message: "The reattached attempt's checkout no longer exists",
-        cause: new Error(worktree),
+        cause: CheckoutGone.make({ missing: worktree }),
       });
     yield* place.stop("prepare");
     return spec;
@@ -516,9 +517,8 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
 
   /**
    * Prepares `request`'s checkout, or reattaches it to its checkout, at the place that `admit`
-   * returns, in the caller's scope. `admit` runs the kind's refusals and probes first. If a
-   * reattachment can't be prepared, cancels its parent task so the engine retries on a new
-   * Attempt.
+   * returns, in the caller's scope. `admit` runs the kind's refusals and probes first. A
+   * reattachment is retried as in `DurableSession.prepare`, which can run `admit` again.
    */
   const prepare = Effect.fn(span("prepare"))(
     function* (

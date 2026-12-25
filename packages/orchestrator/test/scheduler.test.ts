@@ -67,12 +67,14 @@ import { cloudflareStepExecutorLayer } from "../src/cloudflare.ts";
 import { sshStepExecutorLayer } from "../src/ssh.ts";
 import { type WorkerPreflight, WorkerStatus } from "../src/worker-status.ts";
 import { fixedConfigLayer } from "./support/current-instance.ts";
-import { testAppLayer } from "./support/github-app.ts";
+import { testAppLayer, testWriterAccount } from "./support/github-app.ts";
 import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
 import { attachedSourcesLayer, schedulerTestLayer } from "./support/sources.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { RunningSources } from "../src/plugins/supervisor.ts";
 import { gitHubPlugin } from "@usine/plugin-github";
+import { AppSlug, GitHubApiError } from "@usine/github/github-app";
+import { AppWriter, GitHubIdentity } from "@usine/github/identity";
 import { payloadLabels as gitHubLabels } from "@usine/github/items";
 import { gitHubSourceStreams } from "@usine/plugin-github";
 import { schedulePlugin } from "@usine/plugin-schedule";
@@ -1458,6 +1460,78 @@ describe("Worker scheduler on reload", () => {
           const recovered = yield* status.unavailable;
           assert.deepStrictEqual(recovered, []);
           assert.lengthOf(preflighted, 2);
+        }).pipe(Effect.scoped),
+      ),
+  );
+
+  it.effect(
+    "retries a failed read of the commit author only while it reattaches an Attempt, and never a refusal",
+    () =>
+      withWorkers(localWorkers([["local", 1]]), () =>
+        Effect.gen(function* () {
+          const { config, agents } = yield* (yield* CurrentInstance).get;
+          const answers: Array<Effect.Success<GitHubIdentity["Service"]["writer"]> | number> = [];
+          const identity = Layer.mock(GitHubIdentity)({
+            kind: "app",
+            writer: Effect.suspend(() => {
+              const answer = answers.shift();
+              assert(answer !== undefined, "the commit author is read once too often");
+              return typeof answer === "number"
+                ? Effect.fail(
+                    GitHubApiError.make({
+                      operation: "read-bot-account",
+                      status: Option.some(answer),
+                      message: `GitHub answered with status ${answer}.`,
+                    }),
+                  )
+                : Effect.succeed(answer);
+            }),
+          });
+          const stopped = "The test stops after the author is read.";
+          const context = yield* Layer.build(
+            stepExecutorLayer(
+              config,
+              agents.map(({ agent }) => agent.brain),
+            ).pipe(
+              Layer.provide(schedulerTestLayer),
+              Layer.provide(
+                recordingExecutor([], {
+                  prepareFailure: WorkerCapabilityError.make({
+                    worker: local,
+                    capability: "machine",
+                    message: stopped,
+                    cause: "stop",
+                  }),
+                }),
+              ),
+              Layer.provide(identity),
+              Layer.provide(testAppLayer),
+            ),
+          );
+          const steps = Context.get(context, StepExecutor);
+          const agent = yield* developer;
+          const first = executionOf(submission(agent, 1), 1);
+          const reattachment = StepExecution.make({ ...first, reattach: true });
+          const app = AppWriter.make({
+            slug: AppSlug.make("usine-test"),
+            account: testWriterAccount,
+          });
+
+          answers.push(502);
+          const started = yield* steps.execute(first, executionSink).pipe(Effect.flip);
+          assert.include(started.message, "status 502");
+
+          answers.push(502, 502, app);
+          const retried = yield* steps
+            .execute(reattachment, executionSink)
+            .pipe(Effect.flip, Effect.forkChild);
+          yield* TestClock.adjust("1 minute");
+          assert.include((yield* Fiber.join(retried)).message, stopped);
+
+          answers.push(403);
+          const refused = yield* steps.execute(reattachment, executionSink).pipe(Effect.flip);
+          assert.include(refused.message, "status 403");
+          assert.lengthOf(answers, 0);
         }).pipe(Effect.scoped),
       ),
   );

@@ -43,6 +43,7 @@ import {
 } from "./executor.ts";
 import { guardSeed } from "./guard.ts";
 import { type AcquiredAttempt, type AttemptStop, preparedAttemptsFor } from "./prepared-attempt.ts";
+import { CheckoutGone, reattaching } from "./reattachment.ts";
 
 interface ActiveAttempt {
   readonly worker: AttemptWorkspace["worker"];
@@ -694,8 +695,9 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
   );
 
   /**
-   * Wraps an executor's `acquire` with `preparedAttemptsFor`. If a reattachment can't be prepared,
-   * cancels its parent task so the engine retries on a new Attempt.
+   * Wraps an executor's `acquire` with `preparedAttemptsFor`. Retries a reattachment that fails
+   * for a temporary reason, as in `reattaching`; the parent task and the checkout stay meanwhile.
+   * If it still can't be prepared, cancels its parent task so the engine retries on a new Attempt.
    */
   const prepare = (
     acquire: Effect.Effect<AcquiredAttempt, ExecutorError, Scope.Scope>,
@@ -710,7 +712,7 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
             attempts.delete(request.attemptId);
             registrations.delete(request.attemptId);
           }),
-        ).pipe(Effect.andThen(acquire)),
+        ).pipe(Effect.andThen(request.reattach ? acquire.pipe(reattaching(request)) : acquire)),
         request,
       )
       .pipe(
@@ -910,7 +912,7 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
       return yield* ExecutorOperationError.make({
         operation: "prepare",
         message: "The reattached attempt has no durable request",
-        cause: new Error(attemptId),
+        cause: CheckoutGone.make({ missing: "durable request" }),
       });
     return stored.value;
   });
