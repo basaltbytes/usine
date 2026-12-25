@@ -10,7 +10,7 @@ import {
 } from "@usine/core/project";
 import { GitHubLabelName } from "@usine/core/label";
 import { AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { TokenCount, UsdAmount } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
 import { ItemKey, PullRequestNumber } from "@usine/core/item";
@@ -90,7 +90,7 @@ const attempt = (
     brain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("gpt-5.6-sol"),
-      effort: "high",
+      effort: Effort.make("high"),
     }),
     startedAt,
     outcome:
@@ -121,7 +121,7 @@ const run = (
     agentBrain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("test-model"),
-      effort: "high",
+      effort: Effort.make("high"),
     }),
     id: RunId.make(id),
     itemKey: item.itemKey,

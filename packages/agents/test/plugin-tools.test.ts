@@ -2,7 +2,7 @@ import { assert, it } from "@effect/vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ChildSession } from "@usine/core/agent/session";
 import { WorkerName } from "@usine/core/worker";
 import { Effect, Exit, Option } from "effect";
@@ -157,7 +157,7 @@ it.effect("opens coding sessions on the server with only the attempt's tools", (
           brain: BrainSpec.make({
             harness: Harness.make(harness),
             model: ModelId.make("model"),
-            effort: "off",
+            effort: Effort.make("off"),
           }),
           gatewayCredential: harness === "pi" ? Option.none() : Option.some("api-key"),
         });

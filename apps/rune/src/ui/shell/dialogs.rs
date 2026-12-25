@@ -1,7 +1,8 @@
-//! Shell-level confirmation dialogs: entity leave guard, plugin operations, and sign-out.
+//! Shell-level confirmation dialogs: entity leave guard, plugin operations, sign-out, and quitting.
 
 use rune::{El, Tx, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
+use tracing::info;
 use usine_rune_core::commands::AppCommand;
 
 use crate::commands::ids;
@@ -211,36 +212,55 @@ pub(super) fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overla
     dialog.footer(footer).mount(theme, overlays);
 }
 
-/// Asks before the app quits and stops a conversation that runs on this computer.
+/// Asks before the app quits and interrupts what runs on this computer: a conversation, which ends,
+/// or the runs of its server, which continue later.
 pub(super) fn mount_quit_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
-    if !state.computers.quit_asked {
+    if !state.asks_to_quit() {
         return;
     }
+    let runs = state.quitting_interrupts_runs().then(|| match state.running_total() {
+        1 => "1 run is in progress on this computer. It continues when you open usine again."
+            .to_owned(),
+        runs => format!(
+            "{runs} runs are in progress on this computer. They continue when you open usine again."
+        ),
+    });
+    let conversation = state.conversation_runs_here();
+    let (title, stay) = if conversation {
+        ("A conversation is running on this computer", "Keep running")
+    } else {
+        ("Quit usine?", "Cancel")
+    };
+    let stops = conversation.then(|| "Quitting stops it. You can run it again later.".to_owned());
+    let body: Vec<String> = stops.into_iter().chain(runs).collect();
     let footer = dialog_footer(vec![
-        Button::new("Keep running")
+        Button::new(stay)
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Regular)
             .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
                 s.run_command(ids::APP_KEEP_RUNNING, tx);
             })
             .build(&theme.kit)
-            .key("quit-keep-running"),
+            // A key press that was meant for another window doesn't quit.
+            .autofocus()
+            .key("quit-cancel-btn"),
         Button::new("Quit")
             .variant(ButtonVariant::Danger)
             .control_size(ControlSize::Regular)
-            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                s.run_command(ids::APP_QUIT, tx);
+            .on_press_tx(|_: &mut AppState, tx: &mut Tx| {
+                info!("Quitting although it interrupts what runs here");
+                tx.quit();
             })
             .build(&theme.kit)
-            .key("quit-confirm"),
+            .key("quit-confirm-btn"),
     ]);
-    Dialog::new("quit-dialog", "A conversation is running on this computer")
+    Dialog::new("quit-confirm", title)
         .open(true)
         .fit()
         .body_padded(true)
-        .on_close(|s: &mut AppState| s.computers.quit_asked = false)
+        .on_close(AppState::stay)
         .child(
-            text("Quitting stops it. You can run it again later.")
+            text(body.join("\n\n"))
                 .font(theme.kit.ty.ui)
                 .color(theme.colors.text_muted)
                 .wrap(),

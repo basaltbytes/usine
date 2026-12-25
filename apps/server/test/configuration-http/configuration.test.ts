@@ -887,7 +887,7 @@ it("serves installation repositories, live labels and supported harnesses, and r
             },
             { id: "pi", label: "Pi", handoff: null, mark: descriptorMark("pi"), ownTools: null },
           ]),
-          efforts: expect.arrayContaining(["high"]),
+          efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
           pools: [
             { id: "apiKeys", label: "API keys", billing: "metered", windows: "none" },
             { id: "claudePlan", label: "Claude plan", billing: "plan", windows: "separately" },

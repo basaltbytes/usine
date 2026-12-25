@@ -556,7 +556,7 @@ fn a_link_that_ended_starts_again_on_a_check_and_not_by_itself() {
     let brain = BrainSpec {
         harness: "codex".to_owned(),
         model: "gpt-5.5".to_owned(),
-        effort: Effort::High,
+        effort: Effort::new("high").expect("an effort"),
     };
     app.send(ComputerCommand::SetDefaults(brain));
     app.send(ComputerCommand::Check { again: false });

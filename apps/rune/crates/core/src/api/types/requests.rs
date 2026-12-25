@@ -424,7 +424,7 @@ mod tests {
                     brain: crate::api::types::BrainSpec {
                         harness: "claude".to_owned(),
                         model: "opus".to_owned(),
-                        effort: crate::api::types::Effort::High,
+                        effort: crate::api::types::Effort::new("high").expect("an effort"),
                     },
                 }),
             },

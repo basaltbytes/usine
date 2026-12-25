@@ -124,6 +124,10 @@ pub(crate) fn on_remote(state: &mut AppState, enabled: bool, reports: Vec<Harnes
         refusal: None,
     };
     state.conversation_status = Some(ready);
+    let efforts = ["low", "medium", "high", "xhigh"];
+    state.capabilities.efforts = efforts.map(str::to_owned).to_vec();
+    // A remote instance's runs go on without the app.
+    state.server.pid = None;
     state.server.remote_origin = Some("usine.example.com".to_owned());
     state.server.member_login = Some("operator".to_owned());
     state.set_member(Some(MEMBER));
@@ -228,7 +232,7 @@ fn on_laptop() -> Place {
         brain: BrainSpec {
             harness: "claude".to_owned(),
             model: "claude-opus-5-6".to_owned(),
-            effort: Effort::High,
+            effort: Effort::new("high").unwrap_or_default(),
         },
     }
 }
@@ -283,5 +287,5 @@ pub(super) fn usage_limit(state: &mut AppState) {
 pub(super) fn quit(state: &mut AppState) {
     new_conversation(state);
     state.computers.this.open_turns = 1;
-    state.can_quit();
+    state.ask_to_quit();
 }

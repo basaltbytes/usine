@@ -23,7 +23,7 @@ import {
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
   ChildSession,
@@ -175,7 +175,7 @@ describe("Pi child backend", () => {
       brain: BrainSpec.make({
         harness: Harness.make("pi"),
         model: ModelId.make("openai/gpt-5.6-terra"),
-        effort: "medium",
+        effort: Effort.make("medium"),
       }),
     }),
     cwd: WorkingDirectory.make("/workspace/usine"),
@@ -965,15 +965,14 @@ describe("Pi child backend", () => {
     );
   });
 
-  it.effect("surfaces an unknown configured child model as a typed failure", () => {
+  it.effect("surfaces an unknown model", () => {
     const sdk = Layer.succeed(PiSdk)({
       complete: noCompletion,
       start: () => Promise.resolve({ _tag: "UnknownModel" }),
     });
     return Effect.scoped(
       Effect.gen(function* () {
-        const backend = yield* ChildBackend;
-        const error = yield* Effect.flip(backend.launch(childRequest));
+        const error = yield* Effect.flip((yield* ChildBackend).launch(childRequest));
         const matchesError = Schema.is(UnknownModelError)(error);
         assert(matchesError);
         assert.strictEqual(error.harness, "pi");

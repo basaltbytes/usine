@@ -64,59 +64,42 @@ pub struct RenameComputerRequest {
     pub name: String,
 }
 
-/// How long an agent thinks (`@usine/core/agent/brain::EFFORTS`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Effort {
-    Off,
-    Minimal,
-    Low,
-    #[default]
-    Medium,
-    High,
-    XHigh,
-    Max,
-}
+/// The most characters of an effort (`@usine/core/agent/brain::Effort`).
+const MAX_EFFORT: usize = 64;
+
+/// How long an agent thinks, in the words of its harness, which gets this text as written.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Effort(String);
 
 impl Effort {
-    pub const ALL: [Self; 7] = [
-        Self::Off,
-        Self::Minimal,
-        Self::Low,
-        Self::Medium,
-        Self::High,
-        Self::XHigh,
-        Self::Max,
-    ];
-
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::Off => "off",
-            Self::Minimal => "minimal",
-            Self::Low => "low",
-            Self::Medium => "medium",
-            Self::High => "high",
-            Self::XHigh => "xhigh",
-            Self::Max => "max",
-        }
+    /// Returns `text` as the instance accepts it, or `None` when it's blank or too long.
+    pub fn new(text: &str) -> Option<Self> {
+        let text = text.trim();
+        (1..=MAX_EFFORT)
+            .contains(&text.chars().count())
+            .then(|| Self(text.to_owned()))
     }
 
-    /// Returns the effort that the instance calls `id`.
-    pub fn parse(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|effort| effort.id() == id)
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
 
-/// Reads a value that no agent has, such as a typo in `config.json`, as the default. A message with
-/// it would be refused.
+impl Default for Effort {
+    fn default() -> Self {
+        Self("medium".to_owned())
+    }
+}
+
+/// Reads a value that the instance refuses, such as a number in `config.json`, as the default.
 impl<'de> Deserialize<'de> for Effort {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = Value::deserialize(deserializer)?;
-        let effort = value.as_str().and_then(Self::parse);
+        let effort = value.as_str().and_then(Self::new);
         Ok(effort.unwrap_or_else(|| {
-            let used = Self::default().id();
-            warn!(%value, used, "Not an effort that an agent has. Using the default");
-            Self::default()
+            let used = Self::default();
+            warn!(%value, used = used.as_str(), "Not an effort. Using the default");
+            used
         }))
     }
 }

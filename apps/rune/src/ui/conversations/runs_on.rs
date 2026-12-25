@@ -3,7 +3,7 @@
 
 use rune::{El, Tx, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement};
-use usine_rune_core::api::types::{BrainSpec, Effort, HarnessReport};
+use usine_rune_core::api::types::{BrainSpec, HarnessReport};
 use usine_rune_core::conversations::computers::{Sentence, agent_label, runnable_agents};
 
 use crate::commands::{CommandId, ids};
@@ -156,6 +156,7 @@ impl Control {
 struct BrainCommands(CommandId, CommandId, CommandId);
 
 fn brain_controls(
+    state: &AppState,
     host: ControlHost,
     agents: &[HarnessReport],
     brain: &BrainSpec,
@@ -168,9 +169,13 @@ fn brain_controls(
         .collect();
     let models = agent.into_iter().flat_map(|agent| &agent.models);
     let models = models.map(|model| Choice::new(&model.id, &model.label));
-    let efforts = Effort::ALL
-        .iter()
-        .map(|effort| Choice::new(effort.id(), effort.id()));
+    // The efforts that the instance suggests, and the one that the conversation has, which can be any.
+    let chosen = brain.effort.as_str();
+    let suggested = state.capabilities.efforts.iter().map(String::as_str);
+    let other = (!suggested.clone().any(|effort| effort == chosen)).then_some(chosen);
+    let efforts = suggested
+        .chain(other)
+        .map(|effort| Choice::new(effort, effort));
     let BrainCommands(set_agent, set_model, set_effort) = commands;
     let control = |kind, name: Sentence, command, chosen: &str, choices| Control {
         host,
@@ -197,7 +202,7 @@ fn brain_controls(
         PlaceControl::Effort,
         Sentence::Effort,
         set_effort,
-        brain.effort.id(),
+        chosen,
         efforts.collect(),
     );
     vec![
@@ -241,6 +246,7 @@ fn composer_controls(state: &AppState, host: ControlHost, composer: &Composer) -
         && let Some(brain) = place.brain()
     {
         controls.extend(brain_controls(
+            state,
             host,
             &state.agents_at(&place),
             brain,
@@ -260,6 +266,7 @@ fn default_controls(state: &AppState) -> Vec<Control> {
         return Vec::new();
     };
     brain_controls(
+        state,
         ControlHost::Settings,
         state.computers.own_agents(),
         &brain,

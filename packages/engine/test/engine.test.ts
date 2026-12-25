@@ -16,7 +16,7 @@ import { Intervention, OperatorMessage, ParentTarget } from "@usine/core/attempt
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptContext, AttemptId, AttemptTask } from "@usine/core/attempt";
 import { AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
 import {
@@ -103,7 +103,7 @@ describe("durable run engine", () => {
               brain: BrainSpec.make({
                 harness: Harness.make("codex"),
                 model: ModelId.make("gpt-5.6-terra"),
-                effort: "medium",
+                effort: Effort.make("medium"),
               }),
             }),
           });

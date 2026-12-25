@@ -45,11 +45,11 @@ fn name(rt: &Runtime<AppState>, key: &str) -> Value {
     accessibility_node(rt, key)["name"].clone()
 }
 
-fn brain(harness: &str, model: &str, effort: Effort) -> BrainSpec {
+fn brain(harness: &str, model: &str, effort: &str) -> BrainSpec {
     BrainSpec {
         harness: harness.to_owned(),
         model: model.to_owned(),
-        effort,
+        effort: Effort::new(effort).expect("an effort"),
     }
 }
 
@@ -102,10 +102,40 @@ fn a_message_runs_at_the_chosen_place_with_its_agent_model_and_effort() {
     });
     let chosen = PlaceChoice::Computer {
         computer: "laptop".to_owned(),
-        brain: brain("codex", "gpt-6-astra", Effort::XHigh),
+        brain: brain("codex", "gpt-6-astra", "xhigh"),
     };
     assert_eq!(place, Some(Some(chosen)));
     assert_eq!(rt.paint_keep_mismatches(), 0);
+}
+
+/// Catches an effort that the instance doesn't suggest and that a reply on another model loses, such
+/// as one that the member typed in `config.json`.
+#[test]
+fn a_reply_keeps_an_effort_that_the_instance_does_not_suggest() {
+    let (mut rt, mut rx) = mount_scene("conversations-usage-limit", SIZE, |state| {
+        let conversation = state.active_conversation.as_mut().expect("conversation");
+        let Place::Computer { brain, .. } = &mut conversation.conversation.place else {
+            panic!("a conversation on a computer");
+        };
+        brain.effort = Effort::new("ultra").expect("an effort");
+    });
+    while rx.try_recv().is_ok() {}
+    click(&mut rt, "conv-effort");
+    assert_eq!(name(&rt, "low"), json!("low"));
+    assert_eq!(name(&rt, "ultra"), json!("ultra"));
+    rt.key(KeyEvent::from(Key::Escape));
+    frame(&mut rt);
+    click(&mut rt, "conv-model");
+    click(&mut rt, "claude-sonnet-5-6");
+    rt.state.composer_input.text = "Go on".to_owned();
+    frame(&mut rt);
+    click(&mut rt, "conv-send-btn");
+    let place = sent(&mut rx).into_iter().find_map(|command| match command {
+        AppCommand::SendConversationMessage { place, .. } => place,
+        _ => None,
+    });
+    let expected = brain("claude", "claude-sonnet-5-6", "ultra");
+    assert_eq!(place.as_ref().and_then(PlaceChoice::brain), Some(&expected));
 }
 
 /// Catches a new conversation that ignores the switch or its defaults, and one that moves to this
@@ -118,7 +148,7 @@ fn a_new_conversation_starts_here_only_with_the_switch_on() {
             let settings = &mut state.computers.this.settings;
             settings.agent = Some("claude".to_owned());
             settings.model = Some("claude-sonnet-5-6".to_owned());
-            settings.effort = Some(Effort::Low);
+            settings.effort = Effort::new("low");
             if !enabled {
                 // The instance still lists the computer of a switch that is off now.
                 let laptop = computer("laptop", "MacBook Pro", false, vec![claude()]);
@@ -132,7 +162,7 @@ fn a_new_conversation_starts_here_only_with_the_switch_on() {
     assert_eq!(starts(false), PlaceChoice::Instance);
     let here = PlaceChoice::Computer {
         computer: "laptop".to_owned(),
-        brain: brain("claude", "claude-sonnet-5-6", Effort::Low),
+        brain: brain("claude", "claude-sonnet-5-6", "low"),
     };
     assert_eq!(starts(true), here);
 }
@@ -239,7 +269,7 @@ fn a_failed_turn_runs_again_where_it_ran_or_on_the_instance() {
     };
     assert_eq!((turn.as_str(), computer.as_str()), ("turn-2", "laptop"));
     assert_eq!(body, &json!("Which worker runs #142 now?"));
-    assert_eq!(brain.effort, Effort::High);
+    assert_eq!(brain.effort.as_str(), "high");
 
     let failed = BackendEvent::TurnActionFinished {
         conversation_id: rt.state.conversations[0].conversation.id.clone(),

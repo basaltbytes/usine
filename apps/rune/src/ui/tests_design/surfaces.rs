@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use rune::color::srgb_decode;
+use rune::render::{Instance, KIND_GLYPH};
 use rune::{Color, ElementInfo, Key, KeyEvent, Runtime};
 
 use super::{SIZES, ancestors, keyed, mount_scene};
@@ -90,25 +91,31 @@ fn lit_fill(rt: &Runtime<AppState>, el: &ElementInfo) -> Color {
     let drawn = rt.instances.iter().find(|inst| {
         inst.params[1] == rune::render::KIND_RECT && inst.fill[3] > 0.0 && same_box(inst.rect)
     });
-    drawn.map_or(el.fill, |inst| {
-        let [r, g, b, a] = inst.fill;
-        let [r, g, b] = [r, g, b].map(|channel| srgb_decode(channel / a));
-        Color { r, g, b, a }
-    })
+    drawn.map_or(el.fill, drawn_color)
+}
+
+/// The color of a drawn shape or glyph.
+fn drawn_color(inst: &Instance) -> Color {
+    let [r, g, b, a] = inst.fill;
+    let [r, g, b] = [r, g, b].map(|channel| srgb_decode(channel / a));
+    Color { r, g, b, a }
+}
+
+/// The color that `el` draws its text on.
+fn ground(rt: &Runtime<AppState>, elements: &[ElementInfo], el: &ElementInfo) -> Color {
+    let mut fills = vec![lit_fill(rt, el)];
+    fills.extend(ancestors(elements, el).map(|i| lit_fill(rt, &elements[i])));
+    let canvas = rt.state.theme.colors.canvas;
+    fills
+        .into_iter()
+        .rfold(canvas, |ground, fill| painted(fill, ground))
 }
 
 fn check_ink(rt: &Runtime<AppState>, elements: &[ElementInfo], el: &ElementInfo, context: &str) {
     let (Some(ink), Some(words)) = (el.text_color, words(el)) else {
         return;
     };
-    let mut fills = vec![lit_fill(rt, el)];
-    fills.extend(ancestors(elements, el).map(|i| lit_fill(rt, &elements[i])));
-    let ground = fills
-        .into_iter()
-        .rfold(rt.state.theme.colors.canvas, |ground, fill| {
-            painted(fill, ground)
-        });
-    let ratio = contrast(ink, ground);
+    let ratio = contrast(ink, ground(rt, elements, el));
     assert!(
         ratio >= TEXT_CONTRAST,
         "{context}: {words:?} reads at {ratio:.2} in {}",
@@ -213,6 +220,37 @@ fn all_scenes_take_every_theme() {
                 check_lit_inks(&mut rt, &context, seen);
             }
         }
+    }
+}
+
+/// Catches colored or dim terminal output that is hard to read. An element reports only the color
+/// of its text without a style, so this reads the color of each glyph.
+#[test]
+fn terminal_output_reads_in_every_theme() {
+    let (mut rt, _rx) = mount_scene("run-ansi-output", SIZES[0], |_| {});
+    for theme in first_party() {
+        rt.update(|state, tx| assert!(state.choose_theme(theme.id(), tx)));
+        rt.frame(1.0 / 60.0);
+        let elements = rt.elements();
+        let output = elements.iter().find(|el| {
+            let text = el.text.as_deref();
+            text.is_some_and(|text| text.contains("truecolor"))
+        });
+        let output = output.expect("terminal output");
+        let ground = ground(&rt, &elements, output);
+        let paint = rt
+            .paint_subtree_at_scale(&output.path, 1.0)
+            .expect("the paint of the output");
+        let mut glyphs = paint.instances.iter().filter(|i| i.params[1] == KIND_GLYPH);
+        for word in output.text.iter().flat_map(|text| text.split_whitespace()) {
+            for _ in word.chars() {
+                let ink = drawn_color(glyphs.next().expect("a glyph for each character"));
+                let ratio = contrast(painted(ink, ground), ground);
+                let context = format!("{word} in {}", theme.id());
+                assert!(ratio >= TEXT_CONTRAST, "{context} reads at {ratio:.2}");
+            }
+        }
+        assert!(glyphs.next().is_none(), "a glyph without a character");
     }
 }
 

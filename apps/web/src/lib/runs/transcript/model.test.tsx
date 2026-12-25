@@ -3,7 +3,7 @@ import { BillingPool } from "@usine/core/agent/pool";
 import type { ReactNode } from "react";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
   ChildSession,
@@ -113,7 +113,7 @@ const attemptId = AttemptId.make("attempt-31");
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5"),
-  effort: "high",
+  effort: Effort.make("high"),
 });
 
 const liveAttempt = AttemptView.make({

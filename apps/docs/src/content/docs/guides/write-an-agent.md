@@ -14,7 +14,7 @@ Create an instance-level agent that loops can reference for repository work.
 ## Procedure
 
 1. Open **Instance > Agents**, select **New agent**, enter a kebab-case name such as `developer`, and select **Continue**.
-2. Choose a harness, model ID, and reasoning effort (for example, **Codex**, `gpt-6-astra`, and `medium`). Pi model IDs use the `provider/model` format.
+2. Choose a harness, model ID, and reasoning effort (for example, **Codex**, `gpt-6-astra`, and `medium`). Pi model IDs use the `provider/model` format. The effort field suggests common values and accepts any other value that the harness supports.
 3. Enter standing instructions in the persona field:
 
    ```text

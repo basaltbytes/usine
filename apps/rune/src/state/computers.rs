@@ -110,8 +110,6 @@ pub struct ComputersState {
     pub removing: Option<String>,
     pub name_input: TextEdit,
     pub path_inputs: BTreeMap<String, TextEdit>,
-    /// Whether the app asks before it quits, because a conversation runs here.
-    pub quit_asked: bool,
 }
 
 impl ComputersState {
@@ -121,7 +119,6 @@ impl ComputersState {
             this: std::mem::take(&mut self.this),
             name_input: std::mem::take(&mut self.name_input),
             path_inputs: std::mem::take(&mut self.path_inputs),
-            quit_asked: self.quit_asked,
             ..Self::default()
         };
     }
@@ -177,7 +174,7 @@ impl ComputersState {
         let wish = BrainWish {
             harness: settings.agent.as_deref(),
             model: settings.model.as_deref(),
-            effort: settings.effort,
+            effort: settings.effort.clone(),
         };
         brain_on(self.own_agents(), wish)
     }
@@ -791,10 +788,8 @@ impl AppState {
         true
     }
 
-    /// Returns whether the app can quit now, or close its window, which quits it. It asks first while
-    /// a conversation runs here.
-    pub fn can_quit(&mut self) -> bool {
-        self.computers.quit_asked = self.computers.this.open_turns > 0;
-        !self.computers.quit_asked
+    /// Whether a conversation runs on this computer, for any connection. It stops with the app.
+    pub(crate) fn conversation_runs_here(&self) -> bool {
+        self.computers.this.open_turns > 0
     }
 }

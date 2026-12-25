@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
   ChildSession,
@@ -24,7 +24,7 @@ const child = (id: string) =>
     brain: BrainSpec.make({
       harness: Harness.make("pi"),
       model: ModelId.make("openai/model"),
-      effort: "high",
+      effort: Effort.make("high"),
     }),
   });
 const first = child("first");

@@ -1,6 +1,6 @@
 import { agentLabel } from "@usine/api/computer/agents";
 import { sentence } from "@usine/api/computer/sentences";
-import { type BrainSpec, EFFORTS } from "@usine/core/agent/brain";
+import { type BrainSpec, Effort } from "@usine/core/agent/brain";
 import { instancePlace } from "@usine/core/computer";
 import {
   Select,
@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import type { Places } from "~/hooks/use-places";
+import { useSuggestedEfforts } from "~/lib/configuration/capabilities";
 import {
   brainOn,
   type Computer,
@@ -77,8 +78,6 @@ const Control = ({ label, value, choices, disabled, choose }: ControlProps) => (
   </Select>
 );
 
-const efforts = EFFORTS.map((effort) => ({ value: effort, label: effort }));
-
 type BrainControlsProps = {
   readonly computer: Computer;
   readonly brain: BrainSpec;
@@ -88,6 +87,9 @@ type BrainControlsProps = {
 
 /** The agent, model, and effort of a computer, from its last report. */
 const BrainControls = ({ computer, brain, disabled, change }: BrainControlsProps) => {
+  const suggested = useSuggestedEfforts();
+  // The chosen effort can be any text that its harness understands.
+  const efforts = suggested.includes(brain.effort) ? suggested : [...suggested, brain.effort];
   const agents = runnableAgents(computer);
   const models = agents.find(({ harness }) => harness === brain.harness)?.models ?? [];
   const set = (next: Parameters<typeof brainOn>[1]) => {
@@ -121,12 +123,9 @@ const BrainControls = ({ computer, brain, disabled, change }: BrainControlsProps
       <Control
         label={sentence("effort")}
         value={brain.effort}
-        choices={efforts}
+        choices={efforts.map((effort) => ({ value: effort, label: effort }))}
         disabled={disabled}
-        choose={(next) => {
-          const effort = EFFORTS.find((id) => id === next);
-          if (effort !== undefined) set({ effort });
-        }}
+        choose={(effort) => set({ effort: Effort.make(effort) })}
       />
     </>
   );

@@ -147,6 +147,7 @@ impl ConversationUiState {
 
 impl AppState {
     pub fn on_window_focus(&mut self, focused: bool, _: &mut rune::Tx) {
+        self.notifier.window_focused = focused;
         if focused && self.shows_conversations() {
             self.send(AppCommand::RefreshConversations);
         }

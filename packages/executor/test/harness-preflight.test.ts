@@ -5,7 +5,7 @@ import { RemoteShell } from "@usine/agents/child-host";
 import { Harnesses, harnessesLive } from "@usine/agents/harness/node";
 import type { ChildHost } from "@usine/agents/child-host";
 import { HostLoginLock } from "@usine/agents/runtime";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { MachineId, WorkerName } from "@usine/core/worker";
 import { Deferred, Effect, Fiber, Layer, Option, Redacted, Sink, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -27,7 +27,7 @@ const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }):
 const claude = BrainSpec.make({
   harness: Harness.make("claude"),
   model: ModelId.make("sonnet"),
-  effort: "low",
+  effort: Effort.make("low"),
 });
 const host = RemoteShell.make({
   ssh: { command: "ssh", args: ["-o", "BatchMode=yes"] },
@@ -160,7 +160,7 @@ describe("harness readiness on a Worker", () => {
       const codex = BrainSpec.make({
         harness: Harness.make("codex"),
         model: ModelId.make("gpt-5.6-sol"),
-        effort: "low",
+        effort: Effort.make("low"),
       });
       const models = HarnessModels.make({
         harness: claude.harness,

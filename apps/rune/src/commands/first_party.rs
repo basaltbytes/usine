@@ -4,6 +4,7 @@ use rune::{Chord, ChordKey, ChordMod, Tx};
 use usine_rune_core::commands::AppCommand;
 
 use super::{Command, CommandId, CommandScope, PageTarget, Section, Target, ids, pages};
+use crate::menu_bar::PLACE;
 use crate::state::{AppState, ConversationFilter, ScopeFilter};
 use crate::ui::components::open_external_url;
 use crate::ui::conversations::menu::{FILTER_LABEL, scope_filters};
@@ -81,6 +82,33 @@ fn actions() -> Vec<Command> {
                 title.into()
             })
             .available(AppState::supports_app_badge),
+        Command::new(ids::MENU_BAR_TOGGLE, "", |s, _| s.toggle_menu_bar()).titled(|s| {
+            if s.menu_bar_on() {
+                format!("Hide from {PLACE}").into()
+            } else {
+                format!("Show in {PLACE}").into()
+            }
+        }),
+        Command::new(ids::LOGIN_ITEM_TOGGLE, "", |s, _| s.toggle_login_item())
+            .titled(|s| {
+                let title = if s.opens_at_login() {
+                    "Don't open at login"
+                } else {
+                    "Open at login"
+                };
+                title.into()
+            })
+            .available(AppState::can_open_at_login),
+        Command::new(ids::WINDOW_SHOW, "", |s, _| s.show_window(None))
+            .unlisted()
+            .when(|_, _| true),
+        Command::on_target(ids::NEED_OPEN, AppState::open_need).when(no_surface_over_page),
+        Command::new(ids::APP_QUIT, "Quit usine", AppState::quit)
+            .chord(primary('q'))
+            .when(|_, _| true),
+        Command::new(ids::APP_KEEP_RUNNING, "Keep usine running", |s, _| s.stay())
+            .available(AppState::asks_to_quit)
+            .when(|_, _| true),
         Command::on_target(ids::THEME_SELECT, |s, id, tx| s.choose_theme(id, tx))
             .subtitle("Theme")
             .targets(|s| {
@@ -295,7 +323,6 @@ fn page_commands() -> Vec<Command> {
         (ids::SESSION_SEND, None),
         (ids::SESSION_PAUSE, None),
         (ids::SESSION_RELEASE, None),
-        (ids::NEED_APPROVE, Optional),
         (ids::NEED_CANCEL, Optional),
         (ids::NEED_RESET_BUDGET, Optional),
         (ids::NEED_DISMISS, Optional),
@@ -322,5 +349,7 @@ fn page_commands() -> Vec<Command> {
     let others = others
         .into_iter()
         .map(|(id, target)| Command::on_page(id, target));
-    std::iter::once(save).chain(others).collect()
+    let approve =
+        Command::on_page(ids::NEED_APPROVE, Optional).off_page(|s, entry, _| s.approve_need(entry));
+    [save, approve].into_iter().chain(others).collect()
 }

@@ -389,7 +389,7 @@ impl RuntimeActor {
             ComputerCommand::SetDefaults(brain) => self.change_computer(move |settings| {
                 settings.agent = Some(brain.harness.clone());
                 settings.model = Some(brain.model.clone());
-                settings.effort = Some(brain.effort);
+                settings.effort = Some(brain.effort.clone());
             }),
             ComputerCommand::SetPath { harness, path } => {
                 let saved = self.save_action("Save the path of an agent", |config| {

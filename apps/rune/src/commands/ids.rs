@@ -24,6 +24,9 @@ ids! {
     CONFIG_RELOAD = "config.reload";
     SETTINGS_OPEN = "settings.open";
     APP_BADGE_TOGGLE = "app-badge.toggle";
+    MENU_BAR_TOGGLE = "menu-bar.toggle";
+    LOGIN_ITEM_TOGGLE = "login-item.toggle";
+    WINDOW_SHOW = "window.show";
     APP_QUIT = "app.quit";
     APP_KEEP_RUNNING = "app.keep-running";
     THEME_SELECT = "theme.select";
@@ -124,6 +127,7 @@ ids! {
     SESSION_SEND = "session.send";
     SESSION_PAUSE = "session.pause";
     SESSION_RELEASE = "session.release";
+    NEED_OPEN = "need.open";
     NEED_APPROVE = "need.approve";
     NEED_CANCEL = "need.cancel";
     NEED_RESET_BUDGET = "need.reset-budget";

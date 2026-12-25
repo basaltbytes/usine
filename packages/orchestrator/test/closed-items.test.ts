@@ -21,7 +21,7 @@ import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
 import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
-import { Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { QuestionFailure } from "@usine/core/attempt/failure";
 import { CycleLimit } from "@usine/core/cycle-budget";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -79,7 +79,7 @@ const developer = AgentFile.make({
   name: AgentName.make("developer"),
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-6-astra"),
-  effort: "medium",
+  effort: Effort.make("medium"),
   persona: AgentPersona.make("Work on the Item."),
 });
 const startDev = (approval: "none" | "required") =>

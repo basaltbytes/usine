@@ -1,7 +1,7 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { catalog } from "@usine/agents/harness";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { openai, opencodeGo } from "@usine/core/agent/provider";
 import { Option, Redacted } from "effect";
 import { machineCredentialRoute, provisionedApiKey } from "../../src/ssh/api-keys.ts";
@@ -13,7 +13,11 @@ const OPENAI_KEY = "sk-proj-openai-for-api-key-tests";
 const GO_KEY = "go-key-for-api-key-tests";
 
 const opencodeBrain = (model: string) =>
-  BrainSpec.make({ harness: Harness.make("opencode"), model: ModelId.make(model), effort: "low" });
+  BrainSpec.make({
+    harness: Harness.make("opencode"),
+    model: ModelId.make(model),
+    effort: Effort.make("low"),
+  });
 
 /** A provisioned Worker whose provisioner sets `apiKeys`, behind a Gateway that holds `llmProviders`. */
 const provisioned = (

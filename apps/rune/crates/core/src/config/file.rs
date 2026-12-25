@@ -19,7 +19,7 @@ use super::{
 };
 
 /// The top-level keys that the app writes.
-const APP_KEYS: [&str; 10] = [
+const APP_KEYS: [&str; 11] = [
     "instance_dir",
     "recent_instances",
     FOLDED_LANES,
@@ -29,6 +29,7 @@ const APP_KEYS: [&str; 10] = [
     "update_channel",
     "app_badge",
     "harnesses",
+    "menu_bar",
     "theme",
 ];
 const CONNECTIONS: &str = "connections";
@@ -521,6 +522,7 @@ fn parse(document: &Document) -> (PersistedConfig, Unread) {
         update_channel: reader.key("update_channel", "`stable` or `next`"),
         app_badge: reader.key("app_badge", "`true` or `false`"),
         harnesses: reader.key("harnesses", "an object with an agent's `path`"),
+        menu_bar: reader.key("menu_bar", "`true` or `false`"),
         theme: reader.key("theme", "a string"),
         operator: OperatorConfig::default(),
     };

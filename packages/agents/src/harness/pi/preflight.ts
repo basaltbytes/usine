@@ -42,7 +42,7 @@ const check = Effect.fn("PiRuntime.check")(function* (brain: BrainSpec, target: 
         if (result._tag !== "Started")
           return yield* loginUnavailable(
             brain,
-            `Pi child model "${brain.model}" is unavailable, doesn't support effort ${brain.effort}, or has no supported credential (API key or openai-codex ChatGPT login)`,
+            `Pi child model "${brain.model}" is unavailable or has no supported credential (API key or openai-codex ChatGPT login)`,
           );
       }),
   );

@@ -1,7 +1,7 @@
 // @module-tag timing
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessModels } from "@usine/core/agent/capability";
 import { anthropic, openai } from "@usine/core/agent/provider";
 import { AttemptId } from "@usine/core/attempt";
@@ -392,7 +392,7 @@ it.live("requires container isolation before enabling machine reuse", () => {
   const decision = BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make("gpt-5.6-sol"),
-    effort: "low",
+    effort: Effort.make("low"),
   });
   return Effect.gen(function* () {
     const machines = yield* WorkerMachines;

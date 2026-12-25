@@ -1,7 +1,7 @@
 import { Harness } from "@usine/core/agent/brain";
 import { Effect, Option, Schema } from "effect";
 import { ModelListParams, ModelListResponse } from "../../protocol/codex/codex.ts";
-import { UnknownModelError, UnsupportedEffortError } from "../../runtime.ts";
+import { UnknownModelError } from "../../runtime.ts";
 import type { SessionSpec } from "../contract.ts";
 import { type CodexClient, type CodexConnection, operationError } from "./connection.ts";
 import { decodeResponse } from "./codec.ts";
@@ -68,11 +68,11 @@ export const codexModelNames = (models: ReadonlyArray<CodexModel>): ReadonlyArra
   models.flatMap(({ id, model }) => [id, model]);
 
 /**
- * Checks the brain of `spec` against the app server's model catalog. Returns the reasoning effort
- * to send for the model, and fails for a model or effort that Codex doesn't offer. An empty catalog,
- * such as after a failed catalog request, skips both checks with a warning. `cliVersion` is
- * the version that `initializeCodex` returned; the unknown-model error names it. That error lists the
- * models that Codex shows, and its log entry also lists the hidden ones.
+ * Checks the model of `spec` against the app server's model catalog, and fails for a model that
+ * Codex doesn't offer. An empty catalog, such as after a failed catalog request, skips the check with
+ * a warning. `cliVersion` is the version that `initializeCodex` returned; the unknown-model error
+ * names it. That error lists the models that Codex shows, and its log entry also lists the hidden
+ * ones.
  */
 export const checkCodexModel = Effect.fn("Codex.checkModel")(function* (
   connection: CodexConnection,
@@ -82,18 +82,14 @@ export const checkCodexModel = Effect.fn("Codex.checkModel")(function* (
 ) {
   const models = yield* listCodexModels(connection, client);
   const requestedModel = spec.session.brain.model;
-  const effort = spec.session.brain.effort === "off" ? "none" : spec.session.brain.effort;
   if (models.length === 0) {
-    yield* Effect.logWarning(
-      "Codex listed no models; launching without the model and effort checks",
-      { model: requestedModel, effort, cliVersion: Option.getOrNull(cliVersion) },
-    );
-    return effort;
+    yield* Effect.logWarning("Codex listed no models; launching without the model check", {
+      model: requestedModel,
+      cliVersion: Option.getOrNull(cliVersion),
+    });
+    return;
   }
-  const catalogModel = models.find(
-    (model) => model.id === requestedModel || model.model === requestedModel,
-  );
-  if (catalogModel === undefined) {
+  if (!models.some(({ id, model }) => id === requestedModel || model === requestedModel)) {
     const offered = models.filter(({ hidden }) => hidden !== true).map(({ id }) => id);
     yield* Effect.logError("Codex rejected an unknown model", {
       model: requestedModel,
@@ -111,23 +107,4 @@ export const checkCodexModel = Effect.fn("Codex.checkModel")(function* (
       message: `${release} has no model "${requestedModel}". Offered models: ${offered.length > 0 ? offered.join(", ") : "none"}.`,
     });
   }
-  const supportedEfforts = catalogModel.supportedReasoningEfforts;
-  if (
-    supportedEfforts !== undefined &&
-    supportedEfforts.length > 0 &&
-    !supportedEfforts.some((option) => option.reasoningEffort === effort)
-  ) {
-    yield* Effect.logError("Codex rejected an unsupported effort", {
-      effort: spec.session.brain.effort,
-      model: requestedModel,
-      supported: supportedEfforts.map((option) => option.reasoningEffort),
-    });
-    return yield* UnsupportedEffortError.make({
-      harness: Harness.make("codex"),
-      model: requestedModel,
-      effort: spec.session.brain.effort,
-      message: `Codex model "${requestedModel}" doesn't support effort ${effort}`,
-    });
-  }
-  return effort;
 });

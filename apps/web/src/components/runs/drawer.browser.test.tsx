@@ -15,7 +15,7 @@ import { TranscriptEventView, TranscriptPageCursor } from "@usine/api/transcript
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { ItemRef, ItemKey, PullRequestNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { SalvageRetained } from "@usine/core/attempt/salvage";
@@ -108,7 +108,7 @@ const run = RunView.make({
   agentBrain: BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make("test-model"),
-    effort: "high",
+    effort: Effort.make("high"),
   }),
   id: runId,
   itemKey: ItemKey.make("github:resolution/project:1"),
@@ -129,7 +129,7 @@ const run = RunView.make({
       brain: BrainSpec.make({
         harness: Harness.make("codex"),
         model: ModelId.make("test"),
-        effort: "high",
+        effort: Effort.make("high"),
       }),
       task: AttemptTask.make("Complete the issue"),
       agent,

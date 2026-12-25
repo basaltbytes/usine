@@ -183,7 +183,8 @@ pub enum BackendEvent {
     },
     AttentionActionFinished {
         target: super::AttentionTarget,
-        success: bool,
+        /// Why the action failed. `None` when it succeeded.
+        error: Option<String>,
     },
     RunActionFinished {
         run_id: String,

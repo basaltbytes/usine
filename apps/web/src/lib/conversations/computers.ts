@@ -2,7 +2,7 @@ import type { ComputerView } from "@usine/api/computer";
 import type { AvailabilityView } from "@usine/api/computer/agents";
 import { sentence } from "@usine/api/computer/sentences";
 import type { ConversationStatusView, PlacePayload } from "@usine/api/conversation";
-import { BrainSpec, type Effort, type Harness } from "@usine/core/agent/brain";
+import { BrainSpec, Effort, type Harness } from "@usine/core/agent/brain";
 import {
   type ComputerId,
   type ComputerPlace,
@@ -70,7 +70,7 @@ export const brainOn = (
   return BrainSpec.make({
     harness: agent.harness,
     model: model.id,
-    effort: brain.effort ?? "medium",
+    effort: brain.effort ?? Effort.make("medium"),
   });
 };
 

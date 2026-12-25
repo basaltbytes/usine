@@ -1,5 +1,5 @@
 import { AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
   BackgroundWork,
@@ -23,7 +23,7 @@ const parent = ParentSession.make({
   brain: BrainSpec.make({
     harness: Harness.make("pi"),
     model: ModelId.make("openai/model"),
-    effort: "medium",
+    effort: Effort.make("medium"),
   }),
 });
 export const child = (id: string) =>

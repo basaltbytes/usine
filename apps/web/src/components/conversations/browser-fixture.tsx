@@ -5,6 +5,7 @@ import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import type { Locator } from "vitest/browser";
+import { capabilitiesJson } from "~/lib/configuration/capabilities-json";
 import { conversationServer, encodedResponse } from "~/lib/conversations/fixture";
 import { type Session, sessionQuery } from "~/lib/permissions";
 import { taskOverview } from "~/lib/tasks/fixture";
@@ -27,6 +28,7 @@ type Visit = {
 export const conversationBrowser = () => {
   let overview: FactoryOverview = taskOverview();
   const { server, fetch } = conversationServer(async (url) => {
+    if (url.pathname === "/api/configuration/capabilities") return Response.json(capabilitiesJson);
     const read = overviewViewAnswer(overview, url.pathname);
     return read === undefined
       ? encodedResponse(Schema.Array(Schema.Never), [])

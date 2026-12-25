@@ -1,7 +1,7 @@
 import type { ApiErrorCode, ApiErrorData } from "@usine/api/errors";
 import { GitHubUserId, ProjectScope } from "@usine/core/access";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   type AgentSessionEvent,
   type ContextUsage,
@@ -139,7 +139,7 @@ export const onLaptop = (member: TurnMember) =>
     brain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("gpt-6-astra"),
-      effort: "high",
+      effort: Effort.make("high"),
     }),
   });
 
@@ -151,7 +151,7 @@ const session = RoleSession.make({
   brain: BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("claude-sonnet-5-5"),
-    effort: "low",
+    effort: Effort.make("low"),
   }),
 });
 

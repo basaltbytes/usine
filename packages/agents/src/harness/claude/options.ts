@@ -20,7 +20,10 @@ export const processEnvironment = (
     ? { ...environment, CLAUDE_CODE_DISABLE_ATTACHMENTS: "1" }
     : { ...environment };
 
-/** The options that select the brain, checkout, and environment of every Claude Code launch. */
+/**
+ * The options that select the brain, checkout, and environment of every Claude Code launch. The
+ * effort `off` turns thinking off, because the SDK has no effort value for it.
+ */
 export const brainOptions = (
   spec: SessionSpec,
 ): Pick<
@@ -46,11 +49,7 @@ export const brainOptions = (
   };
   return effort === "off"
     ? { ...shared, thinking: { type: "disabled" } }
-    : {
-        ...shared,
-        effort: effort === "minimal" ? "low" : effort,
-        thinking: { type: "adaptive" },
-      };
+    : { ...shared, effort, thinking: { type: "adaptive" } };
 };
 
 /** Claude Code's tools that read and search files, which a role that keeps only `read` tools lists. */

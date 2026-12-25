@@ -1,12 +1,11 @@
 import { type BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { ModelProvider } from "@usine/core/agent/provider";
 import { Effect, Option } from "effect";
-import { PoolUnavailableError, UnknownModelError, UnsupportedEffortError } from "../../runtime.ts";
+import { PoolUnavailableError, UnknownModelError } from "../../runtime.ts";
 import type { ModelChoice } from "../harness.ts";
 import { apiKeys } from "../pool.ts";
 import { type OpenCodeApi, query } from "./api.ts";
 import { Models } from "./codec.ts";
-import { effortVariant } from "./config.ts";
 import { opencode } from "./descriptor.ts";
 
 /**
@@ -71,9 +70,9 @@ export const listedModel = (listed: ListedModels, choice: ModelChoice) =>
 
 /**
  * Checks `brain` against `listed`, the models that OpenCode lists for `choice`'s provider. Returns
- * the session's model with the reasoning variant for its effort. Fails with `UnknownModelError` for
- * a model that OpenCode doesn't list, `PoolUnavailableError` for one that it turned off, and
- * `UnsupportedEffortError` for an effort that it has no variant for.
+ * the session's model with the brain's effort as its variant ID, which OpenCode interprets. Fails
+ * with `UnknownModelError` for a model that OpenCode doesn't list, and `PoolUnavailableError` for one
+ * that it turned off.
  */
 export const checkListedModel = Effect.fn("OpenCode.checkListedModel")(function* (
   listed: ListedModels,
@@ -107,21 +106,7 @@ export const checkListedModel = Effect.fn("OpenCode.checkListedModel")(function*
       message: `OpenCode on the worker lists the model "${choice.model}" for the ${provider} provider but turned it off. Check the worker's OpenCode configuration and the provider's credential.`,
     });
   }
-  const variant = effortVariant(brain.effort);
-  if (!model.variants.some(({ id }) => id === variant)) {
-    yield* Effect.logError("OpenCode has no variant for the brain's effort", {
-      model: brain.model,
-      effort: brain.effort,
-      variants: model.variants.map(({ id }) => id).join(","),
-    });
-    return yield* UnsupportedEffortError.make({
-      harness: Harness.make("opencode"),
-      model: brain.model,
-      effort: brain.effort,
-      message: `OpenCode model "${brain.model}" has no variant for effort ${brain.effort}; it offers ${model.variants.map(({ id }) => id).join(", ") || "none"}`,
-    });
-  }
-  return { providerID: provider, id: choice.model, variant };
+  return { providerID: provider, id: choice.model, variant: brain.effort };
 });
 
 /** Checks `brain` as `checkListedModel` does, against the models that OpenCode lists in `cwd`. */

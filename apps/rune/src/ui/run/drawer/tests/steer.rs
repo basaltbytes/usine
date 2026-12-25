@@ -175,7 +175,7 @@ fn a_message_from_a_run_goes_to_the_only_place_that_runs_it() {
         brain: BrainSpec {
             harness: "claude".to_owned(),
             model: "claude-opus-5-6".to_owned(),
-            effort: Effort::Medium,
+            effort: Effort::default(),
         },
     };
     assert_eq!(place, Some(Some(laptop)));

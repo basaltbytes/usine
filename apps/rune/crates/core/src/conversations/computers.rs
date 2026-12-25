@@ -142,7 +142,7 @@ pub fn instance_detail(status: Option<&ConversationStatusView>) -> PlaceDetail {
 }
 
 /// The agent, model, and effort that a member asks for. Each part can be open.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct BrainWish<'a> {
     pub harness: Option<&'a str>,
     pub model: Option<&'a str>,
@@ -154,7 +154,7 @@ impl<'a> From<&'a BrainSpec> for BrainWish<'a> {
         Self {
             harness: Some(&brain.harness),
             model: Some(&brain.model),
-            effort: Some(brain.effort),
+            effort: Some(brain.effort.clone()),
         }
     }
 }
@@ -318,7 +318,7 @@ pub fn connection_line<Tz: TimeZone>(computer: &ComputerView, now: &DateTime<Tz>
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
-    use serde_json::Value;
+    use serde_json::{Value, json};
 
     use super::*;
 
@@ -371,7 +371,7 @@ mod tests {
         BrainSpec {
             harness: "claude".to_owned(),
             model: "claude-opus-5-6".to_owned(),
-            effort: Effort::High,
+            effort: Effort::new("high").expect("an effort"),
         }
     }
 
@@ -446,15 +446,20 @@ mod tests {
         assert_eq!(Sentence::AgentCodex as usize + 1, raw.len());
     }
 
-    /// Catches a value that no agent has: a message with it is refused.
+    /// Catches an effort of one harness that another value replaces, and a value that the instance
+    /// refuses with the whole message.
     #[test]
-    fn reads_an_unknown_effort_as_the_default() {
-        let read = |json: &str| serde_json::from_str::<Effort>(json).expect("an effort");
-        assert_eq!(read(r#""xhigh""#), Effort::XHigh);
-        assert_eq!(read(r#""turbo""#), Effort::Medium);
-        assert_eq!(read("3"), Effort::Medium);
-        let json = serde_json::to_string(&Effort::XHigh).expect("json");
-        assert_eq!(json, r#""xhigh""#);
+    fn keeps_any_effort_that_the_instance_accepts() {
+        let read = |json: Value| serde_json::from_value::<Effort>(json).expect("an effort");
+        let longest = "é".repeat(64);
+        for kept in ["xhigh", "Ultra think", &longest] {
+            assert_eq!(read(json!(kept)).as_str(), kept);
+            assert_eq!(json!(read(json!(kept))), json!(kept));
+        }
+        assert_eq!(read(json!(" high ")).as_str(), "high");
+        for refused in [json!("  "), json!("é".repeat(65)), json!(3)] {
+            assert_eq!(read(refused), Effort::default());
+        }
     }
 
     /// Catches a choice of an agent that can't run, and a line that isn't the chosen agent's.
@@ -526,10 +531,10 @@ mod tests {
                 effort,
             };
             let brain = brain_on(&reports, wish).expect("a brain");
-            [brain.harness, brain.model, brain.effort.id().to_owned()]
+            [brain.harness, brain.model, brain.effort.as_str().to_owned()]
         };
         assert_eq!(
-            on("claude", "sonnet", Some(Effort::High)),
+            on("claude", "sonnet", Effort::new("high")),
             ["claude", "sonnet", "high"]
         );
         assert_eq!(on("codex", "sonnet", None), ["codex", "gpt", "medium"]);

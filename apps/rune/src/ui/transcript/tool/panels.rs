@@ -1,6 +1,6 @@
 use super::DisclosureScope;
 use crate::state::{AppState, DisclosureState};
-use crate::theme::{UsineTheme, icons, rgb, tone_border};
+use crate::theme::{UsineTheme, icons, ink_over, painted, rgb, tone_border};
 use crate::ui::components::code_lines::{HunkLine, diff_spans, prefixed_code, syntax_theme};
 use crate::ui::components::{inset_header_corners, surface_card};
 use rune::{Color, El, Span, Tx, col, icon, rich, row, text};
@@ -171,11 +171,11 @@ pub(super) fn diff_panel_el(
         .child(body)
 }
 
-/// Maps an [`AnsiColor`] onto the themed terminal palette.
+/// Maps an [`AnsiColor`] onto the themed terminal palette, in shades that read as text.
 fn ansi_color(fg: AnsiColor, default_ink: Color, theme: &UsineTheme) -> Color {
     let c = &theme.colors;
-    match fg {
-        AnsiColor::Default => default_ink,
+    let color = match fg {
+        AnsiColor::Default => return default_ink,
         AnsiColor::Black => c.surface_hover,
         AnsiColor::Red | AnsiColor::BrightRed => c.run_failed,
         AnsiColor::Green | AnsiColor::BrightGreen => c.run_succeeded,
@@ -184,10 +184,17 @@ fn ansi_color(fg: AnsiColor, default_ink: Color, theme: &UsineTheme) -> Color {
         AnsiColor::Magenta | AnsiColor::BrightMagenta => c.accent,
         AnsiColor::Cyan | AnsiColor::BrightCyan => c.info,
         AnsiColor::White => c.text_secondary,
-        AnsiColor::BrightBlack => theme.detail_ink,
+        AnsiColor::BrightBlack => c.text_faint,
         AnsiColor::BrightWhite => c.text,
         AnsiColor::Rgb(r, g, b) => rgb(r, g, b),
-    }
+    };
+    theme.ink(color)
+}
+
+/// A weaker shade of `ink` that still reads on the canvas, the ground of a terminal panel.
+fn dim_ink(ink: Color, theme: &UsineTheme) -> Color {
+    let ground = theme.colors.canvas;
+    ink_over(painted(ink.alpha(0.62), ground), ground)
 }
 
 /// Converts ANSI terminal output into `(plain_text, spans)` using themed colors.
@@ -223,7 +230,7 @@ pub fn build_ansi_rich_content(
             }
             let mut color = ansi_color(fg, default_ink, theme);
             if dim {
-                color = color.alpha(0.62);
+                color = dim_ink(color, theme);
             }
             let mut span = Span::new(start, end).color(color);
             if bold {

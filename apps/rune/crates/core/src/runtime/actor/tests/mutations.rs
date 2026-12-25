@@ -3,7 +3,7 @@ use serde_json::json;
 use super::*;
 use crate::api::client::tests::{MockResponse, spawn_mock_http};
 use crate::api::types::{BrainSpec, CreateIssuePayload, Effort, PlaceChoice};
-use crate::commands::ConversationCreateOrigin;
+use crate::commands::{ConversationCreateOrigin, RunActionKind};
 
 pub(super) fn mutation_context(url: &str, sink: Arc<RecordingSink>) -> FetchCtx {
     FetchCtx {
@@ -194,8 +194,8 @@ async fn refused_and_offline_dismissals_release_the_entry_and_report_the_error()
         assert!(
             events.iter().any(|event| matches!(event,
                 BackendEvent::AttentionActionFinished {
-                    target: AttentionTarget::Entry(AttentionRef { id, revision }), success: false
-                } if id == "n" && revision == "v"
+                    target: AttentionTarget::Entry(AttentionRef { id, revision }), error: Some(error)
+                } if id == "n" && revision == "v" && error.contains(reason)
             )),
             "{events:?}"
         );
@@ -628,7 +628,7 @@ async fn a_message_carries_its_place_to_the_instance() {
         brain: BrainSpec {
             harness: "claude".into(),
             model: "opus".into(),
-            effort: Effort::XHigh,
+            effort: Effort::new("xhigh").expect("an effort"),
         },
     };
     let create = |place| AppCommand::CreateConversation {
@@ -683,5 +683,40 @@ async fn a_message_carries_its_place_to_the_instance() {
         let body: serde_json::Value = serde_json::from_str(&post.body).expect("JSON");
         let message = body.get("message").unwrap_or(&body);
         assert_eq!(message.get("place"), place.as_ref(), "{}", post.target);
+    }
+}
+
+/// Catches an error for a run that someone else approved, whose entry then stays, and another
+/// refusal that counts as an approval.
+#[tokio::test]
+async fn only_an_approval_of_a_run_that_no_longer_waits_counts_as_confirmed() {
+    let rejected = "run.operation_rejected";
+    for (action, code, confirmed) in [
+        (RunActionKind::Approve, rejected, true),
+        (RunActionKind::Cancel, rejected, false),
+        (RunActionKind::Approve, "access.denied", false),
+    ] {
+        let (url, _) = spawn_mock_http(move |_| {
+            MockResponse::json(409, &json!({ "code": code, "data": {}, "message": "No" }))
+        })
+        .await;
+        let sink = Arc::new(RecordingSink::new());
+        let case = format!("{action:?}, {code}");
+        let command = AppCommand::RunAction {
+            run_id: "run-12".into(),
+            action,
+        };
+        let plan = mutation_context(&url, sink.clone())
+            .execute_mutation(command, ActiveView::default())
+            .await;
+        assert_eq!(plan.attention, confirmed, "{case}");
+        let errors = sink.snapshot().into_iter().filter_map(|event| match event {
+            BackendEvent::RunActionFinished { run_id, error, .. } => Some((run_id, error)),
+            _ => None,
+        });
+        let errors: Vec<_> = errors.collect();
+        assert_eq!(errors.len(), 1, "{case}");
+        assert_eq!(errors[0].0, "run-12", "{case}");
+        assert_eq!(errors[0].1.is_none(), confirmed, "{case}");
     }
 }

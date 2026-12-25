@@ -18,7 +18,7 @@ import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { Trigger } from "@usine/config/stream";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
 import { BillingPool } from "@usine/core/agent/pool";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
   ChildSession,
@@ -86,7 +86,7 @@ export const repository = RepositoryName.make("basaltbytes/usine");
 const brain = BrainSpec.make({
   harness: Harness.make("claude"),
   model: ModelId.make("claude-opus"),
-  effort: "high",
+  effort: Effort.make("high"),
 });
 const developer = AgentFile.make({
   name: AgentName.make("developer"),

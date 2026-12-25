@@ -13,7 +13,7 @@ import {
   ChildSessionJournal,
 } from "@usine/agents/runtime";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ChildSession } from "@usine/core/agent/session";
 import { AttemptId } from "@usine/core/attempt";
 import {
@@ -82,7 +82,7 @@ it.live.skipIf(process.platform !== "linux")(
           brain: BrainSpec.make({
             harness: Harness.make("codex"),
             model: ModelId.make("test-model"),
-            effort: "off",
+            effort: Effort.make("off"),
           }),
         }),
         prompt: "Complete the task.",
@@ -314,7 +314,11 @@ describe.skipIf(process.platform !== "linux")("Claude container sessions (Linux 
               id: AgentSessionId.make("parent:claude-restart:child:1"),
               parentId: AgentSessionId.make("parent:claude-restart"),
               agent: AgentName.make("developer"),
-              brain: BrainSpec.make({ harness, model: ModelId.make("test-model"), effort: "off" }),
+              brain: BrainSpec.make({
+                harness,
+                model: ModelId.make("test-model"),
+                effort: Effort.make("off"),
+              }),
             }),
             prompt: "Complete the task.",
           });

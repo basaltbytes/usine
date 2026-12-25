@@ -65,7 +65,6 @@ import { RequestCredentialKind, RequestOperations } from "./auth/request.ts";
 import { ceilingAdmits } from "./auth/model.ts";
 import { OperatorToolCatalog } from "./mcp/tools.ts";
 import { mcpRoutes } from "./mcp/http.ts";
-import { EFFORTS } from "@usine/core/agent/brain";
 import { BillingPools } from "@usine/core/agent/pool";
 import { StreamCatalog } from "@usine/config/stream";
 import { type GitHubError, GitHubIdentity } from "@usine/github/identity";
@@ -136,6 +135,9 @@ const requireProjectRepository = (project: ProjectId, repository: RepositoryName
         : Effect.fail(apiError(RepositoryNotInProject, { project, repository }));
     }),
   );
+
+/** The efforts that the clients suggest. An agent can have any other. */
+const SUGGESTED_EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /** The groups whose operations act for a member, which a supervisor turn can't call. */
 const memberGroups: ReadonlySet<string> = new Set([
@@ -625,7 +627,7 @@ const handlers = HttpApiBuilder.group(
             harnesses: catalog.ids,
             harnessDetails: harnessPresentations,
             supervisorHarnesses: supervisorHarnesses(catalog),
-            efforts: EFFORTS,
+            efforts: SUGGESTED_EFFORTS,
             pools,
             formKinds,
             streams: streams.streams.map(streamView),

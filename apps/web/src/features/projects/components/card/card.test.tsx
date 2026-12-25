@@ -8,7 +8,7 @@ import { AccessContext } from "~/lib/permissions";
 import { CiHandoff } from "@usine/core/ci";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunLine } from "./run-line";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptNumber, AttemptId } from "@usine/core/attempt";
 import { AgentName } from "@usine/core/agent";
 import { ItemKey, PullRequestNumber, sourceItemKey } from "@usine/core/item";
@@ -82,7 +82,7 @@ void (<CardFrame needsYou={false} elevated />);
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-sol"),
-  effort: "high",
+  effort: Effort.make("high"),
 });
 
 const attempt = (number: number, message: string | null) =>

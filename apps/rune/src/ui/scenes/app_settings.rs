@@ -1,4 +1,6 @@
-//! Scenes of the dialog with the preferences of the app.
+//! Scenes of the dialog with the preferences of the app, and of the question before it quits.
+
+use rune::login_item::LoginItemStatus;
 
 use super::desktop::SCENE_NOW_MS;
 use super::seed_ready_base;
@@ -24,4 +26,35 @@ pub(super) fn focused(state: &mut AppState) {
     dialog(state);
     state.toggle_app_badge();
     rune::scene_focus("app-settings-app-badge", true);
+}
+
+pub(super) fn all(state: &mut AppState) {
+    dialog(state);
+    state.assume_login_item(LoginItemStatus::Disabled);
+}
+
+/// The user turned the app off in the settings of the system.
+pub(super) fn login_off_in_system(state: &mut AppState) {
+    all(state);
+    state.assume_login_item(LoginItemStatus::RequiresApproval);
+}
+
+/// A desktop such as GNOME, which has no place for the icon.
+pub(super) fn no_tray(state: &mut AppState) {
+    all(state);
+    state.assume_no_tray();
+}
+
+pub(super) fn quit_confirm(state: &mut AppState) {
+    seed_ready_base(state);
+    state.deterministic_now_ms = Some(SCENE_NOW_MS);
+    state.route = Route::Overview;
+    state.server.pid = Some(4190);
+    let running = &mut state.desk.running;
+    let mut second = running.clone();
+    for entry in &mut second {
+        entry.run.id = "run-143".to_owned();
+    }
+    running.extend(second);
+    state.ask_to_quit();
 }

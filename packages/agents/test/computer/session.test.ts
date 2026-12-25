@@ -3,7 +3,7 @@
 // @effect-diagnostics asyncFunction:off -- the scripted SDK speaks promises.
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
 import { jsonKey } from "@usine/core/json-key";
 import { WorkerName } from "@usine/core/worker";
@@ -28,7 +28,11 @@ import {
 import { HostLoginLock, WorkingDirectory } from "../../src/runtime.ts";
 
 const brainOf = (harness: string, model: string) =>
-  BrainSpec.make({ harness: Harness.make(harness), model: ModelId.make(model), effort: "medium" });
+  BrainSpec.make({
+    harness: Harness.make(harness),
+    model: ModelId.make(model),
+    effort: Effort.make("medium"),
+  });
 
 const seat = SupervisorSeat.make({
   host: LocalProcess.make(),

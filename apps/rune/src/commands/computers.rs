@@ -84,17 +84,6 @@ fn own_computer() -> Vec<Command> {
         })
         .subtitle(Sentence::Computers.text())
         .available(|s| s.computers.removing.is_some()),
-        Command::new(ids::APP_QUIT, "Quit Usine", |s, tx| {
-            // The dialog that asks before the app quits runs this command too.
-            if s.computers.quit_asked || s.can_quit() {
-                tx.quit();
-            }
-        }),
-        Command::new(ids::APP_KEEP_RUNNING, "Keep running", |s, _| {
-            s.computers.quit_asked = false;
-        })
-        .subtitle("A conversation is running on this computer")
-        .available(|s| s.computers.quit_asked),
     ]
 }
 
@@ -236,10 +225,11 @@ fn model_targets(agents: &[HarnessReport], harness: Option<&str>) -> Vec<Target>
     targets.collect()
 }
 
-fn effort_targets() -> Vec<Target> {
-    let targets = Effort::ALL.iter().map(|effort| Target {
-        id: effort.id().to_owned(),
-        title: labeled(Sentence::Effort, effort.id()),
+/// The efforts that the instance suggests.
+fn effort_targets(s: &AppState) -> Vec<Target> {
+    let targets = s.capabilities.efforts.iter().map(|effort| Target {
+        id: effort.clone(),
+        title: labeled(Sentence::Effort, effort),
     });
     targets.collect()
 }
@@ -269,12 +259,12 @@ fn defaults() -> Vec<Command> {
             model_targets(&runnable(s), agent.as_deref())
         }),
         Command::on_target(ids::COMPUTER_SET_EFFORT, |s, effort, _| {
-            let effort = Effort::parse(effort);
+            let effort = Effort::new(effort);
             effort.is_some_and(|effort| s.change_defaults(|brain| brain.effort = effort))
         })
         .subtitle(NEW_CONVERSATIONS)
         .available(available)
-        .targets(|_| effort_targets()),
+        .targets(effort_targets),
     ]
 }
 
@@ -332,13 +322,13 @@ fn composer() -> Vec<Command> {
             model_targets(&s.agents_at(&place), agent)
         }),
         Command::on_target(ids::CONVERSATION_SET_EFFORT, |s, effort, _| {
-            let effort = Effort::parse(effort);
+            let effort = Effort::new(effort);
             effort.is_some_and(|effort| s.change_brain(|brain| brain.effort = effort))
         })
         .subtitle(THIS_CONVERSATION)
         .section(Section::Page)
         .available(on_computer)
-        .targets(|_| effort_targets()),
+        .targets(effort_targets),
     ]
 }
 

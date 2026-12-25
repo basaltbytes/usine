@@ -24,6 +24,7 @@ fn is_document(scene: &str) -> bool {
         scene,
         "agent-detail"
             | "agent-detail-unsaved"
+            | "agent-detail-effort"
             | "worker-detail"
             | "editor-9"
             | "editor-99"

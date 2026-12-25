@@ -42,11 +42,17 @@ Use the `task-walkthrough`, `run-tools`, and `history` scenes to inspect syntax 
 
 The run page and drawer share reading positions, expanded transcript details, and unread counts. The app saves positions for up to 20 runs for 30 days in `reader.json`. On the run page, the outline follows the first visible entry. Select a checkpoint to scroll to it.
 
-Use `--scene run-earlier-stop`, `run-paused`, or `run-creating` to inspect waiting runs. Compare `run-token-read` with `run-token-write` and `run-long-output` with `run-long-output-expanded`. The `run-trigger` scene opens the copyable JSON payload.
+Use `--scene run-earlier-stop`, `run-paused`, or `run-creating` to inspect waiting runs. Compare `run-token-read` with `run-token-write` and `run-long-output` with `run-long-output-expanded`. The `run-ansi-output` scene shows terminal output in each ANSI color. The `run-trigger` scene opens the copyable JSON payload.
 
 ## Status bar and app settings
 
-The [status bar](../docs/src/content/docs/guides/use-the-desktop-app.md) shows the cost and tokens so far of the running runs. Use `--scene status-bar-usage`, `status-bar-usage-partial`, or `status-bar-usage-tokens` to inspect an estimate, a run without a price, and tokens alone. The `app-settings` and `app-settings-focus` scenes open the **Settings** dialog on every platform, although the app hides it on Linux.
+The [status bar](../docs/src/content/docs/guides/use-the-desktop-app.md) shows the cost and tokens so far of the running runs. Use `--scene status-bar-usage`, `status-bar-usage-partial`, or `status-bar-usage-tokens` to inspect an estimate, a run without a price, and tokens alone. The `app-settings` and `app-settings-focus` scenes open the **Settings** dialog with the badge switch on every platform, although the app hides that switch on Linux. `app-settings-all`, `app-settings-login-off-in-system`, and `app-settings-no-tray` show its other switches and the lines under them.
+
+## Menu bar and system tray
+
+`src/menu_bar/` owns the [icon and its menu](../docs/src/content/docs/guides/use-the-desktop-app.md#use-usine-from-the-menu-bar-or-system-tray). `model.rs` builds the menu from `AppState` as plain data, `icon.rs` holds the native tray, and `window.rs` hides the window and quits. A headless run makes no icon, so the tests read the model. A window that you open with `--scene` makes no icon either, doesn't change **Open at login**, and quits when you close it. A press on an item runs a registered command, such as `need.approve:<entry ID>`.
+
+On macOS the icon is the brand mark in one color, drawn in code. On Windows and Linux it is a PNG from `packaging/tray/`, which `scripts/generate-icons.sh` renders with each number. Use `--scene quit-confirm` to inspect the question before a quit that interrupts runs, and `conversations-quit` for one that stops a conversation on this computer.
 
 ## Command palette
 
@@ -82,7 +88,7 @@ The board supports GitHub issue creation in a project repository, with optional 
 
 ## Live updates
 
-The runtime combines change notices and limits how often each read starts. Run transcripts and active conversations update at most every 250 ms, board and task views every second, and statistics every 10 seconds. While the window is hidden, the runtime keeps attention and unread counts up to date and queues one refresh per affected view. See [Live updates](../docs/src/content/docs/guides/use-the-desktop-app.md#live-updates).
+The runtime combines change notices and limits how often each read starts. Run transcripts and active conversations update at most every 250 ms, board and task views every second, and statistics every 10 seconds. While the window is hidden, the runtime keeps attention and unread counts up to date, reads the desk for the menu of the icon, and queues one refresh per affected view. Change notices start a read of the desk at most every 10 seconds; a write, such as an approval, reads it at once. See [Live updates](../docs/src/content/docs/guides/use-the-desktop-app.md#live-updates).
 
 ## Architecture
 

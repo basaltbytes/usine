@@ -1,6 +1,6 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessModels, type HarnessReadiness } from "@usine/core/agent/capability";
 import { anthropic, openai } from "@usine/core/agent/provider";
 import { jsonKey } from "@usine/core/json-key";
@@ -170,7 +170,7 @@ interface Answers {
 }
 
 const brainOf = (harness: Harness) =>
-  BrainSpec.make({ harness, model: ModelId.make("gpt-unlisted"), effort: "low" });
+  BrainSpec.make({ harness, model: ModelId.make("gpt-unlisted"), effort: Effort.make("low") });
 
 const targetOf = (credential: CredentialRoute) =>
   ProbeTarget.make({

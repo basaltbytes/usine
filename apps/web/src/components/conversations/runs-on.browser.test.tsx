@@ -1,7 +1,9 @@
 // @module-tag timing
 import { PermissionGrant } from "@usine/core/access";
+import { BrainSpec, Effort } from "@usine/core/agent/brain";
 import {
   ComputerName,
+  ComputerPlace,
   HarnessReport,
   instancePlace,
   RanOn,
@@ -211,6 +213,29 @@ it.each([
   await page.getByRole("option", { name: "Instance" }).click();
   await send("Go on");
   await expect.poll(placesPosted).toEqual([{ _tag: "Instance" }]);
+});
+
+it("keeps an effort that the instance doesn't suggest", async () => {
+  browser.server.computers = [computerView];
+  const place = onLaptop(ada);
+  const brain = BrainSpec.make({ ...place.brain, effort: Effort.make("ultra") });
+  continued(ComputerPlace.make({ ...place, brain }));
+  await visit();
+  const effort = page.getByRole("combobox", { name: "Effort" });
+  await effort.click();
+  await expect.element(page.getByRole("option", { name: "xhigh" })).toBeVisible();
+  await page.getByRole("option", { name: "ultra" }).click();
+  await expect.element(effort.getByText("ultra")).toBeVisible();
+  await page.getByRole("combobox", { name: "Agent" }).click();
+  await page.getByRole("option", { name: /Claude Code/u }).click();
+  await send("Go on");
+  await expect.poll(placesPosted).toEqual([
+    {
+      _tag: "Computer",
+      computer: "laptop",
+      brain: { harness: "claude", model: "claude-opus-5-6", effort: "ultra" },
+    },
+  ]);
 });
 
 it("replies on a chosen computer with a chosen model, then keeps the conversation's place", async () => {

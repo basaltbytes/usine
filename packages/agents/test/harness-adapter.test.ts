@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
   ChildSession,
@@ -15,7 +15,7 @@ const agent = AgentName.make("developer");
 const brain = BrainSpec.make({
   harness: Harness.make("claude"),
   model: ModelId.make("model"),
-  effort: "off",
+  effort: Effort.make("off"),
 });
 const parentId = AgentSessionId.make("parent-1");
 

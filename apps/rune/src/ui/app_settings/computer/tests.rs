@@ -174,7 +174,7 @@ fn a_new_default_agent_brings_its_own_model() {
         panic!("{asked:?}");
     };
     assert_eq!(
-        [&*brain.harness, &*brain.model, brain.effort.id()],
+        [&*brain.harness, &*brain.model, brain.effort.as_str()],
         ["codex", "gpt-6-astra", "medium"]
     );
 }
@@ -182,7 +182,9 @@ fn a_new_default_agent_brings_its_own_model() {
 /// Catches a computer that one press removes.
 #[test]
 fn a_computer_is_removed_after_a_confirmation() {
-    let (mut rt, mut rx) = mount_scene("computer-not-signed-in", SIZE, |_| {});
+    // The list of computers is at the end of the settings.
+    let tall = (SIZE.0, 1100.0);
+    let (mut rt, mut rx) = mount_scene("computer-not-signed-in", tall, |_| {});
     asked(&mut rx);
     click(&mut rt, "settings-computer.remove_studio");
     click(&mut rt, "computer-keep-studio");
