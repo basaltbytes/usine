@@ -7,6 +7,21 @@ use crate::api::types::{BrainSpec, HarnessReport};
 use crate::config::{ComputerSettings, Harnesses};
 use crate::server::LinkEndReason;
 
+/// Why `usine computer` failed on this computer, as far as the member can act on it. The app's log
+/// has what the command wrote.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandFailure {
+    /// The app has no command that it can run.
+    NoCommand,
+    /// The path that the member gave for an agent has no program.
+    BrokenPath {
+        harness: String,
+        path: PathBuf,
+    },
+    TimedOut,
+    Ended,
+}
+
 /// The link of this computer to the instance of the open connection.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum LinkState {
@@ -21,8 +36,8 @@ pub enum LinkState {
         reason: LinkEndReason,
         message: String,
     },
-    /// `usine computer` can't run. The app tries again.
-    Failed(String),
+    /// `usine computer` failed. The app tries again.
+    Failed(CommandFailure),
 }
 
 /// What the last check of the agents on this computer found.
@@ -31,14 +46,14 @@ pub struct AgentCheck {
     pub running: bool,
     /// `None` before the first check.
     pub reports: Option<Vec<HarnessReport>>,
-    pub error: Option<String>,
+    pub error: Option<CommandFailure>,
 }
 
 /// Why the last sign-in of an agent failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignInError {
     pub harness: String,
-    pub message: String,
+    pub failure: CommandFailure,
 }
 
 /// This computer, as the open connection sees it.
@@ -46,7 +61,7 @@ pub struct SignInError {
 pub struct ThisComputer {
     /// The saved remote connection that the settings are for, or `None` when there is none.
     pub connection_id: Option<String>,
-    /// The ID of this computer on every instance.
+    /// The ID of this computer on the instance of the open connection.
     pub id: String,
     pub default_name: String,
     pub settings: ComputerSettings,
@@ -56,6 +71,8 @@ pub struct ThisComputer {
     pub signing_in: Option<String>,
     pub sign_in_error: Option<SignInError>,
     pub link: LinkState,
+    /// Whether a member removed this computer from the instance, which turned the switch off.
+    pub removed: bool,
     /// The turns that are open on this computer, for every connection.
     pub open_turns: u64,
 }
@@ -71,7 +88,7 @@ impl ThisComputer {
 
     /// Returns whether an agent here can run a turn, as the last check found.
     pub fn is_signed_in(&self) -> bool {
-        self.reports().iter().any(HarnessReport::can_run)
+        self.reports().iter().any(|report| report.available)
     }
 }
 

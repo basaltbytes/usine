@@ -1,7 +1,8 @@
 //! The member's computers, and where a supervisor turn runs.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
+use tracing::warn;
 
 /// A model that a computer's agent offers.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -10,7 +11,8 @@ pub struct OfferedModel {
     pub label: String,
 }
 
-/// What passive checks on a computer found about one agent (`@usine/core/computer::HarnessReport`).
+/// An agent of a computer (`@usine/api/computer/agents::AgentView`): what passive checks found, and
+/// what the instance makes of it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HarnessReport {
@@ -27,13 +29,13 @@ pub struct HarnessReport {
     pub problem: Option<String>,
     #[serde(default)]
     pub models: Vec<OfferedModel>,
-}
-
-impl HarnessReport {
-    /// Returns whether the agent can run a turn.
-    pub fn can_run(&self) -> bool {
-        self.meets_minimum && self.signed_in && !self.models.is_empty()
-    }
+    /// Whether the agent can run a turn.
+    pub available: bool,
+    /// The agent and its sign-in, such as `Claude Code · Claude Max`, or why it can't run a turn.
+    pub line: String,
+    /// The program that a turn runs. Only the check of this computer has it.
+    #[serde(default)]
+    pub path: Option<String>,
 }
 
 /// One of the member's computers on the instance (`@usine/api/computer::ComputerView`).
@@ -44,6 +46,10 @@ pub struct ComputerView {
     pub name: String,
     pub connected: bool,
     pub last_seen: String,
+    /// Whether an agent there can run a turn now.
+    pub available: bool,
+    /// The first agent that can run a turn, or why none can.
+    pub line: String,
     #[serde(default)]
     pub harnesses: Vec<HarnessReport>,
 }
@@ -58,12 +64,69 @@ pub struct RenameComputerRequest {
     pub name: String,
 }
 
+/// How long an agent thinks (`@usine/core/agent/brain::EFFORTS`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Effort {
+    Off,
+    Minimal,
+    Low,
+    #[default]
+    Medium,
+    High,
+    XHigh,
+    Max,
+}
+
+impl Effort {
+    const ALL: [Self; 7] = [
+        Self::Off,
+        Self::Minimal,
+        Self::Low,
+        Self::Medium,
+        Self::High,
+        Self::XHigh,
+        Self::Max,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Minimal => "minimal",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::XHigh => "xhigh",
+            Self::Max => "max",
+        }
+    }
+
+    /// Returns the effort that the instance calls `id`.
+    pub fn parse(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|effort| effort.id() == id)
+    }
+}
+
+/// Reads a value that no agent has, such as a typo in `config.json`, as the default. A message with
+/// it would be refused.
+impl<'de> Deserialize<'de> for Effort {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        let effort = value.as_str().and_then(Self::parse);
+        Ok(effort.unwrap_or_else(|| {
+            let used = Self::default().id();
+            warn!(%value, used, "Not an effort that an agent has. Using the default");
+            Self::default()
+        }))
+    }
+}
+
 /// The agent, model, and effort of a turn on a computer (`@usine/core/agent/brain::BrainSpec`).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct BrainSpec {
     pub harness: String,
     pub model: String,
-    pub effort: String,
+    pub effort: Effort,
 }
 
 /// Where a member asks a conversation's turns to run.
@@ -113,7 +176,7 @@ pub enum Place {
 }
 
 impl<'de> Deserialize<'de> for Place {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
         struct OnComputer {
             computer: String,

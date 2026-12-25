@@ -13,6 +13,9 @@ use crate::theme::{ThemedOverlay, UsineTheme};
 use crate::ui::components::field_row;
 use crate::ui::shell;
 
+/// The space above a section, which its subsections have too.
+const SECTION_GAP: f32 = 16.0;
+
 pub(crate) fn entries() -> Vec<Entry<El>> {
     vec![
         Entry::new("app-badge", |s| {
@@ -68,7 +71,7 @@ pub(crate) fn mount(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>
         .body_padded(true)
         .body_scrollable(true)
         .on_close(|s: &mut AppState| s.app_settings_open = false)
-        .child(col().w_full().children(rows))
+        .child(col().w_full().gap(SECTION_GAP).children(rows))
         .mount(theme, overlays);
 }
 

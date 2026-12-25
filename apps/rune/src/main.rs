@@ -8,8 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use rune::{
-    App, AppHandle, AppSpec, Chrome, ColorScheme, FontSmoothing, ImageCache, QuitCleanup,
-    QuitReason, QuitResponse, Tx, Waker,
+    App, AppHandle, AppSpec, Chrome, ColorScheme, FontSmoothing, ImageCache, QuitCleanup, Tx, Waker,
 };
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
@@ -338,70 +337,63 @@ fn main() -> ExitCode {
 
     let initial_origin = options.origin.clone();
     let explicit_cli_target = options.origin.is_some() || options.instance_dir.is_some();
-    app.init(move || {
-        let mut state = AppState::new(initial_instance, None);
-        state.explicit_cli_target = explicit_cli_target;
-        if let Some(origin) = initial_origin {
-            state.server.remote_origin = Some(display_origin_host(&origin));
-            state.server.url = Some(origin);
-        }
-        state
-    })
-    .on_visibility(|state, visible, _| {
-        state.send(usine_rune_core::commands::AppCommand::WindowVisible(
-            visible,
-        ))
-    })
-    .on_focus(AppState::on_window_focus)
-    .on_key_up_capture(ui::on_key_up)
-    .on_open_url(handle_open_url)
-    .ambient_fps(30.0)
-    .unfocused_fps(12.0)
-    .chrome(chrome)
-    .color_scheme(ColorScheme::Dark)
-    .font_smoothing(FontSmoothing::Off)
-    .standard_menus()
-    .recover_panics(true)
-    .on_ready(move |window| {
-        if started.replace(true) {
-            return;
-        }
-        if gui_launch {
-            let click_handle = app_handle.clone();
-            rune_notify::on_click(move |click| {
-                click_handle.update(move |state, tx| {
-                    rune_notify::bring_to_front();
-                    state.handle_notification_click(click, tx);
+    let app = app
+        .init(move || {
+            let mut state = AppState::new(initial_instance, None);
+            state.explicit_cli_target = explicit_cli_target;
+            if let Some(origin) = initial_origin {
+                state.server.remote_origin = Some(display_origin_host(&origin));
+                state.server.url = Some(origin);
+            }
+            state
+        })
+        .on_visibility(|state, visible, _| {
+            state.send(usine_rune_core::commands::AppCommand::WindowVisible(
+                visible,
+            ))
+        })
+        .on_focus(AppState::on_window_focus)
+        .on_key_up_capture(ui::on_key_up)
+        .on_open_url(handle_open_url)
+        .ambient_fps(30.0)
+        .unfocused_fps(12.0)
+        .chrome(chrome)
+        .color_scheme(ColorScheme::Dark)
+        .font_smoothing(FontSmoothing::Off)
+        .standard_menus()
+        .recover_panics(true)
+        .on_ready(move |window| {
+            if started.replace(true) {
+                return;
+            }
+            if gui_launch {
+                let click_handle = app_handle.clone();
+                rune_notify::on_click(move |click| {
+                    click_handle.update(move |state, tx| {
+                        rune_notify::bring_to_front();
+                        state.handle_notification_click(click, tx);
+                    });
                 });
+            }
+            let sink = Arc::new(RuneEventSink {
+                handle: app_handle.clone(),
             });
-        }
-        let sink = Arc::new(RuneEventSink {
-            handle: app_handle.clone(),
-        });
-        let runtime = start_runtime_with_headless(launch_options.clone(), sink, !gui_launch);
-        let cmd_tx = runtime.sender();
-        if gui_launch {
-            register_desktop_url_scheme(&app_handle, cmd_tx.clone());
-        }
-        store_active_runtime(runtime);
-        let window = window.clone();
-        app_handle.update(move |state, tx| {
-            tx.instant();
-            state.attach_window(window);
-            state.set_cmd_tx(cmd_tx);
-        });
-    })
-    .on_quit_request_with_reason(|state, reason, _| {
-        // The system ends the session whatever the app answers.
-        if reason == QuitReason::SessionEnd || state.can_quit() {
-            QuitResponse::Quit
-        } else {
-            QuitResponse::Defer
-        }
-    })
-    .on_quit(|state, _| state.remember_run())
-    .on_quit_cleanup(Duration::from_secs(9), handle_quit_cleanup)
-    .run();
+            let runtime = start_runtime_with_headless(launch_options.clone(), sink, !gui_launch);
+            let cmd_tx = runtime.sender();
+            if gui_launch {
+                register_desktop_url_scheme(&app_handle, cmd_tx.clone());
+            }
+            store_active_runtime(runtime);
+            let window = window.clone();
+            app_handle.update(move |state, tx| {
+                tx.instant();
+                state.attach_window(window);
+                state.set_cmd_tx(cmd_tx);
+            });
+        })
+        .on_quit(|state, _| state.remember_run())
+        .on_quit_cleanup(Duration::from_secs(9), handle_quit_cleanup);
+    ui::quit::ask_first(app).run();
 
     ExitCode::SUCCESS
 }

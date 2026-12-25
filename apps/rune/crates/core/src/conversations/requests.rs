@@ -1,8 +1,9 @@
 //! Permission-request argument formatting, allowance/outcome labels, and turn failure copy.
 
+use chrono::{DateTime, TimeZone};
 use serde_json::Value;
 
-use super::computers::{Sentence, limit_line, now};
+use super::computers::limit_line;
 use crate::api::types::{
     CreatedIssue, PermissionRequestView, RequestActorView, RequestAllowanceView, RequestStateView,
     TurnFailureView,
@@ -161,13 +162,11 @@ pub fn denied_label(by: &RequestActorView) -> String {
     format!("Denied by {}", by.login)
 }
 
-/// What a turn on the computer `name` waits for.
-pub fn waiting_for_computer_label(name: &str) -> String {
-    Sentence::Waiting.with(&[("computer", name)])
-}
-
-/// Formats a failed turn's [`TurnFailureView`] into operator-facing copy.
-pub fn failure_reason(failure: &TurnFailureView) -> String {
+/// Formats a failed turn's [`TurnFailureView`] into operator-facing copy, as read at `now`.
+pub fn failure_reason<Tz: TimeZone>(failure: &TurnFailureView, now: &DateTime<Tz>) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
     match failure {
         TurnFailureView::Interrupted => "Interrupted by a restart".to_owned(),
         TurnFailureView::TurnError { message } => {
@@ -178,7 +177,7 @@ pub fn failure_reason(failure: &TurnFailureView) -> String {
             }
         }
         TurnFailureView::LimitReached { message, resets_at } => {
-            limit_line(message, resets_at.as_deref(), &now())
+            limit_line(message, resets_at.as_deref(), now)
         }
         TurnFailureView::Unknown(tag) => {
             if tag.trim().is_empty() {

@@ -14,6 +14,7 @@ pub mod notification_tray;
 pub mod overview;
 pub mod overview_needs;
 pub mod palette;
+pub mod quit;
 pub mod run;
 pub mod scenes;
 pub mod settings;

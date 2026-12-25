@@ -424,16 +424,29 @@ mod tests {
                     brain: crate::api::types::BrainSpec {
                         harness: "claude".to_owned(),
                         model: "opus".to_owned(),
-                        effort: "high".to_owned(),
+                        effort: crate::api::types::Effort::High,
                     },
                 }),
             },
         };
-        let encoded_full = serde_json::to_string(&full).expect("serialize full");
-        assert!(encoded_full.contains(r#""anchor":{"kind":"run","reference":"run-1"}"#));
-        assert!(encoded_full.contains(r#""reply":{"format":"markdown"}"#));
-        assert!(encoded_full.contains(
-            r#""place":{"_tag":"Computer","computer":"laptop","brain":{"harness":"claude","model":"opus","effort":"high"}}"#
-        ));
+        let encoded_full = serde_json::to_value(&full).expect("serialize full");
+        assert_eq!(
+            encoded_full,
+            serde_json::json!({
+                "scope": { "_tag": "Project", "project": "core" },
+                "anchor": { "kind": "run", "reference": "run-1" },
+                "title": "core/implement run on #42",
+                "message": {
+                    "body": "Check this run",
+                    "format": "markdown",
+                    "reply": { "format": "markdown" },
+                    "place": {
+                        "_tag": "Computer",
+                        "computer": "laptop",
+                        "brain": { "harness": "claude", "model": "opus", "effort": "high" },
+                    },
+                },
+            })
+        );
     }
 }

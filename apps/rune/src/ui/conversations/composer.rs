@@ -4,9 +4,10 @@ use crate::ui::components::Callout;
 use chrono::Utc;
 use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, icon, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, ScrollBar, TextArea};
-use usine_rune_core::api::types::{ConversationView, PlaceChoice, draft_text};
+use usine_rune_core::api::types::{ConversationView, draft_text};
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 use usine_rune_core::conversations::PendingMessage;
+use usine_rune_core::conversations::computers::Sentence;
 
 use super::attachments::with_files;
 use crate::state::{AppState, Composer};
@@ -33,13 +34,13 @@ pub fn setup_required_card(reason: &str, theme: &UsineTheme) -> El {
 fn panel_footer_el(
     state: &AppState,
     read_only_reason: Option<&str>,
-    place: &PlaceChoice,
+    composer: &Composer,
     composer_child: El,
     in_panel: bool,
     theme: &UsineTheme,
 ) -> Option<El> {
     let status = state.conversation_status.as_ref();
-    let refusing = status.filter(|_| !state.takes_messages(place));
+    let refusing = status.filter(|_| !state.shows_composer(composer));
     let inner = if let Some(setup) = refusing.filter(|s| s.state == "setup-required") {
         setup_required_card(setup.reason.as_deref().unwrap_or(""), theme)
     } else if let Some(refused) = read_only_reason.or_else(|| refusing?.refusal.as_deref()) {
@@ -68,6 +69,20 @@ fn panel_footer_el(
             .pt(10.0)
             .pb(14.0)
             .child(super::page_column(theme).child(inner))
+    })
+}
+
+/// Says that the conversation stays where it can't run until the member chooses another place.
+fn choose_place_notice(state: &AppState, composer: &Composer, theme: &UsineTheme) -> Option<El> {
+    let place = state.place_for(composer)?;
+    (!state.takes_messages(&place)).then(|| {
+        text(Sentence::ChoosePlace.text())
+            .role("status")
+            .key("conv-choose-place")
+            .font(theme.kit.ty.small)
+            .color(theme.colors.text_muted)
+            .wrap()
+            .w_full()
     })
 }
 
@@ -218,7 +233,7 @@ pub fn new_conversation_view(
 
     let files = &state.conversation_ui.new_files;
     let draft_empty = !files.can_send(&state.new_conversation_input.text);
-    let send_disabled = creating || draft_empty;
+    let send_disabled = creating || draft_empty || !state.can_send_from(&Composer::New);
 
     let send_btn = circular_action_button(
         if in_panel {
@@ -269,6 +284,7 @@ pub fn new_conversation_view(
         );
     }
     composer_col = composer_col
+        .children(choose_place_notice(state, &Composer::New, theme))
         .child(with_files(
             textarea,
             Composer::New,
@@ -293,7 +309,6 @@ pub fn new_conversation_view(
         .children(fixed_header)
         .child(body_scroll);
 
-    let place = state.place_for(&Composer::New);
     let reason = if state.server.member_login.is_none() {
         Some("Read only. Posting needs a member sign-in".to_owned())
     } else if !has_choices {
@@ -304,7 +319,7 @@ pub fn new_conversation_view(
     if let Some(footer) = panel_footer_el(
         state,
         reason.as_deref(),
-        &place,
+        &Composer::New,
         composer_col,
         in_panel,
         theme,
@@ -357,6 +372,7 @@ pub fn thread_composer_footer(
     theme: &UsineTheme,
 ) -> Option<El> {
     let cid = conv.conversation.id.clone();
+    let composer = Composer::Reply(cid.clone());
     let posting_in_flight = state.conversation_ui.posting_pending.contains_key(&cid);
     let empty = Default::default();
     let files = state
@@ -410,7 +426,7 @@ pub fn thread_composer_footer(
                 "Send"
             },
             true,
-            posting_in_flight || draft_empty,
+            posting_in_flight || draft_empty || !state.can_send_from(&composer),
             theme,
             move |s: &mut AppState| submit_thread_message(s, &cid_send),
         )
@@ -423,7 +439,7 @@ pub fn thread_composer_footer(
     };
 
     let cid_submit = cid.clone();
-    let target = Composer::Reply(cid.clone());
+    let target = composer.clone();
     let textarea = TextArea::new(&state.composer_input)
         .placeholder(placeholder)
         .width(None)
@@ -471,13 +487,12 @@ pub fn thread_composer_footer(
         }
     }
 
-    let place = state.place_for(&Composer::Reply(cid.clone()));
-    let controls =
-        super::runs_on::composer_row(state, &Composer::Reply(cid.clone()), in_panel, theme);
+    let controls = super::runs_on::composer_row(state, &composer, in_panel, theme);
     composer_col = composer_col
+        .children(choose_place_notice(state, &composer, theme))
         .child(with_files(
             textarea,
-            Composer::Reply(cid),
+            composer.clone(),
             files,
             posting_in_flight,
             controls,
@@ -492,7 +507,7 @@ pub fn thread_composer_footer(
     panel_footer_el(
         state,
         reason.as_deref(),
-        &place,
+        &composer,
         composer_col,
         in_panel,
         theme,
@@ -509,7 +524,10 @@ pub(crate) fn read_only_reason(state: &AppState, project: Option<&str>) -> Optio
 }
 
 fn submit_new_conversation(state: &mut AppState, in_panel: bool) {
-    if !Composer::New.can_post(state) || state.conversation_ui.creating_pending.is_some() {
+    if !Composer::New.can_post(state)
+        || state.conversation_ui.creating_pending.is_some()
+        || !state.can_send_from(&Composer::New)
+    {
         return;
     }
     let body = state.new_conversation_input.text.trim().to_owned();
@@ -549,7 +567,9 @@ fn submit_new_conversation(state: &mut AppState, in_panel: bool) {
 }
 
 fn submit_thread_message(state: &mut AppState, conversation_id: &str) {
-    if !Composer::Reply(conversation_id.to_owned()).can_post(state)
+    let composer = Composer::Reply(conversation_id.to_owned());
+    if !composer.can_post(state)
+        || !state.can_send_from(&composer)
         || state
             .conversation_ui
             .posting_pending

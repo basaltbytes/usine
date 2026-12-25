@@ -1,7 +1,7 @@
 use super::*;
 
 impl RuntimeActor {
-    pub(super) async fn handle_internal(
+    pub(in crate::runtime) async fn handle_internal(
         &mut self,
         event: InternalEvent,
         cmd_rx: &mut mpsc::UnboundedReceiver<AppCommand>,
@@ -22,9 +22,12 @@ impl RuntimeActor {
                 if !connected {
                     self.overview_loaded = false;
                     self.had_sse_disconnect = true;
-                } else if self.had_sse_disconnect {
-                    self.had_sse_disconnect = false;
-                    self.dispatch_refresh_slot(RefreshSlot::Session, SlotOptions::default());
+                } else {
+                    self.retry_ended_link();
+                    if self.had_sse_disconnect {
+                        self.had_sse_disconnect = false;
+                        self.dispatch_refresh_slot(RefreshSlot::Session, SlotOptions::default());
+                    }
                 }
             }
             InternalEvent::RestartDue { generation } if generation == current => {

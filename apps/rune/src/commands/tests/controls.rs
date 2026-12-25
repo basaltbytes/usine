@@ -293,6 +293,19 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
         ],
     ),
     (
+        "computer-not-signed-in",
+        |s| s.computers.removing = Some("studio".to_owned()),
+        &[("computer-keep-studio", "computer.keep")],
+    ),
+    (
+        "conversations-quit",
+        as_is,
+        &[
+            ("quit-confirm", "app.quit"),
+            ("quit-keep-running", "app.keep-running"),
+        ],
+    ),
+    (
         "inbox-hover",
         as_is,
         &[

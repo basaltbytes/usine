@@ -41,6 +41,15 @@ pub struct ConversationListEntry {
     pub archived: Option<bool>,
 }
 
+impl ConversationListEntry {
+    /// Whether the supervisor answers now. A turn that waits in a queue or for a computer doesn't
+    /// count.
+    pub fn is_running(&self) -> bool {
+        let turn = self.last_turn.as_ref();
+        turn.is_some_and(|turn| matches!(turn.parsed_state(), TurnStateView::Running { .. }))
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversationRecord {
@@ -239,6 +248,8 @@ pub enum TurnStateView {
         computer: String,
         name: String,
         since: String,
+        /// Whether the computer is connected and has no place for another turn.
+        full: bool,
     },
     Running {
         started_at: String,
@@ -286,6 +297,7 @@ impl TurnStateView {
                 computer: str_field(value, "computer"),
                 name: str_field(value, "name"),
                 since: str_field(value, "since"),
+                full: value.get("full").and_then(Value::as_bool).unwrap_or(false),
             },
             "Running" => Self::Running {
                 started_at: str_field(value, "startedAt"),
@@ -821,6 +833,7 @@ mod tests {
                 computer: "laptop".to_owned(),
                 name: "MacBook Pro".to_owned(),
                 since: "2026-12-10T10:00:00Z".to_owned(),
+                full: false,
             }
         );
         assert_eq!(

@@ -4,10 +4,8 @@
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use usine_rune_core::api::types::{ComputerView, HarnessReport};
-use usine_rune_core::commands::LinkState;
-use usine_rune_core::conversations::computers::{
-    Sentence, agent_label, agent_line, connection_line,
-};
+use usine_rune_core::commands::{CommandFailure, LinkState};
+use usine_rune_core::conversations::computers::{Sentence, agent_label, connection_line};
 use usine_rune_core::server::LinkEndReason;
 
 use super::switch_row;
@@ -101,6 +99,7 @@ pub(super) fn section(state: &AppState) -> El {
             !state.supports_app_badge(),
             theme,
         ))
+        .children(link_state(state, theme))
         .child(name_row(state, theme))
         .child(agents_heading(state, theme))
         .children(check_error(state, theme))
@@ -161,9 +160,47 @@ fn button(
     }
 }
 
+/// Returns what the member reads about a command that failed. `ended` is about one without a cause
+/// that they can remove. The app's log has the details.
+fn failure_line(failure: &CommandFailure, ended: String) -> String {
+    match failure {
+        CommandFailure::NoCommand => {
+            "Usine can't run its own command on this computer. Install Usine again.".to_owned()
+        }
+        CommandFailure::BrokenPath { harness, path } => format!(
+            "There's no program at {}. Correct the path of {}, or clear it.",
+            path.display(),
+            agent_label(harness),
+        ),
+        CommandFailure::TimedOut => {
+            "The check took too long. Check again when this computer is less busy.".to_owned()
+        }
+        CommandFailure::Ended => ended,
+    }
+}
+
+/// Says whether this computer reaches the instance, below its switch.
+fn link_state(state: &AppState, theme: &UsineTheme) -> Option<El> {
+    let this = &state.computers.this;
+    let words = match this.link {
+        _ if !this.settings.enabled => return None,
+        LinkState::Starting => "Connecting…",
+        LinkState::Connected => Sentence::Connected.text(),
+        LinkState::Disconnected => "Not connected. Usine connects again by itself.",
+        LinkState::Off | LinkState::Ended { .. } | LinkState::Failed(_) => return None,
+    };
+    Some(note(words, theme).role("status").key("computer-link-state"))
+}
+
 /// Says why the link of this computer ended for good, or why it can't start.
 fn link_problem(state: &AppState, theme: &UsineTheme) -> Option<El> {
     let this = &state.computers.this;
+    if this.removed {
+        let removed =
+            "This computer was removed from the instance. Turn the switch on to add it again.";
+        let callout = Callout::warning().role("alert").description(removed);
+        return Some(callout.build(&theme.kit).key("computer-link-problem"));
+    }
     if !this.settings.enabled {
         return None;
     }
@@ -171,12 +208,36 @@ fn link_problem(state: &AppState, theme: &UsineTheme) -> Option<El> {
         LinkState::Ended {
             reason: LinkEndReason::UpdateComputer,
             ..
-        } => ("Update Usine to run conversations on this computer.", true),
+        } => (
+            "Update Usine to run conversations on this computer.".to_owned(),
+            true,
+        ),
         LinkState::Ended {
             reason: LinkEndReason::UpdateInstance,
             ..
-        } => (INSTANCE_NEEDS_UPDATE, false),
-        LinkState::Ended { message, .. } | LinkState::Failed(message) => (message.as_str(), false),
+        } => (INSTANCE_NEEDS_UPDATE.to_owned(), false),
+        LinkState::Ended {
+            reason: LinkEndReason::Replaced,
+            ..
+        } => (
+            "Another process connected as this computer, so this one stopped. Check again to connect from here."
+                .to_owned(),
+            false,
+        ),
+        LinkState::Ended {
+            reason: LinkEndReason::Limit,
+            ..
+        } => (
+            "You have the most computers that this instance allows. Remove one, then check again."
+                .to_owned(),
+            false,
+        ),
+        // The instance says why it refuses a member.
+        LinkState::Ended { message, .. } => (message.clone(), false),
+        LinkState::Failed(failure) => {
+            let ended = "Conversations can't run on this computer now. Usine tries again by itself.";
+            (failure_line(failure, ended.to_owned()), false)
+        }
         LinkState::Off | LinkState::Starting | LinkState::Connected | LinkState::Disconnected => {
             return None;
         }
@@ -230,11 +291,12 @@ fn agents_heading(state: &AppState, theme: &UsineTheme) -> El {
 }
 
 fn check_error(state: &AppState, theme: &UsineTheme) -> Option<El> {
-    let error = state.computers.this.check.error.as_deref()?;
+    let failure = state.computers.this.check.error.as_ref()?;
+    let ended = "The check stopped before it had a result. Check again.";
     let callout = Callout::danger()
         .role("alert")
         .title("Agents can't be checked")
-        .description(error);
+        .description(failure_line(failure, ended.to_owned()));
     Some(callout.build(&theme.kit).key("computer-check-error"))
 }
 
@@ -243,12 +305,23 @@ fn status(state: &AppState, report: Option<&HarnessReport>, harness: &str) -> St
     if state.computers.this.signing_in.as_deref() == Some(harness) {
         return "Waiting for sign-in…".to_owned();
     }
-    let Some(report) = report else {
-        return String::new();
-    };
-    match &report.sign_in {
-        Some(sign_in) if report.found && report.meets_minimum => format!("Signed in · {sign_in}"),
-        _ => agent_line(report),
+    let check = &state.computers.this.check;
+    match (report, &check.reports) {
+        (
+            Some(HarnessReport {
+                available: true,
+                sign_in: Some(sign_in),
+                ..
+            }),
+            _,
+        ) => {
+            format!("Signed in · {sign_in}")
+        }
+        (Some(report), _) => report.line.clone(),
+        // The check leaves out an agent whose folder it can't use.
+        (None, Some(_)) => "Can't be checked".to_owned(),
+        (None, None) if check.running => "Checking…".to_owned(),
+        (None, None) => "Not checked yet".to_owned(),
     }
 }
 
@@ -256,7 +329,7 @@ fn agent_card(state: &AppState, harness: &str, theme: &UsineTheme) -> El {
     let computers = &state.computers;
     let report = computers.report(harness);
     let name = agent_label(harness);
-    let can_run = report.is_some_and(HarnessReport::can_run);
+    let can_run = report.is_some_and(|report| report.available);
     let words = col()
         .grow(1.0)
         .shrink()
@@ -306,7 +379,11 @@ fn agent_action(
     if state.computers.this.signing_in.as_deref() == Some(harness) {
         return Some(small("Cancel", ids::COMPUTER_CANCEL_SIGN_IN.into()));
     }
-    let report = report?;
+    let Some(report) = report else {
+        let check = small("Check again", ids::COMPUTER_CHECK.into());
+        let idle = !state.computers.this.check.running;
+        return idle.then(|| check.key(format!("computer-check-{harness}")));
+    };
     if !report.found {
         let open = state.computers.help == Some((harness.to_owned(), AgentHelp::Install));
         return Some(small("Install", ids::COMPUTER_INSTALL.on(harness)).expanded(open));
@@ -315,6 +392,12 @@ fn agent_action(
     // One sign-in runs at a time.
     (signs_in && state.computers.this.signing_in.is_none())
         .then(|| small("Sign in", ids::COMPUTER_SIGN_IN.on(harness)))
+}
+
+fn sign_in_failure(failure: &CommandFailure, agent: &str) -> String {
+    let ended =
+        format!("The sign-in to {agent} didn't finish. Try again, or sign in from a terminal.");
+    failure_line(failure, ended)
 }
 
 /// What the member does about an agent that can't run: the command to copy, and why.
@@ -333,7 +416,7 @@ fn agent_help(
     let failed = computers.this.sign_in_error.as_ref();
     if let Some(error) = failed.filter(|error| error.harness == harness) {
         help.push(
-            note(error.message.clone(), theme)
+            note(sign_in_failure(&error.failure, name), theme)
                 .role("alert")
                 .color(theme.colors.run_failed)
                 .key(format!("computer-sign-in-error-{harness}")),
@@ -422,12 +505,16 @@ fn command_el(command: &str, harness: &str, theme: &UsineTheme) -> El {
 fn path_row(state: &AppState, harness: &str, theme: &UsineTheme) -> El {
     let empty = rune::TextEdit::default();
     let input = state.computers.path_inputs.get(harness).unwrap_or(&empty);
+    let report = state.computers.report(harness);
+    // The program that the check found shows while the member has no path of their own.
+    let found = report.and_then(|report| report.path.clone());
     let (edited, saved) = (harness.to_owned(), harness.to_owned());
     let save = move |s: &mut AppState, tx: &mut Tx| {
         s.run_command(ids::COMPUTER_SAVE_PATH.on(saved.clone()), tx);
     };
     let input = TextInput::new(input)
         .label(format!("{} path", agent_label(harness)))
+        .placeholder(found.unwrap_or_default())
         .width(Some(FIELD_W))
         .on_edit_opt(move |s: &mut AppState| s.computers.path_inputs.get_mut(&edited))
         .on_submit(save.clone())
@@ -480,7 +567,9 @@ fn computer_row(state: &AppState, computer: &ComputerView, theme: &UsineTheme) -
         let keep = Button::new("Keep computer")
             .variant(ButtonVariant::Ghost)
             .control_size(ControlSize::Small)
-            .on_press(|s: &mut AppState| s.computers.removing = None)
+            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                s.run_command(ids::COMPUTER_KEEP, tx);
+            })
             .build(&theme.kit)
             .key(format!("computer-keep-{safe_id}"));
         actions = actions.child(keep);
@@ -504,7 +593,7 @@ fn computer_row(state: &AppState, computer: &ComputerView, theme: &UsineTheme) -
                 .help(computer.name.clone()),
         )
         .child(
-            text(connection_line(computer))
+            text(connection_line(computer, &state.local_now()))
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text_muted),
         );

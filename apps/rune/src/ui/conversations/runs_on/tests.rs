@@ -1,11 +1,16 @@
 use rune::{Key, KeyEvent, Runtime};
 use serde_json::{Value, json};
-use usine_rune_core::api::types::{BrainSpec, PlaceChoice};
+use usine_rune_core::api::types::{BrainSpec, Effort, Place, PlaceChoice};
 use usine_rune_core::commands::{AppCommand, BackendEvent, ComputerCommand, LinkState, ReadError};
 use usine_rune_core::config::OperatorConfig;
+use usine_rune_core::conversations::computers::TurnAction;
+use usine_rune_core::server::LinkEndReason;
 
-use crate::state::{AppState, Composer, ConversationPanelView};
-use crate::ui::scenes::computers::{claude, codex, on_remote};
+use crate::commands::ids;
+use crate::state::{AppState, Composer, ConversationPanelView, PlaceId};
+use crate::ui::scenes::computers::{
+    claude, codex, computer, new_conversation, on_remote, signed_out, without_supervisor,
+};
 use crate::ui::tests_layout::{accessibility_node, mount_scene};
 
 type Sent = tokio::sync::mpsc::UnboundedReceiver<AppCommand>;
@@ -38,11 +43,11 @@ fn name(rt: &Runtime<AppState>, key: &str) -> Value {
     accessibility_node(rt, key)["name"].clone()
 }
 
-fn brain(harness: &str, model: &str, effort: &str) -> BrainSpec {
+fn brain(harness: &str, model: &str, effort: Effort) -> BrainSpec {
     BrainSpec {
         harness: harness.to_owned(),
         model: model.to_owned(),
-        effort: effort.to_owned(),
+        effort,
     }
 }
 
@@ -57,18 +62,23 @@ fn send(rt: &mut Runtime<AppState>, words: &str) {
 #[test]
 fn a_message_runs_at_the_chosen_place_with_its_agent_model_and_effort() {
     let (mut rt, mut rx) = mounted("conversations-runs-on");
-    let studio = accessibility_node(&rt, "studio");
+    let studio = accessibility_node(&rt, "computer_studio");
     assert_eq!(studio["description"], json!("Codex · ChatGPT Pro"));
-    let desk = accessibility_node(&rt, "desk");
+    let desk = accessibility_node(&rt, "computer_desk");
     assert_eq!(desk["description"], json!("Not connected"));
     let instance = accessibility_node(&rt, "instance");
     assert_eq!(
         instance["description"],
         json!("Not set up on this instance")
     );
-    for refused in ["desk", "instance"] {
+    for refused in ["computer_desk", "instance"] {
         click(&mut rt, refused);
-        let place = rt.state.place_for(&Composer::New);
+        // A shortcut names the place too, without the menu.
+        rt.update(|state, tx| {
+            let command = ids::CONVERSATION_RUN_ON.on(refused.replace('_', ":"));
+            state.run_command(command, tx);
+        });
+        let place = rt.state.place_for(&Composer::New).expect("a place");
         assert_eq!(place.computer(), Some("laptop"), "{refused}");
     }
 
@@ -78,7 +88,9 @@ fn a_message_runs_at_the_chosen_place_with_its_agent_model_and_effort() {
     click(&mut rt, "codex");
     assert_eq!(name(&rt, "conv-model"), json!("Model: GPT-6 Astra"));
     click(&mut rt, "conv-effort");
+    assert_eq!(name(&rt, "low"), json!("Low"));
     click(&mut rt, "xhigh");
+    assert_eq!(name(&rt, "conv-effort"), json!("Effort: Extra high"));
     send(&mut rt, "What needs me?");
     let place = sent(&mut rx).into_iter().find_map(|command| match command {
         AppCommand::CreateConversation { place, .. } => Some(place),
@@ -86,7 +98,7 @@ fn a_message_runs_at_the_chosen_place_with_its_agent_model_and_effort() {
     });
     let chosen = PlaceChoice::Computer {
         computer: "laptop".to_owned(),
-        brain: brain("codex", "gpt-6-astra", "xhigh"),
+        brain: brain("codex", "gpt-6-astra", Effort::XHigh),
     };
     assert_eq!(place, Some(Some(chosen)));
     assert_eq!(rt.paint_keep_mismatches(), 0);
@@ -102,16 +114,21 @@ fn a_new_conversation_starts_here_only_with_the_switch_on() {
             let settings = &mut state.computers.this.settings;
             settings.agent = Some("claude".to_owned());
             settings.model = Some("claude-sonnet-5-6".to_owned());
-            settings.effort = Some("low".to_owned());
+            settings.effort = Some(Effort::Low);
+            if !enabled {
+                // The instance still lists the computer of a switch that is off now.
+                let laptop = computer("laptop", "MacBook Pro", false, vec![claude()]);
+                state.computers.listed.push(laptop);
+            }
         });
         // The computer reconnects after the app starts, and its conversations wait for it.
         rt.state.computers.this.link = LinkState::Starting;
-        rt.state.place_for(&Composer::New)
+        rt.state.place_for(&Composer::New).expect("a place")
     };
     assert_eq!(starts(false), PlaceChoice::Instance);
     let here = PlaceChoice::Computer {
         computer: "laptop".to_owned(),
-        brain: brain("claude", "claude-sonnet-5-6", "low"),
+        brain: brain("claude", "claude-sonnet-5-6", Effort::Low),
     };
     assert_eq!(starts(true), here);
 }
@@ -206,13 +223,19 @@ fn a_failed_turn_runs_again_where_it_ran_or_on_the_instance() {
     };
     click(&mut rt, "turn-try-again-turn-2");
     click(&mut rt, "turn-run-on-instance-turn-2");
+    // A shortcut asks without the disabled buttons.
+    rt.update(|state, tx| {
+        state.run_command(ids::TURN_TRY_AGAIN, tx);
+        state.run_command(ids::TURN_TRY_AGAIN.on("turn-2"), tx);
+    });
+    assert!(!rt.state.act_on_turn("turn-2", TurnAction::TryAgain));
     let sent = again(&mut rx);
     let [(turn, body, PlaceChoice::Computer { computer, brain })] = sent.as_slice() else {
         panic!("one message on the computer: {sent:?}");
     };
     assert_eq!((turn.as_str(), computer.as_str()), ("turn-2", "laptop"));
     assert_eq!(body, &json!("Which worker runs #142 now?"));
-    assert_eq!(brain.effort, "high");
+    assert_eq!(brain.effort, Effort::High);
 
     let failed = BackendEvent::TurnActionFinished {
         conversation_id: rt.state.conversations[0].conversation.id.clone(),
@@ -257,15 +280,15 @@ fn only_its_member_moves_a_waiting_turn() {
 fn a_choice_shows_the_shortcut_that_makes_it() {
     let (mut rt, _rx) = mounted("conversations-runs-on");
     let config = OperatorConfig {
-        keymap: json!({ "f9": "conversation.run-on:studio" }),
+        keymap: json!({ "f9": "conversation.run-on:computer:studio" }),
         ..OperatorConfig::default()
     };
     let loaded = BackendEvent::OperatorConfigLoaded(Ok(config));
     rt.update(|state, tx| state.apply_backend_event(loaded, tx));
     frame(&mut rt);
-    let studio = accessibility_node(&rt, "studio").to_string();
+    let studio = accessibility_node(&rt, "computer_studio").to_string();
     assert!(studio.contains("F9"), "{studio}");
-    let laptop = accessibility_node(&rt, "laptop").to_string();
+    let laptop = accessibility_node(&rt, "computer_laptop").to_string();
     assert!(!laptop.contains("F9"), "{laptop}");
 }
 
@@ -296,9 +319,214 @@ fn escape_closes_the_menu_of_the_panel_and_leaves_the_panel() {
         state.start_new_conversation_view(true);
     });
     click(&mut rt, "panel-conv-runs-on");
-    assert!(rt.find("studio").is_some());
+    assert!(rt.find("computer_studio").is_some());
     rt.key(KeyEvent::from(Key::Escape));
     frame(&mut rt);
-    assert!(rt.find("studio").is_none());
+    assert!(rt.find("computer_studio").is_none());
     assert_eq!(rt.state.conversation_panel.view, ConversationPanelView::New);
+}
+
+/// Catches a conversation that starts on the instance although the member turned this computer on:
+/// before the instance lists it, while its agents are checked, or beside a run.
+#[test]
+fn a_new_conversation_waits_for_this_computer_to_be_known() {
+    let (mut rt, mut rx) = mount_scene("conversations-new", SIZE, |state| {
+        on_remote(state, true, vec![claude()]);
+        state.computers.listed.clear();
+        state.computers.this.link = LinkState::Starting;
+        state.computers.this.check.running = true;
+        state.computers.this.check.reports = None;
+    });
+    sent(&mut rx);
+    assert_eq!(rt.state.place_for(&Composer::New), None);
+    assert_eq!(rt.state.default_place(), None);
+    assert_eq!(name(&rt, "conv-runs-on"), json!("Runs on: This computer"));
+    send(&mut rt, "Too early");
+    let created = |rx: &mut Sent| {
+        sent(rx).into_iter().find_map(|command| match command {
+            AppCommand::CreateConversation { place, .. } => Some(place),
+            _ => None,
+        })
+    };
+    assert_eq!(created(&mut rx), None);
+
+    let mut checked = rt.state.computers.this.clone();
+    checked.check.running = false;
+    checked.check.reports = Some(vec![claude()]);
+    rt.update(|state, tx| {
+        state.apply_backend_event(BackendEvent::ThisComputerChanged(checked), tx);
+    });
+    frame(&mut rt);
+    send(&mut rt, "Now");
+    let place = created(&mut rx).expect("a message").expect("a place");
+    assert_eq!(place.computer(), Some("laptop"));
+    assert_eq!(
+        rt.state.default_place_to_start().as_ref(),
+        Some(&place),
+        "a conversation beside a run"
+    );
+
+    // Its link can't come back by itself.
+    rt.state.computers.this.link = LinkState::Ended {
+        reason: LinkEndReason::UpdateInstance,
+        message: String::new(),
+    };
+    assert_eq!(rt.state.default_place(), Some(PlaceChoice::Instance));
+}
+
+/// Catches a computer with the ID `instance` whose choice sends the message to the instance.
+#[test]
+fn a_computer_named_like_the_instance_is_its_own_place() {
+    let (mut rt, _rx) = mount_scene("conversations-computer-offer", SIZE, |state| {
+        let listed = computer("instance", "Homelab", true, vec![codex()]);
+        state.on_computers_loaded(Ok(vec![listed]));
+    });
+    click(&mut rt, "conv-runs-on");
+    click(&mut rt, "computer_instance");
+    let place = rt.state.place_for(&Composer::New).expect("a place");
+    assert_eq!(place.computer(), Some("instance"));
+    assert_eq!(name(&rt, "conv-runs-on"), json!("Runs on: Homelab"));
+    assert!(rt.state.run_on(&PlaceId::Instance));
+    let place = rt.state.place_for(&Composer::New);
+    assert_eq!(place, Some(PlaceChoice::Instance));
+}
+
+/// Catches a conversation on the instance that moves to a computer by itself while the instance
+/// can't run it, and a message that goes there anyway.
+#[test]
+fn a_conversation_on_an_instance_that_stopped_moves_only_when_asked() {
+    let (mut rt, mut rx) = mount_scene("conversations-usage-limit", SIZE, |state| {
+        let view = state.active_conversation.as_mut().expect("conversation");
+        view.conversation.place = Place::default();
+        without_supervisor(state);
+    });
+    sent(&mut rx);
+    let id = rt.state.conversations[0].conversation.id.clone();
+    let reply = Composer::Reply(id);
+    assert_eq!(rt.state.place_for(&reply), Some(PlaceChoice::Instance));
+    let notice = "Choose another place for it under Runs on.";
+    let shown = |rt: &Runtime<AppState>| rt.accessibility_json().to_string().contains(notice);
+    assert!(rt.find("conv-choose-place").is_some());
+    assert!(shown(&rt));
+    let send = |rt: &mut Runtime<AppState>, rx: &mut Sent| {
+        rt.state.composer_input.text = "Go on".to_owned();
+        frame(rt);
+        click(rt, "conv-send-btn");
+        sent(rx).into_iter().find_map(|command| match command {
+            AppCommand::SendConversationMessage { place, .. } => Some(place),
+            _ => None,
+        })
+    };
+    assert_eq!(send(&mut rt, &mut rx), None);
+
+    click(&mut rt, "conv-runs-on");
+    click(&mut rt, "computer_laptop");
+    assert!(!shown(&rt));
+    let place = send(&mut rt, &mut rx).expect("a message");
+    assert_eq!(
+        place.as_ref().and_then(PlaceChoice::computer),
+        Some("laptop")
+    );
+}
+
+/// Catches a conversation that can't leave a removed computer, also when it was the last one, and
+/// one that hides its composer while the instance has no supervisor.
+#[test]
+fn a_conversation_on_a_removed_computer_can_move_to_the_instance() {
+    let (mut rt, mut rx) = mount_scene("conversations-usage-limit", SIZE, |state| {
+        state.computers.this.connection_id = None;
+        state.on_computers_loaded(Ok(Vec::new()));
+    });
+    sent(&mut rx);
+    assert_eq!(name(&rt, "conv-runs-on"), json!("Runs on: MacBook Pro"));
+    click(&mut rt, "conv-runs-on");
+    let removed = accessibility_node(&rt, "computer_laptop");
+    assert_eq!(removed["description"], json!("Not connected"));
+    assert_eq!(removed["states"], json!(["disabled", "checked"]));
+    click(&mut rt, "instance");
+    let id = rt.state.conversations[0].conversation.id.clone();
+    let place = rt.state.place_to_reply(&id);
+    assert_eq!(place, Some(PlaceChoice::Instance));
+
+    let (rt, _rx) = mount_scene("conversations-turn-waiting", SIZE, without_supervisor);
+    assert!(rt.find("conv-send-btn").is_some());
+}
+
+/// Catches **Try again** on a turn that has an answer after it, and **Run on the instance** while
+/// the instance takes no message.
+#[test]
+fn a_turn_runs_again_only_as_the_last_and_where_it_can() {
+    let actions = |prepare: fn(&mut AppState)| {
+        let (rt, _rx) = mount_scene("conversations-usage-limit", SIZE, prepare);
+        ["turn-try-again-turn-2", "turn-run-on-instance-turn-2"].map(|key| rt.find(key).is_some())
+    };
+    assert_eq!(actions(|_| {}), [true, true]);
+    assert_eq!(actions(without_supervisor), [true, false]);
+    let answered = |state: &mut AppState| {
+        let view = state.active_conversation.as_mut().expect("conversation");
+        let mut last = view.turns[1].clone();
+        last.id = "turn-3".to_owned();
+        view.turns.push(last);
+    };
+    assert_eq!(actions(answered), [false, false]);
+}
+
+/// Catches a running answer that the window doesn't show, and a waiting one that it shows as
+/// running.
+#[test]
+fn a_running_conversation_counts_once_and_shows_in_the_sidebar() {
+    let running = |turn: Value| {
+        let (rt, _rx) = mount_scene("conversations-usage-limit", SIZE, |state| {
+            state.conversations.truncate(1);
+            let last = state.conversations[0].last_turn.as_mut().expect("turn");
+            last.state = turn;
+            // The link of this computer has the same turn open.
+            state.computers.this.open_turns = 1;
+        });
+        let id = &rt.state.conversations[0].conversation.id;
+        let row = accessibility_node(&rt, &format!("nav-conversation-{id}"));
+        let marked = row["description"]
+            .as_str()
+            .is_some_and(|words| words.contains("Running"));
+        (
+            rt.state.running_total() - rt.state.desk.running.len(),
+            marked,
+        )
+    };
+    let started = "2026-12-08T21:44:02Z";
+    assert_eq!(
+        running(json!({ "_tag": "Running", "startedAt": started })),
+        (1, true)
+    );
+    let waiting = json!({
+        "_tag": "Waiting", "computer": "laptop", "name": "MacBook Pro", "since": started,
+    });
+    assert_eq!(running(waiting), (0, false));
+    assert_eq!(running(json!({ "_tag": "Queued" })), (0, false));
+}
+
+/// Catches an app that offers this computer to a member whose agents are signed out.
+#[test]
+fn the_offer_needs_an_agent_that_is_signed_in() {
+    for (report, offers) in [(claude(), true), (signed_out(claude()), false)] {
+        let (rt, _rx) = mount_scene("conversations-new", SIZE, |state| {
+            on_remote(state, false, vec![report]);
+        });
+        assert_eq!(rt.find("computer-offer").is_some(), offers);
+    }
+}
+
+/// Catches a message from a run that a member can't send although their computer takes it.
+#[test]
+fn a_run_takes_a_message_for_this_computer_without_a_supervisor_on_the_instance() {
+    let mut state = AppState::new("/tmp/usine-steer".into(), None);
+    new_conversation(&mut state);
+    without_supervisor(&mut state);
+    let steer = Composer::Steer("run-142".to_owned());
+    assert!(state.shows_composer(&steer));
+    assert!(state.can_send_from(&steer));
+    on_remote(&mut state, false, Vec::new());
+    state.computers.listed.clear();
+    without_supervisor(&mut state);
+    assert!(!state.shows_composer(&steer));
 }

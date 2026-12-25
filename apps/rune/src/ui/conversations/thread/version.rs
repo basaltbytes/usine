@@ -161,7 +161,7 @@ pub(super) fn turn_memo_version(
         TurnStateView::Succeeded { .. } => 2u8.hash(&mut hasher),
         TurnStateView::Failed { failure, .. } => {
             3u8.hash(&mut hasher);
-            text_fingerprint(&failure_reason(failure)).hash(&mut hasher);
+            text_fingerprint(&failure_reason(failure, &state.local_now())).hash(&mut hasher);
         }
         TurnStateView::Canceled { by, .. } => {
             4u8.hash(&mut hasher);
@@ -171,9 +171,9 @@ pub(super) fn turn_memo_version(
             5u8.hash(&mut hasher);
             raw.hash(&mut hasher);
         }
-        TurnStateView::Waiting { name, .. } => {
+        TurnStateView::Waiting { name, full, .. } => {
             6u8.hash(&mut hasher);
-            name.hash(&mut hasher);
+            (name, full).hash(&mut hasher);
         }
     }
 

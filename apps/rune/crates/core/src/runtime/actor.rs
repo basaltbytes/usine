@@ -260,8 +260,9 @@ pub(crate) async fn run_actor(
     #[cfg_attr(not(test), allow(unused_mut))]
     let mut computers = Computers::new(&paths);
     #[cfg(test)]
-    {
-        computers.cli = config.computer_cli;
+    if let Some((cli, restart)) = config.computer_cli {
+        computers.cli = Some(cli);
+        computers.restart = restart;
     }
     let mut actor = RuntimeActor {
         computers,
@@ -694,4 +695,4 @@ mod refresh;
 mod task;
 
 #[cfg(test)]
-mod tests;
+pub(in crate::runtime) mod tests;

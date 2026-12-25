@@ -2,11 +2,12 @@
 
 use serde_json::json;
 use usine_rune_core::api::types::{
-    BrainSpec, ComputerView, ConversationStatusView, FactoryOverview, HarnessReport, OfferedModel,
-    Place, RanOn,
+    BrainSpec, ComputerView, ConversationStatusView, Effort, FactoryOverview, HarnessReport,
+    OfferedModel, Place, RanOn,
 };
 use usine_rune_core::commands::{AgentCheck, LinkState, ThisComputer};
 use usine_rune_core::config::ComputerSettings;
+use usine_rune_core::conversations::computers::{Sentence, agent_label};
 
 use super::desktop::{SCENE_NOW_MS, scene_connections};
 use super::detail::scene_conversations;
@@ -17,21 +18,22 @@ const LAPTOP: &str = "laptop";
 const MEMBER: u64 = 7;
 
 pub(crate) fn report(harness: &str, models: &[(&str, &str)]) -> HarnessReport {
+    let sign_in = if harness == "claude" {
+        "Claude Max"
+    } else {
+        "ChatGPT Pro"
+    };
     HarnessReport {
+        available: true,
+        line: format!("{} · {sign_in}", agent_label(harness)),
+        path: Some(format!("/Users/ada/.local/bin/{harness}")),
         harness: harness.to_owned(),
         found: true,
         version: Some("2.1.354".to_owned()),
         minimum_version: "2.1.311".to_owned(),
         meets_minimum: true,
         signed_in: true,
-        sign_in: Some(
-            if harness == "claude" {
-                "Claude Max"
-            } else {
-                "ChatGPT Pro"
-            }
-            .to_owned(),
-        ),
+        sign_in: Some(sign_in.to_owned()),
         problem: None,
         models: models
             .iter()
@@ -62,6 +64,8 @@ pub(crate) fn signed_out(report: HarnessReport) -> HarnessReport {
         signed_in: false,
         sign_in: None,
         models: Vec::new(),
+        available: false,
+        line: Sentence::NotSignedIn.text().to_owned(),
         ..report
     }
 }
@@ -71,6 +75,8 @@ pub(crate) fn not_installed(report: HarnessReport) -> HarnessReport {
         found: false,
         version: None,
         meets_minimum: false,
+        line: Sentence::NotInstalled.text().to_owned(),
+        path: None,
         ..signed_out(report)
     }
 }
@@ -80,12 +86,25 @@ pub(crate) fn outdated(report: HarnessReport) -> HarnessReport {
         version: Some("2.0.14".to_owned()),
         meets_minimum: false,
         models: Vec::new(),
+        available: false,
+        line: Sentence::UpdateRequired.text().to_owned(),
         ..report
     }
 }
 
-fn computer(id: &str, name: &str, connected: bool, harnesses: Vec<HarnessReport>) -> ComputerView {
+pub(crate) fn computer(
+    id: &str,
+    name: &str,
+    connected: bool,
+    harnesses: Vec<HarnessReport>,
+) -> ComputerView {
+    let first = harnesses.iter().find(|report| report.available);
+    let first = first.or(harnesses.first()).filter(|_| connected);
     ComputerView {
+        available: first.is_some_and(|report| report.available),
+        line: first
+            .map_or(Sentence::NotConnected.text(), |report| &report.line)
+            .to_owned(),
         id: id.to_owned(),
         name: name.to_owned(),
         connected,
@@ -176,6 +195,12 @@ pub(super) fn composer_open(state: &mut AppState) {
     let mut listed = state.computers.listed.clone();
     listed.push(computer("desk", "Office desktop", false, vec![claude()]));
     state.on_computers_loaded(Ok(listed));
+    without_supervisor(state);
+    state.computers.menu = Some((ControlHost::Page, PlaceControl::RunsOn));
+}
+
+/// The instance takes no message of the member, who still sees their conversations.
+pub(crate) fn without_supervisor(state: &mut AppState) {
     state.conversation_status = Some(ConversationStatusView {
         state: "setup-required".to_owned(),
         reason: Some("Podman or Docker isn't installed".to_owned()),
@@ -187,7 +212,6 @@ pub(super) fn composer_open(state: &mut AppState) {
         // With only the essential pages, conversations wait for the instance's supervisor.
         *web_pages = "all".to_owned();
     }
-    state.computers.menu = Some((ControlHost::Page, PlaceControl::RunsOn));
 }
 
 pub(super) fn offer(state: &mut AppState) {
@@ -204,7 +228,7 @@ fn on_laptop() -> Place {
         brain: BrainSpec {
             harness: "claude".to_owned(),
             model: "claude-opus-5-6".to_owned(),
-            effort: "high".to_owned(),
+            effort: Effort::High,
         },
     }
 }

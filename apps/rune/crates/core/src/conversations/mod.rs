@@ -8,7 +8,7 @@ pub mod timeline;
 
 pub use requests::{
     ArgumentRow, RequestTone, allowance_label, argument_rows, arguments_auto_open, denied_label,
-    failure_reason, is_valid_json_text, outcome_label, request_tone, waiting_for_computer_label,
+    failure_reason, is_valid_json_text, outcome_label, request_tone,
 };
 pub use timeline::{
     ActiveToolCall, ActivityStep, ConversationTurn, PendingMessage, ReasoningStep, SupervisorReply,

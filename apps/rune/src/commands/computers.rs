@@ -1,12 +1,14 @@
 //! The commands about where conversations run, and about the agents on this computer.
 
 use rune::Tx;
-use usine_rune_core::api::types::{HarnessReport, PlaceChoice};
+use usine_rune_core::api::types::{Effort, HarnessReport, PlaceChoice};
 use usine_rune_core::commands::ComputerCommand;
-use usine_rune_core::conversations::computers::{EFFORTS, Sentence, TurnAction, agent_label};
+use usine_rune_core::conversations::computers::{
+    Sentence, TurnAction, agent_label, effort_choices, runnable_agents,
+};
 
 use super::{Command, CommandId, Section, Target, ids};
-use crate::state::{AGENTS, AgentHelp, AppState};
+use crate::state::{AGENTS, AgentHelp, AppState, Composer, PlaceId};
 use crate::ui::app_settings;
 use crate::ui::app_settings::computer::{agent_command, install_page};
 use crate::ui::components::open_external_url;
@@ -77,6 +79,22 @@ fn own_computer() -> Vec<Command> {
             });
             targets.collect()
         }),
+        Command::new(ids::COMPUTER_KEEP, "Keep computer", |s, _| {
+            s.computers.removing = None;
+        })
+        .subtitle(Sentence::Computers.text())
+        .available(|s| s.computers.removing.is_some()),
+        Command::new(ids::APP_QUIT, "Quit Usine", |s, tx| {
+            // The dialog that asks before the app quits runs this command too.
+            if s.computers.quit_asked || s.can_quit() {
+                tx.quit();
+            }
+        }),
+        Command::new(ids::APP_KEEP_RUNNING, "Keep running", |s, _| {
+            s.computers.quit_asked = false;
+        })
+        .subtitle("A conversation is running on this computer")
+        .available(|s| s.computers.quit_asked),
     ]
 }
 
@@ -219,9 +237,9 @@ fn model_targets(agents: &[HarnessReport], harness: Option<&str>) -> Vec<Target>
 }
 
 fn effort_targets() -> Vec<Target> {
-    let targets = EFFORTS.iter().map(|effort| Target {
-        id: (*effort).to_owned(),
-        title: labeled(Sentence::Effort, effort),
+    let targets = effort_choices().iter().map(|effort| Target {
+        id: effort.id.id().to_owned(),
+        title: labeled(Sentence::Effort, &effort.label),
     });
     targets.collect()
 }
@@ -230,11 +248,8 @@ const NEW_CONVERSATIONS: &str = "New conversations on this computer";
 
 fn defaults() -> Vec<Command> {
     let runnable = |s: &AppState| {
-        let agents = s.computers.own_agents().iter();
-        agents
-            .filter(|report| report.can_run())
-            .cloned()
-            .collect::<Vec<_>>()
+        let agents = runnable_agents(s.computers.own_agents());
+        agents.cloned().collect::<Vec<_>>()
     };
     let available = |s: &AppState| shows_section(s) && s.computers.defaults().is_some();
     vec![
@@ -254,7 +269,8 @@ fn defaults() -> Vec<Command> {
             model_targets(&runnable(s), agent.as_deref())
         }),
         Command::on_target(ids::COMPUTER_SET_EFFORT, |s, effort, _| {
-            s.change_defaults(|brain| brain.effort = effort.to_owned())
+            let effort = Effort::parse(effort);
+            effort.is_some_and(|effort| s.change_defaults(|brain| brain.effort = effort))
         })
         .subtitle(NEW_CONVERSATIONS)
         .available(available)
@@ -262,11 +278,15 @@ fn defaults() -> Vec<Command> {
     ]
 }
 
+/// Returns the composer on screen, if the member can change where its message runs.
+fn open_composer(state: &AppState) -> Option<Composer> {
+    let composer = state.open_composer();
+    composer.filter(|composer| state.can_choose_place(composer))
+}
+
 /// Returns where the conversation on screen runs its next message, if the member can change that.
 fn chosen_place(state: &AppState) -> Option<PlaceChoice> {
-    let composer = state.open_composer()?;
-    let place = state.place_for(&composer);
-    state.can_choose_place(&composer).then_some(place)
+    state.place_for(&open_composer(state)?)
 }
 
 const THIS_CONVERSATION: &str = "This conversation";
@@ -274,22 +294,22 @@ const THIS_CONVERSATION: &str = "This conversation";
 fn composer() -> Vec<Command> {
     let on_computer = |s: &AppState| chosen_place(s).is_some_and(|place| place.brain().is_some());
     vec![
-        Command::on_target(ids::CONVERSATION_RUN_ON, |s, place, _| s.run_on(place))
-            .subtitle(THIS_CONVERSATION)
-            .section(Section::Page)
-            .available(|s| chosen_place(s).is_some())
-            .targets(|s| {
-                let Some(chosen) = chosen_place(s) else {
-                    return Vec::new();
-                };
-                let places = s.places(&chosen).into_iter();
-                let places = places.filter(|place| place.detail.available);
-                let targets = places.map(|place| Target {
-                    title: labeled(Sentence::RunsOn, &place.label),
-                    id: place.id,
-                });
-                targets.collect()
-            }),
+        Command::on_target(ids::CONVERSATION_RUN_ON, |s, place, _| {
+            PlaceId::parse(place).is_some_and(|place| s.run_on(&place))
+        })
+        .subtitle(THIS_CONVERSATION)
+        .section(Section::Page)
+        .available(|s| open_composer(s).is_some())
+        .targets(|s| {
+            let places = open_composer(s).map(|composer| s.places(&composer));
+            let places = places.into_iter().flatten();
+            let places = places.filter(|place| place.detail.available);
+            let targets = places.map(|place| Target {
+                title: labeled(Sentence::RunsOn, &place.label),
+                id: place.id.to_string(),
+            });
+            targets.collect()
+        }),
         Command::on_target(ids::CONVERSATION_SET_AGENT, |s, agent, _| {
             s.change_brain(|brain| brain.harness = agent.to_owned())
         })
@@ -312,7 +332,8 @@ fn composer() -> Vec<Command> {
             model_targets(&s.agents_at(&place), agent)
         }),
         Command::on_target(ids::CONVERSATION_SET_EFFORT, |s, effort, _| {
-            s.change_brain(|brain| brain.effort = effort.to_owned())
+            let effort = Effort::parse(effort);
+            effort.is_some_and(|effort| s.change_brain(|brain| brain.effort = effort))
         })
         .subtitle(THIS_CONVERSATION)
         .section(Section::Page)

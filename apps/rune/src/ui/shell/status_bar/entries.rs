@@ -21,7 +21,7 @@ pub(crate) fn entries() -> Vec<Entry<StatusItem>> {
             .at(40)
             .visible(|s| !s.in_setup() && can_open(s, &Route::Workers) && slot_use(s).1 > 0),
         Entry::new("usage", usage).at(50).visible(|s| {
-            can_open(s, &Route::Overview) && s.running_total() > 0 && s.desk.usage.tokens > 0
+            can_open(s, &Route::Overview) && !s.desk.running.is_empty() && s.desk.usage.tokens > 0
         }),
     ]
 }

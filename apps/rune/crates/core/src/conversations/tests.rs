@@ -583,14 +583,18 @@ fn formats_permission_request_arguments_allowances_outcomes_and_failures() {
         RequestTone::Denied
     );
 
+    let now = chrono::Utc::now();
     assert_eq!(
-        failure_reason(&TurnFailureView::Interrupted),
+        failure_reason(&TurnFailureView::Interrupted, &now),
         "Interrupted by a restart"
     );
     assert_eq!(
-        failure_reason(&TurnFailureView::TurnError {
-            message: "session timed out".to_owned(),
-        }),
+        failure_reason(
+            &TurnFailureView::TurnError {
+                message: "session timed out".to_owned(),
+            },
+            &now
+        ),
         "session timed out"
     );
     assert!(is_valid_json_text("{\"ok\":true}"));

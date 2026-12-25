@@ -2,6 +2,7 @@
 //! runs the member's conversations here.
 
 use std::collections::{HashMap, VecDeque};
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -15,15 +16,17 @@ use tokio::task::JoinHandle;
 use tracing::{debug, info, warn};
 use zeroize::Zeroizing;
 
-use super::logs::{LOG_RING_CAPACITY, drain_readers, open_rotated_log_file, spawn_log_reader};
+use super::logs::{
+    LOG_RING_CAPACITY, drain_readers, hide_sign_in, open_rotated_log_file, spawn_log_reader,
+};
 use super::{append_node_dir_to_path, stop_child_gracefully};
 use crate::api::types::HarnessReport;
-use crate::commands::{LogLine, LogStream};
+use crate::commands::{CommandFailure, LogLine, LogStream};
 use crate::config::{Harnesses, ServerEntry};
-use crate::shell_env::{EnvError, resolve_node_binary};
+use crate::shell_env::{EnvError, is_executable_file, resolve_node_binary};
 
 /// How long the check of the agents can take, on a computer that is busy.
-const CHECK_TIMEOUT: Duration = Duration::from_secs(60);
+pub(crate) const CHECK_TIMEOUT: Duration = Duration::from_secs(60);
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Why a link ended for good (`apps/server/src/computer/errors.ts::LinkEndReason`).
@@ -55,11 +58,27 @@ pub(crate) enum ComputerReport {
     },
 }
 
+/// The token of a link, which only the writer of the command's standard input reads.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct LinkToken(Zeroizing<String>);
+
+impl LinkToken {
+    pub(crate) fn new(token: String) -> Self {
+        Self(Zeroizing::new(token))
+    }
+}
+
+impl fmt::Debug for LinkToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("[REDACTED]")
+    }
+}
+
 /// The connection that a link serves.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct LinkTarget {
     pub origin: String,
-    pub token: String,
+    pub token: LinkToken,
     pub id: String,
     pub harnesses: Harnesses,
 }
@@ -69,7 +88,7 @@ pub(crate) struct LinkTarget {
 pub(crate) enum CommandEnd {
     /// The app stopped it.
     Stopped,
-    Failed(String),
+    Failed(CommandFailure),
 }
 
 /// How the app runs the `usine` CLI, with the environment of the member's login shell.
@@ -80,6 +99,8 @@ pub(crate) struct UsineCli {
     pub args: Vec<String>,
     pub env: HashMap<String, String>,
     pub log_file: PathBuf,
+    /// How long the check of the agents can take.
+    pub check_timeout: Duration,
 }
 
 /// A command that runs. Standard input stays open while it does: the CLI ends a link when it
@@ -111,11 +132,15 @@ impl UsineCli {
             args,
             env,
             log_file,
+            check_timeout: CHECK_TIMEOUT,
         })
     }
 
     /// Checks the agents on this computer, without a model call.
-    pub(crate) async fn check(&self, harnesses: &Harnesses) -> Result<Vec<HarnessReport>, String> {
+    pub(crate) async fn check(
+        &self,
+        harnesses: &Harnesses,
+    ) -> Result<Vec<HarnessReport>, CommandFailure> {
         let mut args = vec!["check".to_owned()];
         args.extend(binaries(harnesses));
         let mut running = self.start(args, None).await?;
@@ -124,16 +149,18 @@ impl UsineCli {
             let read = running.stdout.read_to_string(&mut output).await;
             (read, running.child.wait().await)
         };
-        let ended = tokio::time::timeout(CHECK_TIMEOUT, read).await;
+        let ended = tokio::time::timeout(self.check_timeout, read).await;
         let Ok((read, status)) = ended else {
             stop_child_gracefully(&mut running.child, STOP_TIMEOUT).await;
-            return Err("The check of the agents took too long".to_owned());
+            return Err(CommandFailure::TimedOut);
         };
         if !status.is_ok_and(|status| status.success()) || read.is_err() {
-            return Err(running.last_error().await);
+            return Err(failure(&mut running.readers, &running.stderr, harnesses).await);
         }
-        serde_json::from_str(output.trim())
-            .map_err(|error| format!("The check of the agents has no result: {error}"))
+        serde_json::from_str(output.trim()).map_err(|error| {
+            warn!(%error, "The check of the agents has no result");
+            CommandFailure::Ended
+        })
     }
 
     /// Runs the sign-in of `harness`, which opens the browser, until it ends or `stop` says so.
@@ -162,8 +189,8 @@ impl UsineCli {
         if status.is_ok_and(|status| status.success()) {
             return Ok(());
         }
-        drain_readers(&mut running.readers, Duration::from_millis(250)).await;
-        Err(CommandEnd::Failed(last_line(&running.stderr)))
+        let failure = failure(&mut running.readers, &running.stderr, harnesses).await;
+        Err(CommandEnd::Failed(failure))
     }
 
     /// Runs the link of `target` until it ends or `stop` says so, and passes on what it reports.
@@ -199,11 +226,19 @@ impl UsineCli {
             }
         }
         stop_child_gracefully(&mut running.child, STOP_TIMEOUT).await;
-        CommandEnd::Failed(running.last_error().await)
+        let harnesses = &target.harnesses;
+        CommandEnd::Failed(failure(&mut running.readers, &running.stderr, harnesses).await)
     }
 
-    async fn start(&self, args: Vec<String>, token: Option<&str>) -> Result<Running, String> {
-        let log = open_rotated_log_file(&self.log_file).map_err(|error| error.to_string())?;
+    async fn start(
+        &self,
+        args: Vec<String>,
+        token: Option<&LinkToken>,
+    ) -> Result<Running, CommandFailure> {
+        let log = open_rotated_log_file(&self.log_file).map_err(|error| {
+            warn!(%error, "The log of usine computer can't be opened");
+            CommandFailure::NoCommand
+        })?;
         let mut command = Command::new(&self.program);
         command
             .args(&self.args)
@@ -216,21 +251,23 @@ impl UsineCli {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
         info!(program = %self.program.display(), command = ?args.first(), "Starting usine computer");
-        let mut child = command
-            .spawn()
-            .map_err(|error| format!("Can't start {}: {error}", self.program.display()))?;
+        let mut child = command.spawn().map_err(|error| {
+            warn!(program = %self.program.display(), %error, "usine computer can't start");
+            CommandFailure::NoCommand
+        })?;
         let mut stdin = child.stdin.take();
-        if let (Some(stdin), Some(token)) = (&mut stdin, token) {
-            let line = Zeroizing::new(format!("{token}\n"));
+        if let (Some(stdin), Some(LinkToken(token))) = (&mut stdin, token) {
+            let line = Zeroizing::new(format!("{}\n", token.as_str()));
             if let Err(error) = stdin.write_all(line.as_bytes()).await {
                 warn!(%error, "usine computer didn't read its token");
             }
         }
         let stderr = Arc::new(Mutex::new(VecDeque::with_capacity(LOG_RING_CAPACITY)));
         let readers = child.stderr.take().map(|stream| {
-            spawn_log_reader(stream, LogStream::Stderr, Arc::clone(&stderr), log, None)
+            let buffer = Arc::clone(&stderr);
+            spawn_log_reader(stream, LogStream::Stderr, buffer, log, None, hide_sign_in)
         });
-        let stdout = child.stdout.take().ok_or("Can't read usine computer")?;
+        let stdout = child.stdout.take().ok_or(CommandFailure::NoCommand)?;
         Ok(Running {
             child,
             _stdin: stdin,
@@ -241,14 +278,29 @@ impl UsineCli {
     }
 }
 
-impl Running {
-    async fn last_error(&mut self) -> String {
-        drain_readers(&mut self.readers, Duration::from_millis(250)).await;
-        last_line(&self.stderr)
-    }
+/// Returns why a command failed, as far as the member can act on it, and logs its last error.
+async fn failure(
+    readers: &mut Vec<JoinHandle<()>>,
+    stderr: &Mutex<VecDeque<LogLine>>,
+    harnesses: &Harnesses,
+) -> CommandFailure {
+    drain_readers(readers, Duration::from_millis(250)).await;
+    warn!(reason = %last_line(stderr), "usine computer failed");
+    broken_path(harnesses).unwrap_or(CommandFailure::Ended)
 }
 
-/// Returns the last line of a command's errors, which says why it failed.
+/// Returns the member's own path of an agent that has no program, if there is one.
+fn broken_path(harnesses: &Harnesses) -> Option<CommandFailure> {
+    harnesses.iter().find_map(|(harness, settings)| {
+        let path = settings.path.as_ref()?;
+        (!is_executable_file(path)).then(|| CommandFailure::BrokenPath {
+            harness: harness.clone(),
+            path: path.clone(),
+        })
+    })
+}
+
+/// Returns the last line of a command's errors.
 fn last_line(stderr: &Mutex<VecDeque<LogLine>>) -> String {
     let lines = match stderr.lock() {
         Ok(lines) => lines,
@@ -257,7 +309,7 @@ fn last_line(stderr: &Mutex<VecDeque<LogLine>>) -> String {
     let mut lines = lines.iter().rev().map(|line| line.text.trim());
     lines
         .find(|line| !line.is_empty())
-        .unwrap_or("usine computer ended without a reason")
+        .unwrap_or("It wrote no error")
         .to_owned()
 }
 

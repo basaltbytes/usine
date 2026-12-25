@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::PersistedConfig;
+use crate::api::types::Effort;
 
 /// The most characters of a computer's name on an instance.
 const MAX_COMPUTER_NAME: usize = 100;
@@ -26,7 +27,7 @@ pub struct ComputerSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effort: Option<String>,
+    pub effort: Option<Effort>,
     /// Whether the member answered the app's offer to use this computer, which it makes once.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub answered: bool,

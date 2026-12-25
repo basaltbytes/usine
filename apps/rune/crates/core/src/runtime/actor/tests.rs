@@ -396,7 +396,9 @@ async fn first_notice_dispatches_immediately_and_next_notice_waits_for_window_en
     assert!(actor.overview_loaded);
 }
 
-fn test_actor(sink: Arc<dyn EventSink>) -> (RuntimeActor, mpsc::UnboundedReceiver<InternalEvent>) {
+pub(in crate::runtime) fn test_actor(
+    sink: Arc<dyn EventSink>,
+) -> (RuntimeActor, mpsc::UnboundedReceiver<InternalEvent>) {
     let (internal_tx, internal_rx) = mpsc::unbounded_channel();
     let root = std::env::temp_dir().join("usine-rune-actor-test");
     let paths = DesktopPaths::from_roots(

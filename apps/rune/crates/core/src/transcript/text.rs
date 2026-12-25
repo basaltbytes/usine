@@ -1,7 +1,7 @@
 //! Pure text, checkpoint, event preview, timestamp, and unified diff helpers for transcript
 //! reading and PR diff rendering.
 
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Local, TimeZone};
 use serde_json::Value;
 
 use crate::api::types::BrainSpecView;
@@ -264,15 +264,18 @@ pub(crate) fn clock_label(iso: &str) -> String {
     }
 }
 
-/// Formats an ISO instant as a local date and minute, such as `2026-10-18 17:27`, falling back to
-/// the raw string if unparseable. Matches `apps/web/src/lib/strings.ts::timestampLabel`.
-pub(crate) fn timestamp_label(iso: &str) -> String {
-    match DateTime::parse_from_rfc3339(iso) {
-        Ok(dt) => dt
-            .with_timezone(&Local)
-            .format("%Y-%m-%d %H:%M")
-            .to_string(),
-        Err(_) => iso.to_owned(),
+/// Formats the time from an ISO instant to `now` in the largest whole unit: `now`, `12m`, `3h`, or
+/// `2d`. Matches `apps/web/src/lib/strings.ts::elapsedLabel`.
+pub fn elapsed_label<Tz: TimeZone>(iso: &str, now: &DateTime<Tz>) -> String {
+    let Ok(since) = DateTime::parse_from_rfc3339(iso) else {
+        return iso.to_owned();
+    };
+    let minutes = now.clone().signed_duration_since(since).num_minutes();
+    match minutes {
+        ..1 => "now".to_owned(),
+        1..60 => format!("{minutes}m"),
+        60..1440 => format!("{}h", minutes / 60),
+        _ => format!("{}d", minutes / 1440),
     }
 }
 

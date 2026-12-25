@@ -4,13 +4,14 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use chrono::{DateTime, Local, TimeZone};
+use chrono::{DateTime, TimeZone};
 use serde::Deserialize;
 
 use crate::api::types::{
-    BrainSpec, ComputerView, ConversationStatusView, HarnessReport, Place, PlaceChoice, RanOn,
-    TurnFailureView, TurnStateView,
+    BrainSpec, ComputerView, ConversationStatusView, Effort, HarnessReport, Place, PlaceChoice,
+    RanOn, TurnFailureView, TurnStateView,
 };
+use crate::transcript::elapsed_label;
 
 /// A sentence of `packages/api/src/computer/sentences.json`, which both apps show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
@@ -26,12 +27,15 @@ pub enum Sentence {
     NotConnected,
     NotInstalled,
     NotSignedIn,
+    NoModels,
     UpdateRequired,
     InstanceNotSetUp,
+    ChoosePlace,
     RanOnComputer,
     RanOnComputerWith,
     RanOnInstance,
     Waiting,
+    WaitingForPlace,
     Disconnected,
     LimitReached,
     TimeOnDay,
@@ -40,6 +44,7 @@ pub enum Sentence {
     Cancel,
     Computers,
     Connected,
+    ConnectedWith,
     LastSeen,
     Remove,
     Rename,
@@ -81,9 +86,34 @@ impl Sentence {
     }
 }
 
-/// The reasoning efforts of a turn, as `@usine/core/agent/brain` lists them.
-pub const EFFORTS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-const DEFAULT_EFFORT: &str = "medium";
+/// An effort that a member can choose, with the name that both apps show.
+#[derive(Deserialize)]
+pub struct EffortChoice {
+    pub id: Effort,
+    pub label: String,
+}
+
+static EFFORTS: LazyLock<Vec<EffortChoice>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../packages/api/src/computer/efforts.json"
+    ))
+    .unwrap_or_else(|error| {
+        tracing::error!(%error, "The names of the efforts can't be read");
+        Vec::new()
+    })
+});
+
+/// Returns the efforts that a member can choose for a turn on a computer.
+pub fn effort_choices() -> &'static [EffortChoice] {
+    &EFFORTS
+}
+
+/// Returns the name of `effort`, or its ID when no member can choose it.
+pub fn effort_label(effort: Effort) -> &'static str {
+    let mut choices = EFFORTS.iter();
+    let choice = choices.find(|choice| choice.id == effort);
+    choice.map_or_else(|| effort.id(), |choice| &choice.label)
+}
 
 /// Returns the name of an agent that a computer reports.
 pub fn agent_label(harness: &str) -> &str {
@@ -95,7 +125,7 @@ pub fn agent_label(harness: &str) -> &str {
 }
 
 pub fn runnable_agents(harnesses: &[HarnessReport]) -> impl Iterator<Item = &HarnessReport> {
-    harnesses.iter().filter(|report| report.can_run())
+    harnesses.iter().filter(|report| report.available)
 }
 
 /// What the **Runs on** control says under a place, and whether a member can choose the place.
@@ -105,59 +135,18 @@ pub struct PlaceDetail {
     pub available: bool,
 }
 
-/// Returns the line of an agent, or why it can't run.
-pub fn agent_line(report: &HarnessReport) -> String {
-    if !report.found {
-        return Sentence::NotInstalled.text().to_owned();
-    }
-    if !report.meets_minimum {
-        return Sentence::UpdateRequired.text().to_owned();
-    }
-    match &report.sign_in {
-        None => Sentence::NotSignedIn.text().to_owned(),
-        Some(sign_in) => {
-            Sentence::Ready.with(&[("agent", agent_label(&report.harness)), ("signIn", sign_in)])
-        }
-    }
-}
-
-/// How close an agent is to running: signed out, then old, then not installed.
-fn distance(report: &HarnessReport) -> u8 {
-    match (report.meets_minimum, report.found) {
-        (true, _) => 0,
-        (false, true) => 1,
-        (false, false) => 2,
-    }
-}
-
-/// Returns what the member reads about `computer`, whose turns `chosen` runs, if it can.
+/// Returns what the member reads about `computer`, whose turns `chosen` runs, if it can. Both the
+/// line and whether a turn can run come from the instance.
 pub fn computer_detail(computer: &ComputerView, chosen: Option<&str>) -> PlaceDetail {
-    if !computer.connected {
-        return PlaceDetail {
-            line: Sentence::NotConnected.text().to_owned(),
-            available: false,
-        };
-    }
     let mut agents = runnable_agents(&computer.harnesses);
-    let first = agents.next();
-    let agent = first
-        .into_iter()
-        .chain(agents)
-        .find(|report| Some(report.harness.as_str()) == chosen)
-        .or(first);
-    if let Some(agent) = agent {
-        return PlaceDetail {
-            line: agent_line(agent),
-            available: true,
-        };
-    }
-    let nearest = computer
-        .harnesses
-        .iter()
-        .min_by_key(|report| distance(report));
+    let agent = agents.find(|report| Some(report.harness.as_str()) == chosen);
+    let line = match agent {
+        Some(agent) if computer.available => &agent.line,
+        _ => &computer.line,
+    };
     PlaceDetail {
-        line: nearest.map_or_else(|| Sentence::NotInstalled.text().to_owned(), agent_line),
-        available: false,
+        line: line.clone(),
+        available: computer.available,
     }
 }
 
@@ -186,7 +175,7 @@ pub fn instance_detail(status: Option<&ConversationStatusView>) -> PlaceDetail {
 pub struct BrainWish<'a> {
     pub harness: Option<&'a str>,
     pub model: Option<&'a str>,
-    pub effort: Option<&'a str>,
+    pub effort: Option<Effort>,
 }
 
 impl<'a> From<&'a BrainSpec> for BrainWish<'a> {
@@ -194,7 +183,7 @@ impl<'a> From<&'a BrainSpec> for BrainWish<'a> {
         Self {
             harness: Some(&brain.harness),
             model: Some(&brain.model),
-            effort: Some(&brain.effort),
+            effort: Some(brain.effort),
         }
     }
 }
@@ -215,7 +204,7 @@ pub fn brain_on(harnesses: &[HarnessReport], wish: BrainWish<'_>) -> Option<Brai
     Some(BrainSpec {
         harness: agent.harness.clone(),
         model: model.id.clone(),
-        effort: wish.effort.unwrap_or(DEFAULT_EFFORT).to_owned(),
+        effort: wish.effort.unwrap_or_default(),
     })
 }
 
@@ -284,6 +273,16 @@ where
     }
 }
 
+/// Returns what a turn waits for: its computer `name`, or a place on it when it is `full`.
+pub fn waiting_line(name: &str, full: bool) -> String {
+    let sentence = if full {
+        Sentence::WaitingForPlace
+    } else {
+        Sentence::Waiting
+    };
+    sentence.with(&[("computer", name)])
+}
+
 /// Returns what a waiting turn, a turn that failed on a computer, or one that reached a usage limit
 /// says, and what its member can do. Returns `None` for any other turn.
 pub fn turn_notice<Tz: TimeZone>(
@@ -295,9 +294,9 @@ where
     Tz::Offset: std::fmt::Display,
 {
     let failure = match state {
-        TurnStateView::Waiting { name, .. } => {
+        TurnStateView::Waiting { name, full, .. } => {
             return Some(TurnNotice {
-                line: Sentence::Waiting.with(&[("computer", name)]),
+                line: waiting_line(name, *full),
                 actions: &[TurnAction::RunOnInstance, TurnAction::Cancel],
             });
         }
@@ -332,17 +331,17 @@ pub fn ran_on_label(ran_on: &RanOn) -> String {
     }
 }
 
-/// Returns `Connected`, or when the instance last saw `computer`.
-pub fn connection_line(computer: &ComputerView) -> String {
+/// Returns what the list of computers says about `computer`: what it runs turns with, or how long
+/// ago the instance last saw it.
+pub fn connection_line<Tz: TimeZone>(computer: &ComputerView, now: &DateTime<Tz>) -> String {
     if computer.connected {
-        return Sentence::Connected.text().to_owned();
+        return Sentence::ConnectedWith.with(&[("line", &computer.line)]);
     }
-    let time = crate::transcript::text::timestamp_label(&computer.last_seen);
+    let time = match elapsed_label(&computer.last_seen, now).as_str() {
+        "now" => "just now".to_owned(),
+        elapsed => format!("{elapsed} ago"),
+    };
     Sentence::LastSeen.with(&[("time", &time)])
-}
-
-pub(super) fn now() -> DateTime<Local> {
-    Local::now()
 }
 
 #[cfg(test)]
@@ -359,8 +358,8 @@ mod tests {
         now: String,
         turns: Vec<TurnCase>,
         ran_on: Vec<RanOnCase>,
-        computers: Vec<ComputerCase>,
         instance: Vec<InstanceCase>,
+        listed: Vec<ListedCase>,
     }
 
     #[derive(Deserialize)]
@@ -380,11 +379,13 @@ mod tests {
     }
 
     #[derive(Deserialize)]
-    struct ComputerCase {
+    #[serde(rename_all = "camelCase")]
+    struct ListedCase {
         connected: bool,
-        harnesses: Vec<HarnessReport>,
-        line: String,
         available: bool,
+        line: String,
+        last_seen: String,
+        shows: String,
     }
 
     #[derive(Deserialize)]
@@ -399,7 +400,7 @@ mod tests {
         BrainSpec {
             harness: "claude".to_owned(),
             model: "claude-opus-5-6".to_owned(),
-            effort: "high".to_owned(),
+            effort: Effort::High,
         }
     }
 
@@ -435,19 +436,17 @@ mod tests {
         for case in cases.ran_on {
             assert_eq!(ran_on_label(&case.ran_on), case.line);
         }
-        for case in cases.computers {
+        for case in cases.listed {
             let computer = ComputerView {
                 id: "laptop".to_owned(),
                 name: "MacBook Pro".to_owned(),
                 connected: case.connected,
-                last_seen: "2026-10-22T08:00:00Z".to_owned(),
-                harnesses: case.harnesses,
-            };
-            let expected = PlaceDetail {
-                line: case.line,
+                last_seen: case.last_seen,
                 available: case.available,
+                line: case.line,
+                harnesses: Vec::new(),
             };
-            assert_eq!(computer_detail(&computer, None), expected);
+            assert_eq!(connection_line(&computer, &now), case.shows);
         }
         for case in cases.instance {
             let status = ConversationStatusView {
@@ -476,6 +475,53 @@ mod tests {
         assert_eq!(Sentence::AgentCodex as usize + 1, raw.len());
     }
 
+    /// Catches an effort without a name, and a value that no agent has: a message with it is refused.
+    #[test]
+    fn names_the_efforts_and_reads_an_unknown_one_as_the_default() {
+        let labels: Vec<&str> = effort_choices().iter().map(|c| c.label.as_str()).collect();
+        assert_eq!(labels, ["Low", "Medium", "High", "Extra high", "Max"]);
+        assert_eq!(effort_label(Effort::XHigh), "Extra high");
+        assert_eq!(effort_label(Effort::Off), "off");
+        let read = |json: &str| serde_json::from_str::<Effort>(json).expect("an effort");
+        assert_eq!(read(r#""xhigh""#), Effort::XHigh);
+        assert_eq!(read(r#""turbo""#), Effort::Medium);
+        assert_eq!(read("3"), Effort::Medium);
+        let json = serde_json::to_string(&Effort::XHigh).expect("json");
+        assert_eq!(json, r#""xhigh""#);
+    }
+
+    /// Catches a choice of an agent that can't run, and a line that isn't the chosen agent's.
+    #[test]
+    fn shows_the_chosen_agent_while_the_computer_can_run_a_turn() {
+        let signed_out = HarnessReport {
+            available: false,
+            line: "Not signed in".to_owned(),
+            ..report("codex", &["gpt"])
+        };
+        let mut computer = ComputerView {
+            id: "laptop".to_owned(),
+            name: "MacBook Pro".to_owned(),
+            connected: true,
+            last_seen: String::new(),
+            available: true,
+            line: "claude line".to_owned(),
+            harnesses: vec![
+                report("claude", &["opus"]),
+                report("gemini", &["pro"]),
+                signed_out,
+            ],
+        };
+        let line = |computer: &ComputerView, chosen| computer_detail(computer, chosen).line;
+        assert_eq!(line(&computer, Some("gemini")), "gemini line");
+        assert_eq!(line(&computer, Some("codex")), "claude line");
+        assert_eq!(line(&computer, None), "claude line");
+        computer.available = false;
+        computer.line = "Not connected".to_owned();
+        let offline = computer_detail(&computer, Some("gemini"));
+        assert_eq!(offline.line, "Not connected");
+        assert!(!offline.available);
+    }
+
     fn report(harness: &str, models: &[&str]) -> HarnessReport {
         HarnessReport {
             harness: harness.to_owned(),
@@ -486,6 +532,9 @@ mod tests {
             signed_in: true,
             sign_in: Some("Claude Max".to_owned()),
             problem: None,
+            available: true,
+            line: format!("{harness} line"),
+            path: None,
             models: models
                 .iter()
                 .map(|id| crate::api::types::OfferedModel {
@@ -510,10 +559,10 @@ mod tests {
                 effort,
             };
             let brain = brain_on(&reports, wish).expect("a brain");
-            [brain.harness, brain.model, brain.effort]
+            [brain.harness, brain.model, brain.effort.id().to_owned()]
         };
         assert_eq!(
-            on("claude", "sonnet", Some("high")),
+            on("claude", "sonnet", Some(Effort::High)),
             ["claude", "sonnet", "high"]
         );
         assert_eq!(on("codex", "sonnet", None), ["codex", "gpt", "medium"]);

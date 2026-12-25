@@ -508,8 +508,10 @@ impl AppState {
         tightest
     }
 
+    /// Returns how many attempts of runs and turns of conversations run now.
     pub fn running_total(&self) -> usize {
-        self.desk.running.len()
+        let conversations = self.conversations.iter();
+        self.desk.running.len() + conversations.filter(|entry| entry.is_running()).count()
     }
 
     pub fn needs_you_total(&self) -> usize {

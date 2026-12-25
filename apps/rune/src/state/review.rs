@@ -321,6 +321,7 @@ impl AppState {
             .active_project()
             .is_some_and(|p| self.can_converse(Some(p)))
             && self.is_supervisor_ready()
+            && self.default_place().is_some()
     }
 
     pub fn load_task_review(&mut self) {

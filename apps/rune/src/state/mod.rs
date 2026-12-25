@@ -65,8 +65,8 @@ pub use board::{
     FoldedLaneState, IssueDraft, IssueMenu, IssuePhase, LanePage, TaskRunHistoryCache,
     TrackedBoardMove,
 };
-pub(crate) use computers::{AGENTS, INSTANCE};
-pub use computers::{AgentHelp, ComputersState, ControlHost, PlaceControl, PlaceOption};
+pub(crate) use computers::AGENTS;
+pub use computers::{AgentHelp, ComputersState, ControlHost, PlaceControl, PlaceId, PlaceOption};
 pub use conversations::{
     ConversationFilter, ConversationList, ConversationMenu, ConversationPanelState,
     ConversationPanelView, ConversationUiState, ScopeFilter,

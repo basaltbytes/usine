@@ -4,10 +4,12 @@
 use rune::{El, Tx, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement};
 use usine_rune_core::api::types::{BrainSpec, HarnessReport};
-use usine_rune_core::conversations::computers::{EFFORTS, Sentence, agent_label, runnable_agents};
+use usine_rune_core::conversations::computers::{
+    Sentence, agent_label, effort_choices, effort_label, runnable_agents,
+};
 
 use crate::commands::{CommandId, ids};
-use crate::state::{AppState, Composer, ControlHost, INSTANCE, PlaceControl};
+use crate::state::{AppState, Composer, ControlHost, PlaceControl};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::Callout;
 use crate::ui::markdown::sanitize_key_segment;
@@ -168,7 +170,10 @@ fn brain_controls(
         .collect();
     let models = agent.into_iter().flat_map(|agent| &agent.models);
     let models = models.map(|model| Choice::new(&model.id, &model.label));
-    let efforts = EFFORTS.iter().map(|effort| Choice::new(effort, effort));
+    let efforts = effort_choices();
+    let efforts = efforts
+        .iter()
+        .map(|effort| Choice::new(effort.id.id(), &effort.label));
     let BrainCommands(set_agent, set_model, set_effort) = commands;
     let control = |kind, name: Sentence, command, chosen: &str, choices| Control {
         host,
@@ -191,6 +196,24 @@ fn brain_controls(
         let label = agent_label(&brain.harness);
         agent.choices.push(Choice::new(&brain.harness, label));
     }
+    let mut effort = control(
+        PlaceControl::Effort,
+        Sentence::Effort,
+        set_effort,
+        brain.effort.id(),
+        efforts.collect(),
+    );
+    if !effort
+        .choices
+        .iter()
+        .any(|choice| choice.id == effort.chosen)
+    {
+        // `config.json` or an older message has an effort that the control doesn't offer.
+        let label = effort_label(brain.effort);
+        effort
+            .choices
+            .insert(0, Choice::new(brain.effort.id(), label));
+    }
     vec![
         agent,
         control(
@@ -200,23 +223,16 @@ fn brain_controls(
             &brain.model,
             models.collect(),
         ),
-        control(
-            PlaceControl::Effort,
-            Sentence::Effort,
-            set_effort,
-            &brain.effort,
-            efforts.collect(),
-        ),
+        effort,
     ]
 }
 
 fn composer_controls(state: &AppState, host: ControlHost, composer: &Composer) -> Vec<Control> {
-    let place = state.place_for(composer);
-    let mut places: Vec<Choice> = state
-        .places(&place)
+    let places: Vec<Choice> = state
+        .places(composer)
         .into_iter()
         .map(|option| Choice {
-            id: option.id,
+            id: option.id.to_string(),
             label: option.label,
             detail: option.detail.line,
             available: option.detail.available,
@@ -225,28 +241,19 @@ fn composer_controls(state: &AppState, host: ControlHost, composer: &Composer) -
     if places.is_empty() {
         return Vec::new();
     }
-    let chosen = place.computer().unwrap_or(INSTANCE).to_owned();
-    if !places.iter().any(|choice| choice.id == chosen)
-        && let Some(name) = state.computer_name(composer)
-    {
-        // Its member removed the computer that the conversation ran on.
-        places.push(Choice {
-            available: false,
-            detail: Sentence::NotConnected.text().to_owned(),
-            ..Choice::new(&chosen, &name)
-        });
-    }
     let disabled = !state.can_choose_place(composer);
     let mut controls = vec![Control {
         host,
         kind: PlaceControl::RunsOn,
         name: Sentence::RunsOn.text(),
         command: ids::CONVERSATION_RUN_ON,
-        chosen,
+        chosen: state.shown_place(composer).to_string(),
         choices: places,
         disabled,
     }];
-    if let Some(brain) = place.brain() {
+    if let Some(place) = state.place_for(composer)
+        && let Some(brain) = place.brain()
+    {
         controls.extend(brain_controls(
             host,
             &state.agents_at(&place),

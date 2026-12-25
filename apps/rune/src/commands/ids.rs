@@ -24,6 +24,8 @@ ids! {
     CONFIG_RELOAD = "config.reload";
     SETTINGS_OPEN = "settings.open";
     APP_BADGE_TOGGLE = "app-badge.toggle";
+    APP_QUIT = "app.quit";
+    APP_KEEP_RUNNING = "app.keep-running";
     CONVERSATION_NEW = "conversation.new";
     CONVERSATION_NEW_INSTANCE = "conversation.new-instance";
     CONVERSATION_OPEN = "conversation.open";
@@ -48,6 +50,7 @@ ids! {
     COMPUTER_SAVE_NAME = "computer.save-name";
     COMPUTER_SAVE_PATH = "computer.save-path";
     COMPUTER_REMOVE = "computer.remove";
+    COMPUTER_KEEP = "computer.keep";
     COMPUTER_INSTALL = "computer.install";
     COMPUTER_OPEN_INSTALL_PAGE = "computer.open-install-page";
     COMPUTER_COPY_COMMAND = "computer.copy-command";

@@ -50,7 +50,7 @@ pub(crate) struct ActorStartConfig {
     #[cfg(test)]
     pub preconnected_local: Option<(String, String)>,
     #[cfg(test)]
-    pub computer_cli: Option<crate::server::UsineCli>,
+    pub computer_cli: Option<(crate::server::UsineCli, computer::Restart)>,
     #[cfg(test)]
     pub updater_override: Option<updates::UpdaterTestOverride>,
 }

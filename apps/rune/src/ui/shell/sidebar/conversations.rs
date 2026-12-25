@@ -8,7 +8,7 @@ use super::row::{Section, TreeRow, sub_label, unread_dot};
 use crate::commands::ids;
 use crate::state::{AppState, CONVERSATIONS, ConversationList};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{repository_mark_with_pixels, with_shortcut_help};
+use crate::ui::components::{repository_mark_with_pixels, state_dot, with_shortcut_help};
 use crate::ui::conversations::menu;
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::markdown::sanitize_key_segment;
@@ -90,7 +90,9 @@ fn conversation_row(
         &entry.last_activity,
         state.deterministic_now_ms,
     );
-    let (trailing, mut description) = if entry.unread == Some(true) {
+    let (trailing, mut description) = if entry.is_running() {
+        (state_dot("Running", theme), "Running".to_owned())
+    } else if entry.unread == Some(true) {
         (unread_dot(theme), "Unread".to_owned())
     } else {
         let label = text(LiveClockKind::BoardElapsed.placeholder())

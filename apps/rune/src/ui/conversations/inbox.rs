@@ -4,7 +4,7 @@ use rune::{Color, Cursor, El, ScrollSpec, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::api::types::{ConversationListEntry, TurnStateView};
 use usine_rune_core::commands::AppCommand;
-use usine_rune_core::conversations::waiting_for_computer_label;
+use usine_rune_core::conversations::computers::waiting_line;
 
 use crate::state::{
     AppState, ConversationList, ConversationPanelView, elapsed_label, full_time_label,
@@ -332,7 +332,7 @@ fn last_turn_badge(entry: &ConversationListEntry, theme: &UsineTheme) -> Option<
     };
     match turn.parsed_state() {
         TurnStateView::Queued => Some(unstarted("Queued".to_owned())),
-        TurnStateView::Waiting { name, .. } => Some(unstarted(waiting_for_computer_label(&name))),
+        TurnStateView::Waiting { name, full, .. } => Some(unstarted(waiting_line(&name, full))),
         TurnStateView::Running { .. } => Some(
             row()
                 .gap(4.0)

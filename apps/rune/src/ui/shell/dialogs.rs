@@ -4,6 +4,7 @@ use rune::{El, Tx, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
 use usine_rune_core::commands::AppCommand;
 
+use crate::commands::ids;
 use crate::state::AppState;
 use crate::theme::ThemedOverlay;
 use crate::theme::UsineTheme;
@@ -219,13 +220,17 @@ pub(super) fn mount_quit_dialog(state: &AppState, theme: &UsineTheme, overlays: 
         Button::new("Keep running")
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Regular)
-            .on_press(|s: &mut AppState| s.computers.quit_asked = false)
+            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                s.run_command(ids::APP_KEEP_RUNNING, tx);
+            })
             .build(&theme.kit)
             .key("quit-keep-running"),
         Button::new("Quit")
             .variant(ButtonVariant::Danger)
             .control_size(ControlSize::Regular)
-            .on_press_tx(|_: &mut AppState, tx: &mut Tx| tx.quit())
+            .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                s.run_command(ids::APP_QUIT, tx);
+            })
             .build(&theme.kit)
             .key("quit-confirm"),
     ]);

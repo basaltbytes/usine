@@ -30,7 +30,8 @@ pub use sessions::{
 };
 pub use text::{
     AnswerMarker, DiffLine, answer_marker, checkpoint_label, checkpoint_text, comparable_text,
-    duration_label, event_preview, parse_unified_diff, preview_text, retries_label, without_marker,
+    duration_label, elapsed_label, event_preview, parse_unified_diff, preview_text, retries_label,
+    without_marker,
 };
 pub use tool::{
     FileOperation, ToolActivity, ToolCallEntry, ToolCategory, ToolPresentation, ToolSection,

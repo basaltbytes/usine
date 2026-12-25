@@ -1,6 +1,7 @@
 //! Where the member's conversations can run, and what the app shows about this computer.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt;
 use std::path::PathBuf;
 
 use chrono::{DateTime, Local, TimeZone};
@@ -20,8 +21,40 @@ use super::{AppState, Composer, ConversationPanelView, Route};
 /// The agents that this computer can run conversations with, in the order the app shows them.
 pub(crate) const AGENTS: [&str; 2] = ["claude", "codex"];
 
-/// The instance among the places of [`AppState::places`].
-pub(crate) const INSTANCE: &str = "instance";
+/// The ID of a place, as menus and commands name it. A computer can have any ID, also `instance`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlaceId {
+    Instance,
+    Computer(String),
+}
+
+impl PlaceId {
+    /// Reads what [`PlaceId::to_string`] writes, such as `computer:laptop`.
+    pub fn parse(id: &str) -> Option<Self> {
+        match id.split_once(':') {
+            None => (id == "instance").then_some(Self::Instance),
+            Some((kind, computer)) => {
+                (kind == "computer").then(|| Self::Computer(computer.to_owned()))
+            }
+        }
+    }
+}
+
+impl fmt::Display for PlaceId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Instance => f.write_str("instance"),
+            Self::Computer(id) => write!(f, "computer:{id}"),
+        }
+    }
+}
+
+impl From<&PlaceChoice> for PlaceId {
+    fn from(place: &PlaceChoice) -> Self {
+        let computer = place.computer().map(str::to_owned);
+        computer.map_or(Self::Instance, Self::Computer)
+    }
+}
 
 /// One choice of a message's place, or of its agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -50,8 +83,7 @@ pub enum AgentHelp {
 /// A place that a message can run at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlaceOption {
-    /// The computer's ID, or [`INSTANCE`].
-    pub id: String,
+    pub id: PlaceId,
     pub label: String,
     pub detail: PlaceDetail,
 }
@@ -145,9 +177,15 @@ impl ComputersState {
         let wish = BrainWish {
             harness: settings.agent.as_deref(),
             model: settings.model.as_deref(),
-            effort: settings.effort.as_deref(),
+            effort: settings.effort,
         };
         brain_on(self.own_agents(), wish)
+    }
+
+    /// Whether the app doesn't know yet which agents run here: the first check still goes on.
+    fn awaits_agents(&self) -> bool {
+        let check = &self.this.check;
+        check.reports.is_none() && check.error.is_none() && self.registered().is_none()
     }
 
     /// Returns the agents here: what the last check found, or else what the instance has.
@@ -242,19 +280,26 @@ impl AppState {
         let mut all = Vec::new();
         if self.can_use_this_computer() {
             let this = &computers.this;
-            all.push(ComputerView {
-                id: this.id.clone(),
-                name: this.name().to_owned(),
-                connected: this.link == LinkState::Connected && computers.registered().is_some(),
-                last_seen: String::new(),
-                harnesses: match (computers.registered(), &this.check.reports) {
-                    // The instance runs a turn by the report that it has.
-                    (Some(listed), _) if this.link == LinkState::Connected => {
-                        listed.harnesses.clone()
-                    }
-                    (_, Some(reports)) => reports.clone(),
-                    (Some(listed), None) => listed.harnesses.clone(),
-                    (None, None) => Vec::new(),
+            let registered = computers.registered();
+            let linked = registered.filter(|_| this.link == LinkState::Connected);
+            all.push(match (linked, registered, &this.check.reports) {
+                // The instance runs a turn by the report that it has.
+                (Some(listed), ..) => ComputerView {
+                    connected: true,
+                    ..listed.clone()
+                },
+                (None, registered, reports) => ComputerView {
+                    id: this.id.clone(),
+                    name: this.name().to_owned(),
+                    connected: false,
+                    last_seen: String::new(),
+                    available: false,
+                    line: Sentence::NotConnected.text().to_owned(),
+                    harnesses: reports
+                        .as_ref()
+                        .or(registered.map(|listed| &listed.harnesses))
+                        .cloned()
+                        .unwrap_or_default(),
                 },
             });
         }
@@ -273,15 +318,29 @@ impl AppState {
         computers.find(|computer| computer.id == id)
     }
 
-    /// Returns the name of the computer that the conversation of `composer` runs on, as it was
-    /// when the member chose it.
-    pub(crate) fn computer_name(&self, composer: &Composer) -> Option<String> {
+    /// Returns the place of `chosen` when its member removed the computer, which a conversation can
+    /// still have. The member reads the name that the computer had.
+    fn removed_place(&self, composer: &Composer, chosen: &PlaceId) -> Option<PlaceOption> {
         let Composer::Reply(id) = composer else {
             return None;
         };
+        let PlaceId::Computer(chosen) = chosen else {
+            return None;
+        };
         match &self.conversation(id)?.conversation.place {
-            Place::Instance => None,
-            Place::Computer { name, .. } => Some(name.clone()),
+            Place::Computer { computer, name, .. }
+                if computer == chosen && self.computer(computer).is_none() =>
+            {
+                Some(PlaceOption {
+                    id: PlaceId::Computer(computer.clone()),
+                    label: name.clone(),
+                    detail: PlaceDetail {
+                        line: Sentence::NotConnected.text().to_owned(),
+                        available: false,
+                    },
+                })
+            }
+            _ => None,
         }
     }
 
@@ -289,22 +348,30 @@ impl AppState {
         instance_detail(self.conversation_status.as_ref())
     }
 
+    /// Whether new conversations start on this computer: its switch is on, and its link can come.
+    fn starts_here(&self) -> bool {
+        let this = &self.computers.this;
+        self.can_use_this_computer()
+            && this.settings.enabled
+            && !matches!(this.link, LinkState::Ended { .. })
+    }
+
     /// Returns where a new conversation starts: on this computer once the member turned that on,
-    /// on the instance, or on a computer when only that can run it.
-    fn default_place(&self) -> PlaceChoice {
+    /// on the instance, or on a computer when only that can run it. Returns `None` while the app
+    /// doesn't know yet whether an agent runs here, since the instance isn't what the member chose.
+    pub(crate) fn default_place(&self) -> Option<PlaceChoice> {
         let computers = &self.computers;
-        if self.can_use_this_computer()
-            && computers.this.settings.enabled
-            && computers.registered().is_some()
-            && let Some(brain) = computers.defaults()
-        {
-            return PlaceChoice::Computer {
-                computer: computers.this.id.clone(),
-                brain,
-            };
+        if self.starts_here() {
+            if let Some(brain) = computers.defaults() {
+                let computer = computers.this.id.clone();
+                return Some(PlaceChoice::Computer { computer, brain });
+            }
+            if computers.awaits_agents() {
+                return None;
+            }
         }
         if self.instance_place().available {
-            return PlaceChoice::Instance;
+            return Some(PlaceChoice::Instance);
         }
         let place = |computer: ComputerView| {
             let brain = brain_on(&computer.harnesses, BrainWish::default())?;
@@ -313,8 +380,8 @@ impl AppState {
                 brain,
             })
         };
-        let mut connected = self.member_computers().into_iter().filter(|c| c.connected);
-        connected.find_map(place).unwrap_or_default()
+        let mut available = self.member_computers().into_iter().filter(|c| c.available);
+        Some(available.find_map(place).unwrap_or_default())
     }
 
     /// Returns where the conversation `view` runs this member's messages now.
@@ -322,19 +389,20 @@ impl AppState {
         place_of(&view.conversation.place, self.computers.member)
     }
 
-    /// Returns where the next message of `composer` runs.
-    pub fn place_for(&self, composer: &Composer) -> PlaceChoice {
-        let chosen = match composer {
+    /// Returns where the next message of `composer` runs: where the member chose, or else where the
+    /// conversation is, also when that can't run it now. Only a new conversation has a default, and
+    /// `None` while the app doesn't know it yet.
+    pub fn place_for(&self, composer: &Composer) -> Option<PlaceChoice> {
+        match composer {
             Composer::Reply(id) => {
                 let chosen = self.computers.places.get(id).cloned();
                 chosen.or_else(|| Some(self.current_place(self.conversation(id)?)))
             }
-            Composer::New | Composer::Steer(_) => self.computers.new_place.clone(),
-        };
-        match chosen {
-            // A conversation on an instance that can't run it goes on where it can run.
-            Some(place) if place.computer().is_some() || self.instance_place().available => place,
-            _ => self.default_place(),
+            Composer::New => {
+                let chosen = self.computers.new_place.clone();
+                chosen.or_else(|| self.default_place())
+            }
+            Composer::Steer(_) => self.default_place(),
         }
     }
 
@@ -348,27 +416,44 @@ impl AppState {
         place.computer().is_some() || self.instance_place().available
     }
 
-    /// Returns whether the supervisor accepts a new conversation.
+    /// Whether the next message of `composer` has a place that runs it.
+    pub(crate) fn can_send_from(&self, composer: &Composer) -> bool {
+        let place = self.place_for(composer);
+        place.is_some_and(|place| self.takes_messages(&place))
+    }
+
+    /// Whether the member can write in `composer`: a place runs its message, or they can choose one,
+    /// or the app still looks for its default.
+    pub(crate) fn shows_composer(&self, composer: &Composer) -> bool {
+        let Some(place) = self.place_for(composer) else {
+            return true;
+        };
+        let mut places = self.places(composer).into_iter();
+        self.takes_messages(&place) || places.any(|place| place.detail.available)
+    }
+
+    /// Returns whether a new conversation has a place, or gets one once the agents here are checked.
     pub fn can_start_conversation(&self) -> bool {
-        self.conversation_status.is_none() || self.takes_messages(&self.default_place())
+        let place = self.default_place();
+        self.conversation_status.is_none() || place.is_none_or(|place| self.takes_messages(&place))
     }
 
     /// Returns the place that a new conversation tells the server. The server runs one without a
     /// place on the instance, also one from before places.
     pub(crate) fn place_to_start(&self) -> Option<PlaceChoice> {
         let place = self.place_for(&Composer::New);
-        place.computer().is_some().then_some(place)
+        place.filter(|place| place.computer().is_some())
     }
 
     /// Returns the place of a conversation that starts beside a run or a task, without a choice.
     pub(crate) fn default_place_to_start(&self) -> Option<PlaceChoice> {
         let place = self.default_place();
-        place.computer().is_some().then_some(place)
+        place.filter(|place| place.computer().is_some())
     }
 
     /// Returns the place that a reply tells the server, or `None` to stay where the conversation is.
     pub(crate) fn place_to_reply(&self, id: &str) -> Option<PlaceChoice> {
-        let place = self.place_for(&Composer::Reply(id.to_owned()));
+        let place = self.place_for(&Composer::Reply(id.to_owned()))?;
         let current = self.current_place(self.conversation(id)?);
         (current != place).then_some(place)
     }
@@ -412,23 +497,28 @@ impl AppState {
         !sending && composer.can_post(self)
     }
 
-    /// Returns the places of the **Runs on** control, or none for a member with only the instance.
-    pub fn places(&self, chosen: &PlaceChoice) -> Vec<PlaceOption> {
+    /// Returns the places of the **Runs on** control of `composer`, or none for a member with only
+    /// the instance.
+    pub fn places(&self, composer: &Composer) -> Vec<PlaceOption> {
+        let chosen = self.place_for(composer);
+        let removed = chosen
+            .as_ref()
+            .and_then(|chosen| self.removed_place(composer, &chosen.into()));
         let computers = self.member_computers();
-        if computers.is_empty() {
+        if computers.is_empty() && removed.is_none() {
             return Vec::new();
         }
         let instance = PlaceOption {
-            id: INSTANCE.to_owned(),
+            id: PlaceId::Instance,
             label: Sentence::Instance.text().to_owned(),
             detail: self.instance_place(),
         };
         let this = &self.computers.this.id;
         let computers = computers.into_iter().map(|computer| {
             let here = self.can_use_this_computer() && computer.id == *this;
-            let brain = chosen
-                .brain()
-                .filter(|_| chosen.computer() == Some(&computer.id));
+            let chosen = chosen.as_ref();
+            let chosen = chosen.filter(|chosen| chosen.computer() == Some(&computer.id));
+            let brain = chosen.and_then(PlaceChoice::brain);
             PlaceOption {
                 detail: computer_detail(&computer, brain.map(|brain| brain.harness.as_str())),
                 label: if here {
@@ -436,10 +526,22 @@ impl AppState {
                 } else {
                     computer.name
                 },
-                id: computer.id,
+                id: PlaceId::Computer(computer.id),
             }
         });
-        std::iter::once(instance).chain(computers).collect()
+        std::iter::once(instance)
+            .chain(computers)
+            .chain(removed)
+            .collect()
+    }
+
+    /// Returns the place that the **Runs on** control shows for `composer`: this computer while its
+    /// agents are checked.
+    pub(crate) fn shown_place(&self, composer: &Composer) -> PlaceId {
+        self.place_for(composer).as_ref().map_or_else(
+            || PlaceId::Computer(self.computers.this.id.clone()),
+            PlaceId::from,
+        )
     }
 
     /// Returns the agents that can run a message at `place`.
@@ -460,23 +562,24 @@ impl AppState {
     }
 
     /// Runs the messages of the conversation on screen at `id`, if it can run them.
-    pub fn run_on(&mut self, id: &str) -> bool {
+    pub fn run_on(&mut self, id: &PlaceId) -> bool {
         let Some(composer) = self.open_composer() else {
             return false;
         };
-        let chosen = self.place_for(&composer);
-        let mut places = self.places(&chosen).into_iter();
-        if !places.any(|place| place.id == id && place.detail.available) {
+        let mut places = self.places(&composer).into_iter();
+        if !places.any(|place| place.id == *id && place.detail.available) {
             return false;
         }
-        if id == INSTANCE {
+        let PlaceId::Computer(id) = id else {
             self.choose_place(&composer, PlaceChoice::Instance);
             return true;
-        }
+        };
+        let chosen = self.place_for(&composer).unwrap_or_default();
         if chosen.computer() == Some(id) {
+            self.choose_place(&composer, chosen);
             return true;
         }
-        let here = id == self.computers.this.id;
+        let here = *id == self.computers.this.id;
         let brain = match chosen.brain() {
             None if here => self.computers.defaults(),
             _ => None,
@@ -504,7 +607,7 @@ impl AppState {
         let Some(composer) = self.open_composer() else {
             return false;
         };
-        let PlaceChoice::Computer { computer, brain } = self.place_for(&composer) else {
+        let Some(PlaceChoice::Computer { computer, brain }) = self.place_for(&composer) else {
             return false;
         };
         let mut wish = brain;
@@ -669,7 +772,8 @@ impl AppState {
         true
     }
 
-    /// Returns whether the app can quit now. It asks first while a conversation runs here.
+    /// Returns whether the app can quit now, or close its window, which quits it. It asks first while
+    /// a conversation runs here.
     pub fn can_quit(&mut self) -> bool {
         self.computers.quit_asked = self.computers.this.open_turns > 0;
         !self.computers.quit_asked

@@ -1,7 +1,7 @@
 use rune::{Key, KeyEvent, Runtime, TextEdit};
 use serde_json::json;
 use usine_rune_core::commands::{
-    AppCommand, BackendEvent, ComputerCommand, LinkState, SignInError, ThisComputer,
+    AppCommand, BackendEvent, CommandFailure, ComputerCommand, LinkState, SignInError, ThisComputer,
 };
 use usine_rune_core::server::LinkEndReason;
 
@@ -57,8 +57,20 @@ fn shows(rt: &Runtime<AppState>, words: &str) -> bool {
 /// that a press moves twice.
 #[test]
 fn the_switch_turns_this_computer_on_and_off() {
-    let (mut rt, mut rx) = mount_scene("computer-signed-in", SIZE, |_| {});
+    // Where the system shows a badge, its switch comes first and has the focus.
+    let (mut rt, mut rx) = mount_scene("computer-signed-in", SIZE, AppState::assume_app_badge);
     assert_eq!(asked(&mut rx), [ComputerCommand::Check { again: false }]);
+    let focused = |rt: &Runtime<AppState>| {
+        let mut elements = rt.elements().into_iter();
+        elements.find(|element| element.focused)?.label
+    };
+    let switch = "Run my conversations on this computer";
+    for _ in 0..3 {
+        if focused(&rt).as_deref() != Some(switch) {
+            press(&mut rt, Key::Tab);
+        }
+    }
+    assert_eq!(focused(&rt).as_deref(), Some(switch));
     press(&mut rt, Key::Text(" ".to_owned()));
     assert_eq!(asked(&mut rx), [ComputerCommand::SetEnabled(false)]);
     change(&mut rt, |this| this.settings.enabled = false);
@@ -103,10 +115,12 @@ fn a_row_follows_the_sign_in_of_its_agent() {
         this.signing_in = None;
         this.sign_in_error = Some(SignInError {
             harness: "claude".to_owned(),
-            message: "The browser didn't open.".to_owned(),
+            failure: CommandFailure::Ended,
         });
     });
     assert!(rt.find("computer-sign-in-error-claude").is_some());
+    let failed = "The sign-in to Claude Code didn't finish. Try again, or sign in from a terminal.";
+    assert!(shows(&rt, failed));
 
     change(&mut rt, |this| {
         this.sign_in_error = None;
@@ -160,7 +174,7 @@ fn a_new_default_agent_brings_its_own_model() {
         panic!("{asked:?}");
     };
     assert_eq!(
-        [&*brain.harness, &*brain.model, &*brain.effort],
+        [&*brain.harness, &*brain.model, brain.effort.id()],
         ["codex", "gpt-6-astra", "medium"]
     );
 }
@@ -171,7 +185,9 @@ fn a_computer_is_removed_after_a_confirmation() {
     let (mut rt, mut rx) = mount_scene("computer-not-signed-in", SIZE, |_| {});
     asked(&mut rx);
     click(&mut rt, "settings-computer.remove_studio");
-    assert!(asked(&mut rx).is_empty());
+    click(&mut rt, "computer-keep-studio");
+    click(&mut rt, "settings-computer.remove_studio");
+    assert!(asked(&mut rx).is_empty(), "the member kept it once");
     click(&mut rt, "settings-computer.remove_studio");
     let removed = ComputerCommand::Remove {
         id: "studio".to_owned(),
@@ -216,22 +232,85 @@ fn a_local_connection_has_nothing_to_set_up() {
     assert!(rt.find("computer-name-input").is_none());
 }
 
-/// Catches an app that quits over a running conversation, or that asks when none runs.
+/// Catches a switch that doesn't say whether this computer reaches the instance, and a link that
+/// stopped with a cause that only the log has.
 #[test]
-fn quitting_asks_only_while_a_conversation_runs_here() {
-    let (mut rt, _rx) = mount_scene("computer-signed-in", SIZE, |state| {
-        state.app_settings_open = false;
+fn the_state_of_the_link_shows_below_its_switch() {
+    let (mut rt, _rx) = mount_scene("computer-signed-in", SIZE, |_| {});
+    let states = [
+        (LinkState::Starting, "Connecting…"),
+        (LinkState::Connected, "Connected"),
+        (
+            LinkState::Disconnected,
+            "Not connected. Usine connects again by itself.",
+        ),
+    ];
+    for (link, words) in states {
+        change(&mut rt, |this| this.link = link);
+        let state = accessibility_node(&rt, "computer-link-state");
+        assert_eq!(state["name"], json!(words));
+    }
+    let broken = CommandFailure::BrokenPath {
+        harness: "codex".to_owned(),
+        path: "/opt/codex".into(),
+    };
+    let ended = |reason| LinkState::Ended {
+        reason,
+        message: "Internal words".to_owned(),
+    };
+    let problems = [
+        (
+            LinkState::Failed(CommandFailure::Ended),
+            "Conversations can't run on this computer now. Usine tries again by itself.",
+        ),
+        (
+            LinkState::Failed(broken),
+            "There's no program at /opt/codex. Correct the path of Codex, or clear it.",
+        ),
+        (
+            ended(LinkEndReason::Replaced),
+            "Another process connected as this computer, so this one stopped.",
+        ),
+        (
+            ended(LinkEndReason::Limit),
+            "You have the most computers that this instance allows.",
+        ),
+    ];
+    for (link, words) in problems {
+        change(&mut rt, |this| this.link = link);
+        assert!(shows(&rt, words), "{words}");
+        assert!(!shows(&rt, "Internal words"));
+        assert!(rt.find("computer-link-state").is_none());
+    }
+    change(&mut rt, |this| {
+        this.link = LinkState::Off;
+        this.settings.enabled = false;
+        this.removed = true;
     });
-    assert!(rt.state.can_quit());
-    change(&mut rt, |this| this.open_turns = 1);
-    assert!(!rt.state.can_quit());
-    frame(&mut rt);
-    assert!(shows(&rt, "A conversation is running on this computer"));
-    click(&mut rt, "quit-keep-running");
-    assert!(rt.find("quit-confirm").is_none());
+    let removed =
+        "This computer was removed from the instance. Turn the switch on to add it again.";
+    assert!(shows(&rt, removed));
+}
 
-    assert!(!rt.state.can_quit());
-    frame(&mut rt);
-    click(&mut rt, "quit-confirm");
-    assert_eq!(rt.shell_request, Some(rune::Shell::Quit));
+/// Catches an agent that the check left out, whose row says nothing and offers nothing.
+#[test]
+fn an_agent_missing_from_the_check_says_so_and_can_be_checked_again() {
+    let (mut rt, mut rx) = mount_scene("computer-signed-in", SIZE, |state| {
+        state.computers.this.check.reports = Some(vec![claude()]);
+    });
+    asked(&mut rx);
+    let status = accessibility_node(&rt, "computer-agent-status-codex");
+    assert_eq!(status["name"], json!("Can't be checked"));
+    click(&mut rt, "computer-check-codex");
+    assert_eq!(asked(&mut rx), [ComputerCommand::Check { again: true }]);
+}
+
+/// Catches an empty path that doesn't say which program runs, and a computer in the list without
+/// its agent and plan.
+#[test]
+fn the_section_names_the_program_and_the_plan_of_each_computer() {
+    let (rt, _rx) = mount_scene("computer-signed-in", SIZE, |_| {});
+    let path = accessibility_node(&rt, "computer-path-codex").to_string();
+    assert!(path.contains("/Users/ada/.local/bin/codex"), "{path}");
+    assert!(shows(&rt, "Connected · Codex · ChatGPT Pro"));
 }

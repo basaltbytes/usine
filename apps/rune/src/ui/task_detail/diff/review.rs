@@ -1,7 +1,7 @@
 use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover, ScrollBar, TextArea};
 use usine_rune_core::api::types::TurnStateView;
-use usine_rune_core::conversations::waiting_for_computer_label;
+use usine_rune_core::conversations::computers::waiting_line;
 
 use crate::commands::ids;
 use crate::state::review::{Note, QUESTION, TaskReview};
@@ -60,7 +60,7 @@ fn status(note: &Note, theme: &UsineTheme) -> El {
     let (tone, label) = match &note.state {
         TurnStateView::Running { .. } => ("Running", "Answering".to_owned()),
         TurnStateView::Succeeded { .. } => ("Succeeded", "Answered".to_owned()),
-        TurnStateView::Waiting { name, .. } => ("Queued", waiting_for_computer_label(name)),
+        TurnStateView::Waiting { name, full, .. } => ("Queued", waiting_line(name, *full)),
         state => (state.tag(), state.tag().to_owned()),
     };
     row()

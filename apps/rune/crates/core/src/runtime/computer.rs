@@ -1,32 +1,36 @@
 //! Keeps `usine computer` running for each connection whose member turned it on, checks the agents
 //! on this computer, and runs their sign-in.
 
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tracing::{debug, info, warn};
-use uuid::Uuid;
 
 use crate::api::types::HarnessReport;
 use crate::commands::{
-    AgentCheck, AppCommand, BackendEvent, ComputerCommand, LinkState, SignInError, ThisComputer,
+    AgentCheck, AppCommand, BackendEvent, CommandFailure, ComputerCommand, LinkState, SignInError,
+    ThisComputer,
 };
 use crate::config::{
-    ComputerSettings, DesktopPaths, ServerCompatibility, atomic_write, clean_computer_name,
-    default_computer_name, discover_server_entry_for_instance,
+    ComputerSettings, DesktopPaths, clean_computer_name, default_computer_name, same_origin,
 };
 use crate::runtime::actor::RuntimeActor;
 use crate::runtime::connections::ActiveTarget;
 use crate::runtime::fetch::InternalEvent;
-use crate::server::{CommandEnd, ComputerReport, LinkEndReason, LinkTarget, UsineCli};
-use crate::shell_env::load_runtime_env;
+#[cfg(test)]
+use crate::server::UsineCli;
+use crate::server::{CommandEnd, ComputerReport, LinkEndReason, LinkTarget, LinkToken};
 
-/// How long the app waits before it starts `usine computer` again, first and at most.
-const RESTART: (Duration, Duration) = (Duration::from_secs(2), Duration::from_secs(60));
+mod ids;
+mod link;
+
+use ids::ComputerIds;
+pub(crate) use link::Restart;
+use link::{CliSource, keep_link};
+
 /// How long the app waits for its commands to stop when it quits.
 const SHUTDOWN: Duration = Duration::from_secs(8);
 
@@ -41,9 +45,9 @@ pub(crate) enum ComputerEvent {
     Failed {
         connection: String,
         run: u64,
-        error: String,
+        failure: CommandFailure,
     },
-    Checked(Result<Vec<HarnessReport>, String>),
+    Checked(Result<Vec<HarnessReport>, CommandFailure>),
     SignInEnded {
         harness: String,
         result: Result<(), CommandEnd>,
@@ -66,17 +70,22 @@ struct SignIn {
 }
 
 pub(super) struct Computers {
-    id: String,
+    ids: ComputerIds,
     /// Whether a connection, its token, or its settings changed since the links were last updated.
     stale: AtomicBool,
     links: HashMap<String, Link>,
     /// The links that end, by connection. The next one of a connection waits for it.
     stopping: HashMap<String, JoinHandle<()>>,
+    /// The connections whose switch the member turned on, until their link connects.
+    turned_on: HashSet<String>,
+    /// The connections whose instance removed this computer, until the member turns it on again.
+    removed: HashSet<String>,
     runs: u64,
     check: AgentCheck,
     check_again: bool,
     sign_in: Option<SignIn>,
     sign_in_error: Option<SignInError>,
+    pub(super) restart: Restart,
     #[cfg(test)]
     pub(super) cli: Option<UsineCli>,
 }
@@ -84,15 +93,18 @@ pub(super) struct Computers {
 impl Computers {
     pub(super) fn new(paths: &DesktopPaths) -> Self {
         Self {
-            id: computer_id(paths),
+            ids: ComputerIds::open(paths),
             stale: AtomicBool::new(true),
             links: HashMap::new(),
             stopping: HashMap::new(),
+            turned_on: HashSet::new(),
+            removed: HashSet::new(),
             runs: 0,
             check: AgentCheck::default(),
             check_again: false,
             sign_in: None,
             sign_in_error: None,
+            restart: Restart::default(),
             #[cfg(test)]
             cli: None,
         }
@@ -109,99 +121,6 @@ impl Computers {
                 debug!("The link of this computer already ended");
             }
             self.stopping.insert(connection.to_owned(), link.task);
-        }
-    }
-}
-
-/// Returns the ID that this installation of the app has on every instance, and creates it once. It
-/// isn't in `config.json`, which a member can copy to another computer.
-fn computer_id(paths: &DesktopPaths) -> String {
-    let file = paths.data_dir.join("computer-id");
-    if let Ok(text) = std::fs::read_to_string(&file)
-        && let Ok(id) = Uuid::parse_str(text.trim())
-    {
-        return id.to_string();
-    }
-    let id = Uuid::new_v4().to_string();
-    if let Err(error) = atomic_write(&file, id.as_bytes()) {
-        warn!(%error, "The ID of this computer can't be saved, so it lasts until the app quits");
-    }
-    id
-}
-
-/// Finds the `usine` CLI that belongs to this app each time that a command starts, since an update
-/// can replace it.
-struct CliSource {
-    server_entry: Option<PathBuf>,
-    env_cache: PathBuf,
-    log_file: PathBuf,
-    client_version: String,
-    client_contract: Option<&'static str>,
-    supported_api_major: Option<u64>,
-    allow_version_mismatch: bool,
-    #[cfg(test)]
-    cli: Option<UsineCli>,
-}
-
-impl CliSource {
-    async fn find(&self) -> Result<UsineCli, String> {
-        #[cfg(test)]
-        if let Some(cli) = &self.cli {
-            return Ok(cli.clone());
-        }
-        let env = load_runtime_env(&self.env_cache).await;
-        let compat = ServerCompatibility {
-            client_version: &self.client_version,
-            client_contract: self.client_contract,
-            supported_api_major: self.supported_api_major,
-            allow_version_mismatch: self.allow_version_mismatch,
-        };
-        let entry =
-            discover_server_entry_for_instance(self.server_entry.as_deref(), None, &env, compat)
-                .map_err(|error| error.to_string())?;
-        UsineCli::new(entry, env, self.log_file.clone()).map_err(|error| error.to_string())
-    }
-}
-
-/// Runs the link of `target` again each time that it ends, until it ended for good or `stop` says so.
-async fn keep_link(
-    source: CliSource,
-    target: LinkTarget,
-    name: String,
-    mut stop: watch::Receiver<bool>,
-    previous: Option<JoinHandle<()>>,
-    send: impl Fn(Result<ComputerReport, String>) + Send + Sync,
-) {
-    if let Some(previous) = previous
-        && previous.await.is_err()
-    {
-        warn!("The earlier link of this computer panicked");
-    }
-    let (first, most) = RESTART;
-    let mut delay = first;
-    while !*stop.borrow() {
-        let mut ended = false;
-        let end = match source.find().await {
-            Err(error) => CommandEnd::Failed(error),
-            Ok(cli) => {
-                let report = |report: ComputerReport| {
-                    match report {
-                        ComputerReport::Connected { .. } => delay = first,
-                        ComputerReport::Ended { .. } => ended = true,
-                        _ => {}
-                    }
-                    send(Ok(report));
-                };
-                cli.link(&target, &name, &mut stop, report).await
-            }
-        };
-        match end {
-            CommandEnd::Failed(error) if !ended => send(Err(error)),
-            _ => return,
-        }
-        tokio::select! {
-            () = tokio::time::sleep(delay) => delay = (delay * 2).min(most),
-            _ = stop.changed() => {}
         }
     }
 }
@@ -228,6 +147,17 @@ impl RuntimeActor {
         connection.is_remote().then(|| id.to_owned())
     }
 
+    /// Returns the ID of this computer on the instance of the open connection.
+    fn computer_id(&self) -> String {
+        let ids = &self.computers.ids;
+        let connection = self.remote_connection();
+        let connection = connection.and_then(|id| self.config.values().connection_by_id(&id));
+        let origin = connection.and_then(|connection| connection.origin());
+        origin
+            .map_or(ids.first(), |origin| ids.of(origin))
+            .to_owned()
+    }
+
     /// Starts and stops links so that each connection with the switch on and a sign-in has one.
     pub(super) fn sync_computers(&mut self) {
         if !self.computers.stale.swap(false, Ordering::AcqRel) {
@@ -247,7 +177,7 @@ impl RuntimeActor {
                     let target = LinkTarget {
                         origin: origin.to_owned(),
                         token,
-                        id: self.computers.id.clone(),
+                        id: self.computers.ids.of(origin).to_owned(),
                         harnesses: self.config.values().harnesses.clone(),
                     };
                     wanted.insert(connection.id.clone(), (target, settings));
@@ -272,26 +202,35 @@ impl RuntimeActor {
         for (id, (target, settings)) in wanted {
             if !self.computers.links.contains_key(&id) {
                 self.start_link(id, target, &settings);
+                // The place of a new conversation needs the agents that can run here.
+                if self.computers.check.reports.is_none() {
+                    self.check_agents(false);
+                }
             }
         }
         self.emit_this_computer();
     }
 
-    /// Returns the token of connection `id`. A token from the command line stays with its origin.
-    fn computer_token(&self, id: &str, origin: &str) -> Option<String> {
+    /// Returns the token of connection `id` for the server at `origin`. A token from the command
+    /// line stays with the server that the app started with, whatever origin `config.json` gives its
+    /// connection later.
+    fn computer_token(&self, id: &str, origin: &str) -> Option<LinkToken> {
         if let ActiveTarget::Remote {
             connection_id: Some(active),
+            origin: server,
             cli_token: Some(token),
             ..
         } = &self.active_target
             && active == id
+            && same_origin(server, origin)
         {
-            return Some(token.clone());
+            return Some(LinkToken::new(token.clone()));
         }
-        self.token_for(id, origin).unwrap_or_else(|error| {
+        let token = self.token_for(id, origin).unwrap_or_else(|error| {
             warn!(connection_id = %id, %error, "This computer can't read its sign-in");
             None
-        })
+        });
+        token.map(LinkToken::new)
     }
 
     fn start_link(&mut self, id: String, target: LinkTarget, settings: &ComputerSettings) {
@@ -310,10 +249,10 @@ impl RuntimeActor {
                     run,
                     report,
                 },
-                Err(error) => ComputerEvent::Failed {
+                Err(failure) => ComputerEvent::Failed {
                     connection,
                     run,
-                    error,
+                    failure,
                 },
             };
             send_event(&events, event);
@@ -322,6 +261,7 @@ impl RuntimeActor {
             self.cli_source(),
             target.clone(),
             name,
+            self.computers.restart,
             stopped,
             previous,
             send,
@@ -337,6 +277,20 @@ impl RuntimeActor {
         self.computers.links.insert(id, link);
     }
 
+    /// Starts the link of the open connection again when it ended for good, since its cause can be
+    /// gone. A removed computer has no link to start.
+    pub(super) fn retry_ended_link(&mut self) {
+        let Some(id) = self.remote_connection() else {
+            return;
+        };
+        let link = self.computers.links.get(&id);
+        if let Some(LinkState::Ended { reason, .. }) = link.map(|link| &link.state) {
+            info!(connection_id = %id, ?reason, "Trying the ended link of this computer again");
+            self.computers.stop_link(&id);
+            self.computers.mark_stale();
+        }
+    }
+
     pub(super) fn emit_this_computer(&self) {
         let computers = &self.computers;
         let connection_id = self.remote_connection();
@@ -345,7 +299,7 @@ impl RuntimeActor {
             .and_then(|id| computers.links.get(id));
         let config = self.config.values();
         let computer = ThisComputer {
-            id: computers.id.clone(),
+            id: self.computer_id(),
             default_name: default_computer_name(),
             settings: connection_id
                 .as_deref()
@@ -356,6 +310,9 @@ impl RuntimeActor {
             signing_in: computers.sign_in.as_ref().map(|run| run.harness.clone()),
             sign_in_error: computers.sign_in_error.clone(),
             link: link.map(|link| link.state.clone()).unwrap_or_default(),
+            removed: connection_id
+                .as_ref()
+                .is_some_and(|id| computers.removed.contains(id)),
             open_turns: computers.links.values().map(|link| link.open_turns).sum(),
             connection_id,
         };
@@ -369,8 +326,20 @@ impl RuntimeActor {
                 if self.remote_connection().is_some() && (again || !checked) {
                     self.check_agents(again);
                 }
+                if again {
+                    self.retry_ended_link();
+                }
             }
             ComputerCommand::SetEnabled(enabled) => {
+                if let Some(id) = self.remote_connection() {
+                    let computers = &mut self.computers;
+                    computers.removed.remove(&id);
+                    if enabled {
+                        computers.turned_on.insert(id);
+                    } else {
+                        computers.turned_on.remove(&id);
+                    }
+                }
                 self.change_computer(move |settings| {
                     settings.enabled = enabled;
                     settings.answered = true;
@@ -388,7 +357,7 @@ impl RuntimeActor {
                 self.change_computer(move |settings| settings.name.clone_from(&name));
                 if self.client.is_some() {
                     self.dispatch_mutation(AppCommand::RenameComputer {
-                        id: self.computers.id.clone(),
+                        id: self.computer_id(),
                         name: shown,
                     });
                 }
@@ -396,7 +365,7 @@ impl RuntimeActor {
             ComputerCommand::SetDefaults(brain) => self.change_computer(move |settings| {
                 settings.agent = Some(brain.harness.clone());
                 settings.model = Some(brain.model.clone());
-                settings.effort = Some(brain.effort.clone());
+                settings.effort = Some(brain.effort);
             }),
             ComputerCommand::SetPath { harness, path } => {
                 let saved = self.save_action("Save the path of an agent", |config| {
@@ -416,7 +385,7 @@ impl RuntimeActor {
                 }
             }
             ComputerCommand::Remove { id } => {
-                if id == self.computers.id {
+                if id == self.computer_id() {
                     self.change_computer(|settings| settings.enabled = false);
                 }
                 self.dispatch_mutation(AppCommand::RemoveComputer { id });
@@ -500,11 +469,11 @@ impl RuntimeActor {
             ComputerEvent::Failed {
                 connection,
                 run,
-                error,
+                failure,
             } => {
-                warn!(connection_id = %connection, %error, "usine computer ended. Starting it again");
+                warn!(connection_id = %connection, ?failure, "usine computer ended");
                 if let Some(link) = self.link(&connection, run) {
-                    link.state = LinkState::Failed(error);
+                    link.state = LinkState::Failed(failure);
                     link.open_turns = 0;
                 }
             }
@@ -517,9 +486,9 @@ impl RuntimeActor {
                         self.check_agents(true);
                     }
                     Err(CommandEnd::Stopped) => info!(%harness, "Stopped the sign-in of an agent"),
-                    Err(CommandEnd::Failed(message)) => {
-                        warn!(%harness, error = %message, "The sign-in of an agent failed");
-                        self.computers.sign_in_error = Some(SignInError { harness, message });
+                    Err(CommandEnd::Failed(failure)) => {
+                        warn!(%harness, ?failure, "The sign-in of an agent failed");
+                        self.computers.sign_in_error = Some(SignInError { harness, failure });
                     }
                 }
             }
@@ -534,13 +503,14 @@ impl RuntimeActor {
 
     fn on_link_report(&mut self, connection: &str, run: u64, report: ComputerReport) {
         let Some(link) = self.link(connection, run) else {
-            debug!(connection_id = %connection, "Ignoring a report of a link that was stopped");
+            info!(connection_id = %connection, run, "Ignoring a report of a link that was stopped");
             return;
         };
         debug!(connection_id = %connection, ?report, "The link of this computer changed");
         match report {
             ComputerReport::Connected { name } => {
                 link.state = LinkState::Connected;
+                self.computers.turned_on.remove(connection);
                 // The instance keeps the name that the member gave there.
                 let config = self.config.values();
                 let settings = config.computer_settings(connection);
@@ -559,22 +529,37 @@ impl RuntimeActor {
             }
             ComputerReport::Turns { open } => link.open_turns = open,
             ComputerReport::Ended { reason, message } => {
+                info!(connection_id = %connection, ?reason, "The link of this computer ended for good");
                 link.state = LinkState::Ended { reason, message };
                 link.open_turns = 0;
                 if reason == LinkEndReason::Removed {
-                    // Starting again would add the computer that its member removed.
-                    let id = connection.to_owned();
-                    self.keep_preference(move |config| {
-                        config.change_computer(&id, |settings| settings.enabled = false);
-                    });
-                    self.computers.stop_link(connection);
-                    self.emit_connections_updated();
+                    let origin = link.target.origin.clone();
+                    self.on_removed(connection, &origin);
                 }
             }
         }
     }
 
-    fn on_checked(&mut self, result: Result<Vec<HarnessReport>, String>) {
+    /// Turns the switch off when the instance at `origin` removed this computer, or adds the
+    /// computer under a new ID when the member turned the switch on since.
+    fn on_removed(&mut self, connection: &str, origin: &str) {
+        self.computers.stop_link(connection);
+        self.computers.ids.renew(origin);
+        self.computers.mark_stale();
+        if self.computers.turned_on.remove(connection) {
+            info!(connection_id = %connection, "Adding this computer to the instance again");
+            return;
+        }
+        info!(connection_id = %connection, "A member removed this computer, so its switch is off");
+        self.computers.removed.insert(connection.to_owned());
+        let id = connection.to_owned();
+        self.keep_preference(move |config| {
+            config.change_computer(&id, |settings| settings.enabled = false);
+        });
+        self.emit_connections_updated();
+    }
+
+    fn on_checked(&mut self, result: Result<Vec<HarnessReport>, CommandFailure>) {
         let check = &mut self.computers.check;
         check.running = false;
         match result {
@@ -587,13 +572,13 @@ impl RuntimeActor {
                 // The instance runs turns by its own copy of the report.
                 if changed && link.is_some_and(|link| link.state == LinkState::Connected) {
                     self.dispatch_mutation(AppCommand::ReportComputer {
-                        id: self.computers.id.clone(),
+                        id: self.computer_id(),
                     });
                 }
             }
-            Err(error) => {
-                warn!(%error, "The agents on this computer can't be checked");
-                check.error = Some(error);
+            Err(failure) => {
+                warn!(?failure, "The agents on this computer can't be checked");
+                check.error = Some(failure);
             }
         }
         if std::mem::take(&mut self.computers.check_again) {

@@ -357,9 +357,9 @@ pub(super) fn render_turn_state_footer(
             .w_full()
     });
     match &turn.state {
-        TurnStateView::Waiting { name, .. } => {
+        TurnStateView::Waiting { name, full, .. } => {
             let (line, actions) = notice.map_or_else(
-                || (waiting_for_computer_label(name), Vec::new()),
+                || (waiting_line(name, *full), Vec::new()),
                 |(notice, actions)| (notice.line, actions),
             );
             let line = row()
@@ -481,7 +481,7 @@ pub(super) fn render_turn_state_footer(
         ),
         TurnStateView::Failed { failure, .. } => {
             let (reason, actions) = notice.map_or_else(
-                || (failure_reason(failure), Vec::new()),
+                || (failure_reason(failure, &state.local_now()), Vec::new()),
                 |(notice, actions)| (notice.line, actions),
             );
             let buttons = action_buttons(state, turn, &actions, safe_tid, theme);

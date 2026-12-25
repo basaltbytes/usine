@@ -15,7 +15,9 @@ use crate::api::types::{
 };
 
 pub use app_command::AppCommand;
-pub use computer::{AgentCheck, ComputerCommand, LinkState, SignInError, ThisComputer};
+pub use computer::{
+    AgentCheck, CommandFailure, ComputerCommand, LinkState, SignInError, ThisComputer,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum DetailKey {
