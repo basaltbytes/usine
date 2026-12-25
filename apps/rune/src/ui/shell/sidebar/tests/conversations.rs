@@ -415,6 +415,7 @@ fn page_shortcuts_wait_for_an_open_dialog() {
             let task = state.active_task.as_mut().expect("task");
             task.confirm_merge_pr = Some(MergeConfirmation {
                 pull_number: 1,
+                title: "Title".to_owned(),
                 head: "head".to_owned(),
                 method: "squash".to_owned(),
             });

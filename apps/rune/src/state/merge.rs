@@ -20,6 +20,7 @@ pub enum MergeCheck {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MergeConfirmation {
     pub pull_number: u64,
+    pub title: String,
     pub head: String,
     pub method: String,
 }

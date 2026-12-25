@@ -244,6 +244,7 @@ fn a_chord_runs_a_page_command_while_its_page_offers_it() {
     let task = rt.state.active_task.as_mut().expect("task");
     task.confirm_merge_pr = Some(MergeConfirmation {
         pull_number: 188,
+        title: "Title".to_owned(),
         head: "head".to_owned(),
         method: "squash".to_owned(),
     });

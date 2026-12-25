@@ -273,7 +273,7 @@ fn auto_checked_merge_modal_and_refusal_state() {
     assert!(rt.find("task-merge-confirm-body").is_none());
     assert!(drain_commands(&mut rx).is_empty());
 
-    // Confirm merge dispatches MergePull with pinned head SHA.
+    // Confirm merge dispatches MergePull with the pinned head SHA and method.
     click_key(&mut rt, "task-merge-btn-188");
     click_key(&mut rt, "task-merge-confirm-btn");
     assert!(rt.find("task-merge-confirm-body").is_none());
@@ -285,7 +285,8 @@ fn auto_checked_merge_modal_and_refusal_state() {
                 repository,
                 pull_number: 188,
                 head,
-            } if repository == "acme/core" && head == "a91f4c82d1b20e31"
+                method,
+            } if repository == "acme/core" && head == "a91f4c82d1b20e31" && method == "squash"
         )),
         "Confirm merge must dispatch MergePull, got: {cmds:?}"
     );

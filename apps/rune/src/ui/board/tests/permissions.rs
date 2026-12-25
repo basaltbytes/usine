@@ -1,4 +1,4 @@
-use usine_rune_core::api::types::{BoardTaskCan, Can, Message};
+use usine_rune_core::api::types::{BoardTaskCan, Can, FactoryOverview, Message};
 
 use super::*;
 
@@ -147,4 +147,67 @@ fn the_pointer_and_the_menu_wait_for_the_write_and_then_only_block_the_syncing_c
     assert!(menu_offers_move(&mut rt, 151));
     assert!(drag(&mut rt, 151, "working"));
     assert_eq!(moves(&mut rx), 1);
+}
+
+/// Catches a board that moves cards before the instance is set up, though the server allows it.
+#[test]
+fn no_card_moves_before_the_instance_is_set_up() {
+    let (mut rt, mut rx) = build_board_runtime();
+    refuse_move(&mut rt);
+    let ready = rt.state.overview.replace(FactoryOverview::NeedsSetup {
+        error_tag: "IdentityMissing".to_owned(),
+        identities: Vec::new(),
+        projects: Vec::new(),
+        loops: Vec::new(),
+        needs_you: Vec::new(),
+        dismissed_needs: Vec::new(),
+        web_pages: "essential".to_owned(),
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    assert!(!drag(&mut rt, 142, "ready"));
+    assert!(!menu_offers_move(&mut rt, 142));
+    assert_eq!(moves(&mut rx), 0);
+
+    rt.state.overview = ready;
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    assert!(menu_offers_move(&mut rt, 142));
+    assert!(drag(&mut rt, 142, "ready"));
+    assert_eq!(moves(&mut rx), 1);
+}
+
+/// Catches a card that starts a drag though no other lane can take it.
+#[test]
+fn a_card_without_another_writable_lane_does_not_start_a_drag() {
+    let (mut rt, mut rx) = build_board_runtime();
+    refuse_move(&mut rt);
+    let project = rt.state.projects.get_mut("core").expect("project");
+    for lane in &mut project.board.lanes {
+        let holds_card = lane.items().iter().any(|card| card.number == 142);
+        if let BoardLaneView::WritableBoardLane {
+            id,
+            name,
+            sources,
+            origin,
+            items,
+            total_items,
+            ..
+        } = lane
+            && !holds_card
+        {
+            *lane = BoardLaneView::ReadOnlyBoardLane {
+                id: std::mem::take(id),
+                name: std::mem::take(name),
+                sources: std::mem::take(sources),
+                origin: std::mem::take(origin),
+                items: std::mem::take(items),
+                total_items: *total_items,
+            };
+        }
+    }
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    assert!(!drag(&mut rt, 142, "ready"));
+    assert_eq!(moves(&mut rx), 0);
 }

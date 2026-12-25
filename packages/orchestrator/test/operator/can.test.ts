@@ -15,6 +15,7 @@ import {
   MergeabilityUnknown,
   MergeConflict,
   MergeMethodNotAllowed,
+  MethodChanged,
   NoMethod,
   PullRequestNotOpen,
   ReleasePullRequest,
@@ -143,6 +144,7 @@ describe("the reasons of refused entries", () => {
       AttemptRunning.make({ runId: RunId.make("run-1"), state: "Running" }),
       MergeMethodNotAllowed.make({ method: "rebase" }),
       NoMethod.make(),
+      MethodChanged.make({ expected: "squash", actual: "rebase" }),
     ].map((refusal) => refused(mergeRefusalReason(refusal))),
   ];
 

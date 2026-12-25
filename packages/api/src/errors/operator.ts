@@ -15,6 +15,7 @@ import {
   AttemptRunning,
   HeadMoved,
   MergeMethodNotAllowed,
+  MethodChanged,
   PullRequestNotOpen,
   ReleasePullRequest,
 } from "@usine/core/merge";
@@ -257,7 +258,8 @@ export class WalkthroughStampMismatch extends ApiError<WalkthroughStampMismatch>
   },
 ) {}
 
-// merge: one code per reason usine refuses a merge, which `mergeCheck` gives as `can.merge`.
+// merge: one code per reason usine refuses a merge, which `mergeCheck` gives as `can.merge`, except
+// `merge.method_changed`, since a check confirms no method.
 
 export class MergeHeadMoved extends ApiError<MergeHeadMoved>()("merge.head_moved", 409, {
   expected: HeadMoved.fields.expected,
@@ -322,6 +324,12 @@ export class MergeMethodNotAllowedRefusal extends ApiError<MergeMethodNotAllowed
 
 export class MergeNoMethod extends ApiError<MergeNoMethod>()("merge.no_method", 409, {}) {}
 
+export class MergeMethodChanged extends ApiError<MergeMethodChanged>()(
+  "merge.method_changed",
+  409,
+  { expected: MethodChanged.fields.expected, actual: MethodChanged.fields.actual },
+) {}
+
 /** GitHub refused the merge; `detail` is GitHub's answer. */
 export class MergeRefusedByGitHub extends ApiError<MergeRefusedByGitHub>()(
   "merge.github_refused",
@@ -343,6 +351,7 @@ export const mergeRefusals = [
   MergeAttemptRunning,
   MergeMethodNotAllowedRefusal,
   MergeNoMethod,
+  MergeMethodChanged,
   MergeRefusedByGitHub,
 ] as const;
 

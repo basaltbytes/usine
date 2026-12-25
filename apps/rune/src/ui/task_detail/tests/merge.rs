@@ -74,6 +74,16 @@ fn pull(rt: &mut Runtime<AppState>) -> &mut TaskItemView {
     items.find(|item| item.number == 188).expect("pull request")
 }
 
+/// Adds #189 to the task page, with an allowed check at `head`.
+fn add_second_pull(rt: &mut Runtime<AppState>, head: &str) {
+    let mut second = pull(rt).clone();
+    second.number = 189;
+    second.item_key = "acme/core#189".to_owned();
+    let task = rt.state.active_task.as_mut().and_then(|a| a.task.as_mut());
+    task.expect("task").items.push(second);
+    apply_event(rt, loaded(189, Some(head), Some("squash"), Can::allowed()));
+}
+
 fn confirming(rt: &Runtime<AppState>) -> bool {
     rt.find("task-merge-confirm-body").is_some()
 }
@@ -117,7 +127,8 @@ fn a_member_without_permission_sees_merge_disabled_with_the_reason() {
 }
 
 /// Catches a failed check that leaves the answer of an earlier one on the button, a retry that
-/// checks another head, and an error that stays after a check succeeds.
+/// checks another head or hides the error before it has an answer, and an error that stays after a
+/// check succeeds.
 #[test]
 fn a_failed_merge_check_shows_the_error_and_a_retry() {
     let (mut rt, mut rx) = build_task_runtime();
@@ -129,6 +140,7 @@ fn a_failed_merge_check_shows_the_error_and_a_retry() {
     assert_failed(&rt, 188, error);
     assert_merge_off(&mut rt, &mut rx, NOTE);
     assert_eq!(recheck(&mut rt, &mut rx).as_deref(), Some(recorded));
+    assert_failed(&rt, 188, error);
 
     let refusal = "A check on the head failed.";
     let can = refused("merge.checks_failed", refusal);
@@ -144,13 +156,7 @@ fn a_failed_merge_check_shows_the_error_and_a_retry() {
 #[test]
 fn a_failed_merge_check_only_affects_its_own_pull_request() {
     let (mut rt, _rx) = build_task_runtime();
-    let mut second = pull(&mut rt).clone();
-    second.number = 189;
-    second.item_key = "acme/core#189".to_owned();
-    let task = rt.state.active_task.as_mut().and_then(|a| a.task.as_mut());
-    task.expect("task").items.push(second);
-    let allowed = |pull| loaded(pull, Some(HEAD), Some("squash"), Can::allowed());
-    apply_event(&mut rt, allowed(189));
+    add_second_pull(&mut rt, HEAD);
     click_key(&mut rt, "task-merge-btn-188");
     assert!(confirming(&rt));
 
@@ -168,7 +174,8 @@ fn a_failed_merge_check_only_affects_its_own_pull_request() {
     assert_failed(&rt, 188, "First failed");
     assert_failed(&rt, 189, "Second failed");
 
-    apply_event(&mut rt, allowed(189));
+    let allowed = loaded(189, Some(HEAD), Some("squash"), Can::allowed());
+    apply_event(&mut rt, allowed);
     assert!(rt.find("task-merge-note-189").is_none());
     assert_failed(&rt, 188, "First failed");
 }
@@ -182,6 +189,11 @@ fn a_pull_request_without_a_recorded_head_shows_the_latest_answer_and_cannot_mer
 
     apply_event(&mut rt, denied("Need maintain."));
     assert_merge_off(&mut rt, &mut rx, "Need maintain.");
+
+    let refusal = "A check on the head failed.";
+    let can = refused("merge.checks_failed", refusal);
+    apply_event(&mut rt, loaded(188, Some(HEAD), Some("squash"), can));
+    assert_merge_off(&mut rt, &mut rx, refusal);
 
     let error = "HTTP 503: GitHub is unavailable";
     apply_event(&mut rt, failed("acme/core", 188, error));
@@ -233,12 +245,100 @@ fn a_check_that_changes_the_confirmed_merge_closes_the_confirmation() {
     }
 }
 
-/// Catches a check with the same answer that closes the dialog under the operator.
+/// Catches a check with the same answer that closes the dialog under the operator, and a dialog that
+/// names or sends another method than the checked one.
 #[test]
-fn a_check_with_the_same_answer_keeps_the_confirmation() {
+fn a_check_with_the_same_answer_keeps_the_confirmation_and_its_method() {
+    for (method, phrase) in [
+        ("squash", "squashed into one commit (squash)."),
+        ("rebase", "rebased onto the base branch (rebase)."),
+    ] {
+        let (mut rt, mut rx) = build_task_runtime();
+        let allowed = || loaded(188, Some(HEAD), Some(method), Can::allowed());
+        apply_event(&mut rt, allowed());
+        click_key(&mut rt, "task-merge-btn-188");
+        for _ in 0..2 {
+            assert!(confirming(&rt), "{method}");
+            let texts = collect_text(&rt);
+            assert!(texts.iter().any(|text| text.ends_with(phrase)), "{texts:?}");
+            assert!(texts.iter().any(|text| text == method), "{texts:?}");
+            apply_event(&mut rt, allowed());
+        }
+
+        drain_commands(&mut rx);
+        click_key(&mut rt, "task-merge-confirm-btn");
+        let sent = drain_commands(&mut rx);
+        assert!(
+            matches!(sent.as_slice(), [AppCommand::MergePull { method: sent, .. }] if sent == method),
+            "{sent:?}"
+        );
+    }
+}
+
+/// Catches an open dialog whose title changes under the operator when the task refreshes.
+#[test]
+fn a_new_title_does_not_change_the_open_confirmation() {
     let (mut rt, _rx) = build_task_runtime();
+    let item = pull(&mut rt);
+    item.title = "Read title".to_owned();
+    item.pull_request.as_mut().expect("recorded head").head = HEAD.to_owned();
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
     click_key(&mut rt, "task-merge-btn-188");
-    let allowed = loaded(188, Some(HEAD), Some("squash"), Can::allowed());
-    apply_event(&mut rt, allowed);
+
+    pull(&mut rt).title = "New title".to_owned();
+    let active = rt.state.active_task.as_ref().expect("page");
+    let reloaded = BackendEvent::TaskLoaded {
+        etag: None,
+        key: active.key.clone(),
+        task: active.task.clone().expect("task"),
+        item: None,
+        merge: None,
+    };
+    apply_event(&mut rt, reloaded);
     assert!(confirming(&rt));
+    let texts = collect_text(&rt);
+    let named = |title: &str| texts.iter().any(|text| text.starts_with(title));
+    assert!(named("#188 Read title — "), "{texts:?}");
+    assert!(!named("#188 New title — "), "{texts:?}");
+}
+
+/// Catches a dialog or a merge of another pull request than the pressed one, and a second merge that
+/// starts while the server still makes the first.
+#[test]
+fn a_merge_acts_on_its_own_pull_request_and_blocks_the_others_until_it_ends() {
+    let (mut rt, mut rx) = build_task_runtime();
+    let second_head = "c0ffee1234567890";
+    add_second_pull(&mut rt, second_head);
+
+    for (number, head, other) in [(189, second_head, 188), (188, HEAD, 189)] {
+        click_key(&mut rt, &format!("task-merge-btn-{number}"));
+        let texts = collect_text(&rt);
+        let body = format!("#{number} ");
+        assert!(
+            texts.iter().any(|text| text.starts_with(&body)),
+            "{texts:?}"
+        );
+        assert!(texts.iter().any(|text| text == &head[..7]), "{texts:?}");
+
+        drain_commands(&mut rx);
+        click_key(&mut rt, "task-merge-confirm-btn");
+        let sent = drain_commands(&mut rx);
+        assert!(
+            matches!(sent.as_slice(), [AppCommand::MergePull { repository, pull_number, head: sent, .. }]
+                if repository == "acme/core" && *pull_number == number && sent == head),
+            "{sent:?}"
+        );
+
+        click_key(&mut rt, &format!("task-merge-btn-{other}"));
+        assert!(!confirming(&rt), "#{other}");
+        assert!(drain_commands(&mut rx).is_empty(), "#{other}");
+
+        let finished = BackendEvent::MergePullFinished {
+            repository: "acme/core".to_owned(),
+            pull_number: number,
+            error: Some("GitHub refused the merge".to_owned()),
+        };
+        apply_event(&mut rt, finished);
+    }
 }

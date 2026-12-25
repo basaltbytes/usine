@@ -49,7 +49,7 @@ pub fn merge_controls(
         .collect();
 
     if let Some(confirmation) = &task_state.confirm_merge_pr {
-        mount_merge_confirm_dialog(task, confirmation, theme, overlays);
+        mount_merge_confirm_dialog(&task.repository, confirmation, theme, overlays);
     }
 
     open_prs
@@ -196,6 +196,7 @@ fn pr_merge_control(
     let a11y_label = format!("Merge PR ({method}) #{pr_num}");
     let confirmation = MergeConfirmation {
         pull_number: pr_num,
+        title: pr.title.clone(),
         head,
         method,
     };
@@ -231,22 +232,18 @@ fn pr_merge_control(
 }
 
 fn mount_merge_confirm_dialog(
-    task: &TaskView,
+    repository: &str,
     confirmation: &MergeConfirmation,
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) {
     let pr_num = confirmation.pull_number;
     let method = confirmation.method.as_str();
-    let pr_title = task
-        .items
-        .iter()
-        .find(|i| i.number == pr_num && i.is_pull_request())
-        .map(|i| i.title.as_str())
-        .unwrap_or(task.title.as_str());
+    let pr_title = confirmation.title.as_str();
     let short_head = short_prefix(&confirmation.head, 7);
-    let repo = task.repository.clone();
+    let repo = repository.to_owned();
     let head = confirmation.head.clone();
+    let confirmed_method = confirmation.method.clone();
 
     let body = col()
         .key("task-merge-confirm-body")
@@ -311,6 +308,7 @@ fn mount_merge_confirm_dialog(
                         repository: repo.clone(),
                         pull_number: pr_num,
                         head: head.clone(),
+                        method: confirmed_method.clone(),
                     });
                 })
                 .build(&theme.kit)

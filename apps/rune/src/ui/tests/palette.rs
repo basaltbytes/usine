@@ -113,6 +113,7 @@ fn task_history_only_offers_the_newest_run_and_merge_confirms_the_checked_head()
         rt.state.active_task.as_ref().unwrap().confirm_merge_pr,
         Some(MergeConfirmation {
             pull_number: 188,
+            title: "feat: incremental SSE transcript tailing".to_owned(),
             head: "a91f4c82d1b20e31".to_owned(),
             method: "squash".to_owned(),
         })

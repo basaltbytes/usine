@@ -233,7 +233,10 @@ async fn hold_reads() -> (String, mpsc::UnboundedReceiver<String>) {
             }
             let body = match request.target.as_str() {
                 "/api/projects/main/issues" => json!({"repository":"acme/web","number":42,"url":"https://github.com/acme/web/issues/42"}),
-                "/api/projects/acme/web/pulls/42/merge" => json!({"pullRequest":42,"method":"merge","head":"a","commit":"b","branchDeleted":false}),
+                "/api/projects/acme/web/pulls/42/merge" => {
+                    assert_eq!(serde_json::from_str::<serde_json::Value>(&request.body).unwrap(), json!({"head":"a","method":"merge"}));
+                    json!({"pullRequest":42,"method":"merge","head":"a","commit":"b","branchDeleted":false})
+                }
                 "/api/configuration/entities/worker/test" | "/api/configuration/entities/loop/main%2Ftriage" => json!({"number":18}),
                 "/api/runs/r/run-again" => {
                     assert_eq!(serde_json::from_str::<serde_json::Value>(&request.body).unwrap(), json!({"task":"Review","agent":"reviewer"}));
@@ -286,6 +289,7 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
             repository: "acme/web".into(),
             pull_number: 42,
             head: "a".into(),
+            method: "merge".into(),
         },
         AppCommand::ToggleLoopPause {
             loop_name: "main/review".into(),

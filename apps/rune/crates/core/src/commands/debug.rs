@@ -273,11 +273,13 @@ impl std::fmt::Debug for AppCommand {
                 repository,
                 pull_number,
                 head,
+                method,
             } => f
                 .debug_struct("MergePull")
                 .field("repository", repository)
                 .field("pull_number", pull_number)
                 .field("head", head)
+                .field("method", method)
                 .finish(),
             Self::RunAction { run_id, action } => f
                 .debug_struct("RunAction")
