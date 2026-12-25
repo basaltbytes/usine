@@ -29,7 +29,7 @@ impl HostedScript {
     fn additions(&self) -> Option<Additions> {
         let adds = matches!(
             self.state,
-            ScriptState::Waiting(_) | ScriptState::Starting | ScriptState::Running(_)
+            ScriptState::Waiting(..) | ScriptState::Starting | ScriptState::Running(_)
         );
         self.declared().filter(|_| adds)
     }
@@ -39,7 +39,7 @@ impl HostedScript {
         let version = self.current()?;
         let mut added = Additions {
             script: version.id().clone(),
-            name: self.name().to_owned(),
+            name: version.name().to_owned(),
             commands: Vec::new(),
             entries: Vec::new(),
             keys: Vec::new(),

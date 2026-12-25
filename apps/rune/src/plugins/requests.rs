@@ -41,7 +41,7 @@ impl AppState {
         };
         let engine = match &script.state {
             ScriptState::Running(running) => running.engine.clone(),
-            ScriptState::Waiting(_) | ScriptState::Starting => {
+            ScriptState::Waiting(..) | ScriptState::Starting => {
                 if script.wanted.len() >= MAX_RUNS {
                     let reason = format!(
                         "{id}.{} can't run: {MAX_RUNS} commands wait for the script to start",
@@ -51,8 +51,9 @@ impl AppState {
                     return false;
                 }
                 script.wanted.push(wanted);
-                if let ScriptState::Waiting(version) = &script.state {
+                if let ScriptState::Waiting(version, _) = &script.state {
                     let version = Rc::clone(version);
+                    // If it doesn't start, the error of the command says why.
                     host.begin(id, version, Cause::Needed, &compiler);
                 }
                 tx.wake_after(std::time::Duration::ZERO);

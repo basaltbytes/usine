@@ -56,12 +56,24 @@ export default definePlugin({
   slots: { status_bar: { item: () => ({ text: "First" }) } },
 });"#;
 
+/// The version 0.2.0 of the plugin `builds`, which calls itself Next.
+fn renamed(code: &str) -> ScriptFiles {
+    let manifest = json!({
+        "id": "builds",
+        "name": "Next",
+        "version": "0.2.0",
+        "contract": "0.1",
+        "contributes": declares("builds", "mod+shift+u"),
+    });
+    plugin_from(PluginSource::Installed, "builds", &manifest, code)
+}
+
 /// Catches a retry that runs files which the app refused, or which don't compile, in place of the
-/// version that stopped.
+/// version that stopped, and a stop under the name of those files.
 #[test]
 fn a_script_that_stopped_starts_the_version_that_ran() {
     let refusal = "Builds requires contract 0.2. This version of usine has 0.1.";
-    let broken = opens("builds", "mod+shift+u", "const = 1;");
+    let broken = renamed("const = 1;");
     for (newer, words) in [
         (newer("console.log('wrong version ran');"), refusal),
         (broken, "init.js"),
@@ -70,6 +82,7 @@ fn a_script_that_stopped_starts_the_version_that_ran() {
         save(&mut rt, newer.clone());
         press(&mut rt, 'U');
         assert_eq!(entry(&rt, "builds.item"), None);
+        assert!(rt.state.has_error_toast("Builds stopped: "));
         // The same files again, during the pause.
         save(&mut rt, newer);
         wait(&mut rt, 2.3);
@@ -109,6 +122,76 @@ fn a_save_that_fails_in_the_pause_leaves_the_rest_of_it() {
     let fixed = code("nav.board", "Fixed");
     save(&mut rt, opens("builds", "mod+shift+u", &fixed));
     assert_eq!(entry(&rt, "builds.item").as_deref(), Some("Fixed"));
+}
+
+/// Catches a save that fails without a word because the entry that it brings on screen, and not the
+/// save itself, starts the plugin.
+#[test]
+fn a_save_that_first_shows_an_entry_says_why_it_fails() {
+    let commands = json!({ "commands": [{ "id": "open", "title": "Open builds" }] });
+    let idle = plugin("builds", "Builds", commands, &code("nav.board", "Builds"));
+    for (code, words) in [
+        ("const = 1;", "init.js:1: Unexpected token"),
+        ("throw new Error('not yet');", "init.js:1: not yet"),
+    ] {
+        let broken = opens("builds", "mod+shift+u", code);
+        let toast = format!("Couldn't reload Builds: {words}");
+        for before in [Vec::new(), vec![idle.clone()]] {
+            let (mut rt, _sent) = mount(before, &[]);
+            save(&mut rt, broken.clone());
+            assert_eq!(status(&rt, "builds"), Status::Error, "{code}");
+            assert!(rt.state.has_error_toast(&toast), "{code}");
+        }
+
+        // At the launch, the user saved nothing.
+        let (rt, _sent) = mount(vec![broken], &[]);
+        assert_eq!(status(&rt, "builds"), Status::Error, "{code}");
+        assert!(!rt.state.has_error_toast("Couldn't reload"), "{code}");
+    }
+}
+
+/// Catches a manifest that the running plugin gets its name from although its code failed.
+#[test]
+fn a_plugin_keeps_its_name_when_a_save_that_renames_it_fails() {
+    let says = r#"import { definePlugin, toast } from "@usine/desktop";
+export default definePlugin({
+  commands: { open: () => toast("old") },
+  slots: { status_bar: { item: () => ({ text: "Old" }) } },
+});"#;
+    let texts = |rt: &Runtime<AppState>| -> Vec<String> {
+        let elements = rt.elements().into_iter();
+        elements.filter_map(|e| e.text).collect()
+    };
+    let has = |texts: &[String], text: &str| texts.iter().any(|shown| shown == text);
+    let (mut rt, _sent) = mount(vec![opens("builds", "mod+shift+u", says)], &[]);
+    save(&mut rt, renamed("const = 1;"));
+    assert!(rt.state.has_error_toast("Couldn't reload Next: init.js:1"));
+
+    press(&mut rt, 'U');
+    assert!(rt.state.has_toast("Builds: old"));
+
+    rt.state.palette_open = true;
+    rt.state.palette_query = TextEdit::new("Open builds");
+    frame(&mut rt);
+    let shown = texts(&rt);
+    assert!(has(&shown, "Builds") && !has(&shown, "Next"), "{shown:?}");
+    rt.state.palette_open = false;
+
+    rt.update(|state, tx| {
+        state.run_command(ids::DESKTOP_PLUGINS_OPEN.on("builds"), tx);
+    });
+    frame(&mut rt);
+    let shown = texts(&rt);
+    assert!(has(&shown, "Builds") && has(&shown, "0.1.0"), "{shown:?}");
+    assert!(!has(&shown, "Next") && !has(&shown, "0.2.0"), "{shown:?}");
+
+    save(&mut rt, renamed(says));
+    let shown = texts(&rt);
+    assert!(has(&shown, "Next") && has(&shown, "0.2.0"), "{shown:?}");
+    press_key(&mut rt, Key::Escape);
+    press_key(&mut rt, Key::Escape);
+    press(&mut rt, 'U');
+    assert!(rt.state.has_toast("Next: old"));
 }
 
 /// Catches a retry that prefers the files on disk, although their code failed at its start.

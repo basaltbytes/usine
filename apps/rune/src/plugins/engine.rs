@@ -36,7 +36,7 @@ pub(super) struct Job {
 
 /// Why a version starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Cause {
+pub(crate) enum Cause {
     /// The app needs it: it is `init.js`, or one of its entries shows or its commands runs.
     Needed,
     /// The user saved it or asked for a reload, so a toast says why it doesn't start.

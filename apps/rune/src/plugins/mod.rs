@@ -33,7 +33,7 @@ use usine_rune_core::plugins::{Refusal, ScriptFiles, is_app_area};
 
 use crate::state::Route;
 
-use engine::{Built, Compiler, Engine, Job, Running};
+use engine::{Built, Cause, Compiler, Engine, Job, Running};
 use faults::cut_problem;
 use snapshots::Snapshots;
 use version::Accepted;
@@ -157,8 +157,9 @@ pub(crate) enum ScriptState {
     /// The app can't run these files.
     Refused(Refusal),
     Off,
-    /// Its commands and entries are known. It starts when one is needed.
-    Waiting(Rc<Accepted>),
+    /// Its commands and entries are known. It starts when one is needed. The cause is why the app
+    /// loaded this version, for the entry that starts it.
+    Waiting(Rc<Accepted>, Cause),
     Starting,
     Running(Box<Running>),
     Stopped(Stop),
@@ -252,12 +253,16 @@ impl HostedScript {
         self.files.id()
     }
 
+    /// The name of the current version, which can differ from the one on disk.
     pub(crate) fn name(&self) -> &str {
-        self.files.name()
+        self.current()
+            .map_or_else(|| self.files.name(), |version| version.name())
     }
 
+    /// The number of the version that [`Self::name`] names.
     pub(crate) fn version(&self) -> Option<&str> {
-        self.files.number()
+        self.current()
+            .map_or_else(|| self.files.number(), |version| version.number())
     }
 
     pub(crate) fn is_users(&self) -> bool {
@@ -272,7 +277,7 @@ impl HostedScript {
     fn current(&self) -> Option<&Rc<Accepted>> {
         match &self.state {
             ScriptState::Running(running) => Some(&running.version),
-            ScriptState::Waiting(version) => Some(version),
+            ScriptState::Waiting(version, _) => Some(version),
             ScriptState::Starting => self.next.as_ref().map(|job| &job.version),
             ScriptState::Stopped(Stop {
                 again: Some(again), ..
@@ -302,7 +307,7 @@ impl HostedScript {
                 let problem = self.not_reloaded.as_ref().or(running.unlisted.as_ref());
                 problem.cloned().or(undrawn)
             }
-            ScriptState::Off | ScriptState::Waiting(_) | ScriptState::Starting => None,
+            ScriptState::Off | ScriptState::Waiting(..) | ScriptState::Starting => None,
         };
         problem.map(|problem| cut_problem(&problem))
     }

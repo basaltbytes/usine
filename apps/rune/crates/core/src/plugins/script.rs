@@ -320,6 +320,16 @@ impl ScriptVersion {
         &self.id
     }
 
+    /// What this version calls itself.
+    pub fn name(&self) -> &str {
+        self.about().map_or(USER_NAME, |about| &about.name)
+    }
+
+    /// The version in its `plugin.json`.
+    pub fn number(&self) -> Option<&str> {
+        self.about().map(|about| about.version.as_str())
+    }
+
     pub fn code(&self) -> &ScriptCode {
         &self.code
     }

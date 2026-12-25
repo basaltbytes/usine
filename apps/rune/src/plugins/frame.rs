@@ -220,10 +220,10 @@ impl AppState {
             return false;
         };
         if !entries.is_empty()
-            && let ScriptState::Waiting(version) = &script.state
+            && let ScriptState::Waiting(version, cause) = &script.state
         {
-            let version = Rc::clone(version);
-            host.begin(id, version, Cause::Needed, &compiler);
+            let (version, cause) = (Rc::clone(version), *cause);
+            host.begin(id, version, cause, &compiler);
             tx.wake_after(Duration::ZERO);
             return true;
         }

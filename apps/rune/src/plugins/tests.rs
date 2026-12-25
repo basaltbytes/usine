@@ -592,7 +592,7 @@ fn a_plugin_starts_when_its_entry_shows_or_its_command_runs() {
     apply(&mut rt, loaded);
     let waits = |rt: &Runtime<AppState>| {
         let script = rt.state.desktop_plugins.get("builds").expect("script");
-        matches!(script.state, ScriptState::Waiting(_))
+        matches!(script.state, ScriptState::Waiting(..))
     };
     assert!(waits(&rt));
     press(&mut rt, 'U');

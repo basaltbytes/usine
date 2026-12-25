@@ -55,6 +55,15 @@ impl Accepted {
         self.script.id()
     }
 
+    pub fn name(&self) -> &str {
+        self.script.name()
+    }
+
+    /// The version in its `plugin.json`.
+    pub fn number(&self) -> Option<&str> {
+        self.script.number()
+    }
+
     pub fn code(&self) -> &ScriptCode {
         self.script.code()
     }

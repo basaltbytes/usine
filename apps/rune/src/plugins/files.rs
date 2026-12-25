@@ -141,10 +141,10 @@ impl AppState {
                 // A plugin starts when it is needed.
                 let idle = matches!(
                     script.state,
-                    ScriptState::Off | ScriptState::Refused(_) | ScriptState::Waiting(_)
+                    ScriptState::Off | ScriptState::Refused(_) | ScriptState::Waiting(..)
                 );
                 if idle && !script.is_users() {
-                    script.state = ScriptState::Waiting(version);
+                    script.state = ScriptState::Waiting(version, cause);
                 } else {
                     host.begin(id, version, cause, &compiler);
                 }
@@ -152,7 +152,8 @@ impl AppState {
             }
             Err(refusal) => refusal.clone(),
         };
-        let name = script.name().to_owned();
+        // The version that goes on can have another name.
+        let name = script.files.name().to_owned();
         let problem = refusal.words(&name);
         warn!(plugin = %id, %problem, "Script refused");
         script.note(LogLevel::Error, &problem);
@@ -262,7 +263,6 @@ impl AppState {
         };
         let problem = describe(error, job.version.code());
         warn!(plugin = %id, %problem, cause = ?job.cause, "Script not started");
-        let name = script.name().to_owned();
         let mut wanted = Vec::new();
         let was_last = script.last.as_ref();
         if was_last.is_some_and(|last| Rc::ptr_eq(last, &job.version)) {
@@ -282,7 +282,7 @@ impl AppState {
             self.register_scripts();
         }
         if job.cause == Cause::Saved {
-            let words = format!("Couldn't reload {name}: {problem}");
+            let words = format!("Couldn't reload {}: {problem}", job.version.name());
             self.push_toast_tx(notice(&words), true, tx);
         } else if let Some(command) = wanted.first() {
             let words = format!("{} failed: {problem}", command.title);
@@ -321,7 +321,7 @@ impl AppState {
             error: format!("Stopped: {reason}"),
             again,
         });
-        let words = format!("{} stopped: {reason}", script.name());
+        let words = format!("{} stopped: {reason}", version.name());
         self.push_toast_tx(notice(&words), true, tx);
         self.register_scripts();
         tx.wake_after(std::time::Duration::ZERO);
