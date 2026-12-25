@@ -584,12 +584,13 @@ pub fn step(mut state: MachineState, event: UpdaterEvent) -> (MachineState, Vec<
             state.status = UpdaterStatus::Checking;
             (
                 state,
+                // The fetch can wait for the network, and the UI shows the new channel before it.
                 vec![
+                    UpdaterEffect::EmitSnapshot,
                     UpdaterEffect::FetchManifest {
                         attempt,
                         channel: target,
                     },
-                    UpdaterEffect::EmitSnapshot,
                 ],
             )
         }
@@ -910,11 +911,11 @@ mod tests {
         assert_eq!(
             effects,
             vec![
+                UpdaterEffect::EmitSnapshot,
                 UpdaterEffect::FetchManifest {
                     attempt: state.attempt,
                     channel: UpdateChannel::Next,
                 },
-                UpdaterEffect::EmitSnapshot,
             ]
         );
 

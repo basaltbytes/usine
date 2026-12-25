@@ -34,6 +34,7 @@ pub(super) enum UpdaterCmd {
     RequestChannelSwitch(UpdateChannel),
     CancelChannelSwitch,
     ConfirmChannelSwitch,
+    SwitchChannel(UpdateChannel),
     RestartToUpdate,
 }
 
@@ -137,6 +138,14 @@ impl RuntimeActor {
                     UpdaterCmd::CancelChannelSwitch
                 }
             }
+            AppCommand::SwitchUpdateChannel(channel) => {
+                self.replace_requested_channel(None);
+                if self.save_update_channel(channel) {
+                    UpdaterCmd::SwitchChannel(channel)
+                } else {
+                    UpdaterCmd::CancelChannelSwitch
+                }
+            }
             other => {
                 debug!(?other, "Ignoring non-updater command in updater dispatcher");
                 return;
@@ -207,6 +216,10 @@ async fn run_updater_loop(
     let install_source = config.install_source.clone();
     let stable_interval = config.check_interval_stable;
     let next_interval = config.check_interval_next;
+    let interval_of = |channel| match channel {
+        UpdateChannel::Stable => stable_interval,
+        UpdateChannel::Next => next_interval,
+    };
     let fallback_version = config.client_version.clone();
     let fallback_build_channel = config.build_channel.clone();
     let fallback_active_channel = config.initial_channel;
@@ -288,12 +301,7 @@ async fn run_updater_loop(
                         let _ = service.cancel_channel_switch();
                     }
                     UpdaterCmd::ConfirmChannelSwitch => {
-                        let target_interval = service.snapshot().pending_channel_switch.map(|ch| {
-                            match ch {
-                                UpdateChannel::Stable => stable_interval,
-                                UpdateChannel::Next => next_interval,
-                            }
-                        });
+                        let target_interval = service.snapshot().pending_channel_switch.map(interval_of);
                         let svc = Arc::clone(&service);
                         in_flight.spawn(async move {
                             let _ = svc.confirm_channel_switch().await;
@@ -302,6 +310,15 @@ async fn run_updater_loop(
                             && let Some(interval) = target_interval
                         {
                             next_poll_at = Some(tokio::time::Instant::now() + interval);
+                        }
+                    }
+                    UpdaterCmd::SwitchChannel(target) => {
+                        let svc = Arc::clone(&service);
+                        in_flight.spawn(async move {
+                            let _ = svc.switch_channel(target).await;
+                        });
+                        if polling_enabled {
+                            next_poll_at = Some(tokio::time::Instant::now() + interval_of(target));
                         }
                     }
                     UpdaterCmd::RestartToUpdate => {

@@ -453,5 +453,7 @@ pub enum AppCommand {
     RequestUpdateChannelSwitch(UpdateChannel),
     CancelUpdateChannelSwitch,
     ConfirmUpdateChannelSwitch,
+    /// Saves the channel and follows it, without a confirmation.
+    SwitchUpdateChannel(UpdateChannel),
     Shutdown,
 }

@@ -305,6 +305,13 @@ impl UpdaterService {
         self.snapshot()
     }
 
+    /// Switches to `target` without a separate confirmation, and immediately checks its manifest.
+    pub async fn switch_channel(&self, target: UpdateChannel) -> UpdaterSnapshot {
+        // Only the switch emits a snapshot, so the UI never shows a request to confirm.
+        self.apply_event(UpdaterEvent::RequestChannelSwitch { target });
+        self.confirm_channel_switch().await
+    }
+
     /// Hands off the verified staged update to the platform apply-and-relaunch flow.
     ///
     /// Returns `Ok(true)` when the handoff started and the application should now shut down its
@@ -868,6 +875,33 @@ mod tests {
             windows_publisher: None,
             check_notarized: false,
         }
+    }
+
+    /// Catches a switch that shows the old channel, or a confirmation, until the server answers.
+    #[tokio::test]
+    async fn switch_channel_shows_the_new_channel_before_the_manifest_arrives() {
+        let tmp = TempDir::new().expect("tempdir");
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let record = Arc::clone(&seen);
+        let service = UpdaterService::with_backend(
+            test_config(
+                "http://127.0.0.1:1".to_owned(),
+                tmp.path().join("updates"),
+                "0.10.0",
+                UpdateChannel::Stable,
+            ),
+            Arc::new(RecordingStageBackend::new()) as Arc<dyn UpdaterStageBackend>,
+        )
+        .expect("service")
+        .with_on_snapshot(move |snapshot| record.lock().expect("lock").push(snapshot));
+
+        service.switch_channel(UpdateChannel::Next).await;
+
+        let seen = seen.lock().expect("lock");
+        let first = seen.first().expect("snapshot");
+        assert_eq!(first.active_channel, UpdateChannel::Next);
+        assert_eq!(first.status, UpdaterStatus::Checking);
+        assert!(seen.iter().all(|s| s.pending_channel_switch.is_none()));
     }
 
     #[tokio::test]

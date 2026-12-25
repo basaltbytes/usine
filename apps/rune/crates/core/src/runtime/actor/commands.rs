@@ -751,7 +751,8 @@ impl RuntimeActor {
             | AppCommand::RestartToUpdate
             | AppCommand::RequestUpdateChannelSwitch(_)
             | AppCommand::CancelUpdateChannelSwitch
-            | AppCommand::ConfirmUpdateChannelSwitch) => {
+            | AppCommand::ConfirmUpdateChannelSwitch
+            | AppCommand::SwitchUpdateChannel(_)) => {
                 self.handle_updater_command(cmd);
             }
             AppCommand::SignOut { revoke_remote } => {
