@@ -121,7 +121,8 @@ pub(super) fn turn_memo_version(
                     state
                         .conversation_ui
                         .previews
-                        .contains_key(&file.id)
+                        .get(&file.id)
+                        .map(|preview| preview.as_ref().map(rune::Image::is_ready))
                         .hash(&mut hasher);
                 }
                 author.hash(&mut hasher);

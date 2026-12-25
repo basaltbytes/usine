@@ -515,7 +515,7 @@ fn poll_toast_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 
 /// `AppSpec::poll` callback refreshing every active `LiveText` clock in place without triggering
 /// a full `view()` rebuild, remembering the macOS window frame once, and advancing `ToastStack`
-/// timers and refresh deadlines.
+/// timers and refresh deadlines. Returns whether the view must be built again.
 pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     state.last_clock = now;
     crate::ui::settings::editor::poll_draft(state, now, tx);
@@ -532,10 +532,11 @@ pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 
     let refresh_changed = state.poll_refresh(now, tx);
     let toast_changed = poll_toast_timers(state, now, tx);
+    let image_decoded = state.poll_decodes();
 
     if state.deterministic_now_ms.is_some() {
         tx.cancel_wake(LIVE_CLOCK_WAKE);
-        return toast_changed || refresh_changed;
+        return toast_changed || refresh_changed || image_decoded;
     }
 
     let now_ms = Utc::now().timestamp_millis();
@@ -580,7 +581,7 @@ pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         None => tx.cancel_wake(LIVE_CLOCK_WAKE),
     }
 
-    toast_changed || refresh_changed
+    toast_changed || refresh_changed || image_decoded
 }
 
 #[cfg(test)]
