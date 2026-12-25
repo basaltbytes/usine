@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use super::*;
+use crate::state::PendingConnectionSwitch;
 
 const CARD: &str = "board-card-acme/core#151";
 
@@ -208,4 +209,90 @@ fn the_last_ten_closed_tabs_return_after_a_restart() {
         assert_eq!(rt.state.route, before[left]);
     }
     assert!(!rt.state.workspace.has_closed());
+}
+
+const DIFF: &str = "pr-diff-view-188";
+const LINE: &str = "df1.n5";
+
+/// What the server sends for the task on screen and for its **Files**.
+fn task_and_files(state: &AppState) -> [BackendEvent; 2] {
+    let task = state.active_task.as_ref().expect("a task");
+    let ((pull_number, scope, base, head), files) = task.pr_files.iter().next().expect("files");
+    [
+        BackendEvent::TaskLoaded {
+            key: task.key.clone(),
+            task: task.task.clone().expect("a loaded task"),
+            item: None,
+            merge: None,
+            etag: None,
+        },
+        BackendEvent::PullRequestFilesLoaded {
+            repository: task.key.repository.clone(),
+            pull_number: *pull_number,
+            scope: *scope,
+            base: base.clone(),
+            head: head.clone(),
+            result: Ok(files.data.clone().expect("loaded files")),
+            stale_head: false,
+        },
+    ]
+}
+
+/// Catches a diff that starts at its top after a restart, however the tabs were saved.
+#[test]
+fn a_diff_comes_back_at_its_row_after_a_restart() {
+    type Save = fn(&mut Runtime<AppState>);
+    let saves_by: [(&str, Save); 4] = [
+        ("a quit", |rt| {
+            rt.update(|state, tx| state.save_workspace_on_screen(tx));
+        }),
+        ("five seconds", |rt| {
+            rt.frame(4.5);
+            rt.frame(1.0);
+        }),
+        ("a connection switch", |rt| {
+            let id = "two".to_owned();
+            let switch = PendingConnectionSwitch::SelectConnection { id };
+            rt.update(|state, tx| state.request_connection_switch(switch, tx));
+        }),
+        ("another tab", |rt| {
+            press(rt, shortcut('2'));
+            rt.state.save_workspace();
+        }),
+    ];
+    for (way, save) in saves_by {
+        let (mut rt, mut rx) = open("task-files", 540.0, |state| {
+            state.open_behind(Route::Overview.into());
+        });
+        let loaded = task_and_files(&rt.state);
+        start(&mut rt, "one", WorkspaceMemory::default());
+        let start_of_diff = top(&rt, LINE);
+        wheel_over(&mut rt, DIFF, 120.0);
+        let left = top(&rt, LINE);
+        assert!(left < start_of_diff - 60.0, "the diff scrolls");
+        saves(&mut rx);
+        save(&mut rt);
+        let memory = saves(&mut rx)
+            .pop()
+            .unwrap_or_else(|| panic!("no save by {way}"));
+
+        let (mut rt, mut rx) = open("overview", 540.0, |_| {});
+        start(&mut rt, "one", memory);
+        press(&mut rt, shortcut('1'));
+        let [task, files] = loaded;
+        apply(&mut rt, task);
+        // The row has to outlast a visit to another tab, and a save, before the files load.
+        press(&mut rt, shortcut('2'));
+        press(&mut rt, shortcut('1'));
+        rt.state.save_workspace();
+        let again = saves(&mut rx).pop().expect("a save");
+        let tab = &again.get("one").expect("the tabs").panes[0].tabs[0];
+        assert!(tab["visits"][0]["row"]["key"].is_string(), "{tab}");
+
+        click(&mut rt, "task-tab-files");
+        rt.update(|state, tx| state.apply_backend_event(files, tx));
+        rt.frame(FRAME);
+        let back = top(&rt, LINE);
+        assert!((back - left).abs() < 1.0, "{way}: {back} instead of {left}");
+    }
 }

@@ -514,9 +514,8 @@ fn a_source_closes_with_its_page() {
     assert!(is_closed(&rt.state.loops_ui.source));
 
     let (mut rt, _rx) = both_edited();
-    rt.update(|s, _| {
-        s.request_connection_switch(PendingConnectionSwitch::SwitchInstance("/tmp/other".into()));
-    });
+    let switch = PendingConnectionSwitch::SwitchInstance("/tmp/other".into());
+    rt.update(|s, tx| s.request_connection_switch(switch, tx));
     rt.frame(0.1);
     assert_eq!(rt.state.loops_ui.source.source_input.text, LOOP_EDIT);
     click_key(&mut rt, DISCARD);

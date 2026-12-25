@@ -22,7 +22,7 @@ pub(crate) use scroll::Offsets;
 
 use super::refresh::PageReads;
 use super::{Destination, EntityEditorState, Route};
-use crate::ui::shell::tabs::STRIP;
+use crate::ui::shell::tabs::{STRIP, tab_key};
 
 /// How many closed tabs can open again.
 const CLOSED: usize = 10;
@@ -196,7 +196,7 @@ impl Workspace {
         );
         if self.revealed != Some(shown) {
             self.revealed = Some(shown);
-            tx.scroll_into_view_in(format!("{STRIP}-scroll"), format!("t-{}", self.selected));
+            tx.scroll_into_view_in(format!("{STRIP}-scroll"), tab_key(self.selected));
         }
     }
 

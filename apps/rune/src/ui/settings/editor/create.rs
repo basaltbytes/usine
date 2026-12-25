@@ -7,11 +7,14 @@ use super::{
     EditorLayout, EntityEditorConfig, entity_editor_shell, field_block, settings_card,
     settings_page_header,
 };
+use crate::commands::{CommandId, OpensPage};
 use crate::state::{AppState, CreateEntityStep, EditorSlot};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::markdown::sanitize_key_segment;
 
 /// Shared 2-step Create Entity wizard panel (`CreateEntityStep::Name` probe -> `CreateEntityStep::Form`).
+///
+/// `cancel_page` is the command of the page that `on_cancel` opens, if it opens one.
 #[allow(clippy::too_many_arguments)]
 pub fn create_entity_panel(
     state: &AppState,
@@ -24,6 +27,7 @@ pub fn create_entity_panel(
     form_body: El,
     on_save: impl Fn(&mut AppState) + 'static,
     on_cancel: impl Fn(&mut AppState, &mut Tx) + 'static,
+    cancel_page: Option<CommandId>,
     theme: &UsineTheme,
 ) -> El {
     let ed = &state.entity_editor;
@@ -46,6 +50,18 @@ pub fn create_entity_panel(
                 .on_submit(move |s: &mut AppState, _| submit_name(s, &submit_kind))
                 .build(&theme.kit)
                 .key(format!("create-entity-name-{safe_kind}"));
+
+            let cancel = Button::new("Cancel")
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Regular)
+                .disabled(probing)
+                .on_press_tx(on_cancel)
+                .build(&theme.kit)
+                .key(format!("create-entity-cancel-{safe_kind}"));
+            let cancel = match cancel_page {
+                Some(page) => cancel.opens_page(page),
+                None => cancel,
+            };
 
             let card_body = col()
                 .w_full()
@@ -70,15 +86,7 @@ pub fn create_entity_panel(
                                 .build(&theme.kit)
                                 .key(format!("create-entity-continue-{safe_kind}")),
                         )
-                        .child(
-                            Button::new("Cancel")
-                                .variant(ButtonVariant::Ghost)
-                                .control_size(ControlSize::Regular)
-                                .disabled(probing)
-                                .on_press_tx(on_cancel)
-                                .build(&theme.kit)
-                                .key(format!("create-entity-cancel-{safe_kind}")),
-                        ),
+                        .child(cancel),
                 );
 
             col()

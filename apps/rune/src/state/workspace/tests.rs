@@ -14,6 +14,7 @@ use crate::ui::on_key;
 use crate::ui::tests::{shifted, shortcut};
 use crate::ui::tests_layout::mount_scene;
 
+mod clicks;
 mod details;
 mod reads;
 mod saving;
@@ -47,6 +48,14 @@ fn primary_click(rt: &mut Runtime<AppState>, key: &str) {
     rt.physical_input(PhysicalInput::Modifiers(held));
     click(rt, key);
     rt.physical_input(PhysicalInput::Modifiers(Mods::default()));
+    settle(rt);
+}
+
+fn middle_click(rt: &mut Runtime<AppState>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+    rt.pointer_move(x, y);
+    rt.button_down(x, y, PointerButton::Middle);
+    rt.button_up(x, y, PointerButton::Middle);
     settle(rt);
 }
 
@@ -552,11 +561,7 @@ fn a_page_chosen_after_new_tab_opens_in_one() {
 fn a_middle_click_opens_a_page_behind_the_one_on_screen() {
     let (mut rt, _rx) = open("overview", 860.0, |_| {});
     for key in ["nav-run-run-142", "nav-board-core"] {
-        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
-        rt.pointer_move(x, y);
-        rt.button_down(x, y, PointerButton::Middle);
-        rt.button_up(x, y, PointerButton::Middle);
-        settle(&mut rt);
+        middle_click(&mut rt, key);
     }
 
     let tabs = pages(&rt.state);

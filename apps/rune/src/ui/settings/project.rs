@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use usine_rune_core::api::types::ConfigProjectView;
 use usine_rune_core::flow::{FlowLane, FlowLaneSource, lanes_array_json};
 
-use crate::commands::ids;
+use crate::commands::{asks_for_tab, ids};
 use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::UsineTheme;
 use crate::ui::components::{compact_empty_state, github_label_chip};
@@ -303,9 +303,12 @@ pub fn new_project_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Ve
             dispatch_entity_save(s, payload);
         },
         |s: &mut AppState, tx: &mut Tx| {
-            s.entity_editor.reset();
+            if !asks_for_tab(tx) {
+                s.entity_editor.reset();
+            }
             s.follow_link(ids::NAV_OVERVIEW, tx);
         },
+        Some(ids::NAV_OVERVIEW),
         theme,
     );
 

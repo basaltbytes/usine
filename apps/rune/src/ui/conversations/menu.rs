@@ -198,20 +198,41 @@ pub(crate) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
     if !state.shows_conversations() {
         return;
     }
-    let menu = match &state.conversation_ui.menu {
-        Some(ConversationMenu::Filter(list)) => filter_menu(state, *list),
+    let (menu, conversation) = match &state.conversation_ui.menu {
+        Some(ConversationMenu::Filter(list)) => (filter_menu(state, *list), None),
         Some(ConversationMenu::Row { id, at }) => {
             let Some(entry) = row_entry(state, id) else {
                 return;
             };
-            row_menu(state, entry, *at)
+            (row_menu(state, entry, *at), Some(id))
         }
         None => return,
     };
     menu.min_width(MENU_WIDTH)
         .on_close(|s: &mut AppState| s.conversation_ui.menu = None)
         .mount(theme, overlays);
+    if let Some(id) = conversation
+        && let Some(surface) = overlays.pop()
+    {
+        overlays.push(opens_behind(surface, id));
+    }
 }
+
+/// Opens the conversation in a tab behind the current one on a middle press of an entry that opens
+/// it. The entries of a menu of Rune Kit take no middle press, so its surface does.
+fn opens_behind(surface: El, id: &str) -> El {
+    let call = ids::TAB_OPEN_BEHIND.on(ids::CONVERSATION_OPEN.on(id).to_string());
+    surface.on_middle_press(move |s: &mut AppState, tx: &mut Tx| {
+        let opener = [OPEN, OPEN_IN_TAB].iter().any(|key| tx.is_hovered(key));
+        if opener && s.run_command(call.clone(), tx) {
+            s.conversation_ui.menu = None;
+        }
+    })
+}
+
+/// The keys of the entries that open the conversation, which [`row_menu`] makes from their labels.
+const OPEN: &str = "open";
+const OPEN_IN_TAB: &str = "open-in-new-tab";
 
 const MENU_WIDTH: f32 = 208.0;
 /// The side of an icon in a menu of Rune Kit. A mark of that side lines up with the icons.

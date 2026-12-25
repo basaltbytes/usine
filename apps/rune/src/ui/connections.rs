@@ -342,16 +342,16 @@ fn remote_idle_actions(theme: &UsineTheme) -> El {
 pub(crate) fn pick_instance_folder(
     state: &AppState,
     tx: &mut Tx,
-    on_pick: fn(&mut AppState, PathBuf),
+    on_pick: fn(&mut AppState, PathBuf, &mut Tx),
 ) {
     let opts = FileDialogOptions {
         title: "Choose usine instance folder".to_owned(),
         directory: Some(state.server.instance_dir.clone()),
         ..Default::default()
     };
-    tx.open_folder(opts, move |s: &mut AppState, res, _| {
+    tx.open_folder(opts, move |s: &mut AppState, res, tx| {
         if let Ok(Some(path)) = res {
-            on_pick(s, path);
+            on_pick(s, path, tx);
         }
     });
 }
@@ -1139,12 +1139,11 @@ mod tests {
         assert!(rx.try_recv().is_err());
 
         // Triggering AddLocalConnection through the same guard then confirming Discard dispatches it.
-        rt.state
-            .request_connection_switch(PendingConnectionSwitch::AddLocalConnection {
-                instance_dir: PathBuf::from("/tmp/local-new"),
-                name: None,
-            });
-        rt.invalidate();
+        let switch = PendingConnectionSwitch::AddLocalConnection {
+            instance_dir: PathBuf::from("/tmp/local-new"),
+            name: None,
+        };
+        rt.update(|state, tx| state.request_connection_switch(switch, tx));
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         assert!(rt.find("leave-guard-discard-btn").is_some());

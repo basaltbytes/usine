@@ -396,7 +396,9 @@ pub fn file_changes_view(
                 .and_then(|ts| ts.pr_diff_states.get(&pull_number))
                 .unwrap_or(&s.empty_diff_state)
         },
+        // The diff also asks for its state whenever other rows come in sight.
         move |s: &mut AppState| {
+            s.offsets().diff_moved();
             if let Some(ts) = s.active_task.as_mut() {
                 ts.pr_diff_states.entry(pull_number).or_default()
             } else {

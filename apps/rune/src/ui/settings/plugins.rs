@@ -440,6 +440,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             plugin_form_body(state, &id, None, theme),
             save_plugin_form,
             |s: &mut AppState, _| s.entity_editor.reset(),
+            None,
             theme,
         );
         return settings_page(state, "plugins-create-scroll", panel, theme);

@@ -2,9 +2,7 @@
 
 use rune::{Cx, El, PointerPress, Tx, el};
 use rune_kit::shell::{TabItem, TabOrientation, TabOverflow, TabReorder, TabStrip};
-use rune_kit::{
-    ControlSize, IconButton, IconButtonVariant, MenuItem, context_menu, shell::TabDensity,
-};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, MenuItem, context_menu};
 
 use crate::commands::{CommandId, ids, tab_target};
 use crate::state::{AppState, Tab, TabId};
@@ -33,10 +31,7 @@ pub(super) fn strip(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> 
     let workspace = &state.workspace;
     let selected = workspace.selected().to_string();
     let several = workspace.len() > 1;
-    let tabs = workspace
-        .tabs()
-        .iter()
-        .map(|tab| item(state, tab, several, theme));
+    let tabs = workspace.tabs().iter().map(|tab| item(state, tab, several));
     let add = with_shortcut_help(
         IconButton::new(&icons::PLUS)
             .variant(IconButtonVariant::GhostMuted)
@@ -73,34 +68,31 @@ pub(super) fn strip(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> 
     }
 }
 
-fn item<'a>(
-    state: &AppState,
-    tab: &Tab,
-    several: bool,
-    theme: &'a UsineTheme,
-) -> TabItem<'a, AppState> {
+fn item(state: &AppState, tab: &Tab, several: bool) -> TabItem<'static, AppState> {
     let id = tab.id;
     let lit = state.workspace.menu.is_some_and(|(open, _)| open == id);
-    let mut item = TabItem::new(id.to_string(), state.tab_title(id))
+    let item = TabItem::new(id.to_string(), state.tab_title(id))
         .icon(state.tab_icon(id))
         .closable(several)
         .pulse(tab.rings)
-        .marked(lit);
-    // The only tab can't close, so its menu would be empty.
-    if several {
-        item = item.decorate(move |el: El, _: TabDensity| {
-            let el =
-                el.on_secondary_press(move |s: &mut AppState, at: PointerPress, _: &mut Tx| {
-                    s.close_menus();
-                    s.workspace.menu = Some((id, at));
-                });
-            context_menu(menu_key(id), el, None).build_trigger(&theme.kit)
+        .marked(lit)
+        // The strip gives the focus to the element that this returns, so it can't be a wrapper.
+        .decorate(move |el, _| {
+            let el = el.press_on_return();
+            // The only tab can't close, so its menu would be empty.
+            if !several {
+                return el;
+            }
+            el.on_secondary_press(move |s: &mut AppState, at: PointerPress, _: &mut Tx| {
+                s.close_menus();
+                s.workspace.menu = Some((id, at));
+            })
         });
-    }
     if state.tab_unsaved(id) {
-        item = item.help_detail("Unsaved changes");
+        item.help_detail("Unsaved changes")
+    } else {
+        item
     }
-    item
 }
 
 /// Runs `command` on the tab that a control of the strip names.
@@ -127,8 +119,9 @@ fn reorder(state: &mut AppState, moved: &TabReorder, tx: &mut Tx) {
     }
 }
 
-fn menu_key(id: TabId) -> String {
-    format!("tab-menu-{id}")
+/// The key of a tab in the strip.
+pub(crate) fn tab_key(id: TabId) -> String {
+    format!("t-{id}")
 }
 
 pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
@@ -149,7 +142,7 @@ pub(super) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
                 s.run_command(call.clone(), tx);
             })
     };
-    let mut menu = context_menu(menu_key(id), el(), Some(press))
+    let mut menu = context_menu(format!("tab-menu-{id}"), el(), Some(press))
         .label(state.tab_title(id))
         .item(item("Close", 'c', ids::TAB_CLOSE))
         .item(item("Close others", 'o', ids::TAB_CLOSE_OTHERS));

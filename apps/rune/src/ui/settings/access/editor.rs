@@ -68,6 +68,7 @@ pub(super) fn binding_create_panel(
             dispatch_entity_save(s, value);
         },
         |s: &mut AppState, _| s.entity_editor.reset(),
+        None,
         theme,
     ))
 }

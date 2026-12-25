@@ -36,6 +36,9 @@ use crate::ui::{
     palette, run, settings, setup, task_detail, tasks, updates,
 };
 
+/// The key of the page on screen, without the panel and the drawer that lie over it.
+pub(crate) const PAGE: &str = "page-container";
+
 /// Main Rune view entry point for `usine-rune`.
 pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     cx.keyboard_focus_only();
@@ -623,7 +626,7 @@ const BREADCRUMBS_TOP: f32 = 12.0;
 fn page_container(state: &AppState) -> El {
     let theme = &state.theme;
     let mut container = col()
-        .key("page-container")
+        .key(PAGE)
         .w_full()
         .grow(1.0)
         .shrink()

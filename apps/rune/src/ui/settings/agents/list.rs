@@ -217,6 +217,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                 dispatch_entity_save(s, payload);
             },
             |s: &mut AppState, _| s.entity_editor.reset(),
+            None,
             theme,
         );
         return settings_page(state, "agents-create-scroll", panel, theme);

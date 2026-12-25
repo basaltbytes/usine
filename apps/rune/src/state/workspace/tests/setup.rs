@@ -304,7 +304,7 @@ fn switch_beside_edits(in_setup: bool) {
     };
 
     let request = |rt: &mut Runtime<AppState>| {
-        rt.update(|state, _| state.request_connection_switch(switch.clone()));
+        rt.update(|state, tx| state.request_connection_switch(switch.clone(), tx));
         settle(rt);
     };
     request(&mut rt);

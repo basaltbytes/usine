@@ -174,7 +174,7 @@ The app opens pages in tabs at the top of the window. A page you open replaces t
 - To open a page in a new tab and stay on the current page, hold **Command** on macOS or **Ctrl** on Windows and Linux while you select a link, or select it with the middle mouse button. A run you open this way opens on its own page, not in the drawer. If a tab already shows the page, that tab flashes.
 - To open a conversation in a new tab, you can also right-click it and select **Open in new tab**.
 - To open a new tab with a page of your choice, select **+** or press **Command+T** on macOS or **Ctrl+T** on Windows and Linux. Then choose the page in the command palette. In the open palette, **Command+Enter** or **Ctrl+Enter** opens the selected page in a new tab too.
-- To switch tabs, select one, or press **Command+1** to **Command+8** on macOS or **Ctrl+1** to **Ctrl+8** on Windows and Linux. **9** in place of the number selects the last tab. The command palette lists the open tabs under **Tabs**.
+- To switch tabs, select one, or press **Command+1** to **Command+8** on macOS or **Ctrl+1** to **Ctrl+8** on Windows and Linux. **9** in place of the number selects the last tab. The command palette lists the open tabs under **Tabs**. When a tab has the keyboard focus, the arrow keys select the tab beside it, and the menu key or **Shift+F10** opens its menu.
 - To change the order of the tabs, drag one.
 - To close a tab, select its close button, or press **Command+W** on macOS or **Ctrl+W** on Windows and Linux. Right-click a tab for **Close others** and **Close to the right**. With **Shift**, **Command+T** or **Ctrl+T** opens the last closed tab again. The app remembers 10 closed tabs for each connection.
 

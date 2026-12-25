@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::ui::settings::editor::DraftCheck;
-use rune::TextEdit;
+use rune::{TextEdit, Tx};
 use usine_rune_core::api::types::{ConfigProblem, ConfigurationDraftView};
 use usine_rune_core::api::types::{
     ConfigurationEntityKey, ConfigurationEntityView, ConfigurationRevisionSummary,
@@ -517,12 +517,15 @@ impl AppState {
     }
 
     /// Switches instance folder or connection, after a confirmation when a tab has unsaved edits.
-    pub fn request_connection_switch(&mut self, switch: PendingConnectionSwitch) {
-        if !self.request_destination(Destination::ConnectionSwitch(switch), OpenIn::Current) {
-            self.connections_modal_open = false;
-            self.add_remote_error = None;
-            self.renaming_connection_id = None;
-        }
+    pub fn request_connection_switch(&mut self, switch: PendingConnectionSwitch, tx: &mut Tx) {
+        // The switch saves the tabs, and can close them at once.
+        self.with_diff_row(tx, |state, _| {
+            if !state.request_destination(Destination::ConnectionSwitch(switch), OpenIn::Current) {
+                state.connections_modal_open = false;
+                state.add_remote_error = None;
+                state.renaming_connection_id = None;
+            }
+        });
     }
 
     /// Executes a deferred or unguarded connection switch immediately.
@@ -549,8 +552,8 @@ impl AppState {
     }
 
     /// Switches instance directory, after a confirmation when a tab has unsaved edits.
-    pub fn request_switch_instance(&mut self, dir: PathBuf) {
-        self.request_connection_switch(PendingConnectionSwitch::SwitchInstance(dir));
+    pub fn request_switch_instance(&mut self, dir: PathBuf, tx: &mut Tx) {
+        self.request_connection_switch(PendingConnectionSwitch::SwitchInstance(dir), tx);
     }
 
     /// Resets instance state immediately and dispatches `AppCommand::SwitchInstance`.

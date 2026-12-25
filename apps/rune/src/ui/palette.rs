@@ -97,6 +97,12 @@ fn submit(state: &mut AppState, items: &[Entry], in_tab: bool, tx: &mut Tx) {
     }
 }
 
+/// The command of a row that opens a page. A page's own row runs a handler instead.
+fn page_call<'a>(state: &AppState, item: &'a Entry) -> Option<&'a CommandCall> {
+    let call = item.call.as_ref();
+    call.filter(|call| item.enabled && item.page.is_none() && state.commands.opens_page(call))
+}
+
 /// Runs a row. With `in_tab`, a page opens in a new tab.
 fn run(state: &mut AppState, item: &Entry, in_tab: bool, tx: &mut Tx) {
     if item
@@ -112,13 +118,7 @@ fn run(state: &mut AppState, item: &Entry, in_tab: bool, tx: &mut Tx) {
         return;
     }
     let in_tab = in_tab || state.workspace.palette_opens_tab;
-    let page = item.call.as_ref().filter(|call| {
-        in_tab
-            && state.can_add_tabs()
-            && item.enabled
-            && item.page.is_none()
-            && state.commands.opens_page(call)
-    });
+    let page = page_call(state, item).filter(|_| in_tab && state.can_add_tabs());
     match page {
         Some(call) => {
             state.run_command(ids::TAB_OPEN.on(call.to_string()), tx);
@@ -235,6 +235,14 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme) -> El {
             if !disabled {
                 if let Some(call) = &item.call {
                     row_el = prefetch(row_el, call);
+                }
+                if let Some(call) = page_call(state, item) {
+                    let call = ids::TAB_OPEN_BEHIND.on(call.to_string());
+                    row_el = row_el.on_middle_press(move |s: &mut AppState, tx: &mut Tx| {
+                        if s.run_command(call.clone(), tx) {
+                            s.palette_open = false;
+                        }
+                    });
                 }
                 let items = entries.clone();
                 row_el = row_el.hover(theme.colors.surface).on_press_tx(

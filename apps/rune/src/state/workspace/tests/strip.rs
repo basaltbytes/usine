@@ -3,6 +3,7 @@
 use usine_rune_core::commands::{DetailKey, TaskKey};
 
 use super::*;
+use crate::ui::shell::tabs::tab_key;
 
 fn task_loaded(number: u64) -> BackendEvent {
     let task = json!({
@@ -227,4 +228,77 @@ fn a_background_click_leaves_the_repository_filter_of_the_open_tasks() {
         press(&mut rt, shortcut('2'));
         assert!(rt.find(ROW).is_none());
     }
+}
+
+/// The key of the element with the focus.
+fn focused(rt: &Runtime<AppState>) -> Option<String> {
+    let mut shown = rt.elements().into_iter().filter(|e| !e.exiting);
+    shown.find(|e| e.focused).and_then(|e| e.key)
+}
+
+/// Moves the focus to the selected tab with the Tab key.
+fn focus_strip(rt: &mut Runtime<AppState>) {
+    let tabs = &rt.state.workspace;
+    let selected = tab_key(tabs.tab_at(tabs.selected_position()).expect("a tab"));
+    for _ in 0..100 {
+        if focused(rt).as_ref() == Some(&selected) {
+            return;
+        }
+        press(rt, KeyEvent::from(Key::Tab));
+    }
+    panic!("the Tab key never gets to {selected}");
+}
+
+/// Catches a tab that has the focus and ignores the keys for a press and for its menu.
+#[test]
+fn a_tab_with_the_focus_opens_its_menu_and_its_page() {
+    let (mut rt, _rx) = open("tabs", 860.0, |_| {});
+    let before = rt.state.workspace.selected_position();
+    focus_strip(&mut rt);
+    // The arrow selects the tab that it moves to, and the focus has to stay on the strip.
+    press(&mut rt, KeyEvent::from(Key::Right));
+    assert_eq!(rt.state.workspace.selected_position(), before + 1);
+    let second = tab_key(rt.state.workspace.tab_at(before + 1).expect("a tab"));
+    assert_eq!(focused(&rt).as_ref(), Some(&second));
+
+    let shift_f10 = KeyEvent {
+        key: Key::Function(10),
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    };
+    for menu_key in [KeyEvent::from(Key::ContextMenu), shift_f10] {
+        press(&mut rt, menu_key);
+        assert_eq!(focused(&rt).as_deref(), Some("close"));
+        press(&mut rt, KeyEvent::from(Key::Escape));
+        assert!(rt.state.workspace.menu.is_none());
+        assert_eq!(focused(&rt).as_ref(), Some(&second));
+    }
+
+    // A command that the keys on the strip don't send leaves the focus on the tab before.
+    run(&mut rt, "tab.previous");
+    assert_eq!(rt.state.workspace.selected_position(), before);
+    assert_eq!(focused(&rt).as_ref(), Some(&second));
+    press(&mut rt, KeyEvent::from(Key::Enter));
+    assert_eq!(rt.state.workspace.selected_position(), before + 1);
+}
+
+/// Catches a shortcut that leaves the focus on the tab before, or on a control that takes the place
+/// of a field that left with its page.
+#[test]
+fn a_tab_shortcut_leaves_no_control_with_the_focus() {
+    let (mut rt, _rx) = open("tabs", 860.0, |_| {});
+    focus_strip(&mut rt);
+    press(&mut rt, shortcut('5'));
+    assert!(matches!(rt.state.route, Route::Loops { .. }));
+    assert_eq!(focused(&rt), None);
+
+    let (mut rt, _rx) = open("conversations", 860.0, |_| {});
+    primary_click(&mut rt, "nav-overview");
+    click(&mut rt, "conv-composer-input");
+    assert!(focused(&rt).is_some());
+    press(&mut rt, shortcut('2'));
+    assert_eq!(rt.state.route, Route::Overview);
+    assert_eq!(focused(&rt), None);
 }

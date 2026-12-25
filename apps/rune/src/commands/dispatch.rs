@@ -5,6 +5,7 @@ use tracing::debug;
 
 use super::{CommandCall, CommandId, Entry, ids};
 use crate::state::AppState;
+use crate::ui::shell::PAGE;
 
 impl AppState {
     /// Runs a command, for example `state.run_command(ids::PALETTE_OPEN, tx)`. Returns whether it
@@ -159,7 +160,13 @@ fn run_key(
     if picked.is_none() {
         debug!(chord = %chord.label(), "No command of the key can run");
     }
+    let tab = state.workspace.selected();
     let ran = picked.filter(|call| state.run_command(call.clone(), tx));
+    let field_beside_page = tx.text_focused() && !tx.focus_within(PAGE);
+    if state.workspace.selected() != tab && !field_beside_page {
+        // The control that had focus is on the page before, or on its tab.
+        tx.blur();
+    }
     let taken_by = ran.or(keeper);
     let taken = taken_by.is_some();
     if let Some(call) = taken_by {

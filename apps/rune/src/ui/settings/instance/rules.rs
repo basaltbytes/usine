@@ -179,6 +179,7 @@ fn editor(state: &AppState, theme: &UsineTheme) -> El {
             form,
             save,
             back,
+            Some(ids::NAV_SETTINGS),
             theme,
         );
     }
