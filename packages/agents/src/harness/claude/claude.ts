@@ -79,6 +79,7 @@ import {
   ClaudeResultMessage,
   claudeReceipts,
   decodeCompletionUpdate,
+  decodeEndedMessage,
   isModelAnswer,
   isTurnlessNotification,
   isTurnAnswer,
@@ -259,6 +260,7 @@ const makeClaudeSessions = Effect.gen(function* () {
       ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
       const query = sdk.open(input, { ...options, spawnClaudeCodeProcess: owner.spawn }, tools);
       const sent = yield* Ref.make<ReadonlyArray<string>>([]);
+      const ended = yield* Ref.make<ReadonlyArray<string>>([]);
       const output = yield* Queue.make<ClaudeOutput, SessionOperationError | Cause.Done>();
       yield* Effect.forkScoped(
         Stream.fromAsyncIterable(query, (cause) =>
@@ -309,6 +311,7 @@ const makeClaudeSessions = Effect.gen(function* () {
         read,
         output,
         sent,
+        ended,
         login,
         retained,
         prompted: Ref.get(prompted),
@@ -620,19 +623,47 @@ const makeClaudeSessions = Effect.gen(function* () {
       yield* channel.fail(refusal);
     });
 
-    /** Counts the messages that the session sent to the process after those in `sent`. */
+    /**
+     * Counts the messages that the session sent to the process after those in `sent`, without the
+     * messages that Claude cancelled or completed.
+     */
     const sentSince = (sent: ReadonlyArray<string>) =>
-      Ref.get(state).pipe(
-        Effect.flatMap(({ current }) => Ref.get(current.sent)),
-        Effect.map((latest) => latest.length - sent.length),
-      );
+      Effect.gen(function* () {
+        const { current } = yield* Ref.get(state);
+        const ended = yield* Ref.get(current.ended);
+        const latest = yield* Ref.get(current.sent);
+        return latest.filter((id) => !sent.includes(id) && !ended.includes(id)).length;
+      });
 
     /**
      * Returns the turn's answer, unless a message sent since its result arrived starts another
      * turn. Checks this under the conversation's lock, which a message being sent holds.
      */
-    const finishTurn = ({ answer, sent }: CompletedTurn) =>
-      conversation.finishUnlessUnread(answer, sentSince(sent));
+    const finishTurn = (turn: CompletedTurn) =>
+      Effect.gen(function* () {
+        const finished = yield* conversation.finishUnlessUnread(turn.answer, sentSince(turn.sent));
+        const next: CompletedTurn = { ...turn, phase: finished ? "answered" : "superseded" };
+        yield* Ref.update(state, (current) => ({ ...current, completedTurn: Option.some(next) }));
+      });
+
+    /**
+     * Records that Claude cancelled or completed message `id`. If no other message sent since the
+     * last result starts a turn, the session goes on with that result's answer.
+     */
+    const endMessage = Effect.fn("ClaudeRuntime.endMessage")(function* (
+      id: OperatorMessageId,
+      outcome: "cancelled" | "completed",
+    ) {
+      yield* Effect.annotateCurrentSpan({ sessionId: session.id, messageId: id, outcome });
+      const { current: launch, completedTurn } = yield* Ref.get(state);
+      yield* Ref.update(launch.ended, (ended) => [...ended, id]);
+      if (outcome === "cancelled") yield* conversation.messageCancelled(id);
+      if (Option.isNone(completedTurn)) return;
+      const turn = completedTurn.value;
+      if (turn.phase === "superseded") yield* finishTurn(turn);
+      else if (turn.phase === "answered")
+        yield* conversation.withdrawUnlessUnread(sentSince(turn.sent));
+    });
 
     const unanswered = AgentResultError.make({
       sessionId: Option.some(session.id),
@@ -658,6 +689,9 @@ const makeClaudeSessions = Effect.gen(function* () {
             resetsAt: DateTime.formatIso(reported.rejectedUntil.value),
           });
         if (Option.isSome(reported.retry)) return yield* reportRetry(reported.retry.value);
+        const ended = decodeEndedMessage(message);
+        if (Option.isSome(ended))
+          return yield* endMessage(ended.value.command_uuid, ended.value.state);
         if (isTurnAnswer(message)) {
           yield* Ref.update(state, (current) => ({
             ...current,
@@ -682,18 +716,18 @@ const makeClaudeSessions = Effect.gen(function* () {
             yield* conversation.reportBackground(Option.some(backgroundWork(update)));
           } else {
             const idle = update.state === "idle";
-            const { completedTurn, unfinishedTurn } = yield* Ref.getAndUpdate(state, (current) => ({
+            const { completedTurn, unfinishedTurn } = yield* Ref.updateAndGet(state, (current) => ({
               ...current,
               reportsSessionState: true,
-              completedTurn: idle ? Option.none() : current.completedTurn,
             }));
             // The SDK reports idle after the result flush and the background-notification loop.
-            // Only the first idle report after a result finishes with its answer; an empty task
+            // The conversation takes a result's answer at an idle report, once; an empty task
             // snapshot returns a waiting answer only once the conversation's grace period passes.
             // An idle report without a result fails a turn that the model answered in, and ends a
             // reported turn that ran no model turn.
             if (!idle) yield* conversation.turnReported;
-            else if (Option.isSome(completedTurn)) yield* finishTurn(completedTurn.value);
+            else if (Option.isSome(completedTurn) && completedTurn.value.phase !== "answered")
+              yield* finishTurn(completedTurn.value);
             else if (Option.isSome(unfinishedTurn))
               yield* conversation.failUnlessUnread(unanswered, sentSince(unfinishedTurn.value));
             else yield* conversation.turnSkipped;
@@ -770,13 +804,11 @@ const makeClaudeSessions = Effect.gen(function* () {
           yield* channel.fail(unanswered);
           return;
         }
+        const turn: CompletedTurn = { answer, sent, phase: "ended" };
         const { reportsSessionState } = yield* Ref.get(state);
         // Older Claude Code versions on Workers do not send session-state messages.
-        if (!reportsSessionState) return yield* finishTurn({ answer, sent });
-        yield* Ref.update(state, (current) => ({
-          ...current,
-          completedTurn: Option.some({ answer, sent }),
-        }));
+        if (!reportsSessionState) return yield* finishTurn(turn);
+        yield* Ref.update(state, (current) => ({ ...current, completedTurn: Option.some(turn) }));
       });
 
     /**

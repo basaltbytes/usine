@@ -221,3 +221,48 @@ export const turnDriver = (
       });
     return { until, toolRound, taken };
   });
+
+/** Claude's report that the session runs a turn or is idle. */
+export const state = (state: "running" | "idle") => ({
+  type: "system",
+  subtype: "session_state_changed",
+  state,
+});
+/** Claude's snapshot of the background commands that run. */
+export const tasks = (...ids: ReadonlyArray<string>) => ({
+  type: "system",
+  subtype: "background_tasks_changed",
+  tasks: ids.map((id) => ({ task_id: id, task_type: "local_bash", description: id })),
+});
+/** Claude's report of the message `id`. */
+export const lifecycle = (id: string, state: "queued" | "completed" | "cancelled") => ({
+  type: "command_lifecycle",
+  command_uuid: id,
+  state,
+});
+/** The result of a turn that no queued user turn follows. */
+export const answered = (result: string) => ({
+  type: "result",
+  subtype: "success",
+  result,
+  queued_turn_count: 0,
+});
+export const assistant = (text: string) => ({
+  type: "assistant",
+  message: { model: "claude-sonnet-4-6", content: [{ type: "text", text }] },
+});
+/** A turn that answers while a background command runs. */
+export const answeredWithWork = [
+  state("running"),
+  tasks("ci-watch"),
+  assistant("Waiting for CI"),
+  answered("Waiting for CI"),
+  state("idle"),
+];
+
+/** Whether the child logged that its answer waits for background work. */
+export const waiting = (lines: ReadonlyArray<string>) =>
+  lines.some((line) => line.includes("Session is waiting for its background work"));
+/** The number of background task snapshots that the child logged. */
+export const snapshots = (lines: ReadonlyArray<string>) =>
+  lines.filter((line) => line.includes("Session reported its background work")).length;

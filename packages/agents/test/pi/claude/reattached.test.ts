@@ -6,6 +6,7 @@ import {
   type Cause,
   Deferred,
   Effect,
+  Fiber,
   Layer,
   Option,
   Predicate,
@@ -14,6 +15,7 @@ import {
   Stream,
 } from "effect";
 import { ChildProcessSpawner } from "effect/process";
+import { TestClock } from "effect/testing";
 import { createInterface } from "node:readline";
 import { ChildProcessLost } from "../../../src/child-host/process.ts";
 import { type ClaudeQueryOptions, ClaudeSdk } from "../../../src/harness/claude/claude.ts";
@@ -21,7 +23,20 @@ import type { ClaudeUserMessage } from "../../../src/harness/claude/sdk.ts";
 import { ChildBackend, ChildRequest } from "../../../src/runtime.ts";
 import { jsonLine, scriptedOwner, scriptedTarget } from "../../child-host/scripted-owner.ts";
 import { noDelivery } from "../conversation/fixture.ts";
-import { claudeChildWith, request, scripted, turnDriver, workerCommands } from "./fixture.ts";
+import {
+  answered,
+  assistant,
+  claudeChildWith,
+  infoLines,
+  lifecycle,
+  request,
+  scripted,
+  snapshots,
+  state,
+  tasks,
+  turnDriver,
+  workerCommands,
+} from "./fixture.ts";
 
 /**
  * A Claude SDK whose remote process owner reports a retained process, with output that the test
@@ -160,6 +175,59 @@ it.live("counts a steer that a reattached process got before usine restarted", (
     }).pipe(Effect.scoped, Effect.provide(layer));
     assert.include(tags, "OperatorMessageRead");
   }).pipe(Effect.scoped),
+);
+
+it.effect("answers a restored steer that Claude reports long after a turn without a result", () =>
+  Effect.gen(function* () {
+    const { output, layer } = yield* retainedSdk;
+    const steer = Steer.make({ message: "Also check lint" });
+    const logs = infoLines();
+    yield* Effect.gen(function* () {
+      const running = yield* (yield* ChildBackend).launch(
+        reattach({ unread: [{ id: steer.id, message: steer.message }] }),
+      );
+      const result = yield* Effect.forkScoped(running.result);
+      const unfinished = [state("running"), assistant("Checking"), state("idle"), tasks()];
+      yield* Queue.offerAll(output, unfinished);
+      while (snapshots(logs.lines) < 1) yield* Effect.yieldNow;
+      yield* TestClock.adjust("299 seconds");
+      yield* Queue.offerAll(output, unfinished);
+      while (snapshots(logs.lines) < 2) yield* Effect.yieldNow;
+      yield* TestClock.adjust("10 minutes");
+      assert.isUndefined(result.pollUnsafe(), "no wait limit is configured");
+      yield* Queue.offerAll(output, [
+        lifecycle(steer.id, "queued"),
+        state("running"),
+        assistant("Lint passed"),
+        { ...answered("Lint passed"), user_message_uuids: [steer.id] },
+        state("idle"),
+      ]);
+      assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+    }).pipe(Effect.scoped, Effect.provide(layer.pipe(Layer.provideMerge(logs.layer))));
+  }).pipe(Effect.scoped),
+);
+
+it.live(
+  "returns an answer whose restored steer Claude reports completed after its idle state",
+  () =>
+    Effect.gen(function* () {
+      const { output, layer } = yield* retainedSdk;
+      const steer = Steer.make({ message: "Also check lint" });
+      yield* Effect.gen(function* () {
+        const running = yield* (yield* ChildBackend).launch(
+          reattach({ unread: [{ id: steer.id, message: steer.message }] }),
+        );
+        yield* Queue.offerAll(output, [
+          state("running"),
+          assistant("Done"),
+          answered("Done"),
+          state("idle"),
+          lifecycle(steer.id, "completed"),
+          tasks(),
+        ]);
+        assert.strictEqual((yield* running.result).message, "Done");
+      }).pipe(Effect.scoped, Effect.provide(layer));
+    }).pipe(Effect.scoped),
 );
 
 it.live("sends its task to a paused reattached process that never got it", () =>

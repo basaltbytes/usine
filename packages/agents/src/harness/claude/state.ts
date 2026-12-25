@@ -12,6 +12,8 @@ export interface ClaudeLaunch {
   readonly output: Queue.Dequeue<ClaudeOutput, SessionOperationError | Cause.Done>;
   /** The IDs of the messages that the session sent to this process after the launch's own. */
   readonly sent: Ref.Ref<ReadonlyArray<string>>;
+  /** The IDs of the messages that this process cancelled or completed, which start no later turn. */
+  readonly ended: Ref.Ref<ReadonlyArray<string>>;
   /**
    * The login state shown by `read`; `undecided` if the launch sent no message, the output ended or
    * failed, or nothing decided it in time.
@@ -32,6 +34,11 @@ export interface ClaudeLaunch {
 export interface CompletedTurn {
   readonly answer: string;
   readonly sent: ReadonlyArray<string>;
+  /**
+   * `ended` until Claude reports that the session is idle, `superseded` while a message sent since
+   * the result starts another turn, and `answered` once the conversation took the answer.
+   */
+  readonly phase: "ended" | "superseded" | "answered";
 }
 
 /** What a Claude child session tracks about its Claude Code process and turns. */
@@ -47,7 +54,7 @@ export interface ClaudeState {
   readonly betweenTurns: boolean;
   /** Whether Claude reports its session state, so that its idle state ends a turn. */
   readonly reportsSessionState: boolean;
-  /** The last turn, from its result until Claude reports that the session is idle. */
+  /** The last turn, from its result until the next model answer. */
   readonly completedTurn: Option.Option<CompletedTurn>;
   /**
    * The launch's `sent` messages at the last model answer of a turn whose result hasn't arrived, or

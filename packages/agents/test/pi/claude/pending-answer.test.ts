@@ -7,41 +7,20 @@ import { ConversationFactory } from "../../../src/harness/conversation/conversat
 import { ChildBackend, ChildRequest } from "../../../src/runtime.ts";
 import { taskTurn } from "../../../src/harness/user-turn.ts";
 import { noDelivery } from "../conversation/fixture.ts";
-import { claudeChild, infoLines, openOutput, request } from "./fixture.ts";
-
-const state = (state: "running" | "idle") => ({
-  type: "system",
-  subtype: "session_state_changed",
+import {
+  answered,
+  answeredWithWork,
+  assistant,
+  claudeChild,
+  infoLines,
+  lifecycle,
+  openOutput,
+  request,
+  snapshots,
   state,
-});
-const tasks = (...ids: ReadonlyArray<string>) => ({
-  type: "system",
-  subtype: "background_tasks_changed",
-  tasks: ids.map((id) => ({ task_id: id, task_type: "local_bash", description: id })),
-});
-const answered = (result: string) => ({
-  type: "result",
-  subtype: "success",
-  result,
-  queued_turn_count: 0,
-});
-const assistant = (text: string) => ({
-  type: "assistant",
-  message: { model: "claude-sonnet-4-6", content: [{ type: "text", text }] },
-});
-const answeredWithWork = [
-  state("running"),
-  tasks("ci-watch"),
-  assistant("Waiting for CI"),
-  answered("Waiting for CI"),
-  state("idle"),
-];
-
-const waiting = (lines: ReadonlyArray<string>) =>
-  lines.some((line) => line.includes("Session is waiting for its background work"));
-/** The number of background task snapshots that the child logged. */
-const snapshots = (lines: ReadonlyArray<string>) =>
-  lines.filter((line) => line.includes("Session reported its background work")).length;
+  tasks,
+  waiting,
+} from "./fixture.ts";
 
 /** An assistant message that Claude Code writes itself, without a model turn. */
 const synthetic = {
@@ -421,4 +400,102 @@ it.effect.each([
       Effect.scoped,
     );
   }),
+);
+
+it.effect.each([
+  { when: "is cancelled before the grace period ends", last: "cancelled", passed: false },
+  { when: "is cancelled after the grace period ended", last: "cancelled", passed: true },
+  { when: "completes without a turn", last: "completed", passed: true },
+] as const)("returns the waiting answer once the last pending steer $when", ({ last, passed }) =>
+  Effect.gen(function* () {
+    const { output, sdk } = yield* openOutput([...answeredWithWork, tasks()]);
+    const logs = infoLines();
+    yield* Effect.gen(function* () {
+      const running = yield* (yield* ChildBackend).launch(request());
+      const result = yield* Effect.forkChild(running.result);
+      while (snapshots(logs.lines) < 2) yield* Effect.yieldNow;
+      const deliveries: Array<string> = [];
+      const steers = ["lint", "logs"].map((message) => Steer.make({ message }));
+      for (const steer of steers)
+        yield* running.intervene(steer, (delivery) =>
+          Effect.sync(() => {
+            deliveries.push(`${steer.message} ${Option.isSome(delivery) ? "read" : "unread"}`);
+          }),
+        );
+      const [first, second] = steers;
+      assert(first !== undefined && second !== undefined);
+      yield* Queue.offerAll(output, [lifecycle(first.id, "cancelled"), state("idle"), tasks()]);
+      while (snapshots(logs.lines) < 3) yield* Effect.yieldNow;
+      if (passed) yield* TestClock.adjust("1 day");
+      assert.isUndefined(result.pollUnsafe(), "the second steer starts a turn");
+      yield* Queue.offerAll(output, [lifecycle(second.id, last), state("idle"), tasks()]);
+      while (snapshots(logs.lines) < 4) yield* Effect.yieldNow;
+      assert.isUndefined(result.pollUnsafe(), "the answer waits for another turn");
+      yield* TestClock.adjust(BACKGROUND_TURN_GRACE);
+      assert.strictEqual((yield* Fiber.join(result)).message, "Waiting for CI");
+      assert.deepStrictEqual(
+        deliveries,
+        last === "cancelled" ? ["lint unread", "logs unread"] : ["lint unread"],
+      );
+    }).pipe(
+      Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
+      Effect.scoped,
+    );
+  }),
+);
+
+it.effect.each([
+  { when: "is cancelled before the idle state", end: "cancelled", idleFirst: false },
+  { when: "is cancelled after the idle state", end: "cancelled", idleFirst: true },
+  { when: "completes without a turn", end: "completed", idleFirst: true },
+] as const)("returns a turn's answer when the steer sent after it $when", ({ end, idleFirst }) =>
+  Effect.gen(function* () {
+    const { output, sdk } = yield* openOutput([state("running"), answered("Done"), tasks()]);
+    const logs = infoLines();
+    yield* Effect.gen(function* () {
+      const running = yield* (yield* ChildBackend).launch(request());
+      const result = yield* Effect.forkChild(running.result);
+      while (snapshots(logs.lines) < 1) yield* Effect.yieldNow;
+      const steer = Steer.make({ message: "Also run the linter." });
+      yield* running.intervene(steer, noDelivery);
+      yield* Queue.offerAll(output, [
+        idleFirst ? state("idle") : lifecycle(steer.id, end),
+        tasks(),
+      ]);
+      while (snapshots(logs.lines) < 2) yield* Effect.yieldNow;
+      assert.isUndefined(result.pollUnsafe(), "the session waits for the steer or the idle state");
+      yield* Queue.offer(output, idleFirst ? lifecycle(steer.id, end) : state("idle"));
+      assert.strictEqual((yield* Fiber.join(result)).message, "Done");
+    }).pipe(
+      Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
+      Effect.scoped,
+    );
+  }),
+);
+
+it.effect(
+  "returns an answer whose folded steer Claude reports completed after its idle state",
+  () =>
+    Effect.gen(function* () {
+      const { output, sdk } = yield* openOutput([state("running"), assistant("Checking"), tasks()]);
+      const logs = infoLines();
+      yield* Effect.gen(function* () {
+        const running = yield* (yield* ChildBackend).launch(request());
+        while (snapshots(logs.lines) < 1) yield* Effect.yieldNow;
+        const steer = Steer.make({ message: "Also run the linter." });
+        yield* running.intervene(steer, noDelivery);
+        const earlier = "0b7c1d52-6a3e-4c55-9f0e-2f6f3f0a9d11";
+        yield* Queue.offerAll(output, [
+          lifecycle(steer.id, "queued"),
+          { ...answered("Done"), user_message_uuids: [earlier] },
+          state("idle"),
+          lifecycle(steer.id, "completed"),
+          tasks(),
+        ]);
+        assert.strictEqual((yield* running.result).message, "Done");
+      }).pipe(
+        Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
+        Effect.scoped,
+      );
+    }),
 );

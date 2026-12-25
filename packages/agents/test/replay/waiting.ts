@@ -64,7 +64,7 @@ export const endBackgroundWork = Effect.gen(function* () {
   const factory: typeof make = (options) =>
     make(options).pipe(
       Effect.map((conversation) => {
-        const duringWork = <E>(finish: Effect.Effect<void, E>) =>
+        const duringWork = <A, E>(finish: Effect.Effect<A, E>) =>
           Effect.gen(function* () {
             const task = BackgroundWork.make({
               id: "work",
@@ -72,13 +72,14 @@ export const endBackgroundWork = Effect.gen(function* () {
               description: "Waiting task",
             });
             yield* conversation.reportBackground(Option.some([task]));
-            yield* finish;
+            const finished = yield* finish;
             const early = yield* options.channel.isTerminal;
             assert.isFalse(early, "the answer waits for background work");
             yield* conversation.reportBackground(Option.some([]));
             const immediate = yield* options.channel.isTerminal;
             assert.isFalse(immediate, "the answer waits for a notification turn");
             yield* TestClock.adjust(BACKGROUND_TURN_GRACE);
+            return finished;
           }).pipe(Effect.provide(TestClock.layer()));
         return {
           ...conversation,

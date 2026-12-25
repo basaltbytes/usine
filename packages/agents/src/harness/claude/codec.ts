@@ -56,6 +56,18 @@ const decodeMessageAcknowledgement = Schema.decodeUnknownOption(
   Schema.Struct({ user_message_uuids: Schema.Array(OperatorMessageId) }),
 );
 
+/**
+ * Decodes Claude Code's last report about a message: it dropped the message, or finished with it.
+ * The message starts no turn after that.
+ */
+export const decodeEndedMessage = Schema.decodeUnknownOption(
+  Schema.Struct({
+    type: Schema.Literal("command_lifecycle"),
+    command_uuid: OperatorMessageId,
+    state: Schema.Literals(["cancelled", "completed"]),
+  }),
+);
+
 export const ClaudeResultMessage = Schema.Struct({
   type: Schema.Literal("result"),
   subtype: Schema.String,

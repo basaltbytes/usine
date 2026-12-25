@@ -525,17 +525,16 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     yield* channel.finish(session, message, answeredOperator, limitPassed);
   });
 
-  const { awaitBackgroundWork, cancelWait, reportBackground, restoreAnswer, returnAnswer } =
-    backgroundWait({
-      session,
-      channel,
-      state,
-      mutex,
-      scope,
-      transition,
-      finish,
-      maxBackgroundWaitMinutes: options.maxBackgroundWaitMinutes,
-    });
+  const wait = backgroundWait({
+    session,
+    channel,
+    state,
+    mutex,
+    scope,
+    transition,
+    finish,
+    maxBackgroundWaitMinutes: options.maxBackgroundWaitMinutes,
+  });
 
   /** Ends a takeover: returns the idle report, or the kept answer, unless the session is paused. */
   const release = Effect.gen(function* () {
@@ -680,7 +679,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     }
     const taken: MessageTaken | "unsent" =
       action._tag === "ReturnAnswer"
-        ? yield* Effect.as(returnAnswer, "read" as const)
+        ? yield* Effect.as(wait.returnAnswer, "read" as const)
         : action._tag === "Release"
           ? yield* release
           : action._tag === "Interrupt"
@@ -710,19 +709,23 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
   const answer = (message: string) =>
     Effect.flatMap(Ref.get(state), ({ background }) =>
       Option.exists(background, Arr.isReadonlyArrayNonEmpty)
-        ? awaitBackgroundWork(message)
+        ? wait.awaitBackgroundWork(message)
         : finish(message),
     );
 
-  /** Ends the turn with `end` unless `unread` counts input, which starts another turn. */
+  /**
+   * Ends the turn with `end` unless `unread` counts input, which starts another turn. Returns
+   * whether it ended the turn.
+   */
   const endUnlessUnread = <E>(unread: Effect.Effect<number>, end: Effect.Effect<void, E>) =>
     Effect.gen(function* () {
       const count = yield* unread;
-      if (count === 0) return yield* end;
+      if (count === 0) return yield* Effect.as(end, true);
       yield* Effect.logInfo(
         "Session's turn ended with input that starts another turn; waiting for that turn",
         { sessionId: session.id, unread: count },
       );
+      return false;
     });
 
   return {
@@ -737,7 +740,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
      * Returns `message` as `finish` does, unless `unread` counts input that the harness hasn't
      * read or that started a turn since `message`. `unread` runs under the conversation's lock, so
      * it counts an operator message that was being sent. That input starts another turn, whose
-     * answer the session returns instead.
+     * answer the session returns instead. Returns whether the conversation took `message`.
      */
     finishUnlessUnread: (message: string, unread: Effect.Effect<number>) =>
       mutex.withPermits(1)(endUnlessUnread(unread, answer(message))),
@@ -757,28 +760,47 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
           }).pipe(Effect.andThen(channel.fail(error))),
         ),
       ),
+    /** Reports operator message `id` unread, because the harness cancelled it before a turn read it. */
+    messageCancelled: (id: OperatorMessageId) =>
+      mutex.withPermits(1)(
+        Effect.gen(function* () {
+          const { inbox } = yield* Ref.get(state);
+          const cancelled = inbox.unread.filter((message) => message.id === id);
+          const unread = inbox.unread.filter((message) => message.id !== id);
+          yield* updateInbox((latest) => ({ ...latest, unread }));
+          yield* Effect.logInfo("The harness cancelled a queued message before a turn read it", {
+            sessionId: session.id,
+            messageId: id,
+            operatorMessage: cancelled.length > 0,
+          });
+          yield* Effect.forEach(cancelled, ({ onDelivery }) => onDelivery(Option.none()), {
+            discard: true,
+          });
+        }),
+      ),
+    withdrawUnlessUnread: wait.withdrawUnlessUnread,
     /**
      * Records a snapshot of the session's background work that replaces the previous one: every
      * piece of work that runs, or `None` if the harness doesn't report it.
      */
     reportBackground: (work: Option.Option<ReadonlyArray<BackgroundWork>>) =>
-      reportBackground(work).pipe(mutex.withPermits(1)),
+      wait.reportBackground(work).pipe(mutex.withPermits(1)),
     /**
      * Records that the session started a turn: ends the wait for its background work and drops the
      * answer that an ended wait kept for a Release.
      */
-    turnStarted: mutex.withPermits(1)(cancelWait("turn started")),
+    turnStarted: mutex.withPermits(1)(wait.cancelWait("turn started")),
     /**
      * Records that the harness reported a turn that no message confirms yet: does what
      * `turnStarted` does, but `turnSkipped` can restore the answer until `turnStarted`, operator
      * input, or `processLost`.
      */
-    turnReported: mutex.withPermits(1)(cancelWait("turn reported")),
+    turnReported: mutex.withPermits(1)(wait.cancelWait("turn reported")),
     /**
      * Records that the reported turn ended without a model turn, and restores the answer that
      * `turnReported` dropped. Does nothing if there is no such answer.
      */
-    turnSkipped: mutex.withPermits(1)(restoreAnswer),
+    turnSkipped: mutex.withPermits(1)(wait.restoreAnswer),
     /**
      * Records that the session's turn ended: drops the session's own inputs that the harness didn't
      * record, activates any inputs held with `after-turn` for the next turn, and optionally runs
@@ -794,7 +816,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
       Ref.update(state, (current) => ({
         ...current,
         recovery: Option.orElseSome(current.recovery, () => ({ guided: false })),
-      })).pipe(Effect.andThen(cancelWait("process restarted"))),
+      })).pipe(Effect.andThen(wait.cancelWait("process restarted"))),
     ),
     /**
      * Records that a new harness process replaced the lost one: clears the earlier process's own
@@ -815,7 +837,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
             reset,
           });
         const { background } = yield* Ref.get(state);
-        if (Option.isSome(background)) yield* reportBackground(Option.none());
+        if (Option.isSome(background)) yield* wait.reportBackground(Option.none());
       }),
     ),
     intervene,
