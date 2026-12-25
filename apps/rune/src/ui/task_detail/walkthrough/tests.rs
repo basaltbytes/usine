@@ -10,7 +10,7 @@ use usine_rune_core::api::types::TaskOutputView;
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 use usine_rune_core::walkthrough::{CodeView, ReviewMark, WalkthroughReviewState};
 
-use crate::state::{AppState, StepOutputCache, TaskTab, WalkthroughReviewCache, scenes};
+use crate::state::{AppState, Pending, StepOutputCache, TaskTab, WalkthroughReviewCache, scenes};
 use crate::ui::tests_design::keyed;
 use crate::ui::{on_key, view as app_view};
 
@@ -62,7 +62,6 @@ fn build_with_payload(
             ts.walkthrough.reviews.insert(
                 ("run-142".to_owned(), "walkthrough".to_owned()),
                 WalkthroughReviewCache {
-                    loading: false,
                     ready: true,
                     reconciled: true,
                     state: Some(WalkthroughReviewState {
@@ -1299,16 +1298,14 @@ fn cross_task_stale_async_events_are_ignored_and_forced_review_retry_locks_marks
     );
     rt.invalidate();
     rt.frame(1.0 / 60.0);
-    let review = rt
-        .state
-        .active_task
-        .as_ref()
-        .unwrap()
+    let page = rt.state.active_task.as_ref().unwrap();
+    let marks = Pending::ReviewMarks("run-142".to_owned(), "walkthrough".to_owned());
+    assert!(page.waits_for(&marks));
+    let review = page
         .walkthrough
         .reviews
         .get(&("run-142".to_owned(), "walkthrough".to_owned()))
         .unwrap();
-    assert!(review.loading);
     assert!(!review.ready);
     assert!(!review.reconciled);
     assert!(!review.persist_failed);

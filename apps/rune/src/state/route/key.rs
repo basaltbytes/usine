@@ -16,6 +16,12 @@ pub enum TabKey {
     Settings,
 }
 
+impl TabKey {
+    pub(in crate::state) fn of_task(task: &TaskKey) -> Self {
+        Self::Task(task.repository.to_ascii_lowercase(), task.number)
+    }
+}
+
 impl Route {
     pub(in crate::state) fn task_key(&self) -> Option<TaskKey> {
         match self {

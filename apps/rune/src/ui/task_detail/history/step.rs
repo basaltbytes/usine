@@ -2,7 +2,8 @@ use super::StepParams;
 use super::menu::{step_edit_form, step_menu_trigger_and_popover};
 use crate::commands::{OpensPage, ids};
 use crate::state::{
-    AppState, PrCompareChoice, TaskTab, day_time_label, duration_label_web, full_time_label,
+    AppState, Pending, PrCompareChoice, TaskTab, day_time_label, duration_label_web,
+    full_time_label,
 };
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
@@ -256,7 +257,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
             );
         }
     } else if details_expanded {
-        if text_cache.is_some_and(|c| c.loading) {
+        if task_state.waits_for(&Pending::RunText(run.id.clone())) {
             card = card.child(
                 text("Loading result details…")
                     .font(theme.kit.ty.small)
@@ -420,13 +421,15 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
 
 fn dispatch_run_result_text(state: &mut AppState, run_id: String, force: bool) {
     let should_fetch = if let Some(active) = state.active_task.as_mut() {
-        let entry = active.run_texts.entry(run_id.clone()).or_default();
-        if entry.loading || (!force && entry.text.is_some()) {
+        let known = active.run_texts.get(&run_id);
+        if !force && known.is_some_and(|known| known.text.is_some()) {
             false
         } else {
-            entry.loading = true;
-            entry.error = None;
-            true
+            let asks = active.ask(Pending::RunText(run_id.clone()));
+            if asks {
+                active.run_texts.entry(run_id.clone()).or_default().error = None;
+            }
+            asks
         }
     } else {
         false

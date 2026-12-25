@@ -8,7 +8,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, FileComparison};
 
-use crate::state::{AppState, PrCompareChoice, PrFilesCache, TaskState};
+use crate::state::{AppState, Pending, PrCompareChoice, TaskState};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Pill, empty_state, item_mark_el, tone_pill};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
@@ -35,7 +35,7 @@ pub fn resolve_pr_compare(
 }
 
 /// Dispatches `AppCommand::LoadPullRequestFiles` if not already loaded (or when `force` is true),
-/// marking the cache slot as `loading = true`. When cached data is already present for the target
+/// noting that the page waits for them. When cached data is already present for the target
 /// compare range, syncs the PR's [`rune_kit::diff::DiffState`] immediately.
 #[allow(clippy::too_many_arguments)]
 pub fn dispatch_pr_files(
@@ -50,23 +50,20 @@ pub fn dispatch_pr_files(
 ) {
     let key = (pull_number, scope, base.clone(), head.clone());
     let asked_by = if let Some(active) = state.active_task.as_mut() {
+        let asked = Pending::Files(key.clone());
         let cached_ready = active
             .pr_files
             .get(&key)
-            .filter(|e| !e.loading && !force && !e.stale_head)
+            .filter(|e| !active.waits_for(&asked) && !force && !e.stale_head)
             .and_then(|e| e.data.clone());
         if let Some(data) = cached_ready {
             active.sync_pr_diff_state(key, &data);
             None
         } else {
-            let entry = active.pr_files.entry(key).or_default();
-            if entry.loading {
-                None
-            } else {
-                entry.loading = true;
-                entry.error = None;
-                Some(active.key.clone())
-            }
+            active.ask(asked).then(|| {
+                active.pr_files.entry(key).or_default().error = None;
+                active.key.clone()
+            })
         }
     } else {
         None
@@ -142,8 +139,7 @@ pub fn shown_diff_key(task: &TaskView, task_state: &TaskState) -> Option<String>
     let pull = shown_pull_request(task, task_state)?;
     let meta = pull.pull_request.as_ref()?;
     let (scope, base, head) = resolve_pr_compare(task_state, pull.number, meta);
-    let files = task_state.pr_files.get(&(pull.number, scope, base, head))?;
-    files.ready()?;
+    task_state.ready_files(&(pull.number, scope, base, head))?;
     Some(diff_key(task_state, pull.number))
 }
 
@@ -250,7 +246,7 @@ pub fn view(
         );
         let cache = task_state.pr_files.get(&cache_key);
 
-        if let Some(data) = cache.and_then(PrFilesCache::ready) {
+        if let Some(data) = task_state.ready_files(&cache_key) {
             diff::file_changes_view(
                 state,
                 data,
@@ -291,7 +287,7 @@ pub fn view(
             )
         } else {
             match cache {
-                Some(c) if c.loading => row()
+                _ if task_state.waits_for(&Pending::Files(cache_key)) => row()
                     .key(format!("pr-files-loading-{pr_num}"))
                     .w_full()
                     .padding(24.0)

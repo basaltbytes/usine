@@ -62,25 +62,6 @@ impl AppState {
         task.cloned().unwrap_or(route)
     }
 
-    /// Gives each tab under the number of an item the page of its task, once another tab knows that
-    /// task. Returns whether another page is on screen.
-    pub(super) fn join_tasks(&mut self) -> bool {
-        let before = self.page_on_screen();
-        let tabs = self.workspace.with_set_aside();
-        let joined: Vec<_> = tabs
-            .filter_map(|tab| {
-                let number = self.page_of(tab).task_key()?;
-                let task = self.task_page(&number)?.task_key()?;
-                Some((number, task))
-            })
-            .filter(|(number, task)| number != task)
-            .collect();
-        for (number, task) in joined {
-            self.on_task_renamed(&number, &task);
-        }
-        self.page_on_screen() != before
-    }
-
     /// Another tab beside `id` that shows the page `key`.
     fn duplicate_of(&self, id: TabId, key: &TabKey) -> Option<TabId> {
         let aside = self.workspace.is_set_aside(id);

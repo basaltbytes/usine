@@ -14,7 +14,7 @@ mod strings;
 #[cfg(test)]
 mod tests;
 
-use crate::state::{AppState, TaskState, full_time_label};
+use crate::state::{AppState, Pending, TaskState, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::Callout;
 use crate::ui::components::{
@@ -242,6 +242,7 @@ pub fn view(
 
     let wt_key = (selected.run_id.clone(), selected.name.clone());
     let cache = task_state.outputs_cache.get(&wt_key);
+    let output = Pending::Output(wt_key.0.clone(), wt_key.1.clone());
 
     let pr_head = selected
         .pull_request
@@ -282,7 +283,7 @@ pub fn view(
     let default_strings = WalkthroughStrings::for_lang(WalkthroughLang::En);
 
     match cache {
-        Some(c) if c.loading => {
+        _ if task_state.waits_for(&output) => {
             let mut inner = col();
             if let Some(banner) = stale_banner_view(selected, pr_head, 0, default_strings, theme) {
                 inner = inner.child(banner);

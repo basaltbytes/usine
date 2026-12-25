@@ -1,11 +1,10 @@
 //! The active detail occupies one reserved place. Inactive entries are ordered oldest first. An
 //! entry that has a tab stays as long as the tab.
 
-use super::task::files_key;
-use super::{AppState, RunState, TabKey, TaskState};
+use super::{AppState, Pending, RunState, TabKey, TaskState};
 use std::collections::VecDeque;
 use usine_rune_core::api::types::{RunDetailView, TaskView};
-use usine_rune_core::commands::{AppCommand, DetailKey, FileComparison, TaskKey};
+use usine_rune_core::commands::{AppCommand, DetailKey, TaskKey};
 
 const TASKS: usize = 8;
 const RUNS: usize = 4;
@@ -14,6 +13,17 @@ const RUNS: usize = 4;
 pub(super) struct Recent {
     tasks: VecDeque<TaskState>,
     runs: VecDeque<RunState>,
+}
+
+impl Recent {
+    /// Keeps a task, also one without a tab that hasn't loaded, until the next trim.
+    pub(super) fn put_task(&mut self, entry: TaskState) {
+        if let Some(old) = self.tasks.iter_mut().find(|t| t.key == entry.key) {
+            *old = entry;
+        } else {
+            self.tasks.push_back(entry);
+        }
+    }
 }
 
 /// Takes the entries that were used longest ago, until `room` are left without a tab.
@@ -94,30 +104,60 @@ impl AppState {
             .find(|t| t.review.sending() == Some(request))
     }
 
+    /// The page that an answer to a request of the page `key` is for: the one with that number, or
+    /// the one that goes on for it.
     pub(super) fn task_for_update(&mut self, key: &TaskKey) -> Option<&mut TaskState> {
-        self.all_tasks().find(|entry| entry.key == *key)
+        let pages = self.all_tasks();
+        pages
+            .filter_map(|page| Some((page.answers_to(key)?, page)))
+            .min_by_key(|(distance, _)| *distance)
+            .map(|(_, page)| page)
     }
 
-    /// The task whose page asked for more runs under the number `key`. The task can have got another
-    /// number since then.
-    pub(super) fn task_waiting_for_runs(&mut self, key: &TaskKey) -> Option<&mut TaskState> {
-        self.all_tasks()
-            .filter(|entry| {
-                entry.loading_more_runs
-                    && entry.key.repository == key.repository
-                    && entry.goes_by(key.number)
-            })
-            .min_by_key(|entry| entry.key != *key)
+    /// The number of the page that [`Self::task_for_update`] finds, or `key` when the app has none.
+    pub(super) fn address_of(&self, key: &TaskKey) -> TaskKey {
+        let pages = self.active_task.iter().chain(&self.recent.tasks);
+        pages
+            .filter_map(|page| Some((page.answers_to(key)?, &page.key)))
+            .min_by_key(|(distance, _)| *distance)
+            .map_or(key, |(_, address)| address)
+            .clone()
     }
 
-    pub(super) fn task_for_output(&mut self, run_id: &str, name: &str) -> Option<&mut TaskState> {
-        self.all_tasks().find(|entry| {
-            entry.task.as_ref().is_some_and(|t| {
-                t.outputs
-                    .iter()
-                    .any(|o| o.run_id == run_id && o.name == name)
-            })
-        })
+    /// Ends what the page `key` asked for, and returns the page that goes on with the answer.
+    pub(super) fn task_that_asked(
+        &mut self,
+        key: &TaskKey,
+        asked: &Pending,
+    ) -> Option<&mut TaskState> {
+        let pages = self.all_tasks();
+        let waiting = pages.filter(|page| page.waits_for(asked));
+        let (_, page) = waiting
+            .filter_map(|page| Some((page.answers_to(key)?, page)))
+            .min_by_key(|(distance, _)| *distance)?;
+        page.answered(asked);
+        Some(page)
+    }
+
+    /// A task that has an output.
+    pub(super) fn task_with_output(&mut self, run_id: &str, name: &str) -> Option<&mut TaskState> {
+        self.all_tasks().find(|page| page.has_output(run_id, name))
+    }
+
+    /// Ends what a page asked for about an output, and returns that page. Without one, returns the
+    /// task that has the output.
+    pub(super) fn task_for_output(
+        &mut self,
+        run_id: &str,
+        name: &str,
+        asked: &Pending,
+    ) -> Option<&mut TaskState> {
+        let page = self
+            .all_tasks()
+            .filter(|page| page.waits_for(asked) || page.has_output(run_id, name))
+            .min_by_key(|page| !page.waits_for(asked))?;
+        page.answered(asked);
+        Some(page)
     }
 
     /// The task that has loaded with the pull request `number`. A page that still loads under that
@@ -131,25 +171,8 @@ impl AppState {
             .find(|entry| entry.key.repository == repository && entry.goes_by(number))
     }
 
-    /// The task whose page asked for the files of `comparison`. A page whose task has got another
-    /// number since then has the comparison under that one.
-    pub(super) fn task_for_files(&mut self, comparison: &FileComparison) -> Option<&mut TaskState> {
-        let files = files_key(comparison);
-        let holds = |entry: &TaskState| entry.pr_files.contains_key(&files);
-        self.all_tasks()
-            .filter(|entry| {
-                entry.key.repository == comparison.repository
-                    && (holds(entry) || entry.goes_by(comparison.pull_number))
-            })
-            .min_by_key(|entry| (!holds(entry), entry.key != comparison.task))
-    }
-
     pub(super) fn keep_task(&mut self, entry: TaskState) {
-        if let Some(old) = self.recent.tasks.iter_mut().find(|t| t.key == entry.key) {
-            *old = entry;
-        } else {
-            self.recent.tasks.push_back(entry);
-        }
+        self.recent.put_task(entry);
         self.trim_recent();
     }
 
@@ -168,7 +191,13 @@ impl AppState {
             let kept = self.take_kept_task(key);
             self.leave_task();
             self.refresh.last_updated = kept.as_ref().and_then(|t| t.updated.clone());
-            self.active_task = Some(kept.unwrap_or_else(|| TaskState::loading(key.clone())));
+            self.active_task = Some(kept.unwrap_or_else(|| {
+                // The answers for this number are for this page again.
+                for page in &mut self.recent.tasks {
+                    page.addresses.remove(key);
+                }
+                TaskState::loading(key.clone())
+            }));
             self.trim_recent();
         }
         if let Some(active) = self.active_task.as_mut() {
@@ -244,10 +273,7 @@ impl AppState {
             .filter_map(|tab| Some(self.tab_route(tab.id)?.tab_key()))
             .collect();
         let has_tab = |key: TabKey| pages.contains(&key);
-        let task_has_tab = |task: &TaskState| {
-            let repository = task.key.repository.to_ascii_lowercase();
-            has_tab(TabKey::Task(repository, task.key.number))
-        };
+        let task_has_tab = |task: &TaskState| has_tab(TabKey::of_task(&task.key));
         let run_has_tab = |run: &RunState| has_tab(TabKey::Run(run.id.clone()));
         // Without its page, a task or a run that never loaded has nothing to keep.
         self.recent

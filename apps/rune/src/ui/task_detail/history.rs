@@ -14,7 +14,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::AppCommand;
 
-use crate::state::{AppState, TaskState, day_time_label, full_time_label};
+use crate::state::{AppState, Pending, TaskState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{Pill, empty_state, item_mark_el, open_external_url, section_heading};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
@@ -200,7 +200,7 @@ pub fn view(
         let offset = task.runs.len() as u64;
         let repo = task.repository.clone();
         let num = task.number;
-        let loading = task_state.loading_more_runs;
+        let loading = task_state.waits_for_runs();
         let label = if loading {
             "Loading runs…".to_owned()
         } else {
@@ -214,7 +214,7 @@ pub fn view(
                 .disabled(loading)
                 .on_press(move |s: &mut AppState| {
                     if let Some(active) = s.active_task.as_mut() {
-                        active.loading_more_runs = true;
+                        active.ask(Pending::Runs(offset));
                         active.runs_error = None;
                     }
                     s.send(AppCommand::LoadMoreTaskRuns {

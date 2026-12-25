@@ -168,6 +168,13 @@ impl TaskReview {
         self.lookup = Lookup::Idle;
     }
 
+    /// Takes the question of a page that closes, unless this page has one.
+    pub(super) fn take_draft(&mut self, closed: Self) {
+        if matches!(self.draft, Draft::None) {
+            self.draft = closed.draft;
+        }
+    }
+
     pub(super) fn needs_lookup(&self) -> bool {
         matches!(self.lookup, Lookup::Idle)
     }

@@ -360,3 +360,82 @@ async fn a_read_after_an_error_asks_for_the_whole_task() {
     }
     assert_eq!(task.shown(), ["first", "142 NotFound", "first"]);
 }
+
+/// Pull request 188 before it had an issue.
+fn only_pull(head: &str) -> serde_json::Value {
+    let mut task = task_with_pull(head, "pr-open");
+    task["number"] = json!(PULL);
+    task["items"].as_array_mut().unwrap().remove(0);
+    task
+}
+
+impl HeldTask {
+    /// Reads the open task again after a change on the server.
+    async fn read_after_a_change(&mut self, number: u64) -> Held {
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(1)).await;
+        tokio::time::resume();
+        let changed = notice(1, "item", &format!("acme/core#{number}"));
+        self.actor.handle_change_notice(changed);
+        self.next_read(number).await
+    }
+}
+
+/// Catches a task that keeps the validator of old code after a newer "Task not found", which came
+/// for the number of its pull request.
+#[tokio::test]
+async fn a_newer_error_for_a_pull_request_ends_the_validator_of_its_task() {
+    let mut task = HeldTask::start().await;
+    let older = task.open(ISSUE).await;
+    let newer = task.open(PULL).await;
+    let joined = AppCommand::OpenTask {
+        validator: None,
+        repository: "acme/core".into(),
+        number: ISSUE,
+    };
+    let mut commands = mpsc::unbounded_channel().1;
+    task.actor.handle_command(joined, &mut commands).await;
+    task.answer(older, ISSUE, 200, task_with_pull("first", "pr-open"))
+        .await;
+    task.answer(newer, PULL, 404, missing()).await;
+    assert_eq!(task.shown(), ["first", "188 NotFound"]);
+
+    let again = task.read_after_a_change(ISSUE).await;
+    assert!(!again.request.headers.contains_key("if-none-match"));
+}
+
+/// Catches an open pull request that the runtime goes on reading under its old number, after a
+/// prefetch of its new issue answered for both.
+#[tokio::test]
+async fn a_prefetch_of_the_task_moves_the_reads_of_an_open_pull_request() {
+    for loaded in [false, true] {
+        let mut task = HeldTask::start().await;
+        let pull = task.open(PULL).await;
+        let mut waiting = Some(pull);
+        if loaded {
+            let pull = waiting.take().unwrap();
+            task.answer(pull, PULL, 200, only_pull("first")).await;
+        }
+        let hover = AppCommand::HoverDetail {
+            key: crate::commands::DetailKey::Task(key(ISSUE)),
+            hovered: true,
+        };
+        let mut commands = mpsc::unbounded_channel().1;
+        task.actor.handle_command(hover, &mut commands).await;
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_millis(220)).await;
+        task.actor.prefetch_hovered();
+        tokio::time::resume();
+        let prefetch = task.next_read(ISSUE).await;
+        task.answer(prefetch, ISSUE, 200, task_with_pull("second", "pr-open"))
+            .await;
+        assert_eq!(task.actor.active_view.task, Some(key(ISSUE)));
+
+        if let Some(pull) = waiting {
+            task.answer(pull, PULL, 200, only_pull("first")).await;
+        }
+        assert_eq!(task.shown().last().unwrap(), "second");
+        let again = task.read_after_a_change(ISSUE).await;
+        assert_eq!(again.request.headers["if-none-match"], "\"200\"");
+    }
+}

@@ -92,8 +92,8 @@ pub use settings::{
 };
 pub use sidebar::{CONVERSATIONS, RUNNING, SidebarUiState};
 pub use task::{
-    BlobLoadCache, CachedFileDiff, PrCompareChoice, PrFilesCache, PrFilesKey, RunTextCache,
-    StepOutputCache, TaskState, TaskTab, WalkthroughDiffMode, WalkthroughReviewCache,
+    BlobLoadCache, CachedFileDiff, Pending, PrCompareChoice, PrFilesCache, PrFilesKey,
+    RunTextCache, StepOutputCache, TaskState, TaskTab, WalkthroughDiffMode, WalkthroughReviewCache,
     WalkthroughUiState, compute_cached_file_diff,
 };
 pub(crate) use theme::Themes;

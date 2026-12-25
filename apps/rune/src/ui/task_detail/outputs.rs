@@ -8,7 +8,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Markdown};
 use usine_rune_core::api::types::{TaskOutputView, TaskView};
 use usine_rune_core::commands::AppCommand;
 
-use crate::state::{AppState, TaskState, full_time_label};
+use crate::state::{AppState, Pending, TaskState, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     Pill, keep_scroll, open_external_url, panel_card, section_heading, surface_card, tone_pill,
@@ -86,13 +86,15 @@ pub fn format_bytes(bytes: u64) -> String {
 pub fn dispatch_step_output(state: &mut AppState, run_id: String, name: String, force: bool) {
     let key = (run_id.clone(), name.clone());
     let should_fetch = if let Some(active) = state.active_task.as_mut() {
-        let entry = active.outputs_cache.entry(key).or_default();
-        if entry.loading || (!force && (entry.value.is_some() || entry.pruned)) {
+        let known = active.outputs_cache.get(&key);
+        if !force && known.is_some_and(|known| known.value.is_some() || known.pruned) {
             false
         } else {
-            entry.loading = true;
-            entry.error = None;
-            true
+            let asks = active.ask(Pending::Output(run_id.clone(), name.clone()));
+            if asks {
+                active.outputs_cache.entry(key).or_default().error = None;
+            }
+            asks
         }
     } else {
         false
@@ -111,11 +113,12 @@ pub fn dispatch_walkthrough_review(
 ) {
     let key = (run_id.clone(), name.clone());
     let should_fetch = if let Some(active) = state.active_task.as_mut() {
-        let entry = active.walkthrough.reviews.entry(key).or_default();
-        if entry.loading || (!force && entry.ready) {
+        let known = active.walkthrough.reviews.get(&key);
+        let ready = !force && known.is_some_and(|known| known.ready);
+        if ready || !active.ask(Pending::ReviewMarks(run_id.clone(), name.clone())) {
             false
         } else {
-            entry.loading = true;
+            let entry = active.walkthrough.reviews.entry(key).or_default();
             if force {
                 entry.ready = false;
                 entry.reconciled = false;
@@ -147,17 +150,16 @@ pub fn dispatch_project_blob(
     force: bool,
 ) {
     let should_fetch = if let Some(active) = state.active_task.as_mut() {
-        let entry = active
-            .walkthrough
-            .file_blobs
-            .entry(sha.clone())
-            .or_default();
-        if entry.loading || entry.text.is_some() || (!force && entry.failed) {
+        let known = active.walkthrough.file_blobs.get(&sha);
+        if known.is_some_and(|known| known.text.is_some() || (!force && known.failed)) {
             false
         } else {
-            entry.failed = false;
-            entry.loading = true;
-            true
+            let asks = active.ask(Pending::Blob(sha.clone()));
+            if asks {
+                let blobs = &mut active.walkthrough.file_blobs;
+                blobs.entry(sha.clone()).or_default().failed = false;
+            }
+            asks
         }
     } else {
         false
@@ -349,7 +351,7 @@ pub fn other_outputs_section(
             );
 
         if expanded && !is_pruned {
-            item_col = item_col.child(output_preview_body(output, cache, state, theme));
+            item_col = item_col.child(output_preview_body(output, task_state, state, theme));
         }
 
         if idx > 0 {
@@ -370,20 +372,18 @@ pub fn other_outputs_section(
 
 fn output_preview_body(
     output: &TaskOutputView,
-    cache: Option<&crate::state::StepOutputCache>,
+    task_state: &TaskState,
     state: &AppState,
     theme: &UsineTheme,
 ) -> El {
-    let Some(c) = cache else {
+    let key = (output.run_id.clone(), output.name.clone());
+    let cache = task_state.outputs_cache.get(&key);
+    let waits = task_state.waits_for(&Pending::Output(key.0, key.1));
+    let Some(c) = cache.filter(|_| !waits) else {
         return text("Loading output…")
             .font(theme.kit.ty.small)
             .color(theme.colors.text_muted);
     };
-    if c.loading {
-        return text("Loading output…")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.text_muted);
-    }
     if c.pruned {
         return text("Pruned — output content was removed by retention.")
             .font(theme.kit.ty.small)

@@ -9,7 +9,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton, Takes};
-use crate::state::{AppState, TaskState};
+use crate::state::{AppState, Pending, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{Pill, mono_chip, with_shortcut_help};
 use crate::ui::run::parts::short_prefix;
@@ -78,7 +78,7 @@ fn pr_merge_control(
     theme: &UsineTheme,
 ) -> Option<El> {
     let pr_num = pr.number;
-    if task_state.merging_pr == Some(pr_num) {
+    if task_state.merging() == Some(pr_num) {
         page::held(ids::TASK_MERGE.on(pr_num.to_string()));
         return Some(
             row()
@@ -178,7 +178,7 @@ fn pr_merge_control(
                 .page_action(
                     merge.clone(),
                     format!("Merge #{pr_num}"),
-                    Takes::unless(task_state.merging_pr.is_some(), true),
+                    Takes::unless(task_state.merging().is_some(), true),
                     move |s: &mut AppState| {
                         if let Some(active) = s.active_task.as_mut() {
                             active.merge_error = None;
@@ -332,7 +332,7 @@ fn mount_merge_confirm_dialog(
                 .on_press(move |s: &mut AppState| {
                     if let Some(active) = s.active_task.as_mut() {
                         active.confirm_merge_pr = None;
-                        active.merging_pr = Some(pr_num);
+                        active.ask(Pending::Merge(pr_num));
                         active.merge_error = None;
                     }
                     s.send(AppCommand::MergePull {

@@ -1,5 +1,5 @@
 use super::rows::{render_split_diff, render_unified_row};
-use crate::state::{AppState, WalkthroughDiffMode, compute_cached_file_diff};
+use crate::state::{AppState, Pending, WalkthroughDiffMode, compute_cached_file_diff};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::task_detail::outputs;
@@ -66,7 +66,10 @@ pub(super) fn render_expanded_diff(
     };
     let blob_cache = blob_sha.and_then(|sha| ctx.task_state.walkthrough.file_blobs.get(sha));
     let blob_failed = blob_cache.is_some_and(|b| b.failed);
-    let blob_loading = blob_cache.is_some_and(|b| b.loading);
+    let blob_loading = blob_sha.is_some_and(|sha| {
+        let blob = Pending::Blob(sha.to_owned());
+        ctx.task_state.waits_for(&blob)
+    });
 
     let fallback_cached;
     let cached = match ctx.task_state.walkthrough.file_diff_cache.get(file_key) {

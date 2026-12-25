@@ -169,8 +169,16 @@ impl AppState {
                 item,
                 merge,
                 etag,
-            } => self.on_task_loaded(key, task, item, merge, etag),
-            BackendEvent::TaskRenamed { key, canonical } => self.on_task_renamed(&key, &canonical),
+            } => {
+                if self.on_task_loaded(key, task, item, merge, etag) {
+                    tx.instant();
+                }
+            }
+            BackendEvent::TaskRenamed { key, canonical } => {
+                if self.on_task_renamed(&key, &canonical) {
+                    tx.instant();
+                }
+            }
             BackendEvent::TaskItemLoaded { key, item } => self.on_task_item_loaded(key, item),
             BackendEvent::TaskDescriptionFailed { key, number, error } => {
                 if let Some(active) = self.task_for_update(&key) {
@@ -185,9 +193,9 @@ impl AppState {
             } => self.on_task_pr_item_loaded(key, item),
             BackendEvent::TaskRunsPageLoaded {
                 key,
-                offset: _,
+                offset,
                 result,
-            } => self.on_task_runs_page_loaded(key, result),
+            } => self.on_task_runs_page_loaded(key, offset, result),
             BackendEvent::PullRequestFilesLoaded {
                 comparison,
                 result,

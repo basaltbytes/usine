@@ -263,7 +263,6 @@ pub(crate) fn files_at(state: &mut AppState, head: &str) {
         ts.pr_files.insert(
             key,
             PrFilesCache {
-                loading: false,
                 data: Some(changes),
                 error: None,
                 stale_head: false,
@@ -562,7 +561,6 @@ fn walkthrough(state: &mut AppState, blocks: Option<serde_json::Value>) {
     ts.walkthrough.reviews.insert(
         ("run-142".to_owned(), "walkthrough".to_owned()),
         WalkthroughReviewCache {
-            loading: false,
             ready: true,
             reconciled: true,
             state: Some(WalkthroughReviewState {

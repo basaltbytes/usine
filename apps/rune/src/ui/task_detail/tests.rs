@@ -289,7 +289,7 @@ fn auto_checked_merge_modal_and_refusal_state() {
 
     // Refused merge check shows refusal label and disables merge confirmation.
     if let Some(active) = rt.state.active_task.as_mut() {
-        active.merging_pr = None;
+        active.answered(&crate::state::Pending::Merge(188));
     }
     apply_event(
         &mut rt,

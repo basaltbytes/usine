@@ -85,7 +85,15 @@ impl RuntimeActor {
         };
         let open = self.active_view.task.as_ref();
         let requested_open = open == Some(&requested);
-        let active = requested_open || open == Some(&canonical);
+        // The open page can have the number of an item of this task, also when another page or a
+        // prefetch asked for it.
+        let names_open = |open: &TaskKey| {
+            let mut names = numbers.iter().chain([&canonical]);
+            names.any(|name| {
+                name.number == open.number && name.repository.eq_ignore_ascii_case(&open.repository)
+            })
+        };
+        let active = open.is_some_and(names_open);
         if !active {
             info!(
                 ?requested,

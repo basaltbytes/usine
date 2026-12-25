@@ -1,5 +1,7 @@
 //! Task detail, pull-request file caches, step output caches, and Walkthrough viewer UI state.
 
+mod pending;
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::theme::UsineTheme;
@@ -18,6 +20,7 @@ use usine_rune_core::walkthrough::{
 };
 
 use super::{AppState, Route, RunEditFormState};
+pub use pending::Pending;
 
 /// Active tab on the `TaskDetail` screen (matching `apps/web`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,24 +57,14 @@ pub(super) fn files_key(comparison: &FileComparison) -> PrFilesKey {
 /// Cached PR or commit-range file diff payload.
 #[derive(Clone, Debug, Default)]
 pub struct PrFilesCache {
-    pub loading: bool,
     pub data: Option<FileChangesView>,
     pub error: Option<String>,
     pub stale_head: bool,
 }
 
-impl PrFilesCache {
-    /// The files, unless **Files** shows a refresh, a read, or an error in their place.
-    pub fn ready(&self) -> Option<&FileChangesView> {
-        let ready = !self.stale_head && !self.loading && self.error.is_none();
-        self.data.as_ref().filter(|_| ready)
-    }
-}
-
 /// Cached lazy-fetched run text (`GET /api/runs/:id/text/:part`).
 #[derive(Clone, Debug, Default)]
 pub struct RunTextCache {
-    pub loading: bool,
     pub text: Option<String>,
     pub error: Option<String>,
 }
@@ -80,7 +73,6 @@ pub struct RunTextCache {
 /// decode.
 #[derive(Clone, Debug, Default)]
 pub struct StepOutputCache {
-    pub loading: bool,
     pub value: Option<serde_json::Value>,
     pub decoded_walkthrough: Option<Result<WalkthroughPayload, WalkthroughDecodeError>>,
     pub error: Option<String>,
@@ -92,7 +84,6 @@ impl StepOutputCache {
     pub fn from_walkthrough_json(value: serde_json::Value) -> Self {
         let decoded = decode_walkthrough(&value);
         Self {
-            loading: false,
             value: Some(value),
             decoded_walkthrough: Some(decoded),
             error: None,
@@ -177,7 +168,6 @@ pub enum WalkthroughDiffMode {
 /// Lazy-fetched git blob text cache keyed by blob SHA for walkthrough file context expansion.
 #[derive(Clone, Debug, Default)]
 pub struct BlobLoadCache {
-    pub loading: bool,
     pub text: Option<String>,
     pub failed: bool,
 }
@@ -185,7 +175,6 @@ pub struct BlobLoadCache {
 /// Loaded and reconciled review-mark state for one walkthrough `(run_id, name)`.
 #[derive(Clone, Debug, Default)]
 pub struct WalkthroughReviewCache {
-    pub loading: bool,
     pub ready: bool,
     pub reconciled: bool,
     pub state: Option<WalkthroughReviewState>,
@@ -249,6 +238,10 @@ pub struct TaskState {
     pub updated: Option<String>,
     pub preview: Option<super::TaskPreview>,
     pub key: TaskKey,
+    /// The numbers of the pages that this one goes on for. Their answers come here.
+    pub(super) addresses: HashSet<TaskKey>,
+    /// Every request beside the task that has no answer yet.
+    pending: HashSet<Pending>,
     pub task: Option<TaskView>,
     pub item: Option<ItemView>,
     pub pr_item: Option<ItemView>,
@@ -263,7 +256,6 @@ pub struct TaskState {
     pub move_menu_open: bool,
     pub confirm_merge_pr: Option<(u64, String)>,
     pub merge_error: Option<String>,
-    pub merging_pr: Option<u64>,
     pub body_expanded: bool,
     pub expanded_pr_changes: HashSet<u64>,
     pub selected_pr_files: Option<u64>,
@@ -282,7 +274,6 @@ pub struct TaskState {
     pub step_editing: Option<(String, RunEditFormState)>,
     pub step_confirm_cancel: Option<String>,
     pub outputs_cache: HashMap<(String, String), StepOutputCache>,
-    pub loading_more_runs: bool,
     pub runs_error: Option<String>,
 }
 
@@ -293,6 +284,8 @@ impl TaskState {
             updated: None,
             preview: None,
             key,
+            addresses: HashSet::new(),
+            pending: HashSet::new(),
             task: None,
             item: None,
             pr_item: None,
@@ -307,7 +300,6 @@ impl TaskState {
             move_menu_open: false,
             confirm_merge_pr: None,
             merge_error: None,
-            merging_pr: None,
             body_expanded: false,
             expanded_pr_changes: HashSet::new(),
             selected_pr_files: None,
@@ -325,7 +317,6 @@ impl TaskState {
             step_editing: None,
             step_confirm_cancel: None,
             outputs_cache: HashMap::new(),
-            loading_more_runs: false,
             runs_error: None,
         }
     }
@@ -343,6 +334,7 @@ impl TaskState {
     pub(super) fn forget_read(&mut self) {
         let old = std::mem::replace(self, Self::loading(self.key.clone()));
         *self = Self {
+            addresses: old.addresses,
             active_tab: old.active_tab,
             selected_walkthrough: old.selected_walkthrough,
             walkthrough: WalkthroughUiState {
@@ -426,13 +418,13 @@ impl TaskState {
                 next.confirm_merge_pr = None;
             }
         }
-        if let Some(pull) = next.merging_pr {
+        if let Some(pull) = next.merging() {
             let still_open = task
                 .items
                 .iter()
                 .any(|i| i.number == pull && i.is_pull_request() && i.is_open());
             if !still_open || task.merges.iter().any(|m| m.pull_request == pull) {
-                next.merging_pr = None;
+                next.answered(&Pending::Merge(pull));
             }
         }
         // The new read has the heads that the files are compared with.
@@ -448,6 +440,20 @@ impl TaskState {
     pub fn shown_task(&self) -> Option<&TaskView> {
         let missing = matches!(self.load_error, Some(ReadError::NotFound));
         self.task.as_ref().filter(|_| !missing)
+    }
+
+    /// The files of a comparison, unless **Files** shows a refresh, a read, or an error in their
+    /// place.
+    pub fn ready_files(&self, comparison: &PrFilesKey) -> Option<&FileChangesView> {
+        let files = self.pr_files.get(comparison)?;
+        let waits = self.waits_for(&Pending::Files(comparison.clone()));
+        let ready = !files.stale_head && !waits && files.error.is_none();
+        files.data.as_ref().filter(|_| ready)
+    }
+
+    pub(super) fn has_output(&self, run_id: &str, name: &str) -> bool {
+        let mut outputs = self.task.iter().flat_map(|task| &task.outputs);
+        outputs.any(|output| output.run_id == run_id && output.name == name)
     }
 
     /// Whether the task has loaded, and `number` is the task or one of its items.
