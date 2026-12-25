@@ -211,18 +211,21 @@ impl RunTarget {
         self.set_actions_more_open(state, next);
     }
 
-    /// Sends `action` on the run `run_id`, unless another action on it waits for its result.
+    /// Sends an action on the run of this part, and tells whether it did. It sends none while the
+    /// run is busy.
     pub fn start_action(
         self,
         state: &mut AppState,
         run_id: &str,
         action: RunActionKind,
-        progress_label: &'static str,
-    ) {
-        if state.start_run_action(run_id, action, progress_label) {
+        label: &'static str,
+    ) -> bool {
+        let sent = state.start_run_action(run_id, action, label);
+        if sent {
             self.clear_cycle_blocked(state);
             self.set_actions_more_open(state, false);
         }
+        sent
     }
 
     pub fn clear_cycle_blocked(self, state: &mut AppState) {

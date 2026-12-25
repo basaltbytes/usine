@@ -1,4 +1,5 @@
 use super::*;
+use crate::api::types::Message;
 
 impl RefreshPlan {
     fn conversation(view: &ActiveView, id: &str) -> Self {
@@ -551,10 +552,17 @@ impl FetchCtx {
                 label,
             } => {
                 let _ = self.ensure_member_session().await;
-                let res = self
+                let mut res = self
                     .client
                     .call_operation(&operation, parameters, repository.as_deref())
                     .await;
+                if operation == "usine.approve" && res.as_ref().is_err_and(is_operation_rejected) {
+                    info!(operation = %operation, "Someone else approved or ended the run");
+                    res = Ok(Message {
+                        message: NO_LONGER_WAITS.to_owned(),
+                        ..Message::default()
+                    });
+                }
                 match &res {
                     Ok(msg) => {
                         info!(operation = %operation, code = %msg.code, "Declared operation completed");
@@ -577,11 +585,13 @@ impl FetchCtx {
                 } else {
                     label
                 };
-                self.emit(BackendEvent::OperationResult {
+                let result = res.map_err(|err| err.to_string());
+                let error = result.as_ref().err().cloned();
+                self.finish_write(error, |_| BackendEvent::OperationResult {
                     request_id,
                     operation,
                     label,
-                    result: res.map_err(|err| err.to_string()),
+                    result,
                 });
             }
             AppCommand::RunPluginPreflight { name } => {

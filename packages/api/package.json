@@ -21,6 +21,10 @@
       "types": "./dist/api.d.ts",
       "default": "./dist/api.js"
     },
+    "./activity": {
+      "types": "./dist/activity.d.ts",
+      "default": "./dist/activity.js"
+    },
     "./changes": {
       "types": "./dist/changes.d.ts",
       "default": "./dist/changes.js"

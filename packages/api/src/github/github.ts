@@ -22,3 +22,4 @@ export {
 } from "./records.ts";
 export { AccessProblemEntry, GitHubAccessView } from "./access.ts";
 export { GitHubIdentityView } from "./identity.ts";
+export { CommitCheckView, CommitChecksView } from "./checks.ts";

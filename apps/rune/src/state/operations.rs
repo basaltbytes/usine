@@ -1,9 +1,12 @@
 use serde_json::{Map, Value};
+use tracing::info;
 use usine_rune_core::api::types::{Action, NeedView};
 use usine_rune_core::commands::AppCommand;
 
 use super::AppState;
+use super::attention::DISCONNECTED;
 use crate::commands::{CommandCall, ids};
+use crate::ui::overview_needs::asks_to_cancel_run_of;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct OperationCall {
@@ -118,6 +121,11 @@ impl OperationCall {
         self.parameters.get("runId")?.as_str()
     }
 
+    /// The run that this operation approves.
+    pub(super) fn approved_run(&self) -> Option<&str> {
+        self.run_id().filter(|_| self.operation == "usine.approve")
+    }
+
     fn ask_id(&self) -> Option<&str> {
         self.parameters.get("askId")?.as_str()
     }
@@ -209,7 +217,25 @@ impl AppState {
         pending.any(|pending| pending.call.belongs_to(need))
     }
 
+    /// Whether an operation that approves `run` waits for its result.
+    pub(super) fn approval_operation_pending(&self, run: &str) -> bool {
+        let mut pending = self.operations.pending.values();
+        pending.any(|pending| pending.call.approved_run() == Some(run))
+    }
+
+    /// Whether `call` approves a run while the window asks whether to cancel it.
+    fn waits_for_cancel_answer(&self, call: &OperationCall) -> bool {
+        let run = call.approved_run();
+        run.is_some()
+            && self
+                .needs()
+                .any(|need| need.run_id() == run && asks_to_cancel_run_of(self, need))
+    }
+
     pub fn operation_status(&self, call: &OperationCall) -> OperationStatus<'_> {
+        if self.waits_for_cancel_answer(call) {
+            return OperationStatus::Locked;
+        }
         let pending = match call.run_id() {
             Some(run) => self.pending_run(run),
             None => self
@@ -262,14 +288,13 @@ impl Operations {
         self.errors.clear();
     }
 
-    /// Ends the call `request_id` and returns it, or keeps `error` for its button.
-    pub(super) fn finish(&mut self, request_id: u64, error: Option<&str>) -> Option<OperationCall> {
+    /// Ends the call `request_id` and returns it. Keeps `error` for its button.
+    fn finish(&mut self, request_id: u64, error: Option<&str>) -> Option<OperationCall> {
         let PendingOperation { call, .. } = self.pending.remove(&request_id)?;
-        let Some(message) = error else {
-            return Some(call);
-        };
-        self.errors.push((call, message.to_owned()));
-        None
+        if let Some(message) = error {
+            self.errors.push((call.clone(), message.to_owned()));
+        }
+        Some(call)
     }
 }
 
@@ -287,10 +312,29 @@ impl AppState {
         });
     }
 
-    pub(crate) fn call_operation(&mut self, call: OperationCall) {
-        let Some(request_id) = self.begin_operation(call.clone()) else {
+    /// Ends the call `request_id`. `error` tells why it failed.
+    pub(super) fn finish_operation(&mut self, request_id: u64, error: Option<&str>) {
+        let Some(call) = self.operations.finish(request_id, error) else {
             return;
         };
+        match (error, call.approved_run()) {
+            (None, _) => self.drop_settled(&call),
+            (Some(reason), Some(run)) => self.approval_failed(run, reason.to_owned()),
+            (Some(_), None) => {}
+        }
+    }
+
+    pub(crate) fn call_operation(&mut self, call: OperationCall) {
+        let Some(request_id) = self.begin_operation(call.clone()) else {
+            info!(
+                operation = call.operation,
+                "Sent no operation: its entry or run is busy, or asks whether to cancel"
+            );
+            return;
+        };
+        if let Some(run) = call.approved_run() {
+            self.forget_refusal(run);
+        }
         let cmd = AppCommand::CallOperation {
             request_id,
             operation: call.operation,
@@ -299,9 +343,9 @@ impl AppState {
             label: call.label,
         };
         if !self.cmd_tx.as_ref().is_some_and(|tx| tx.send(cmd).is_ok()) {
-            self.operations
-                .finish(request_id, Some("The desktop app is disconnected."));
+            self.finish_operation(request_id, Some(DISCONNECTED));
         }
+        self.sync_presence();
     }
 }
 
@@ -439,6 +483,20 @@ mod tests {
             matches!(rx.try_recv(), Ok(AppCommand::RunAgainUnchanged { run_id, .. }) if run_id == "c")
         );
         state.call_operation(call("c", "usine.run_again"));
+        assert!(rx.try_recv().is_err());
+
+        // An action without a run has no run that locks it.
+        let undo = NeedAction::Undo {
+            id: "worker".into(),
+            revision: "v".into(),
+            run_id: None,
+        };
+        assert!(state.start_need_action(undo.clone()));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::UndoDismissNeed { .. })
+        ));
+        assert!(!state.start_need_action(undo));
         assert!(rx.try_recv().is_err());
     }
 

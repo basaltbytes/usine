@@ -1,14 +1,65 @@
 use chrono::{DateTime, Utc};
+use tracing::{info, warn};
 use usine_rune_core::api::types::{
-    FactoryOverview, InterventionTarget, NeedView, RunSummaryView, StallReasonView,
+    Action, Can, InterventionTarget, NeedView, RunSummaryView, StallReasonView,
 };
 use usine_rune_core::commands::{AppCommand, AttentionTarget, InterveneKind, RunActionKind};
 
 use super::{AppState, OperationCall};
+use crate::ui::overview_needs::asks_to_cancel_run_of;
+
+pub(super) const DISCONNECTED: &str = "The desktop app is disconnected.";
+
+/// Names an entry of **Needs attention** in the commands that act on it.
+pub(crate) fn need_key(need: &NeedView) -> String {
+    if need.id().is_empty() {
+        need.attention_id()
+    } else {
+        need.id().to_owned()
+    }
+}
+
+/// The number of the issue or pull request that an entry is about.
+pub(crate) fn need_number(need: &NeedView) -> Option<u64> {
+    let item = need.raw.get("item").and_then(|item| item.get("number"));
+    item.and_then(serde_json::Value::as_u64).or_else(|| {
+        let (_, number) = need.item_label()?.rsplit_once('#')?;
+        number.parse().ok()
+    })
+}
+
+/// Whether the member may do what an entry has a button of its own for. `can` is what the entry
+/// allows, and its notice can refuse the same as `operation`.
+fn permission(can: Option<Can>, notice: &[Action], operation: &str) -> Can {
+    let mut permission = can.unwrap_or_else(Can::denied);
+    for action in notice {
+        if let Action::Operation {
+            operation: name,
+            can,
+            ..
+        } = action
+            && name == operation
+            && !can.allowed
+            && (permission.allowed || permission.reason.is_none())
+        {
+            permission = can.clone();
+        }
+    }
+    permission
+}
+
+/// Whether the member may approve the run that an entry waits for.
+pub(crate) fn may_approve(need: &NeedView) -> bool {
+    let can = need.can_entry("approve");
+    need.tag() == "ApprovalNeed" && permission(can, &need.actions(), "usine.approve").allowed
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NeedAction {
+    Approve(String),
     Cancel(String),
+    Retry(String),
+    RetryWithCurrentAgent(String),
     /// Returns the answer of the session `target`, which waits for background work.
     ReturnAnswer {
         run_id: String,
@@ -48,16 +99,34 @@ impl<'a> NeedStatus<'a> {
 }
 
 impl NeedAction {
+    /// The action on the entry that waits for `run_id`, when `action` ends such an entry.
+    fn on_run(run_id: &str, action: &RunActionKind) -> Option<Self> {
+        let run = run_id.to_owned();
+        match action {
+            RunActionKind::Approve => Some(Self::Approve(run)),
+            RunActionKind::Cancel => Some(Self::Cancel(run)),
+            RunActionKind::Retry => Some(Self::Retry(run)),
+            RunActionKind::RetryWithCurrentAgent => Some(Self::RetryWithCurrentAgent(run)),
+            _ => None,
+        }
+    }
+
     pub(super) fn run_id(&self) -> Option<&str> {
         match self {
-            Self::Cancel(run) | Self::ReturnAnswer { run_id: run, .. } => Some(run),
+            Self::Approve(run)
+            | Self::Cancel(run)
+            | Self::Retry(run)
+            | Self::RetryWithCurrentAgent(run)
+            | Self::ReturnAnswer { run_id: run, .. } => Some(run),
             Self::Dismiss { run_id, .. } | Self::Undo { run_id, .. } => run_id.as_deref(),
         }
     }
 
     pub fn label(&self) -> &'static str {
         match self {
+            Self::Approve(_) => "Approving…",
             Self::Cancel(_) => "Cancelling…",
+            Self::Retry(_) | Self::RetryWithCurrentAgent(_) => "Retrying…",
             Self::ReturnAnswer { .. } => "Returning…",
             Self::Dismiss { .. } => "Dismissing…",
             Self::Undo { .. } => "Undoing…",
@@ -66,7 +135,12 @@ impl NeedAction {
 
     fn matches(&self, need: &NeedView) -> bool {
         match self {
-            Self::Cancel(run) => need.tag() == "ApprovalNeed" && need.run_id() == Some(run),
+            Self::Approve(run) | Self::Cancel(run) => {
+                need.tag() == "ApprovalNeed" && need.run_id() == Some(run)
+            }
+            Self::Retry(run) | Self::RetryWithCurrentAgent(run) => {
+                need.tag() == "RunFailureNeed" && need.run_id() == Some(run)
+            }
             Self::ReturnAnswer {
                 run_id,
                 attempt_id,
@@ -83,9 +157,21 @@ impl NeedAction {
 
     fn command(&self) -> AppCommand {
         match self.clone() {
+            Self::Approve(run_id) => AppCommand::RunAction {
+                run_id,
+                action: RunActionKind::Approve,
+            },
             Self::Cancel(run_id) => AppCommand::RunAction {
                 run_id,
                 action: RunActionKind::Cancel,
+            },
+            Self::Retry(run_id) => AppCommand::RunAction {
+                run_id,
+                action: RunActionKind::Retry,
+            },
+            Self::RetryWithCurrentAgent(run_id) => AppCommand::RunAction {
+                run_id,
+                action: RunActionKind::RetryWithCurrentAgent,
             },
             Self::ReturnAnswer {
                 run_id,
@@ -127,17 +213,117 @@ impl AppState {
                 (id, first)
             })
             .collect();
-        self.close_details_of_removed_entry();
+        self.close_old_details();
+        self.drop_old_refusals();
     }
 
-    /// Closes **Details** when the lists no longer have its entry.
-    fn close_details_of_removed_entry(&mut self) {
+    /// Shows the entries of a read, or keeps them until the first Overview arrives.
+    pub(super) fn show_attention(&mut self, active: Vec<NeedView>, dismissed: Vec<NeedView>) {
+        if let Some(overview) = self.overview.as_mut() {
+            overview.set_attention(active, dismissed);
+            self.hide_approved_entries();
+            self.process_attention_notifications();
+        } else {
+            info!(
+                active = active.len(),
+                dismissed = dismissed.len(),
+                "Keeping the entries that need attention until Overview arrives"
+            );
+            self.early_attention = Some((active, dismissed));
+        }
+    }
+
+    /// The active and the dismissed entries, also before the first Overview.
+    fn attention_lists(&mut self) -> Option<(&mut Vec<NeedView>, &mut Vec<NeedView>)> {
+        match (&mut self.overview, &mut self.early_attention) {
+            (Some(overview), _) => Some(overview.attention_mut()),
+            (None, Some((active, dismissed))) => Some((active, dismissed)),
+            (None, None) => None,
+        }
+    }
+
+    /// Takes the approval entries of the runs in `approved_runs` out of the lists. A run waits for
+    /// approval only once, so such an entry comes from an old read.
+    pub(super) fn hide_approved_entries(&mut self) {
+        let approved = std::mem::take(&mut self.approved_runs);
+        let waits = |need: &NeedView| {
+            let hidden = need.tag() == "ApprovalNeed"
+                && need.run_id().is_some_and(|run| approved.contains(run));
+            if hidden {
+                info!(entry = need_key(need), "Hid the entry of an approved run");
+            }
+            !hidden
+        };
+        if let Some((active, dismissed)) = self.attention_lists() {
+            active.retain(waits);
+            dismissed.retain(waits);
+        }
+        self.approved_runs = approved;
+    }
+
+    /// Closes **Details** once the lists no longer have its entry.
+    fn close_old_details(&mut self) {
         let Some(id) = &self.need_details_id else {
             return;
         };
         if !self.needs().any(|need| need.attention_id() == *id) {
             self.need_details_id = None;
         }
+    }
+
+    /// Forgets why an approval was refused once its entry is gone.
+    fn drop_old_refusals(&mut self) {
+        let needs = self.overview.as_ref().map_or(&[][..], |o| o.needs_you());
+        self.approval_refusals
+            .retain(|entry, _| needs.iter().any(|need| need_key(need) == *entry));
+    }
+
+    /// The active entry of **Needs attention** that `key` names. See [`need_key`].
+    pub(crate) fn active_need(&self, key: &str) -> Option<&NeedView> {
+        let needs = self.overview.as_ref()?.needs_you();
+        needs.iter().find(|need| need_key(need) == key)
+    }
+
+    /// Why the last try to approve the run of an entry failed.
+    pub(crate) fn approval_refusal(&self, entry: &str) -> Option<&str> {
+        self.approval_refusals.get(entry).map(String::as_str)
+    }
+
+    /// Approves the run that `entry` waits for, and tells whether it sent the approval. It sends
+    /// none for an entry that is gone or isn't an approval, when the member may not approve, while
+    /// the run is busy, and while the window asks whether to cancel it.
+    pub fn approve_need(&mut self, entry: &str) -> bool {
+        let ready = |need: &&NeedView| {
+            may_approve(need)
+                && !self.need_status(need).busy()
+                && !asks_to_cancel_run_of(self, need)
+        };
+        let need = self.active_need(entry).filter(ready);
+        let Some(run) = need.and_then(NeedView::run_id).map(str::to_owned) else {
+            info!(
+                entry,
+                "Sent no approval: the entry is gone, busy, not allowed, or asks whether to cancel"
+            );
+            return false;
+        };
+        let sent = self.start_need_action(NeedAction::Approve(run));
+        if sent {
+            info!(entry, "Sent an approval");
+        } else {
+            self.refuse_approval(entry.to_owned(), DISCONNECTED.to_owned());
+            self.sync_presence();
+        }
+        sent
+    }
+
+    /// Keeps why an approval failed for the menu of the icon, and tells an operator who is in
+    /// another app.
+    fn refuse_approval(&mut self, entry: String, reason: String) {
+        warn!(%entry, %reason, "An approval failed");
+        if let Some(need) = self.active_need(&entry) {
+            self.post_notifications(&[self.refusal_notification(need, &reason)]);
+        }
+        self.approval_refusals.insert(entry, reason);
     }
 
     /// The active entries, then the dismissed ones.
@@ -211,66 +397,119 @@ impl AppState {
         })
     }
 
-    pub fn start_need_action(&mut self, action: NeedAction) {
-        if self.pending_needs.contains(&action)
-            || action.run_id().is_some_and(|run| self.run_busy(run))
-            || self
-                .needs()
-                .any(|need| action.matches(need) && self.need_operation_pending(need))
-        {
-            return;
-        }
-        if self.send_attention_action(action.command(), action.label()) {
-            self.pending_needs.push(action);
-        }
+    /// Sends an action on an entry, and tells whether it did. It sends none while the run is busy.
+    pub fn start_need_action(&mut self, action: NeedAction) -> bool {
+        let label = action.label();
+        self.start_labeled(action, label)
     }
 
-    /// Sends `action` on the run `run_id` and returns whether it was sent. It isn't while another
-    /// action on the run waits for its result.
+    /// Sends an action on a run, and tells whether it did. It sends none while the run is busy.
+    /// `label` shows until the action ends.
     pub fn start_run_action(
         &mut self,
         run_id: &str,
         action: RunActionKind,
         label: &'static str,
     ) -> bool {
+        if let Some(action) = NeedAction::on_run(run_id, &action) {
+            return self.start_labeled(action, label);
+        }
         if self.run_busy(run_id) {
+            info!(run_id, "Sent no action: the run is busy");
             return false;
         }
         let run_id = run_id.to_owned();
-        self.send_attention_action(AppCommand::RunAction { run_id, action }, label)
+        let sent = self.send_attention_action(AppCommand::RunAction { run_id, action }, label);
+        self.sync_presence();
+        sent
     }
 
-    /// Sends `command` and returns whether it was sent. One that acts on a run shows `label` and
-    /// keeps the run busy until its result.
+    fn start_labeled(&mut self, action: NeedAction, label: &'static str) -> bool {
+        if self.pending_needs.contains(&action)
+            || action.run_id().is_some_and(|run| self.run_busy(run))
+            || self
+                .needs()
+                .any(|need| action.matches(need) && self.need_operation_pending(need))
+        {
+            info!(?action, "Sent no action: the entry or its run is busy");
+            return false;
+        }
+        if !self.send_attention_action(action.command(), label) {
+            return false;
+        }
+        if let NeedAction::Approve(run) = &action {
+            self.forget_refusal(run);
+        }
+        self.pending_needs.push(action);
+        self.sync_presence();
+        true
+    }
+
+    /// Names the active entry that waits for the approval of `run`. See [`need_key`].
+    fn approval_entry(&self, run: &str) -> Option<String> {
+        let mut needs = self.overview.as_ref()?.needs_you().iter();
+        let waits = |need: &&NeedView| need.tag() == "ApprovalNeed" && need.run_id() == Some(run);
+        needs.find(waits).map(need_key)
+    }
+
+    /// Forgets why the last approval of `run` failed, once another one is on its way.
+    pub(super) fn forget_refusal(&mut self, run: &str) {
+        if let Some(entry) = self.approval_entry(run) {
+            self.approval_refusals.remove(&entry);
+        }
+    }
+
+    /// Whether an approval of `run` waits for its result.
+    pub(crate) fn approving(&self, run: &str) -> bool {
+        let mut pending = self.pending_needs.iter();
+        pending.any(|action| matches!(action, NeedAction::Approve(id) if id == run))
+            || self.approval_operation_pending(run)
+    }
+
+    /// Ends an approval of `run` that failed for `reason`.
+    pub(super) fn approval_failed(&mut self, run: &str, reason: String) {
+        if let Some(entry) = self.approval_entry(run) {
+            self.refuse_approval(entry, reason);
+        }
+    }
+
+    /// Sends `command`, and tells whether it did. `label` shows on its run, and on the item that
+    /// it names, until the action ends.
     pub(super) fn send_attention_action(&mut self, command: AppCommand, label: &str) -> bool {
-        let run_id = match &command {
-            AppCommand::RunAction { run_id, .. } | AppCommand::RunAgainUnchanged { run_id, .. } => {
-                Some(run_id.clone())
-            }
-            _ => None,
+        let (run_id, item_key) = match &command {
+            AppCommand::RunAction { run_id, .. } => (Some(run_id.clone()), None),
+            AppCommand::RunAgainUnchanged {
+                run_id, item_key, ..
+            } => (Some(run_id.clone()), item_key.clone()),
+            _ => (None, None),
         };
         if !self
             .cmd_tx
             .as_ref()
             .is_some_and(|tx| tx.send(command).is_ok())
         {
-            self.push_toast("The desktop app is disconnected.", true);
+            self.push_toast(DISCONNECTED, true);
             return false;
         }
-        if let Some(run_id) = run_id {
-            self.board_ui
-                .pending_run_actions
-                .insert(run_id, label.into());
+        for key in run_id.into_iter().chain(item_key) {
+            self.board_ui.pending_run_actions.insert(key, label.into());
         }
         true
     }
 
-    pub(super) fn finish_need_action(&mut self, target: AttentionTarget, success: bool) {
+    /// Ends an action on an entry. `error` tells why it failed.
+    pub(super) fn finish_need_action(&mut self, target: AttentionTarget, error: Option<String>) {
         let Some(index) = self
             .pending_needs
             .iter()
             .position(|action| match (action, &target) {
-                (NeedAction::Cancel(run), AttentionTarget::Run(id)) => run == id,
+                (
+                    NeedAction::Approve(run)
+                    | NeedAction::Cancel(run)
+                    | NeedAction::Retry(run)
+                    | NeedAction::RetryWithCurrentAgent(run),
+                    AttentionTarget::Run(id),
+                ) => run == id,
                 (NeedAction::ReturnAnswer { run_id, .. }, AttentionTarget::Answer(id)) => {
                     run_id == id
                 }
@@ -285,35 +524,54 @@ impl AppState {
             return;
         };
         let action = self.pending_needs.swap_remove(index);
-        if !success {
+        if let Some(reason) = error {
+            if let NeedAction::Approve(run) = &action {
+                self.approval_failed(run, reason);
+            }
             return;
         }
-        if let Some((active, dismissed)) = self.overview.as_mut().map(attention_lists) {
-            let entries = if matches!(action, NeedAction::Undo { .. }) {
-                dismissed
-            } else {
-                active
-            };
-            entries.retain(|need| !action.matches(need));
+        if let NeedAction::Approve(run) = &action {
+            self.approved_runs.insert(run.clone());
         }
-        self.close_details_of_removed_entry();
-        if let NeedAction::Cancel(id) = action {
-            self.desk.not_moving.retain(|item| match &item.reason {
-                StallReasonView::AwaitingApproval { run } => run.id != id,
+        if let Some((active, dismissed)) = self.attention_lists() {
+            // A read can show the entry on its new side before **Dismiss** or **Undo** ends.
+            if !matches!(action, NeedAction::Undo { .. }) {
+                active.retain(|need| !action.matches(need));
+            }
+            if !matches!(action, NeedAction::Dismiss { .. }) {
+                dismissed.retain(|need| !action.matches(need));
+            }
+        }
+        self.close_old_details();
+        self.desk
+            .not_moving
+            .retain(|item| match (&action, &item.reason) {
+                (
+                    NeedAction::Approve(id) | NeedAction::Cancel(id),
+                    StallReasonView::AwaitingApproval { run },
+                )
+                | (
+                    NeedAction::Retry(id) | NeedAction::RetryWithCurrentAgent(id),
+                    StallReasonView::RunFailed { run, .. }
+                    | StallReasonView::ConfigurationHeld { run },
+                ) => run.id != *id,
                 _ => true,
             });
-        }
+        self.drop_old_refusals();
     }
 
     /// Drops the active and dismissed entries and the stalled items on the run or cycle-budget ask
     /// of `call`, which succeeded. Until the next refresh, they would still offer it.
     pub(super) fn drop_settled(&mut self, call: &OperationCall) {
-        if let Some((active, dismissed)) = self.overview.as_mut().map(attention_lists) {
+        if let Some(run) = call.approved_run() {
+            self.approved_runs.insert(run.to_owned());
+        }
+        if let Some((active, dismissed)) = self.attention_lists() {
             for entries in [active, dismissed] {
                 entries.retain(|need| !call.acts_on(need.run_id(), need.ask_id()));
             }
         }
-        self.close_details_of_removed_entry();
+        self.close_old_details();
         self.desk.not_moving.retain(|item| {
             let ask = match &item.reason {
                 StallReasonView::CycleBudgetUsedUp { ask } => Some(ask.id.as_str()),
@@ -321,21 +579,6 @@ impl AppState {
             };
             !call.acts_on(item.run_id(), ask)
         });
-    }
-}
-
-/// The active and the dismissed entries of `overview`.
-fn attention_lists(overview: &mut FactoryOverview) -> (&mut Vec<NeedView>, &mut Vec<NeedView>) {
-    match overview {
-        FactoryOverview::Ready {
-            needs_you,
-            dismissed_needs,
-            ..
-        }
-        | FactoryOverview::NeedsSetup {
-            needs_you,
-            dismissed_needs,
-            ..
-        } => (needs_you, dismissed_needs),
+        self.drop_old_refusals();
     }
 }

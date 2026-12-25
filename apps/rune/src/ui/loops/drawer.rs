@@ -17,6 +17,7 @@ use usine_rune_core::flow::{EntitySaveStatus, FlowLoop, ProblemPlace, problem_pl
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::code_lines::syntax_theme;
 use crate::ui::components::{Callout, Pill, overlay_surface, status_badge};
 use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
@@ -352,7 +353,11 @@ fn drawer_header(
                 .fill(check_color)
                 .a11y_hidden(),
         )
-        .child(text(check_text).font(theme.kit.ty.small).color(check_color));
+        .child(
+            text(check_text)
+                .font(theme.kit.ty.small)
+                .color(theme.ink(check_color)),
+        );
 
     col()
         .w_full()
@@ -379,7 +384,7 @@ fn drawer_section(idx: usize, title: &str, open: bool, content: El, theme: &Usin
         .px(16.0)
         .center_y()
         .justify_between()
-        .hover(theme.colors.surface.alpha(0.55))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             s.loops_ui.drawer_sections_open[idx] = !s.loops_ui.drawer_sections_open[idx];
@@ -434,7 +439,7 @@ fn yaml_mode_panel(
             prob_col = prob_col.child(
                 text(line)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.run_failed)
+                    .color(theme.ink(theme.colors.run_failed))
                     .wrap(),
             );
         }
@@ -445,12 +450,13 @@ fn yaml_mode_panel(
         .child(
             CodeEditor::new(&state.loops_ui.yaml_edit)
                 .language("yaml")
+                .syntax_theme(syntax_theme(theme))
                 .line_numbers(true)
                 .wrap(false)
                 .height(440.0)
                 .scroll_bar_styled(theme.scroll_bar())
                 .on_edit(|s: &mut AppState| &mut s.loops_ui.yaml_edit)
-                .build(&theme.kit)
+                .build(&theme.detail_kit())
                 .key("drawer-yaml-editor"),
         )
         .child(
@@ -462,7 +468,7 @@ fn yaml_mode_panel(
                 .child(
                     text(if is_dirty { "Unsaved YAML edits" } else { "" })
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.needs_you),
+                        .color(theme.ink(theme.colors.needs_you)),
                 )
                 .child(
                     row()
@@ -521,7 +527,7 @@ pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme
                 .child(
                     text("Markdown")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 ),
         )
         .child(
@@ -566,6 +572,7 @@ pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme
     content = content.child(
         CodeEditor::new(&state.loops_ui.prompt_edit)
             .language("markdown")
+            .syntax_theme(syntax_theme(theme))
             .line_numbers(true)
             .wrap(true)
             .height(editor_h)
@@ -575,7 +582,7 @@ pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme
                 let body = s.loops_ui.prompt_edit.text.clone();
                 edit_loop_field_and_check(s, &loop_id_edit, "body", Some(Value::String(body)));
             })
-            .build(&theme.kit)
+            .build(&theme.detail_kit())
             .on_key_preview(picker_shortcut(PayloadPickerTarget::Prompt))
             .key("writing-sheet-editor"),
     );

@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { staticChecks } from "./ci/static-checks.mjs";
 
 const gate = fileURLToPath(new URL("./gate.mjs", import.meta.url));
 const checks = ["lint", "format:check", "knip", "check"];
-const staticScripts = ["name-prefixes", "download-pins", "effect-suppressions"];
 const affected =
   "exec turbo run test --concurrency=1 --filter=[origin/main] -- --changed origin/main";
 
@@ -18,7 +18,7 @@ function fixture(t) {
   const bin = join(root, "bin");
   mkdirSync(bin);
   mkdirSync(join(root, "scripts/ci"), { recursive: true });
-  for (const name of staticScripts) {
+  for (const name of staticChecks) {
     writeFileSync(join(root, `scripts/ci/${name}.mjs`), `console.log("running ${name}");`);
   }
   writeFileSync(
@@ -73,7 +73,7 @@ test("--static runs the pnpm and repository checks and reports each duration", (
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(project.read("calls").trim().split("\n"), checks);
   const lines = result.stdout.trim().split("\n");
-  const steps = [...checks, ...staticScripts];
+  const steps = [...checks, ...staticChecks];
   assert.equal(lines.length, steps.length);
   for (const [i, name] of steps.entries()) {
     assert.match(lines[i], new RegExp(`^${name} passed in [0-9.]+s$`, "u"));
@@ -116,7 +116,7 @@ for (const [directory, state, scripts] of [
     assert.deepEqual(steps, [
       ...checks,
       "fetch",
-      ...staticScripts,
+      ...staticChecks,
       "affected",
       ...(scripts ? ["test:scripts"] : []),
     ]);

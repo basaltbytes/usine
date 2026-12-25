@@ -99,7 +99,7 @@ pub(super) fn recent_runs_section(state: &AppState, theme: &UsineTheme) -> El {
                 .key(format!("outcome-{}", run.id))
                 .py(8.0)
                 .center_y()
-                .hover(theme.colors.surface.alpha(0.65))
+                .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .prefetch_run(&rid)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -126,7 +126,7 @@ pub(super) fn recent_runs_section(state: &AppState, theme: &UsineTheme) -> El {
                     .children(approval_reason(run.approval_reason.as_deref(), theme)),
                 text(short_loop_name(&run.loop_name).to_owned())
                     .font(theme.body_sm())
-                    .color(theme.colors.accent)
+                    .color(theme.ink(theme.colors.accent))
                     .truncate()
                     .help(run.loop_name.clone()),
                 row()
@@ -141,12 +141,12 @@ pub(super) fn recent_runs_section(state: &AppState, theme: &UsineTheme) -> El {
                         .color(theme.colors.text_muted),
                 ),
                 row().h(20.0).shrink_by(0.0).justify_end().center_y().child(
-                    text(LiveClockKind::OverviewAgo.placeholder())
+                    ago_handle
+                        .el()
                         .align(Align::End)
                         .font(theme.body_sm())
                         .color(theme.colors.text_muted)
-                        .help(full_time_label(&entry.closed_at))
-                        .live_text(&ago_handle),
+                        .help(full_time_label(&entry.closed_at)),
                 ),
             ],
         );

@@ -78,7 +78,7 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
     } else {
         text(format!("{} max", worker.max_concurrent_attempts))
             .font(theme.body_sm())
-            .color(theme.colors.text_faint)
+            .color(theme.detail_ink)
     };
 
     let cells = [
@@ -94,8 +94,10 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
             .color(theme.colors.text_muted)
             .truncate(),
         row().center_y().child(slots_el),
+        // Starts on the line of the other cells.
         col()
-            .py(8.0)
+            .pt(12.0)
+            .pb(8.0)
             .gap(6.0)
             .child(preflight_summary_pill(state, &worker.name, theme))
             .child(run_preflight_button(state, worker, "list", theme)),
@@ -198,7 +200,7 @@ fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: 
                 text(err.to_owned())
                     .role("alert")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.run_failed)
+                    .color(theme.ink(theme.colors.run_failed))
                     .wrap_anywhere(),
             );
         }

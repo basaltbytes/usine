@@ -1,3 +1,6 @@
+import type { BoardMoveWriter } from "@usine/engine/board-moves";
+import type { GitHubIdentity } from "@usine/github/identity";
+import { accountOf } from "../activity/account.ts";
 import { plainText } from "@usine/core/message";
 import { toApiError } from "./api-errors.ts";
 import type { WriteOperation } from "./operations/declarations.ts";
@@ -190,4 +193,30 @@ export const resolveBoardRequest = Effect.fn("Operator.resolveBoardRequest")(fun
       input: BoardMove.make({ repository: input.repository, item: input.item, toLane: target.id }),
     },
   };
+});
+
+/**
+ * Returns the account that a move's label requests act as. When usine can't read it, returns only
+ * its type, so that the move goes on.
+ */
+export const boardMoveWriter = Effect.fn("Operator.boardMoveWriter")(function* ({
+  kind,
+  writer,
+}: GitHubIdentity["Service"]) {
+  return yield* writer.pipe(
+    Effect.map((own): BoardMoveWriter => {
+      const { type, login } = accountOf(own);
+      return { type, login: Option.some(login) };
+    }),
+    Effect.catch((error) =>
+      Effect.logWarning("Could not read usine's GitHub account for the record of a Board move", {
+        errorTag: error._tag,
+      }).pipe(
+        Effect.as<BoardMoveWriter>({
+          type: kind === "app" ? "Bot" : "User",
+          login: Option.none(),
+        }),
+      ),
+    ),
+  );
 });

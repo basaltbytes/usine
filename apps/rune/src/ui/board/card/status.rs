@@ -105,12 +105,12 @@ pub(super) fn run_line(
                 LiveClockKind::BoardElapsed,
                 state.deterministic_now_ms,
             );
-            text(LiveClockKind::BoardElapsed.placeholder())
+            handle
+                .el()
                 .font(theme.mono_sm())
                 .color(theme.colors.text_muted)
                 .shrink_by(0.0)
                 .help(run_line_time_title(run.state.as_str(), since))
-                .live_text(&handle)
         };
         main = main.child(elapsed_el);
     }
@@ -135,12 +135,12 @@ pub(super) fn run_line(
         let mut wait_el = row().key(format!("card-ci-wait-{}", run.id)).child(
             text("Waiting for CI")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.accent),
+                .color(theme.ink(theme.colors.accent)),
         );
         if !is_drag_overlay {
             wait_el = wait_el
                 .radius(theme.kit.radius.xs)
-                .hover(theme.colors.surface.alpha(0.60))
+                .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     open_external_url(s, &checks_url, tx);
@@ -177,12 +177,12 @@ pub(super) fn ci_handoff_line(
         .child(
             text(format!("{} run {fix_short}", handoff.fix_loop))
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.accent),
+                .color(theme.ink(theme.colors.accent)),
         );
     if !is_drag_overlay {
         link = link
             .radius(theme.kit.radius.xs)
-            .hover(theme.colors.surface.alpha(0.60))
+            .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .prefetch_run(&fix_run_id)
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -219,7 +219,7 @@ pub(super) fn failure_note(
     let mut note = Callout::danger().child(
         text(failure.message.clone())
             .font(theme.kit.ty.small)
-            .color(theme.colors.run_failed)
+            .color(theme.ink(theme.colors.run_failed))
             .max_lines(2)
             .w_full()
             .help(failure.message.clone()),
@@ -247,6 +247,7 @@ pub(super) fn retry_button(
             .variant(ButtonVariant::Outline)
             .control_size(ControlSize::Small)
             .help(tip)
+            .disabled(state.run_busy(&failure.run.id))
             .on_press(move |s: &mut AppState| {
                 s.start_run_action(&rid, RunActionKind::Retry, "Retrying…");
             })

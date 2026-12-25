@@ -184,8 +184,16 @@ impl FetchCtx {
                     .await;
             }
             AppCommand::RunAction { run_id, action } => {
-                let label = run_action_label(&action);
-                let error = match self.client.run_action(&run_id, &action).await {
+                let mut label = run_action_label(&action);
+                let mut result = self.client.run_action(&run_id, &action).await;
+                if matches!(action, RunActionKind::Approve)
+                    && result.as_ref().is_err_and(is_operation_rejected)
+                {
+                    info!(run_id = %run_id, "Someone else approved or ended the run");
+                    label = NO_LONGER_WAITS;
+                    result = Ok(());
+                }
+                let error = match result {
                     Ok(()) => {
                         info!(action = label, run_id = %run_id, "Run action completed");
                         plan = RefreshPlan::work();
@@ -199,7 +207,7 @@ impl FetchCtx {
                         Some(err.to_string())
                     }
                 };
-                self.emit(BackendEvent::RunActionFinished {
+                self.finish_write(error, |error| BackendEvent::RunActionFinished {
                     run_id,
                     label: label.to_owned(),
                     error,
@@ -226,14 +234,13 @@ impl FetchCtx {
                     .client
                     .intervene(&run_id, &attempt_id, target, &action)
                     .await;
-                let success = res.is_ok();
-                plan.attention = success;
-                plan.run_tail = success && view.run_id.as_deref() == Some(&run_id);
-                self.emit(BackendEvent::AttentionActionFinished {
-                    target: AttentionTarget::Answer(run_id),
-                    success,
-                });
-                self.finish_action("Return the answer", res.map(|_| ()));
+                let run_tail = res.is_ok() && view.run_id.as_deref() == Some(&run_id);
+                plan = self.finish_attention(
+                    AttentionTarget::Answer(run_id),
+                    "Return the answer",
+                    res.map(|_| ()),
+                );
+                plan.run_tail = run_tail;
             }
             AppCommand::Intervene {
                 run_id,
@@ -503,8 +510,12 @@ impl FetchCtx {
         label: &str,
         result: Result<(), ApiError>,
     ) -> RefreshPlan {
-        let success = result.is_ok();
-        self.emit(BackendEvent::AttentionActionFinished { target, success });
+        let error = result.as_ref().err().map(ToString::to_string);
+        let success = error.is_none();
+        self.finish_write(error, |error| BackendEvent::AttentionActionFinished {
+            target,
+            error,
+        });
         self.finish_action(label, result);
         if success {
             RefreshPlan::work()
@@ -738,6 +749,14 @@ pub(crate) fn is_supervisor_not_ready(err: &ApiError) -> bool {
         }
         _ => false,
     }
+}
+
+/// What the operator sees after an approval of a run that someone else approved or ended.
+pub(super) const NO_LONGER_WAITS: &str = "The run no longer waits for approval";
+
+/// Whether the server refused an action because of the state of the run.
+pub(super) fn is_operation_rejected(err: &ApiError) -> bool {
+    matches!(err, ApiError::Http { code: Some(code), .. } if code == "run.operation_rejected")
 }
 
 pub(crate) fn run_action_label(action: &RunActionKind) -> &'static str {

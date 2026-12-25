@@ -7,13 +7,11 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use rune::{
-    App, AppHandle, AppSpec, Chrome, ColorScheme, FontSmoothing, ImageCache, QuitCleanup, Tx, Waker,
-};
+use rune::{App, AppHandle, AppSpec, Chrome, FontSmoothing, ImageCache, QuitCleanup, Tx, Waker};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
-use usine_rune::state::{AppState, scenes};
+use usine_rune::state::{AppState, UnknownTheme, scenes};
 use usine_rune::ui;
 use usine_rune_core::auth_flow::DESKTOP_URL_SCHEME;
 use usine_rune_core::commands::{AppCommand, BackendEvent, EventSink};
@@ -76,19 +74,30 @@ fn init_tracing() {
     );
 }
 
-fn resolve_initial_instance_dir(options: &LaunchOptions) -> PathBuf {
-    let Ok(paths) = DesktopPaths::discover() else {
-        return options
-            .instance_dir
-            .clone()
-            .unwrap_or_else(|| PathBuf::from("."));
+/// The state of the first frame, in the theme that the operator chose. A headless run shows the
+/// default theme, whatever `config.json` names.
+fn themed_state(options: &LaunchOptions, gui_launch: bool) -> Result<AppState, UnknownTheme> {
+    let (instance_dir, saved_theme) = match DesktopPaths::discover() {
+        Ok(paths) => {
+            let persisted = PersistedConfig::load_or_default(&paths.config_file);
+            let dir = resolve_instance_dir(options, &persisted, &paths);
+            (dir, persisted.theme.filter(|_| gui_launch))
+        }
+        Err(_) => {
+            let dir = options.instance_dir.clone();
+            (dir.unwrap_or_else(|| PathBuf::from(".")), None)
+        }
     };
-    let persisted = PersistedConfig::load_or_default(&paths.config_file);
-    resolve_instance_dir(options, &persisted, &paths)
+    let mut state = AppState::new(instance_dir, None);
+    state.load_theme(saved_theme);
+    if let Some(id) = &options.theme {
+        state.launch_with_theme(id)?;
+    }
+    Ok(state)
 }
 
 fn handle_open_url(state: &mut AppState, url: &str, tx: &mut Tx) {
-    rune_notify::bring_to_front();
+    state.show_window(None);
     state.handle_incoming_url(url, tx);
 }
 
@@ -300,7 +309,14 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let initial_instance = resolve_initial_instance_dir(&options);
+    let initial_state = match themed_state(&options, gui_launch) {
+        Ok(state) => state,
+        Err(err) => {
+            error!(error = %err, "Invalid command-line arguments");
+            eprintln!("usine-rune: {err}");
+            return ExitCode::from(2);
+        }
+    };
     let initial_size = if gui_launch {
         clamp_initial_window_size(rune_mac::saved_size("usine-main"))
     } else {
@@ -337,8 +353,9 @@ fn main() -> ExitCode {
 
     let initial_origin = options.origin.clone();
     let explicit_cli_target = options.origin.is_some() || options.instance_dir.is_some();
+    let color_scheme = initial_state.color_scheme();
     app.init(move || {
-        let mut state = AppState::new(initial_instance, None);
+        let mut state = initial_state;
         state.explicit_cli_target = explicit_cli_target;
         if let Some(origin) = initial_origin {
             state.server.remote_origin = Some(display_origin_host(&origin));
@@ -346,18 +363,16 @@ fn main() -> ExitCode {
         }
         state
     })
-    .on_visibility(|state, visible, _| {
-        state.send(usine_rune_core::commands::AppCommand::WindowVisible(
-            visible,
-        ))
-    })
+    .on_visibility(|state, visible, _| state.on_window_visibility(visible))
+    .on_close_request(AppState::on_close_request)
+    .on_quit_request_with_reason(AppState::on_quit_request)
     .on_focus(AppState::on_window_focus)
     .on_key_up_capture(ui::on_key_up)
     .on_open_url(handle_open_url)
     .ambient_fps(30.0)
     .unfocused_fps(12.0)
     .chrome(chrome)
-    .color_scheme(ColorScheme::Dark)
+    .color_scheme(color_scheme)
     .font_smoothing(FontSmoothing::Off)
     .standard_menus()
     .recover_panics(true)
@@ -368,10 +383,7 @@ fn main() -> ExitCode {
         if gui_launch {
             let click_handle = app_handle.clone();
             rune_notify::on_click(move |click| {
-                click_handle.update(move |state, tx| {
-                    rune_notify::bring_to_front();
-                    state.handle_notification_click(click, tx);
-                });
+                click_handle.update(move |state, tx| state.handle_notification_click(click, tx));
             });
         }
         let sink = Arc::new(RuneEventSink {
@@ -384,9 +396,10 @@ fn main() -> ExitCode {
         }
         store_active_runtime(runtime);
         let window = window.clone();
+        let icon_handle = gui_launch.then(|| app_handle.clone());
         app_handle.update(move |state, tx| {
             tx.instant();
-            state.attach_window(window);
+            state.attach_window(window, icon_handle);
             state.set_cmd_tx(cmd_tx);
         });
     })

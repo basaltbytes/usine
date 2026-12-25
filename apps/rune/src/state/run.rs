@@ -397,8 +397,8 @@ impl RunState {
 }
 
 impl AppState {
-    /// Starts a new run like `run_id`, unless an action on that run waits for its result. The new
-    /// run opens in `project`, the project of the control.
+    /// Starts a new run like `run_id`, unless that run is busy. The new run opens in `project`, the
+    /// project of the control. `item_key` names the item whose card or row shows the progress.
     pub fn run_again_unchanged(
         &mut self,
         run_id: &str,
@@ -406,6 +406,7 @@ impl AppState {
         item_key: Option<String>,
     ) {
         if self.run_busy(run_id) {
+            tracing::info!(run_id, "Sent no action: the run is busy");
             return;
         }
         let loaded = self
@@ -425,6 +426,7 @@ impl AppState {
             open_on_claim: true,
         };
         self.send_attention_action(command, "Opening a run…");
+        self.sync_presence();
     }
 
     /// Recomputes and stores the cached [`ReaderDocument`] on `self.active_run` when loaded.

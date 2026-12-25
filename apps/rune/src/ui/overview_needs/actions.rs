@@ -51,6 +51,14 @@ pub(crate) fn asks_to_confirm(state: &AppState) -> bool {
     asked.any(|id| needs.iter().any(|need| asks_to_cancel(need, id)))
 }
 
+/// Whether Overview or the notification tray asks whether to cancel the run of `need`, or does so
+/// once the window shows again. A dismissed entry never asks, because it has no answers to press.
+pub(crate) fn asks_to_cancel_run_of(state: &AppState, need: &NeedView) -> bool {
+    let asked = [&state.overview_confirm_cancel, &state.tray_confirm_cancel];
+    let mut asked = asked.into_iter().flatten();
+    asked.any(|id| asks_to_cancel(need, id)) && state.active_need(&need_key(need)).is_some()
+}
+
 fn asks_to_cancel(need: &NeedView, asked: &str) -> bool {
     need.tag() == "ApprovalNeed" && need_key(need) == asked
 }
@@ -72,8 +80,9 @@ pub(super) fn build_active_need_actions(
     };
     let asks = asked.as_deref().is_some_and(|id| asks_to_cancel(need, id));
     let busy = state.need_status(need).busy();
+    let held = busy || asks_to_cancel_run_of(state, need);
     // Built while it asks too, to supply the commands that wait for the answer.
-    let actions = need_actions(need, state, prefix, title, compact, busy || asks, theme);
+    let actions = need_actions(need, state, prefix, title, compact, held, theme);
     match need.run_id() {
         Some(run_id) if asks && !busy => {
             confirm_cancel_actions(run_id, &need_id, prefix, compact, theme)
@@ -154,7 +163,9 @@ fn need_actions(
             button(label)
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
-                .on_press(move |s: &mut AppState| s.start_need_action(answer.clone()))
+                .on_press(move |s: &mut AppState| {
+                    s.start_need_action(answer.clone());
+                })
                 .build(&theme.kit)
                 .key(format!("{prefix}-return-answer-{need_id}")),
         );

@@ -137,11 +137,11 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
                 LiveClockKind::CheckedPrefix,
                 state.deterministic_now_ms,
             );
-            text(LiveClockKind::CheckedPrefix.placeholder())
+            handle
+                .el()
                 .align(Align::End)
                 .font(theme.tabular_xs())
                 .color(theme.colors.text_muted)
-                .live_text(&handle)
         } else {
             text("Not checked yet")
                 .font(theme.tabular_xs())
@@ -334,7 +334,7 @@ fn clickable_task_cell(
             text(origin.title.clone())
                 .font(theme.body_sm())
                 .color(theme.colors.text)
-                .group_color(theme.colors.accent)
+                .group_color(theme.ink(theme.colors.accent))
                 .truncate()
                 .grow(1.0)
                 .shrink()

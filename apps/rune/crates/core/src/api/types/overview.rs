@@ -158,22 +158,26 @@ impl FactoryOverview {
         }
     }
 
-    pub fn set_attention(&mut self, needs_you: Vec<NeedView>, dismissed_needs: Vec<NeedView>) {
+    /// The active entries, then the dismissed ones.
+    pub fn attention_mut(&mut self) -> (&mut Vec<NeedView>, &mut Vec<NeedView>) {
         match self {
             Self::Ready {
-                needs_you: current,
-                dismissed_needs: current_dismissed,
+                needs_you,
+                dismissed_needs,
                 ..
             }
             | Self::NeedsSetup {
-                needs_you: current,
-                dismissed_needs: current_dismissed,
+                needs_you,
+                dismissed_needs,
                 ..
-            } => {
-                *current = needs_you;
-                *current_dismissed = dismissed_needs;
-            }
+            } => (needs_you, dismissed_needs),
         }
+    }
+
+    pub fn set_attention(&mut self, needs_you: Vec<NeedView>, dismissed_needs: Vec<NeedView>) {
+        let (current, current_dismissed) = self.attention_mut();
+        *current = needs_you;
+        *current_dismissed = dismissed_needs;
     }
 
     pub fn error_tag(&self) -> Option<&str> {

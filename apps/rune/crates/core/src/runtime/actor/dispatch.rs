@@ -52,13 +52,14 @@ fn mutation_family(command: &AppCommand) -> &'static str {
 
 impl RuntimeActor {
     fn attention_offline(&self, target: AttentionTarget) {
+        let error = Some("Local server is not running".to_owned());
         self.sink.emit(BackendEvent::AttentionActionFinished {
             target,
-            success: false,
+            error: error.clone(),
         });
         self.sink.emit(BackendEvent::ActionFinished {
             label: "Server action".to_owned(),
-            error: Some("Local server is not running".to_owned()),
+            error,
         });
     }
 

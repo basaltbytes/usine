@@ -176,7 +176,7 @@ fn arguments_section(
         .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
-        .hover(theme.colors.surface.alpha(0.65))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             DisclosureScope::Conversation.toggle_open(s, &toggle_key);
@@ -265,7 +265,7 @@ fn request_footer(
             let mut status_line = row().w_full().gap(4.0).center_y().flex_wrap().child(
                 text("Waiting for an answer")
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.needs_you),
+                    .color(theme.ink(theme.colors.needs_you)),
             );
             if !req.answerable {
                 status_line = status_line.child(
@@ -407,9 +407,9 @@ fn request_footer(
             let outcome_color: Color = match parsed_state {
                 RequestStateView::Ran { .. } => theme.colors.text,
                 RequestStateView::Failed { .. } | RequestStateView::Interrupted { .. } => {
-                    theme.colors.run_failed
+                    theme.ink(theme.colors.run_failed)
                 }
-                RequestStateView::Allowed { .. } => theme.colors.run_active,
+                RequestStateView::Allowed { .. } => theme.ink(theme.colors.run_active),
                 _ => theme.colors.text_muted,
             };
 
@@ -448,7 +448,7 @@ fn request_footer(
                                 .child(
                                     text(error.clone())
                                         .font(theme.kit.ty.small)
-                                        .color(theme.colors.run_failed)
+                                        .color(theme.ink(theme.colors.run_failed))
                                         .selectable(true)
                                         .wrap_anywhere()
                                         .w_full(),
@@ -494,7 +494,7 @@ fn result_disclosure(result: &str, safe_id: &str, state: &AppState, theme: &Usin
         .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
-        .hover(theme.colors.surface.alpha(0.65))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             DisclosureScope::Conversation.toggle_open(s, &toggle_key);

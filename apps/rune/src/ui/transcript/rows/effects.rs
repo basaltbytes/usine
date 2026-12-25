@@ -75,11 +75,7 @@ pub fn github_change_row_el(
                         .color(theme.colors.text_muted),
                 )
                 .child(github_url_chip(url, theme))
-                .children(suffix.map(|s| {
-                    text(s)
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint)
-                }))
+                .children(suffix.map(|s| text(s).font(theme.kit.ty.small).color(theme.detail_ink)))
         }
     };
 
@@ -106,7 +102,7 @@ pub fn github_change_row_el(
         .child(
             text(clock_label(at))
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .help(format!("GitHub recorded this at {}", full_time_label(at))),
         )
 }
@@ -127,13 +123,13 @@ pub(super) fn github_url_chip(url: &str, theme: &UsineTheme) -> El {
         .px(4.0)
         .py(2.0)
         .radius(theme.kit.radius.xs)
-        .hover(theme.colors.surface.alpha(0.65))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &href, tx))
         .child(
             text("GitHub")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.accent),
+                .color(theme.ink(theme.colors.accent)),
         )
         .child(icon(&icons::EXTERNAL, 11.0).color(theme.colors.accent))
 }
@@ -195,7 +191,7 @@ pub fn board_move_row_el(
         .child(
             text(clock_label(at))
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .help(full_time_label(at)),
         )
 }
@@ -299,7 +295,7 @@ pub fn loop_labels_row_el(p: LoopLabelsRowParams<'_>) -> El {
     chips = chips.child(
         text(moment_text.to_owned())
             .font(theme.kit.ty.small)
-            .color(theme.colors.text_faint),
+            .color(theme.detail_ink),
     );
 
     row()
@@ -316,7 +312,7 @@ pub fn loop_labels_row_el(p: LoopLabelsRowParams<'_>) -> El {
         .child(
             text(clock_label(p.at))
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .help(full_time_label(p.at)),
         )
 }
@@ -349,7 +345,7 @@ pub fn effect_applied_row_el(p: EffectAppliedRowParams<'_>) -> El {
     line.push_str(state_label);
     let mut state_span = Span::new(state_start, line.len());
     state_span.weight = Some(500.0);
-    state_span.color = Some(tone);
+    state_span.color = Some(theme.ink(tone));
     spans.push(state_span);
 
     line.push_str(" · ");
@@ -369,7 +365,7 @@ pub fn effect_applied_row_el(p: EffectAppliedRowParams<'_>) -> El {
         let moment_start = line.len();
         line.push_str(moment_label);
         let mut moment_span = Span::new(moment_start, line.len());
-        moment_span.color = Some(theme.colors.text_faint);
+        moment_span.color = Some(theme.detail_ink);
         spans.push(moment_span);
     }
 
@@ -378,7 +374,7 @@ pub fn effect_applied_row_el(p: EffectAppliedRowParams<'_>) -> El {
         line.push_str(" · ");
         line.push_str(err);
         let mut fail_span = Span::new(fail_start, line.len());
-        fail_span.color = Some(theme.colors.run_failed);
+        fail_span.color = Some(theme.ink(theme.colors.run_failed));
         spans.push(fail_span);
     }
 
@@ -422,7 +418,7 @@ pub fn effect_applied_row_el(p: EffectAppliedRowParams<'_>) -> El {
         .child(
             text(clock_label(p.at))
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .help(full_time_label(p.at)),
         )
 }
@@ -450,7 +446,7 @@ pub fn tool_action_row_el(p: ToolActionRowParams<'_>) -> El {
     let headline = format!("{state_label} · {}", p.tool);
     let mut state_span = Span::new(0, state_label.len());
     state_span.weight = Some(500.0);
-    state_span.color = Some(tone);
+    state_span.color = Some(theme.ink(tone));
 
     let full_json = serde_json::to_string(p.args).unwrap_or_else(|_| "{}".to_owned());
     let args_snippet = truncate_chars(&full_json, TOOL_ACTION_ARGS_MAX_CHARS);
@@ -480,7 +476,7 @@ pub fn tool_action_row_el(p: ToolActionRowParams<'_>) -> El {
         body = body.child(
             text(format!(" · {err}"))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
+                .color(theme.ink(theme.colors.run_failed))
                 .wrap_anywhere()
                 .shrink()
                 .min_w(0.0),
@@ -508,7 +504,7 @@ pub fn tool_action_row_el(p: ToolActionRowParams<'_>) -> El {
     container.child(body).child(
         text(clock_label(p.at))
             .font(theme.mono_sm())
-            .color(theme.colors.text_faint)
+            .color(theme.detail_ink)
             .help(full_time_label(p.at)),
     )
 }
@@ -548,7 +544,7 @@ pub fn ending_row_el(
                         .children(received_at.map(|at| {
                             text(clock_label(at))
                                 .font(theme.mono_sm())
-                                .color(theme.colors.text_faint)
+                                .color(theme.row_detail_ink(true))
                                 .help(full_time_label(at))
                         })),
                 );
@@ -594,12 +590,12 @@ pub fn ending_row_el(
                         .child(
                             text(failure.short_reason())
                                 .font(theme.kit.ty.ui_medium)
-                                .color(theme.colors.run_failed),
+                                .color(theme.ink(theme.colors.run_failed)),
                         )
                         .children(received_at.map(|at| {
                             text(clock_label(at))
                                 .font(theme.mono_sm())
-                                .color(theme.colors.text_faint)
+                                .color(theme.row_detail_ink(true))
                                 .help(full_time_label(at))
                         })),
                 );
@@ -662,7 +658,7 @@ pub fn ending_row_el(
                         .children(received_at.map(|at| {
                             text(clock_label(at))
                                 .font(theme.mono_sm())
-                                .color(theme.colors.text_faint)
+                                .color(theme.row_detail_ink(true))
                                 .help(full_time_label(at))
                         })),
                 )

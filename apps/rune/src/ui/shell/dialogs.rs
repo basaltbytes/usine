@@ -1,7 +1,8 @@
-//! Shell-level confirmation dialogs: entity leave guard, plugin operations, and sign-out.
+//! Shell-level confirmation dialogs: entity leave guard, plugin operations, sign-out, and quitting.
 
-use rune::{El, row, text};
+use rune::{El, Tx, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
+use tracing::info;
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::AppState;
@@ -198,4 +199,49 @@ pub(super) fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overla
         dialog = dialog.child(connections::device_token_metadata_row(tok, state, theme));
     }
     dialog.footer(footer).mount(theme, overlays);
+}
+
+pub(super) fn mount_quit_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
+    if !state.asks_to_quit() {
+        return;
+    }
+    let body = match state.running_total() {
+        1 => "1 run is in progress on this computer. It continues when you open usine again."
+            .to_owned(),
+        runs => format!(
+            "{runs} runs are in progress on this computer. They continue when you open usine again."
+        ),
+    };
+    let footer = dialog_footer(vec![
+        Button::new("Cancel")
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Regular)
+            .on_press(AppState::stay)
+            .build(&theme.kit)
+            // A key press that was meant for another window doesn't quit.
+            .autofocus()
+            .key("quit-cancel-btn"),
+        Button::new("Quit")
+            .variant(ButtonVariant::Danger)
+            .control_size(ControlSize::Regular)
+            .on_press_tx(|_: &mut AppState, tx: &mut Tx| {
+                info!("Quitting while runs are in progress");
+                tx.quit();
+            })
+            .build(&theme.kit)
+            .key("quit-confirm-btn"),
+    ]);
+    Dialog::new("quit-confirm", "Quit usine?")
+        .open(true)
+        .fit()
+        .body_padded(true)
+        .on_close(AppState::stay)
+        .child(
+            text(body)
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.text_muted)
+                .wrap(),
+        )
+        .footer(footer)
+        .mount(theme, overlays);
 }

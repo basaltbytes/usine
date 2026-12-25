@@ -1,3 +1,4 @@
+import { ActivityCategory, type ActivityActor, type ActivityEvent } from "@usine/core/activity";
 import { FACTORY_EVENT_KINDS } from "@usine/core/factory-event";
 import {
   EFFECT_MOMENTS,
@@ -629,10 +630,17 @@ export const boardMoves = snakeCase.table(
     toLane: text().notNull(),
     addedJson: text({ mode: "json" }).$type<unknown>().notNull(),
     removedJson: text({ mode: "json" }).$type<unknown>().notNull(),
+    /** Null for a move that an earlier version recorded, or one without a member. */
+    movedBy: text().$type<OperatorActor>(),
+    writerJson: text({ mode: "json" }).$type<unknown>(),
+    /** Null until the label requests end, and for a move that an earlier version recorded. */
+    answerJson: text({ mode: "json" }).$type<unknown>(),
   },
   (table) => [
     check("usine_board_moves_added_json_valid", jsonValid(table.addedJson)),
     check("usine_board_moves_removed_json_valid", jsonValid(table.removedJson)),
+    check("usine_board_moves_writer_json_valid", jsonValid(table.writerJson)),
+    check("usine_board_moves_answer_json_valid", jsonValid(table.answerJson)),
     index("usine_board_moves_item").on(table.itemKey, table.movedAt),
   ],
 );
@@ -652,6 +660,39 @@ export const pullRequestMerges = snakeCase.table(
     mergedAt: text().notNull(),
   },
   (table) => [index("usine_pull_request_merges_item").on(table.itemKey, table.mergedAt)],
+);
+
+/**
+ * The activity log: one immutable row for each event, in the order in which usine stored them.
+ * `at` is when the event happened, so it doesn't always ascend with `sequence`.
+ */
+export const activity = snakeCase.table(
+  "usine_activity",
+  {
+    sequence: integer({ mode: "number" }).primaryKey({ autoIncrement: true }),
+    type: text().$type<ActivityEvent["type"]>().notNull(),
+    category: text({ enum: ActivityCategory.literals }).notNull(),
+    failed: integer({ mode: "boolean" }).notNull(),
+    at: text().notNull(),
+    repository: text().$type<RepositoryName>(),
+    itemKey: text().$type<ItemKey>(),
+    runId: text().$type<RunId>(),
+    loopName: text().$type<LoopName>(),
+    /** Null when nobody recorded who caused the event. */
+    actorJson: text({ mode: "json" }).$type<ActivityActor>(),
+    detailsJson: text({ mode: "json" }).$type<ActivityEvent["details"]>().notNull(),
+    /** Set for an event that usine can learn from two sources; the second one stores nothing. */
+    onceKey: text().unique("usine_activity_once_key"),
+  },
+  (table) => [
+    check("usine_activity_details_json_valid", jsonValid(table.detailsJson)),
+    // GitHub compares repository names without case, and so does every read of the log.
+    index("usine_activity_repository").on(sql`lower(${table.repository})`, table.sequence),
+    index("usine_activity_category").on(table.category, table.sequence),
+    index("usine_activity_item").on(table.itemKey, table.sequence),
+    index("usine_activity_run").on(table.runId, table.sequence),
+    index("usine_activity_at").on(table.at),
+  ],
 );
 
 const momentFields = () => ({

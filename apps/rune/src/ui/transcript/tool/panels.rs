@@ -1,6 +1,6 @@
 use super::DisclosureScope;
 use crate::state::{AppState, DisclosureState};
-use crate::theme::{UsineTheme, icons, rgb, tone_border};
+use crate::theme::{UsineTheme, icons, ink_over, painted, rgb, tone_border};
 use crate::ui::components::code_lines::{HunkLine, diff_spans, prefixed_code, syntax_theme};
 use crate::ui::components::{inset_header_corners, surface_card};
 use rune::{Color, El, Span, Tx, col, icon, rich, row, text};
@@ -90,21 +90,21 @@ pub(super) fn diff_panel_el(
                 String::new(),
                 "",
                 t,
-                theme.colors.info,
+                theme.ink(theme.colors.info),
             ),
             DiffLine::Added { new_line, text: t } => (
                 theme.colors.run_succeeded.alpha(0.12),
                 format!("{new_line:>4}"),
                 "+",
                 t,
-                theme.colors.run_succeeded,
+                theme.ink(theme.colors.run_succeeded),
             ),
             DiffLine::Removed { old_line, text: t } => (
                 theme.colors.run_failed.alpha(0.12),
                 format!("{old_line:>4}"),
                 "-",
                 t,
-                theme.colors.run_failed,
+                theme.ink(theme.colors.run_failed),
             ),
             DiffLine::Context {
                 old_line: _,
@@ -122,7 +122,7 @@ pub(super) fn diff_panel_el(
                 String::new(),
                 "",
                 t,
-                theme.colors.text_faint,
+                theme.detail_ink,
             ),
         };
 
@@ -138,7 +138,7 @@ pub(super) fn diff_panel_el(
                 text(gutter_txt)
                     .w(36.0)
                     .font(theme.mono_sm())
-                    .color(theme.colors.text_faint),
+                    .color(theme.row_detail_ink(bg != Color::TRANSPARENT)),
             );
         }
         line_row = line_row.child(
@@ -158,7 +158,7 @@ pub(super) fn diff_panel_el(
             row().w_full().px(8.0).py(4.0).child(
                 text(format!("… {} more diff lines", total - MAX_DIFF_LINES))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.text_faint),
+                    .color(theme.detail_ink),
             ),
         );
     }
@@ -171,11 +171,11 @@ pub(super) fn diff_panel_el(
         .child(body)
 }
 
-/// Maps an [`AnsiColor`] onto the themed terminal palette.
+/// Maps an [`AnsiColor`] onto the themed terminal palette, in shades that read as text.
 fn ansi_color(fg: AnsiColor, default_ink: Color, theme: &UsineTheme) -> Color {
     let c = &theme.colors;
-    match fg {
-        AnsiColor::Default => default_ink,
+    let color = match fg {
+        AnsiColor::Default => return default_ink,
         AnsiColor::Black => c.surface_hover,
         AnsiColor::Red | AnsiColor::BrightRed => c.run_failed,
         AnsiColor::Green | AnsiColor::BrightGreen => c.run_succeeded,
@@ -187,7 +187,14 @@ fn ansi_color(fg: AnsiColor, default_ink: Color, theme: &UsineTheme) -> Color {
         AnsiColor::BrightBlack => c.text_faint,
         AnsiColor::BrightWhite => c.text,
         AnsiColor::Rgb(r, g, b) => rgb(r, g, b),
-    }
+    };
+    theme.ink(color)
+}
+
+/// A weaker shade of `ink` that still reads on the canvas, the ground of a terminal panel.
+fn dim_ink(ink: Color, theme: &UsineTheme) -> Color {
+    let ground = theme.colors.canvas;
+    ink_over(painted(ink.alpha(0.62), ground), ground)
 }
 
 /// Converts ANSI terminal output into `(plain_text, spans)` using themed colors.
@@ -223,7 +230,7 @@ pub fn build_ansi_rich_content(
             }
             let mut color = ansi_color(fg, default_ink, theme);
             if dim {
-                color = color.alpha(0.62);
+                color = dim_ink(color, theme);
             }
             let mut span = Span::new(start, end).color(color);
             if bold {
@@ -251,7 +258,7 @@ pub fn render_ansi_terminal_el(
     theme: &UsineTheme,
 ) -> El {
     let default_ink = if is_error {
-        theme.colors.run_failed
+        theme.ink(theme.colors.run_failed)
     } else {
         theme.colors.text_secondary
     };
@@ -384,11 +391,11 @@ pub fn code_panel_el(
             .scroll_bar_styled(theme.scroll_bar());
         if is_error && resolved_lang.is_none() && !display_body.is_empty() {
             code_view = code_view.spans(vec![
-                Span::new(0, display_body.len()).color(theme.colors.run_failed),
+                Span::new(0, display_body.len()).color(theme.ink(theme.colors.run_failed)),
             ]);
         }
         code_view
-            .build(&theme.kit)
+            .build(&theme.detail_kit())
             .key(format!("tool-code-view-{key_suffix}"))
     };
 

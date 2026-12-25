@@ -128,7 +128,12 @@ pub fn mount_card_menu(
     }
 
     // Group 3: Contextual run actions (Approve / Retry / Run again / Cancel run).
-    let sending = item.run.as_ref().is_some_and(|r| state.run_busy(&r.id));
+    let sending = run.is_some_and(|r| state.run_busy(&r.id))
+        || item.run.as_ref().is_some_and(|r| state.run_busy(&r.id))
+        || state
+            .board_ui
+            .pending_run_actions
+            .contains_key(&item.item_key);
     let offered = ended.is_some()
         || run
             .is_some_and(|r| r.can.approve.allowed || r.can.retry.allowed || r.can.cancel.allowed);
@@ -202,7 +207,7 @@ pub fn mount_card_menu(
                 "card-menu-cancel",
                 "Cancel run",
                 None,
-                theme.colors.run_failed,
+                theme.ink(theme.colors.run_failed),
                 None,
                 theme,
                 move |s: &mut AppState, _tx: &mut Tx| {
@@ -416,7 +421,7 @@ fn run_history_section(
                 .child(
                     text("Could not load runs. Retry")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.run_failed),
+                        .color(theme.ink(theme.colors.run_failed)),
                 ),
         );
     } else if let Some(runs) = cache.and_then(|c| c.runs.as_ref()) {

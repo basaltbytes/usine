@@ -372,9 +372,7 @@ impl AppState {
         result: Result<Message, String>,
     ) {
         let error = result.as_ref().err().map(String::as_str);
-        if let Some(call) = self.operations.finish(request_id, error) {
-            self.drop_settled(&call);
-        }
+        self.finish_operation(request_id, error);
         match result {
             Ok(msg) => {
                 let plain = msg.plain();

@@ -217,9 +217,9 @@ fn returning_an_answer_holds_its_entry_until_the_result() {
         rt.frame(1.0 / 60.0);
         rt.settle_all();
     };
-    let returned = |success| BackendEvent::AttentionActionFinished {
+    let returned = |success: bool| BackendEvent::AttentionActionFinished {
         target: AttentionTarget::Answer("run-142".to_owned()),
-        success,
+        error: (!success).then(|| "Refused".to_owned()),
     };
     for compact in [false, true] {
         let prefix = if compact { "tray-need" } else { "need" };

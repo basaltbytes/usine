@@ -1,28 +1,39 @@
 //! Syntax spans for inline code and diffs.
 
-use crate::theme::UsineTheme;
+use crate::theme::{TEXT_CONTRAST, UsineTheme, painted};
 use rune::{Color, El, Span, rich};
+use rune_kit::legible_on_all;
 use rune_kit::syntax::{Syntax, SyntaxTheme, highlight, known};
+
+/// The grounds of code: the page, and an added and a removed line on it.
+fn code_grounds(theme: &UsineTheme) -> [Color; 4] {
+    let c = &theme.colors;
+    let changed = |tone: Color| painted(tone.alpha(0.13), c.canvas);
+    let [added, removed] = [c.run_succeeded, c.run_failed].map(changed);
+    [c.canvas, c.panel, added, removed]
+}
 
 pub(crate) fn syntax_theme(theme: &UsineTheme) -> SyntaxTheme {
     let c = &theme.colors;
+    let grounds = code_grounds(theme);
+    let quiet = |color| legible_on_all(color, &grounds, TEXT_CONTRAST);
     SyntaxTheme::from_kit(&theme.kit)
-        .with(Syntax::Keyword, c.accent)
-        .with(Syntax::String, c.run_succeeded)
-        .with(Syntax::Number, c.needs_you)
-        .with(Syntax::Comment, c.text_faint)
-        .with(Syntax::Type, c.warning)
-        .with(Syntax::Function, c.run_active)
-        .with(Syntax::Property, c.info)
-        .with(Syntax::Punctuation, c.text_muted)
-        .with(Syntax::Inserted, c.run_succeeded)
-        .with(Syntax::Deleted, c.run_failed)
+        .with(Syntax::Keyword, theme.ink(c.accent))
+        .with(Syntax::String, theme.ink(c.run_succeeded))
+        .with(Syntax::Number, theme.ink(c.needs_you))
+        .with(Syntax::Comment, quiet(c.text_faint))
+        .with(Syntax::Type, theme.ink(c.warning))
+        .with(Syntax::Function, theme.ink(c.run_active))
+        .with(Syntax::Property, theme.ink(c.info))
+        .with(Syntax::Punctuation, quiet(c.text_muted))
+        .with(Syntax::Inserted, theme.ink(c.run_succeeded))
+        .with(Syntax::Deleted, theme.ink(c.run_failed))
         .with(Syntax::Parameter, c.text_secondary)
-        .with(Syntax::Heading, c.accent)
-        .with(Syntax::Link, c.info)
-        .with(Syntax::Operator, c.info)
-        .with(Syntax::Regex, c.run_failed)
-        .with(Syntax::Attribute, c.warning)
+        .with(Syntax::Heading, theme.ink(c.accent))
+        .with(Syntax::Link, theme.ink(c.info))
+        .with(Syntax::Operator, theme.ink(c.info))
+        .with(Syntax::Regex, theme.ink(c.run_failed))
+        .with(Syntax::Attribute, theme.ink(c.warning))
         .with(Syntax::Variable, c.text)
 }
 
@@ -141,6 +152,41 @@ pub(crate) fn prefixed_code(prefix: &str, code: &str, mut spans: Vec<Span>) -> E
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::{contrast, first_party};
+
+    /// Catches code that is hard to read on a page or on a changed line, such as its comments.
+    #[test]
+    fn code_reads_in_every_theme() {
+        use Syntax::*;
+        let kinds = [
+            Keyword,
+            String,
+            Number,
+            Comment,
+            Type,
+            Function,
+            Property,
+            Punctuation,
+            Parameter,
+            Heading,
+            Link,
+            Operator,
+            Regex,
+            Attribute,
+            Variable,
+        ];
+        for preset in first_party() {
+            let theme = UsineTheme::new(&preset);
+            let syntax = syntax_theme(&theme);
+            for ground in code_grounds(&theme) {
+                for kind in kinds {
+                    let ratio = contrast(syntax.color(kind), ground);
+                    let context = format!("{} {kind:?} {ratio:.2}", preset.id());
+                    assert!(ratio >= TEXT_CONTRAST, "{context}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn rust_keyword_uses_the_code_panel_color() {
@@ -222,7 +268,8 @@ mod tests {
         for i in [1, 2, 6] {
             assert_eq!(spans[i][0].color, Some(theme.colors.accent));
         }
-        assert_eq!(spans[3][0].color, Some(theme.colors.text_faint));
+        let comment = syntax_theme(&theme).color(Syntax::Comment);
+        assert_eq!(spans[3][0].color, Some(comment));
         assert!(spans[5].is_empty());
     }
 }

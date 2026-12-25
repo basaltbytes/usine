@@ -182,7 +182,8 @@ pub enum BackendEvent {
     },
     AttentionActionFinished {
         target: super::AttentionTarget,
-        success: bool,
+        /// Why the action failed. `None` when it succeeded.
+        error: Option<String>,
     },
     RunActionFinished {
         run_id: String,
@@ -325,6 +326,9 @@ pub enum BackendEvent {
     },
     /// How the app shows itself outside its window, at start and after an edit of `config.json`.
     PresenceLoaded(crate::config::Presence),
+    /// The theme ID in `config.json`, at start and after an edit of the file. No theme needs to
+    /// have it.
+    ThemeLoaded(Option<String>),
     /// The operator's own settings in `config.json`, or why the file could not be read.
     OperatorConfigLoaded(Result<crate::config::OperatorConfig, String>),
     ConversationEventsLoaded {

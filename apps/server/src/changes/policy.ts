@@ -46,7 +46,13 @@ export const expandTarget = (
 ): ReadonlyArray<ChangeTarget> => {
   const activity = { kind: "activity", id: "instance" } as const;
   if (transcript === true) return [target, activity];
-  if (target.kind === "activity" || target.kind === "navigation" || target.kind === "conversation")
+  if (
+    target.kind === "activity" ||
+    // An entry adds to the log alone; the write that caused it publishes its own targets.
+    target.kind === "activity-entry" ||
+    target.kind === "navigation" ||
+    target.kind === "conversation"
+  )
     return [target];
   return [
     target,

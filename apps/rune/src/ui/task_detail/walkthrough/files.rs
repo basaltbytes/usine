@@ -14,9 +14,10 @@ use usine_rune_core::walkthrough::{
 
 use crate::state::{AppState, BlobLoadCache};
 use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::task_detail::file_mark::file_mark;
 use crate::ui::task_detail::outputs;
 use crate::ui::task_detail::walkthrough::{
-    WalkthroughCtx, file_status_tone, inline, jump_to_section, toggle_file_reviewed,
+    WalkthroughCtx, inline, jump_to_section, toggle_file_reviewed,
 };
 use diff::render_expanded_diff;
 
@@ -105,7 +106,7 @@ pub fn render_files_block(
             .justify_between()
             .fill(theme.colors.panel.alpha(0.75))
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-            .hover(theme.colors.surface.alpha(0.55))
+            .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut AppState| {
                 if let Some(active) = s.active_task.as_mut()
@@ -150,12 +151,12 @@ pub fn render_files_block(
                     .child(
                         text(format!("+{g_add}"))
                             .font(theme.mono_sm())
-                            .color(theme.colors.run_succeeded),
+                            .color(theme.ink(theme.colors.run_succeeded)),
                     )
                     .child(
                         text(format!("−{g_del}"))
                             .font(theme.mono_sm())
-                            .color(theme.colors.run_failed),
+                            .color(theme.ink(theme.colors.run_failed)),
                     ),
             );
 
@@ -284,7 +285,6 @@ fn render_entry_row(
     let theme = ctx.theme;
     let is_open = ctx.task_state.walkthrough.expanded_files.contains(file_key);
     let viewed = is_file_reviewed(ctx.review, section_id, &file.path);
-    let tone = file_status_tone(file.status, theme);
     let (dir, filename) = split_dir_and_name(&file.path);
 
     let is_generated = matches!(
@@ -296,14 +296,6 @@ fn render_entry_row(
     );
 
     let loadable_blob = pending_blob_sha(file, &ctx.task_state.walkthrough.file_blobs);
-
-    let status_pill = row()
-        .size(18.0, 18.0)
-        .center()
-        .radius(theme.kit.radius.xs)
-        .fill(tone.alpha(0.14))
-        .border(1.0, tone_border(tone))
-        .child(text(file.status.as_str()).font(theme.mono_sm()).color(tone));
 
     let toggle_key = file_key.to_owned();
     let project_for_blob = ctx.project_id.to_owned();
@@ -354,7 +346,7 @@ fn render_entry_row(
             )
             .color(theme.colors.text_muted),
         )
-        .child(status_pill);
+        .child(file_mark(file.status, theme));
 
     let mut name_group = row().gap(0.0).center_y().shrink().min_w(0.0);
     if !dir.is_empty() {
@@ -375,7 +367,7 @@ fn render_entry_row(
         path_row = path_row.child(
             text(ctx.strings.renamed_from(old_path))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         );
     }
 
@@ -407,12 +399,12 @@ fn render_entry_row(
         .child(
             text(format!("+{}", file.additions))
                 .font(theme.mono_sm())
-                .color(theme.colors.run_succeeded),
+                .color(theme.ink(theme.colors.run_succeeded)),
         )
         .child(
             text(format!("−{}", file.deletions))
                 .font(theme.mono_sm())
-                .color(theme.colors.run_failed),
+                .color(theme.ink(theme.colors.run_failed)),
         )
         .child(change_bar(file.additions, file.deletions, theme));
 
@@ -453,7 +445,7 @@ fn render_entry_row(
             text(ctx.strings.viewed())
                 .font(theme.mono_sm())
                 .color(if viewed {
-                    theme.colors.run_succeeded
+                    theme.ink(theme.colors.run_succeeded)
                 } else {
                     theme.colors.text_muted
                 }),

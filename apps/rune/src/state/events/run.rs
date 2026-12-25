@@ -122,7 +122,7 @@ impl AppState {
         label: String,
         error: Option<String>,
     ) {
-        self.finish_need_action(AttentionTarget::Run(run_id.clone()), error.is_none());
+        self.finish_need_action(AttentionTarget::Run(run_id.clone()), error.clone());
         self.board_ui.pending_run_actions.remove(&run_id);
         self.finish_run_edits(&run_id, error.is_none(), error.as_deref());
         if let Some(drawer) = self.run_drawer.as_mut()
@@ -163,6 +163,9 @@ impl AppState {
         open_on_claim: bool,
     ) {
         self.board_ui.pending_run_actions.remove(&run_id);
+        if let Some(ref ik) = item_key {
+            self.board_ui.pending_run_actions.remove(ik);
+        }
         let claimed = matches!(result, Ok(RunAgainResult::Claimed { .. }));
         self.finish_run_edits(&run_id, claimed, result.as_ref().err().map(String::as_str));
         match result {

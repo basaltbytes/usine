@@ -6,7 +6,7 @@ import { and, eq, isNotNull, or } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { RunDatabase } from "../database/database.ts";
 import { events, runCheckRuns, runs, triggerEvents } from "../database/schema.ts";
-import { EnginePersistenceError } from "../engine/error.ts";
+import { type EnginePersistenceError, persistence } from "../engine/error.ts";
 import { encodeDateTime } from "../store/codec.ts";
 import { openState } from "../store/queries/runs.ts";
 import { RunCheckRun, RunCheckTarget } from "./model.ts";
@@ -32,11 +32,6 @@ const decodeRunIds = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ runId: RunCheckTarget.fields.runId })),
 );
 const decodeHead = Schema.decodeUnknownOption(Schema.Struct({ headRefOid: CommitSha }));
-
-const persistence =
-  (operation: string) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, EnginePersistenceError, R> =>
-    Effect.mapError(effect, (cause) => EnginePersistenceError.make({ operation, cause }));
 
 const makeRunCheckRuns = Effect.gen(function* () {
   const database = yield* RunDatabase;

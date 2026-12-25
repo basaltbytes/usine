@@ -524,7 +524,7 @@ pub fn contextual_actions_el(
         details.push(
             text(RUN_AGAIN_BLOCKED_NOTE)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.needs_you)
+                .color(theme.ink(theme.colors.needs_you))
                 .wrap()
                 .w_full(),
         );
@@ -572,7 +572,7 @@ fn build_overflow_menu_item(
     let refused = busy || !page::runs(&action.command().into());
     let is_danger = matches!(action, PlannedAction::Cancel);
     let ink = if is_danger {
-        theme.colors.run_failed
+        theme.ink(theme.colors.run_failed)
     } else {
         theme.colors.text
     };

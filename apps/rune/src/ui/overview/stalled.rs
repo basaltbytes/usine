@@ -79,7 +79,7 @@ pub(super) fn stalled_section(state: &AppState, theme: &UsineTheme) -> El {
                 .key(format!("stalled-{idx}-{}", item.item.item_key))
                 .py(12.0)
                 .items_start()
-                .hover(theme.colors.surface.alpha(0.65))
+                .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .on_press_tx({
                     let command = match &run_id {
@@ -102,12 +102,15 @@ pub(super) fn stalled_section(state: &AppState, theme: &UsineTheme) -> El {
                     item.stall_run(),
                     theme,
                 )),
+                // On the line of the item, which is taller.
                 text(short_loop_name(&item.loop_name).to_owned())
+                    .pt(2.0)
                     .font(theme.body_sm())
-                    .color(theme.colors.accent)
+                    .color(theme.ink(theme.colors.accent))
                     .truncate()
                     .help(item.loop_name.clone()),
                 text(sentence)
+                    .pt(2.0)
                     .font(theme.body_sm())
                     .color(theme.colors.text_secondary)
                     .wrap(),

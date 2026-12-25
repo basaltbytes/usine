@@ -3,7 +3,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { RunDatabase } from "../database/database.ts";
 import { loopSubscriptions } from "../database/schema.ts";
-import { EnginePersistenceError } from "../engine/error.ts";
+import { type EnginePersistenceError, persistence } from "../engine/error.ts";
 import { encodeDateTime } from "../store/codec.ts";
 import { LoopSubscription } from "./model.ts";
 
@@ -13,11 +13,6 @@ const SubscriptionRow = Schema.Struct({
   since: Schema.DateTimeUtcFromString,
 });
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(SubscriptionRow));
-
-const persistence =
-  (operation: string) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, EnginePersistenceError, R> =>
-    Effect.mapError(effect, (cause) => EnginePersistenceError.make({ operation, cause }));
 
 /** A Loop that the core reads as subscribed, with the key of its trigger. */
 export interface SubscribedTrigger {

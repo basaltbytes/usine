@@ -2,7 +2,10 @@ use rune::{Cursor, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
 use usine_rune_core::api::types::NeedView;
 
-use super::{actions::notice_buttons, need_accent_color};
+use super::{
+    actions::{asks_to_cancel_run_of, notice_buttons},
+    need_accent_color,
+};
 use crate::state::{AppState, NeedStatus};
 use crate::theme::{ThemedOverlay, UsineTheme};
 use crate::ui::components::open_external_url;
@@ -38,7 +41,7 @@ pub(super) fn need_heading(
         .key(format!("{prefix}-item-{key}"))
         .role("link")
         .label(title)
-        .color(theme.colors.info)
+        .color(theme.ink(theme.colors.info))
         .cursor(Cursor::Pointer)
         .help(url.clone())
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
@@ -89,7 +92,7 @@ pub(in crate::ui) fn mount_details(state: &AppState, theme: &UsineTheme, overlay
         .child(
             text(need.title())
                 .font(theme.kit.ty.body_medium)
-                .color(need_accent_color(need, theme))
+                .color(theme.ink(need_accent_color(need, theme)))
                 .wrap()
                 .w_full(),
         )
@@ -100,7 +103,7 @@ pub(in crate::ui) fn mount_details(state: &AppState, theme: &UsineTheme, overlay
             false,
             theme,
         ));
-    let held = state.need_status(need).busy();
+    let held = state.need_status(need).busy() || asks_to_cancel_run_of(state, need);
     let mut actions = notice_buttons(
         need,
         state,
@@ -137,6 +140,7 @@ mod tests {
     use usine_rune_core::api::types::FactoryOverview;
 
     use super::*;
+    use crate::ui::tests_layout::accessibility_node;
     use crate::ui::{overview_needs::need_groups, scenes::seed_ready_base};
 
     fn view(state: &AppState, _: &mut Cx<AppState>) -> El {
@@ -220,6 +224,67 @@ mod tests {
             rx.try_recv(),
             Ok(AppCommand::CallOperation { operation, .. }) if operation == "acme.check"
         ));
+    }
+
+    /// Catches an **Approve** that looks ready and does nothing: for a dismissed entry, and while
+    /// Overview asks whether to cancel the run. Also catches a question about a dismissed entry,
+    /// which nobody can answer, that holds the button.
+    #[test]
+    fn approve_in_the_details_sends_or_is_disabled() {
+        use tokio::sync::mpsc;
+        use usine_rune_core::commands::AppCommand;
+
+        for (dismissed, asks, sends) in [
+            (false, false, true),
+            (true, false, true),
+            (false, true, false),
+            (true, true, true),
+        ] {
+            let case = format!("dismissed: {dismissed}, asks: {asks}");
+            let (sender, mut rx) = mpsc::unbounded_channel();
+            let mut state = AppState::new(Default::default(), Some(sender));
+            seed_ready_base(&mut state);
+            let need = NeedView::from_raw(json!({
+                "_tag": "ApprovalNeed", "id": "approval", "runId": "run-9",
+                "can": {"approve": {"allowed": true}},
+                "notice": {"title": "Review this run", "message": "Read the changes.", "actions": [
+                    {"_tag":"Operation", "label":"Approve", "operation":"usine.approve",
+                        "parameters":{"runId":"run-9"}}
+                ]}
+            }));
+            state.need_details_id = Some(need.attention_id());
+            let (active, rest) = if dismissed {
+                (vec![], vec![need])
+            } else {
+                (vec![need], vec![])
+            };
+            let overview = state.overview.as_mut().expect("ready overview");
+            overview.set_attention(active, rest);
+            state.sync_attention();
+            state.overview_confirm_cancel = asks.then(|| "approval".to_owned());
+            let mut rt = Runtime::new(state, view, (800.0, 680.0), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+
+            let button = accessibility_node(&rt, "need-details-action-0");
+            let disabled = button["states"].to_string().contains("disabled");
+            assert_eq!(disabled, !sends, "{case}");
+            // The menu of the icon can be older than the dismissal.
+            if dismissed {
+                assert!(!rt.state.approve_need("approval"), "{case}");
+                assert!(rx.try_recv().is_err(), "{case}");
+            }
+            if sends {
+                rt.click("need-details-action-0");
+                let sent = rx.try_recv();
+                assert!(
+                    matches!(&sent, Ok(AppCommand::CallOperation {
+                        operation, parameters, ..
+                    }) if operation == "usine.approve" && parameters["runId"] == "run-9"),
+                    "{case}: {sent:?}"
+                );
+            }
+        }
     }
 
     /// Catches Details that stays open on an entry whose action succeeded, where a second press
