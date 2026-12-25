@@ -402,6 +402,14 @@ pub struct Presence {
     pub menu_bar: bool,
 }
 
+/// One part of [`Presence`] that the operator turned on or off. A save changes only that part, so
+/// that it keeps a hand edit of the other one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PresenceChange {
+    AppBadge(bool),
+    MenuBar(bool),
+}
+
 /// What the operator writes in `config.json` by hand. The app reads it and never edits it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OperatorConfig {
@@ -471,6 +479,13 @@ impl PersistedConfig {
         Presence {
             app_badge: self.app_badge.unwrap_or(true),
             menu_bar: self.menu_bar.unwrap_or(true),
+        }
+    }
+
+    pub(crate) fn change_presence(&mut self, change: PresenceChange) {
+        match change {
+            PresenceChange::AppBadge(on) => self.app_badge = Some(on),
+            PresenceChange::MenuBar(on) => self.menu_bar = Some(on),
         }
     }
 

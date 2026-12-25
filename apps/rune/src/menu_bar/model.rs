@@ -108,18 +108,16 @@ fn app_item(state: &AppState, label: &str, call: CommandCall) -> MenuLine {
     }
 }
 
-/// The active entries, without or with only the failed runs.
-fn needs(state: &AppState, failed: bool) -> Vec<&NeedView> {
+/// The active entries: the failed runs, then all others.
+fn failed_and_others(state: &AppState) -> (Vec<&NeedView>, Vec<&NeedView>) {
     let needs = state.overview.as_ref().map_or(&[][..], |o| o.needs_you());
-    let failure = |need: &&NeedView| need.tag() == "RunFailureNeed";
     needs
         .iter()
-        .filter(|need| failure(need) == failed)
-        .collect()
+        .partition(|need| need.tag() == "RunFailureNeed")
 }
 
 fn needs_attention(state: &AppState) -> Vec<MenuLine> {
-    let mut needs = needs(state, false);
+    let (_, mut needs) = failed_and_others(state);
     needs.sort_by_key(|need| need.tag() != "ApprovalNeed");
     group("Needs attention", &needs, MAX_NEEDS, |need| {
         let mut lines = vec![need_line(state, need)];
@@ -133,7 +131,8 @@ fn needs_attention(state: &AppState) -> Vec<MenuLine> {
 }
 
 fn failed(state: &AppState) -> Vec<MenuLine> {
-    group("Failed", &needs(state, true), MAX_FAILED, |need| {
+    let (failed, _) = failed_and_others(state);
+    group("Failed", &failed, MAX_FAILED, |need| {
         vec![need_line(state, need)]
     })
 }

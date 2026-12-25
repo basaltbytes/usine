@@ -1,4 +1,6 @@
 use rune::{Taskbar, WindowHandle};
+use usine_rune_core::commands::AppCommand;
+use usine_rune_core::config::PresenceChange;
 
 use super::AppState;
 
@@ -70,7 +72,8 @@ impl AppState {
     pub(crate) fn toggle_app_badge(&mut self) {
         self.dock_badge.on = !self.dock_badge.on;
         self.sync_presence();
-        self.save_presence();
+        let change = PresenceChange::AppBadge(self.dock_badge.on);
+        self.send(AppCommand::ChangePresence(change));
     }
 
     /// Shows `needs` on the badge, or no badge while the operator has it off.

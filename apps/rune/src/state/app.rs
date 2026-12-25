@@ -172,6 +172,7 @@ impl AppState {
             dock_badge: Default::default(),
             menu_bar: Default::default(),
             login_item: Default::default(),
+            notifier: Default::default(),
             dismissed_expanded: false,
             tray_dismissed_expanded: false,
             live_clocks: LiveClockStore::new(),

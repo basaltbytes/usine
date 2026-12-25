@@ -1,12 +1,33 @@
 //! Hiding the window behind the icon, and quitting.
 
-use rune::{CloseResponse, QuitReason, QuitResponse, Tx};
+use rune::{CloseResponse, QuitReason, QuitResponse, Tx, WindowHandle};
 use tracing::info;
 use usine_rune_core::commands::AppCommand;
 
 use super::PLACE;
 use crate::state::AppState;
 use crate::ui::shell;
+
+/// What the app asks of its window. The tests record it.
+pub(super) trait Window {
+    fn open(&self);
+    fn activate(&self, token: &str);
+    fn hide(&self);
+}
+
+impl Window for WindowHandle {
+    fn open(&self) {
+        self.open();
+    }
+
+    fn activate(&self, token: &str) {
+        self.activate(token);
+    }
+
+    fn hide(&self) {
+        self.hide();
+    }
+}
 
 impl AppState {
     /// Shows the window and brings it to the front. A Wayland desktop gives a `token` with a press
@@ -40,10 +61,21 @@ impl AppState {
     /// Tells whether the window shows. The system can show it again without the app, as a press on
     /// the Dock icon does.
     pub fn on_window_visibility(&mut self, visible: bool) {
+        self.menu_bar.window_visible = visible;
         if visible {
             self.menu_bar.window_hidden = false;
         }
         self.send(AppCommand::WindowVisible(visible));
+    }
+
+    pub(crate) fn window_hidden(&self) -> bool {
+        self.menu_bar.window_hidden
+    }
+
+    /// Whether the window follows the state of the app. One that is hidden, minimized, or covered
+    /// keeps what it drew last.
+    pub(crate) fn draws_window(&self) -> bool {
+        self.menu_bar.window_visible && !self.menu_bar.window_hidden
     }
 
     /// Whether runs are in progress on a server that stops with the app.

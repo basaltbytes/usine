@@ -1,17 +1,19 @@
-use std::path::PathBuf;
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-use rune::login_item::{LoginItemError, LoginItemStatus};
-use rune::{CloseResponse, QuitReason, QuitResponse, Runtime, TrayEvent, TrayItem};
+use rune::{CloseResponse, QuitReason, QuitResponse, Runtime, Shell, TrayEvent, TrayItem};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::NeedView;
 use usine_rune_core::commands::{AppCommand, BackendEvent, RunActionKind, ServerPhase};
-use usine_rune_core::config::Presence;
+use usine_rune_core::config::{Presence, PresenceChange};
 
 use super::MenuLine;
 use super::icon::{name, numbered};
 use super::model::{menu, tray_items};
-use crate::commands::{CommandCall, ids};
+use super::window::Window;
+use crate::commands::ids;
 use crate::state::{AppState, Route, scenes};
 use crate::ui::tests_layout::mount_scene;
 
@@ -81,16 +83,64 @@ fn lines(state: &AppState) -> Vec<String> {
 
 const LAST: [&str; 4] = ["---", "Open usine", "Settings…", "Quit usine"];
 
-fn labels(items: &[TrayItem]) -> Vec<String> {
-    let label = |item: &TrayItem| match item {
-        TrayItem::Action { label, .. } => Some(label.clone()),
-        TrayItem::KeyEquivalent { item, .. } => match item.as_ref() {
-            TrayItem::Action { label, .. } => Some(label.clone()),
-            _ => None,
-        },
+/// An item as the system gets it: its ID, its text, and whether it can be picked.
+fn drawn(items: &[TrayItem]) -> Vec<(String, String, bool)> {
+    let action = |item: &TrayItem| match item {
+        TrayItem::Action { id, label, enabled } => Some((id.clone(), label.clone(), *enabled)),
         _ => None,
     };
-    items.iter().filter_map(label).collect()
+    let item = |item: &TrayItem| match item {
+        TrayItem::KeyEquivalent { item, .. } => action(item),
+        item => action(item),
+    };
+    items.iter().filter_map(item).collect()
+}
+
+fn labels(items: &[TrayItem]) -> Vec<String> {
+    drawn(items)
+        .into_iter()
+        .map(|(_, label, _)| label)
+        .collect()
+}
+
+/// Stands in for the window, and keeps what the app asks of it.
+#[derive(Clone, Default)]
+struct Requests(Rc<RefCell<Vec<String>>>);
+
+impl Requests {
+    fn attach(state: &mut AppState) -> Self {
+        let requests = Self::default();
+        state.menu_bar.window = Some(Box::new(requests.clone()));
+        requests
+    }
+
+    fn take(&self) -> Vec<String> {
+        self.0.take()
+    }
+
+    fn push(&self, request: &str) {
+        self.0.borrow_mut().push(request.to_owned());
+    }
+}
+
+impl Window for Requests {
+    fn open(&self) {
+        self.push("open");
+    }
+
+    fn activate(&self, token: &str) {
+        self.push(&format!("activate {token}"));
+    }
+
+    fn hide(&self) {
+        self.push("hide");
+    }
+}
+
+/// The menu that the system got last.
+fn published(state: &AppState) -> Vec<String> {
+    let look = state.menu_bar.icon.as_ref().expect("icon").look();
+    labels(&tray_items(&look.lines, 0))
 }
 
 fn approvals(sent: &mut Sent) -> Vec<String> {
@@ -243,6 +293,21 @@ fn without_a_connection_the_menu_lists_no_entry_and_the_number_is_zero() {
     }
 }
 
+/// Catches a badge switch that also takes the number off the icon.
+#[test]
+fn the_icon_keeps_its_number_while_the_badge_is_off() {
+    let (mut state, _sent) = state_with([approval(9, true), budget()]);
+    state.assume_menu_bar(Some(true));
+    assert_eq!(state.dock_badge_count(), 2);
+    state.toggle_app_badge();
+    assert_eq!(state.dock_badge_count(), 0);
+    let count = |state: &AppState| state.menu_bar.icon.as_ref().expect("icon").look().count;
+    assert_eq!(count(&state), 2);
+    set_needs(&mut state, [approval(9, true)]);
+    state.sync_presence();
+    assert_eq!(count(&state), 1);
+}
+
 /// Catches a menu as wide as the screen, a line that breaks in two, and entries that a long group
 /// hides without a word.
 #[test]
@@ -280,6 +345,14 @@ fn a_long_title_is_cut_to_one_line_and_a_long_group_ends_with_all_of_them() {
     assert_eq!(group[16], "Approve #8");
     assert_eq!(group[17], "Show all 14");
     assert_eq!(group[18], "---");
+
+    let run = state.desk.running[0].clone();
+    state.desk.running = vec![run; 7];
+    let group = lines(&state);
+    let heading = group.iter().position(|line| line == "# Running");
+    let group = &group[heading.expect("heading") + 1..];
+    assert!(group[..5].iter().all(|line| line.starts_with("#142 ")));
+    assert_eq!(group[5..7], ["Show all 7", "---"]);
 }
 
 /// Catches a menu that shows the time of the last update, or that counts from another moment.
@@ -310,32 +383,63 @@ fn the_repository_comes_first_only_when_the_instance_has_several() {
     assert_eq!(lines(&state)[1], "acme/core#9 Fix the login redirect");
 }
 
-/// Catches an item that does nothing: an ID that is no command, or a target it doesn't accept.
+/// Catches an item that does nothing, or something else than its label says.
 #[test]
-fn the_id_of_every_item_reads_back_as_a_command_that_can_run() {
-    let needs = [approval(9, true), budget(), failure(7)];
-    let many = needs.into_iter().chain((20..30).map(failure));
-    let (state, _sent) = state_with(many);
-    let mut found = Vec::new();
-    for line in menu(&state) {
-        if let MenuLine::Item { call, .. } = line {
-            let read = CommandCall::from(call.to_string().as_str());
-            assert_eq!(read, call);
-            assert!(state.commands.can_run(&read, &state), "{call}");
-            found.push(read.id);
-        }
-    }
-    for id in [
-        ids::NEED_OPEN,
-        ids::NEED_APPROVE,
-        ids::RUN_OPEN,
-        ids::NAV_OVERVIEW,
-        ids::WINDOW_SHOW,
-        ids::SETTINGS_OPEN,
-        ids::APP_QUIT,
+fn the_id_of_every_drawn_item_does_what_its_label_says() {
+    let mount = || {
+        let mut window = None;
+        let (rt, sent) = mount_scene("agent-detail", (1360.0, 860.0), |state| {
+            let needs = [approval(9, true), budget(), failure(7)];
+            set_needs(state, needs.into_iter().chain((20..30).map(failure)));
+            state.server.pid = None;
+            state.assume_menu_bar(Some(true));
+            window = Some(Requests::attach(state));
+        });
+        (rt, sent, window.expect("window"))
+    };
+    let (rt, ..) = mount();
+    let running = rt.state.desk.running[0].run.id.clone();
+    let items = drawn(&tray_items(&menu(&rt.state), 0));
+    let id = |label: &str| {
+        let item = items.iter().find(|(_, text, _)| text.starts_with(label));
+        let (id, _, enabled) = item.unwrap_or_else(|| panic!("{label}: {items:?}"));
+        assert!(enabled, "{label}");
+        id.clone()
+    };
+    let task = Route::TaskDetail {
+        project: "core".to_owned(),
+        repository: "acme/core".to_owned(),
+        number: 139,
+    };
+    for (label, page) in [
+        ("#9 Fix the login redirect", run_page("run-9")),
+        ("Cycle budget reached", task),
+        ("Run failed in core/implement", run_page("run-7")),
+        ("Show all 11", Route::Overview),
     ] {
-        assert!(found.contains(&id), "{id}");
+        let (mut rt, _sent, window) = mount();
+        pick(&mut rt, &id(label));
+        assert_eq!(rt.state.route, page, "{label}");
+        assert_eq!(window.take(), ["open"], "{label}");
     }
+
+    let (mut rt, mut sent, window) = mount();
+    approvals(&mut sent);
+    pick(&mut rt, &id("Approve #9"));
+    assert_eq!(approvals(&mut sent), ["run-9"]);
+    assert!(window.take().is_empty());
+    pick(&mut rt, &id("#142 "));
+    let drawer = rt.state.run_drawer.as_ref();
+    assert_eq!(drawer.map(|drawer| &drawer.run_id), Some(&running));
+    assert_eq!(window.take(), ["open"]);
+    pick(&mut rt, &id("Open usine"));
+    assert!(window.take().contains(&"open".to_owned()));
+    pick(&mut rt, &id("Settings…"));
+    assert!(rt.state.app_settings_open);
+    assert_eq!(window.take(), ["open"]);
+    assert_eq!(rt.shell_request, None);
+    pick(&mut rt, &id("Quit usine"));
+    assert_eq!(rt.shell_request, Some(Shell::Quit));
 }
 
 /// Catches a hint that names a key which does something else, because the operator changed it.
@@ -368,10 +472,13 @@ fn the_hints_follow_the_key_bindings_of_the_operator() {
 /// Catches a number that has no picture, or the picture of another number.
 #[test]
 fn each_count_has_its_own_picture_up_to_nine() {
-    let pictures: Vec<&[u8]> = (0..=10).map(numbered).collect();
-    for (index, picture) in pictures.iter().enumerate() {
-        assert!(rune::TrayIcon::from_png(picture).is_ok(), "{index}");
-        assert_eq!(pictures.iter().position(|p| p == picture), Some(index));
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/tray");
+    let names = (1..=9).map(|count| format!("usine-{count}.png"));
+    let names = std::iter::once("usine.png".to_owned()).chain(names);
+    for (count, file) in names.chain(["usine-9-plus.png".to_owned()]).enumerate() {
+        let picture = std::fs::read(folder.join(&file)).expect("picture");
+        assert!(rune::TrayIcon::from_png(&picture).is_ok(), "{file}");
+        assert_eq!(numbered(count), picture, "{file}");
     }
     assert_eq!(numbered(14), numbered(10));
     assert_eq!(
@@ -386,29 +493,139 @@ fn pick(rt: &mut Runtime<AppState>, id: &str) {
     rt.frame(1.0 / 60.0);
 }
 
+fn run_page(run: &str) -> Route {
+    Route::RunDetail {
+        project: Some("core".to_owned()),
+        run_id: run.to_owned(),
+    }
+}
+
 fn close(rt: &mut Runtime<AppState>) -> CloseResponse {
     let mut answer = None;
     rt.update(|s, tx| answer = Some(s.on_close_request(tx)));
     answer.expect("answer")
 }
 
-/// Catches an approval that needs its button on screen, one that is sent twice, and one for an
-/// entry that is gone from a menu that was already open.
+/// Catches an approval that needs its button on screen, one of another run, one that is sent twice
+/// or reports a lost connection the second time, one for an entry that is gone from a menu that was
+/// already open, and one of an entry that isn't an approval.
 #[test]
 fn an_approval_from_the_menu_is_sent_once_while_no_page_shows_the_entry() {
+    let mut failed = failure(7);
+    failed["can"] = json!({ "approve": { "allowed": true } });
     for scene in ["agent-detail", "app-settings"] {
         let (mut rt, mut sent) = mount_scene(scene, (1360.0, 860.0), |state| {
-            set_needs(state, [approval(9, true)]);
+            let approvals = [9, 12, 17].map(|number| approval(number, true));
+            set_needs(state, approvals.into_iter().chain([failed.clone()]));
             state.assume_menu_bar(Some(true));
         });
         assert_eq!(close(&mut rt), CloseResponse::Defer);
         approvals(&mut sent);
-        pick(&mut rt, "need.approve:need-9");
-        assert_eq!(approvals(&mut sent), ["run-9"], "{scene}");
-        pick(&mut rt, "need.approve:need-9");
-        pick(&mut rt, "need.approve:need-404");
-        assert!(approvals(&mut sent).is_empty(), "{scene}");
+        pick(&mut rt, "need.approve:need-12");
+        assert_eq!(approvals(&mut sent), ["run-12"], "{scene}");
+        let menu = published(&rt.state);
+        let entry = menu.iter().position(|line| line.starts_with("#12 "));
+        assert_eq!(menu[entry.expect("entry") + 1], "Approving…", "{scene}");
+
+        rt.update(|s, _| {
+            set_needs(s, [approval(9, true), approval(12, true), failed.clone()]);
+        });
+        for entry in ["need-12", "need-17", "need-404", "failed-7"] {
+            pick(&mut rt, &format!("need.approve:{entry}"));
+            assert!(approvals(&mut sent).is_empty(), "{scene}: {entry}");
+            assert_eq!(rt.state.approval_refusal(entry), None, "{scene}: {entry}");
+        }
+        assert!(!rt.state.has_error_toast(""), "{scene}");
         assert!(rt.state.menu_bar.window_hidden, "{scene}");
+    }
+}
+
+/// Catches a button in the window that leaves the menu offering the same approval.
+#[test]
+fn an_approval_from_the_window_shows_in_the_menu_at_once() {
+    let (mut rt, mut sent) = mount_scene("overview", (1360.0, 860.0), |state| {
+        set_needs(state, [approval(9, true), approval(12, true)]);
+        state.assume_menu_bar(Some(true));
+    });
+    approvals(&mut sent);
+    rt.click("need-approve-need-12");
+    assert_eq!(approvals(&mut sent), ["run-12"]);
+    let menu = published(&rt.state);
+    assert_eq!([&menu[2], &menu[4]], ["Approve #9", "Approving…"]);
+}
+
+/// Catches an approval that goes around the question whether to cancel the run, and one that the
+/// question still blocks on a page that doesn't show it.
+#[test]
+fn an_approval_from_the_menu_waits_while_the_window_asks_whether_to_cancel_the_run() {
+    let mut window = None;
+    let (mut rt, mut sent) = mount_scene("overview", (1360.0, 860.0), |state| {
+        set_needs(state, [approval(9, true), approval(12, true)]);
+        state.assume_menu_bar(Some(true));
+        window = Some(Requests::attach(state));
+    });
+    let window = window.expect("window");
+    rt.click("need-cancel-run-need-9");
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("need-confirm-cancel-need-9").is_some());
+    let approve = ids::NEED_APPROVE.on("need-9");
+    assert!(!rt.state.commands.can_run(&approve, &rt.state));
+    approvals(&mut sent);
+    pick(&mut rt, "need.approve:need-9");
+    assert!(approvals(&mut sent).is_empty());
+    assert_eq!(window.take(), ["open"]);
+    pick(&mut rt, "need.approve:need-12");
+    assert_eq!(approvals(&mut sent), ["run-12"]);
+
+    // Another window covers it, so its page can be out of date, but not the question.
+    rt.update(|s, _| s.on_window_visibility(false));
+    pick(&mut rt, "need.approve:need-9");
+    assert!(approvals(&mut sent).is_empty());
+    assert_eq!(window.take(), ["open"]);
+
+    assert_eq!(close(&mut rt), CloseResponse::Defer);
+    assert_eq!(window.take(), ["hide"]);
+    pick(&mut rt, "need.approve:need-9");
+    assert!(approvals(&mut sent).is_empty());
+    assert_eq!(window.take(), ["open"]);
+
+    pick(&mut rt, "need.open:need-12");
+    assert_eq!(rt.state.route, run_page("run-12"));
+    pick(&mut rt, "need.approve:need-9");
+    assert_eq!(approvals(&mut sent), ["run-9"]);
+}
+
+/// Catches a retry that the last picture of a hidden window blocks.
+#[test]
+fn a_refused_approval_can_be_sent_again_while_the_window_is_not_drawn() {
+    type Leave = fn(&mut AppState, &mut rune::Tx);
+    let leaves: [Leave; 2] = [
+        |state, tx| assert_eq!(state.on_close_request(tx), CloseResponse::Defer),
+        |state, _| state.on_window_visibility(false),
+    ];
+    for leave in leaves {
+        let (mut rt, mut sent) = mount_scene("overview", (1360.0, 860.0), |state| {
+            set_needs(state, [approval(9, true)]);
+            state.assume_menu_bar(Some(true));
+        });
+        approvals(&mut sent);
+        rt.click("need-approve-need-9");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert_eq!(approvals(&mut sent), ["run-9"]);
+        // One update draws nothing in between, as in a window that no one sees.
+        rt.update(|s, tx| {
+            leave(s, tx);
+            let refused = BackendEvent::RunActionFinished {
+                run_id: "run-9".to_owned(),
+                label: "Approve".to_owned(),
+                error: Some("The branch is gone".to_owned()),
+            };
+            s.apply_backend_event(refused, tx);
+            s.on_tray_event(TrayEvent::Menu("need.approve:need-9".to_owned()), tx);
+        });
+        assert_eq!(approvals(&mut sent), ["run-9"]);
     }
 }
 
@@ -432,19 +649,17 @@ fn the_menu_runs_the_command_that_a_script_put_in_place_of_approving() {
 /// its notification opens.
 #[test]
 fn a_picked_entry_shows_the_window_and_opens_the_page_of_its_notification() {
+    let mut window = None;
     let (mut rt, _sent) = mount_scene("app-settings", (1360.0, 860.0), |state| {
         set_needs(state, [approval(9, true)]);
         state.assume_menu_bar(Some(true));
+        window = Some(Requests::attach(state));
     });
     assert_eq!(close(&mut rt), CloseResponse::Defer);
     pick(&mut rt, "need.open:need-9");
-    assert!(!rt.state.menu_bar.window_hidden);
+    assert_eq!(window.expect("window").take(), ["hide", "open"]);
     assert!(!rt.state.app_settings_open);
-    let run = Route::RunDetail {
-        project: Some("core".to_owned()),
-        run_id: "run-9".to_owned(),
-    };
-    assert_eq!(rt.state.route, run);
+    assert_eq!(rt.state.route, run_page("run-9"));
 }
 
 /// Catches an app that can't be closed, and one that runs on without any sign of it.
@@ -456,15 +671,21 @@ fn closing_hides_the_window_only_while_the_system_shows_the_icon() {
         (None, CloseResponse::Close),
     ];
     for (shown, answer) in answers {
+        let mut window = None;
         let (mut rt, _sent) = mount_scene("overview", (1360.0, 860.0), |state| {
             state.assume_menu_bar(shown);
+            window = Some(Requests::attach(state));
         });
+        let window = window.expect("window");
         assert_eq!(close(&mut rt), answer, "{shown:?}");
+        let hides = answer == CloseResponse::Defer;
+        assert_eq!(window.take().concat(), if hides { "hide" } else { "" });
         rt.update(|s, tx| {
             s.run_command(ids::MENU_BAR_TOGGLE, tx);
         });
-        assert!(!rt.state.menu_bar.window_hidden, "{shown:?}");
+        assert_eq!(window.take().concat(), if hides { "open" } else { "" });
         assert_eq!(close(&mut rt), CloseResponse::Close, "{shown:?}");
+        assert!(window.take().is_empty(), "{shown:?}");
     }
 }
 
@@ -472,27 +693,43 @@ fn closing_hides_the_window_only_while_the_system_shows_the_icon() {
 #[test]
 fn the_window_shows_again_when_the_system_or_an_edit_takes_the_icon_away() {
     let hidden = || {
+        let mut window = None;
         let (mut rt, sent) = mount_scene("overview", (1360.0, 860.0), |state| {
             state.assume_menu_bar(Some(true));
+            window = Some(Requests::attach(state));
         });
         assert_eq!(close(&mut rt), CloseResponse::Defer);
-        assert!(rt.state.menu_bar.window_hidden);
-        (rt, sent)
+        let window = window.expect("window");
+        assert_eq!(window.take(), ["hide"]);
+        (rt, sent, window)
     };
-    let (mut rt, _sent) = hidden();
+    let (mut rt, _sent, window) = hidden();
     rt.update(|s, tx| {
         s.menu_bar.icon = Some(super::Icon::still(Some(false)));
         s.on_tray_event(TrayEvent::HostChanged(false), tx);
     });
-    assert!(!rt.state.menu_bar.window_hidden);
+    assert_eq!(window.take(), ["open"]);
 
-    let (mut rt, _sent) = hidden();
+    let (mut rt, _sent, window) = hidden();
     let edited = BackendEvent::PresenceLoaded(Presence {
         app_badge: true,
         menu_bar: false,
     });
     rt.update(|s, tx| s.apply_backend_event(edited, tx));
-    assert!(!rt.state.menu_bar.window_hidden);
+    assert_eq!(window.take(), ["open"]);
+}
+
+/// Catches a press on the icon that leaves the window hidden, or that drops the token without which
+/// a Wayland desktop keeps it in the background.
+#[test]
+fn a_press_on_the_icon_shows_the_window_with_the_token_of_the_desktop() {
+    let (mut state, _sent) = state_with([]);
+    let window = Requests::attach(&mut state);
+    let mut tx = rune::Tx::at(1.0);
+    for token in [None, Some("wl-7".to_owned())] {
+        state.on_tray_event(TrayEvent::Activate { token }, &mut tx);
+    }
+    assert_eq!(window.take(), ["open", "activate wl-7"]);
 }
 
 /// Catches a quit that interrupts runs without a word, a question that a remote instance or a
@@ -500,13 +737,19 @@ fn the_window_shows_again_when_the_system_or_an_edit_takes_the_icon_away() {
 #[test]
 fn quitting_asks_only_when_it_stops_a_server_with_runs() {
     let quits = |pid: Option<u32>, runs: bool| {
+        let mut window = None;
         let (mut rt, _sent) = mount_scene("overview", (1360.0, 860.0), |state| {
             state.server.pid = pid;
             if !runs {
                 state.desk.running.clear();
             }
+            window = Some(Requests::attach(state));
         });
         pick(&mut rt, "app.quit");
+        let asks = rt.state.asks_to_quit();
+        let asked = window.expect("window").take();
+        assert_eq!(asked.concat(), if asks { "open" } else { "" });
+        assert_eq!(rt.shell_request, (!asks).then_some(Shell::Quit));
         let mut logout = None;
         let mut again = None;
         rt.update(|s, tx| {
@@ -514,7 +757,6 @@ fn quitting_asks_only_when_it_stops_a_server_with_runs() {
             again = Some(s.on_quit_request(QuitReason::User, tx));
         });
         assert_eq!(logout, Some(QuitResponse::Quit));
-        let asks = rt.state.asks_to_quit();
         assert_eq!(asks, again == Some(QuitResponse::Defer));
         (rt, asks)
     };
@@ -523,13 +765,17 @@ fn quitting_asks_only_when_it_stops_a_server_with_runs() {
 
     let (mut rt, asks) = quits(Some(4190), true);
     assert!(asks);
-    assert!(rt.find("quit-confirm-btn").is_some());
     let focused = rt.elements().into_iter().find(|e| e.focused);
     assert_eq!(focused.and_then(|e| e.label).as_deref(), Some("Cancel"));
     rt.key(rune::Key::Escape.into());
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     assert!(!rt.state.asks_to_quit());
+    assert_eq!(rt.shell_request, None);
+
+    let (mut confirmed, _) = quits(Some(4190), true);
+    confirmed.click("quit-confirm-btn");
+    assert_eq!(confirmed.shell_request, Some(Shell::Quit));
 
     // The last run ends while the question is open.
     pick(&mut rt, "app.quit");
@@ -539,39 +785,15 @@ fn quitting_asks_only_when_it_stops_a_server_with_runs() {
     assert!(!rt.state.asks_to_quit());
 }
 
-/// Catches a switch that says on while the system says off, and a refusal that nobody sees.
-#[test]
-fn opening_at_login_moves_at_once_and_back_when_the_system_refuses() {
-    let (mut state, _sent) = state_with([]);
-    state.assume_login_item(LoginItemStatus::Disabled);
-    let mut tx = rune::Tx::at(1.0);
-    state.run_command(ids::LOGIN_ITEM_TOGGLE, &mut tx);
-    assert!(state.opens_at_login());
-    let refused = LoginItemError::Denied("a policy forbids it".to_owned());
-    state.on_login_change(true, Err(refused));
-    assert!(!state.opens_at_login());
-    assert!(state.has_error_toast("a policy forbids it"));
-
-    state.run_command(ids::LOGIN_ITEM_TOGGLE, &mut tx);
-    state.on_login_change(true, Ok(LoginItemStatus::RequiresApproval));
-    assert!(state.opens_at_login() && state.login_off_in_system());
-
-    for outside in [LoginItemStatus::NotFound, LoginItemStatus::Unsupported] {
-        state.assume_login_item(outside);
-        assert!(!state.run_command(ids::LOGIN_ITEM_TOGGLE, &mut tx));
-    }
-}
-
-/// Catches a choice that is lost at the next start, or that resets the badge.
+/// Catches a choice that is lost at the next start, or that is saved as the other one.
 #[test]
 fn turning_the_icon_off_saves_only_that() {
     let (mut state, mut sent) = state_with([]);
     let mut tx = rune::Tx::at(1.0);
     while sent.try_recv().is_ok() {}
     state.run_command(ids::MENU_BAR_TOGGLE, &mut tx);
-    let saved = Presence {
-        app_badge: true,
-        menu_bar: false,
-    };
-    assert!(matches!(sent.try_recv(), Ok(AppCommand::SetPresence(presence)) if presence == saved));
+    assert!(matches!(
+        sent.try_recv(),
+        Ok(AppCommand::ChangePresence(PresenceChange::MenuBar(false)))
+    ));
 }

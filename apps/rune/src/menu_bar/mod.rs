@@ -12,14 +12,16 @@ pub use model::MenuLine;
 pub(crate) use model::entries;
 
 use rune::{AppHandle, TrayEvent, Tx, WindowHandle};
-use tracing::{debug, error, info};
+use tracing::{error, info};
 use usine_rune_core::commands::{AppCommand, ServerPhase};
-use usine_rune_core::config::Presence;
+use usine_rune_core::config::{Presence, PresenceChange};
 
 use crate::commands::{CommandCall, ids};
 use crate::state::AppState;
+use crate::ui::overview_needs::asks_to_cancel_run_of;
 use crate::ui::shell;
 use icon::{Icon, Look};
+use window::Window;
 
 /// What the operator calls the place of the icon.
 pub(crate) const PLACE: &str = if cfg!(target_os = "macos") {
@@ -39,8 +41,11 @@ pub(crate) struct MenuBar {
     failed: bool,
     /// Without it, in tests, scenes, and headless runs, there is no icon.
     app: Option<AppHandle<AppState>>,
-    window: Option<WindowHandle>,
+    window: Option<Box<dyn Window>>,
+    /// The app hid the window behind its icon.
     window_hidden: bool,
+    /// What the system told last. It tells of a hide only later.
+    window_visible: bool,
     /// The question whether to quit is open.
     asks_to_quit: bool,
 }
@@ -55,6 +60,7 @@ impl Default for MenuBar {
             app: None,
             window: None,
             window_hidden: false,
+            window_visible: true,
             asks_to_quit: false,
         }
     }
@@ -62,10 +68,14 @@ impl Default for MenuBar {
 
 impl AppState {
     /// Takes the window, which carries the app badge, and the handle of the running app, which the
-    /// icon needs. Call on the UI thread.
+    /// icon, notifications, and **Open at login** need. Call on the UI thread.
     pub fn attach_window(&mut self, window: WindowHandle, app: Option<AppHandle<AppState>>) {
         self.show_badge_on(window.clone());
-        self.menu_bar.window = Some(window);
+        self.menu_bar.window = Some(Box::new(window));
+        if let Some(app) = &app {
+            self.post_to_system();
+            self.ask_system_about_login(app.clone());
+        }
         self.menu_bar.app = app;
         self.sync_presence();
         self.read_login_item();
@@ -84,7 +94,8 @@ impl AppState {
         self.menu_bar.failed = false;
         info!(on = self.menu_bar.on, "Switched the {PLACE} icon");
         self.sync_presence();
-        self.save_presence();
+        let change = PresenceChange::MenuBar(self.menu_bar.on);
+        self.send(AppCommand::ChangePresence(change));
     }
 
     /// Whether the system shows the icon. `None` while it is off or the system didn't answer yet.
@@ -96,13 +107,6 @@ impl AppState {
     /// as soon as its taskbar is back.
     pub(crate) fn lacks_system_tray(&self) -> bool {
         !cfg!(target_os = "windows") && self.icon_shown() == Some(false)
-    }
-
-    pub(crate) fn save_presence(&mut self) {
-        self.send(AppCommand::SetPresence(Presence {
-            app_badge: self.app_badge_on(),
-            menu_bar: self.menu_bar.on,
-        }));
     }
 
     pub(crate) fn show_presence(&mut self, presence: Presence) {
@@ -185,7 +189,8 @@ impl AppState {
     }
 
     /// Runs the command of a menu item. All but two act in the window, so it shows first, without
-    /// a dialog over the page that the command opens.
+    /// a dialog over the page that the command opens. An approval shows it only for the question
+    /// that holds the approval back.
     fn pick(&mut self, id: &str, tx: &mut Tx) {
         let call = CommandCall::from(id);
         info!(command = %call, "Picked in the {PLACE} menu");
@@ -195,8 +200,13 @@ impl AppState {
                 shell::make_room_for_dialog(self);
             }
         }
+        let entry = call.target.as_deref();
+        if call.id == ids::NEED_APPROVE && entry.is_some_and(|e| asks_to_cancel_run_of(self, e)) {
+            info!("Showing the window: it asks whether to cancel the run");
+            self.show_window(None);
+        }
         if !self.run_command(call, tx) {
-            debug!(id, "The picked command did nothing");
+            info!(id, "The picked command did nothing");
         }
     }
 

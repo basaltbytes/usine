@@ -253,6 +253,7 @@ pub struct AppState {
     dock_badge: dock_badge::DockBadge,
     pub(crate) menu_bar: crate::menu_bar::MenuBar,
     login_item: login_item::LoginItem,
+    notifier: toasts_notify::Notifier,
     pub dismissed_expanded: bool,
     pub tray_dismissed_expanded: bool,
     pub live_clocks: LiveClockStore,

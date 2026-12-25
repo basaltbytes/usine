@@ -149,7 +149,7 @@ mod tests {
     use rune::{Key, KeyEvent, Runtime};
     use serde_json::{Value, json};
     use usine_rune_core::commands::{AppCommand, BackendEvent};
-    use usine_rune_core::config::{OperatorConfig, Presence};
+    use usine_rune_core::config::{OperatorConfig, Presence, PresenceChange};
 
     use crate::menu_bar::PLACE;
     use crate::registry::Owner;
@@ -281,10 +281,7 @@ mod tests {
         let mut sent = std::iter::from_fn(|| rx.try_recv().ok());
         assert!(sent.any(|command| matches!(
             command,
-            AppCommand::SetPresence(Presence {
-                app_badge: false,
-                menu_bar: true
-            })
+            AppCommand::ChangePresence(PresenceChange::AppBadge(false))
         )));
 
         for app_badge in [true, false] {
@@ -444,6 +441,8 @@ mod tests {
             rt.state.assume_menu_bar(shown);
             frame(&mut rt);
             let row = accessibility_node(&rt, "app-settings-menu-bar").to_string();
+            // Windows shows the icon as soon as its taskbar is back.
+            let line = line && !cfg!(target_os = "windows");
             assert_eq!(row.contains("no system tray"), line, "{row}");
         }
     }

@@ -77,23 +77,34 @@ impl PageCommand {
     }
 }
 
-/// The handler of the one command that `call` names. Two that share an ID and a target can't be
-/// told apart, so neither runs. A dialog holds back the page under it.
-pub(super) fn handler(
+/// What the page does with a call that names its target.
+pub(super) enum Supplied {
+    Ready(Handler),
+    /// The page has the command and doesn't let it run: it is refused, [held](Takes::Held), or
+    /// two controls supply it.
+    Blocked,
+    Missing,
+}
+
+/// Finds the one command that `call` names. Two that share an ID and a target can't be told apart,
+/// so neither runs. A dialog holds back the page under it.
+pub(super) fn supplied(
     commands: &[PageCommand],
     call: &CommandCall,
     dialog_open: bool,
-) -> Option<Handler> {
+) -> Supplied {
     let shown = commands.iter().filter(|c| c.in_dialog == dialog_open);
     let mut named = shown.filter(|c| c.call.as_ref() == Some(call));
-    let command = named.next()?;
+    let Some(command) = named.next() else {
+        return Supplied::Missing;
+    };
     if named.next().is_some() {
         warn!(command = %call, "Two controls supply this command; running neither");
-        return None;
+        return Supplied::Blocked;
     }
     match &command.offer {
-        Offer::Ready(run) => Some(run.clone()),
-        Offer::Refused(_) | Offer::Held => None,
+        Offer::Ready(run) => Supplied::Ready(run.clone()),
+        Offer::Refused(_) | Offer::Held => Supplied::Blocked,
     }
 }
 

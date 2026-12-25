@@ -1,7 +1,7 @@
 use super::*;
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton, Takes};
-use crate::state::permission;
+use crate::state::{Route, permission};
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::with_shortcut_help;
 use crate::ui::stall::NoticeContext;
@@ -100,6 +100,20 @@ pub(crate) fn asks_to_confirm(state: &AppState) -> bool {
     let needs = state.overview.as_ref().map_or(&[][..], |o| o.needs_you());
     let mut asked = asked.into_iter().flatten();
     asked.any(|id| needs.iter().any(|need| asks_to_cancel(need, id)))
+}
+
+/// Whether the window asks whether to cancel the run of `entry`, or does so once it shows again.
+pub(crate) fn asks_to_cancel_run_of(state: &AppState, entry: &str) -> bool {
+    let on_overview = state.overview_confirm_cancel.as_deref();
+    let in_tray = state.tray_confirm_cancel.as_deref();
+    let asked = [
+        on_overview.filter(|_| state.route == Route::Overview),
+        in_tray.filter(|_| state.notification_tray_open),
+    ];
+    let mut asked = asked.into_iter().flatten();
+    state
+        .active_need(entry)
+        .is_some_and(|need| asked.any(|id| asks_to_cancel(need, id)))
 }
 
 fn asks_to_cancel(need: &NeedView, asked: &str) -> bool {

@@ -366,10 +366,7 @@ fn main() -> ExitCode {
         if gui_launch {
             let click_handle = app_handle.clone();
             rune_notify::on_click(move |click| {
-                click_handle.update(move |state, tx| {
-                    state.show_window(None);
-                    state.handle_notification_click(click, tx);
-                });
+                click_handle.update(move |state, tx| state.handle_notification_click(click, tx));
             });
         }
         let sink = Arc::new(RuneEventSink {

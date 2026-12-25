@@ -27,6 +27,15 @@ pub struct ToastPayload {
     pub(crate) clock_anchored: bool,
 }
 
+type Post = Box<dyn Fn(&rune_notify::Notification)>;
+
+/// Where system notifications go, and whether the operator would miss a toast.
+#[derive(Default)]
+pub(super) struct Notifier {
+    pub(super) post: Option<Post>,
+    pub(super) window_focused: bool,
+}
+
 impl AppState {
     pub fn push_toast(&mut self, title: impl Into<String>, is_error: bool) {
         let now = self.last_clock;
@@ -233,15 +242,22 @@ impl AppState {
 
     /// Posts system notifications while the operator is in another app.
     pub(super) fn post_notifications(&self, notifications: &[rune_notify::Notification]) {
-        if !self.is_scene_fixture
-            && !cfg!(test)
-            && !rune::is_headless()
-            && !rune_notify::app_focused()
-        {
-            for notification in notifications {
-                let _ = rune_notify::post(notification);
-            }
+        // `rune_notify::app_focused` never tells on Linux. A window can keep its focus when it hides.
+        let in_front = self.notifier.window_focused && !self.window_hidden();
+        if let Some(post) = self.notifier.post.as_ref().filter(|_| !in_front) {
+            notifications.iter().for_each(post);
         }
+    }
+
+    /// Hands the notifications of the running app to the system. A scene, a test, or a headless run
+    /// posts none.
+    pub(crate) fn post_to_system(&mut self) {
+        if self.is_scene_fixture {
+            return;
+        }
+        self.notifier.post = Some(Box::new(|notification| {
+            let _ = rune_notify::post(notification);
+        }));
     }
 
     fn record_notified_attention_id(&mut self, id: &str, active_needs: &[NeedView]) {
@@ -380,8 +396,9 @@ impl AppState {
         true
     }
 
-    /// Routes a native desktop notification click to the matching Task, Run, or Overview screen.
+    /// Shows the window on the Task, Run, or Overview screen that a clicked notification is about.
     pub fn handle_notification_click(&mut self, click: rune_notify::Click, tx: &mut Tx) {
+        self.show_window(None);
         let page = self.need_page(|key| click.get(key));
         self.open_from_outside(page, tx);
     }
