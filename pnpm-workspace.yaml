@@ -17,28 +17,28 @@ allowBuilds:
   workerd: false
 
 catalog:
-  "@changesets/cli": 3.1.0
+  "@changesets/cli": 3.2.0
   "@effect/platform-node": 4.1.7
   "@effect/platform-node-shared": 4.1.7
   "@effect/sql-sqlite-node": 4.1.7
   "@effect/tsgo": 0.74.1
   "@effect/vitest": 4.1.7
   "@formatjs/icu-messageformat-parser": 3.5.23
-  "@oxlint/plugins": 1.97.0
-  "@stryker-mutator/core": 10.1.1
-  "@stryker-mutator/vitest-runner": 10.1.1
-  "@types/node": 26.6.11
+  "@oxlint/plugins": 1.99.0
+  "@stryker-mutator/core": 10.2.0
+  "@stryker-mutator/vitest-runner": 10.2.0
+  "@types/node": 26.6.12
   "@vitest/browser-playwright": 5.1.2
   drizzle-kit: 1.0.0-rc.6
   drizzle-orm: 1.0.0-rc.6
   effect: 4.1.7
-  intl-messageformat: 12.2.1
-  knip: 6.53.0
-  oxfmt: 0.82.0
-  oxlint: 1.97.0
-  oxlint-tsgolint: 7.0.2009
-  turbo: 2.11.14
-  typescript: 7.0.2
+  intl-messageformat: 13.0.0
+  knip: 6.57.0
+  oxfmt: 0.84.0
+  oxlint: 1.99.0
+  oxlint-tsgolint: 7.1.2000
+  turbo: 2.11.17
+  typescript: 7.1.2
   vitest: 5.1.2
 
 catalogs:
