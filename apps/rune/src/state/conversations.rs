@@ -396,9 +396,11 @@ impl AppState {
             self.conversation_ui.new_error = None;
             self.conversation_ui.selected_scope = None;
             self.conversation_ui.new_files = Default::default();
+            self.forget_new_place();
             self.new_conversation_input = TextEdit::default();
         }
         self.new_conversation_input.focused = true;
+        self.check_agents();
         if in_panel {
             self.conversation_panel.open = true;
             self.conversation_panel.view = ConversationPanelView::New;
@@ -511,6 +513,7 @@ impl AppState {
             .thread_error
             .take_if(|(failed, _)| *failed == cid);
         self.conversation_ui.reconcile_post(&conv);
+        self.settle_place(&conv);
 
         for req in &conv.requests {
             if !req.is_waiting() {
@@ -579,6 +582,7 @@ impl AppState {
             ConversationCreateOrigin::Page | ConversationCreateOrigin::Panel
         ) {
             self.conversation_ui.new_files = Default::default();
+            self.forget_new_place();
         }
         match origin {
             ConversationCreateOrigin::TaskReview(request) => {

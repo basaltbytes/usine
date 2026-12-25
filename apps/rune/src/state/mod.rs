@@ -4,6 +4,7 @@ mod app;
 mod attachments;
 mod attention;
 mod board;
+mod computers;
 mod conversations;
 mod destination;
 mod dock_badge;
@@ -64,6 +65,8 @@ pub use board::{
     FoldedLaneState, IssueDraft, IssueMenu, IssuePhase, LanePage, TaskRunHistoryCache,
     TrackedBoardMove,
 };
+pub(crate) use computers::{AGENTS, INSTANCE};
+pub use computers::{AgentHelp, ComputersState, ControlHost, PlaceControl, PlaceOption};
 pub use conversations::{
     ConversationFilter, ConversationList, ConversationMenu, ConversationPanelState,
     ConversationPanelView, ConversationUiState, ScopeFilter,
@@ -215,6 +218,7 @@ pub struct AppState {
     pub conversation_events: HashMap<String, Vec<ConversationEventEntry>>,
     pub conversation_panel: ConversationPanelState,
     pub conversation_ui: ConversationUiState,
+    pub computers: ComputersState,
     pub composer_input: TextEdit,
     pub new_conversation_input: TextEdit,
     pub creating_conversation: bool,

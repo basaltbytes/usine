@@ -155,11 +155,13 @@ fn mount_shell_dialogs(state: &AppState, overlays: &mut Vec<El>) {
     connections::mount_connections_modal(state, theme, overlays);
     updates::mount_updates_modal(state, theme, overlays);
     app_settings::mount(state, theme, overlays);
+    conversations::runs_on::mount_menu(state, theme, overlays);
     sidebar::mount_account_menu(state, theme, overlays);
     conversations::menu::mount_menu(state, theme, overlays);
     dialogs::mount_sign_out_dialog(state, theme, overlays);
     dialogs::mount_entity_leave_guard_dialog(state, theme, overlays);
     loops::mount_leave_guard_dialog(state, theme, overlays);
+    dialogs::mount_quit_dialog(state, theme, overlays);
 }
 
 fn split_view(
@@ -235,6 +237,7 @@ pub(crate) fn dialog_open(state: &AppState) -> bool {
         || state.updates_modal_open
         || app_settings::is_open(state)
         || state.sign_out_confirm_open
+        || state.computers.quit_asked
         || dialog_blocks_palette(state)
 }
 
@@ -253,6 +256,10 @@ pub(crate) fn dialog_blocks_palette(state: &AppState) -> bool {
 }
 
 fn dismiss_shell_dialog(state: &mut AppState) -> bool {
+    if state.computers.quit_asked {
+        state.computers.quit_asked = false;
+        return true;
+    }
     if let Some(slot) = state.held_editor() {
         state.editor_mut(slot).leave_guard = None;
         return true;

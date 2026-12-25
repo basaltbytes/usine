@@ -940,20 +940,14 @@ fn a_turn_that_waits_for_a_computer_says_so_and_can_be_canceled() {
     let shown = |rt: &Runtime<AppState>| {
         rt.elements()
             .into_iter()
-            .filter(|el| el.text.as_deref() == Some("Waiting for MacBook Pro to connect"))
+            .filter(|el| el.text.as_deref() == Some("Waiting for MacBook Pro to connect."))
             .count()
     };
     assert_eq!(shown(&rt), 1, "the thread says it under the turn");
 
-    for key in ["turn-cancel-turn-2", "turn-confirm-cancel-turn-2"] {
-        let Some((x, y)) = rt.find(key) else {
-            panic!("a waiting turn has {key}");
-        };
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
-    }
+    rt.click("turn-cancel-turn-2");
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
     let canceled = std::iter::from_fn(|| commands.try_recv().ok()).any(|command| {
         matches!(
             command,

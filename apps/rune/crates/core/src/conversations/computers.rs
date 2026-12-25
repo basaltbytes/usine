@@ -48,19 +48,22 @@ pub enum Sentence {
     AgentCodex,
 }
 
-static SENTENCES: LazyLock<HashMap<Sentence, String>> = LazyLock::new(|| {
+#[derive(Default, Deserialize)]
+struct Sentences(HashMap<Sentence, String>);
+
+static SENTENCES: LazyLock<Sentences> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
         "../../../../../../packages/api/src/computer/sentences.json"
     ))
     .unwrap_or_else(|error| {
         tracing::error!(%error, "The sentences about computers can't be read");
-        HashMap::new()
+        Sentences::default()
     })
 });
 
 impl Sentence {
     pub fn text(self) -> &'static str {
-        SENTENCES.get(&self).map_or("", String::as_str)
+        SENTENCES.0.get(&self).map_or("", String::as_str)
     }
 
     /// Returns the sentence with each `{name}` of `values` in place.
@@ -469,7 +472,7 @@ mod tests {
             "../../../../../../packages/api/src/computer/sentences.json"
         ))
         .expect("catalog");
-        assert_eq!(SENTENCES.len(), raw.len());
+        assert_eq!(SENTENCES.0.len(), raw.len());
         assert_eq!(Sentence::AgentCodex as usize + 1, raw.len());
     }
 

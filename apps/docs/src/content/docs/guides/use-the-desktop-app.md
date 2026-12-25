@@ -163,7 +163,7 @@ The sidebar lists the connected instance as a tree:
 
 Select the arrow beside **Running**, **Conversations**, a project, **Agents**, or **Workers** to fold or unfold it. With the keyboard, press **Tab** to reach a row, **Left arrow** to fold it, and **Right arrow** to unfold it. The app saves what you folded in `usine-rune/config.json`.
 
-Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Settings…** on macOS and Windows, **Updates…**, or **Sign out**.
+Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Settings…**, **Updates…**, or **Sign out**.
 
 ### Archive and filter conversations
 
@@ -194,11 +194,13 @@ While the instance is connected, the app's icon in the macOS Dock or on the Wind
 
 ### Change app settings
 
-On macOS and Windows, the app has settings of its own. They apply only to the app on this computer, unlike the settings in **Instance > Settings**, which every member shares.
+The app has settings of its own. They apply only to the app on this computer, unlike the settings in **Instance > Settings**, which every member shares.
 
-To open them, select your account at the bottom of the sidebar and choose **Settings…**, or press **Command+,** on macOS or **Ctrl+,** on Windows. The shortcut also works before you sign in.
+To open them, select your account at the bottom of the sidebar and choose **Settings…**, or press **Command+,** on macOS or **Ctrl+,** on Windows and Linux. On macOS and Windows, the shortcut also works before you sign in.
 
-**Show a badge on usine's icon** shows the number of entries that need you on the app's icon. It is on by default, and a change applies at once. The app saves your choice as `app_badge` in `usine-rune/config.json`, as `true` or `false`.
+**Supervisor** sets up this computer for your conversations. See [Run conversations on this computer](#run-conversations-on-this-computer).
+
+On macOS and Windows, **Show a badge on usine's icon** shows the number of entries that need you on the app's icon. It is on by default, and a change applies at once. The app saves your choice as `app_badge` in `usine-rune/config.json`, as `true` or `false`.
 
 ### Edit an agent or worker beside its settings
 
@@ -349,7 +351,7 @@ These commands work on any page where they apply:
 | `tray.toggle` | Show or hide the **Needs attention** list in the toolbar | None |
 | `browser.open` | Open the web interface in your browser | None |
 | `connections.open` | Open **Connections…** | None |
-| `settings.open` | Open the [settings of the app](#change-app-settings), on macOS and Windows | `mod+,` |
+| `settings.open` | Open the [settings of the app](#change-app-settings) | `mod+,` |
 | `app-badge.toggle` | Show or hide the badge on the app's icon, on macOS and Windows | None |
 | `updates.open` | Open **Updates…** | None |
 | `account.sign-out` | Sign out, after a confirmation | None |
@@ -376,6 +378,18 @@ These commands work on any page where they apply:
 | `conversation.toggle-filter:unread`, `conversation.toggle-filter:archived` | Turn a filter of the conversations on or off | None |
 | `conversation.clear-filters` | Turn off every filter of the conversations | None |
 | `conversation.filter-project:all`, `conversation.filter-project:instance`, `conversation.filter-project:<project>` | List the conversations of every scope, of the instance, or of a project. For a project whose ID is `all` or `instance`, use `project:all` or `project:instance` as the target. | None |
+| `conversation.run-on:instance`, `conversation.run-on:<computer ID>` | Choose [where the open conversation runs](#choose-where-a-conversation-runs) | None |
+| `conversation.set-agent:<agent>`, `conversation.set-model:<model>`, `conversation.set-effort:<effort>` | Choose the agent (`claude` or `codex`), model, or effort of the open conversation on a computer | None |
+| `turn.run-on-instance[:<turn ID>]`, `turn.try-again[:<turn ID>]`, `turn.cancel[:<turn ID>]` | Run a message that waits or failed on the instance, send it again, or cancel one that waits. Without an ID, the command acts on the latest one. | None |
+| `computer.toggle` | Turn **Run my conversations on this computer** on or off | None |
+| `computer.decline` | Answer **Not now** to the offer to use this computer | None |
+| `computer.check` | Check the agents on this computer again | None |
+| `computer.set-agent:<agent>`, `computer.set-model:<model>`, `computer.set-effort:<effort>` | Choose the defaults for new conversations on this computer | None |
+| `computer.save-name`, `computer.save-path:<agent>` | Save the name of this computer, or the path of an agent, that you typed in **Settings…** | None |
+| `computer.sign-in:<agent>`, `computer.cancel-sign-in` | Sign in to an agent on this computer, or cancel the sign-in | None |
+| `computer.install:<agent>`, `computer.terminal-sign-in:<agent>` | Show or hide the command that installs an agent or signs in to it | None |
+| `computer.copy-command:<agent>`, `computer.open-install-page:<agent>` | Copy the command that installs, updates, or signs in to an agent, or open the page about its installation | None |
+| `computer.remove:<computer ID>` | Remove one of your computers from the instance, after a confirmation | None |
 | `history.open:<kind>/<identifier>@<project>`, such as `history.open:loop/core/implement@core` | Open the history of a loop or of another entity in a project | None |
 | `history.open:<kind>/<identifier>`, such as `history.open:agent/<agent>` or `history.open:worker/<worker>` | Open the history of an entity in the instance. If the identifier contains `@`, end the target with another `@`. | None |
 | `sidebar.fold:<group>`, `sidebar.unfold:<group>` | Fold or unfold a sidebar group: `running`, `conversations`, `agents`, `workers`, or `project:<project>` | None |
@@ -441,9 +455,9 @@ This table lists the entries in their default order:
 | `inspector.agent` | `model-warning`, `execution`, `used-by`, `history`, `delete` |
 | `inspector.worker` | `settings`, `logins`, `history`, `delete` |
 | `overview` | `statistics`, `no-projects`, `needs-attention`, `running`, `stalled`, `recent-runs`, `workers` |
-| `app_settings` | `app-badge` |
+| `app_settings` | `app-badge`, `supervisor` |
 
-Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, `usage` shows while a run is running, `model-warning` shows while no connected worker offers the agent's model, `app-badge` shows on macOS and Windows, and `instance` shows only the pages that you can open.
+Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, `usage` shows while a run is running, `model-warning` shows while no connected worker offers the agent's model, `app-badge` shows on macOS and Windows, `supervisor` shows while you're signed in and conversations are available, and `instance` shows only the pages that you can open.
 
 The `app_settings` key arranges the rows of **Settings…** in the account menu. If the list leaves no row to show, the app doesn't offer **Settings…**.
 
@@ -527,6 +541,48 @@ While the supervisor replies, the status shows the latest reasoning line the har
 The header shows cumulative token usage, reported cost, and the change since the preceding usage report. Select the token count for a breakdown. When the harness reports context usage, hover over **Context window** to see how many tokens the latest request used and the window size.
 
 The unread count refreshes when the desktop window regains focus, including after you read a thread in the web UI. For more about access, file limits, and permission requests, see [Ask the supervisor](/guides/ask-the-supervisor/).
+
+## Run conversations on this computer
+
+When you're connected to a remote instance, the supervisor can run on your computer, with your own Claude Code or Codex sign-in. The instance keeps the conversations and runs the tools. See [Run the supervisor on your computer](/guides/run-the-supervisor-on-your-computer/) for the requirements and for what an agent can do on your computer. On a local connection, **Supervisor** says **Conversations already run on this computer.**
+
+### Set up this computer
+
+1. Select your account at the bottom of the sidebar, choose **Settings…**, and go to **Supervisor**.
+2. Under **This computer**, check the row of **Claude Code** or **Codex**. If it says **Signed in**, such as **Signed in · Claude Max**, continue with the next step. Otherwise, fix what the row says:
+   - **Not installed**: select **Install**, run the command in a terminal, and select **Check again**.
+   - **Not signed in**: select **Sign in** and finish in your browser. The row shows **Waiting for sign-in…** until you do. To use a terminal instead, select **Sign in from a terminal**, run the command, and select **Check again**.
+   - **Update required**: the row shows the version that you have and the lowest version that works. Run the command and select **Check again**.
+3. Turn on **Run my conversations on this computer**.
+
+Your computer runs your conversations while the app is open. When you quit, conversations on this computer wait until you open the app again. If a conversation is running, the app asks first: **Quit** stops it, and **Keep running** returns to the app.
+
+The first time you start a conversation with a signed-in agent while the switch is off, the app asks whether to run your conversations with it. Select **Use this computer** to turn the switch on, or **Not now**. After you answer, the app doesn't ask again.
+
+**Supervisor** also has these settings:
+
+- **Name** is what the instance and your other apps call this computer.
+- **Path** is the program to run for an agent. Leave it empty to use the one that your login shell finds.
+- **Agent**, **Model**, and **Effort** are the defaults for new conversations. The models come from the agent's own list.
+- **Computers** lists all of your computers on this instance, with **Connected** or the time each was last seen. **Remove** takes a computer off the list and stops its connection.
+
+If the app and the instance have versions that don't work together, **Supervisor** says which one to update.
+
+The app saves the switch, the name, and the defaults for each connection as `computer`, in its entry under `connections` in `usine-rune/config.json`. It saves the paths for all connections as `harnesses.claude.path` and `harnesses.codex.path`.
+
+### Choose where a conversation runs
+
+Select **Runs on** below the message box, and choose **Instance**, **This computer**, or another of your computers. The line under each place names the agent and sign-in that it uses, or says why it can't run your message, such as **Not connected**. On a computer, you can also choose the agent, model, and effort.
+
+A new conversation starts on **This computer** when the switch is on and an agent is signed in, and otherwise on **Instance**. A conversation keeps its place until you choose another one.
+
+Under each answer, a line says where it ran, such as **Ran on MacBook Pro · Claude Max** or **Ran on the instance**. When an answer can't run or doesn't finish, the conversation says why:
+
+- **Waiting for MacBook Pro to connect.** The message runs when the computer connects. Select **Run on the instance** to run it there now, or **Cancel**.
+- **MacBook Pro disconnected before the answer was complete.** Select **Try again** to send the message again.
+- **Usage limit reached. Resets at 3:45 PM.** Select **Try again** after the limit resets, or **Run on the instance**.
+
+You see **Try again** and **Run on the instance** only for your own messages, and **Run on the instance** only when the instance has a supervisor that you can use.
 
 ## Create a GitHub issue
 

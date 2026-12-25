@@ -4,6 +4,8 @@
 use rune::{Cursor, El, Tx, col};
 use rune_kit::{Dialog, Switch};
 
+pub(crate) mod computer;
+
 use crate::commands::{CommandId, ids};
 use crate::slots::Entry;
 use crate::state::AppState;
@@ -16,13 +18,18 @@ pub(crate) fn entries() -> Vec<Entry<El>> {
         Entry::new("app-badge", |s| {
             switch_row(
                 "Show a badge on usine's icon",
+                None,
                 s.app_badge_on(),
                 ids::APP_BADGE_TOGGLE,
+                true,
                 &s.theme,
             )
         })
         .at(10)
         .visible(AppState::supports_app_badge),
+        Entry::new("supervisor", computer::section)
+            .at(20)
+            .visible(computer::is_available),
     ]
 }
 
@@ -44,6 +51,9 @@ pub(crate) fn close_without_rows(state: &mut AppState) {
 pub(crate) fn open(state: &mut AppState) {
     shell::make_room_for_dialog(state);
     state.app_settings_open = true;
+    state.computers.removing = None;
+    state.computers.help = None;
+    state.check_agents();
 }
 
 pub(crate) fn mount(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
@@ -62,8 +72,16 @@ pub(crate) fn mount(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>
         .mount(theme, overlays);
 }
 
-/// A row whose switch runs `command`. A press anywhere on the row moves the switch.
-fn switch_row(label: &str, on: bool, command: CommandId, theme: &UsineTheme) -> El {
+/// A row whose switch runs `command`. A press anywhere on the row moves the switch. The dialog
+/// opens with the focus on the `first` switch, and not on its close button.
+fn switch_row(
+    label: &str,
+    hint: Option<&str>,
+    on: bool,
+    command: CommandId,
+    first: bool,
+    theme: &UsineTheme,
+) -> El {
     let toggle = move |s: &mut AppState, tx: &mut Tx| {
         s.run_command(command.clone(), tx);
     };
@@ -71,10 +89,9 @@ fn switch_row(label: &str, on: bool, command: CommandId, theme: &UsineTheme) -> 
         .label(label)
         .hide_label()
         .on_toggle_tx(toggle.clone())
-        .build(&theme.kit)
-        // The dialog's close button comes first, and the dialog opens on its first switch.
-        .autofocus();
-    field_row(label, None, switch, theme)
+        .build(&theme.kit);
+    let switch = if first { switch.autofocus() } else { switch };
+    field_row(label, hint, switch, theme)
         .cursor(Cursor::Pointer)
         .on_press_tx(toggle)
         // The switch is the one control that the keyboard and assistive technology reach.

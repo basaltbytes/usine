@@ -5,15 +5,17 @@ description: Connect your computer to an instance, and run your supervisor turns
 
 Run your supervisor turns on your own computer, with the Claude Code or Codex that you use there. The instance keeps the conversation and runs the tools. Your computer runs the harness, and your sign-in never leaves it.
 
+The desktop app sets this up for you: see [Run conversations on this computer](/guides/use-the-desktop-app/#run-conversations-on-this-computer). You can then use the computer from the desktop app and from the [web UI](/guides/open-the-web-ui/#choose-where-a-conversation-runs) while the desktop app is open. To connect a computer without the app, such as a server, follow the steps on this page.
+
 ## Prerequisites
 
 - Project operator access or higher in the conversation's scope. Unlike a supervisor on the instance's host, a turn on your computer doesn't need instance admin access.
 - Claude Code 2.1.311 or later, or Codex 0.164.0 or later, installed and signed in on your computer. Pi and OpenCode run only on the instance.
 - For Codex, a sign-in that Codex keeps in a file, which is its default. usine can't use one in the system keychain. If you set `cli_auth_credentials_store` to `keyring` or `auto`, set it to `file` in the `config.toml` of Codex and run `codex login` again.
-- The `usine` command from `@usine/server` on your computer, and HTTPS access to the instance.
-- A [device token](/guides/create-a-device-token/) of your own, with all of your access. The instance refuses a token with narrower scopes or with a list of **Operations**, because your turns run with your full access. If the instance's plugins have operations that you can call, the token must list all of them too. A token from `usine sign-in` lists none: open **Tokens**, select **Edit scopes**, and pick them under **Plugin operations**.
+- HTTPS access to the instance. Without the desktop app, also the `usine` command from `@usine/server` on your computer.
+- Without the desktop app, a [device token](/guides/create-a-device-token/) of your own, with all of your access. The instance refuses a token with narrower scopes or with a list of **Operations**, because your turns run with your full access. If the instance's plugins have operations that you can call, the token must list all of them too. A token from `usine sign-in` lists none: open **Tokens**, select **Edit scopes**, and pick them under **Plugin operations**.
 
-## Connect your computer
+## Connect your computer from a terminal
 
 1. Sign in on your computer, and save the token that the command prints in your password manager:
 
@@ -44,7 +46,9 @@ For each harness, the answer says whether it's installed and signed in, its vers
 
 ## Run a conversation there
 
-Set `place` on a message, with the ID of your computer and the harness, model, and effort to run:
+In the desktop app or the web UI, choose the computer in **Runs on**, below the message box.
+
+In a script, set `place` on a message, with the ID of your computer and the harness, model, and effort to run:
 
 ```sh
 curl --fail-with-body https://usine.example.com/api/conversations \
@@ -75,7 +79,7 @@ Each turn records where it ran in `ranOn`: the place, the computer's name, the m
 
 ## If your computer isn't connected
 
-A turn for a computer that isn't connected waits, and the conversation's later messages queue behind it. It starts when the computer connects. A member who can post in the conversation can cancel it with **Cancel turn**, or move it to the instance:
+A turn for a computer that isn't connected waits, and the conversation's later messages queue behind it. It starts when the computer connects. A member who can post in the conversation can cancel it with **Cancel**. The member who posted the message can select **Run on the instance**. A script moves the turn with this request:
 
 ```sh
 curl --fail-with-body -X POST \
@@ -87,7 +91,7 @@ The move needs a supervisor on the instance, and a member who can post there. Th
 
 A turn also waits when your computer already runs 16 turns. It starts when one of them ends.
 
-If the computer disconnects during a turn, the harness stops and the turn fails with `<computer> disconnected before the answer was complete.` Post the message again to run it again. If your plan reaches its usage limit, the turn fails with the harness's message and the time that the limit resets. A turn fails too when your computer needs more than 10 minutes to get ready for it, downloads included.
+If the computer disconnects during a turn, the harness stops and the turn fails with `<computer> disconnected before the answer was complete.` Select **Try again** to send the message again. If your plan reaches its usage limit, the turn fails with the time that the limit resets. A turn fails too when your computer needs more than 10 minutes to get ready for it, downloads included.
 
 ## What the harness can do on your computer
 
@@ -116,4 +120,4 @@ usine doesn't read, copy, or send your sign-in. The harness reads it, and refres
 
 ## Stop using a computer
 
-Stop the command with Ctrl+C. To also remove the computer from the instance, send `DELETE /api/computers/<computer ID>` with a token that has all of your access. Revoking the token on **Tokens** closes the connection too.
+Stop the command with Ctrl+C. To also remove the computer from the instance, select **Remove** beside it on **Settings > Supervisor** in the web UI, or under **Supervisor** in the desktop app's **Settings…**. A script sends `DELETE /api/computers/<computer ID>` with a token that has all of your access. Revoking the token on **Tokens** closes the connection too.

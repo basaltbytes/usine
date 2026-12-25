@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use rune::{
-    App, AppHandle, AppSpec, Chrome, ColorScheme, FontSmoothing, ImageCache, QuitCleanup, Tx, Waker,
+    App, AppHandle, AppSpec, Chrome, ColorScheme, FontSmoothing, ImageCache, QuitCleanup,
+    QuitReason, QuitResponse, Tx, Waker,
 };
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
@@ -389,6 +390,14 @@ fn main() -> ExitCode {
             state.attach_window(window);
             state.set_cmd_tx(cmd_tx);
         });
+    })
+    .on_quit_request_with_reason(|state, reason, _| {
+        // The system ends the session whatever the app answers.
+        if reason == QuitReason::SessionEnd || state.can_quit() {
+            QuitResponse::Quit
+        } else {
+            QuitResponse::Defer
+        }
     })
     .on_quit(|state, _| state.remember_run())
     .on_quit_cleanup(Duration::from_secs(9), handle_quit_cleanup)

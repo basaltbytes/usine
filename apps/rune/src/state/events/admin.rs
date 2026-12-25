@@ -1,10 +1,10 @@
-//! Backend event reducers for workers, members, server upgrades, supervisor access, and tokens.
+//! Backend event reducers for the session, workers, members, server upgrades, supervisor access, and tokens.
 
 use rune::TextEdit;
 use usine_rune_core::api::types::{
-    CreatedTokenResponse, GitHubIdentityView, InstanceTokenView, MemberView, Message,
-    PluginPreflightView, PluginsView, StandingGrantView, StandingGrantsView, SupervisorActionsView,
-    UpgradeView, WorkerPreflightView, WorkersResponse,
+    AuthSessionResponse, CreatedTokenResponse, GitHubIdentityView, InstanceTokenView, MemberView,
+    Message, PluginPreflightView, PluginsView, StandingGrantView, StandingGrantsView,
+    SupervisorActionsView, UpgradeView, WorkerPreflightView, WorkersResponse,
 };
 
 use crate::state::{AppState, Route, SetupRead};
@@ -12,6 +12,23 @@ use usine_rune_core::api::types::{ProviderStatusView, SetupStateView};
 use usine_rune_core::commands::{AppCommand, SetupManifestState};
 
 impl AppState {
+    pub(super) fn on_session_loaded(&mut self, session: AuthSessionResponse) {
+        self.upgrade_ui.can_check = session
+            .can
+            .as_ref()
+            .is_some_and(|can| can.check_upgrade.allowed);
+        self.session_can = session.can;
+        self.session_permissions = session.permissions;
+        self.session_operations = session.operations;
+        self.session_loaded = true;
+        self.signed_out = false;
+        self.set_member(session.member.as_ref().map(|member| member.id));
+        self.server.member_login = session.member.map(|member| member.login);
+        if self.configuration.is_none() {
+            self.load_sidebar_configuration();
+        }
+    }
+
     pub(super) fn on_setup_manifest_changed(
         &mut self,
         state: SetupManifestState,

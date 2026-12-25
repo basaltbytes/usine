@@ -583,6 +583,7 @@ fn drawer_steer_hides_without_conversations_and_sends_anchored_conversation_when
                 ref body,
                 origin: ConversationCreateOrigin::RunDrawer,
                 ref uploads,
+                place: _,
             } if proj == "core"
                 && uploads[0].name == "trace.txt"
                 && title == "core/implement run on #142"

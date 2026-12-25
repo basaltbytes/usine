@@ -4,7 +4,7 @@ use crate::ui::components::Callout;
 use chrono::Utc;
 use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, icon, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, ScrollBar, TextArea};
-use usine_rune_core::api::types::{ConversationView, draft_text};
+use usine_rune_core::api::types::{ConversationView, PlaceChoice, draft_text};
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 use usine_rune_core::conversations::PendingMessage;
 
@@ -33,14 +33,16 @@ pub fn setup_required_card(reason: &str, theme: &UsineTheme) -> El {
 fn panel_footer_el(
     state: &AppState,
     read_only_reason: Option<&str>,
+    place: &PlaceChoice,
     composer_child: El,
     in_panel: bool,
     theme: &UsineTheme,
 ) -> Option<El> {
     let status = state.conversation_status.as_ref();
-    let inner = if let Some(setup) = status.filter(|s| s.state == "setup-required") {
+    let refusing = status.filter(|_| !state.takes_messages(place));
+    let inner = if let Some(setup) = refusing.filter(|s| s.state == "setup-required") {
         setup_required_card(setup.reason.as_deref().unwrap_or(""), theme)
-    } else if let Some(refused) = read_only_reason.or_else(|| status?.refusal.as_deref()) {
+    } else if let Some(refused) = read_only_reason.or_else(|| refusing?.refusal.as_deref()) {
         text(refused.to_owned())
             .font(theme.kit.ty.ui)
             .color(theme.colors.text_muted)
@@ -251,7 +253,11 @@ pub fn new_conversation_view(
             "conv-new-input"
         });
 
-    let mut composer_col = col().w_full().gap(8.0);
+    let controls = super::runs_on::composer_row(state, &Composer::New, in_panel, theme);
+    let mut composer_col = col()
+        .w_full()
+        .gap(8.0)
+        .children(super::runs_on::offer(state, theme));
     if let Some((title, detail)) = &state.conversation_ui.new_error {
         composer_col = composer_col.child(
             Callout::danger()
@@ -263,7 +269,14 @@ pub fn new_conversation_view(
         );
     }
     composer_col = composer_col
-        .child(with_files(textarea, Composer::New, files, creating, theme))
+        .child(with_files(
+            textarea,
+            Composer::New,
+            files,
+            creating,
+            controls,
+            theme,
+        ))
         .child(crate::ui::transcript::composer::message_keys(theme));
 
     let mut root = col()
@@ -280,6 +293,7 @@ pub fn new_conversation_view(
         .children(fixed_header)
         .child(body_scroll);
 
+    let place = state.place_for(&Composer::New);
     let reason = if state.server.member_login.is_none() {
         Some("Read only. Posting needs a member sign-in".to_owned())
     } else if !has_choices {
@@ -287,7 +301,14 @@ pub fn new_conversation_view(
     } else {
         read_only_reason(state, selected_scope.as_deref())
     };
-    if let Some(footer) = panel_footer_el(state, reason.as_deref(), composer_col, in_panel, theme) {
+    if let Some(footer) = panel_footer_el(
+        state,
+        reason.as_deref(),
+        &place,
+        composer_col,
+        in_panel,
+        theme,
+    ) {
         root = root.child(footer);
     }
 
@@ -450,12 +471,16 @@ pub fn thread_composer_footer(
         }
     }
 
+    let place = state.place_for(&Composer::Reply(cid.clone()));
+    let controls =
+        super::runs_on::composer_row(state, &Composer::Reply(cid.clone()), in_panel, theme);
     composer_col = composer_col
         .child(with_files(
             textarea,
             Composer::Reply(cid),
             files,
             posting_in_flight,
+            controls,
             theme,
         ))
         .child(crate::ui::transcript::composer::message_keys(theme));
@@ -464,7 +489,14 @@ pub fn thread_composer_footer(
         composer_col = composer_col.child(meter);
     }
     let reason = read_only_reason(state, conv.conversation.project_scope());
-    panel_footer_el(state, reason.as_deref(), composer_col, in_panel, theme)
+    panel_footer_el(
+        state,
+        reason.as_deref(),
+        &place,
+        composer_col,
+        in_panel,
+        theme,
+    )
 }
 
 pub(crate) fn read_only_reason(state: &AppState, project: Option<&str>) -> Option<String> {
@@ -511,6 +543,7 @@ fn submit_new_conversation(state: &mut AppState, in_panel: bool) {
         anchor: None,
         body,
         uploads,
+        place: state.place_to_start(),
         origin,
     });
 }
@@ -562,6 +595,7 @@ fn submit_thread_message(state: &mut AppState, conversation_id: &str) {
         conversation_id: conversation_id.to_owned(),
         body,
         uploads,
+        place: state.place_to_reply(conversation_id),
     });
 }
 

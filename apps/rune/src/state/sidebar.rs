@@ -110,13 +110,6 @@ impl AppState {
         self.conversation_ui.selected_conversation_id.as_deref()
     }
 
-    /// Returns whether the supervisor accepts a new conversation.
-    pub fn can_start_conversation(&self) -> bool {
-        self.conversation_status
-            .as_ref()
-            .is_none_or(|status| status.state != "setup-required" && status.refusal.is_none())
-    }
-
     /// The composer for a new conversation, scoped to the project on screen when the member can
     /// post there.
     pub fn new_conversation(&self) -> Destination {

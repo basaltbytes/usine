@@ -138,6 +138,7 @@ impl AppState {
             conversation_events: HashMap::new(),
             conversation_panel: ConversationPanelState::default(),
             conversation_ui: ConversationUiState::default(),
+            computers: Default::default(),
             composer_input: TextEdit::default(),
             new_conversation_input: TextEdit::default(),
             creating_conversation: false,
@@ -258,6 +259,7 @@ impl AppState {
         self.conversation_events.clear();
         self.conversation_panel = ConversationPanelState::default();
         self.conversation_ui = ConversationUiState::default();
+        self.leave_computers();
         self.composer_input = TextEdit::default();
         self.new_conversation_input = TextEdit::default();
         self.creating_conversation = false;

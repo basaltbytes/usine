@@ -178,6 +178,7 @@ fn questions_share_one_task_conversation_and_failed_replies_keep_the_draft() {
         origin,
         body,
         uploads,
+        place: _,
     } = rx.try_recv().unwrap()
     else {
         panic!("expected first question")

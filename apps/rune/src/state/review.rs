@@ -385,6 +385,7 @@ impl AppState {
         if !self.can_ask_about_lines() {
             return;
         }
+        let place = self.default_place_to_start();
         let Some(project) = self.route.active_project() else {
             return;
         };
@@ -409,6 +410,7 @@ impl AppState {
                 body,
                 uploads: Default::default(),
                 review_request: Some(request),
+                place: None,
             }
         } else {
             AppCommand::CreateConversation {
@@ -422,6 +424,7 @@ impl AppState {
                 anchor: Some(task.anchor()),
                 body,
                 uploads: Default::default(),
+                place,
                 origin: ConversationCreateOrigin::TaskReview(request),
             }
         };

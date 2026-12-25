@@ -138,6 +138,8 @@ fn page_titles_actions_and_content_align_at_both_widths() {
                     | "conversations-read-only"
                     | "conversations-restarted"
                     | "conversations-waiting-computer"
+                    | "conversations-turn-waiting"
+                    | "conversations-usage-limit"
             );
             for title in &titles {
                 let x = main.rect[0] + 25.0 + (available - column) / 2.0;

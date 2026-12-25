@@ -1,0 +1,677 @@
+//! Where the member's conversations can run, and what the app shows about this computer.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
+
+use chrono::{DateTime, Local, TimeZone};
+use rune::TextEdit;
+use usine_rune_core::api::types::{
+    BrainSpec, ComputerView, ConversationView, HarnessReport, Place, PlaceChoice, TurnStateView,
+};
+use usine_rune_core::commands::{AppCommand, ComputerCommand, LinkState, ReadError, ThisComputer};
+use usine_rune_core::conversations::ConversationTurn;
+use usine_rune_core::conversations::computers::{
+    BrainWish, PlaceDetail, Sentence, TurnAction, TurnNotice, brain_on, computer_detail,
+    instance_detail, place_of, runnable_agents, turn_notice,
+};
+
+use super::{AppState, Composer, ConversationPanelView, Route};
+
+/// The agents that this computer can run conversations with, in the order the app shows them.
+pub(crate) const AGENTS: [&str; 2] = ["claude", "codex"];
+
+/// The instance among the places of [`AppState::places`].
+pub(crate) const INSTANCE: &str = "instance";
+
+/// One choice of a message's place, or of its agent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PlaceControl {
+    RunsOn,
+    Agent,
+    Model,
+    Effort,
+}
+
+/// Where a [`PlaceControl`] shows: under a composer, or with the defaults in Settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ControlHost {
+    Page,
+    Panel,
+    Settings,
+}
+
+/// What a row of an agent shows below itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AgentHelp {
+    Install,
+    Terminal,
+}
+
+/// A place that a message can run at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaceOption {
+    /// The computer's ID, or [`INSTANCE`].
+    pub id: String,
+    pub label: String,
+    pub detail: PlaceDetail,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ComputersState {
+    pub this: ThisComputer,
+    /// The ID of the signed-in member, whose computers these are.
+    member: Option<u64>,
+    /// The member's computers, empty until the instance answered.
+    pub listed: Vec<ComputerView>,
+    /// Whether the instance is from before conversations could run on a computer.
+    pub unsupported: bool,
+    pub error: Option<String>,
+    new_place: Option<PlaceChoice>,
+    /// The places that the member chose for a conversation and that no message carried yet.
+    places: HashMap<String, PlaceChoice>,
+    pub menu: Option<(ControlHost, PlaceControl)>,
+    /// The turns whose message is on its way again, or whose move to the instance is.
+    pub acting_turns: HashSet<String>,
+    pub turn_errors: HashMap<String, String>,
+    pub help: Option<(String, AgentHelp)>,
+    /// The computer whose removal waits for a confirmation.
+    pub removing: Option<String>,
+    pub name_input: TextEdit,
+    pub path_inputs: BTreeMap<String, TextEdit>,
+    /// Whether the app asks before it quits, because a conversation runs here.
+    pub quit_asked: bool,
+}
+
+impl ComputersState {
+    /// Forgets what belongs to the instance. This computer and its turns stay as they are.
+    fn leave_instance(&mut self) {
+        *self = Self {
+            this: std::mem::take(&mut self.this),
+            name_input: std::mem::take(&mut self.name_input),
+            path_inputs: std::mem::take(&mut self.path_inputs),
+            quit_asked: self.quit_asked,
+            ..Self::default()
+        };
+    }
+
+    pub fn report(&self, harness: &str) -> Option<&HarnessReport> {
+        let mut reports = self.this.reports().iter();
+        reports.find(|report| report.harness == harness)
+    }
+
+    /// Returns the path that `config.json` has for the binary of `harness`, or an empty text.
+    fn saved_path(&self, harness: &str) -> String {
+        let settings = self.this.harnesses.get(harness);
+        let path = settings.and_then(|settings| settings.path.as_ref());
+        path.map(|path| path.display().to_string())
+            .unwrap_or_default()
+    }
+
+    /// Whether the name in Settings isn't the one that this computer has.
+    pub(crate) fn has_new_name(&self) -> bool {
+        let typed = self.name_input.text.trim();
+        !typed.is_empty() && typed != self.this.name()
+    }
+
+    pub(crate) fn has_new_path(&self, harness: &str) -> bool {
+        let typed = self.path_inputs.get(harness);
+        typed.is_some_and(|typed| typed.text.trim() != self.saved_path(harness))
+    }
+
+    /// Shows the saved name and paths, except in a field that the member writes in.
+    fn sync_inputs(&mut self) {
+        if !self.name_input.focused && self.name_input.text != self.this.name() {
+            self.name_input = TextEdit::new(self.this.name().to_owned());
+        }
+        for harness in AGENTS {
+            let saved = self.saved_path(harness);
+            let input = self.path_inputs.entry(harness.to_owned()).or_default();
+            if !input.focused && input.text != saved {
+                *input = TextEdit::new(saved);
+            }
+        }
+    }
+
+    /// Returns this computer as the instance lists it.
+    fn registered(&self) -> Option<&ComputerView> {
+        self.listed
+            .iter()
+            .find(|computer| computer.id == self.this.id)
+    }
+
+    /// Returns the member's defaults on this computer, as far as an agent here has them.
+    pub(crate) fn defaults(&self) -> Option<BrainSpec> {
+        let settings = &self.this.settings;
+        let wish = BrainWish {
+            harness: settings.agent.as_deref(),
+            model: settings.model.as_deref(),
+            effort: settings.effort.as_deref(),
+        };
+        brain_on(self.own_agents(), wish)
+    }
+
+    /// Returns the agents here: what the last check found, or else what the instance has.
+    pub(crate) fn own_agents(&self) -> &[HarnessReport] {
+        match (&self.this.check.reports, self.registered()) {
+            (Some(reports), _) => reports,
+            (None, Some(computer)) => &computer.harnesses,
+            (None, None) => &[],
+        }
+    }
+}
+
+impl AppState {
+    /// Whether the open connection is one that this computer can run conversations for.
+    pub fn can_use_this_computer(&self) -> bool {
+        self.computers.this.connection_id.is_some() && !self.computers.unsupported
+    }
+
+    /// Whether the app offers, once, to run the member's conversations here.
+    pub fn offers_this_computer(&self) -> bool {
+        let this = &self.computers.this;
+        self.can_use_this_computer()
+            && !this.settings.enabled
+            && !this.settings.answered
+            && this.is_signed_in()
+    }
+
+    /// Asks for the state of the agents here, which starts their CLIs the first time.
+    pub(crate) fn check_agents(&self) {
+        if self.can_use_this_computer() {
+            self.send_computer(ComputerCommand::Check { again: false });
+        }
+    }
+
+    pub(crate) fn send_computer(&self, command: ComputerCommand) {
+        self.send(AppCommand::Computer(command));
+    }
+
+    pub(super) fn leave_computers(&mut self) {
+        self.computers.leave_instance();
+    }
+
+    pub(crate) fn set_member(&mut self, member: Option<u64>) {
+        self.computers.member = member;
+    }
+
+    pub(crate) fn on_this_computer_changed(&mut self, this: ThisComputer) {
+        self.computers.this = this;
+        self.computers.sync_inputs();
+        let signed_in = |report: Option<&HarnessReport>| report.is_some_and(|r| r.signed_in);
+        let computers = &self.computers;
+        // A panel that explains how to install or sign in has nothing left to say then.
+        let done = computers
+            .help
+            .as_ref()
+            .is_some_and(|(harness, help)| match help {
+                AgentHelp::Install => computers.report(harness).is_some_and(|r| r.found),
+                AgentHelp::Terminal => signed_in(computers.report(harness)),
+            });
+        if done {
+            self.computers.help = None;
+        }
+    }
+
+    pub(crate) fn on_computers_loaded(&mut self, result: Result<Vec<ComputerView>, ReadError>) {
+        let computers = &mut self.computers;
+        computers.unsupported = matches!(result, Err(ReadError::NotFound));
+        computers.error = None;
+        match result {
+            Ok(listed) => computers.listed = listed,
+            Err(ReadError::NotFound) => computers.listed.clear(),
+            // The list from the last read stays.
+            Err(ReadError::Failed(error)) => computers.error = Some(error),
+        }
+        let listed = |id: &str| computers.listed.iter().any(|computer| computer.id == id);
+        if computers.removing.as_deref().is_some_and(|id| !listed(id)) {
+            computers.removing = None;
+        }
+    }
+
+    pub(super) fn on_turn_action_finished(&mut self, turn_id: String, error: Option<String>) {
+        self.computers.acting_turns.remove(&turn_id);
+        match error {
+            Some(error) => self.computers.turn_errors.insert(turn_id, error),
+            None => self.computers.turn_errors.remove(&turn_id),
+        };
+    }
+
+    /// Returns the member's computers, this one first. It counts before the instance lists it.
+    fn member_computers(&self) -> Vec<ComputerView> {
+        let computers = &self.computers;
+        let mut all = Vec::new();
+        if self.can_use_this_computer() {
+            let this = &computers.this;
+            all.push(ComputerView {
+                id: this.id.clone(),
+                name: this.name().to_owned(),
+                connected: this.link == LinkState::Connected && computers.registered().is_some(),
+                last_seen: String::new(),
+                harnesses: match (computers.registered(), &this.check.reports) {
+                    // The instance runs a turn by the report that it has.
+                    (Some(listed), _) if this.link == LinkState::Connected => {
+                        listed.harnesses.clone()
+                    }
+                    (_, Some(reports)) => reports.clone(),
+                    (Some(listed), None) => listed.harnesses.clone(),
+                    (None, None) => Vec::new(),
+                },
+            });
+        }
+        let others = computers.listed.iter();
+        let first = all.first().map(|computer| computer.id.clone());
+        all.extend(
+            others
+                .filter(|computer| Some(&computer.id) != first.as_ref())
+                .cloned(),
+        );
+        all
+    }
+
+    fn computer(&self, id: &str) -> Option<ComputerView> {
+        let mut computers = self.member_computers().into_iter();
+        computers.find(|computer| computer.id == id)
+    }
+
+    /// Returns the name of the computer that the conversation of `composer` runs on, as it was
+    /// when the member chose it.
+    pub(crate) fn computer_name(&self, composer: &Composer) -> Option<String> {
+        let Composer::Reply(id) = composer else {
+            return None;
+        };
+        match &self.conversation(id)?.conversation.place {
+            Place::Instance => None,
+            Place::Computer { name, .. } => Some(name.clone()),
+        }
+    }
+
+    fn instance_place(&self) -> PlaceDetail {
+        instance_detail(self.conversation_status.as_ref())
+    }
+
+    /// Returns where a new conversation starts: on this computer once the member turned that on,
+    /// on the instance, or on a computer when only that can run it.
+    fn default_place(&self) -> PlaceChoice {
+        let computers = &self.computers;
+        if self.can_use_this_computer()
+            && computers.this.settings.enabled
+            && computers.registered().is_some()
+            && let Some(brain) = computers.defaults()
+        {
+            return PlaceChoice::Computer {
+                computer: computers.this.id.clone(),
+                brain,
+            };
+        }
+        if self.instance_place().available {
+            return PlaceChoice::Instance;
+        }
+        let place = |computer: ComputerView| {
+            let brain = brain_on(&computer.harnesses, BrainWish::default())?;
+            Some(PlaceChoice::Computer {
+                computer: computer.id,
+                brain,
+            })
+        };
+        let mut connected = self.member_computers().into_iter().filter(|c| c.connected);
+        connected.find_map(place).unwrap_or_default()
+    }
+
+    /// Returns where the conversation `view` runs this member's messages now.
+    fn current_place(&self, view: &ConversationView) -> PlaceChoice {
+        place_of(&view.conversation.place, self.computers.member)
+    }
+
+    /// Returns where the next message of `composer` runs.
+    pub fn place_for(&self, composer: &Composer) -> PlaceChoice {
+        let chosen = match composer {
+            Composer::Reply(id) => {
+                let chosen = self.computers.places.get(id).cloned();
+                chosen.or_else(|| Some(self.current_place(self.conversation(id)?)))
+            }
+            Composer::New | Composer::Steer(_) => self.computers.new_place.clone(),
+        };
+        match chosen {
+            // A conversation on an instance that can't run it goes on where it can run.
+            Some(place) if place.computer().is_some() || self.instance_place().available => place,
+            _ => self.default_place(),
+        }
+    }
+
+    pub(crate) fn conversation(&self, id: &str) -> Option<&ConversationView> {
+        let active = self.active_conversation.as_ref();
+        active.filter(|active| active.conversation.id == id)
+    }
+
+    /// Whether a message at `place` runs, now or once its computer connects.
+    pub(crate) fn takes_messages(&self, place: &PlaceChoice) -> bool {
+        place.computer().is_some() || self.instance_place().available
+    }
+
+    /// Returns whether the supervisor accepts a new conversation.
+    pub fn can_start_conversation(&self) -> bool {
+        self.conversation_status.is_none() || self.takes_messages(&self.default_place())
+    }
+
+    /// Returns the place that a new conversation tells the server. The server runs one without a
+    /// place on the instance, also one from before places.
+    pub(crate) fn place_to_start(&self) -> Option<PlaceChoice> {
+        let place = self.place_for(&Composer::New);
+        place.computer().is_some().then_some(place)
+    }
+
+    /// Returns the place of a conversation that starts beside a run or a task, without a choice.
+    pub(crate) fn default_place_to_start(&self) -> Option<PlaceChoice> {
+        let place = self.default_place();
+        place.computer().is_some().then_some(place)
+    }
+
+    /// Returns the place that a reply tells the server, or `None` to stay where the conversation is.
+    pub(crate) fn place_to_reply(&self, id: &str) -> Option<PlaceChoice> {
+        let place = self.place_for(&Composer::Reply(id.to_owned()));
+        let current = self.current_place(self.conversation(id)?);
+        (current != place).then_some(place)
+    }
+
+    pub(super) fn forget_new_place(&mut self) {
+        self.computers.new_place = None;
+    }
+
+    /// Forgets the choice for a conversation that runs there by now.
+    pub(super) fn settle_place(&mut self, view: &ConversationView) {
+        let id = &view.conversation.id;
+        if self.computers.places.get(id) == Some(&self.current_place(view)) {
+            self.computers.places.remove(id);
+        }
+    }
+
+    /// Returns the composer of the conversation on screen.
+    pub fn open_composer(&self) -> Option<Composer> {
+        if self.conversation_panel.open {
+            return match &self.conversation_panel.view {
+                ConversationPanelView::Inbox => None,
+                ConversationPanelView::New => Some(Composer::New),
+                ConversationPanelView::Thread(id) => Some(Composer::Reply(id.clone())),
+            };
+        }
+        if self.route != Route::Conversations {
+            return None;
+        }
+        Some(match self.page_conversation() {
+            Some(id) => Composer::Reply(id.to_owned()),
+            None => Composer::New,
+        })
+    }
+
+    /// Whether the member can choose where the messages of `composer` run.
+    pub(crate) fn can_choose_place(&self, composer: &Composer) -> bool {
+        let sending = match composer {
+            Composer::Reply(id) => self.conversation_ui.posting_pending.contains_key(id),
+            Composer::New | Composer::Steer(_) => self.conversation_ui.creating_pending.is_some(),
+        };
+        !sending && composer.can_post(self)
+    }
+
+    /// Returns the places of the **Runs on** control, or none for a member with only the instance.
+    pub fn places(&self, chosen: &PlaceChoice) -> Vec<PlaceOption> {
+        let computers = self.member_computers();
+        if computers.is_empty() {
+            return Vec::new();
+        }
+        let instance = PlaceOption {
+            id: INSTANCE.to_owned(),
+            label: Sentence::Instance.text().to_owned(),
+            detail: self.instance_place(),
+        };
+        let this = &self.computers.this.id;
+        let computers = computers.into_iter().map(|computer| {
+            let here = self.can_use_this_computer() && computer.id == *this;
+            let brain = chosen
+                .brain()
+                .filter(|_| chosen.computer() == Some(&computer.id));
+            PlaceOption {
+                detail: computer_detail(&computer, brain.map(|brain| brain.harness.as_str())),
+                label: if here {
+                    Sentence::ThisComputer.text().to_owned()
+                } else {
+                    computer.name
+                },
+                id: computer.id,
+            }
+        });
+        std::iter::once(instance).chain(computers).collect()
+    }
+
+    /// Returns the agents that can run a message at `place`.
+    pub(crate) fn agents_at(&self, place: &PlaceChoice) -> Vec<HarnessReport> {
+        let computer = place.computer().and_then(|id| self.computer(id));
+        let harnesses = computer.map(|computer| computer.harnesses);
+        let harnesses = harnesses.unwrap_or_default();
+        runnable_agents(&harnesses).cloned().collect()
+    }
+
+    fn choose_place(&mut self, composer: &Composer, place: PlaceChoice) {
+        match composer {
+            Composer::Reply(id) => {
+                self.computers.places.insert(id.clone(), place);
+            }
+            Composer::New | Composer::Steer(_) => self.computers.new_place = Some(place),
+        }
+    }
+
+    /// Runs the messages of the conversation on screen at `id`, if it can run them.
+    pub fn run_on(&mut self, id: &str) -> bool {
+        let Some(composer) = self.open_composer() else {
+            return false;
+        };
+        let chosen = self.place_for(&composer);
+        let mut places = self.places(&chosen).into_iter();
+        if !places.any(|place| place.id == id && place.detail.available) {
+            return false;
+        }
+        if id == INSTANCE {
+            self.choose_place(&composer, PlaceChoice::Instance);
+            return true;
+        }
+        if chosen.computer() == Some(id) {
+            return true;
+        }
+        let here = id == self.computers.this.id;
+        let brain = match chosen.brain() {
+            None if here => self.computers.defaults(),
+            _ => None,
+        };
+        let wish = brain.as_ref().or(chosen.brain());
+        let Some(computer) = self.computer(id) else {
+            return false;
+        };
+        let wish = wish.map(BrainWish::from).unwrap_or_default();
+        let Some(brain) = brain_on(&computer.harnesses, wish) else {
+            return false;
+        };
+        self.choose_place(
+            &composer,
+            PlaceChoice::Computer {
+                computer: computer.id,
+                brain,
+            },
+        );
+        true
+    }
+
+    /// Changes the agent, model, or effort of the conversation on screen.
+    pub fn change_brain(&mut self, change: impl FnOnce(&mut BrainSpec)) -> bool {
+        let Some(composer) = self.open_composer() else {
+            return false;
+        };
+        let PlaceChoice::Computer { computer, brain } = self.place_for(&composer) else {
+            return false;
+        };
+        let mut wish = brain;
+        change(&mut wish);
+        let agents = self.computer(&computer).map(|computer| computer.harnesses);
+        let Some(brain) = brain_on(&agents.unwrap_or_default(), BrainWish::from(&wish)) else {
+            return false;
+        };
+        self.choose_place(&composer, PlaceChoice::Computer { computer, brain });
+        true
+    }
+
+    /// Changes the agent, model, or effort that a new conversation starts with here.
+    pub fn change_defaults(&mut self, change: impl FnOnce(&mut BrainSpec)) -> bool {
+        let Some(mut wish) = self.computers.defaults() else {
+            return false;
+        };
+        change(&mut wish);
+        let Some(brain) = brain_on(self.computers.own_agents(), BrainWish::from(&wish)) else {
+            return false;
+        };
+        self.send_computer(ComputerCommand::SetDefaults(brain));
+        true
+    }
+
+    pub(crate) fn save_computer_name(&mut self) -> bool {
+        if !self.computers.has_new_name() {
+            // An emptied field shows the name again.
+            let name = self.computers.this.name().to_owned();
+            if self.computers.name_input.text != name {
+                self.computers.name_input = TextEdit::new(name);
+            }
+            return false;
+        }
+        let name = self.computers.name_input.text.trim().to_owned();
+        self.send_computer(ComputerCommand::SetName(name));
+        true
+    }
+
+    pub(crate) fn save_agent_path(&mut self, harness: &str) -> bool {
+        if !self.computers.has_new_path(harness) {
+            return false;
+        }
+        let typed = self.computers.path_inputs.get(harness);
+        let typed = typed.map(|typed| typed.text.trim().to_owned());
+        self.send_computer(ComputerCommand::SetPath {
+            harness: harness.to_owned(),
+            path: typed.filter(|path| !path.is_empty()).map(PathBuf::from),
+        });
+        true
+    }
+
+    /// Returns what the member reads about a turn that waits for a computer or failed, and what
+    /// they can do about it. Another member's turn they can only cancel, and a failed one runs
+    /// again only while it is the last.
+    pub(crate) fn turn_notice(
+        &self,
+        view: &ConversationView,
+        turn: &ConversationTurn,
+    ) -> Option<(TurnNotice, Vec<TurnAction>)> {
+        let notice = turn_notice(&turn.place, &turn.state, &self.local_now())?;
+        let own = self.server.member_login.as_deref() == Some(turn.member_login.as_str());
+        let waits = matches!(turn.state, TurnStateView::Waiting { .. });
+        let last = view
+            .turns
+            .last()
+            .is_some_and(|last| last.id == turn.turn_id);
+        let runs = own && (waits || last);
+        let offered = |action: &TurnAction| match action {
+            TurnAction::Cancel => true,
+            TurnAction::TryAgain => runs,
+            TurnAction::RunOnInstance => runs && self.instance_place().available,
+        };
+        let actions = if self.can_converse(view.conversation.project_scope()) {
+            notice.actions.iter().copied().filter(offered).collect()
+        } else {
+            Vec::new()
+        };
+        Some((notice, actions))
+    }
+
+    pub(crate) fn local_now(&self) -> DateTime<Local> {
+        let fixed = self
+            .deterministic_now_ms
+            .and_then(|now| Local.timestamp_millis_opt(now).single());
+        fixed.unwrap_or_else(Local::now)
+    }
+
+    /// Returns the turns of the conversation on screen that offer `action`, latest first.
+    pub(crate) fn turns_with(&self, action: TurnAction) -> Vec<String> {
+        let Some(Composer::Reply(id)) = self.open_composer() else {
+            return Vec::new();
+        };
+        let Some(view) = self.conversation(&id) else {
+            return Vec::new();
+        };
+        let login = self.server.member_login.as_deref();
+        let turns = usine_rune_core::conversations::build_conversation_timeline(
+            view,
+            &[],
+            login,
+            std::iter::empty(),
+        );
+        let offers = |turn: &ConversationTurn| {
+            !self.computers.acting_turns.contains(&turn.turn_id)
+                && !self.conversation_ui.canceling_turns.contains(&turn.turn_id)
+                && self
+                    .turn_notice(view, turn)
+                    .is_some_and(|(_, actions)| actions.contains(&action))
+        };
+        let turns = turns.into_iter().rev().filter(offers);
+        turns.map(|turn| turn.turn_id).collect()
+    }
+
+    /// Does what the member asked about a turn: moves or cancels a waiting one, or sends the
+    /// message of a failed one again.
+    pub(crate) fn act_on_turn(&mut self, turn_id: &str, action: TurnAction) -> bool {
+        if !self.turns_with(action).iter().any(|id| id == turn_id) {
+            return false;
+        }
+        let Some(view) = &self.active_conversation else {
+            return false;
+        };
+        let conversation_id = view.conversation.id.clone();
+        let Some(turn) = view.turns.iter().find(|turn| turn.id == turn_id) else {
+            return false;
+        };
+        let turn_id = turn_id.to_owned();
+        if action == TurnAction::Cancel {
+            self.conversation_ui.cancel_errors.remove(&turn_id);
+            self.conversation_ui.canceling_turns.insert(turn_id.clone());
+            self.send(AppCommand::CancelConversationTurn {
+                conversation_id,
+                turn_id,
+            });
+            return true;
+        }
+        let command = if matches!(turn.parsed_state(), TurnStateView::Waiting { .. }) {
+            AppCommand::MoveTurnToInstance {
+                conversation_id,
+                turn_id: turn_id.clone(),
+            }
+        } else {
+            let mut messages = view.messages.iter();
+            let Some(message) = messages.find(|message| message.sequence == turn.message) else {
+                return false;
+            };
+            AppCommand::RunTurnAgain {
+                conversation_id,
+                turn_id: turn_id.clone(),
+                body: message.body.clone(),
+                format: message.format.clone(),
+                place: match action {
+                    TurnAction::TryAgain => Place::choice(&turn.place),
+                    _ => PlaceChoice::Instance,
+                },
+            }
+        };
+        self.computers.turn_errors.remove(&turn_id);
+        self.computers.acting_turns.insert(turn_id);
+        self.send(command);
+        true
+    }
+
+    /// Returns whether the app can quit now. It asks first while a conversation runs here.
+    pub fn can_quit(&mut self) -> bool {
+        self.computers.quit_asked = self.computers.this.open_turns > 0;
+        !self.computers.quit_asked
+    }
+}

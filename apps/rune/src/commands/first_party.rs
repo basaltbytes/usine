@@ -21,6 +21,7 @@ pub(super) fn commands() -> Vec<Command> {
     let mut commands = pages::commands();
     commands.extend(actions());
     commands.extend(row_commands());
+    commands.extend(super::computers::commands());
     commands.extend(loop_commands());
     commands.extend(page_commands());
     commands

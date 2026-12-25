@@ -1,6 +1,6 @@
 //! Shell-level confirmation dialogs: entity leave guard, plugin operations, and sign-out.
 
-use rune::{El, row, text};
+use rune::{El, Tx, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
 use usine_rune_core::commands::AppCommand;
 
@@ -208,4 +208,38 @@ pub(super) fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overla
         dialog = dialog.child(connections::device_token_metadata_row(tok, state, theme));
     }
     dialog.footer(footer).mount(theme, overlays);
+}
+
+/// Asks before the app quits and stops a conversation that runs on this computer.
+pub(super) fn mount_quit_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
+    if !state.computers.quit_asked {
+        return;
+    }
+    let footer = dialog_footer(vec![
+        Button::new("Keep running")
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Regular)
+            .on_press(|s: &mut AppState| s.computers.quit_asked = false)
+            .build(&theme.kit)
+            .key("quit-keep-running"),
+        Button::new("Quit")
+            .variant(ButtonVariant::Danger)
+            .control_size(ControlSize::Regular)
+            .on_press_tx(|_: &mut AppState, tx: &mut Tx| tx.quit())
+            .build(&theme.kit)
+            .key("quit-confirm"),
+    ]);
+    Dialog::new("quit-dialog", "A conversation is running on this computer")
+        .open(true)
+        .fit()
+        .body_padded(true)
+        .on_close(|s: &mut AppState| s.computers.quit_asked = false)
+        .child(
+            text("Quitting stops it. You can run it again later.")
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.text_muted)
+                .wrap(),
+        )
+        .footer(footer)
+        .mount(theme, overlays);
 }

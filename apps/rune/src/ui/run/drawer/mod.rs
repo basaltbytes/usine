@@ -636,6 +636,7 @@ fn steer_footer(
             target,
             &drawer.steer_files,
             sending,
+            None,
             theme,
         ))
         .child(crate::ui::transcript::composer::message_keys(theme))
@@ -683,6 +684,7 @@ fn submit_drawer_steer(
         }),
         body,
         uploads,
+        place: state.default_place_to_start(),
         origin: ConversationCreateOrigin::RunDrawer,
     });
 }

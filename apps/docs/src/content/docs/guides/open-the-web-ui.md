@@ -53,6 +53,16 @@ To switch between `essential` and `all`:
 
 Open browser tabs update immediately without a reload. See [Web pages](/reference/configuration/settings/#web-pages) for full details.
 
+## Choose where a conversation runs
+
+A conversation with the supervisor can run on the instance, or on your own computer with your Claude Code or Codex sign-in. To add a computer, [turn it on in the desktop app](/guides/use-the-desktop-app/#run-conversations-on-this-computer). It runs your conversations while the app is open, also those that you continue in the browser.
+
+Select **Runs on** below the message box, and choose **Instance** or one of your computers. Each place says which agent and sign-in it uses, or why it can't run your message, such as **Not connected**. On a computer, you can also choose **Agent**, **Model**, and **Effort**. The conversation keeps its place until you choose another one. The web UI shows **Runs on** only if you have a computer.
+
+Under each answer, a line says where it ran, such as **Ran on MacBook Pro · Claude Max**. If your computer isn't connected, the message shows **Waiting for MacBook Pro to connect.** Select **Run on the instance** to run it there now, or **Cancel**. If the computer disconnects during an answer, select **Try again**. After **Usage limit reached. Resets at 3:45 PM.**, select **Try again** or **Run on the instance**.
+
+To rename or remove your computers, open **Settings > Supervisor**. In [essential mode](#essential-mode), rename and remove them in the desktop app.
+
 ## Create a GitHub issue
 
 With `operate` access, select **New issue** on the project board. Choose a repository, enter the title and body, and select **Create issue**. The board normally shows the issue immediately.
