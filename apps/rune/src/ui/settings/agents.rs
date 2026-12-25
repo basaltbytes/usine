@@ -18,11 +18,9 @@ use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use usine_rune_core::api::types::{AgentConfigSummary, ConfigurationCapabilitiesView};
 
-use inspector::effort_tone;
 pub(crate) use inspector::{entries as inspector_entries, loop_project_target};
 pub use list::list_view;
 
-const FALLBACK_EFFORTS: &[&str] = &["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const STARTER_PERSONA: &str = "You are a careful coding agent working on this repository.\n";
 
 // ---------------------------------------------------------------------------
@@ -56,20 +54,6 @@ fn default_harness_id(caps: &ConfigurationCapabilitiesView) -> String {
         .map(|h| h.id.clone())
         .or_else(|| caps.harnesses.first().cloned())
         .unwrap_or_default()
-}
-
-fn available_efforts(caps: &ConfigurationCapabilitiesView) -> Vec<(String, String)> {
-    if !caps.efforts.is_empty() {
-        return caps
-            .efforts
-            .iter()
-            .map(|e| (e.clone(), e.clone()))
-            .collect();
-    }
-    FALLBACK_EFFORTS
-        .iter()
-        .map(|&e| (e.to_owned(), e.to_owned()))
-        .collect()
 }
 
 fn default_effort(caps: &ConfigurationCapabilitiesView) -> String {
@@ -178,7 +162,6 @@ pub(crate) fn build_agent_json(
     let effort = form
         .get("effort")
         .and_then(Value::as_str)
-        .filter(|s| !s.trim().is_empty())
         .map(str::trim)
         .unwrap_or(default_e.as_str())
         .to_owned();
@@ -580,6 +563,59 @@ mod tests {
             }
             _ => panic!("expected SaveConfigurationEntity"),
         }
+    }
+
+    /// The effort is text for the harness: the form accepts a value that no suggestion has, and
+    /// shows it again after the save.
+    #[test]
+    fn an_effort_that_is_not_suggested_saves_and_shows_again() {
+        use crate::ui::tests::build_scene_runtime;
+
+        let (mut rt, mut rx) = build_scene_runtime("agent-detail");
+        while rx.try_recv().is_ok() {}
+        let input = "agent-effort-input-coding-agent";
+        assert!(rt.find("agent-effort-coding-agent-high").is_some());
+        rt.click(input);
+        rt.key(crate::ui::tests::shortcut('a'));
+        rt.paste("persistent");
+        rt.frame(0.1);
+        rt.click("entity-save-agent-coding-agent");
+        rt.frame(0.1);
+        let AppCommand::SaveConfigurationEntity { replacement, .. } =
+            rx.try_recv().expect("expected SaveConfigurationEntity")
+        else {
+            panic!("expected SaveConfigurationEntity");
+        };
+        let saved = replacement.value.expect("agent json");
+        assert_eq!(saved["effort"], json!("persistent"));
+
+        let (mut rt, _rx) = build_scene_runtime("agent-detail");
+        rt.update(|s, _| {
+            s.entity_editor.form_value = saved;
+            s.configuration.as_mut().expect("configuration").agents[0].effort = "persistent".into();
+        });
+        rt.frame(0.1);
+        let field = rt.find(input).expect("effort field");
+        assert!(
+            collect_texts(&rt).iter().any(|text| text == "persistent"),
+            "{field:?}"
+        );
+        rt.update(|s, _| s.route = Route::Agents);
+        rt.frame(0.1);
+        rt.settle_all();
+        assert!(rt.find("agent-row-coding-agent").is_some());
+        assert!(collect_texts(&rt).iter().any(|text| text == "persistent"));
+    }
+
+    #[test]
+    fn without_capabilities_the_effort_is_a_text_field_alone() {
+        use crate::ui::tests::build_scene_runtime;
+
+        let (mut rt, _rx) = build_scene_runtime("agent-detail");
+        rt.update(|s, _| s.capabilities.efforts.clear());
+        rt.frame(0.1);
+        assert!(rt.find("agent-effort-coding-agent").is_none());
+        assert!(rt.find("agent-effort-input-coding-agent").is_some());
     }
 
     #[test]

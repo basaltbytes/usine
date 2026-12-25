@@ -513,11 +513,11 @@ pub(super) fn demo_configuration() -> ConfigurationView {
                 file: "agents/legacy-agent.md".to_owned(),
                 stage: "parse".to_owned(),
                 expression: None,
-                message: "Unknown effort level 'ultra' in frontmatter; expected one of off, minimal, low, medium, high, max."
+                message: "Unknown harness 'retired-harness' in frontmatter; expected one of primary-harness, fast-harness."
                     .to_owned(),
                 details: vec![ConfigProblem {
-                    path: vec![json!("effort")],
-                    message: "Expected a supported effort value".to_owned(),
+                    path: vec![json!("harness")],
+                    message: "Expected a supported harness".to_owned(),
                     expression: None,
                     position: None,
                 }],
