@@ -3,6 +3,7 @@ use serde_json::json;
 use super::*;
 use crate::api::client::tests::{MockResponse, spawn_mock_http};
 use crate::api::types::CreateIssuePayload;
+use crate::commands::RunActionKind;
 
 pub(super) fn mutation_context(url: &str, sink: Arc<RecordingSink>) -> FetchCtx {
     FetchCtx {
@@ -617,4 +618,39 @@ async fn editor_reads_only_the_recent_revisions_of_the_open_entity() {
             if change.head == 17
                 && matches!(&change.revisions[..], [latest] if latest.number == 12 && latest.actor.as_deref() == Some("Alex"))
     )));
+}
+
+/// Catches an error for a run that someone else approved, whose entry then stays, and another
+/// refusal that counts as an approval.
+#[tokio::test]
+async fn only_an_approval_of_a_run_that_no_longer_waits_counts_as_confirmed() {
+    let rejected = "run.operation_rejected";
+    for (action, code, confirmed) in [
+        (RunActionKind::Approve, rejected, true),
+        (RunActionKind::Cancel, rejected, false),
+        (RunActionKind::Approve, "access.denied", false),
+    ] {
+        let (url, _) = spawn_mock_http(move |_| {
+            MockResponse::json(409, &json!({ "code": code, "data": {}, "message": "No" }))
+        })
+        .await;
+        let sink = Arc::new(RecordingSink::new());
+        let case = format!("{action:?}, {code}");
+        let command = AppCommand::RunAction {
+            run_id: "run-12".into(),
+            action,
+        };
+        let plan = mutation_context(&url, sink.clone())
+            .execute_mutation(command, ActiveView::default())
+            .await;
+        assert_eq!(plan.attention, confirmed, "{case}");
+        let errors = sink.snapshot().into_iter().filter_map(|event| match event {
+            BackendEvent::RunActionFinished { run_id, error, .. } => Some((run_id, error)),
+            _ => None,
+        });
+        let errors: Vec<_> = errors.collect();
+        assert_eq!(errors.len(), 1, "{case}");
+        assert_eq!(errors[0].0, "run-12", "{case}");
+        assert_eq!(errors[0].1.is_none(), confirmed, "{case}");
+    }
 }

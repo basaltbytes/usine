@@ -105,6 +105,7 @@ impl AppState {
             need_details_id: None,
             attention_first_seen: HashMap::new(),
             early_attention: None,
+            approved_runs: HashSet::new(),
             notification_tray_open: false,
             pending_needs: Vec::new(),
             approval_refusals: HashMap::new(),
@@ -283,6 +284,7 @@ impl AppState {
         self.need_details_id = None;
         self.attention_first_seen.clear();
         self.early_attention = None;
+        self.approved_runs.clear();
         self.notified_attention_ids.clear();
         self.attention_seeded = false;
         self.desk_loaded = false;

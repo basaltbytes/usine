@@ -9,7 +9,7 @@ use crate::ui::stall::{self, StallActionAppearance};
 use rune::{Cursor, El, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{BoardTaskView, RunSummaryView, StalledItemView};
-use usine_rune_core::commands::{AppCommand, RunActionKind};
+use usine_rune_core::commands::RunActionKind;
 
 pub(super) fn progress_message(
     state: &AppState,
@@ -256,14 +256,9 @@ pub(super) fn retry_button(
             .variant(ButtonVariant::Outline)
             .control_size(ControlSize::Small)
             .help(tip)
+            .disabled(state.run_busy(&failure.run.id))
             .on_press(move |s: &mut AppState| {
-                s.board_ui
-                    .pending_run_actions
-                    .insert(rid.clone(), "Retrying…".to_owned());
-                s.send(AppCommand::RunAction {
-                    run_id: rid.clone(),
-                    action: RunActionKind::Retry,
-                });
+                s.start_run_action(&rid, RunActionKind::Retry, "Retrying…");
             })
             .build(&theme.kit)
             .key(format!("card-retry-btn-{}", failure.run.id)),

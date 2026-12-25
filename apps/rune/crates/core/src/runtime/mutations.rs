@@ -200,8 +200,16 @@ impl FetchCtx {
                     .await;
             }
             AppCommand::RunAction { run_id, action } => {
-                let label = run_action_label(&action);
-                let error = match self.client.run_action(&run_id, &action).await {
+                let mut label = run_action_label(&action);
+                let mut result = self.client.run_action(&run_id, &action).await;
+                if matches!(action, RunActionKind::Approve)
+                    && result.as_ref().is_err_and(is_operation_rejected)
+                {
+                    info!(run_id = %run_id, "Someone else approved or ended the run");
+                    label = "The run no longer waits for approval";
+                    result = Ok(());
+                }
+                let error = match result {
                     Ok(()) => {
                         info!(action = label, run_id = %run_id, "Run action completed");
                         plan = RefreshPlan::work();
@@ -741,6 +749,11 @@ pub(crate) fn is_supervisor_not_ready(err: &ApiError) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether the server refused an action because of the state of the run.
+fn is_operation_rejected(err: &ApiError) -> bool {
+    matches!(err, ApiError::Http { code: Some(code), .. } if code == "run.operation_rejected")
 }
 
 pub(crate) fn run_action_label(action: &RunActionKind) -> &'static str {

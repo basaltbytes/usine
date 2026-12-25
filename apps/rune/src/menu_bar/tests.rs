@@ -1,5 +1,6 @@
 mod dialogs;
 mod late_reads;
+mod same_run;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};

@@ -80,6 +80,7 @@ impl AppState {
                 }
                 self.overview = Some(overview);
                 self.early_attention = None;
+                self.hide_approved_entries();
                 if was_empty {
                     tx.instant();
                 }

@@ -92,6 +92,18 @@ impl<'a> NeedStatus<'a> {
 }
 
 impl NeedAction {
+    /// The action on the entry that waits for `run_id`, when `action` ends such an entry.
+    fn on_run(run_id: &str, action: &RunActionKind) -> Option<Self> {
+        let run = run_id.to_owned();
+        match action {
+            RunActionKind::Approve => Some(Self::Approve(run)),
+            RunActionKind::Cancel => Some(Self::Cancel(run)),
+            RunActionKind::Retry => Some(Self::Retry(run)),
+            RunActionKind::RetryWithCurrentAgent => Some(Self::RetryWithCurrentAgent(run)),
+            _ => None,
+        }
+    }
+
     pub(super) fn run_id(&self) -> Option<&str> {
         match self {
             Self::Approve(run)
@@ -186,6 +198,7 @@ impl AppState {
     pub(super) fn show_attention(&mut self, active: Vec<NeedView>, dismissed: Vec<NeedView>) {
         if let Some(overview) = self.overview.as_mut() {
             overview.set_attention(active, dismissed);
+            self.hide_approved_entries();
             self.process_attention_notifications();
         } else {
             info!(
@@ -195,6 +208,34 @@ impl AppState {
             );
             self.early_attention = Some((active, dismissed));
         }
+    }
+
+    /// The active and the dismissed entries, also before the first Overview.
+    fn attention_lists(&mut self) -> Option<(&mut Vec<NeedView>, &mut Vec<NeedView>)> {
+        match (&mut self.overview, &mut self.early_attention) {
+            (Some(overview), _) => Some(overview.attention_mut()),
+            (None, Some((active, dismissed))) => Some((active, dismissed)),
+            (None, None) => None,
+        }
+    }
+
+    /// Takes the approval entries of the runs in `approved_runs` out of the lists. A run waits for
+    /// approval only once, so such an entry comes from an old read.
+    pub(super) fn hide_approved_entries(&mut self) {
+        let approved = std::mem::take(&mut self.approved_runs);
+        let waits = |need: &NeedView| {
+            let hidden = need.tag() == "ApprovalNeed"
+                && need.run_id().is_some_and(|run| approved.contains(run));
+            if hidden {
+                info!(entry = need_key(need), "Hid the entry of an approved run");
+            }
+            !hidden
+        };
+        if let Some((active, dismissed)) = self.attention_lists() {
+            active.retain(waits);
+            dismissed.retain(waits);
+        }
+        self.approved_runs = approved;
     }
 
     /// Closes the details once their entry is gone.
@@ -266,11 +307,10 @@ impl AppState {
         let sent = self.start_need_action(NeedAction::Approve(run));
         if sent {
             info!(entry, "Sent an approval");
-            self.approval_refusals.remove(entry);
         } else {
             self.refuse_approval(entry.to_owned(), DISCONNECTED.to_owned());
+            self.sync_presence();
         }
-        self.sync_presence();
         sent
     }
 
@@ -340,28 +380,55 @@ impl AppState {
 
     /// Sends an action on an entry, and tells whether it did. It sends none while the run is busy.
     pub fn start_need_action(&mut self, action: NeedAction) -> bool {
+        let label = action.label();
+        self.start_labeled(action, label)
+    }
+
+    /// Sends an action on a run, and tells whether it did. It sends none while the run is busy.
+    /// `label` shows until the action ends.
+    pub fn start_run_action(
+        &mut self,
+        run_id: &str,
+        action: RunActionKind,
+        label: &'static str,
+    ) -> bool {
+        if let Some(action) = NeedAction::on_run(run_id, &action) {
+            return self.start_labeled(action, label);
+        }
+        if self.run_busy(run_id) {
+            info!(run_id, "Sent no action: the run is busy");
+            return false;
+        }
+        let run_id = run_id.to_owned();
+        let sent = self.send_attention_action(AppCommand::RunAction { run_id, action }, label);
+        self.sync_presence();
+        sent
+    }
+
+    fn start_labeled(&mut self, action: NeedAction, label: &'static str) -> bool {
         if self.pending_needs.contains(&action)
             || action.run_id().is_some_and(|run| self.run_busy(run))
         {
+            info!(?action, "Sent no action: the entry or its run is busy");
             return false;
         }
-        if !self.send_attention_action(action.command(), action.label()) {
+        if !self.send_attention_action(action.command(), label) {
             return false;
+        }
+        if matches!(action, NeedAction::Approve(_))
+            && let Some(entry) = self.entry_of(&action)
+        {
+            self.approval_refusals.remove(&entry);
         }
         self.pending_needs.push(action);
+        self.sync_presence();
         true
     }
 
-    pub fn start_run_action(&mut self, run_id: &str, action: RunActionKind, label: &'static str) {
-        if !self.run_busy(run_id) {
-            self.send_attention_action(
-                AppCommand::RunAction {
-                    run_id: run_id.to_owned(),
-                    action,
-                },
-                label,
-            );
-        }
+    /// Names the active entry that `action` is about. See [`need_key`].
+    fn entry_of(&self, action: &NeedAction) -> Option<String> {
+        let needs = self.overview.as_ref()?.needs_you();
+        needs.iter().find(|need| action.matches(need)).map(need_key)
     }
 
     fn send_attention_action(&mut self, command: AppCommand, label: &str) -> bool {
@@ -411,21 +478,17 @@ impl AppState {
         };
         let action = self.pending_needs.swap_remove(index);
         if let Some(reason) = error {
-            let needs = self.overview.as_ref().map_or(&[][..], |o| o.needs_you());
-            let refused = needs.iter().find(|need| action.matches(need));
             if matches!(action, NeedAction::Approve(_))
-                && let Some(entry) = refused.map(need_key)
+                && let Some(entry) = self.entry_of(&action)
             {
                 self.refuse_approval(entry, reason);
             }
             return;
         }
-        let lists = match (&mut self.overview, &mut self.early_attention) {
-            (Some(overview), _) => Some(overview.attention_mut()),
-            (None, Some((active, dismissed))) => Some((active, dismissed)),
-            (None, None) => None,
-        };
-        if let Some((active, dismissed)) = lists {
+        if let NeedAction::Approve(run) = &action {
+            self.approved_runs.insert(run.clone());
+        }
+        if let Some((active, dismissed)) = self.attention_lists() {
             // A read can show the entry on its new side before **Dismiss** or **Undo** ends.
             if !matches!(action, NeedAction::Undo { .. }) {
                 active.retain(|need| !action.matches(need));

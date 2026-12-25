@@ -111,7 +111,6 @@ impl AppState {
         if let Some(drawer) = self.run_drawer.as_mut()
             && drawer.run_id == run_id
         {
-            drawer.pending_action = None;
             drawer.confirm_cancel = false;
             if let Some(form) = drawer.editing.as_mut() {
                 form.submitting = false;
@@ -126,7 +125,6 @@ impl AppState {
         if let Some(rs) = self.active_run.as_mut()
             && rs.detail.as_ref().is_some_and(|d| d.run.id == run_id)
         {
-            rs.pending_action = None;
             rs.confirm_cancel = false;
             if let Some(form) = rs.editing.as_mut() {
                 form.submitting = false;
@@ -179,19 +177,15 @@ impl AppState {
         }
         if let Some(drawer) = self.run_drawer.as_mut()
             && drawer.run_id == run_id
+            && let Some(form) = drawer.editing.as_mut()
         {
-            drawer.pending_action = None;
-            if let Some(form) = drawer.editing.as_mut() {
-                form.submitting = false;
-            }
+            form.submitting = false;
         }
         if let Some(rs) = self.active_run.as_mut()
             && rs.detail.as_ref().is_some_and(|d| d.run.id == run_id)
+            && let Some(form) = rs.editing.as_mut()
         {
-            rs.pending_action = None;
-            if let Some(form) = rs.editing.as_mut() {
-                form.submitting = false;
-            }
+            form.submitting = false;
         }
         if let Some(active) = self.active_task.as_mut()
             && let Some((edit_rid, form)) = active.step_editing.as_mut()

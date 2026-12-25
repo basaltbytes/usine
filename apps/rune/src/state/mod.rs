@@ -185,6 +185,8 @@ pub struct AppState {
     attention_first_seen: HashMap<String, String>,
     /// The active and the dismissed entries of a read that arrived before the first Overview.
     early_attention: Option<(Vec<NeedView>, Vec<NeedView>)>,
+    /// The runs whose approval the server confirmed. No read brings back their approval entries.
+    approved_runs: HashSet<String>,
     pub notification_tray_open: bool,
     pub pending_needs: Vec<NeedAction>,
     /// Why the last approval of an entry failed, by the key of the entry.

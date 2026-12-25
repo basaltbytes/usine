@@ -207,11 +207,11 @@ A long group ends with **Show all** and the number of entries, which opens **Ove
 
 #### Approve a run from the menu
 
-Under each approval, select **Approve** with the number of the issue or pull request. The run is approved without opening the window. The line reads **Approving…** until the server answers, and then the entry leaves the menu.
+Under each approval, select **Approve** with the number of the issue or pull request. The run is approved without opening the window. The line reads **Approving…** until the server answers, and then the entry leaves the menu. The same happens when you approve the run in the window, for example on its page.
 
 While **Overview** or the notification tray asks whether to cancel the same run, selecting **Approve** sends nothing. Instead, the window opens so that you can answer the question.
 
-If the approval fails, the menu shows the reason above **Approve**, and you can try again. If usine isn't in front, a system notification shows the reason too. If you can't select **Approve**, open the entry in the window to see why.
+If someone else approved or ended the run first, the entry leaves the menu without an error. If the approval fails for another reason, the menu shows the reason above **Approve**, and you can try again. If usine isn't in front, a system notification shows the reason too. If you can't select **Approve**, open the entry in the window to see why.
 
 #### Close the window or quit
 
