@@ -10,7 +10,7 @@ import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { Trigger } from "@usine/config/stream";
 import { PluginName, StreamName } from "@usine/core/plugin";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -102,7 +102,7 @@ const itemKey = (number: number) =>
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-6-astra"),
-  effort: "medium",
+  effort: Effort.make("medium"),
 });
 export const developer = AgentFile.make({
   name: AgentName.make("developer"),

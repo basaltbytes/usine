@@ -1,6 +1,6 @@
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert } from "@effect/vitest";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, type AgentSessionEvent } from "@usine/core/agent/session";
 import { WorkerName } from "@usine/core/worker";
 import { Effect, FileSystem, Layer, Option } from "effect";
@@ -114,7 +114,7 @@ export const confinedTurn = Effect.fn("test.confinedTurn")(function* (
       brain: BrainSpec.make({
         harness: Harness.make(harness),
         model: ModelId.make(model),
-        effort: "low",
+        effort: Effort.make("low"),
       }),
       seat: SupervisorSeat.make({
         host: LocalProcess.make(),

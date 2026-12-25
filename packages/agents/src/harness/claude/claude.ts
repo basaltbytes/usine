@@ -329,7 +329,7 @@ const makeClaudeSessions = Effect.gen(function* () {
         try: () => query.supportedModels(),
         catch: (cause) => operationError("launch", spec, "Claude model discovery failed", cause),
       }).pipe(Effect.catch((error) => owner.diagnose(error).pipe(Effect.flatMap(Effect.fail))));
-      yield* checkClaudeModel(models, spec.session.brain, options.effort);
+      yield* checkClaudeModel(models, spec.session.brain);
       const retained = yield* owner.retained;
       if (!retained) for (const message of messages) input.offer(message);
       else

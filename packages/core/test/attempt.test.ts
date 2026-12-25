@@ -1,3 +1,4 @@
+import { Effort } from "../src/agent/brain.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, DateTime, Duration, Option, Result, Schema } from "effect";
 import { AgentName } from "../src/agent/agent.ts";
@@ -180,7 +181,7 @@ describe("provider retry deadline", () => {
   const opus = BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("opus"),
-    effort: "high",
+    effort: Effort.make("high"),
   });
   /** Attempt `number`, which the provider refused on `worker` with `brain`. */
   const refused = (

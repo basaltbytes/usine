@@ -684,7 +684,8 @@ export const runChild = Effect.fn("Delegations.runChild")(function* (run: ChildR
   return yield* launched.pipe(
     Effect.catchIf(Schema.is(AgentSessionError), (error) =>
       Effect.gen(function* () {
-        if (!resumed) return yield* error;
+        // A replacement would send the content that the harness refused again.
+        if (!resumed || error._tag === "HarnessRefusedError") return yield* error;
         return yield* interrupted(error.message);
       }),
     ),

@@ -14,10 +14,14 @@ export const Harness = Schema.String.check(
 ).pipe(Schema.brand("Harness"));
 export type Harness = typeof Harness.Type;
 
-/** The reasoning levels; support depends on the harness and model. */
-export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
-/** The requested reasoning level; the selected harness and model determine which levels are supported. */
-export const Effort = Schema.Literals(EFFORTS);
+/** The requested reasoning level, which the harness interprets. Decoding trims it. */
+export const Effort = Schema.Trim.check(
+  Schema.isMinLength(1, { message: "Expected a non-empty effort" }),
+  Schema.isMaxCodePoints(64, { message: "Expected an effort of at most 64 characters" }),
+).pipe(
+  // Stryker disable next-line StringLiteral: The brand distinguishes types at compile time. The checks validate the effort.
+  Schema.brand("Effort"),
+);
 export type Effort = typeof Effort.Type;
 
 /** The harness, model, and reasoning effort selected for an agent session. */

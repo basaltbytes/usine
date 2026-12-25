@@ -1,9 +1,12 @@
 import { Harness, BrainSpec, Effort, ModelId } from "@usine/core/agent/brain";
-import { AgentSessionId, ChildSession } from "@usine/core/agent/session";
+import { AgentSessionId, ChildSession, RoleName, RoleSession } from "@usine/core/agent/session";
 import { AgentName } from "@usine/core/agent";
 import { Effect, Layer, Option, Schema, Stream } from "effect";
 import { WorkerName } from "@usine/core/worker";
 import { type ChildHost, LocalProcess } from "../../../src/child-host/child-host.ts";
+import { AdmissionContext, AdmittedBrain } from "../../../src/harness/admission.ts";
+import { SessionSpec } from "../../../src/harness/contract.ts";
+import { RolePlacements, RoleSpec } from "../../../src/harness/role.ts";
 import {
   CodexAppServer,
   type CodexClient,
@@ -14,7 +17,7 @@ import { ChildRequest, SessionOperationError, WorkingDirectory } from "../../../
 
 export const request = (
   model = "gpt-5.6-terra",
-  effort: Effort = "off",
+  effort: Effort = Effort.make("persistent"),
   host: ChildHost = LocalProcess.make(),
 ) =>
   ChildRequest.make({
@@ -42,7 +45,6 @@ export const successfulResponses = (
     readonly id: string;
     readonly model: string;
     readonly hidden?: boolean;
-    readonly supportedReasoningEfforts?: ReadonlyArray<{ readonly reasoningEffort: string }>;
   }>,
 ) =>
   ({
@@ -104,3 +106,57 @@ export const connectionLayer = (
         } satisfies CodexConnection),
       ),
   });
+
+/** The notifications of a turn that ends with the message `Done.`. */
+export const finishedTurn: ReadonlyArray<CodexNotification> = [
+  {
+    method: "item/completed",
+    params: {
+      threadId: "thread-1",
+      turnId: "turn-1",
+      item: { type: "agentMessage", id: "m-1", text: "Done." },
+    },
+  },
+  {
+    method: "turn/completed",
+    params: { turn: { id: "turn-1", status: "completed", error: null } },
+  },
+];
+
+/** A structured completion session on `model` at `effort`. */
+export const completionSpec = (model: string, effort = "low") => {
+  const brain = BrainSpec.make({
+    harness: Harness.make("codex"),
+    model: ModelId.make(model),
+    effort: Effort.make(effort),
+  });
+  const role = RoleSpec.make({
+    name: RoleName.make("decision"),
+    placement: RolePlacements.make({ placements: ["local"], reason: "The test runs locally" }),
+    credential: Option.none(),
+    nativeTools: "all",
+    hostTools: false,
+    persistence: "ephemeral",
+    interventions: false,
+    output: "structured",
+  });
+  return SessionSpec.make({
+    session: RoleSession.make({
+      id: AgentSessionId.make("codex-completion-1"),
+      role: role.name,
+      agent: AgentName.make("developer"),
+      brain,
+    }),
+    admitted: AdmittedBrain.make({
+      role,
+      brain,
+      context: AdmissionContext.make({ placement: "local", credential: "host-login" }),
+      pool: Option.none(),
+    }),
+    host: LocalProcess.make(),
+    worker: WorkerName.make("local"),
+    machine: Option.none(),
+    cwd: WorkingDirectory.make("/workspace/repo"),
+    environment: { HOME: "/home/worker" },
+  });
+};

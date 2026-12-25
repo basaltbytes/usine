@@ -104,6 +104,8 @@ The web UI rejects revisions that require a restart or fail preflight, and saves
 
 When opening the configuration store, usine strips obsolete `coordinator`, `parent_model`, and `parent_effort` keys automatically, and moves `settings.poll_interval` and a top-level `webhooks` to the `github` plugin's entry in one revision (see [Moved keys](/reference/configuration/plugins/#moved-keys)).
 
+Earlier versions translated some [reasoning efforts](/reference/configuration/agents/#reasoning-effort) before they sent them. The first time that this version opens the store, it replaces those efforts in agents, `decision` brains, and `settings.supervisor` with the value that the harness received, in one revision: `minimal` becomes `low` for Claude Code, and `off` becomes `none` for Codex and OpenCode. Every import of a configuration folder makes the same replacements and logs a warning. Stored runs and attempts keep the effort they started with.
+
 A stored loop that fails current schema rules (such as retired outcome labels or CI settings; see [Retired outcome labels](/reference/configuration/loops/#retired-outcome-labels) and [Retired CI handoff and CI labels](/reference/configuration/loops/#retired-ci-handoff-and-ci-labels)) is quarantined so other loops continue running. Quarantined loops open no runs until you rewrite them in `<Project> > Loops` or via `usine config edit loop <project>/<loop>`, preserving their paused or active state once saved.
 
 ## Exit status

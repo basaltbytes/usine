@@ -1,6 +1,6 @@
 import type { HostToolSet } from "./harness/tools.ts";
 export type { HostTool, HostToolSet, HostToolResult } from "./harness/tools.ts";
-import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
+import { Harness, ModelId } from "@usine/core/agent/brain";
 import { BillingPool } from "@usine/core/agent/pool";
 import {
   AgentSession,
@@ -275,23 +275,6 @@ export class PoolUnavailableError extends Schema.TaggedError<
   message: Schema.NonEmptyString,
 }) {}
 
-/** An error for a model that does not support the rostered reasoning effort. */
-export class UnsupportedEffortError extends Schema.TaggedError<
-  UnsupportedEffortError,
-  Brand.Brand<"@usine/agents/runtime/UnsupportedEffortError">
->("@usine/agents/UnsupportedEffortError")("UnsupportedEffortError", {
-  /** The harness selected by the agent's brain spec. */
-  harness: Harness,
-  /** The model requested for the session. */
-  model: ModelId,
-  /** The requested reasoning effort that the model does not support. */
-  effort: Effort,
-  /** The efforts the harness reports for this model, when available. */
-  supported: Schema.String.pipe(Schema.Array, Schema.optionalKey),
-  /** The explanation of the model's reasoning-effort restriction. */
-  message: Schema.NonEmptyString,
-}) {}
-
 /**
  * The reserved prefix of a final answer that reports an unresolved blocker. The session fails with
  * `AgentBlockedError`, whose message is the text after the marker.
@@ -411,6 +394,22 @@ export class SessionOperationError extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
+/**
+ * An error for a request whose content the harness refused, such as an effort that it doesn't
+ * accept. The same request fails the same way, unlike one that failed in transport.
+ */
+export class HarnessRefusedError extends Schema.TaggedError<
+  HarnessRefusedError,
+  Brand.Brand<"@usine/agents/runtime/HarnessRefusedError">
+>("@usine/agents/HarnessRefusedError")("HarnessRefusedError", {
+  /** The affected session, or `None` when no session identity is available. */
+  sessionId: Schema.OptionFromNullOr(AgentSessionId),
+  /** The harness's own message, without the request that it answers. */
+  message: Schema.NonEmptyString,
+  /** The failed request, with its transport context. */
+  cause: SessionOperationError,
+}) {}
+
 /** A saved conversation cannot continue under the current harness configuration. */
 export class ContinuationMismatchError extends Schema.TaggedError<
   ContinuationMismatchError,
@@ -449,12 +448,12 @@ export const AgentSessionError = Schema.Union([
   ContinuationLimitError,
   SessionInterruptedError,
   PoolUnavailableError,
-  UnsupportedEffortError,
   AgentResultError,
   AgentCapacityError,
   AgentBlockedError,
   AgentQuestionError,
   ChildSessionBudgetExceededError,
+  HarnessRefusedError,
   SessionOperationError,
 ]);
 export type AgentSessionError = typeof AgentSessionError.Type;
@@ -600,8 +599,8 @@ export const toAttemptFailure = (error: AgentSessionError): AttemptFailure =>
     ContinuationLimitError: ({ message }) => AgentFailure.make({ message }),
     SessionInterruptedError: (error) => InfraFailure.make({ message: error.message, cause: error }),
     PoolUnavailableError: ({ message }) => AgentFailure.make({ message }),
-    UnsupportedEffortError: ({ message }) => AgentFailure.make({ message }),
     AgentResultError: ({ message }) => AgentFailure.make({ message }),
+    HarnessRefusedError: ({ message }) => AgentFailure.make({ message }),
     AgentCapacityError: ({ message, resetsAt }) =>
       ProviderCapacityFailure.make({ message, resetsAt }),
     AgentBlockedError: ({ message }) => BlockedFailure.make({ message }),

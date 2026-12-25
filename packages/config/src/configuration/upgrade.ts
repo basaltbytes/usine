@@ -1,8 +1,9 @@
+import { Effort } from "@usine/core/agent/brain";
 import { isFactoryStream } from "@usine/core/factory-event";
 import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
 import type { ProjectId } from "@usine/core/project";
 import { LoopName } from "@usine/core/loop";
-import { Option, Schema } from "effect";
+import { Option, Record, Schema } from "effect";
 import { ConfigFileError, InstancePath } from "../file.ts";
 import type { LoadedInstance } from "../instance/instance.ts";
 import { LoopFile, QuarantinedStoredLoop, loopPath } from "../loop.ts";
@@ -433,6 +434,77 @@ export const upgradeMessage = (upgrades: ReadonlyArray<StoredUpgrade>): string =
         ]),
   ].join(". ");
 };
+
+/**
+ * The efforts that earlier versions replaced when they started a session, by harness ID, with the
+ * value that they sent.
+ */
+const SENT_EFFORTS: Readonly<Record<string, Readonly<Record<string, Effort>>>> = {
+  claude: { minimal: Effort.make("low") },
+  codex: { off: Effort.make("none") },
+  opencode: { off: Effort.make("none") },
+};
+
+/** Returns the effort that earlier versions sent to `harness` for `effort`, if it was another one. */
+export const sentEffort = (harness: string, effort: string): Option.Option<Effort> =>
+  Record.get(SENT_EFFORTS, harness).pipe(Option.flatMap(Record.get(effort)));
+
+/**
+ * Returns the stored brain in the field `key` of `fields`, with the effort that earlier versions sent
+ * to `harness`, or `None` when its effort stays.
+ */
+const sentBrain = (fields: Schema.JsonObject, key: string, harness: Schema.Json | undefined) =>
+  Option.gen(function* () {
+    const brain = yield* jsonObject(fields[key]);
+    const effort = yield* sentEffort(String(harness), String(brain.effort));
+    return { ...fields, [key]: { ...brain, effort } };
+  });
+
+/** Returns an agent value with the efforts that earlier versions sent, or `None` if they stay. */
+const sentAgent = (agent: Schema.JsonObject): Option.Option<Schema.JsonObject> => {
+  const own = Option.map(sentEffort(String(agent.harness), String(agent.effort)), (effort) => ({
+    ...agent,
+    effort,
+  }));
+  return sentBrain(
+    Option.getOrElse(own, () => agent),
+    "decision",
+    agent.harness,
+  ).pipe(Option.orElse(() => own));
+};
+
+/** Returns a settings value with the supervisor effort that earlier versions sent, or `None`. */
+const sentSettings = (fields: Schema.JsonObject): Option.Option<Schema.JsonObject> =>
+  Option.gen(function* () {
+    const settings = yield* jsonObject(fields.settings);
+    const supervisor = yield* jsonObject(settings.supervisor);
+    return { ...fields, settings: yield* sentBrain(settings, "supervisor", supervisor.harness) };
+  });
+
+/**
+ * Returns the changes that give the stored agents, their decision brains, and
+ * `settings.supervisor` the effort that earlier versions sent to the harness. Apply them once per
+ * store: a later save keeps the effort as written.
+ */
+export const effortUpgrade = (
+  entities: ReadonlyArray<ConfigurationEntity>,
+): ReadonlyArray<ConfigurationChange> =>
+  entities.flatMap(({ key, value }) => {
+    const fields = jsonObject(value);
+    const after =
+      key.kind === "agent"
+        ? Option.flatMap(fields, sentAgent)
+        : key.kind === "settings"
+          ? Option.flatMap(fields, sentSettings)
+          : Option.none();
+    return Option.isNone(after)
+      ? []
+      : [ConfigurationChange.make({ key, before: Option.some(value), after })];
+  });
+
+/** The message of the revision that records `effortUpgrade`. */
+export const EFFORT_UPGRADE_MESSAGE =
+  "Replaced each effort that usine mapped with the value that it sent: minimal with low for Claude Code, and off with none for Codex and OpenCode";
 
 /** The move of the instance labels of an earlier version into projects. */
 export interface ProjectLabelUpgrade {

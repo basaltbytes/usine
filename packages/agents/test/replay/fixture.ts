@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { NodeServices } from "@effect/platform-node";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ChildSession } from "@usine/core/agent/session";
 import { GatewayCredentialKind, WorkerName } from "@usine/core/worker";
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
@@ -164,7 +164,7 @@ export const openPiFixture = (
         brain: BrainSpec.make({
           harness: Harness.make("pi"),
           model: ModelId.make(model),
-          effort: "low",
+          effort: Effort.make("low"),
         }),
       }),
       prompt: "Reply with exactly REPLAY_DONE. Do not use tools.",
@@ -254,7 +254,7 @@ export const openFixture = (
     const brain = BrainSpec.make({
       harness: Harness.make(provider),
       model: ModelId.make(model),
-      effort: "low",
+      effort: Effort.make("low"),
     });
     const sdk =
       mode === "record" && provider === "claude"

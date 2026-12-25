@@ -7,7 +7,7 @@ import { WorkerStatus } from "../src/worker-status.ts";
 import { configurationLayer } from "./support/configuration.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { BillingPool, PoolDescriptor } from "@usine/core/agent/pool";
 import { AgentSessionId, ParentSession, TokenCount, UsdAmount } from "@usine/core/agent/session";
 import {
@@ -72,12 +72,12 @@ const repository = RepositoryName.make("basaltbytes/usine");
 const opus = BrainSpec.make({
   harness: Harness.make("claude"),
   model: ModelId.make("claude-opus"),
-  effort: "high",
+  effort: Effort.make("high"),
 });
 const gpt = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5"),
-  effort: "high",
+  effort: Effort.make("high"),
 });
 const agentOf = (name: string, brain: BrainSpec) =>
   Agent.make({

@@ -4,7 +4,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { catalog, HarnessCatalog } from "@usine/agents/harness";
 import { Harnesses, type HarnessRuntime, type ProbeTarget } from "@usine/agents/harness/node";
 import { SeatRequest } from "@usine/agents/supervisor";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessReady, HarnessUnavailableError } from "@usine/core/agent/capability";
 import { AgentSessionId } from "@usine/core/agent/session";
 import { HarnessReport } from "@usine/core/computer";
@@ -26,7 +26,7 @@ const claude = Harness.make("claude");
 const brain = BrainSpec.make({
   harness: claude,
   model: ModelId.make("claude-sonnet-5-5"),
-  effort: "low",
+  effort: Effort.make("low"),
 });
 const request = SeatRequest.make({
   conversation: AgentSessionId.make("conversation-1"),

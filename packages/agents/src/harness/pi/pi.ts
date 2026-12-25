@@ -30,7 +30,6 @@ import {
   type RunningSession,
   SessionOperationError,
   UnknownModelError,
-  UnsupportedEffortError,
 } from "../../runtime.ts";
 import { sessionChannel, subscribePiSession } from "../session.ts";
 import {
@@ -38,7 +37,6 @@ import {
   type PiRejection,
   PiSdk,
   type PiSessionStorage,
-  type PiStartResult,
   usePiStart,
 } from "./sdk.ts";
 import { failedPiTurn } from "./refusal.ts";
@@ -55,7 +53,6 @@ export {
   type PiSession,
   type PiSessionEvent,
   type PiStartOptions,
-  type PiStartResult,
   type PiSessionStorage,
 } from "./sdk.ts";
 
@@ -72,22 +69,6 @@ const childError = (
     cause,
   });
 
-const unsupportedEffort = Effect.fn("Pi.unsupportedEffort")(function* (
-  started: Extract<PiStartResult, { readonly _tag: "UnsupportedEffort" }>,
-) {
-  yield* Effect.logError("Pi child rejected an unsupported effort", {
-    effort: started.effort,
-    model: started.model,
-    supported: started.supported,
-  });
-  return yield* UnsupportedEffortError.make({
-    harness: Harness.make("pi"),
-    model: started.model,
-    effort: started.effort,
-    message: `Pi model "${started.model}" doesn't support effort ${started.effort}. Supported efforts: ${started.supported.join(", ")}`,
-  });
-});
-
 /** Fails with the launch error of a model or credential that rules out `spec`'s brain. */
 const rejected = Effect.fn("Pi.rejected")(function* (spec: SessionSpec, rejection: PiRejection) {
   if (rejection._tag === "UnknownModel") {
@@ -98,7 +79,6 @@ const rejected = Effect.fn("Pi.rejected")(function* (spec: SessionSpec, rejectio
       message: `Pi has no model "${spec.session.brain.model}"`,
     });
   }
-  if (rejection._tag === "UnsupportedEffort") return yield* unsupportedEffort(rejection);
   const required = requiredPiPool(splitPiModel(rejection.model)?.provider ?? "");
   yield* Effect.logError(
     rejection._tag === "AuthenticationUnavailable"

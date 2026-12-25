@@ -32,7 +32,7 @@ import {
   SupervisorTurn,
 } from "@usine/agents/supervisor";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { BillingPool } from "@usine/core/agent/pool";
 import {
   AgentSessionId,
@@ -61,7 +61,11 @@ import { hostPlacementLayer } from "../../src/supervisor/supervisor.ts";
 const local = WorkerName.make("local");
 
 const brainOf = (harness: string, model: string) =>
-  BrainSpec.make({ harness: Harness.make(harness), model: ModelId.make(model), effort: "medium" });
+  BrainSpec.make({
+    harness: Harness.make(harness),
+    model: ModelId.make(model),
+    effort: Effort.make("medium"),
+  });
 const claudeBrain = brainOf("claude", "claude-sonnet-5-5");
 const codexBrain = brainOf("codex", "gpt-6-astra");
 const piBrain = brainOf("pi", "openai-codex/gpt-6-astra");

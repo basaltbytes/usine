@@ -1,7 +1,7 @@
 // @module-tag timing
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, expect, it } from "@effect/vitest";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptNumber, pendingProviderRetry } from "@usine/core/attempt";
 import { AttemptFailed } from "@usine/core/attempt/outcome";
 import { Running } from "@usine/core/run/state";
@@ -105,7 +105,7 @@ const retryAt = (failure: AgentCapacityError) =>
         brain: BrainSpec.make({
           harness: Harness.make("claude"),
           model: ModelId.make("opus"),
-          effort: "high",
+          effort: Effort.make("high"),
         }),
       },
     ],

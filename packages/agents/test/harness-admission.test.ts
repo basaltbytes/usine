@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { RoleName } from "@usine/core/agent/session";
 import { Option, Result } from "effect";
 import {
@@ -70,7 +70,7 @@ const brain = (harness: string, model = "test-model") =>
   BrainSpec.make({
     harness: Harness.make(harness),
     model: ModelId.make(model),
-    effort: "high",
+    effort: Effort.make("high"),
   });
 const local = AdmissionContext.make({ placement: "local", credential: "host-login" });
 const orchestrator = AdmissionContext.make({ placement: "orchestrator", credential: "host-login" });

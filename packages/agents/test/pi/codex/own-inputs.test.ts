@@ -773,3 +773,89 @@ it.effect("leaves no own input behind a bare steer that Codex refuses", () =>
     );
   }),
 );
+
+it.effect("sends an operator message that Codex refuses at a turn's start only once", () =>
+  Effect.gen(function* () {
+    const notifications = yield* Queue.make<CodexNotification, Cause.Done>();
+    const receipts = yield* Queue.make<ReadonlyArray<string>>();
+    const sent: Array<string> = [];
+    const responses = new Map(
+      Object.entries(successfulResponses([{ id: "gpt-5.6-terra", model: "gpt-5.6-terra" }])),
+    );
+    let turns = 0;
+    const server = Layer.succeed(CodexAppServer)({
+      stop: () => Effect.void,
+      open: () =>
+        Effect.succeed({
+          notifications: Stream.fromQueue(notifications),
+          notify: () => Effect.void,
+          close: Queue.end(notifications).pipe(Effect.asVoid),
+          request: (_operation, method, params) =>
+            Effect.gen(function* () {
+              if (method !== "turn/start" && method !== "turn/steer")
+                return responses.get(method) ?? {};
+              const { input } = yield* Schema.decodeUnknownEffect(SentText)(params).pipe(
+                Effect.orDie,
+              );
+              const text = input[0]?.text ?? "";
+              sent.push(`${method} ${text}`);
+              if (text === "Rejected")
+                return yield* SessionOperationError.make({
+                  operation: "stream",
+                  sessionId: Option.none(),
+                  message: "Codex app-server returned an error: Unsupported input",
+                  cause: { code: -32602, message: "Unsupported input" },
+                });
+              if (method === "turn/steer") return {};
+              turns += 1;
+              return { turn: { id: `turn-${turns}` } };
+            }),
+        }),
+    });
+    const completeTurn = (id: string) =>
+      Queue.offer(notifications, {
+        method: "turn/completed",
+        params: { turn: { id, status: "completed", error: null } },
+      });
+    yield* Effect.gen(function* () {
+      const runtime = yield* codexRuntime;
+      const sessions = childContinuation(HarnessCatalog.make({ descriptors: [codex] }), runtime);
+      const running = yield* sessions.launch(request());
+      const idle = yield* Queue.make<void>();
+      yield* Effect.forkScoped(
+        running.events.pipe(
+          Stream.runForEach((event) =>
+            event._tag === "SessionIdle" ? Queue.offer(idle, undefined) : Effect.void,
+          ),
+        ),
+      );
+      // An operator message holds the child, so each turn ends in an idle report.
+      yield* running.intervene(OperatorMessage.make({ message: "Hold" }), noDelivery);
+      yield* recordInTurn(notifications, receipts, "thread-1", "turn-1", "hold", "Hold");
+      yield* completeTurn("turn-1");
+      yield* Queue.take(idle);
+      const refusal = yield* running
+        .intervene(OperatorMessage.make({ message: "Rejected" }), noDelivery)
+        .pipe(Effect.flip);
+      assert.strictEqual(refusal._tag, "HarnessRefusedError");
+      yield* running.intervene(OperatorMessage.make({ message: "Fresh" }), noDelivery);
+      yield* recordInTurn(notifications, receipts, "thread-1", "turn-2", "fresh", "Fresh");
+      yield* completeTurn("turn-2");
+      yield* Queue.take(idle);
+      yield* running.intervene(OperatorMessage.make({ message: "Next" }), noDelivery);
+      assert.deepStrictEqual(sent, [
+        `turn/start ${request().prompt}`,
+        "turn/steer Hold",
+        "turn/start Rejected",
+        "turn/start Fresh",
+        "turn/start Next",
+      ]);
+    }).pipe(
+      Effect.provide([server, NodeServices.layer]),
+      Effect.provideService(ChildSessionJournal, {
+        ...ChildSessionJournal.noop,
+        received: (items) => Queue.offer(receipts, items).pipe(Effect.asVoid),
+      }),
+    );
+  }),
+);

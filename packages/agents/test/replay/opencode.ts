@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { NodeServices } from "@effect/platform-node";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ChildSession } from "@usine/core/agent/session";
 import { WorkerName } from "@usine/core/worker";
 import {
@@ -354,7 +354,7 @@ export const openOpenCodeFixture = (
         brain: BrainSpec.make({
           harness: Harness.make("opencode"),
           model: ModelId.make(model),
-          effort: "low",
+          effort: Effort.make("low"),
         }),
         gatewayCredential: provider === "openai" ? Option.none() : Option.some("api-key"),
       }),

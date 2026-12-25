@@ -11,7 +11,7 @@ import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, LoopLabels, PromptTemplate } from "@usine/config/loop";
 import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
-import { Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { CiPolicy } from "@usine/core/ci";
 import { gitHubItemKey } from "@usine/github/item";
 import { GitHubLabelName } from "@usine/core/label";
@@ -111,7 +111,7 @@ const instanceLayer = Layer.unwrap(
             name: AgentName.make("developer"),
             harness: Harness.make("codex"),
             model: ModelId.make("gpt-6-astra"),
-            effort: "medium",
+            effort: Effort.make("medium"),
             persona: AgentPersona.make("Implement the issue."),
           }),
         ],

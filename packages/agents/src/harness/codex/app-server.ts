@@ -24,8 +24,10 @@ import {
   ResponseStreamConnectionFailedCodexErrorInfo,
   ResponseStreamDisconnectedCodexErrorInfo,
   ResponseTooManyFailedAttemptsCodexErrorInfo,
+  isCodexErrorCode,
 } from "../../protocol/codex/codex.ts";
 import { ChildSessionLifecycle, SessionOperationError } from "../../runtime.ts";
+import { type ContentRefusal, reportsRefusedCredential } from "../refusal.ts";
 
 import { CODEX_SANDBOX_BASE_URL, CODEX_SANDBOX_PROVIDER } from "./descriptor.ts";
 import {
@@ -91,10 +93,6 @@ const HTTP_STATUS = new RegExp(
   String.raw`\b(?:HTTP(?:/[\d.]+)?(?: error)?|status(?: code)?)[ :=]+([1-5]\d{2})\b|\b(?=(?:${PHRASED_STATUS})\b)(\d{3})`,
   "iu",
 );
-/** A message without a status that reports a refused credential. */
-const UNAUTHORIZED = /^\s*unauthorized\b/iu;
-/** OpenAI's error code for a refused API key. */
-const INVALID_API_KEY = /\binvalid_api_key\b/u;
 
 const decodeErrorData = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -133,12 +131,49 @@ const refusedRequest = (error: RpcError): CodexRequestRefused =>
   CodexRequestRefused.make({
     code: error.code,
     reason: Option.match(httpStatusOf(error), {
-      onNone: () => UNAUTHORIZED.test(error.message) || INVALID_API_KEY.test(error.message),
+      onNone: () => reportsRefusedCredential(error.message),
       onSome: (status) => status === 401,
     })
       ? "authentication"
       : "other",
   });
+
+/** The JSON-RPC codes that refuse a request's content: invalid request and invalid params. */
+const REFUSED_CONTENT_CODES = [-32600, -32602];
+const isRpcError = Schema.is(RpcErrorResponse.fields.error);
+const decodeErrorInfo = Schema.decodeUnknownOption(Schema.Struct({ codexErrorInfo: Schema.Json }));
+
+/**
+ * Whether the `codexErrorInfo` of an error's `data` allows a refusal of the request's content: it
+ * is absent, a code for a bad request or an unclassified error, or a provider failure with an HTTP
+ * status. Every other code names another reason, such as a usage limit or an overloaded server.
+ */
+const allowsContentRefusal = (data: RpcError["data"]): boolean =>
+  Option.match(decodeErrorInfo(data), {
+    onNone: () => true,
+    onSome: ({ codexErrorInfo: info }) => {
+      if (info === null) return true;
+      return Schema.is(Schema.String)(info)
+        ? isCodexErrorCode(info, "badRequest") || isCodexErrorCode(info, "other")
+        : Option.isSome(reportedStatus(data));
+    },
+  });
+
+/**
+ * Returns Codex's refusal if `error` reports that Codex refused the content of a request. Returns
+ * `None` for a transport failure, another JSON-RPC error, an error whose `codexErrorInfo` names
+ * another reason, and a provider status other than 400 or 422.
+ */
+export const refusedContent = ({ cause }: SessionOperationError): Option.Option<ContentRefusal> =>
+  isRpcError(cause) &&
+  REFUSED_CONTENT_CODES.includes(cause.code) &&
+  allowsContentRefusal(cause.data) &&
+  Option.match(httpStatusOf(cause), {
+    onNone: () => true,
+    onSome: (status) => status === 400 || status === 422,
+  })
+    ? Option.some({ code: cause.code, message: cause.message })
+    : Option.none();
 
 const RpcResponse = Schema.Union([RpcSuccessResponse, RpcErrorResponse]);
 const RpcMessage = Schema.Struct({

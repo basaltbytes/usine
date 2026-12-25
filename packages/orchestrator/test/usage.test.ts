@@ -1,7 +1,7 @@
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
   EndpointName,
@@ -42,7 +42,7 @@ const now = DateTime.makeUnsafe("2026-10-26T09:00:00.000Z");
 const runId = RunId.make("run");
 const attemptId = AttemptId.make("run/1");
 const brain = (harness: Harness, model: string) =>
-  BrainSpec.make({ harness, model: ModelId.make(model), effort: "high" });
+  BrainSpec.make({ harness, model: ModelId.make(model), effort: Effort.make("high") });
 const child = (id: string, harness: Harness, model: string, apiKey = false) =>
   ChildSession.make({
     id: AgentSessionId.make(id),

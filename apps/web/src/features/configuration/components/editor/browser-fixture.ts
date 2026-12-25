@@ -15,6 +15,11 @@ interface WriteRequest {
   readonly url: string;
   readonly payload: unknown;
 }
+/** The agents of the mocked configuration view. */
+const ConfigurationAgents = Schema.fromJsonString(
+  Schema.Struct({ agents: Schema.Array(Schema.JsonObject) }),
+);
+const AgentWrite = Schema.Struct({ value: Schema.JsonObject });
 const lookups = new WeakMap<Page, Map<string, Promise<Route>>>();
 
 /** The actions on an entity that the mocked API allows: an admin's, which are all of them. */
@@ -229,6 +234,8 @@ export const configurationEditorResponses = async (
   // Texts that the mocked server read or wrote, with their value.
   const known: Array<ReadDraft> = [...readDrafts];
   let exists = true;
+  // What the last save changed in the agent `developer`, which later reads return.
+  let savedAgent: Schema.JsonObject = {};
   const key = { kind: "worker", identifier: "local" };
   const revision = (number: number) => ({
     number,
@@ -265,9 +272,13 @@ export const configurationEditorResponses = async (
     ["label", 'name: ready\ncolor: "0e8a16"\ndescription: Ready for work\n'],
     ["agent", "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\n---\nImplement.\n"],
   ]);
-  await page.route("**/api/views/configuration", (route) =>
-    route.fulfill({ contentType: "application/json", body: configuration }),
-  );
+  await page.route("**/api/views/configuration", (route) => {
+    const view = Schema.decodeSync(ConfigurationAgents)(configuration);
+    const agents = view.agents.map((agent) =>
+      agent.name === "developer" ? { ...agent, ...savedAgent } : agent,
+    );
+    return route.fulfill({ json: { ...JSON.parse(configuration), agents } });
+  });
   await page.route("**/api/workers", (route) =>
     route.fulfill({ contentType: "application/json", body: configuration }),
   );
@@ -338,6 +349,8 @@ export const configurationEditorResponses = async (
       }
       number++;
       if (request.method() === "DELETE") exists = false;
+      if (request.method() === "PUT" && kind === "agent")
+        savedAgent = Schema.decodeUnknownSync(AgentWrite)(request.postDataJSON()).value;
       await route.fulfill({
         contentType: "application/json",
         body: JSON.stringify(revision(number)),
@@ -451,7 +464,9 @@ export const configurationEditorResponses = async (
         value:
           kind === "worker"
             ? { ...storedValues.worker, max_concurrent_attempts: slots }
-            : storedValue(kind ?? ""),
+            : kind === "agent"
+              ? { ...storedValues.agent, ...savedAgent }
+              : storedValue(kind ?? ""),
         text: entityText.get(kind ?? "") ?? text,
         number,
         can,

@@ -5,7 +5,7 @@ import { AccessContext } from "~/lib/permissions";
 import { CommandPalette } from "~/components/command-palette/palette";
 import { PageCommandsProvider } from "~/components/command-palette/context";
 import { WithRouter } from "~/lib/testing/memory-router";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
@@ -52,7 +52,7 @@ const failedRun = RunView.make({
   agentBrain: BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make("test-model"),
-    effort: "high",
+    effort: Effort.make("high"),
   }),
   id: runId,
   itemKey: ItemKey.make("issue-34"),
@@ -276,7 +276,7 @@ it("retries with the current definition, describes the saved retry brain, and ed
     agentBrain: BrainSpec.make({
       harness: Harness.make("claude"),
       model: ModelId.make("claude-opus-4-7"),
-      effort: "high",
+      effort: Effort.make("high"),
     }),
   });
   let closed = false;

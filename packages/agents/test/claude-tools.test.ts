@@ -5,7 +5,7 @@
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, RoleName, RoleSession } from "@usine/core/agent/session";
 import { WorkerName } from "@usine/core/worker";
 import { Effect, Layer, Option, Schema, Semaphore, Stream } from "effect";
@@ -65,7 +65,7 @@ const role = RoleSpec.make({
 const brain = BrainSpec.make({
   harness: Harness.make("claude"),
   model: ModelId.make("claude-sonnet-4-6"),
-  effort: "low",
+  effort: Effort.make("low"),
 });
 const spec = SessionSpec.make({
   session: RoleSession.make({
