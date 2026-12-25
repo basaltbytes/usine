@@ -475,7 +475,7 @@ async fn a_review_goes_out_only_once_the_disk_has_it_as_on_its_way() {
         actor.handle_command(save, &mut commands).await;
 
         let mut going = pending.clone();
-        going.0[0].comments[0].state = CommentState::Sending;
+        going.0[0].comments[0].state = CommentState::Sending(Vec::new());
         let send = AppCommand::SendReview(Box::new(ReviewSend {
             request: 43,
             comments: going,

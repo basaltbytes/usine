@@ -72,7 +72,7 @@ pub fn problems(comment: &DiffComment, plan: &ReviewPlan, theme: &UsineTheme) ->
         CommentState::Unconfirmed(_) => state_label(&comment.state, theme),
         CommentState::Failed(error) => Some((&error[..], failed)),
         CommentState::Pending => None,
-        CommentState::Sending | CommentState::Sent(_) => return Vec::new(),
+        CommentState::Sending(_) | CommentState::Sent(_) => return Vec::new(),
     };
     let now = plan.problem(&comment.destination);
     let now = now.map(|problem| (problem, failed));
@@ -126,7 +126,7 @@ pub fn state_label(state: &CommentState, theme: &UsineTheme) -> Option<(&'static
     let colors = &theme.colors;
     Some(match state {
         CommentState::Pending => ("Pending", colors.text_muted),
-        CommentState::Sending => ("Sending…", colors.run_active),
+        CommentState::Sending(_) => ("Sending…", colors.run_active),
         CommentState::Failed(_) => ("Couldn't send", colors.run_failed),
         CommentState::Unconfirmed(_) => ("Couldn't confirm that this was sent", colors.warning),
         CommentState::Sent(_) => return None,

@@ -26,8 +26,8 @@ enum Phase {
 type Settle<'a> = dyn Fn(&Quote, &CommentState) -> CommentState + 'a;
 
 /// The state of a comment whose message can have arrived, with this quote.
-fn unconfirmed(quote: &Quote, _: &CommentState) -> CommentState {
-    CommentState::Unconfirmed(quote.clone())
+fn unconfirmed(quote: &Quote, before: &CommentState) -> CommentState {
+    before.unconfirmed(quote)
 }
 
 /// The comments of one message on its way.
@@ -140,7 +140,8 @@ impl AppState {
         let review = self.diff_comments.reviews.get_mut(&key)?;
         let start = |id: &Uuid| {
             let comment = review.get_mut(*id)?;
-            let before = std::mem::replace(&mut comment.state, CommentState::Sending);
+            let going = comment.state.sending();
+            let before = std::mem::replace(&mut comment.state, going);
             Some((*id, before))
         };
         let comments: Vec<_> = comments.iter().filter_map(start).collect();
@@ -330,6 +331,8 @@ impl AppState {
                 }
             }
         }
+        // The conversation can have loaded while the message was on its way.
+        self.confirm_comments();
         self.place_comments();
         self.save_comments();
     }
@@ -384,13 +387,13 @@ impl AppState {
         };
         let notes = &state.review.notes;
         let arrived = |comment: &DiffComment| {
-            let CommentState::Unconfirmed(sent) = &comment.state else {
+            let CommentState::Unconfirmed(quotes) = &comment.state else {
                 return false;
             };
             comment.destination == Destination::Supervisor
                 && notes.iter().any(|note| {
                     note.author == task.member
-                        && note.quote.same_as(sent)
+                        && quotes.iter().any(|quote| note.quote.same_as(quote))
                         && note.question == comment.text
                 })
         };

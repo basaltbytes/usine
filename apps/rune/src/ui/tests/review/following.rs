@@ -208,7 +208,7 @@ fn an_outdated_comment_keeps_its_state_its_quote_and_its_retry() {
             &["Couldn't send", "Posting denied"][..],
         ),
         (
-            CommentState::Unconfirmed(quote_of(114, 118)),
+            CommentState::Unconfirmed(vec![quote_of(114, 118)]),
             &["Couldn't confirm that this was sent"],
         ),
     ];
@@ -248,7 +248,7 @@ fn a_comment_says_that_its_run_stopped_beside_its_last_failure() {
             Some("Posting denied"),
         ),
         (
-            CommentState::Unconfirmed(quote_of(117, 117)),
+            CommentState::Unconfirmed(vec![quote_of(117, 117)]),
             Some("Couldn't confirm that this was sent"),
         ),
     ];

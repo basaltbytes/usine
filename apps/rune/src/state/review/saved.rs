@@ -46,24 +46,29 @@ fn load_quote(saved: &SavedQuote, pull: u64) -> Quote {
     }
 }
 
+fn save_quotes(quotes: &[Quote]) -> Result<Vec<SavedQuote>, InvalidQuote> {
+    quotes.iter().map(save_quote).collect()
+}
+
 fn save_state(state: &CommentState) -> Result<config::CommentState, InvalidQuote> {
     Ok(match state {
         CommentState::Pending => config::CommentState::Pending,
-        CommentState::Sending => config::CommentState::Sending,
+        CommentState::Sending(quotes) => config::CommentState::Sending(save_quotes(quotes)?),
         CommentState::Failed(error) => config::CommentState::Failed(error.clone()),
-        CommentState::Unconfirmed(sent) => config::CommentState::Unconfirmed(save_quote(sent)?),
+        CommentState::Unconfirmed(quotes) => {
+            config::CommentState::Unconfirmed(save_quotes(quotes)?)
+        }
         CommentState::Sent(at) => config::CommentState::Sent(*at),
     })
 }
 
 fn load_state(state: config::CommentState, pull: u64) -> CommentState {
+    let load = |quotes: Vec<SavedQuote>| quotes.iter().map(|q| load_quote(q, pull)).collect();
     match state {
         config::CommentState::Pending => CommentState::Pending,
-        config::CommentState::Sending => CommentState::Sending,
+        config::CommentState::Sending(quotes) => CommentState::Sending(load(quotes)),
         config::CommentState::Failed(error) => CommentState::Failed(error),
-        config::CommentState::Unconfirmed(sent) => {
-            CommentState::Unconfirmed(load_quote(&sent, pull))
-        }
+        config::CommentState::Unconfirmed(quotes) => CommentState::Unconfirmed(load(quotes)),
         config::CommentState::Sent(at) => CommentState::Sent(at),
     }
 }

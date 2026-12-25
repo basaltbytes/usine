@@ -75,11 +75,13 @@ pub enum Destination {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CommentState<Q = SavedQuote> {
     Pending,
-    Sending,
+    /// A message has it with its current quote. The server can also have it with these quotes, from
+    /// earlier messages.
+    Sending(Vec<Q>),
     Failed(String),
-    /// The server can have it, with this quote: its answer didn't arrive. The comment itself moves
-    /// on with its lines.
-    Unconfirmed(Q),
+    /// The server can have it with any of these quotes, one for each message whose answer didn't
+    /// arrive. The comment itself moves on with its lines.
+    Unconfirmed(Vec<Q>),
     /// A run received it. The supervisor's conversation holds the ones that the supervisor received.
     Sent(SystemTime),
 }
@@ -93,6 +95,29 @@ impl<Q> CommentState<Q> {
                 .map_or(true, |age| age < MAX_SENT_AGE),
             _ => true,
         }
+    }
+
+    fn unanswered(&self) -> &[Q] {
+        match self {
+            Self::Sending(quotes) | Self::Unconfirmed(quotes) => quotes,
+            Self::Pending | Self::Failed(_) | Self::Sent(_) => &[],
+        }
+    }
+}
+
+impl<Q: Clone + PartialEq> CommentState<Q> {
+    /// The state once a message takes the comment along.
+    pub fn sending(&self) -> Self {
+        Self::Sending(self.unanswered().to_vec())
+    }
+
+    /// The state once the answer to a message with `quote` is lost.
+    pub fn unconfirmed(&self, quote: &Q) -> Self {
+        let mut quotes = self.unanswered().to_vec();
+        if !quotes.contains(quote) {
+            quotes.push(quote.clone());
+        }
+        Self::Unconfirmed(quotes)
     }
 }
 
@@ -271,6 +296,9 @@ impl TryFrom<RawComment> for SavedComment {
         if sent && raw.destination == Destination::Supervisor {
             return Err(InvalidReview::SentToSupervisor(raw.id));
         }
+        if matches!(&raw.state, CommentState::Unconfirmed(quotes) if quotes.is_empty()) {
+            return Err(InvalidReview::NoMessage(raw.id));
+        }
         Ok(Self {
             id: raw.id,
             destination: raw.destination,
@@ -320,6 +348,8 @@ pub enum InvalidReview {
     NoComment(Uuid),
     #[error("the comment {0} is a line sent to a run, but it's for the supervisor")]
     SentToSupervisor(Uuid),
+    #[error("the comment {0} is unconfirmed, but no message had it")]
+    NoMessage(Uuid),
     #[error("the comments on pull request {0} of a task are there twice")]
     SamePull(u64),
 }
@@ -352,8 +382,10 @@ impl TryFrom<RawReview> for SavedReview {
         }
         if let Some(SavedTarget::Comment(id)) = raw.draft.as_ref().map(|draft| &draft.target)
             && !raw.comments.iter().any(|comment| {
-                let went_out =
-                    matches!(comment.state, CommentState::Sending | CommentState::Sent(_));
+                let went_out = matches!(
+                    comment.state,
+                    CommentState::Sending(_) | CommentState::Sent(_)
+                );
                 comment.id == *id && !went_out
             })
         {
@@ -425,8 +457,8 @@ impl ReviewCommentsFile {
             review.comments.retain(|comment| comment.state.fresh(now));
             expired += before - review.comments.len();
             for comment in &mut review.comments {
-                if comment.state == CommentState::Sending {
-                    comment.state = CommentState::Unconfirmed(comment.quote.clone());
+                if matches!(comment.state, CommentState::Sending(_)) {
+                    comment.state = comment.state.unconfirmed(&comment.quote);
                     unconfirmed += 1;
                 }
             }
@@ -523,12 +555,16 @@ mod tests {
     }
 
     /// Without the reset, a comment of the last run of the app shows `Sending…` for ever.
+    /// Without the earlier quote, the note of an earlier message doesn't replace the comment.
     /// Without the draft, a restart loses what the operator was typing.
     #[test]
     fn a_restart_keeps_typed_work_and_doubts_a_comment_that_was_being_sent() {
         let dir = tempfile::tempdir().unwrap();
         let pending = comment(CommentState::Pending);
-        let sending = comment(CommentState::Sending);
+        let lines = SavedLines::new("src/a.rs".into(), DiffSide::New, 9, 10).unwrap();
+        let text = quote().text().to_owned();
+        let earlier = SavedQuote::new(lines, "0c5d7e9fa1b2".into(), text).unwrap();
+        let sending = comment(CommentState::Sending(vec![earlier.clone()]));
         let draft = SavedDraft {
             target: SavedTarget::Comment(pending.id),
             text: "Why two of th".into(),
@@ -537,7 +573,7 @@ mod tests {
         let before = saved(vec![pending.clone(), sending.clone()], Some(draft.clone()));
         save(&dir, &before);
         let unconfirmed = SavedComment {
-            state: CommentState::Unconfirmed(sending.quote.clone()),
+            state: CommentState::Unconfirmed(vec![earlier, sending.quote.clone()]),
             ..sending
         };
         assert_eq!(
@@ -627,7 +663,7 @@ mod tests {
         to_supervisor["comments"][0]["destination"] = json!("Supervisor");
         sent["draft"]["target"] = json!({"Comment": sent["comments"][0]["id"]});
         let line_zero = json!({"path": "a", "side": "New", "from": 0, "to": 1});
-        let changes: [(&str, Value); 14] = [
+        let changes: [(&str, Value); 15] = [
             ("", json!([valid[0], valid[0]])),
             ("/0", to_supervisor),
             ("/0", sent),
@@ -646,6 +682,7 @@ mod tests {
                     "lines": {"path": "a", "side": "New", "from": 9, "to": 1}}}),
             ),
             ("/0/comments/0/state", json!("Held")),
+            ("/0/comments/0/state", json!({"Unconfirmed": []})),
         ];
         for (at, value) in changes {
             let mut file = valid.clone();

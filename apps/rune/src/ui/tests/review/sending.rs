@@ -128,8 +128,8 @@ fn a_message_takes_along_that_its_comments_are_on_their_way() {
     assert_eq!(
         saved_states(&mut rx),
         [
-            [SavedState::Sending, SavedState::Pending],
-            [SavedState::Sending, SavedState::Sending]
+            [SavedState::Sending(vec![]), SavedState::Pending],
+            [SavedState::Sending(vec![]), SavedState::Sending(vec![])]
         ]
     );
 }
@@ -152,7 +152,7 @@ fn a_comment_that_waits_for_the_conversation_is_still_unsent() {
         };
         assert!(commands.is_empty());
         let states = guidance.comments.0[0].comments.iter().map(|c| &c.state);
-        assert!(states.eq([&SavedState::Pending, &SavedState::Sending]));
+        assert!(states.eq([&SavedState::Pending, &SavedState::Sending(vec![])]));
         let going = collect_visible_text(&rt);
         assert_eq!(going.iter().filter(|text| *text == "Sending…").count(), 2);
 
@@ -336,7 +336,7 @@ fn an_answer_settles_its_own_message_and_a_row_waits_for_its_note() {
     );
     answer(&mut rt, *guidance, ReviewOutcome::Refused("Stopped".into()));
     let state = |rt: &Runtime<AppState>, index: usize| comments(rt)[index].state.clone();
-    assert_eq!(state(&rt, 0), CommentState::Sending);
+    assert_eq!(state(&rt, 0), CommentState::Sending(vec![]));
     assert_eq!(state(&rt, 1), CommentState::Failed("Stopped".into()));
 
     answer(&mut rt, *question, ReviewOutcome::Accepted);
@@ -475,6 +475,90 @@ fn a_comment_that_moved_goes_once_the_conversation_has_the_original() {
         let place = "src/state/transcript_reducer.rs · new lines 118–118";
         assert!(shows(rt, place));
     }
+}
+
+/// The page after a lost message, a push that moves its lines, and **Retry**. Returns the body of
+/// the lost message, and the request and the body of the new one.
+fn retried_after_a_push() -> (Runtime<AppState>, Commands, String, u64, String) {
+    let (mut rt, mut rx) = page_in_conversation(|s| {
+        comment(s, (REDUCER, 117, 117), supervisor(), "Faster?");
+    });
+    click(&mut rt, "review-send");
+    let (_, request, first) = messages(&mut rx).remove(0);
+    answer(&mut rt, request, lost());
+    let request = lookup(&mut rx).unwrap();
+    load_review(&mut rt, request, Some(conversation("Something else")));
+    push(&mut rt.state, add_line);
+    settle(&mut rt);
+    let retry = button(&rt, "send", 0);
+    click(&mut rt, &retry);
+    let (_, request, second) = messages(&mut rx).remove(0);
+    assert!(first.contains("new lines 117-117") && second.contains("new lines 118-118"));
+    (rt, rx, first, request, second)
+}
+
+/// Catches a **Retry** after a push that makes the app forget the quote of one of the messages: the
+/// comment would stay beside its note, and could go out again.
+#[test]
+fn the_note_of_either_message_replaces_a_comment_that_was_sent_again() {
+    #[derive(Clone, Copy, Debug)]
+    enum End {
+        Lost,
+        LostThenRestarted,
+        Disconnected,
+        Restarted,
+    }
+    for end in [
+        End::Lost,
+        End::LostThenRestarted,
+        End::Disconnected,
+        End::Restarted,
+    ] {
+        for second_arrived in [false, true] {
+            let (mut rt, mut rx, first, request, second) = retried_after_a_push();
+            match end {
+                End::Lost | End::LostThenRestarted => answer(&mut rt, request, lost()),
+                End::Disconnected => {
+                    reconnect(&mut rt);
+                    rt.state.active_task.as_mut().unwrap().active_tab = Some(TaskTab::Files);
+                    reopen_files(&mut rt);
+                }
+                End::Restarted => {}
+            }
+            if matches!(end, End::LostThenRestarted | End::Restarted) {
+                let mut file = rt.state.diff_comments.saved().unwrap();
+                let state = &mut file.0[0].comments[0];
+                // The actor does this when it reads the file at the start.
+                if matches!(state.state, SavedState::Sending(_)) {
+                    state.state = state.state.unconfirmed(&state.quote);
+                }
+                (rt, rx) = restarted(Some(file));
+                push(&mut rt.state, add_line);
+                reopen_files(&mut rt);
+            }
+            assert!(in_doubt(&comments(&rt)[0]), "{end:?}");
+            let request = lookup(&mut rx).unwrap();
+            let arrived = if second_arrived { &second } else { &first };
+            load_review(&mut rt, request, Some(conversation(arrived)));
+            let left = comments(&rt).len();
+            assert_eq!(left, 0, "{end:?}, second arrived: {second_arrived}");
+            assert!(rt.find("review-note-1-0").is_some());
+        }
+    }
+}
+
+/// Catches a refused **Retry** that puts a comment back beside its note, because the conversation
+/// loaded while the retry was on its way.
+#[test]
+fn a_refused_retry_leaves_no_comment_that_the_conversation_has() {
+    let (mut rt, mut rx, first, retry, _) = retried_after_a_push();
+    reopen_files(&mut rt);
+    let request = lookup(&mut rx).unwrap();
+    load_review(&mut rt, request, Some(conversation(&first)));
+    assert_eq!(texts(&rt), ["Faster?"]);
+    answer(&mut rt, retry, ReviewOutcome::Refused("Denied".into()));
+    assert!(comments(&rt).is_empty());
+    assert!(rt.find("review-note-1-0").is_some());
 }
 
 /// Catches a comment in doubt that goes because the conversation has a similar one, and one that

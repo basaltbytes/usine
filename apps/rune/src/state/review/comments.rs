@@ -49,9 +49,13 @@ impl DiffComment {
         matches!(self.state, CommentState::Sent(_))
     }
 
+    fn is_sending(&self) -> bool {
+        matches!(self.state, CommentState::Sending(_))
+    }
+
     /// Whether the operator can edit, delete, or send it.
     pub fn is_open(&self) -> bool {
-        !self.is_sent() && self.state != CommentState::Sending
+        !self.is_sent() && !self.is_sending()
     }
 
     /// Whether a send of all comments includes it. An unconfirmed comment can have arrived, so
@@ -95,7 +99,7 @@ impl PullComments {
         let mut changed = false;
         let before = self.comments.len();
         self.comments.retain_mut(|comment| {
-            if comment.state == CommentState::Sending {
+            if comment.is_sending() {
                 return true;
             }
             let before = comment.quote.clone();
