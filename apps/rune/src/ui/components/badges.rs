@@ -57,7 +57,9 @@ pub fn item_mark_el(
     let tip = format!("{kind_word} #{number}, {state_word}");
     let href = url.filter(|u| is_http_or_https_url(u));
 
-    let num_el = text(format!("#{number}")).font(ITEM_MARK_FONT).color(tone);
+    let num_el = text(format!("#{number}"))
+        .font(ITEM_MARK_FONT)
+        .color(theme.ink(tone));
     let num_wrap = if href.is_some() {
         el().child(num_el).child(
             el().pin(Some(0.0), None, Some(0.0), Some(0.0))
@@ -178,7 +180,7 @@ pub fn worker_pill(worker: &str, theme: &UsineTheme) -> El {
         .lead(
             text("Worker")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted),
+                .color(theme.ink(theme.colors.text_muted)),
         )
         .ink(theme.colors.info)
         .build(theme)

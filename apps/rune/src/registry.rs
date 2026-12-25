@@ -6,7 +6,7 @@
 use crate::state::AppState;
 use crate::ui::app_settings;
 
-/// Who registered a command, a key binding, or a slot entry.
+/// Who registered a command, a key binding, a slot entry, or a theme.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Owner {
     App,
@@ -115,11 +115,12 @@ impl<T: Registered> Registry<T> {
 }
 
 impl AppState {
-    /// Removes every command, key binding, and slot entry of `owner`, and puts back what they
+    /// Removes every command, key binding, slot entry, and theme of `owner`, and puts back what they
     /// covered. A script host calls this before it unloads or reloads a script.
     pub fn remove_owner(&mut self, owner: &Owner) {
         self.commands.remove_owner(owner);
         self.slots.remove_owner(owner);
+        self.remove_themes(owner);
         app_settings::close_without_rows(self);
     }
 }

@@ -42,7 +42,7 @@ pub fn usage_fact_el(
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.surface.alpha(0.65))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .help(tip.clone())
         .label(tip)
@@ -213,7 +213,7 @@ fn session_usage_row_el(sess: &SessionUsageView, theme: &UsineTheme) -> El {
                 .children((!model.is_empty()).then(|| {
                     text(model.to_owned())
                         .font(theme.mono_sm())
-                        .color(theme.colors.text_faint)
+                        .color(theme.detail_ink)
                         .truncate()
                         .shrink()
                         .min_w(0.0)

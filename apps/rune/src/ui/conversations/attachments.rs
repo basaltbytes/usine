@@ -26,7 +26,7 @@ pub(crate) fn with_files(
     .key("attach-files")
     .role("button")
     .font(theme.kit.ty.small_medium)
-    .color(theme.colors.accent)
+    .color(theme.ink(theme.colors.accent))
     .help(ATTACHMENT_LIMIT)
     .py(4.0);
     if !busy {
@@ -75,7 +75,7 @@ pub(crate) fn with_files(
             text(error.clone())
                 .role("alert")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
+                .color(theme.ink(theme.colors.run_failed))
                 .wrap_anywhere(),
         );
     }
@@ -130,7 +130,7 @@ pub(super) fn attachment_el(
         text(format!("↓ {}", file.name))
             .key(format!("download-{}", sanitize_key_segment(&file.id)))
             .font(theme.kit.ty.small_medium)
-            .color(theme.colors.info)
+            .color(theme.ink(theme.colors.info))
             .wrap()
             .role("button")
             .label(label.clone())

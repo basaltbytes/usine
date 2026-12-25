@@ -204,7 +204,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
             text(err.to_owned())
                 .role("alert")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.run_failed)
+                .color(theme.ink(theme.colors.run_failed))
                 .wrap(),
         );
     }
@@ -499,7 +499,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                     text(err.to_owned())
                         .role("alert")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_failed)
+                        .color(theme.ink(theme.colors.run_failed))
                         .wrap(),
                 );
             }
@@ -511,7 +511,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                     text(err.to_owned())
                         .role("alert")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_failed)
+                        .color(theme.ink(theme.colors.run_failed))
                         .wrap(),
                 );
             }
@@ -534,7 +534,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                 let mut sug_row = row().w_full().gap(4.0).flex_wrap().center_y().child(
                     text("Suggestions:")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 );
                 for (sug_idx, lbl) in available_suggestions.into_iter().take(16).enumerate() {
                     let lbl_name = lbl.name.clone();

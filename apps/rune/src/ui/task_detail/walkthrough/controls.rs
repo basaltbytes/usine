@@ -47,12 +47,12 @@ pub fn diff_size_el(
             .child(
                 text(format!("+{}", stats.additions))
                     .font(theme.mono_sm())
-                    .color(theme.colors.run_succeeded),
+                    .color(theme.ink(theme.colors.run_succeeded)),
             )
             .child(
                 text(format!("−{}", stats.deletions))
                     .font(theme.mono_sm())
-                    .color(theme.colors.run_failed),
+                    .color(theme.ink(theme.colors.run_failed)),
             ),
     )
 }
@@ -120,7 +120,7 @@ pub fn picker_el(
                         text(label)
                             .font(theme.mono_sm())
                             .color(if is_active {
-                                theme.colors.accent
+                                theme.ink(theme.colors.accent)
                             } else {
                                 theme.colors.text
                             })
@@ -171,7 +171,7 @@ pub fn error_card_view(
     let mut header = row().w_full().gap(8.0).center_y().flex_wrap().child(
         text(err.code.clone())
             .font(theme.mono_sm())
-            .color(theme.colors.run_failed),
+            .color(theme.ink(theme.colors.run_failed)),
     );
     if let Some(line) = err.line {
         header = header.child(

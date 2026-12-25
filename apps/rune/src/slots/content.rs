@@ -96,6 +96,27 @@ impl StatusItem {
     }
 }
 
+/// One row of the Settings dialog.
+pub struct SettingRow {
+    pub(crate) row: El,
+    pub(crate) floating: Vec<El>,
+}
+
+impl SettingRow {
+    pub fn new(row: El) -> Self {
+        Self {
+            row,
+            floating: Vec::new(),
+        }
+    }
+
+    /// What the row shows over the dialog, such as the open list of a select.
+    pub fn floating(mut self, layers: Vec<El>) -> Self {
+        self.floating = layers;
+        self
+    }
+}
+
 /// One group of properties in an inspector. The inspector draws its title and its separators.
 pub struct InspectorSection {
     pub(crate) title: Option<String>,

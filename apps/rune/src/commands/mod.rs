@@ -438,6 +438,7 @@ pub struct Commands {
     page: RefCell<Vec<PageCommand>>,
     /// See [`AppState::keys_revision`]. `None` until the view being built asks for it.
     keys_revision: Cell<Option<u64>>,
+    scope: page::Scope,
     /// The chord whose latest press ran a command, and that command. Its repeats belong to that
     /// press.
     ran: Option<(Chord, CommandCall)>,
@@ -451,6 +452,7 @@ impl Default for Commands {
             keymap: Keymap::default(),
             page: RefCell::default(),
             keys_revision: Cell::default(),
+            scope: page::Scope::default(),
             ran: None,
         };
         for command in first_party::commands() {
