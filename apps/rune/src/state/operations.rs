@@ -98,9 +98,8 @@ impl OperationCall {
         names("runId", run) || names("askId", ask)
     }
 
-    /// Whether this operation acts on the run or the cycle-budget ask of `need`, or is a button of
-    /// its notice.
-    pub(super) fn belongs_to(&self, need: &NeedView) -> bool {
+    /// Whether this operation is a button of the notice of `need`.
+    pub(super) fn is_button_of(&self, need: &NeedView) -> bool {
         let is_button = |action: &Action| match action {
             Action::Operation {
                 operation,
@@ -114,7 +113,13 @@ impl OperationCall {
             }
             Action::Open { .. } | Action::Unknown => false,
         };
-        self.acts_on(need.run_id(), need.ask_id()) || need.actions().iter().any(is_button)
+        need.actions().iter().any(is_button)
+    }
+
+    /// Whether this operation acts on the run or the cycle-budget ask of `need`, or is a button of
+    /// its notice.
+    pub(super) fn belongs_to(&self, need: &NeedView) -> bool {
+        self.acts_on(need.run_id(), need.ask_id()) || self.is_button_of(need)
     }
 
     fn run_id(&self) -> Option<&str> {

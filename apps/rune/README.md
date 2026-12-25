@@ -86,7 +86,7 @@ The board supports GitHub issue creation in a project repository, with optional 
 
 The title, the message, and every button that changes something come from the entry's `notice`, and the button on a stalled item is its `stalled.action`. `render_notice_action_button` in `src/ui/stall.rs` draws both. It disables a button that the server refuses, with the reason as its tooltip, and an action with `confirm` opens the confirmation dialog first. Don't build a button from the entry's `can`: add the action to the notice on the server, so that the web app shows it too. The app adds only links, **Return the answer now**, **Cancel run**, and **Dismiss**.
 
-Buttons share pending state across views and show errors inline. Inspect the entries with `--scene need-kinds` and the confirmation with `--scene discard-leftovers`.
+Buttons share pending state across views and show errors inline. Inspect the entries with `--scene need-kinds`, two approvals of one loop with `--scene need-approvals`, and the confirmation with `--scene discard-leftovers`.
 
 ## Live updates
 

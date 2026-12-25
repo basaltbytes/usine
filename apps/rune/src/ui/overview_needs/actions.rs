@@ -68,7 +68,6 @@ pub(super) fn build_active_need_actions(
     need: &NeedView,
     state: &AppState,
     prefix: &str,
-    title: &str,
     compact: bool,
     theme: &UsineTheme,
 ) -> El {
@@ -82,7 +81,7 @@ pub(super) fn build_active_need_actions(
     let busy = state.need_status(need).busy();
     let held = busy || asks_to_cancel_run_of(state, need);
     // Built while it asks too, to supply the commands that wait for the answer.
-    let actions = need_actions(need, state, prefix, title, compact, held, theme);
+    let actions = need_actions(need, state, prefix, compact, held, theme);
     match need.run_id() {
         Some(run_id) if asks && !busy => {
             confirm_cancel_actions(run_id, &need_id, prefix, compact, theme)
@@ -136,13 +135,13 @@ fn need_actions(
     need: &NeedView,
     state: &AppState,
     prefix: &str,
-    title: &str,
     compact: bool,
     held: bool,
     theme: &UsineTheme,
 ) -> El {
     let mut actions = row().gap(6.0).center_y().flex_wrap();
     let need_id = need_key(need);
+    let subject = command_subject(need);
     let attention_id = need.attention_id();
     let revision = need.attention_revision();
     let can_dismiss = need.can_dismiss();
@@ -177,7 +176,7 @@ fn need_actions(
         &format!("{prefix}-notice-action-{need_id}"),
         NoticeContext::Need {
             id: &need_id,
-            title,
+            subject: &subject,
             held,
         },
         theme,
@@ -202,7 +201,7 @@ fn need_actions(
         "ApprovalNeed" => {
             if let Some(run_id) = need.run_id() {
                 let nid_cancel = need_id.clone();
-                let cancel_title = format!("Cancel run · {title}");
+                let cancel_title = format!("Cancel run · {subject}");
                 let cancel = ids::NEED_CANCEL.on(&need_id);
                 let can_cancel = need.can_entry("cancel");
                 let takes = page::takes(cancel.clone(), &cancel_title, held, can_cancel.as_ref());
@@ -343,7 +342,7 @@ fn need_actions(
     actions = actions.child(details_button(need, prefix, &need_id, status, theme));
 
     let dismiss = ids::NEED_DISMISS.on(&need_id);
-    let dismiss_title = format!("Dismiss · {title}");
+    let dismiss_title = format!("Dismiss · {subject}");
     let takes = page::takes(dismiss.clone(), &dismiss_title, held, Some(&can_dismiss));
     // `takes` still lists a permission refusal in the command palette.
     if !can_dismiss.allowed {

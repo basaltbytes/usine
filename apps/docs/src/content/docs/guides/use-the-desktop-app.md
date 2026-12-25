@@ -341,7 +341,7 @@ If a read keeps failing for more than a minute, the header shows the latest erro
 
 Select **Search** in the toolbar, or press **Command+K** on macOS or **Ctrl+K** on Windows and Linux, to open the command palette. **On this page** lists actions for the current page and the open run drawer above the navigation shortcuts. Type to filter the list, use the arrow keys to select an action, and press **Enter**. Press **Esc** to close the palette. A command that has a [keyboard shortcut](#change-keyboard-shortcuts) shows it at the end of its row.
 
-For example, on a task, search for **Move to** and select a lane. While a move saves, **Move to** is unavailable for other tasks in the project. On the **Result** tab, you can also run actions from the newest run in **History**. On **Overview**, search for the title of a notice to find its actions. The palette keeps the same confirmation steps as the page. If a permission blocks an action, the disabled entry shows the reason.
+For example, on a task, search for **Move to** and select a lane. While a move saves, **Move to** is unavailable for other tasks in the project. On the **Result** tab, you can also run actions from the newest run in **History**. On **Overview**, search for the title of a notice, or for the number or title of the issue or pull request that an approval shows, to find its actions. The palette keeps the same confirmation steps as the page. If a permission blocks an action, the disabled entry shows the reason.
 
 Look to the right of the page heading for actions such as **New loop**, **Merge**, or **Activate factory**. On a run page, the heading shows the loop name. The run status and links to related work appear below it.
 
@@ -534,11 +534,11 @@ If you see **Personal token**, attempts use the named account's GitHub token. Th
 
 Open **Overview** or select the bell in the toolbar. **Needs attention** groups entries by kind and shows the count for each group. Hover over a relative time to see the exact timestamp. If the server supplies no time for the entry or its run, **First seen** shows when the desktop app first received the entry during this session.
 
-Each entry shows the title, message, and buttons that the server supplies, the same as in the web app. A button that you can't use is disabled, and its tooltip gives the reason. When nothing is waiting, the list says **Nothing needs attention**.
+Each entry shows the title, message, and buttons that the server supplies, the same as in the web app. An approval also shows the number and title of its issue or pull request. A button that you can't use is disabled, and its tooltip gives the reason. When nothing is waiting, the list says **Nothing needs attention**.
 
 Select **Details** to read the full notice with Markdown formatting. Select a linked heading to open the issue or pull request in your browser.
 
-Some actions, such as **Discard leftovers**, ask you to confirm before they run. Under **Removed workers** in **Instance > Workers**, **Discard leftovers** asks the same way.
+Some actions, such as **Discard leftovers**, ask you to confirm before they run. If the entry disappears or stops offering the action while the confirmation is open, the confirmation closes. Under **Removed workers** in **Instance > Workers**, **Discard leftovers** asks the same way.
 
 While an action runs, its button shows a spinner, or its progress for **Return the answer now**, **Cancel run**, and **Dismiss**. Until the server responds, you can’t repeat the action or select another action on the same entry or run. This applies everywhere that the run has buttons: its entry, its item under **Stalled**, its card, its drawer, and its page. When you act on a run or reset a cycle budget, the entry disappears on success. If the action fails, the error appears beside the button, and the buttons become available again. If the server restarts during an action, the buttons also become available again. Check the result before you retry. To restore a dismissed entry, expand **Dismissed** and select **Undo**.
 

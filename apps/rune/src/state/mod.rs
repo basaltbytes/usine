@@ -214,6 +214,9 @@ pub struct AppState {
     pub plugin_preflight_busy: HashSet<String>,
     pub plugin_operations: Vec<PluginOperationView>,
     pub pending_operation_confirm: Option<OperationCall>,
+    /// Whether [`Self::pending_operation_confirm`] is a button of an entry that needs attention.
+    /// Then it closes with the entry.
+    confirms_need: bool,
     pub(crate) operations: operations::Operations,
     review_requests: rune::machine::Seq,
     pub agents: Vec<String>,

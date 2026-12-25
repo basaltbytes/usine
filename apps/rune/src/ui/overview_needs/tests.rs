@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use rune::{Cx, El, Env, Runtime, col};
 use serde_json::json;
 use tokio::sync::mpsc;
-use usine_rune_core::api::types::{FactoryOverview, Message, NeedView, StallReasonView};
+use usine_rune_core::api::types::{Action, FactoryOverview, Message, NeedView, StallReasonView};
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 
 use super::{attention_section, need_accent_color, need_kind_label};
@@ -298,6 +298,67 @@ fn an_empty_overview_says_nothing_needs_attention() {
     assert!(texts.iter().any(|t| t == "Nothing needs attention"));
 }
 
+/// Catches approvals of one loop that show nothing but the loop, so that the operator can't tell
+/// which issue they approve.
+#[test]
+fn approvals_of_one_loop_each_show_and_link_their_item() {
+    let issues = [
+        (
+            142,
+            "Stream SSE delta updates directly into active transcript",
+        ),
+        (
+            151,
+            "Retry a webhook delivery that the receiver answered with HTTP 503",
+        ),
+    ];
+    for list in ["need", "tray-need", "need-dismissed"] {
+        for (index, (number, title)) in issues.into_iter().enumerate() {
+            let (mut rt, _rx) = crate::ui::tests::build_scene_runtime("need-approvals");
+            rt.state.notification_tray_open = list == "tray-need";
+            if list == "need-dismissed" {
+                let overview = rt.state.overview.as_mut().unwrap();
+                let needs = overview.needs_you().to_vec();
+                overview.set_attention(vec![], needs);
+                rt.state.dismissed_expanded = true;
+            }
+            rt.set_viewport((1360.0, 2400.0), 1.0);
+            rt.invalidate();
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            // Pressed on the entry, then in Details.
+            let id = format!("need-approval-{}", index + 1);
+            for key in [format!("{list}-item-{id}"), "need-details-item".to_owned()] {
+                let elements = rt.elements();
+                let link = keyed(&elements, &key);
+                let label = format!("#{number} {title}");
+                assert_eq!(link.label.as_deref(), Some(label.as_str()), "{key}");
+                assert_eq!(link.text.as_deref(), Some(title), "{key}");
+                let mark = format!("#{number}");
+                assert!(
+                    elements.iter().any(|el| el.path.starts_with(&link.path)
+                        && el.text.as_deref() == Some(mark.as_str())),
+                    "{key} has no {mark}"
+                );
+                let texts = collect_text(&rt);
+                for notice in [
+                    "core/implement: approval needed",
+                    "Loop requires operator approval before opening a pull request.",
+                ] {
+                    assert!(texts.iter().any(|text| text == notice), "{key}: {notice}");
+                }
+                rt.click(&key);
+                let url = format!("https://github.com/acme/core/issues/{number}");
+                assert_eq!(rt.take_url_requests(), [url], "{key}");
+                if key != "need-details-item" {
+                    rt.click(&format!("{list}-details-{id}"));
+                    rt.settle_all();
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn an_action_on_the_failed_run_disables_the_others_until_its_result() {
     let (mut rt, mut rx) = need_rows(vec![failed_run(false)], false);
@@ -380,6 +441,78 @@ fn discard_leftovers_sends_nothing_until_it_is_confirmed() {
         rt.click("operation-confirm-submit-btn");
         assert_eq!(discards(), 1);
     }
+}
+
+/// Catches a confirmation that outlives its entry and still sends the operation, and one that closes
+/// while its entry is only dismissed.
+#[test]
+fn a_confirmation_closes_once_a_read_has_no_entry_for_it() {
+    type Read = fn(NeedView) -> (Vec<NeedView>, Vec<NeedView>);
+    let reads: [(&str, Read, bool); 4] = [
+        ("unchanged", |need| (vec![need], vec![]), true),
+        ("dismissed", |need| (vec![], vec![need]), true),
+        ("gone", |_| (vec![], vec![]), false),
+        (
+            "without the button",
+            |mut need| {
+                need.raw["notice"]["actions"] = json!([]);
+                (vec![need], vec![])
+            },
+            false,
+        ),
+    ];
+    for compact in [false, true] {
+        for (case, read, stays) in reads {
+            let (mut rt, mut rx) = crate::ui::tests::build_scene_runtime("need-kinds");
+            rt.state.notification_tray_open = compact;
+            rt.set_viewport((1360.0, 2400.0), 1.0);
+            rt.invalidate();
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            let prefix = if compact { "tray-need" } else { "need" };
+            rt.click(&format!("{prefix}-notice-action-need-worker-1-0"));
+            rt.settle_all();
+            assert!(rt.find("operation-confirm-submit-btn").is_some(), "{case}");
+            while rx.try_recv().is_ok() {}
+
+            let needs = rt.state.overview.as_ref().unwrap().needs_you();
+            let worker = needs.iter().find(|need| need.id() == "need-worker-1");
+            let (needs_you, dismissed_needs) = read(worker.unwrap().clone());
+            let loaded = BackendEvent::AttentionLoaded {
+                needs_you,
+                dismissed_needs,
+            };
+            rt.update(|s, tx| s.apply_backend_event(loaded, tx));
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            let open = rt.find("operation-confirm-submit-btn").is_some();
+            assert_eq!(open, stays, "{case}");
+            if open {
+                rt.click("operation-confirm-submit-btn");
+            }
+            let sent = std::iter::from_fn(|| rx.try_recv().ok());
+            let discards = sent.filter(|cmd| matches!(cmd, AppCommand::CallOperation { .. }));
+            assert_eq!(discards.count(), usize::from(stays), "{case}");
+        }
+    }
+}
+
+/// Catches a read of the entries that closes a confirmation from another place, such as a stalled
+/// item or the Workers page.
+#[test]
+fn a_confirmation_that_no_entry_opened_outlives_a_read() {
+    let (mut rt, _rx) = screen(vec![failed_run(false)], false);
+    let discard = json!({"_tag":"Operation", "label":"Discard leftovers",
+        "operation":"usine.discard_leftovers", "parameters":{"worker":"retired-1"},
+        "confirm":true, "can":{"allowed":true}});
+    let discard: Action = serde_json::from_value(discard).unwrap();
+    rt.update(|s, tx| s.trigger_operation_action(discard, tx));
+    let loaded = BackendEvent::AttentionLoaded {
+        needs_you: vec![],
+        dismissed_needs: vec![],
+    };
+    rt.update(|s, tx| s.apply_backend_event(loaded, tx));
+    assert!(rt.state.pending_operation_confirm.is_some());
 }
 
 /// Catches an entry that can be dismissed while its leftovers are being discarded, which would lose

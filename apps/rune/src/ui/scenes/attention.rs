@@ -48,25 +48,53 @@ pub(super) fn reset_budget() -> Action {
     button(reset(), false)
 }
 
+/// A run of `core/implement` on the issue `number` that waits for approval.
+fn approval(id: &str, number: u64, title: &str) -> NeedView {
+    let run = format!("run-{number}");
+    let approve = operation("Approve", "usine.approve", &[("runId", &run)]);
+    NeedView::from_raw(json!({
+        "_tag": "ApprovalNeed",
+        "id": id,
+        "can": { "approve": { "allowed": true }, "cancel": { "allowed": true } },
+        "runId": run,
+        "repository": "acme/core",
+        "loop": "core/implement",
+        "approvalReason": "Loop requires operator approval before opening a pull request.",
+        "item": {
+            "itemKey": format!("acme/core#{number}"), "kind": "issue", "number": number,
+            "title": title, "url": format!("https://github.com/acme/core/issues/{number}"),
+            "state": "issue-open"
+        },
+        "notice": {
+            "code": "run.approval_needed", "data": {}, "severity": "warning",
+            "title": "core/implement: approval needed",
+            "message": "Loop requires operator approval before opening a pull request.",
+            "actions": [button(approve, false)]
+        }
+    }))
+}
+
+fn sample_approval() -> NeedView {
+    let title = "Stream SSE delta updates directly into active transcript";
+    approval("need-approval-1", 142, title)
+}
+
+/// Two runs of one loop that wait for approval. Only their items tell them apart.
+pub(super) fn need_approvals(state: &mut AppState) {
+    scene_overview(state);
+    state.deterministic_now_ms = Some(1_796_766_360_000);
+    let title = "Retry a webhook delivery that the receiver answered with HTTP 503";
+    let needs = vec![sample_approval(), approval("need-approval-2", 151, title)];
+    if let Some(overview) = &mut state.overview {
+        overview.set_attention(needs, vec![]);
+    }
+    state.sync_attention();
+}
+
 /// A run that waits for approval, a failed run, and a used-up cycle budget.
 pub(super) fn sample_needs() -> Vec<NeedView> {
     vec![
-        NeedView::from_raw(json!({
-            "_tag": "ApprovalNeed",
-            "id": "need-approval-1",
-            "can": { "approve": { "allowed": true } },
-            "runId": "run-142",
-            "repository": "acme/core",
-            "loop": "core/implement",
-            "approvalReason": "Loop requires operator approval before opening a pull request.",
-            "item": { "number": 142, "title": "Stream SSE delta updates directly into active transcript" },
-            "notice": {
-                "code": "run.approval_needed", "data": {}, "severity": "warning",
-                "title": "core/implement: approval needed",
-                "message": "Loop requires operator approval before opening a pull request.",
-                "actions": [button(approve(), false)]
-            }
-        })),
+        sample_approval(),
         NeedView::from_raw(json!({
             "_tag": "RunFailureNeed",
             "id": "need-failure-1",

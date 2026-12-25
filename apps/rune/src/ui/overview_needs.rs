@@ -167,19 +167,29 @@ pub(super) fn need_groups(
     groups
 }
 
+/// Names an entry in the title of its commands. The item comes first, because two entries of one
+/// loop can have the same notice title.
+fn command_subject(need: &NeedView) -> String {
+    let title = need.title();
+    match need.item_link() {
+        Some(item) => format!("#{} {} · {title}", item.number, item.title),
+        None => title,
+    }
+}
+
 /// Renders one active attention item, either as a full Overview card (`compact == false`) or a
 /// dense `NotificationTray` list row (`compact == true`).
 pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: &UsineTheme) -> El {
     let prefix = if compact { "tray-need" } else { "need" };
     let need_id = need_key(need);
-    let (title, detail_line) = (need.title(), need.summary());
+    let detail_line = need.summary();
     let meta = need_meta_row(need, state, theme);
-    let actions = build_active_need_actions(need, state, prefix, &title, compact, theme);
+    let actions = build_active_need_actions(need, state, prefix, compact, theme);
 
     let mut body = col()
         .w_full()
         .gap(if compact { 3.0 } else { 4.0 })
-        .child(need_heading(need, title, prefix, &need_id, compact, theme));
+        .child(need_heading(need, prefix, &need_id, compact, theme));
 
     if !detail_line.is_empty() {
         body = body.child(
@@ -268,7 +278,7 @@ pub(super) fn render_dismissed_card(
     let revision = need.attention_revision();
     let can_undo = need.can_undo_dismiss();
     let status = state.need_status(need);
-    let (title, detail_line) = (need.title(), need.summary());
+    let detail_line = need.summary();
     let meta = need_meta_row(need, state, theme);
 
     let mut actions = row().gap(6.0).center_y().flex_wrap();
@@ -279,7 +289,7 @@ pub(super) fn render_dismissed_card(
         );
     }
     let undo = ids::NEED_UNDO_DISMISS.on(&key_id);
-    let undo_title = format!("Undo · {title}");
+    let undo_title = format!("Undo · {}", command_subject(need));
     let takes = page::takes(undo.clone(), &undo_title, status.busy(), Some(&can_undo));
     let undo_run = need.run_id().map(str::to_owned);
     let mut undo_btn = Button::new(status.pending().map_or("Undo", NeedAction::label))
@@ -309,14 +319,11 @@ pub(super) fn render_dismissed_card(
         status,
         theme,
     ));
-    let mut body = col().w_full().gap(4.0).child(need_heading(
-        need,
-        title,
-        &dismissed_prefix,
-        &key_id,
-        false,
-        theme,
-    ));
+    let mut body =
+        col()
+            .w_full()
+            .gap(4.0)
+            .child(need_heading(need, &dismissed_prefix, &key_id, false, theme));
     if !detail_line.is_empty() {
         body = body.child(
             text(detail_line)

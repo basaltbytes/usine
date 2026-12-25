@@ -213,7 +213,7 @@ impl AppState {
                 (id, first)
             })
             .collect();
-        self.close_old_details();
+        self.close_old_dialogs();
         self.drop_old_refusals();
     }
 
@@ -261,14 +261,29 @@ impl AppState {
         self.approved_runs = approved;
     }
 
-    /// Closes **Details** once the lists no longer have its entry.
-    fn close_old_details(&mut self) {
-        let Some(id) = &self.need_details_id else {
-            return;
-        };
-        if !self.needs().any(|need| need.attention_id() == *id) {
+    /// Closes **Details** and the confirmation of an operation once the lists no longer have the
+    /// entry that opened them.
+    fn close_old_dialogs(&mut self) {
+        if let Some(id) = &self.need_details_id
+            && !self.needs().any(|need| need.attention_id() == *id)
+        {
             self.need_details_id = None;
         }
+        if let Some(call) = &self.pending_operation_confirm
+            && self.confirms_need
+            && !self.offered_by_a_need(call)
+        {
+            info!(
+                operation = call.operation,
+                "Closed the confirmation: no entry offers the operation any more"
+            );
+            self.pending_operation_confirm = None;
+        }
+    }
+
+    /// Whether `call` is a button of an active or a dismissed entry.
+    pub(super) fn offered_by_a_need(&self, call: &OperationCall) -> bool {
+        self.needs().any(|need| call.is_button_of(need))
     }
 
     /// Forgets why an approval was refused once its entry is gone.
@@ -542,7 +557,7 @@ impl AppState {
                 dismissed.retain(|need| !action.matches(need));
             }
         }
-        self.close_old_details();
+        self.close_old_dialogs();
         self.desk
             .not_moving
             .retain(|item| match (&action, &item.reason) {
@@ -571,7 +586,7 @@ impl AppState {
                 entries.retain(|need| !call.acts_on(need.run_id(), need.ask_id()));
             }
         }
-        self.close_old_details();
+        self.close_old_dialogs();
         self.desk.not_moving.retain(|item| {
             let ask = match &item.reason {
                 StallReasonView::CycleBudgetUsedUp { ask } => Some(ask.id.as_str()),

@@ -17,7 +17,7 @@ use super::{
     WorkerMode, build_worker_json, detail_view, list_view, validate_worker_numeric_fields,
 };
 use crate::state::{AppState, CreateEntityStep, Route};
-use crate::ui::tests_design::{ancestors, keyed};
+use crate::ui::tests_design::{ancestors, is_disabled, keyed};
 
 fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
     let mut out = Vec::new();
@@ -437,6 +437,79 @@ fn discard_leftovers_asks_about_its_worker_and_runs_once() {
     assert_eq!(click("operation-confirm-submit-btn"), (false, vec![call]));
     // It still runs.
     assert_eq!(click("removed-worker-discard-retired-1"), (false, vec![]));
+}
+
+/// Catches a worker that seems to be discarded while its entry is only being dismissed, and a
+/// refused discard that doesn't say why or whose error covers the worker's name.
+#[test]
+fn a_removed_worker_shows_a_pending_discard_and_its_error_only_for_a_discard() {
+    use crate::state::NeedAction;
+    use usine_rune_core::commands::BackendEvent;
+
+    let (kinds, _) = crate::ui::tests::build_scene_runtime("need-kinds");
+    let needs = kinds.state.overview.as_ref().expect("overview").needs_you();
+    let entry = needs.iter().find(|need| need.id() == "need-worker-1");
+    let entry = entry.expect("the entry of the worker").clone();
+    let dismissal = NeedAction::Dismiss {
+        id: entry.attention_id(),
+        revision: entry.attention_revision(),
+        run_id: None,
+    };
+    let (mut rt, mut rx) = crate::ui::tests::build_scene_runtime("workers");
+    let overview = rt.state.overview.as_mut().expect("overview");
+    overview.set_attention(vec![entry], vec![]);
+    let data = rt.state.workers_ui.data.as_mut().expect("workers");
+    data.removed_workers = vec![RemovedWorkerView {
+        name: "retired-1".to_owned(),
+        running: 0,
+    }];
+    // Tall enough for the last card of the page.
+    rt.set_viewport((1360.0, 2400.0), 1.0);
+    assert!(rt.state.start_need_action(dismissal));
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+
+    let button = "removed-worker-discard-retired-1";
+    let spins = |rt: &Runtime<AppState>| {
+        let elements = rt.elements();
+        let mut inside = elements.iter().filter(|el| el.path.contains(button));
+        inside.any(|el| el.role == "progressbar")
+    };
+    let label = |rt: &Runtime<AppState>| keyed(&rt.elements(), button).label.clone();
+    assert!(is_disabled(&rt, button));
+    assert_eq!(label(&rt).as_deref(), Some("Discard leftovers"));
+    assert!(!spins(&rt));
+
+    rt.state.pending_needs.clear();
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.click(button);
+    rt.settle_all();
+    while rx.try_recv().is_ok() {}
+    rt.click("operation-confirm-submit-btn");
+    let Ok(AppCommand::CallOperation { request_id, .. }) = rx.try_recv() else {
+        panic!("expected the discard");
+    };
+    rt.frame(1.0 / 60.0);
+    assert!(is_disabled(&rt, button));
+    assert!(spins(&rt));
+
+    let error = "The worker is busy. ".repeat(20);
+    let beside = rt.find(button).expect("the button").1;
+    let refused = BackendEvent::OperationResult {
+        request_id,
+        operation: "usine.discard_leftovers".into(),
+        label: "Discard leftovers".into(),
+        result: Err(error.clone()),
+    };
+    rt.update(|s, tx| s.apply_backend_event(refused, tx));
+    rt.frame(1.0 / 60.0);
+    assert!(!is_disabled(&rt, button));
+    let elements = rt.elements();
+    let mut alerts = elements.iter().filter(|el| el.role == "alert");
+    assert!(alerts.any(|el| el.text.as_deref() == Some(error.as_str())));
+    // A long error moves the button below the worker instead of over its name.
+    assert!(rt.find(button).expect("the button").1 > beside + 10.0);
 }
 
 #[test]

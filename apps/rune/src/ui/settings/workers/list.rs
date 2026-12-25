@@ -3,7 +3,7 @@
 use rune::{Cursor, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde_json::{Map, json};
-use usine_rune_core::api::types::{RemovedWorkerView, WorkerConfigurationView};
+use usine_rune_core::api::types::{Action, Can, RemovedWorkerView, WorkerConfigurationView};
 use usine_rune_core::commands::ConfigurationWriteError;
 
 use super::form::worker_form_body;
@@ -14,7 +14,7 @@ use super::helpers::{
 use super::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};
 use super::status::WorkerStatus;
 use crate::commands::ids;
-use crate::state::{AppState, OperationCall, OperationStatus, day_time_label};
+use crate::state::{AppState, day_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Column, DataTable, data_table, empty_state, slot_bars};
 use crate::ui::markdown::sanitize_key_segment;
@@ -22,6 +22,7 @@ use crate::ui::settings::editor::{
     EditorLayout, create_entity_panel, dispatch_entity_save, field_divider, settings_card,
     settings_page, settings_page_header, status_pill,
 };
+use crate::ui::stall::{NoticeContext, render_notice_action_button};
 
 const WORKERS: DataTable<5> = data_table(
     "workers-list",
@@ -140,29 +141,41 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
     wrapper
 }
 
+/// Moves the error of a refused **Discard leftovers** below the worker instead of over it.
+const REMOVED_WORKER_MIN_W: f32 = 240.0;
+
 fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: &UsineTheme) -> El {
     let mut rows = col().w_full().gap(6.0);
     for (idx, rem) in removed.iter().enumerate() {
         let safe_name = sanitize_key_segment(&rem.name);
-        let discard = OperationCall {
+        let discard = Action::Operation {
             label: "Discard leftovers".to_owned(),
             operation: "usine.discard_leftovers".to_owned(),
             parameters: Map::from_iter([("worker".to_owned(), json!(rem.name))]),
             repository: None,
+            confirm: true,
+            can: Can::allowed(),
         };
-        let status = state.operation_status(&discard);
-        let discarding = status.busy();
-        let disabled = rem.running > 0 || discarding;
+        let button = render_notice_action_button(
+            state,
+            discard,
+            format!("removed-worker-discard-{safe_name}"),
+            NoticeContext::Standalone {
+                held: rem.running > 0,
+            },
+            ButtonVariant::Danger,
+            theme,
+        );
         let status_label = if rem.running == 0 {
             "Ready to discard leftovers".to_owned()
         } else {
             "Wait for active attempts to finish before discarding leftovers.".to_owned()
         };
 
-        let mut left = col()
+        let left = col()
             .grow(1.0)
             .shrink()
-            .min_w(0.0)
+            .min_w(REMOVED_WORKER_MIN_W)
             .gap(2.0)
             .child(
                 row()
@@ -195,16 +208,6 @@ fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: 
                     .wrap(),
             );
 
-        if let OperationStatus::Failed(err) = status {
-            left = left.child(
-                text(err.to_owned())
-                    .role("alert")
-                    .font(theme.kit.ty.small)
-                    .color(theme.ink(theme.colors.run_failed))
-                    .wrap_anywhere(),
-            );
-        }
-
         let r = row()
             .key(format!("removed-worker-{safe_name}"))
             .w_full()
@@ -212,23 +215,9 @@ fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: 
             .gap(12.0)
             .justify_between()
             .center_y()
+            .flex_wrap()
             .child(left)
-            .child(
-                Button::new(if discarding {
-                    "Discarding…"
-                } else {
-                    "Discard leftovers"
-                })
-                .icon(&icons::TRASH)
-                .variant(ButtonVariant::Danger)
-                .control_size(ControlSize::Small)
-                .disabled(disabled)
-                .on_press(move |s: &mut AppState| {
-                    s.pending_operation_confirm = Some(discard.clone());
-                })
-                .build(&theme.kit)
-                .key(format!("removed-worker-discard-{safe_name}")),
-            );
+            .children(button);
         rows = rows.child(r);
         if idx + 1 < removed.len() {
             rows = rows.child(field_divider(theme));

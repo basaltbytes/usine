@@ -1,4 +1,4 @@
-use rune::{Cursor, El, Tx, col, row, text};
+use rune::{Cursor, El, InlineAlign, InlineBox, TextStyle, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
 use usine_rune_core::api::types::NeedView;
 
@@ -8,7 +8,7 @@ use super::{
 };
 use crate::state::{AppState, NeedStatus};
 use crate::theme::{ThemedOverlay, UsineTheme};
-use crate::ui::components::open_external_url;
+use crate::ui::components::{item_mark_el, item_mark_width, open_external_url};
 use crate::ui::markdown::plain_markdown_el;
 use crate::ui::stall::NoticeContext;
 
@@ -18,33 +18,55 @@ fn item_url(need: &NeedView) -> Option<String> {
         .map(str::to_owned)
 }
 
+fn item_link(heading: El, label: String, url: String, key: String, theme: &UsineTheme) -> El {
+    heading
+        .key(key)
+        .role("link")
+        .label(label)
+        .color(theme.ink(theme.colors.info))
+        .cursor(Cursor::Pointer)
+        .help(url.clone())
+        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
+}
+
+/// The mark and the title of the item that an entry is about, linked to the item.
+fn item_heading(need: &NeedView, font: TextStyle, key: String, theme: &UsineTheme) -> Option<El> {
+    let item = need.item_link()?;
+    let mark = item_mark_el(&item.kind, &item.state, item.number, None, theme);
+    let space = InlineBox::new(item_mark_width(item.number) + 6.0, 16.0);
+    let heading = text(item.title.clone()).font(font).wrap().w_full().inline(
+        0,
+        space.align(InlineAlign::TextCenter),
+        row().center_y().child(mark),
+    );
+    let label = format!("#{} {}", item.number, item.title);
+    Some(item_link(heading, label, item.url, key, theme))
+}
+
+/// The item of an entry, if it has one, above the title of its notice.
 pub(super) fn need_heading(
     need: &NeedView,
-    title: String,
     prefix: &str,
     key: &str,
     compact: bool,
     theme: &UsineTheme,
 ) -> El {
-    let heading = text(title.clone())
-        .font(if compact {
-            theme.kit.ty.small_medium
-        } else {
-            theme.kit.ty.ui_medium
-        })
-        .wrap()
-        .w_full();
-    let Some(url) = item_url(need) else {
-        return heading.color(theme.colors.text);
+    let font = if compact {
+        theme.kit.ty.small_medium
+    } else {
+        theme.kit.ty.ui_medium
     };
-    heading
-        .key(format!("{prefix}-item-{key}"))
-        .role("link")
-        .label(title)
-        .color(theme.ink(theme.colors.info))
-        .cursor(Cursor::Pointer)
-        .help(url.clone())
-        .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
+    let key = format!("{prefix}-item-{key}");
+    let title = need.title();
+    let heading = text(title.clone()).font(font).wrap().w_full();
+    if let Some(item) = item_heading(need, font, key.clone(), theme) {
+        let heading = heading.color(theme.colors.text);
+        return col().w_full().gap(2.0).child(item).child(heading);
+    }
+    match item_url(need) {
+        Some(url) => item_link(heading, title, url, key, theme),
+        None => heading.color(theme.colors.text),
+    }
 }
 
 /// Opens the whole notice of an entry.
@@ -86,9 +108,12 @@ pub(in crate::ui) fn mount_details(state: &AppState, theme: &UsineTheme, overlay
         .map(|notice| notice.message)
         .filter(|message| !message.is_empty())
         .unwrap_or_else(|| need.summary());
+    let item_font = theme.kit.ty.body_medium;
+    let item = item_heading(need, item_font, "need-details-item".to_owned(), theme);
     let mut body = col()
         .w_full()
         .gap(12.0)
+        .children(item)
         .child(
             text(need.title())
                 .font(theme.kit.ty.body_medium)

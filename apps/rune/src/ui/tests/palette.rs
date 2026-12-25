@@ -429,6 +429,35 @@ fn an_approval_locks_the_commands_of_its_entry_while_pending() {
     assert!(commands(&mut rt, "Review").is_empty());
 }
 
+/// Catches approvals of one loop whose commands read the same.
+#[test]
+fn the_commands_of_an_approval_name_its_item() {
+    let (mut rt, mut rx) = build_scene_runtime("need-approvals");
+    let stream = "#142 Stream SSE delta updates directly into active transcript";
+    let webhook = "#151 Retry a webhook delivery that the receiver answered with HTTP 503";
+    let notice = "core/implement: approval needed";
+    for label in ["Approve", "Cancel run", "Dismiss"] {
+        assert_eq!(
+            commands(&mut rt, &format!("{label} ·")),
+            [stream, webhook].map(|item| format!("{label} · {item} · {notice}"))
+        );
+    }
+    run(&mut rt, &format!("Approve · {webhook} · {notice}"));
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::CallOperation { parameters, .. })
+            if parameters["runId"] == "run-151")
+    );
+
+    let overview = rt.state.overview.as_mut().unwrap();
+    let needs = overview.needs_you().to_vec();
+    overview.set_attention(vec![], needs);
+    rt.state.dismissed_expanded = true;
+    assert_eq!(
+        commands(&mut rt, "Undo").first(),
+        Some(&format!("Undo · {stream} · {notice}"))
+    );
+}
+
 #[test]
 fn loading_hides_even_a_refused_upgrade_check() {
     let (mut rt, _rx) = build_scene_runtime("instance-settings");

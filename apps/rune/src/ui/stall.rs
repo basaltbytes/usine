@@ -139,7 +139,8 @@ pub(crate) enum NoticeContext<'a> {
     /// An entry that needs attention, whose buttons are also commands of the page.
     Need {
         id: &'a str,
-        title: &'a str,
+        /// What the title of each command says after the label of its button.
+        subject: &'a str,
         held: bool,
     },
 }
@@ -201,8 +202,8 @@ pub(crate) fn render_notice_action_button(
                 );
             }
             let command = match context {
-                NoticeContext::Need { id, title, .. } => {
-                    Some((call.need_command(id), format!("{label} · {title}")))
+                NoticeContext::Need { id, subject, .. } => {
+                    Some((call.need_command(id), format!("{label} · {subject}")))
                 }
                 NoticeContext::Standalone { .. } => None,
             };
