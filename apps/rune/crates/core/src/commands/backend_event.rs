@@ -35,6 +35,9 @@ pub enum BackendEvent {
     ServerLogLine(LogLine),
     OverviewLoaded(FactoryOverview),
     OverviewShellLoaded(FactoryOverview),
+    /// A full read that a successful write overtook. Its attention lists are too old, so they are
+    /// empty.
+    OverviewLoadedWithoutAttention(FactoryOverview),
     AttentionLoaded {
         needs_you: Vec<NeedView>,
         dismissed_needs: Vec<NeedView>,
@@ -188,7 +191,8 @@ pub enum BackendEvent {
     },
     AttentionActionFinished {
         target: super::AttentionTarget,
-        success: bool,
+        /// Why the action failed. `None` when it succeeded.
+        error: Option<String>,
     },
     RunActionFinished {
         run_id: String,

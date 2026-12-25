@@ -3,7 +3,7 @@
 
 mod entries;
 
-pub(crate) use entries::entries;
+pub(crate) use entries::{can_open, connection_status, entries};
 
 use rune::{Color, Cursor, El, Icon, Tx, col, el, icon, row, text};
 

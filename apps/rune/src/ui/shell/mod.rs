@@ -54,6 +54,7 @@ fn window(state: &AppState, cx: &mut Cx<AppState>) -> El {
     state.commands.begin_view();
     let mut overlays = Vec::new();
     let mut body = page::with_covers(state, cx, |cx| shell_body(state, cx, &mut overlays));
+    dialogs::mount_quit_dialog(state, &state.theme, &mut overlays);
     let bar_height = if shows_shell(state) {
         STATUS_BAR_HEIGHT
     } else {
@@ -139,6 +140,7 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
     // 2. the sidebar while it floats over the page;
     // 3. modal dialogs of a page, the drawer, or the shell, which `Dialog::mount` raises. While one
     //    is open, the toasts lie between the scrim and the panel of the top one, beside the panel.
+    //    `view` mounts the question whether to quit last, above every other dialog.
     conversations::mount_overlay(state, theme, overlays);
     if state.run_drawer.is_some() {
         page::collect_drawer(state, cx, |_| {
@@ -228,7 +230,7 @@ fn split_view(
 }
 
 /// Closes the menus, the palette, the tray, and the other dialogs of the shell, before one of its
-/// dialogs opens.
+/// dialogs or another page opens. The questions about unsaved edits stay.
 pub(crate) fn make_room_for_dialog(state: &mut AppState) {
     state.close_menus();
     state.connections_modal_open = false;
@@ -240,6 +242,9 @@ pub(crate) fn make_room_for_dialog(state: &mut AppState) {
     state.notification_tray_open = false;
     state.tray_confirm_cancel = None;
     state.sign_out_confirm_open = false;
+    state.need_details_id = None;
+    state.pending_operation_confirm = None;
+    state.stay();
 }
 
 /// Returns whether a dialog covers the page, or a popover on it holds a form. Leaving the page
@@ -254,7 +259,8 @@ pub(crate) fn dialog_open(state: &AppState) -> bool {
 
 /// Returns whether one of the dialogs and forms that the palette does not replace is open.
 pub(crate) fn dialog_blocks_palette(state: &AppState) -> bool {
-    state.leave_guard.is_some()
+    state.asks_to_quit()
+        || state.leave_guard.is_some()
         || state.pending_operation_confirm.is_some()
         || state.need_details_id.is_some()
         || board::dialog_open(state)
@@ -266,6 +272,10 @@ pub(crate) fn dialog_blocks_palette(state: &AppState) -> bool {
 }
 
 fn dismiss_shell_dialog(state: &mut AppState) -> bool {
+    if state.asks_to_quit() {
+        state.stay();
+        return true;
+    }
     if state.leave_guard.is_some() {
         state.keep_editing();
         return true;
@@ -302,7 +312,8 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Escape closes the topmost surface. Lists and the Flow canvas take their own keys.
 fn handle_view_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if !state.can_read_overview() {
+    // The question whether to quit is above everything else.
+    if !state.can_read_overview() || state.asks_to_quit() {
         return ev.key == Key::Escape && dismiss_shell_dialog(state);
     }
 

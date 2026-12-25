@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::refresh::Audience;
 use tokio::time::Instant;
 
 #[derive(Default)]
@@ -37,12 +38,13 @@ impl RefreshBatch {
         self.slots.drain().collect()
     }
 
-    fn take_ready(&mut self, visible: bool) -> Vec<(RefreshSlot, SlotOptions)> {
+    fn take_ready(&mut self, audience: Audience) -> Vec<(RefreshSlot, SlotOptions)> {
+        let visible = audience == Audience::Window;
         let ready = if visible {
             self.take_all()
         } else {
             self.slots
-                .extract_if(|slot, _| slot.can_run_live(visible))
+                .extract_if(|slot, _| slot.can_run_live(audience))
                 .collect()
         };
         if self.held && visible {
@@ -60,10 +62,10 @@ impl RefreshBatch {
         ready
     }
 
-    fn deadline(&self, visible: bool, flush: Option<Instant>) -> Option<Instant> {
+    fn deadline(&self, audience: Audience, flush: Option<Instant>) -> Option<Instant> {
         if self.slots.is_empty() {
             None
-        } else if self.slots.keys().any(|slot| slot.can_run_live(visible)) {
+        } else if self.slots.keys().any(|slot| slot.can_run_live(audience)) {
             Some(flush.unwrap_or_else(Instant::now))
         } else {
             Some(Instant::now() + SSE_COALESCE_WINDOW)
@@ -72,6 +74,16 @@ impl RefreshBatch {
 }
 
 impl RuntimeActor {
+    fn audience(&self) -> Audience {
+        if self.sink.is_visible() {
+            Audience::Window
+        } else if self.config.values().presence().menu_bar {
+            Audience::MenuBar
+        } else {
+            Audience::Nobody
+        }
+    }
+
     pub(super) fn open_task(&mut self, key: TaskKey, validator: Option<TaskValidator>) {
         self.active_view.enter_task(key.clone());
         self.active_view.task_validator = validator;
@@ -193,7 +205,7 @@ impl RuntimeActor {
     }
 
     fn flush_pending_sse_plan(&mut self) {
-        let ready = self.pending_sse_plan.take_ready(self.sink.is_visible());
+        let ready = self.pending_sse_plan.take_ready(self.audience());
         if ready.is_empty() {
             return;
         }
@@ -208,11 +220,11 @@ impl RuntimeActor {
     }
 
     pub(super) fn next_refresh_deadline(&self) -> Option<Instant> {
-        let visible = self.sink.is_visible();
+        let audience = self.audience();
         self.pending_sse_plan
-            .deadline(visible, self.sse_flush_deadline)
+            .deadline(audience, self.sse_flush_deadline)
             .into_iter()
-            .chain(self.refreshes.next_deadline(visible))
+            .chain(self.refreshes.next_deadline(audience))
             .min()
     }
 
@@ -301,9 +313,8 @@ impl RuntimeActor {
         if options.source != RefreshSource::Live {
             self.pending_sse_plan.supersede(&slot);
         }
-        let start = self
-            .refreshes
-            .request(&slot, options, self.sink.is_visible());
+        let audience = self.audience();
+        let start = self.refreshes.request(&slot, options, audience);
         debug!(?slot, start = start.is_some(), "Requested refresh slot");
         if let Some(options) = start {
             self.spawn_refresh_slot(ctx, slot, options);
@@ -316,7 +327,7 @@ impl RuntimeActor {
     }
 
     fn start_ready_slots(&mut self) {
-        for (slot, options) in self.refreshes.take_ready(self.sink.is_visible()) {
+        for (slot, options) in self.refreshes.take_ready(self.audience()) {
             let relevant = self.active_view.is_slot_relevant(&slot)
                 || (matches!(slot, RefreshSlot::Setup)
                     && (self.pending_setup_manifest.is_some() || self.setup_needs_installation));

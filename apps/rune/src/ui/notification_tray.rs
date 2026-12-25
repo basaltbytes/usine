@@ -342,24 +342,25 @@ mod tests {
             matches!(rx.try_recv(),Ok(AppCommand::UndoDismissNeed { id, revision }) if id=="a" && revision=="v")
         );
         assert!(collect_text(&rt).iter().any(|label| label == "Undoing…"));
-        let finished = |revision: &str, success| BackendEvent::AttentionActionFinished {
-            target: AttentionTarget::Entry(AttentionRef {
-                id: "a".into(),
-                revision: revision.into(),
-            }),
-            success,
-        };
-        rt.update(|s, tx| s.apply_backend_event(finished("older", true), tx));
+        let finished =
+            |revision: &str, error: Option<&str>| BackendEvent::AttentionActionFinished {
+                target: AttentionTarget::Entry(AttentionRef {
+                    id: "a".into(),
+                    revision: revision.into(),
+                }),
+                error: error.map(str::to_owned),
+            };
+        rt.update(|s, tx| s.apply_backend_event(finished("older", None), tx));
         rt.frame(1.0 / 60.0);
         assert!(collect_text(&rt).iter().any(|label| label == "Undoing…"));
-        rt.update(|s, tx| s.apply_backend_event(finished("v", false), tx));
+        rt.update(|s, tx| s.apply_backend_event(finished("v", Some("Refused")), tx));
         rt.frame(1.0 / 60.0);
         rt.click("tray-need-undo-approval");
         assert!(matches!(
             rx.try_recv(),
             Ok(AppCommand::UndoDismissNeed { .. })
         ));
-        rt.update(|s, tx| s.apply_backend_event(finished("v", true), tx));
+        rt.update(|s, tx| s.apply_backend_event(finished("v", None), tx));
         rt.frame(1.0 / 60.0);
         assert!(rt.find("tray-need-undo-approval").is_none());
     }

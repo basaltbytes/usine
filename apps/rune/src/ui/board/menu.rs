@@ -132,11 +132,8 @@ pub fn mount_card_menu(
     }
 
     // Group 3: Contextual run actions (Approve / Retry / Run again / Cancel run).
-    let sending = run.is_some_and(|r| state.board_ui.pending_run_actions.contains_key(&r.id))
-        || item
-            .run
-            .as_ref()
-            .is_some_and(|r| state.board_ui.pending_run_actions.contains_key(&r.id))
+    let sending = run.is_some_and(|r| state.run_busy(&r.id))
+        || item.run.as_ref().is_some_and(|r| state.run_busy(&r.id))
         || state
             .board_ui
             .pending_run_actions
@@ -159,13 +156,7 @@ pub fn mount_card_menu(
                     theme,
                     move |s: &mut AppState, _tx: &mut Tx| {
                         close_menu(s);
-                        s.board_ui
-                            .pending_run_actions
-                            .insert(rid.clone(), "Approving…".to_owned());
-                        s.send(AppCommand::RunAction {
-                            run_id: rid.clone(),
-                            action: RunActionKind::Approve,
-                        });
+                        s.start_run_action(&rid, RunActionKind::Approve, "Approving…");
                     },
                 ));
             }
@@ -181,13 +172,7 @@ pub fn mount_card_menu(
                     theme,
                     move |s: &mut AppState, _tx: &mut Tx| {
                         close_menu(s);
-                        s.board_ui
-                            .pending_run_actions
-                            .insert(rid.clone(), "Retrying…".to_owned());
-                        s.send(AppCommand::RunAction {
-                            run_id: rid.clone(),
-                            action: RunActionKind::Retry,
-                        });
+                        s.start_run_action(&rid, RunActionKind::Retry, "Retrying…");
                     },
                 ));
             }
@@ -209,9 +194,6 @@ pub fn mount_card_menu(
                 theme,
                 move |s: &mut AppState, _tx: &mut Tx| {
                     close_menu(s);
-                    s.board_ui
-                        .pending_run_actions
-                        .insert(item_key.clone(), "Opening a run…".to_owned());
                     s.run_again_unchanged(&rid, Some(&project_id), Some(item_key.clone()));
                 },
             ));
@@ -664,13 +646,7 @@ pub fn mount_cancel_dialog(
                 .control_size(ControlSize::Regular)
                 .on_press(move |s: &mut AppState| {
                     s.board_ui.confirm_cancel = None;
-                    s.board_ui
-                        .pending_run_actions
-                        .insert(run_id.clone(), "Canceling…".to_owned());
-                    s.send(AppCommand::RunAction {
-                        run_id: run_id.clone(),
-                        action: RunActionKind::Cancel,
-                    });
+                    s.start_run_action(&run_id, RunActionKind::Cancel, "Canceling…");
                 })
                 .build(&theme.kit)
                 .key("board-cancel-confirm-btn"),

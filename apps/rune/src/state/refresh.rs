@@ -275,7 +275,11 @@ impl AppState {
             _ => EditorSlot::Settings,
         });
         let result = match event {
-            Event::OverviewLoaded(_) | Event::OverviewShellLoaded(_) if overview => {
+            Event::OverviewLoaded(_)
+            | Event::OverviewShellLoaded(_)
+            | Event::OverviewLoadedWithoutAttention(_)
+                if overview =>
+            {
                 (Source::Overview, None)
             }
             Event::ErrorBanner(Some(error)) if overview => (Source::Overview, Some(error.as_str())),

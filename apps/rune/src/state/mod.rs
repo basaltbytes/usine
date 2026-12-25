@@ -9,6 +9,7 @@ mod destination;
 mod dock_badge;
 mod events;
 mod formatting;
+pub(crate) mod login_item;
 mod operations;
 mod operator_config;
 pub(crate) mod preview;
@@ -22,7 +23,7 @@ mod settings;
 mod sidebar;
 mod task;
 mod theme;
-mod toasts_notify;
+pub(crate) mod toasts_notify;
 mod workspace;
 
 #[cfg(test)]
@@ -39,8 +40,8 @@ use tokio::sync::mpsc::UnboundedSender;
 use usine_rune_core::api::types::{
     ApiVersions, AuthInfoView, ConfigurationCapabilitiesView, ConfigurationView,
     ConversationEventEntry, ConversationListEntry, ConversationStatusView, ConversationView,
-    DeskView, FactoryOverview, InstanceCan, PermissionGrant, PluginOperationView, PluginsView,
-    ProjectView, ProviderStatusView, SetupIdentityRefusedRepo, SetupStateView,
+    DeskView, FactoryOverview, InstanceCan, NeedView, PermissionGrant, PluginOperationView,
+    PluginsView, ProjectView, ProviderStatusView, SetupIdentityRefusedRepo, SetupStateView,
 };
 use usine_rune_core::commands::{
     AppCommand, BrowserAuthState, LogLine, ReadError, ServerSnapshot, SetupManifestState, TokenView,
@@ -61,6 +62,7 @@ use crate::ui::overview::OriginCache;
 pub use crate::ui::scenes::scenes;
 pub use attachments::{Composer, DraftFiles};
 pub use attention::{NeedAction, NeedStatus};
+pub(crate) use attention::{may_approve, need_key, need_number, permission};
 pub use board::{
     BoardCancelConfirm, BoardDragState, BoardMenuSub, BoardMovePhase, BoardUiState,
     FoldedLaneState, IssueDraft, IssueMenu, IssuePhase, LanePage, TaskRunHistoryCache,
@@ -196,8 +198,14 @@ pub struct AppState {
     pub run_drawer: Option<RunDrawerState>,
     pub need_details_id: Option<String>,
     attention_first_seen: HashMap<String, String>,
+    /// The active and the dismissed entries of a read that arrived before the first Overview.
+    early_attention: Option<(Vec<NeedView>, Vec<NeedView>)>,
+    /// The runs whose approval the server confirmed. No read brings back their approval entries.
+    approved_runs: HashSet<String>,
     pub notification_tray_open: bool,
     pub pending_needs: Vec<NeedAction>,
+    /// Why the last approval of an entry failed, by the key of the entry.
+    approval_refusals: HashMap<String, String>,
     pub tray_confirm_cancel: Option<String>,
     pub overview_confirm_cancel: Option<String>,
     pub configuration: Option<ConfigurationView>,
@@ -266,6 +274,9 @@ pub struct AppState {
     desk_loaded: bool,
     window: Option<WindowHandle>,
     dock_badge: dock_badge::DockBadge,
+    pub(crate) menu_bar: crate::menu_bar::MenuBar,
+    login_item: login_item::LoginItem,
+    notifier: toasts_notify::Notifier,
     pub dismissed_expanded: bool,
     pub tray_dismissed_expanded: bool,
     pub live_clocks: LiveClockStore,

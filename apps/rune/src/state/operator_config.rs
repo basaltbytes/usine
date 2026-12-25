@@ -30,6 +30,10 @@ impl AppState {
         let keymap = self.commands.set_keymap(&config.keymap);
         let layout = self.slots.set_layout(&config.layout);
         app_settings::close_without_rows(self);
+        if !self.slots.overview.lists("needs-attention") {
+            // Nobody can answer the question any more, and it holds back the approval of its run.
+            self.overview_confirm_cancel = None;
+        }
         self.load_missing_statistics();
         // The app's own commands and entries are all registered by now. A host that loads
         // scripts after this passes these to `notify_skipped`, and calls

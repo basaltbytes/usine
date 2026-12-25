@@ -77,6 +77,8 @@ impl AppState {
                 }
                 self.overview = Some(overview);
                 self.on_full_overview();
+                self.early_attention = None;
+                self.hide_approved_entries();
                 if was_empty {
                     tx.instant();
                 }
@@ -86,34 +88,15 @@ impl AppState {
                 }
                 self.sync_route_after_overview();
             }
-            BackendEvent::OverviewShellLoaded(shell) => {
-                let was_empty = self.overview.is_none();
-                let avatar_projects: Vec<ProjectView> = shell.projects().to_vec();
-                for project in shell.projects() {
-                    let pid = project.project_id().into_owned();
-                    self.projects
-                        .entry(pid)
-                        .and_modify(|existing| existing.merge_shell(project))
-                        .or_insert_with(|| project.clone());
-                }
-                self.overview = Some(FactoryOverview::merge_shell(self.overview.take(), shell));
-                if was_empty {
-                    tx.instant();
-                }
-                for project in &avatar_projects {
-                    self.request_project_avatars(project);
-                }
-                self.sync_route_after_overview();
+            BackendEvent::OverviewShellLoaded(shell) => self.on_overview_shell(shell, tx),
+            BackendEvent::OverviewLoadedWithoutAttention(overview) => {
+                self.on_full_overview();
+                self.on_overview_shell(overview, tx);
             }
             BackendEvent::AttentionLoaded {
                 needs_you,
                 dismissed_needs,
-            } => {
-                if let Some(overview) = self.overview.as_mut() {
-                    overview.set_attention(needs_you, dismissed_needs);
-                    self.process_attention_notifications();
-                }
-            }
+            } => self.show_attention(needs_you, dismissed_needs),
             BackendEvent::DeskLoaded(desk) => {
                 let initial_desk = !self.desk_loaded || self.overview.is_none();
                 self.desk = desk;
@@ -281,8 +264,8 @@ impl AppState {
                 prepend_earlier,
                 earlier_attempt_id,
             } => self.on_run_loaded(detail, append_tail, prepend_earlier, earlier_attempt_id),
-            BackendEvent::AttentionActionFinished { target, success } => {
-                self.finish_need_action(target, success)
+            BackendEvent::AttentionActionFinished { target, error } => {
+                self.finish_need_action(target, error)
             }
             BackendEvent::RunActionFinished {
                 run_id,
@@ -747,9 +730,33 @@ impl AppState {
             crate::ui::live_clock::sync_toast_wake(self, tx);
         }
         self.sync_workspace(tx);
-        self.sync_dock_badge();
+        self.sync_presence();
         self.sync_refresh_wake(tx);
         arm_wake_if_needed(self, tx);
+    }
+
+    /// Updates everything of Overview except the entries that need attention.
+    fn on_overview_shell(&mut self, shell: FactoryOverview, tx: &mut Tx) {
+        let was_empty = self.overview.is_none();
+        let avatar_projects: Vec<ProjectView> = shell.projects().to_vec();
+        for project in shell.projects() {
+            let pid = project.project_id().into_owned();
+            self.projects
+                .entry(pid)
+                .and_modify(|existing| existing.merge_shell(project))
+                .or_insert_with(|| project.clone());
+        }
+        self.overview = Some(FactoryOverview::merge_shell(self.overview.take(), shell));
+        if was_empty {
+            tx.instant();
+        }
+        if let Some((needs_you, dismissed_needs)) = self.early_attention.take() {
+            self.show_attention(needs_you, dismissed_needs);
+        }
+        for project in &avatar_projects {
+            self.request_project_avatars(project);
+        }
+        self.sync_route_after_overview();
     }
 
     fn open_browser_flow_url(&mut self, url: &str, label: &str, tx: &mut Tx) {

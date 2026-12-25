@@ -84,6 +84,31 @@ fn the_setup_saves_nothing() {
     assert!(saves(&mut rx).is_empty());
 }
 
+/// Catches tabs that stay away, and aren't saved, when an approval overtakes the first full read of
+/// Overview. The runtime starts no other full read.
+#[test]
+fn an_approval_during_the_first_overview_read_leaves_the_saved_tabs() {
+    let memory = memory(1, vec![tab(board_page()), tab(task_page(148))], Vec::new());
+    let (mut rt, mut rx) = open("board", 420.0, overview);
+    connect(&mut rt, "one", memory);
+    let read = rt.state.overview.take().expect("an Overview");
+    saves(&mut rx);
+
+    apply(&mut rt, BackendEvent::OverviewLoadedWithoutAttention(read));
+    settle(&mut rt);
+    let now = pages(&rt.state);
+    assert!(
+        matches!(
+            now[..],
+            [Route::Board { .. }, Route::TaskDetail { number: 148, .. }]
+        ),
+        "{now:?}"
+    );
+    saves(&mut rx);
+    primary_click(&mut rt, "nav-overview");
+    assert_eq!(saves(&mut rx).len(), 1);
+}
+
 /// Catches a page that the operator opened while the app started, and that the saved tabs replace.
 #[test]
 fn a_page_opened_before_the_saved_tabs_stays_on_screen_once() {

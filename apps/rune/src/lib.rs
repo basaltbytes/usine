@@ -3,6 +3,7 @@
 pub use usine_rune_core::api;
 
 pub mod commands;
+pub mod menu_bar;
 pub mod registry;
 pub mod slots;
 pub mod state;

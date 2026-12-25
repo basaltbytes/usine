@@ -101,12 +101,11 @@ impl AppState {
         label: String,
         error: Option<String>,
     ) {
-        self.finish_need_action(AttentionTarget::Run(run_id.clone()), error.is_none());
+        self.finish_need_action(AttentionTarget::Run(run_id.clone()), error.clone());
         self.board_ui.pending_run_actions.remove(&run_id);
         if let Some(drawer) = self.run_drawer.as_mut()
             && drawer.run_id == run_id
         {
-            drawer.pending_action = None;
             drawer.confirm_cancel = false;
             if let Some(form) = drawer.editing.as_mut() {
                 form.submitting = false;
@@ -119,7 +118,6 @@ impl AppState {
             drawer.action_error = error.clone();
         }
         if let Some(rs) = self.run_for_update(&run_id) {
-            rs.pending_action = None;
             rs.confirm_cancel = false;
             if let Some(form) = rs.editing.as_mut() {
                 form.submitting = false;
@@ -172,17 +170,14 @@ impl AppState {
         }
         if let Some(drawer) = self.run_drawer.as_mut()
             && drawer.run_id == run_id
+            && let Some(form) = drawer.editing.as_mut()
         {
-            drawer.pending_action = None;
-            if let Some(form) = drawer.editing.as_mut() {
-                form.submitting = false;
-            }
+            form.submitting = false;
         }
-        if let Some(rs) = self.run_for_update(&run_id) {
-            rs.pending_action = None;
-            if let Some(form) = rs.editing.as_mut() {
-                form.submitting = false;
-            }
+        if let Some(rs) = self.run_for_update(&run_id)
+            && let Some(form) = rs.editing.as_mut()
+        {
+            form.submitting = false;
         }
         for form in self.step_forms(&run_id) {
             form.submitting = false;
