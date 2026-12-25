@@ -16,6 +16,8 @@ import type { AttemptContainer, ContainerSettings } from "../../../src/remote/co
 import { containersFor } from "../../../src/remote/container.ts";
 import { remoteCommandsFor } from "../../../src/remote/commands.ts";
 import type { ContainerRuntime } from "../../../src/remote/runtime.ts";
+import { readStore } from "../../../src/remote/store.ts";
+import type { ContainerScope } from "../../../src/remote/temporary-directory.ts";
 import { temporaryDirectoryOf } from "../fake-containers.ts";
 import { ADDRESS, INSTANCE_ID } from "../support.ts";
 
@@ -38,7 +40,7 @@ export const localShell = (environment: Readonly<Record<string, string>>) =>
 
 /**
  * Returns the container operations on `shell` for a Worker directory in `directory`, by a process
- * whose GitHub App is `instance`.
+ * whose GitHub App is `instance`, and which detected the store that `runtime` reaches now.
  */
 export const localContainers = Effect.fnUntraced(function* (
   shell: RemoteShell,
@@ -50,13 +52,19 @@ export const localContainers = Effect.fnUntraced(function* (
   const fs = yield* FileSystem.FileSystem;
   const commands = yield* remoteCommandsFor;
   const containers = yield* containersFor(commands);
+  const scope: ContainerScope = {
+    instance,
+    instanceId: INSTANCE_ID,
+    runtime,
+    store: yield* readStore(commands, "preflight", shell, runtime),
+  };
   const workerDirectory = `${directory}/workers/${ADDRESS.name}`;
   const nameOf = (id: string) => `usine-tmp-test-${safeSegment(id)}`;
   const pathOf = (id: string, instanceId = INSTANCE_ID) =>
-    temporaryDirectoryOf(workerDirectory, { instance, instanceId, runtime }, id);
+    temporaryDirectoryOf(workerDirectory, { ...scope, instanceId }, id);
   const settingsOf = (process: string, instanceId: InstanceId): ContainerSettings => ({
+    ...scope,
     process,
-    runtime,
     hosts: {},
     image,
     limits: ContainerLimits.make({
@@ -65,7 +73,6 @@ export const localContainers = Effect.fnUntraced(function* (
       pids: ContainerPids.make(128),
     }),
     shmSizeMib: ContainerScratchMib.make(256),
-    instance,
     instanceId,
   });
   /** Starts the container `name` of a preflight for `process`. */
@@ -106,13 +113,17 @@ export const localContainers = Effect.fnUntraced(function* (
   /** Runs the sweep of `INSTANCE_ID` by `process`. */
   const sweep = (process: string) =>
     containers
-      .sweep(
-        shell,
-        { instance, instanceId: INSTANCE_ID, runtime },
-        ADDRESS.name,
-        workerDirectory,
-        new Set([process]),
-      )
+      .sweep(shell, scope, ADDRESS.name, workerDirectory, new Set([process]))
       .pipe(Effect.map(({ removed }) => removed));
-  return { commands, containers, workerDirectory, nameOf, pathOf, start, startPreflight, sweep };
+  return {
+    commands,
+    containers,
+    scope,
+    workerDirectory,
+    nameOf,
+    pathOf,
+    start,
+    startPreflight,
+    sweep,
+  };
 });

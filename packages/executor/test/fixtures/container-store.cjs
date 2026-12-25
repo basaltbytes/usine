@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A container CLI whose containers are files in $USINE_TEST_CONTAINERS that hold their labels and
-// the arguments of their `run`. A container whose name ends in "-stuck" can't be removed, and `ps`
+// the arguments of their `run`. That directory identifies the store in `info`. A container whose name ends in "-stuck" can't be removed, and `ps`
 // prints no labels for one whose name ends in "-malformed".
 const fs = require("node:fs");
 const path = require("node:path");
@@ -14,6 +14,11 @@ const fail = (message, code) => {
 const valuesOf = (option) => args.filter((_, index) => args[index - 1] === option);
 
 switch (operation) {
+  case "info": {
+    const [format] = valuesOf("--format");
+    process.stdout.write(`${format.replaceAll(/\{\{[^}]+\}\}/gu, fs.realpathSync(root))}\n`);
+    break;
+  }
   case "container": {
     const [subcommand, name] = args;
     if (subcommand !== "inspect") fail(`Unsupported container operation: ${subcommand}`, 1);

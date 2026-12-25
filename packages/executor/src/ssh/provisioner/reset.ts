@@ -54,7 +54,7 @@ export const machineResetFor = Effect.fnUntraced(function* (
       });
     const { removed, unverifiable } = yield* containers.sweep(
       machine.shell,
-      { instance, instanceId, runtime: runtime.value },
+      { instance, instanceId, ...runtime.value },
       worker,
       machine.workerDirectory,
       new Set(),
@@ -69,7 +69,7 @@ export const machineResetFor = Effect.fnUntraced(function* (
       return yield* ExecutorOperationError.make({
         operation: "cleanup",
         message:
-          "The machine has temporary directories of another container runtime or GitHub App; the machine must be retired",
+          "The machine has temporary directories of another container runtime, container store, or GitHub App; the machine must be retired",
         cause: new Error(unverifiable.join("\n")),
       });
     yield* commands.run("cleanup", machine.shell, "rm", [

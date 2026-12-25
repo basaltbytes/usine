@@ -29,6 +29,7 @@ import { execPath } from "node:process";
 import { fileURLToPath } from "node:url";
 import { hostLoginLockLayer } from "../../src/executor.ts";
 import { containersFor, type ContainerSettings } from "../../src/remote/container.ts";
+import { ContainerStore } from "../../src/remote/store.ts";
 import { type RemoteCommands, remoteCommandsFor } from "../../src/remote/commands.ts";
 import { type AttemptHomes, attemptHomeIn, attemptHomesFor } from "../../src/ssh/attempt-homes.ts";
 import type { SshMachine } from "../../src/ssh/model.ts";
@@ -260,6 +261,7 @@ describe.skipIf(process.platform !== "linux")("Claude container sessions (Linux 
         const settings: ContainerSettings = {
           process: "test",
           runtime,
+          store: ContainerStore.make("daemon-1 /var/lib/containers overlay"),
           hosts: {},
           image: ContainerImage.make("test-image"),
           limits: ContainerLimits.make({

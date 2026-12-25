@@ -160,6 +160,62 @@ describe("an attempt container's /tmp", () => {
     }).pipe(Effect.scoped, Effect.provide(executorRuntime(machine, mintingProvider(), working)));
   });
 
+  it.effect.each([
+    { detected: "before the change", restarts: false },
+    { detected: "after the change", restarts: true },
+  ])(
+    "stays in a recovery that reaches another Docker daemon, by a process that checked it $detected",
+    ({ restarts }) => {
+      const machine = dockerMachine();
+      const started = Deferred.makeUnsafe<void>();
+      const working: StubParent = () =>
+        Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never));
+      const process = executorRuntime(machine, mintingProvider(), working);
+      const interrupted = Effect.gen(function* () {
+        const prepared = yield* (yield* Executor).prepare(request);
+        const launch = yield* prepared.launch(sink).pipe(Effect.forkChild);
+        yield* Deferred.await(started);
+        yield* Fiber.interrupt(launch);
+      }).pipe(Effect.scoped);
+      const recovered = Effect.gen(function* () {
+        // The other daemon doesn't have the container, which still runs.
+        machine.state.containers.clear();
+        machine.state.containerRemovalFails = false;
+        machine.state.containerStore = "daemon-2 /home/usine/docker overlay2";
+        yield* (yield* Executor)
+          .recover(
+            {
+              attemptId: request.attemptId,
+              repository: request.repository,
+              worker: WORKER,
+              ref: request.salvageRef,
+              permissions: "write",
+              succeeded: true,
+              open: false,
+              rejected: Option.none(),
+            },
+            sink,
+            Effect.succeed(request.commitAuthor),
+          )
+          .pipe(Effect.exit);
+        assert.deepStrictEqual([...machine.state.temporaryDirectories], [DIRECTORY]);
+      });
+      machine.state.containerRemovalFails = true;
+      return restarts
+        ? interrupted.pipe(
+            Effect.scoped,
+            Effect.provide(process),
+            Effect.andThen(
+              recovered.pipe(
+                Effect.scoped,
+                Effect.provide(executorRuntime(machine, mintingProvider(), working)),
+              ),
+            ),
+          )
+        : interrupted.pipe(Effect.andThen(recovered), Effect.scoped, Effect.provide(process));
+    },
+  );
+
   it.effect(
     "stays while its container starts, when a changed SSH connection sweeps the same machine",
     () => {

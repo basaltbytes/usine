@@ -2,6 +2,7 @@ import { findAttemptImage, prepareAttemptImage } from "./image.ts";
 import { reclaimOnceFor } from "../remote/reclaim.ts";
 import { detectRuntime, verifyPodmanLimits } from "./runtime.ts";
 import { type ContainerRuntime, runtimeOptions } from "../remote/runtime.ts";
+import type { RuntimeStore } from "../remote/store.ts";
 import { tailnetOf } from "./model.ts";
 import { catalog, workerImageInputs } from "@usine/agents/harness";
 import type { Harness } from "@usine/core/agent/brain";
@@ -114,7 +115,7 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
         return;
       }
       const detected = yield* detectRuntime(commands, machine);
-      if (Option.isNone(detected) || detected.value !== runtime)
+      if (Option.isNone(detected) || detected.value.runtime !== runtime)
         return yield* containerGap(
           machine.address.name,
           "The machine's container runtime differs from its last preflight. Run preflight before starting attempts.",
@@ -207,7 +208,7 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
    */
   const recordContainer = Effect.fn("SshExecutor.recordContainer")(function* (
     machine: SshMachine,
-    runtime: ContainerRuntime,
+    { runtime, store }: RuntimeStore,
     slots: number,
   ) {
     const worker = machine.address.name;
@@ -225,6 +226,7 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
       process,
       image,
       runtime,
+      store,
       limits: limits.limits,
       shmSizeMib: ContainerScratchMib.make(
         Math.min(
@@ -244,6 +246,7 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
       worker,
       host: machine.shell.destination,
       runtime,
+      store,
       image,
       ...limitFields(limits),
       shmSizeMib: settings.shmSizeMib,
@@ -357,13 +360,14 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
           "Neither Podman nor Docker is installed, so attempts run as the SSH user and can read each other's credentials. Install rootless Podman or Docker to run each attempt in its own container.",
       } satisfies ContainerCheck;
     }
+    const { runtime } = selected.value;
     const present =
       preflightImage === "pull"
-        ? yield* prepareAttemptImage(commands, machine, image, selected.value, "preflight").pipe(
+        ? yield* prepareAttemptImage(commands, machine, image, runtime, "preflight").pipe(
             Effect.as(true),
           )
-        : yield* findAttemptImage(commands, machine, image, selected.value);
-    if (present) yield* verifyImage(machine, image, selected.value);
+        : yield* findAttemptImage(commands, machine, image, runtime);
+    if (present) yield* verifyImage(machine, image, runtime);
     // An Attempt that starts before the image is checked pulls it with the shared caches.
     else preparedCaches.delete(machine);
     const { settings, limits } = yield* recordContainer(machine, selected.value, slots);
@@ -395,7 +399,7 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
     }
     const selected = yield* detectRuntime(commands, machine);
     if (Option.isNone(selected)) return yield* recordSharedUser(machine);
-    yield* prepareCaches(machine, imageFor(machine), selected.value);
+    yield* prepareCaches(machine, imageFor(machine), selected.value.runtime);
     const { settings } = yield* recordContainer(
       machine,
       selected.value,
@@ -437,7 +441,7 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
     if (Option.isSome(runtime))
       yield* containers.sweep(
         machine.shell,
-        { instance, instanceId, runtime: runtime.value },
+        { instance, instanceId, ...runtime.value },
         worker,
         machine.workerDirectory,
         new Set([process]),

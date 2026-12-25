@@ -657,7 +657,7 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
                         containers.remove(
                           machine.shell,
                           attemptContainerName(attemptId),
-                          current.settings.runtime,
+                          current.settings,
                           temporaryDirectory,
                         ),
                       ),

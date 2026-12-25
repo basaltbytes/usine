@@ -6,6 +6,7 @@ import { ContainerImage } from "@usine/core/worker";
 import { Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
+import { readStore } from "../../../src/remote/store.ts";
 import type { SshMachine } from "../../../src/ssh/model.ts";
 import { verifyTemporaryStorage } from "../../../src/ssh/temporary-storage.ts";
 import { ADDRESS, capturedLogs, INSTANCE_ID } from "../support.ts";
@@ -21,8 +22,11 @@ const stand = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-attempt-tmp-" });
   const store = `${directory}/containers`;
+  // The store of the Docker daemon that the current context selects.
+  const context = `${directory}/docker-context`;
   yield* fs.makeDirectory(`${directory}/bin`);
   yield* fs.makeDirectory(store);
+  yield* fs.symlink(store, context);
   for (const tool of TOOLS)
     for (const path of (env.PATH ?? "/usr/local/bin:/usr/bin:/bin").split(":")) {
       if (!(yield* fs.exists(`${path}/${tool}`))) continue;
@@ -34,10 +38,11 @@ const stand = Effect.gen(function* () {
     `${directory}/bin/docker`,
   );
   yield* fs.chmod(`${directory}/bin/docker`, 0o755);
+  yield* fs.copyFile(`${directory}/bin/docker`, `${directory}/bin/container-cli`);
   const shell = localShell({
     PATH: `${directory}/bin`,
     HOME: directory,
-    USINE_TEST_CONTAINERS: store,
+    USINE_TEST_CONTAINERS: context,
   });
   // Podman keeps its containers apart from Docker's.
   yield* fs.makeDirectory(`${directory}/podman-containers`);
@@ -54,6 +59,11 @@ const stand = Effect.gen(function* () {
     yield* fs.remove(`${directory}/bin/${tool}`);
     yield* fs.writeFileString(`${directory}/bin/${tool}`, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   });
+  const otherStore = `${directory}/other-containers`;
+  yield* fs.makeDirectory(otherStore);
+  /** Selects the Docker daemon whose containers are in `target`, as `docker context use` does. */
+  const useDaemon = (target: string) =>
+    fs.remove(context).pipe(Effect.andThen(fs.symlink(target, context)));
   /** Adds a container of `INSTANCE_ID` that `owner` started for `attempt`. */
   const addContainer = (name: string, attempt: string, directoryLabel: string, owner = "earlier") =>
     fs.writeFileString(
@@ -77,6 +87,8 @@ const stand = Effect.gen(function* () {
     process,
     modeOf,
     replaceTool,
+    otherStore,
+    useDaemon,
     addContainer,
     local: yield* process,
   };
@@ -293,12 +305,14 @@ describe("the scripts of an attempt container's /tmp", () => {
   );
 
   it.live.each([
-    { change: "container runtime", runtime: "podman", instance: INSTANCE },
-    { change: "GitHub App", runtime: "docker", instance: `${INSTANCE}-2` },
+    { change: "container runtime", runtime: "podman", instance: INSTANCE, daemon: "store" },
+    { change: "GitHub App", runtime: "docker", instance: `${INSTANCE}-2`, daemon: "store" },
+    { change: "Docker context", runtime: "docker", instance: INSTANCE, daemon: "otherStore" },
   ] as const)("keep the files of running containers after a change of $change", (changed) => {
     const logs = capturedLogs();
     return Effect.gen(function* () {
-      const { fs, directory, shell, local } = yield* stand;
+      const machine = yield* stand;
+      const { fs, directory, shell, local } = machine;
       const attempt = "run/execute/1";
       const preflight = "usine-preflight-eu-1";
       yield* Effect.scoped(
@@ -307,6 +321,7 @@ describe("the scripts of an attempt container's /tmp", () => {
           yield* local.startPreflight(preflight, "earlier");
           const files = [attempt, preflight].map((id) => `${local.pathOf(id)}/files/in-use`);
           for (const file of files) yield* fs.writeFileString(file, "data");
+          yield* machine.useDaemon(machine[changed.daemon]);
           const later = yield* localContainers(
             shell,
             directory,
@@ -323,29 +338,86 @@ describe("the scripts of an attempt container's /tmp", () => {
           const warned = logs.lines.filter((line) => line.includes("another container runtime"));
           assert.lengthOf(warned, 1);
           for (const id of [attempt, preflight]) assert.include(warned[0], local.pathOf(id));
+          yield* machine.useDaemon(machine.store);
+          const cleaned = yield* (yield* machine.process).sweep("current");
+          assert.sameMembers(cleaned, [local.nameOf(attempt), preflight]);
+          const left = yield* Effect.filter(files, (path) => fs.exists(path));
+          assert.deepStrictEqual(left, [], "a sweep of the earlier scope removes them");
         }),
       );
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(platform, logs.layer)));
   });
 
-  it.live(
-    "start an Attempt again on another runtime without the files of its running container",
-    () =>
+  it.live.each([
+    { change: "runtime", runtime: "podman", daemon: "store" },
+    { change: "Docker daemon", runtime: "docker", daemon: "otherStore" },
+  ] as const)(
+    "start an Attempt again on another $change without the files of its running container",
+    ({ runtime, daemon }) =>
       Effect.gen(function* () {
-        const { fs, directory, shell, local } = yield* stand;
+        const machine = yield* stand;
+        const { fs, directory, shell, local } = machine;
         const id = "run/execute/1";
         yield* Effect.scoped(
           Effect.gen(function* () {
             yield* local.start(id);
             const file = `${local.pathOf(id)}/files/in-use`;
             yield* fs.writeFileString(file, "data");
-            const later = yield* localContainers(shell, directory, "podman", IMAGE);
+            yield* machine.useDaemon(machine[daemon]);
+            const later = yield* localContainers(shell, directory, runtime, IMAGE);
             yield* Effect.scoped(later.start(id, "current"));
             const kept = yield* fs.exists(file);
             assert.isTrue(kept);
           }),
         );
       }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
+  // Docker's `rm --force` succeeds for a container that the daemon doesn't have.
+  it.live("keep a running container's files if the Docker context changes after the check", () =>
+    Effect.gen(function* () {
+      const { fs, store, otherStore, process, replaceTool, useDaemon, local } = yield* stand;
+      yield* replaceTool("docker", 'container-cli "$@" || [ "$1" = rm ]');
+      const id = "run/execute/1";
+      const file = `${local.pathOf(id)}/files/in-use`;
+      const expectKept = Effect.fnUntraced(function* (after: string) {
+        const present = yield* fs.exists(file);
+        assert.isTrue(present, `the files stay after ${after}`);
+        const containers = yield* fs.readDirectory(store);
+        assert.deepStrictEqual(containers, [local.nameOf(id)]);
+      });
+      const later = yield* process;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* local.start(id);
+          yield* fs.writeFileString(file, "data");
+          yield* useDaemon(otherStore);
+          const sweep = yield* later.sweep("current").pipe(Effect.flip);
+          assert.include(sweep.message, "another container store");
+          yield* expectKept("a sweep");
+          const start = yield* Effect.scoped(later.start(id)).pipe(Effect.flip);
+          assert.include(start.message, "another container store");
+          yield* expectKept("a start");
+        }),
+      );
+      yield* expectKept("the end of the Attempt");
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
+  it.live("refuse a container that started in another store than its directory's", () =>
+    Effect.gen(function* () {
+      const { fs, directory, otherStore, replaceTool, local } = yield* stand;
+      const id = "run/execute/1";
+      // The context changes while the directory is created, after the check before it.
+      yield* replaceTool(
+        "chmod",
+        `/bin/ln -sfn ${otherStore} ${directory}/docker-context; exec /bin/chmod "$@"`,
+      );
+      const error = yield* Effect.scoped(local.start(id)).pipe(Effect.flip);
+      assert.include(error.message, "another container store");
+      const containers = yield* fs.readDirectory(otherStore);
+      assert.deepStrictEqual(containers, [], "the container is removed");
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   );
 
   it.live.each([
@@ -378,6 +450,23 @@ describe("the scripts of an attempt container's /tmp", () => {
         const present = yield* fs.exists(path);
         assert.isTrue(present, `${path} stays`);
       }
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
+  it.live("identify Podman's store if it doesn't name its database, but no empty identity", () =>
+    Effect.gen(function* () {
+      const { shell, replaceTool, local } = yield* stand;
+      const read = readStore(local.commands, "preflight", shell, "podman");
+      yield* replaceTool(
+        "podman",
+        `case "$3" in *Database*) exit 125 ;; *) echo '/home/usine/my storage overlay' ;; esac`,
+      );
+      const store = yield* read;
+      assert.strictEqual(store, "/home/usine/my storage overlay");
+      // As a CLI that can't reach its daemon can print.
+      yield* replaceTool("podman", "echo '  '");
+      const error = yield* read.pipe(Effect.flip);
+      assert.include(error.message, "didn't identify its container store");
     }).pipe(Effect.scoped, Effect.provide(platform)),
   );
 

@@ -24,6 +24,7 @@ import {
 import type { SshWorkerAddress } from "../../../src/ssh/model.ts";
 import { SshWorkers } from "../../../src/ssh/ssh.ts";
 import { attemptTag } from "../../../src/ssh/provisioner/model.ts";
+import { ContainerStore } from "../../../src/remote/store.ts";
 import { DOCKER_SCOPE } from "../docker-scope.ts";
 import { temporaryDirectoryOf } from "../fake-containers.ts";
 import { sharedHarnesses } from "../harnesses.ts";
@@ -297,14 +298,20 @@ it.live("retires a machine with a leftover container that no cleanup reported", 
   );
 });
 
-it.live("retires a machine with a /tmp directory of another container runtime", () => {
+it.live.each([
+  { owner: "container runtime", scope: { ...DOCKER_SCOPE, runtime: "podman" as const } },
+  {
+    owner: "Docker daemon",
+    scope: { ...DOCKER_SCOPE, store: ContainerStore.make("daemon-2 /home/usine/docker overlay2") },
+  },
+])("retires a machine with a /tmp directory of another $owner", ({ scope }) => {
   const machine = machineFixture();
   const providers = fakeProviders();
   return Effect.gen(function* () {
     yield* releaseAfter(machine, {
       afterEnd: () =>
         machine.state.temporaryDirectories.add(
-          temporaryDirectoryOf(WORKER_DIRECTORY, { ...DOCKER_SCOPE, runtime: "podman" }, "earlier"),
+          temporaryDirectoryOf(WORKER_DIRECTORY, scope, "earlier"),
         ),
     });
     assert.strictEqual(providers.hetzner.servers.size, 0);

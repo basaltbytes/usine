@@ -10,6 +10,7 @@ import { bindMount, mountField } from "../bind-mount.ts";
 import type { ExecutorOperation } from "../executor.ts";
 import type { RemoteCommands } from "./commands.ts";
 import type { ContainerRuntime } from "./runtime.ts";
+import type { RuntimeStore } from "./store.ts";
 import { directChildren } from "./sweep.ts";
 
 /**
@@ -26,22 +27,22 @@ export const TEMPORARY_DIRECTORIES = "container-tmp";
 const TemporaryDirectory = Schema.String.pipe(Schema.brand("TemporaryDirectory"));
 export type TemporaryDirectory = typeof TemporaryDirectory.Type;
 
-/** What a container belongs to. A listing of a runtime's containers covers one scope. */
-export interface ContainerScope {
+/**
+ * What a container belongs to. A listing of containers covers one scope, since a runtime lists only
+ * the containers of its own store.
+ */
+export interface ContainerScope extends RuntimeStore {
   /** The value of the instance label, which the instances that share a GitHub App share too. */
   readonly instance: string;
   /** Tells apart the instances that share the App. */
   readonly instanceId: InstanceId;
-  /** Each runtime lists only its own containers. */
-  readonly runtime: ContainerRuntime;
 }
 
 const instanceDirectory = (workerDirectory: string, instanceId: InstanceId): string =>
   `${workerDirectory}/${TEMPORARY_DIRECTORIES}/${instanceId}`;
 
-/** The start of the path of each directory of `scope`, which a digest without a hyphen follows. */
-const scopePrefix = (workerDirectory: string, scope: ContainerScope): string =>
-  `${instanceDirectory(workerDirectory, scope.instanceId)}/${scope.runtime}-${safeSegment(scope.instance)}-`;
+/** The hexadecimal digits of a store's digest in a directory's name. */
+const STORE_DIGITS = 16;
 
 /** Escapes the characters that separate the options and the layers of an overlay mount. */
 const overlayPath = (path: string): string => path.replaceAll(/[\\,:]/gu, "\\$&");
@@ -168,6 +169,17 @@ const planSweep = (options: {
 /** Returns the operations on the temporary directories of containers. */
 export const temporaryDirectoriesFor = Effect.fnUntraced(function* (commands: RemoteCommands) {
   const digests = yield* Digest.Digest;
+  const digestOf = (text: string) =>
+    digests.digest(Digest.sha256, new TextEncoder().encode(text)).pipe(Effect.map(Hex.encode));
+
+  /** Returns the start of the path of each directory of `scope`, which a digest without a hyphen follows. */
+  const scopePrefix = (workerDirectory: string, scope: ContainerScope) =>
+    digestOf(scope.store).pipe(
+      Effect.map(
+        (store) =>
+          `${instanceDirectory(workerDirectory, scope.instanceId)}/${scope.runtime}-${safeSegment(scope.instance)}-${store.slice(0, STORE_DIGITS)}-`,
+      ),
+    );
 
   /**
    * Returns the directory of the `/tmp` of `user`: an Attempt ID, or the name of a preflight's
@@ -178,8 +190,8 @@ export const temporaryDirectoriesFor = Effect.fnUntraced(function* (commands: Re
     scope: ContainerScope,
     user: string,
   ) {
-    const digest = yield* digests.digest(Digest.sha256, new TextEncoder().encode(user));
-    return TemporaryDirectory.make(`${scopePrefix(workerDirectory, scope)}${Hex.encode(digest)}`);
+    const prefix = yield* scopePrefix(workerDirectory, scope);
+    return TemporaryDirectory.make(`${prefix}${yield* digestOf(user)}`);
   });
 
   /** Derives the directory of `container` in `workers`, which holds each Worker's directory. */
@@ -248,7 +260,7 @@ export const temporaryDirectoriesFor = Effect.fnUntraced(function* (commands: Re
 
   /**
    * Lists the directories of the instance ID of `scope` in `workerDirectory`. `unverifiable` has
-   * the ones of another App or runtime, whose containers a listing of `scope` doesn't show.
+   * the ones of another App, runtime, or store, whose containers a listing of `scope` doesn't show.
    */
   const list = Effect.fn("RemoteExecutor.listTemporaryDirectories")(function* (
     shell: RemoteHost,
@@ -259,12 +271,12 @@ export const temporaryDirectoriesFor = Effect.fnUntraced(function* (commands: Re
     yield* Effect.annotateCurrentSpan({ host: shell.destination, root });
     const output = yield* commands.run("cleanup", shell, "sh", ["-c", LIST_SCRIPT, "sh", root]);
     const paths = yield* directChildren("cleanup", root, output);
-    const prefix = scopePrefix(workerDirectory, scope);
+    const prefix = yield* scopePrefix(workerDirectory, scope);
     const isOfScope = (path: string) => path.slice(0, path.lastIndexOf("-") + 1) === prefix;
     const unverifiable = paths.filter((path) => !isOfScope(path));
     if (unverifiable.length > 0)
       yield* Effect.logWarning(
-        "Kept temporary directories of another container runtime or GitHub App, whose containers can still run",
+        "Kept temporary directories of another container runtime, container store, or GitHub App, whose containers can still run",
         { host: shell.destination, ...scope, directories: unverifiable.join(",") },
       );
     return { present: paths.filter(isOfScope), unverifiable };

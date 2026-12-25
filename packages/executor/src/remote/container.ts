@@ -27,6 +27,7 @@ import { type ExecutorOperation, ExecutorOperationError } from "../executor.ts";
 import type { RemoteCommands } from "./commands.ts";
 import { type ContainerRuntime, runtimeOptions } from "./runtime.ts";
 import { readKilledProcesses } from "./memory.ts";
+import { confirmStore } from "./store.ts";
 import {
   type ContainerScope,
   type TemporaryDirectory,
@@ -433,17 +434,20 @@ export const containersFor = Effect.fnUntraced(function* (commands: RemoteComman
   });
 
   /**
-   * Removes the container `name`, then the directory mounted at its `/tmp`. Keeps the directory if
-   * the container can't be removed, since its processes can still use it.
+   * Removes the container `name` of `scope`, then the directory mounted at its `/tmp`. Keeps the
+   * directory if the container can't be removed, or if the runtime now reaches another store, since
+   * the container's processes can still use it.
    */
   const remove = Effect.fn("RemoteExecutor.removeContainer")(function* (
     shell: RemoteHost,
     name: string,
-    runtime: ContainerRuntime,
+    scope: ContainerScope,
     temporaryDirectory: TemporaryDirectory,
   ) {
     yield* Effect.annotateCurrentSpan({ host: shell.destination, container: name });
-    yield* commands.run("cleanup", shell, runtime, ["rm", "--force", "--volumes", name]).pipe(
+    yield* commands.run("cleanup", shell, scope.runtime, ["rm", "--force", "--volumes", name]).pipe(
+      // Docker also succeeds for a container that its daemon doesn't have.
+      Effect.andThen(confirmStore(commands, "cleanup", shell, scope)),
       Effect.tap(() =>
         Effect.logInfo("Removed the container", { host: shell.destination, container: name }),
       ),
@@ -461,8 +465,9 @@ export const containersFor = Effect.fnUntraced(function* (commands: RemoteComman
   /**
    * Starts the container of `spec` on the machine of `shell`, replacing one with the same name,
    * with an empty `/tmp`, and removes it when the caller's scope closes. Returns the shell that
-   * runs commands in it. Fails if the replaced container can't be removed, or if a writable
-   * directory of `spec` is missing on the machine; skips a missing read-only path or login file.
+   * runs commands in it. Fails if the replaced container can't be removed, if the runtime
+   * reaches another store than the one in `spec`, or if a writable directory of `spec` is missing on
+   * the machine; skips a missing read-only path or login file.
    */
   const start = Effect.fn("RemoteExecutor.startContainer")(function* (
     operation: ExecutorOperation,
@@ -607,8 +612,10 @@ export const containersFor = Effect.fnUntraced(function* (commands: RemoteComman
     // Held before the directory exists and until it's removed, so no sweep takes it for a leftover.
     yield* temporaryDirectories.hold(temporaryDirectory);
     yield* Effect.addFinalizer(() =>
-      remove(shell, spec.name, spec.settings.runtime, temporaryDirectory).pipe(Effect.orDie),
+      remove(shell, spec.name, spec.settings, temporaryDirectory).pipe(Effect.orDie),
     );
+    // The earlier container is gone only if it was looked for in the store of this directory.
+    yield* confirmStore(commands, operation, shell, spec.settings);
     yield* temporaryDirectories.create(operation, shell, temporaryDirectory);
     yield* commands
       .runWithInput(
@@ -619,6 +626,8 @@ export const containersFor = Effect.fnUntraced(function* (commands: RemoteComman
         envFile,
       )
       .pipe(Effect.ensuring(Effect.sync(() => Redacted.wipeUnsafe(envFile))));
+    // A container in another store would use a directory that a sweep of this store removes.
+    yield* confirmStore(commands, operation, shell, spec.settings);
     yield* Effect.logInfo("Started the container", {
       ...fields,
       shmSizeMib: spec.settings.shmSizeMib,
@@ -840,7 +849,8 @@ export const containersFor = Effect.fnUntraced(function* (commands: RemoteComman
    * Removes the containers of `scope` on the machine of `shell` whose process label is not in
    * `kept`, with their temporary directories, and the temporary directories of `scope` in
    * `workerDirectory` that no container uses. Returns the container names removed, and the
-   * temporary directories it kept because another runtime or App can still use them.
+   * temporary directories it kept because another runtime, store, or App can still use them. Fails
+   * and removes no directory if the runtime no longer reaches the store of `scope`.
    */
   const sweep = Effect.fn("RemoteExecutor.sweepContainers")(function* (
     shell: RemoteHost,
@@ -887,6 +897,8 @@ export const containersFor = Effect.fnUntraced(function* (commands: RemoteComman
         containers: left.join(","),
       });
     }
+    // Without this, a list or a removal in another store passes for one in the store of `scope`.
+    yield* confirmStore(commands, "cleanup", shell, scope);
     yield* temporaryDirectories.sweep(shell, worker, {
       workerDirectory,
       scope,

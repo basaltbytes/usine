@@ -3,6 +3,8 @@ import {
   type FakeContainer,
   listContainers,
   respondToTemporaryDirectories,
+  type TemporaryDirectoryState,
+  temporaryDirectoryState,
 } from "./fake-containers.ts";
 import { catalog } from "@usine/agents/harness";
 import { harnessesLive } from "@usine/agents/harness/node";
@@ -163,7 +165,7 @@ interface FakeForward {
   readonly drop: Effect.Effect<void>;
 }
 
-interface FakeMachineState {
+interface FakeMachineState extends TemporaryDirectoryState {
   outputCollection: string;
   readonly calls: Array<RemoteCall>;
   /** The token in each credential directory on the machine, by path. */
@@ -290,12 +292,6 @@ interface FakeMachineState {
   linkedCheckout: boolean;
   /** The container markers on the machine, by path. */
   readonly markers: Set<string>;
-  /** The directories on the machine that containers mount at `/tmp`. */
-  readonly temporaryDirectories: Set<string>;
-  /** Whether each removal of temporary directories fails and leaves them. */
-  temporaryRemovalFails: boolean;
-  /** The answer of the check that programs run from the storage of the temporary directories. */
-  temporaryStorage: { readonly stdout: string; readonly exitCode: number };
   /** Runs when a container's `run` arrives, before the machine has the container. */
   beforeContainerRun: Effect.Effect<void>;
   /** The files the executor wrote on the orchestrator's machine, such as host keys, by path. */
@@ -443,9 +439,7 @@ export const fakeMachine = () => {
     homeFiles: new Set([".claude/.credentials.json", ".claude.json"]),
     linkedCheckout: false,
     markers: new Set(),
-    temporaryDirectories: new Set(),
-    temporaryRemovalFails: false,
-    temporaryStorage: { stdout: "exec\n", exitCode: 0 },
+    ...temporaryDirectoryState(),
     beforeContainerRun: Effect.void,
     localFiles: new Map(),
     localWrites: [],
