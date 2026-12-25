@@ -2,7 +2,7 @@ import { AttemptId } from "@usine/core/attempt";
 import { LoopName, OutcomeName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
-import { type Brand, Schema } from "effect";
+import { type Brand, Effect, Schema } from "effect";
 
 /** An error for a Run ID that doesn't exist. */
 export class RunNotFoundError extends Schema.TaggedError<
@@ -59,6 +59,12 @@ export class EnginePersistenceError extends Schema.TaggedError<
   /** The original storage or decoding failure, retained for diagnostics. */
   cause: Schema.Defect(),
 }) {}
+
+/** Turns every failure of `effect` into an `EnginePersistenceError` of `operation`. */
+export const persistence =
+  (operation: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, EnginePersistenceError, R> =>
+    Effect.mapError(effect, (cause) => EnginePersistenceError.make({ operation, cause }));
 
 /** An error for a canceled Run whose active Attempt couldn't be interrupted. */
 export class AttemptCancellationError extends Schema.TaggedError<

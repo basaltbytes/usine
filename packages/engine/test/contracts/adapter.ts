@@ -1,6 +1,7 @@
 import type { PoolDescriptor } from "@usine/core/agent/pool";
 import { Context, Effect, type Layer, type Scope } from "effect";
 
+import type { ActivityLog } from "../../src/activity/activity.ts";
 import type { AttentionAcknowledgements } from "../../src/attention/attention.ts";
 import type { BoardMoves } from "../../src/board-moves/board-moves.ts";
 import type { PullRequestMerges } from "../../src/pull-request-merges/pull-request-merges.ts";
@@ -28,6 +29,15 @@ export class WriteFailures extends Context.Service<
       Effect.Effect<void, EnginePersistenceError>,
       EnginePersistenceError
     >;
+    /** Rejects the write that follows the attempt and its activity entry in the same transaction. */
+    readonly rejectMomentInsert: Effect.Effect<
+      Effect.Effect<void, EnginePersistenceError>,
+      EnginePersistenceError
+    >;
+    readonly rejectActivityInsert: Effect.Effect<
+      Effect.Effect<void, EnginePersistenceError>,
+      EnginePersistenceError
+    >;
     readonly rejectRunUpdate: Effect.Effect<
       Effect.Effect<void, EnginePersistenceError>,
       EnginePersistenceError
@@ -42,6 +52,7 @@ export class SeedLabelChange extends Context.Service<
 
 export type PersistencePorts =
   | SeedLabelChange
+  | ActivityLog
   | AttentionAcknowledgements
   | BoardMoves
   | PullRequestMerges

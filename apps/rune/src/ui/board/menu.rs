@@ -225,7 +225,7 @@ pub fn mount_card_menu(
                 "card-menu-cancel",
                 "Cancel run",
                 None,
-                theme.colors.run_failed,
+                theme.ink(theme.colors.run_failed),
                 None,
                 theme,
                 move |s: &mut AppState, _tx: &mut Tx| {
@@ -301,7 +301,7 @@ fn github_link_row(
         .gap(6.0)
         .center_y()
         .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface_hover.alpha(0.70))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             close_menu(s);
@@ -316,7 +316,11 @@ fn github_link_row(
                 .min_w(0.0)
                 .child(text("Open").font(theme.kit.ty.ui).color(theme.colors.text))
                 .child(icon(glyph, 13.0).color(tone))
-                .child(text(format!("#{number}")).font(theme.mono_sm()).color(tone))
+                .child(
+                    text(format!("#{number}"))
+                        .font(theme.mono_sm())
+                        .color(theme.ink(tone)),
+                )
                 .child(
                     text("on GitHub")
                         .font(theme.kit.ty.ui)
@@ -345,7 +349,7 @@ fn run_history_section(
         .center_y()
         .justify_between()
         .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface_hover.alpha(0.70))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             if s.board_ui.open_menu_sub == Some(BoardMenuSub::RunHistory) {
@@ -439,7 +443,7 @@ fn run_history_section(
                 .child(
                     text("Could not load runs. Retry")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.run_failed),
+                        .color(theme.ink(theme.colors.run_failed)),
                 ),
         );
     } else if let Some(runs) = cache.and_then(|c| c.runs.as_ref()) {
@@ -536,7 +540,7 @@ fn move_to_section(
             .child(
                 text("Move to")
                     .font(theme.kit.ty.ui)
-                    .color(theme.colors.text_faint),
+                    .color(theme.detail_ink),
             )
             .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(theme.colors.text_faint));
         return match can.move_lane.reason_plain() {
@@ -556,7 +560,7 @@ fn move_to_section(
         .center_y()
         .justify_between()
         .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface_hover.alpha(0.70))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(|s: &mut AppState| {
             if s.board_ui.open_menu_sub == Some(BoardMenuSub::MoveTo) {
@@ -641,7 +645,7 @@ fn menu_row(
         .center_y()
         .justify_between()
         .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface_hover.alpha(0.70))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press_tx(on_press)
         .child(text(label.to_owned()).font(theme.kit.ty.ui).color(ink));

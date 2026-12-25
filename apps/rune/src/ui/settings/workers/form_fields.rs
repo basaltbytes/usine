@@ -167,7 +167,7 @@ pub(super) fn provisioner_api_keys_editor(
         let mut chips = row().w_full().gap(6.0).flex_wrap().center_y().child(
             text("Detected providers:")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         );
         for (idx, (id, label)) in suggested.into_iter().enumerate() {
             let pid_k = pid_key.clone();

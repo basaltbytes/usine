@@ -128,7 +128,11 @@ fn item_row(item: &Item, state: &AppState, theme: &UsineTheme) -> El {
     let row = match &item.progress {
         Progress::Waits(reason) => row
             .mark(state_dot("needs-you", theme))
-            .trailing(detail(*reason, theme).color(theme.colors.needs_you))
+            .trailing(detail(
+                text(*reason),
+                theme.ink(theme.colors.needs_you),
+                theme,
+            ))
             .description(*reason),
         Progress::Since(started) => {
             let clock = state.live_clocks.bind(
@@ -138,14 +142,7 @@ fn item_row(item: &Item, state: &AppState, theme: &UsineTheme) -> El {
                 state.deterministic_now_ms,
             );
             row.mark(state_dot("Running", theme))
-                .trailing(
-                    text(LiveClockKind::BoardElapsed.placeholder())
-                        .align(Align::End)
-                        .font(theme.tabular_xs())
-                        .color(theme.colors.text_faint)
-                        .shrink_by(0.0)
-                        .live_text(&clock),
-                )
+                .detail(clock.el().align(Align::End))
                 .description("Running")
         }
     };

@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { constants } from "node:os";
 import { join } from "node:path";
+import { staticChecks } from "./ci/static-checks.mjs";
 
 const logs = "node_modules/.cache/gate";
 mkdirSync(logs, { recursive: true });
@@ -52,7 +53,7 @@ for (const name of ["lint", "format:check", "knip", "check"]) {
 const staticOnly = process.argv.includes("--static");
 if (!staticOnly) run("fetch", "git", "fetch", "-q", "origin", "main");
 
-for (const name of ["name-prefixes", "download-pins", "effect-suppressions"]) {
+for (const name of staticChecks) {
   run(name, process.execPath, `scripts/ci/${name}.mjs`);
 }
 

@@ -204,7 +204,7 @@ pub(super) fn identity_and_repos_card(
                 .child(
                     text(format!("{}", idx + 1))
                         .font(theme.tabular_xs())
-                        .color(theme.colors.text_faint)
+                        .color(theme.detail_ink)
                         .w(16.0),
                 )
                 .child(repository_mark_with_pixels(
@@ -498,7 +498,7 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
                 tags_row = tags_row.child(
                     text("No tags")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 );
             } else {
                 for tag in &repo.tags {
@@ -543,7 +543,7 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
             let labels = text(standing)
                 .font(theme.kit.ty.small)
                 .color(if problem {
-                    theme.colors.run_failed
+                    theme.ink(theme.colors.run_failed)
                 } else {
                     theme.colors.text_muted
                 })

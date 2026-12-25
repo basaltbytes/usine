@@ -230,7 +230,7 @@ fn hints_show_the_chord_that_runs_the_command_now() {
 }
 
 /// Catches a chord bound to a page's command that works only once the palette listed it, or that
-/// still works under a dialog that covers the page.
+/// still works under a dialog that covers the page or after its page is gone.
 #[test]
 fn a_chord_runs_a_page_command_while_its_page_offers_it() {
     let (mut rt, mut sent) = open("task", json!({ "mod+m": "task.move:ready" }));
@@ -262,6 +262,17 @@ fn a_chord_runs_a_page_command_while_its_page_offers_it() {
     while sent.try_recv().is_ok() {}
     press(&mut rt, shortcut('m'));
     assert_eq!(moves(&mut sent), 0);
+
+    // The sign-in screen takes the place of the shell, so no other page supplies its commands.
+    let (mut rt, mut sent) = open("task", json!({ "mod+m": "task.move:ready" }));
+    let signed_out = BackendEvent::SignedOut {
+        error: None,
+        disconnected: true,
+    };
+    rt.update(|state, tx| state.apply_backend_event(signed_out, tx));
+    frame(&mut rt);
+    press(&mut rt, shortcut('m'));
+    assert_eq!(moves(&mut sent), 0, "signed out");
 }
 
 /// Catches a French keyboard losing ⌘1, because its digit row types digits with Shift.

@@ -6,7 +6,7 @@ import {
 } from "@usine/agents/supervisor";
 import { InstanceScope, type PermissionGrant, permits } from "@usine/core/access";
 import type { WorkerName } from "@usine/core/worker";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import { allowlistedEnvironment } from "../child-command.ts";
 import { HOST_ENVIRONMENT_ALLOWLIST } from "../child-environment.ts";
 import { processSeats } from "./process.ts";
@@ -57,7 +57,9 @@ export const hostPlacementLayer = (options: HostPlacementOptions) =>
         tools: "all",
         refusal: refusalOf,
         unavailable: Effect.succeedNone,
+        changes: Stream.succeed(Option.none()),
         checked: Effect.succeedNone,
+        recheck: Effect.succeedNone,
         brainUnavailable,
         open,
         run: runSupervisorTurn,

@@ -219,6 +219,73 @@ The task page's **Files** tab exposes pull request diffs via `GET /api/projects/
 
 File responses paginate by `offset` (up to 100 files and 20 KB per page, returning `total` and `nextOffset`). Responses include `filesTruncated`, per-file counts, and test/generated path flags (GitHub limits PR lists to 3,000 files and comparisons to 300 files). Errors distinguish `code_host.changes_not_found` (404), `code_host.repository_unreachable` (503), `code_host.pull_request_files_changed` (409), and `code_host.rate_limited` (503).
 
+### The checks of a commit
+
+`GET /api/projects/:project/checks/:repository/:head` reads the checks of a commit from GitHub when you call it: the latest check runs, then the commit statuses, failures first. It leaves out the check runs that usine posts. Each check has `name`, `status`, `conclusion`, `startedAt`, `completedAt`, and `url`, in GitHub's words. The read requires `read` on the project, and the repository must belong to it. usine stores no single check, so the [activity log](#activity-log) has only the result of all the checks of a pull request.
+
+## Activity log
+
+`GET /api/activity` returns what the factory did: one entry for each event, newest first. An entry never changes, and usine keeps it for 90 days. It deletes older entries at startup and once a day. When you upgrade from a release without the log, usine fills it with the runs, attempt starts, approvals, board moves, and merges of the last 90 days that it stored.
+
+Each entry has these fields:
+
+| Field        | Content                                                                                                                       |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `sequence`   | The position of the entry, ascending in the order in which usine learned of the events                                        |
+| `at`         | When the event happened. usine polls GitHub, so an entry can have an `at` before that of the previous one                     |
+| `type`       | The event, from the table below                                                                                               |
+| `category`   | `runs`, `checks`, `labels`, `items`, or `loops`                                                                               |
+| `failed`     | `true` for `attempt.failed`, `checks.failed`, and a `run.closed` with the state `Failed`                                      |
+| `actor`      | `{ kind, name }` with the kind `member`, `github`, `agent`, or `usine`, or `null` when unknown                                |
+| `project`    | The project of the repository or loop, or `null`                                                                              |
+| `repository` | The repository, or `null`                                                                                                     |
+| `item`       | `{ itemKey, kind, number, title, url }` of the issue or pull request, with the title that usine has now, or `null`. See below |
+| `run`        | `{ id, loop }`, or `null`                                                                                                     |
+| `loop`       | The loop, or `null`                                                                                                           |
+| `details`    | The fields of the event's type, from the table below                                                                          |
+| `summary`    | The event in one sentence, such as `ada paused shop/implement`, so that you can show a `type` that your client doesn't know   |
+
+These are the events:
+
+| `type`                           | `category` | When                                                 | `actor`                                                        | `details`                                  |
+| -------------------------------- | ---------- | ---------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------ |
+| `run.opened`                     | `runs`     | A run opens                                          | The member who ran it again, or usine                          | `approval`                                 |
+| `run.approved`                   | `runs`     | A member approves a run                              | The member                                                     | none                                       |
+| `run.retried`                    | `runs`     | A member retries a run                               | The member                                                     | `edited`                                   |
+| `run.failure-resolved`           | `runs`     | A failure is marked as resolved                      | The member, or `null` when a CI rerun resolves it              | none                                       |
+| `run.waiting-for-checks`         | `checks`   | A run starts to wait for CI                          | usine                                                          | `pullRequest`, `head`                      |
+| `run.closed`                     | `runs`     | A run succeeds, fails, is canceled, or is handed off | The member who canceled it or picked its outcome, or the agent | `state`, `outcome`, `failure`, `fixRun`    |
+| `attempt.started`                | `runs`     | An attempt starts                                    | The agent                                                      | `number`, `worker`, `harness`              |
+| `attempt.failed`                 | `runs`     | An attempt fails and the run stays open              | The agent                                                      | `number`, `failure`                        |
+| `checks.passed`, `checks.failed` | `checks`   | The checks of a pull request's head finish           | GitHub                                                         | `head`                                     |
+| `labels.changed`                 | `labels`   | Labels change on an issue or a pull request          | The member, the agent, the GitHub account, usine, or `null`    | `added`, `removed`                         |
+| `item.moved`                     | `labels`   | A member moves a card on the board                   | The member                                                     | `fromLane`, `toLane`                       |
+| `item.opened`                    | `items`    | An issue or a pull request opens                     | The author                                                     | none                                       |
+| `item.closed`, `item.reopened`   | `items`    | An issue or a pull request closes or reopens         | `null`                                                         | none                                       |
+| `item.merged`                    | `items`    | A pull request is merged                             | The member who merged it in usine, or `null`                   | none                                       |
+| `item.reviewed`                  | `items`    | A review approves or requests changes                | The reviewer                                                   | `state`: `approved` or `changes-requested` |
+| `loop.paused`, `loop.resumed`    | `loops`    | A member pauses or resumes a loop                    | The member                                                     | none                                       |
+
+usine adds the `item.moved` entry of a board move when GitHub has accepted the move. The labels that the move changed have a `labels.changed` entry of their own, with the member as the actor, so an accepted move gives two entries. When GitHub refuses a move, or usine stops before it stores GitHub's answer, the log has no `item.moved` for it; the labels that the move still changed are in `labels.changed`, also with the member.
+
+The label changes that usine sees in one read of an issue or a pull request are in one `labels.changed` entry for each actor and, when the actor is an agent, for each run. If two runs of the same agent changed labels, each run has its own entry, and `run` finds each change under the run that made it.
+
+usine compares what it reads from GitHub, so a label that somebody changes and changes back between two reads has no entry. GitHub doesn't tell usine who removed a label, or when: the entry has the time of the item's last update, and its actor is `null` unless a board move or an agent asked for the removal shortly before that time. usine credits an agent with a label change only after GitHub accepted it.
+
+Select entries with `category`, which you can repeat, `project`, `item`, `run`, and `failed`. You see the entries of the repositories that you can read. An entry without a repository, such as `loop.paused`, requires `read` on the instance.
+
+A run can work in another repository than the one of its issue or pull request. If you can't read that repository, the entry has `item: null` and a summary without the number, and `item` doesn't select it. `item` is also `null` when usine doesn't store the issue or pull request, or has no usable title or URL for it.
+
+A page has 50 entries, or as many as `limit` says, up to 100, and ends before 20 KB of JSON. To read older entries, pass the page's `next` as `before`, until `next` is `null`. To read newer entries, oldest first, pass `after`. A request with both returns HTTP 400.
+
+### Follow the log
+
+1. Read `GET /api/activity` and keep the highest `sequence`.
+2. Subscribe to [the change stream](#change-notices-and-conditional-reads). When usine stores an entry, it sends a change of the kind `activity-entry` with the `sequence` as its `id`. The notice doesn't carry the entry.
+3. On an `activity-entry` change or a notice with `reset: true`, read with your highest `sequence` as `after`. While `next` isn't `null`, pass it as `after` again.
+
+If the log is still empty, pass `0` as `after`, which reads from the oldest entry.
+
 ## Step outputs
 
 The task views (see [Views](#views)) include metadata for stored [step outputs](/reference/configuration/agents/#step-outputs) from succeeded attempts in `outputs` (newest first, omitting bodies), with `runId`, `attemptId`, `name`, `type`, `commit`, `size`, `createdAt`, `item`, `pullRequest`, and `stale` (true when `commit` differs from the polled pull request head). `prunedAt` records when [output retention](/reference/configuration/settings/#output-retention) deleted the body. It is null while the body is available.
@@ -359,20 +426,22 @@ A plugin's `SourceFailure` need draws each `Operation` repair that the plugin re
 
 ## Open kinds
 
-Four kinds can grow within a major version, so a client decodes a member that it was built without instead of failing the whole response:
+Five kinds can grow within a major version, so a client decodes a member that it was built without instead of failing the whole response:
 
 | Kind      | Where                                                      | Tag    | Fields that an unknown member keeps                    |
 | --------- | ---------------------------------------------------------- | ------ | ------------------------------------------------------ |
 | Need      | each entry of `needsYou` and `dismissedNeeds`              | `_tag` | `id`, `attention`, `projects`, `notice`, and its `can` |
 | Run state | a run's `state`, and the `state` of a card's `loopStates`  | `_tag` | `label`                                                |
 | Change    | each entry of a change notice's `changes`                  | `kind` | `id`                                                   |
+| Activity  | each entry of `GET /api/activity`                          | `type` | every field but `details`                              |
 | Harness   | an agent's `harness`, such as a run's `agentBrain.harness` | none   | the name, a kebab-case string                          |
 
-The `@usine/api` contract decodes a need, a run state, or a change whose tag it doesn't know to its member `Unknown`: `{ "_tag": "Unknown", "tag": "<the tag on the wire>", ...the fields that it keeps }`, or `{ "kind": "Unknown", "tag", "id" }` for a change. It drops the other fields, as a known member drops the fields that it doesn't declare, and encodes `Unknown` back to the wire's tag. A member of a known tag whose fields don't decode still fails, and so does an unknown member of every other union, such as a lane, an attempt's outcome, a display block, or a notice's `severity`. What a client does with `Unknown`:
+The `@usine/api` contract decodes a need, a run state, a change, or an activity entry whose tag it doesn't know to its member `Unknown`: `{ "_tag": "Unknown", "tag": "<the tag on the wire>", ...the fields that it keeps }`, with `kind` in place of `_tag` for a change and `type` for an activity entry. It drops the other fields, as a known member drops the fields that it doesn't declare, and encodes `Unknown` back to the wire's tag. A member of a known tag whose fields don't decode still fails, and so does an unknown member of every other union, such as a lane, an attempt's outcome, a display block, or a notice's `severity`. What a client does with `Unknown`:
 
 - A need: it draws the need from its `notice`, with its buttons and its dismissal.
 - A run state: it shows the state's `label`, a [message](#errors) whose `message` is the sentence, such as "Handed off to shop/fix-ci", and offers only the actions of the run's `can` that it knows. Each known state has its `label` too, built from the catalog entry `run.state.<state>` with the state's data.
 - A change: it treats every read as stale, as on `reset: true`, except the `"never"` ones, and reads again.
+- An activity entry: it shows the `summary`.
 - A harness: it shows the `label` that the `harnessDetails` of `GET /api/configuration/capabilities` give for the name, or the name itself.
 
 ## Change notices and conditional reads

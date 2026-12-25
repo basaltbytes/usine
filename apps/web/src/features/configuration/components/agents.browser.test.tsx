@@ -7,7 +7,7 @@ import { ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 import { seedViews } from "~/features/projects/views-fixture";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import {
@@ -96,7 +96,7 @@ const mount = async (path: string) => {
   );
 };
 
-it("marks the row of an agent whose model no worker offers, with the sentences in a tooltip", async () => {
+it("marks the row of an agent whose model no worker offers, with the sentences in a tooltip on keyboard focus", async () => {
   await mount("/configuration/agents");
   const text = sentences.join(" ");
   const mark = page.getByRole("row", { name: /developer/u }).getByRole("img", { name: text });
@@ -104,8 +104,8 @@ it("marks the row of an agent whose model no worker offers, with the sentences i
   await expect
     .element(page.getByRole("row", { name: /reviewer/u }).getByRole("img", { name: /offers/u }))
     .not.toBeInTheDocument();
-  await userEvent.hover(mark);
-  await expect.element(page.getByText(text, { exact: true })).toBeVisible();
+  mark.element().focus();
+  await expect.element(page.getByRole("tooltip")).toHaveTextContent(text);
 });
 
 it("shows the sentences above the form of the agent, and none on another agent's page", async () => {

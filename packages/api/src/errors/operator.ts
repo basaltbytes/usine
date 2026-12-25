@@ -38,6 +38,7 @@ export class Unavailable extends ApiError<Unavailable>()("usine.unavailable", 50
     "github_identity",
     "pull_request_files",
     "file_contents",
+    "commit_checks",
     "configuration_choices",
     "configuration_editing",
     "upgrades",

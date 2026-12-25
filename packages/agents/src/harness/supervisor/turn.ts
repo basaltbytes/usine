@@ -38,6 +38,7 @@ export {
   SupervisorSource,
   SupervisorUnavailable,
   supervisorUnavailable,
+  type TurnPlacementService,
 } from "./placement.ts";
 export { type HostTool, type HostToolResult, type HostToolSet, hostToolSet } from "../tools.ts";
 export {

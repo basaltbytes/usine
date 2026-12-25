@@ -117,8 +117,11 @@ fn loops_tooltip_list(loops: &[WatchingLoop]) -> String {
 /// Renders the right-aligned vector `22x8` flow arrow and optional matching loop names.
 pub fn flow_arrow(lane_id: &str, flow: &LaneFlow, theme: &UsineTheme) -> El {
     let (text_tone, arrow_tone) = match flow.tone {
-        FlowTone::Active => (theme.colors.run_active, theme.colors.run_active),
-        FlowTone::Waiting => (theme.colors.run_waiting, theme.colors.run_waiting),
+        FlowTone::Active => (theme.ink(theme.colors.run_active), theme.colors.run_active),
+        FlowTone::Waiting => (
+            theme.ink(theme.colors.run_waiting),
+            theme.colors.run_waiting,
+        ),
         FlowTone::Idle => (theme.colors.text_muted, theme.colors.text_faint),
     };
 

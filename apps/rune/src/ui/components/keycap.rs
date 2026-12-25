@@ -2,14 +2,14 @@
 
 use rune::{Chord, Color, El, HelpKey, HelpLook, Icon, KeyPlatform, el, icon, row, text};
 
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, ink_over, painted};
 
 /// Fits a 24-point control and a 28-point row. Also the width of a cap with one character.
 const HEIGHT: f32 = 18.0;
 /// Left and right of a word, such as `Esc` or `Ctrl`.
 const WORD_PADDING: f32 = 5.0;
 const GAP: f32 = 2.0;
-/// How much of its ink fills a cap, so that a cap shows on any background its ink shows on.
+/// How much of the color of its text fills a cap, so that a cap shows wherever the text does.
 const FILL: f32 = 0.12;
 /// Draws the glyphs of [`glyph`] as tall as the capitals beside them.
 const GLYPH: f32 = 11.0;
@@ -19,12 +19,20 @@ const GLYPH: f32 = 11.0;
 /// Hidden from assistive technology, which reads the shortcut from the control that has it:
 /// set it there with [`El::shortcut_hint`].
 pub fn keycaps(chord: Chord, theme: &UsineTheme) -> El {
-    caps(chord, theme.colors.text_muted, theme)
+    let ink = theme.colors.text_muted;
+    caps(chord, ink, theme.ink(ink), theme)
+}
+
+/// [`keycaps`] in a row that is selected, on its fill.
+pub fn keycaps_on(chord: Chord, fill: Color, theme: &UsineTheme) -> El {
+    let ink = theme.colors.text_muted;
+    caps(chord, ink, cap_ink(ink, fill), theme)
 }
 
 /// [`keycaps`] for a control filled with the accent colour.
 pub fn keycaps_on_accent(chord: Chord, theme: &UsineTheme) -> El {
-    caps(chord, theme.colors.ink_on_accent, theme)
+    let ink = theme.colors.ink_on_accent;
+    caps(chord, ink, cap_ink(ink, theme.colors.accent), theme)
 }
 
 /// Keys, one hint per chord, before the word for what they do.
@@ -107,7 +115,12 @@ pub fn tooltip_look(theme: &UsineTheme) -> HelpLook {
     .keycap_icon_size(GLYPH)
 }
 
-fn caps(chord: Chord, ink: Color, theme: &UsineTheme) -> El {
+/// `color` as text on a cap of it over an opaque `ground`.
+fn cap_ink(color: Color, ground: Color) -> Color {
+    ink_over(color, painted(color.alpha(FILL), ground))
+}
+
+fn caps(chord: Chord, fill: Color, ink: Color, theme: &UsineTheme) -> El {
     row()
         .gap(GAP)
         .center_y()
@@ -131,7 +144,7 @@ fn caps(chord: Chord, ink: Color, theme: &UsineTheme) -> El {
                     .pt(1.0),
             };
             cap.radius(theme.kit.radius.xs)
-                .fill(ink.alpha(FILL))
+                .fill(fill.alpha(FILL))
                 .child(label)
         }))
 }

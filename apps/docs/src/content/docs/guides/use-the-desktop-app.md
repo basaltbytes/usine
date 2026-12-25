@@ -80,6 +80,7 @@ Pass launch options after `--` when running through Cargo:
 | `--allow-version-mismatch` | Bypass the pre-flight version check during development against a server running another version. |
 | `--port <port>` | Preferred loopback port for the managed local server (defaults to `17332`; selects another free loopback port when busy). |
 | `--server-entry <path>` | Explicit path to `@usine/server/dist/main.js` (also configurable with `USINE_SERVER_ENTRY`). |
+| `--color-theme <theme>` | Use a [theme](#change-app-settings) for this launch, such as `catppuccin-latte`, and keep the saved one. |
 | `--token-file <path>` | Read a bearer device token from a file for `--origin` and keep it in memory only (also configurable with `USINE_TOKEN`). |
 
 For example, to connect to a remote development server running a different version:
@@ -163,13 +164,13 @@ The sidebar lists the connected instance as a tree:
 
 Select the arrow beside **Running**, **Conversations**, a project, **Agents**, or **Workers** to fold or unfold it. With the keyboard, press **Tab** to reach a row, **Left arrow** to fold it, and **Right arrow** to unfold it. The app saves what you folded in `usine-rune/config.json`.
 
-Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Settings…** on macOS and Windows, **Updates…**, or **Sign out**.
+Select your account at the bottom of the sidebar to open **Tokens**, **Connections…**, **Settings…**, **Updates…**, or **Sign out**.
 
 ### Archive and filter conversations
 
 To take a conversation out of your lists, hover over it in the sidebar or the supervisor inbox and select the archive button, or right-click it and select **Archive**. The conversation leaves the lists at once, and returns with an error if the server refuses. It is archived only for you and marked read. When someone posts a message or a later turn fails, it returns to your lists. To return it yourself, turn on the **Archived** filter, hover over the conversation, and select the unarchive button, or right-click it and select **Unarchive**.
 
-The same menu has **Open** and **Copy link**, which copies the conversation's address in the web UI. While the menu is open, press the letter beside an entry to select it. If you set a shortcut for an entry of that conversation, the menu shows it before the letter, for example `Ctrl+J or O`. On the open conversation, the menu also shows a shortcut that you set without a conversation ID. The menu doesn't show a shortcut that it uses for something else, such as the letter of another entry.
+The same menu has **Open** and **Copy link**, which copies the conversation's address in the web UI. While the menu is open, press the letter beside an entry to select it. If you set a shortcut for an entry of that conversation, the menu shows it before the letter, for example `Ctrl+J or O`. On the open conversation, the menu also shows a shortcut that you set without a conversation ID. The menu doesn't show a shortcut that it uses for something else, such as the letter of another entry. The filter menu shows only shortcuts with **Command**, **Ctrl**, or **Alt**, because it can use any other key itself, for example to move the highlight. If an entry has several shortcuts, the menu shows the first one with such a modifier.
 
 To filter the conversations, select the filter button beside **Conversations** in the sidebar or in the supervisor inbox:
 
@@ -194,11 +195,25 @@ While the instance is connected, the app's icon in the macOS Dock or on the Wind
 
 ### Change app settings
 
-On macOS and Windows, the app has settings of its own. They apply only to the app on this computer, unlike the settings in **Instance > Settings**, which every member shares.
+The app has settings of its own. They apply only to the app on this computer, unlike the settings in **Instance > Settings**, which every member shares.
 
-To open them, select your account at the bottom of the sidebar and choose **Settings…**, or press **Command+,** on macOS or **Ctrl+,** on Windows. The shortcut also works before you sign in.
+To open them, select your account at the bottom of the sidebar and choose **Settings…**, or press **Command+,** on macOS or **Ctrl+,** on Windows and Linux. The shortcut also works before you sign in. A change applies at once.
 
-**Show a badge on usine's icon** shows the number of entries that need you on the app's icon. It is on by default, and a change applies at once. The app saves your choice as `app_badge` in `usine-rune/config.json`, as `true` or `false`.
+**Theme** sets the colors of the window. The app saves the ID of your theme as `theme` in `usine-rune/config.json`:
+
+| Theme | ID | Look |
+| --- | --- | --- |
+| **Catppuccin Mocha** (default) | `catppuccin-mocha` | Dark |
+| **Tokyo Night** | `tokyo-night` | Dark |
+| **Gruvbox Dark** | `gruvbox-dark` | Dark |
+| **Nord** | `nord` | Dark |
+| **Catppuccin Latte** | `catppuccin-latte` | Light |
+| **Solarized Light** | `solarized-light` | Light |
+| **Rosé Pine Dawn** | `rose-pine-dawn` | Light |
+
+You can also search for `theme` in the command palette and choose one there. If no theme has the ID in the file, the app names it in an error message, uses the default theme, and keeps your value in the file.
+
+**Show a badge on usine's icon**, on macOS and Windows, shows the number of entries that need you on the app's icon. It is on by default. The app saves your choice as `app_badge` in the same file, as `true` or `false`.
 
 ### Edit an agent or worker beside its settings
 
@@ -346,12 +361,13 @@ These commands work on any page where they apply:
 | `view.refresh` | Refresh all data | `mod+r` |
 | `sidebar.toggle` | Show or hide the sidebar | `mod+shift+b`, and `ctrl+cmd+s` on macOS |
 | `inspector.toggle` | Show or hide the inspector on an agent or worker page | `mod+alt+i` |
-| `config.reload` | Apply the `keymap` and `layout` in `config.json` | None |
+| `config.reload` | Apply the changes that you made in `config.json` | None |
 | `supervisor.toggle` | Show or hide the panel to ask the supervisor | None |
 | `tray.toggle` | Show or hide the **Needs attention** list in the toolbar | None |
 | `browser.open` | Open the web interface in your browser | None |
 | `connections.open` | Open **Connections…** | None |
-| `settings.open` | Open the [settings of the app](#change-app-settings), on macOS and Windows | `mod+,` |
+| `settings.open` | Open the [settings of the app](#change-app-settings) | `mod+,` |
+| `theme.select:<theme>`, such as `theme.select:catppuccin-latte` | Change the [theme](#change-app-settings) | None |
 | `app-badge.toggle` | Show or hide the badge on the app's icon, on macOS and Windows | None |
 | `updates.open` | Open **Updates…** | None |
 | `account.sign-out` | Sign out, after a confirmation | None |
@@ -443,7 +459,7 @@ This table lists the entries in their default order:
 | `inspector.agent` | `model-warning`, `execution`, `used-by`, `history`, `delete` |
 | `inspector.worker` | `settings`, `logins`, `history`, `delete` |
 | `overview` | `statistics`, `no-projects`, `needs-attention`, `running`, `stalled`, `recent-runs`, `workers` |
-| `app_settings` | `app-badge` |
+| `app_settings` | `theme`, `app-badge` |
 
 Some entries show only at certain times, even when you list them. For example, `setup` shows until the instance is set up, `needs-you` shows while an entry needs you, `usage` shows while a run is running, `model-warning` shows while no connected worker offers the agent's model, `app-badge` shows on macOS and Windows, and `instance` shows only the pages that you can open.
 
