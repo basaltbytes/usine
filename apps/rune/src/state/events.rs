@@ -287,8 +287,8 @@ impl AppState {
                 prepend_earlier,
                 earlier_attempt_id,
             } => self.on_run_loaded(detail, append_tail, prepend_earlier, earlier_attempt_id),
-            BackendEvent::AttentionActionFinished { target, success } => {
-                self.finish_need_action(target, success)
+            BackendEvent::AttentionActionFinished { target, error } => {
+                self.finish_need_action(target, error)
             }
             BackendEvent::RunActionFinished {
                 run_id,
@@ -759,7 +759,7 @@ impl AppState {
             self.anchor_unclocked_toasts(tx.clock());
             crate::ui::live_clock::sync_toast_wake(self, tx);
         }
-        self.sync_dock_badge();
+        self.sync_presence();
         self.sync_refresh_wake(tx);
         arm_wake_if_needed(self, tx);
     }

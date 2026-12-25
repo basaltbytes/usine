@@ -160,6 +160,7 @@ fn mount_shell_dialogs(state: &AppState, overlays: &mut Vec<El>) {
     dialogs::mount_sign_out_dialog(state, theme, overlays);
     dialogs::mount_entity_leave_guard_dialog(state, theme, overlays);
     loops::mount_leave_guard_dialog(state, theme, overlays);
+    dialogs::mount_quit_dialog(state, theme, overlays);
 }
 
 fn split_view(
@@ -226,6 +227,7 @@ pub(crate) fn make_room_for_dialog(state: &mut AppState) {
     state.notification_tray_open = false;
     state.tray_confirm_cancel = None;
     state.sign_out_confirm_open = false;
+    state.stay();
 }
 
 /// Returns whether a dialog covers the page, or a popover on it holds a form. Leaving the page
@@ -240,7 +242,8 @@ pub(crate) fn dialog_open(state: &AppState) -> bool {
 
 /// Returns whether one of the dialogs and forms that the palette does not replace is open.
 pub(crate) fn dialog_blocks_palette(state: &AppState) -> bool {
-    state.held_editor().is_some()
+    state.asks_to_quit()
+        || state.held_editor().is_some()
         || state.loops_ui.leave_guard.is_some()
         || state.pending_operation_confirm.is_some()
         || state.need_details_id.is_some()
@@ -253,6 +256,10 @@ pub(crate) fn dialog_blocks_palette(state: &AppState) -> bool {
 }
 
 fn dismiss_shell_dialog(state: &mut AppState) -> bool {
+    if state.asks_to_quit() {
+        state.stay();
+        return true;
+    }
     if let Some(slot) = state.held_editor() {
         state.editor_mut(slot).leave_guard = None;
         return true;
@@ -292,7 +299,8 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Escape closes the topmost surface. Lists and the Flow canvas take their own keys.
 fn handle_view_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if !state.can_read_overview() {
+    // The question whether to quit is above everything else.
+    if !state.can_read_overview() || state.asks_to_quit() {
         return ev.key == Key::Escape && dismiss_shell_dialog(state);
     }
 

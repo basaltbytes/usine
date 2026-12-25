@@ -1,10 +1,11 @@
 use super::*;
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton, Takes};
+use crate::state::permission;
 use crate::ui::components::read::DetailPrefetch;
 use crate::ui::stall::NoticeContext;
 use rune::Tx;
-use usine_rune_core::api::types::{Action, Can};
+use usine_rune_core::api::types::Action;
 use usine_rune_core::commands::InterveneKind;
 
 /// A dedicated button replaces the matching notice operation and honors both permission checks.
@@ -17,7 +18,7 @@ pub(super) fn primary_action_button(
     held: bool,
     theme: &UsineTheme,
 ) -> Option<El> {
-    let (action, id, name, permission, label, icon) = match need.tag() {
+    let (action, id, name, can, label, icon) = match need.tag() {
         "ApprovalNeed" => (
             NeedAction::Approve(need.run_id()?.to_owned()),
             ids::NEED_APPROVE,
@@ -37,20 +38,14 @@ pub(super) fn primary_action_button(
         _ => return None,
     };
     let mut command_label = label.to_owned();
-    let mut permission = permission.unwrap_or_else(Can::denied);
+    let permission = permission(can, operations, name);
     operations.retain(|action| {
         if let Action::Operation {
-            operation,
-            can,
-            label,
-            ..
+            operation, label, ..
         } = action
             && operation == name
         {
             command_label.clone_from(label);
-            if !can.allowed && (permission.allowed || permission.reason.is_none()) {
-                permission = can.clone();
-            }
             return false;
         }
         true
@@ -67,8 +62,12 @@ pub(super) fn primary_action_button(
     let command = id.on(need_id);
     let title = format!("{command_label} · {title}");
     let takes = page::takes(command.clone(), &title, held, Some(&permission));
+    let key = need_id.to_owned();
     button = button.page_action(command, title, takes, move |s| {
-        s.start_need_action(action.clone());
+        match &action {
+            NeedAction::Approve(_) => s.approve_need(&key),
+            _ => s.start_need_action(action.clone()),
+        };
     });
     if !permission.allowed
         && let Some(reason) = permission.reason_plain()
@@ -300,7 +299,9 @@ fn need_actions(
                             ids::NEED_RETRY.on(&need_id),
                             format!("Retry · {title}"),
                             Takes::unless(held, true),
-                            move |s| s.start_need_action(NeedAction::Retry(rid.clone())),
+                            move |s| {
+                                s.start_need_action(NeedAction::Retry(rid.clone()));
+                            },
                         )
                         .build(&theme.kit)
                         .key(format!("{prefix}-retry-{need_id}")),

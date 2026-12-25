@@ -1,0 +1,211 @@
+//! The icon of the app in the macOS menu bar, or in the system tray of Windows and Linux.
+//!
+//! While the system shows the icon, closing the window only hides it: see [`window`].
+
+mod icon;
+mod model;
+#[cfg(test)]
+mod tests;
+mod window;
+
+pub use model::MenuLine;
+pub(crate) use model::entries;
+
+use rune::{AppHandle, TrayEvent, Tx, WindowHandle};
+use tracing::{debug, error, info};
+use usine_rune_core::commands::{AppCommand, ServerPhase};
+use usine_rune_core::config::Presence;
+
+use crate::commands::{CommandCall, ids};
+use crate::state::AppState;
+use crate::ui::shell;
+use icon::{Icon, Look};
+
+/// What the operator calls the place of the icon.
+pub(crate) const PLACE: &str = if cfg!(target_os = "macos") {
+    "menu bar"
+} else {
+    "system tray"
+};
+
+/// The part of the app outside its window: the icon, and whether the window is hidden behind it.
+pub(crate) struct MenuBar {
+    /// Whether the operator wants the icon.
+    on: bool,
+    /// Whether `config.json` told that. No icon shows before, so that one that is off never does.
+    loaded: bool,
+    icon: Option<Icon>,
+    /// Keeps a failure from being tried again, and reported again, at each update.
+    failed: bool,
+    /// Without it, in tests, scenes, and headless runs, there is no icon.
+    app: Option<AppHandle<AppState>>,
+    window: Option<WindowHandle>,
+    window_hidden: bool,
+    /// The question whether to quit is open.
+    asks_to_quit: bool,
+}
+
+impl Default for MenuBar {
+    fn default() -> Self {
+        Self {
+            on: true,
+            loaded: false,
+            icon: None,
+            failed: false,
+            app: None,
+            window: None,
+            window_hidden: false,
+            asks_to_quit: false,
+        }
+    }
+}
+
+impl AppState {
+    /// Takes the window, which carries the app badge, and the handle of the running app, which the
+    /// icon needs. Call on the UI thread.
+    pub fn attach_window(&mut self, window: WindowHandle, app: Option<AppHandle<AppState>>) {
+        self.show_badge_on(window.clone());
+        self.menu_bar.window = Some(window);
+        self.menu_bar.app = app;
+        self.sync_presence();
+        self.read_login_item();
+    }
+
+    pub(crate) fn app_handle(&self) -> Option<&AppHandle<AppState>> {
+        self.menu_bar.app.as_ref()
+    }
+
+    pub(crate) fn menu_bar_on(&self) -> bool {
+        self.menu_bar.on
+    }
+
+    pub(crate) fn toggle_menu_bar(&mut self) {
+        self.menu_bar.on = !self.menu_bar.on;
+        self.menu_bar.failed = false;
+        info!(on = self.menu_bar.on, "Switched the {PLACE} icon");
+        self.sync_presence();
+        self.save_presence();
+    }
+
+    /// Whether the system shows the icon. `None` while it is off or the system didn't answer yet.
+    fn icon_shown(&self) -> Option<bool> {
+        self.menu_bar.icon.as_ref()?.host_shown()
+    }
+
+    /// Whether the desktop told that it has no place for the icon, as GNOME does. Windows shows it
+    /// as soon as its taskbar is back.
+    pub(crate) fn lacks_system_tray(&self) -> bool {
+        !cfg!(target_os = "windows") && self.icon_shown() == Some(false)
+    }
+
+    pub(crate) fn save_presence(&mut self) {
+        self.send(AppCommand::SetPresence(Presence {
+            app_badge: self.app_badge_on(),
+            menu_bar: self.menu_bar.on,
+        }));
+    }
+
+    pub(crate) fn show_presence(&mut self, presence: Presence) {
+        self.set_app_badge(presence.app_badge);
+        if self.menu_bar.on != presence.menu_bar {
+            self.menu_bar.on = presence.menu_bar;
+            self.menu_bar.failed = false;
+        }
+        self.menu_bar.loaded = true;
+        self.sync_presence();
+    }
+
+    /// Whether what the app knows of the instance is up to date.
+    fn follows_instance(&self) -> bool {
+        !self.signed_out && self.sse_live && self.server.phase == ServerPhase::Ready
+    }
+
+    /// Updates everything that shows outside the window: the app badge, the icon, and its menu.
+    pub(crate) fn sync_presence(&mut self) {
+        let count = if self.follows_instance() {
+            self.needs_you_total()
+        } else {
+            0
+        };
+        self.count_on_badge(count);
+        self.sync_icon(count);
+        if self.menu_bar.window_hidden && self.icon_shown() != Some(true) {
+            info!("Showing the window: its {PLACE} icon is gone");
+            self.show_window(None);
+        }
+        self.menu_bar.asks_to_quit &= self.quitting_interrupts_runs();
+    }
+
+    fn sync_icon(&mut self, count: usize) {
+        if !(self.menu_bar.on && self.menu_bar.loaded) {
+            if self.menu_bar.icon.take().is_some() {
+                info!("Removed the {PLACE} icon");
+            }
+            return;
+        }
+        if self.menu_bar.icon.is_none() && (self.menu_bar.failed || self.menu_bar.app.is_none()) {
+            return;
+        }
+        let look = Look {
+            lines: model::menu(self),
+            count,
+        };
+        let bar = &mut self.menu_bar;
+        if let Some(icon) = &bar.icon {
+            icon.show(look);
+        } else if let Some(app) = bar.app.clone() {
+            match Icon::new(app, look) {
+                Ok(icon) => {
+                    info!("Made the {PLACE} icon");
+                    bar.icon = Some(icon);
+                }
+                Err(err) => {
+                    error!(error = %err, "Could not make the {PLACE} icon");
+                    bar.failed = true;
+                    self.push_toast(format!("Couldn't show usine in the {PLACE}: {err}"), true);
+                }
+            }
+        }
+    }
+
+    /// Answers the icon. It draws its menu by itself: see [`Icon`].
+    fn on_tray_event(&mut self, event: TrayEvent, tx: &mut Tx) {
+        match event {
+            TrayEvent::Menu(id) => self.pick(&id, tx),
+            TrayEvent::Activate { token } => self.show_window(token.as_deref()),
+            TrayEvent::HostChanged(shown) => {
+                info!(
+                    shown,
+                    "The system changed whether it shows the {PLACE} icon"
+                );
+                self.sync_presence();
+            }
+            _ => {}
+        }
+    }
+
+    /// Runs the command of a menu item. All but two act in the window, so it shows first, without
+    /// a dialog over the page that the command opens.
+    fn pick(&mut self, id: &str, tx: &mut Tx) {
+        let call = CommandCall::from(id);
+        info!(command = %call, "Picked in the {PLACE} menu");
+        if ![ids::NEED_APPROVE, ids::APP_QUIT].contains(&call.id) {
+            self.show_window(None);
+            if call.id != ids::WINDOW_SHOW {
+                shell::make_room_for_dialog(self);
+            }
+        }
+        if !self.run_command(call, tx) {
+            debug!(id, "The picked command did nothing");
+        }
+    }
+
+    /// Gives the state an icon without a system behind it, for the scenes and the tests. `shown`
+    /// is what the system tells of it.
+    pub(crate) fn assume_menu_bar(&mut self, shown: Option<bool>) {
+        self.menu_bar.on = true;
+        self.menu_bar.loaded = true;
+        self.menu_bar.icon = Some(Icon::still(shown));
+        self.sync_presence();
+    }
+}

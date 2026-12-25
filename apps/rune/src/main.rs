@@ -88,7 +88,7 @@ fn resolve_initial_instance_dir(options: &LaunchOptions) -> PathBuf {
 }
 
 fn handle_open_url(state: &mut AppState, url: &str, tx: &mut Tx) {
-    rune_notify::bring_to_front();
+    state.show_window(None);
     state.handle_incoming_url(url, tx);
 }
 
@@ -346,11 +346,9 @@ fn main() -> ExitCode {
         }
         state
     })
-    .on_visibility(|state, visible, _| {
-        state.send(usine_rune_core::commands::AppCommand::WindowVisible(
-            visible,
-        ))
-    })
+    .on_visibility(|state, visible, _| state.on_window_visibility(visible))
+    .on_close_request(AppState::on_close_request)
+    .on_quit_request_with_reason(AppState::on_quit_request)
     .on_focus(AppState::on_window_focus)
     .on_key_up_capture(ui::on_key_up)
     .on_open_url(handle_open_url)
@@ -369,7 +367,7 @@ fn main() -> ExitCode {
             let click_handle = app_handle.clone();
             rune_notify::on_click(move |click| {
                 click_handle.update(move |state, tx| {
-                    rune_notify::bring_to_front();
+                    state.show_window(None);
                     state.handle_notification_click(click, tx);
                 });
             });
@@ -384,9 +382,10 @@ fn main() -> ExitCode {
         }
         store_active_runtime(runtime);
         let window = window.clone();
+        let icon_handle = gui_launch.then(|| app_handle.clone());
         app_handle.update(move |state, tx| {
             tx.instant();
-            state.attach_window(window);
+            state.attach_window(window, icon_handle);
             state.set_cmd_tx(cmd_tx);
         });
     })

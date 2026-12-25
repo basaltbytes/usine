@@ -361,19 +361,27 @@ fn reload_writes_an_emptied_file_again_with_the_operators_settings() {
     }
 }
 
-/// Catches a wrong value that turns the badge off, that a save erases, or that goes unreported.
+/// Catches a wrong value that turns off a part of the presence, that a save erases, or that goes
+/// unreported.
 #[test]
-fn a_wrong_app_badge_is_named_stays_in_the_file_and_counts_as_on() {
+fn a_wrong_presence_value_is_named_stays_in_the_file_and_counts_as_on() {
     let tmp = TempDir::new().expect("temp dir");
     let path = tmp.path().join("config.json");
-    fs::write(&path, r#"{ "app_badge": "no" }"#).expect("write config");
+    fs::write(&path, r#"{ "app_badge": "no", "menu_bar": "no" }"#).expect("write config");
 
     let mut file = ConfigFile::open(path.clone());
-    assert!(file.values().presence().app_badge);
+    let presence = file.values().presence();
+    assert!(presence.app_badge && presence.menu_bar);
     let skipped = file.values().operator.skipped.join(" ");
-    assert!(skipped.contains("app_badge"), "{skipped}");
+    for key in ["app_badge", "menu_bar"] {
+        assert!(skipped.contains(key), "{skipped}");
+    }
     file.keep(|config| config.set_sidebar_folded("agents".to_owned(), true));
-    assert_eq!(saved_config(&path)["app_badge"], "no");
+    let saved = saved_config(&path);
+    assert_eq!(
+        (&saved["app_badge"], &saved["menu_bar"]),
+        (&"no".into(), &"no".into())
+    );
 }
 
 fn saved_config(path: &Path) -> Value {

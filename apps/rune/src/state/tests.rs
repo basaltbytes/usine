@@ -10,7 +10,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{AppCommand, BackendEvent, ServerPhase, ServerSnapshot};
 
 use super::toasts_notify::MAX_NOTIFIED_ATTENTION_IDS;
-use super::{AppState, Route};
+use super::{AppState, Route, scenes};
 
 fn sample_project(id: &str, repository: &str) -> ProjectView {
     ProjectView {
@@ -815,6 +815,29 @@ fn dock_badge_stays_clear_while_the_server_is_down_and_after_a_late_read_at_sign
     connect_and_read(&mut state, &mut tx);
     assert!(state.sse_live && state.needs_you_total() == 1);
     assert_eq!(state.dock_badge_count(), 0);
+}
+
+/// Catches a failed approval that leaves out the reason or its number, or that opens nothing.
+#[test]
+fn the_notification_of_a_failed_approval_gives_the_reason_and_opens_the_entry() {
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-refusal-test"), None);
+    scenes()
+        .iter()
+        .find(|(name, _)| *name == "overview")
+        .expect("scene")
+        .1(&mut state);
+    let need = approval_need("need-3", "run-3", 42);
+    let refused = state.refusal_notification(&need, "The branch is gone");
+    assert_eq!(
+        refused,
+        rune_notify::Notification::new("usine-refused-need-3", "Couldn't approve #42")
+            .body("The branch is gone")
+            .info("kind", "run")
+            .info("run_id", "run-3")
+            .info("project", "core")
+            .info("repository", "acme/core")
+            .info("number", "42")
+    );
 }
 
 /// Catches a badge that keeps an old count when the operator turns it off, or back on.

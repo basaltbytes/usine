@@ -17,7 +17,7 @@ use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton};
-use crate::state::{AppState, NeedAction, NeedStatus};
+use crate::state::{AppState, NeedAction, NeedStatus, need_key};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, panel_card, section_heading};
 use crate::ui::live_clock::LiveClockKind;
@@ -164,14 +164,6 @@ pub(super) fn need_groups(
 }
 
 /// What the keys and commands of an entry name it by.
-fn need_key(need: &NeedView) -> String {
-    if need.id().is_empty() {
-        need.attention_id()
-    } else {
-        need.id().to_owned()
-    }
-}
-
 /// Renders one active attention item, either as a full Overview card (`compact == false`) or a
 /// dense `NotificationTray` list row (`compact == true`).
 pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: &UsineTheme) -> El {

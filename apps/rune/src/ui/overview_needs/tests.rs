@@ -261,7 +261,7 @@ fn budget_reset_keeps_the_stall_on_failure_and_removes_it_on_success() {
             s.apply_backend_event(
                 BackendEvent::AttentionActionFinished {
                     target: AttentionTarget::CycleBudget(ask_id),
-                    success,
+                    error: (!success).then(|| "Refused".to_owned()),
                 },
                 tx,
             );

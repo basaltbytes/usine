@@ -106,6 +106,7 @@ impl AppState {
             attention_first_seen: HashMap::new(),
             notification_tray_open: false,
             pending_needs: Vec::new(),
+            approval_refusals: HashMap::new(),
             tray_confirm_cancel: None,
             overview_confirm_cancel: None,
             configuration: None,
@@ -169,6 +170,8 @@ impl AppState {
             is_scene_fixture: false,
             desk_loaded: false,
             dock_badge: Default::default(),
+            menu_bar: Default::default(),
+            login_item: Default::default(),
             dismissed_expanded: false,
             tray_dismissed_expanded: false,
             live_clocks: LiveClockStore::new(),
@@ -225,6 +228,7 @@ impl AppState {
         self.run_drawer = None;
         self.notification_tray_open = false;
         self.pending_needs.clear();
+        self.approval_refusals.clear();
         self.tray_confirm_cancel = None;
         self.overview_confirm_cancel = None;
         self.configuration = None;
@@ -508,6 +512,12 @@ impl AppState {
 
     pub fn running_total(&self) -> usize {
         self.desk.running.len()
+    }
+
+    /// Whether the instance answered that no run is in progress and nothing needs the operator.
+    pub(crate) fn knows_nothing_runs(&self) -> bool {
+        let read = self.desk_loaded && self.overview.is_some();
+        read && self.running_total() == 0 && self.needs_you_total() == 0
     }
 
     pub fn needs_you_total(&self) -> usize {

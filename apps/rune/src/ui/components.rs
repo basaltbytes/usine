@@ -22,6 +22,7 @@ pub use badges::{
     count_pill, item_mark_el, item_mark_width, item_state_icon, mono_chip, slot_bars, state_dot,
     status_badge, tone_dot, tone_pill, worker_pill,
 };
+pub(crate) use brand::USINE_MARK_TILES;
 #[cfg(test)]
 pub(crate) use brand::cached_brand_mark_shape;
 pub use brand::{

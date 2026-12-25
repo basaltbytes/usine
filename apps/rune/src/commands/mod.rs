@@ -273,6 +273,8 @@ pub struct Command {
     available: Shared<Availability>,
     when: KeyContext,
     run: Run,
+    /// Runs a command of a page on the target that its caller names while no page offers that.
+    fallback: Option<TargetHandler>,
 }
 
 impl Command {
@@ -289,6 +291,7 @@ impl Command {
             available: Rc::new(|_| Availability::Available),
             when: Rc::new(|state, _| !state.palette_open),
             run,
+            fallback: None,
         }
     }
 
@@ -319,6 +322,14 @@ impl Command {
     /// before the page opens.
     fn on_page(id: CommandId, target: PageTarget) -> Self {
         Self::from_run(id, Cow::Borrowed(""), Run::Page(target)).section(Section::Page)
+    }
+
+    /// Lets a caller name the target of a page command while the page doesn't offer it. `run`
+    /// then judges by the state of the app, because a hidden window keeps the page of its last
+    /// render.
+    fn off_page(mut self, run: impl Fn(&mut AppState, &str, &mut Tx) -> bool + 'static) -> Self {
+        self.fallback = Some(Rc::new(run));
+        self
     }
 
     /// Limits the command to these items.
@@ -576,7 +587,13 @@ impl Commands {
                 let (run, target) = (run.clone(), call.target.clone()?);
                 Some(Rc::new(move |s, tx| run(s, &target, tx)))
             }
-            Run::Page(_) => page::handler(&page, call, dialog),
+            Run::Page(_) => page::handler(&page, call, dialog).or_else(|| {
+                let run = command.fallback.clone()?;
+                let target = call.target.clone()?;
+                Some(Rc::new(move |s: &mut AppState, tx: &mut Tx| {
+                    run(s, &target, tx)
+                }))
+            }),
         }
     }
 

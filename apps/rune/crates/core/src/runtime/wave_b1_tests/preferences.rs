@@ -416,7 +416,7 @@ async fn sidebar_folds_come_back_after_a_restart_and_unfolded_ones_do_not() {
 
 /// Catches a badge that comes back after a restart, and an edit of the file that the app ignores.
 #[tokio::test]
-async fn the_badge_choice_outlives_a_restart_and_follows_the_file() {
+async fn the_presence_outlives_a_restart_and_follows_the_file() {
     let tmp = TempDir::new().expect("temp dir");
     let start = || {
         let sink = Arc::new(EventRecorder::new());
@@ -429,23 +429,26 @@ async fn the_badge_choice_outlives_a_restart_and_follows_the_file() {
         cfg.headless = true;
         (start_runtime_with_config(cfg), sink)
     };
-    let badge = |event: &BackendEvent| match event {
-        BackendEvent::PresenceLoaded(presence) => Some(presence.app_badge),
+    let presence = |event: &BackendEvent| match event {
+        BackendEvent::PresenceLoaded(presence) => Some((presence.app_badge, presence.menu_bar)),
         _ => None,
     };
 
     let (handle, sink) = start();
-    assert!(sink.wait_for(0, badge).await);
-    handle.send(AppCommand::SetPresence(Presence { app_badge: false }));
+    assert_eq!(sink.wait_for(0, presence).await, (true, true));
+    handle.send(AppCommand::SetPresence(Presence {
+        app_badge: true,
+        menu_bar: false,
+    }));
     handle.shutdown_and_wait();
 
     let (handle, sink) = start();
-    assert!(!sink.wait_for(0, badge).await);
+    assert_eq!(sink.wait_for(0, presence).await, (true, false));
     let from = sink.len();
     let file = temp_paths(&tmp).config_file;
-    std::fs::write(&file, r#"{ "app_badge": true }"#).expect("edit config");
+    std::fs::write(&file, r#"{ "app_badge": false }"#).expect("edit config");
     handle.send(AppCommand::ReloadConfig);
-    assert!(sink.wait_for(from, badge).await);
+    assert_eq!(sink.wait_for(from, presence).await, (false, true));
     handle.shutdown_and_wait();
 }
 

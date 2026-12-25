@@ -27,20 +27,25 @@ pub(crate) fn entries() -> Vec<Entry<StatusItem>> {
 }
 
 /// Whether `route` opens for this user, by the two checks the shell makes before it shows a page.
-fn can_open(state: &AppState, route: &Route) -> bool {
+pub(crate) fn can_open(state: &AppState, route: &Route) -> bool {
     state.can_access_route(route)
         && route
             .operator_view()
             .is_none_or(|view| state.shows_view(view))
 }
 
-fn connection(state: &AppState) -> StatusItem {
-    let (status, tone) = match state.server.phase {
+/// The state of the connection in words, and whether it is good.
+pub(crate) fn connection_status(state: &AppState) -> (&'static str, Tone) {
+    match state.server.phase {
         ServerPhase::Ready if state.sse_live => ("Live", Tone::Good),
         ServerPhase::Ready => ("Idle", Tone::Waiting),
         ServerPhase::Error => (ServerPhase::Error.label(), Tone::Bad),
         phase => (phase.label(), Tone::Waiting),
-    };
+    }
+}
+
+fn connection(state: &AppState) -> StatusItem {
+    let (status, tone) = connection_status(state);
     let instance = instance_name(state);
     StatusItem::new(status)
         .label(format!("{status}, {instance}. Open connections"))

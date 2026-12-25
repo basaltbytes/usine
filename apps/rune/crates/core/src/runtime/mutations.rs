@@ -502,8 +502,9 @@ impl FetchCtx {
         label: &str,
         result: Result<(), ApiError>,
     ) -> RefreshPlan {
-        let success = result.is_ok();
-        self.emit(BackendEvent::AttentionActionFinished { target, success });
+        let error = result.as_ref().err().map(ToString::to_string);
+        let success = error.is_none();
+        self.emit(BackendEvent::AttentionActionFinished { target, error });
         self.finish_action(label, result);
         if success {
             RefreshPlan::work()

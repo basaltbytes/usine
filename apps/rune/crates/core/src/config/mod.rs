@@ -387,6 +387,8 @@ pub struct PersistedConfig {
     pub update_channel: Option<UpdateChannel>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app_badge: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub menu_bar: Option<bool>,
     #[serde(skip)]
     pub operator: OperatorConfig,
 }
@@ -396,6 +398,8 @@ pub struct PersistedConfig {
 pub struct Presence {
     /// Whether the Dock icon or taskbar button shows how many entries need the operator.
     pub app_badge: bool,
+    /// Whether the macOS menu bar, or the system tray, has an icon with the menu of the app.
+    pub menu_bar: bool,
 }
 
 /// What the operator writes in `config.json` by hand. The app reads it and never edits it.
@@ -462,10 +466,11 @@ impl PersistedConfig {
         }
     }
 
-    /// Returns how the app shows itself outside its window. The badge is on by default.
+    /// Returns how the app shows itself outside its window. Both parts are on by default.
     pub fn presence(&self) -> Presence {
         Presence {
             app_badge: self.app_badge.unwrap_or(true),
+            menu_bar: self.menu_bar.unwrap_or(true),
         }
     }
 

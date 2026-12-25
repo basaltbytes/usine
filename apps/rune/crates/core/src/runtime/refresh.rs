@@ -88,8 +88,9 @@ impl RefreshSlot {
         )
     }
 
-    fn interval(&self) -> Duration {
+    fn interval(&self, audience: Audience) -> Duration {
         match self {
+            Self::Desk if audience == Audience::MenuBar => Duration::from_secs(10),
             Self::TaskReview(_) | Self::Run(_) | Self::ActiveConversation => {
                 Duration::from_millis(250)
             }
@@ -110,9 +111,28 @@ impl RefreshSlot {
         }
     }
 
-    pub(crate) fn can_run_live(&self, visible: bool) -> bool {
-        visible || matches!(self, Self::Attention | Self::UnreadConversations)
+    pub(crate) fn can_run_live(&self, audience: Audience) -> bool {
+        match audience {
+            Audience::Window => true,
+            Audience::MenuBar => {
+                matches!(
+                    self,
+                    Self::Attention | Self::UnreadConversations | Self::Desk
+                )
+            }
+            Audience::Nobody => matches!(self, Self::Attention | Self::UnreadConversations),
+        }
     }
+}
+
+/// Where the operator can see what a live refresh reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Audience {
+    Window,
+    /// The window is hidden, and the menu of the icon lists the running runs.
+    MenuBar,
+    /// Only the app badge and system notifications.
+    Nobody,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -165,7 +185,7 @@ struct SlotState {
 }
 
 impl SlotState {
-    fn deadline(&self, slot: &RefreshSlot, visible: bool, now: Instant) -> Option<Instant> {
+    fn deadline(&self, slot: &RefreshSlot, audience: Audience, now: Instant) -> Option<Instant> {
         let options = self.pending.as_ref()?;
         if self.in_flight {
             return None;
@@ -173,14 +193,22 @@ impl SlotState {
         if options.source != RefreshSource::Live {
             return Some(now);
         }
-        if !slot.can_run_live(visible) {
+        if !slot.can_run_live(audience) {
             return None;
         }
-        Some(self.last_start.map_or(now, |start| start + slot.interval()))
+        Some(
+            self.last_start
+                .map_or(now, |start| start + slot.interval(audience)),
+        )
     }
 
-    fn start(&mut self, slot: &RefreshSlot, visible: bool, now: Instant) -> Option<SlotOptions> {
-        if self.deadline(slot, visible, now)? > now {
+    fn start(
+        &mut self,
+        slot: &RefreshSlot,
+        audience: Audience,
+        now: Instant,
+    ) -> Option<SlotOptions> {
+        if self.deadline(slot, audience, now)? > now {
             return None;
         }
         self.in_flight = true;
@@ -217,14 +245,14 @@ impl RefreshCoordinator {
         &mut self,
         slot: &RefreshSlot,
         options: SlotOptions,
-        visible: bool,
+        audience: Audience,
     ) -> Option<SlotOptions> {
         let state = self.slots.entry(slot.clone()).or_default();
         match &mut state.pending {
             Some(pending) => pending.merge(options),
             None => state.pending = Some(options),
         }
-        state.start(slot, visible, Instant::now())
+        state.start(slot, audience, Instant::now())
     }
 
     pub(crate) fn complete(&mut self, slot: &RefreshSlot) {
@@ -233,7 +261,7 @@ impl RefreshCoordinator {
         }
     }
 
-    pub(crate) fn next_deadline(&self, visible: bool) -> Option<Instant> {
+    pub(crate) fn next_deadline(&self, audience: Audience) -> Option<Instant> {
         let now = Instant::now();
         self.slots
             .iter()
@@ -242,24 +270,24 @@ impl RefreshCoordinator {
                     return None;
                 }
                 state
-                    .deadline(slot, visible, now)
+                    .deadline(slot, audience, now)
                     .or_else(|| Some(now + Duration::from_millis(250)))
             })
             .min()
     }
 
-    pub(crate) fn take_ready(&mut self, visible: bool) -> Vec<(RefreshSlot, SlotOptions)> {
+    pub(crate) fn take_ready(&mut self, audience: Audience) -> Vec<(RefreshSlot, SlotOptions)> {
         let now = Instant::now();
         let mut ready = Vec::new();
         self.slots.retain(|slot, state| {
-            if let Some(options) = state.start(slot, visible, now) {
+            if let Some(options) = state.start(slot, audience, now) {
                 ready.push((slot.clone(), options));
             }
             state.in_flight
                 || state.pending.is_some()
                 || state
                     .last_start
-                    .is_some_and(|start| start + slot.interval() > now)
+                    .is_some_and(|start| start + slot.interval(audience) > now)
         });
         ready
     }
@@ -306,12 +334,12 @@ mod tests {
         for tick in 0..100 {
             if tick % 2 == 0 {
                 for (i, slot) in slots.iter().enumerate() {
-                    if coord.request(slot, live(), true).is_some() {
+                    if coord.request(slot, live(), Audience::Window).is_some() {
                         starts[i] += 1;
                     }
                 }
             }
-            for (slot, _) in coord.take_ready(true) {
+            for (slot, _) in coord.take_ready(Audience::Window) {
                 let index = slots.iter().position(|s| s == &slot).expect("known read");
                 starts[index] += 1;
             }
@@ -327,7 +355,7 @@ mod tests {
     async fn manual_reload_takes_pending_options_and_restarts_the_interval() {
         let mut coord = RefreshCoordinator::default();
         let slot = RefreshSlot::Project("alpha".into());
-        assert!(coord.request(&slot, live(), true).is_some());
+        assert!(coord.request(&slot, live(), Audience::Window).is_some());
         coord.complete(&slot);
         tokio::time::advance(Duration::from_millis(100)).await;
         assert!(
@@ -338,29 +366,29 @@ mod tests {
                         project_full: true,
                         ..live()
                     },
-                    true
+                    Audience::Window
                 )
                 .is_none()
         );
         let reload = coord
-            .request(&slot, SlotOptions::default(), true)
+            .request(&slot, SlotOptions::default(), Audience::Window)
             .expect("immediate reload");
         assert!(reload.project_full);
-        assert!(coord.request(&slot, live(), true).is_none());
+        assert!(coord.request(&slot, live(), Audience::Window).is_none());
         coord.complete(&slot);
         assert_eq!(
-            coord.next_deadline(true),
+            coord.next_deadline(Audience::Window),
             Some(Instant::now() + Duration::from_secs(1))
         );
         tokio::time::advance(Duration::from_secs(1)).await;
-        assert_eq!(coord.take_ready(true), vec![(slot, live())]);
+        assert_eq!(coord.take_ready(Audience::Window), vec![(slot, live())]);
     }
 
     #[tokio::test(start_paused = true)]
     async fn slow_reads_start_one_merged_followup_at_completion() {
         let mut coord = RefreshCoordinator::default();
         let slot = RefreshSlot::Overview;
-        assert!(coord.request(&slot, live(), true).is_some());
+        assert!(coord.request(&slot, live(), Audience::Window).is_some());
         for i in 0..10 {
             assert!(
                 coord
@@ -371,15 +399,15 @@ mod tests {
                             upgrade_member_if_ready: i == 3,
                             ..live()
                         },
-                        true
+                        Audience::Window
                     )
                     .is_none()
             );
         }
         tokio::time::advance(Duration::from_secs(2)).await;
-        assert!(coord.take_ready(true).is_empty());
+        assert!(coord.take_ready(Audience::Window).is_empty());
         coord.complete(&slot);
-        let ready = coord.take_ready(true);
+        let ready = coord.take_ready(Audience::Window);
         assert_eq!(ready.len(), 1);
         assert!(ready[0].1.overview_full && ready[0].1.upgrade_member_if_ready);
     }
@@ -420,7 +448,11 @@ mod tests {
         };
 
         let slot = RefreshSlot::Attention;
-        assert!(coord.request(&slot, SlotOptions::default(), true).is_some());
+        assert!(
+            coord
+                .request(&slot, SlotOptions::default(), Audience::Window)
+                .is_some()
+        );
         spawn_slot(
             slot.clone(),
             SlotOptions::default(),
@@ -431,7 +463,11 @@ mod tests {
 
         // Ten concurrent SSE bursts hit while the first request is in flight.
         for _ in 0..10 {
-            assert!(!coord.request(&slot, SlotOptions::default(), true).is_some());
+            assert!(
+                !coord
+                    .request(&slot, SlotOptions::default(), Audience::Window)
+                    .is_some()
+            );
         }
 
         // Release first flight and drive completions to idle.
@@ -440,7 +476,7 @@ mod tests {
         while let Some(finished) = done_rx.recv().await {
             completions += 1;
             coord.complete(&finished);
-            if let Some((_, next_opts)) = coord.take_ready(true).pop() {
+            if let Some((_, next_opts)) = coord.take_ready(Audience::Window).pop() {
                 spawn_slot(finished, next_opts, None, None);
             } else {
                 break;

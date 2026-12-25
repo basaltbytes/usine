@@ -131,7 +131,15 @@ impl RuntimeActor {
     }
 
     pub(super) fn persist_presence(&mut self, presence: Presence) {
-        self.keep_preference(move |config| config.app_badge = Some(presence.app_badge));
+        self.keep_preference(move |config| {
+            let kept = config.presence();
+            if presence.app_badge != kept.app_badge {
+                config.app_badge = Some(presence.app_badge);
+            }
+            if presence.menu_bar != kept.menu_bar {
+                config.menu_bar = Some(presence.menu_bar);
+            }
+        });
     }
 
     pub(super) fn persist_sidebar_folded(&mut self, key: String, folded: bool) {

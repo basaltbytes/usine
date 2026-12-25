@@ -193,8 +193,8 @@ async fn refused_and_offline_dismissals_release_the_entry_and_report_the_error()
         assert!(
             events.iter().any(|event| matches!(event,
                 BackendEvent::AttentionActionFinished {
-                    target: AttentionTarget::Entry(AttentionRef { id, revision }), success: false
-                } if id == "n" && revision == "v"
+                    target: AttentionTarget::Entry(AttentionRef { id, revision }), error: Some(error)
+                } if id == "n" && revision == "v" && error.contains(reason)
             )),
             "{events:?}"
         );

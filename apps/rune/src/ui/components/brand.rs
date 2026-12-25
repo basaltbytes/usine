@@ -13,7 +13,7 @@ use usine_rune_core::flow::parse_hex_rgb;
 use crate::theme::{UsineTheme, rgb};
 
 /// Exact 7-tile coordinates and static opacities on a 64x64 grid.
-const USINE_MARK_TILES: [(f32, f32, f32); 7] = [
+pub(crate) const USINE_MARK_TILES: [(f32, f32, f32); 7] = [
     (4.0, 4.0, 0.30),
     (4.0, 24.0, 0.40),
     (4.0, 44.0, 0.50),

@@ -9,6 +9,7 @@ mod destination;
 mod dock_badge;
 mod events;
 mod formatting;
+mod login_item;
 mod operations;
 mod operator_config;
 mod preview;
@@ -59,6 +60,7 @@ use crate::ui::overview::OriginCache;
 pub use crate::ui::scenes::scenes;
 pub use attachments::{Composer, DraftFiles};
 pub use attention::{NeedAction, NeedStatus};
+pub(crate) use attention::{may_approve, need_key, need_number, permission};
 pub use board::{
     BoardCancelConfirm, BoardDragState, BoardMenuSub, BoardMovePhase, BoardUiState,
     FoldedLaneState, IssueDraft, IssueMenu, IssuePhase, LanePage, TaskRunHistoryCache,
@@ -183,6 +185,8 @@ pub struct AppState {
     attention_first_seen: HashMap<String, String>,
     pub notification_tray_open: bool,
     pub pending_needs: Vec<NeedAction>,
+    /// Why the last approval of an entry failed, by the key of the entry.
+    approval_refusals: HashMap<String, String>,
     pub tray_confirm_cancel: Option<String>,
     pub overview_confirm_cancel: Option<String>,
     pub configuration: Option<ConfigurationView>,
@@ -247,6 +251,8 @@ pub struct AppState {
     pub is_scene_fixture: bool,
     desk_loaded: bool,
     dock_badge: dock_badge::DockBadge,
+    pub(crate) menu_bar: crate::menu_bar::MenuBar,
+    login_item: login_item::LoginItem,
     pub dismissed_expanded: bool,
     pub tray_dismissed_expanded: bool,
     pub live_clocks: LiveClockStore,

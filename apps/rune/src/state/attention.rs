@@ -1,8 +1,57 @@
 use chrono::{DateTime, Utc};
-use usine_rune_core::api::types::{FactoryOverview, NeedView, RunSummaryView, StallReasonView};
+use tracing::{info, warn};
+use usine_rune_core::api::types::{
+    Action, Can, FactoryOverview, NeedView, RunSummaryView, StallReasonView,
+};
 use usine_rune_core::commands::{AppCommand, AttentionTarget, RunActionKind};
 
 use super::AppState;
+
+const DISCONNECTED: &str = "The desktop app is disconnected.";
+
+/// Names an entry of **Needs attention** in the commands that act on it.
+pub(crate) fn need_key(need: &NeedView) -> String {
+    if need.id().is_empty() {
+        need.attention_id()
+    } else {
+        need.id().to_owned()
+    }
+}
+
+/// The number of the issue or pull request that an entry is about.
+pub(crate) fn need_number(need: &NeedView) -> Option<u64> {
+    let item = need.raw.get("item").and_then(|item| item.get("number"));
+    item.and_then(serde_json::Value::as_u64).or_else(|| {
+        let (_, number) = need.item_label()?.rsplit_once('#')?;
+        number.parse().ok()
+    })
+}
+
+/// Whether the member may do what an entry has a button of its own for. `can` is what the entry
+/// allows, and its notice can refuse the same as `operation`.
+pub(crate) fn permission(can: Option<Can>, notice: &[Action], operation: &str) -> Can {
+    let mut permission = can.unwrap_or_else(Can::denied);
+    for action in notice {
+        if let Action::Operation {
+            operation: name,
+            can,
+            ..
+        } = action
+            && name == operation
+            && !can.allowed
+            && (permission.allowed || permission.reason.is_none())
+        {
+            permission = can.clone();
+        }
+    }
+    permission
+}
+
+/// Whether the member may approve the run that an entry waits for.
+pub(crate) fn may_approve(need: &NeedView) -> bool {
+    let can = need.can_entry("approve");
+    need.tag() == "ApprovalNeed" && permission(can, &need.actions(), "usine.approve").allowed
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NeedAction {
@@ -137,6 +186,61 @@ impl AppState {
         {
             self.need_details_id = None;
         }
+        self.drop_old_refusals();
+    }
+
+    /// Forgets why an approval was refused once its entry is gone.
+    fn drop_old_refusals(&mut self) {
+        let needs = self.overview.as_ref().map_or(&[][..], |o| o.needs_you());
+        self.approval_refusals
+            .retain(|entry, _| needs.iter().any(|need| need_key(need) == *entry));
+    }
+
+    /// The active entry of **Needs attention** that `key` names. See [`need_key`].
+    pub(crate) fn active_need(&self, key: &str) -> Option<&NeedView> {
+        let needs = self.overview.as_ref()?.needs_you();
+        needs.iter().find(|need| need_key(need) == key)
+    }
+
+    /// Why the last try to approve the run of an entry failed.
+    pub(crate) fn approval_refusal(&self, entry: &str) -> Option<&str> {
+        self.approval_refusals.get(entry).map(String::as_str)
+    }
+
+    /// Approves the run that `entry` waits for, and tells whether it sent the approval. It sends
+    /// none for an entry that is gone or isn't an approval, when the member may not approve, and
+    /// while the run is busy.
+    pub fn approve_need(&mut self, entry: &str) -> bool {
+        let run = self.active_need(entry).and_then(|need| {
+            let ready = may_approve(need) && !self.need_status(need).busy();
+            need.run_id().filter(|_| ready).map(str::to_owned)
+        });
+        let Some(run) = run else {
+            info!(
+                entry,
+                "Sent no approval: the entry is gone, busy, or not allowed"
+            );
+            return false;
+        };
+        let sent = self.start_need_action(NeedAction::Approve(run));
+        if sent {
+            info!(entry, "Sent an approval");
+            self.approval_refusals.remove(entry);
+        } else {
+            self.refuse_approval(entry.to_owned(), DISCONNECTED.to_owned());
+        }
+        self.sync_presence();
+        sent
+    }
+
+    /// Keeps why an approval failed for the menu of the icon, and tells an operator who is in
+    /// another app.
+    fn refuse_approval(&mut self, entry: String, reason: String) {
+        warn!(%entry, %reason, "An approval failed");
+        if let Some(need) = self.active_need(&entry) {
+            self.post_notifications(&[self.refusal_notification(need, &reason)]);
+        }
+        self.approval_refusals.insert(entry, reason);
     }
 
     /// Finds a run in the reads that every page keeps: projects, their boards, and the desk.
@@ -193,15 +297,18 @@ impl AppState {
         }
     }
 
-    pub fn start_need_action(&mut self, action: NeedAction) {
+    /// Sends an action on an entry, and tells whether it did. It sends none while the run is busy.
+    pub fn start_need_action(&mut self, action: NeedAction) -> bool {
         if self.pending_needs.contains(&action)
             || action.run_id().is_some_and(|run| self.run_busy(run))
         {
-            return;
+            return false;
         }
-        if self.send_attention_action(action.command(), action.label()) {
-            self.pending_needs.push(action);
+        if !self.send_attention_action(action.command(), action.label()) {
+            return false;
         }
+        self.pending_needs.push(action);
+        true
     }
 
     pub fn start_run_action(&mut self, run_id: &str, action: RunActionKind, label: &'static str) {
@@ -226,7 +333,7 @@ impl AppState {
             .as_ref()
             .is_some_and(|tx| tx.send(command).is_ok())
         {
-            self.push_toast("The desktop app is disconnected.", true);
+            self.push_toast(DISCONNECTED, true);
             return false;
         }
         if let Some(run_id) = run_id {
@@ -237,7 +344,8 @@ impl AppState {
         true
     }
 
-    pub(super) fn finish_need_action(&mut self, target: AttentionTarget, success: bool) {
+    /// Ends an action on an entry. `error` tells why it failed.
+    pub(super) fn finish_need_action(&mut self, target: AttentionTarget, error: Option<String>) {
         let Some(index) = self
             .pending_needs
             .iter()
@@ -261,7 +369,14 @@ impl AppState {
             return;
         };
         let action = self.pending_needs.swap_remove(index);
-        if !success {
+        if let Some(reason) = error {
+            let needs = self.overview.as_ref().map_or(&[][..], |o| o.needs_you());
+            let refused = needs.iter().find(|need| action.matches(need));
+            if matches!(action, NeedAction::Approve(_))
+                && let Some(entry) = refused.map(need_key)
+            {
+                self.refuse_approval(entry, reason);
+            }
             return;
         }
         if let Some(overview) = self.overview.as_mut() {
@@ -301,5 +416,6 @@ impl AppState {
                 ) => run.id != *id,
                 _ => true,
             });
+        self.drop_old_refusals();
     }
 }
