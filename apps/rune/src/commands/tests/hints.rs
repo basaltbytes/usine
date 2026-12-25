@@ -4,7 +4,6 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rune::PointerPress;
-use usine_rune_core::api::types::Can;
 
 use super::controls::{offers_two_merges, opens_the_panel, says as answers};
 use super::scripts::{SYNC, Said, acme, chord, hears, says};
@@ -12,6 +11,7 @@ use super::shared_keys::assert_item_shows;
 use super::*;
 use crate::commands::ids;
 use crate::state::ConversationMenu;
+use crate::ui::scenes::sample_run_summary;
 use crate::ui::stall::retry_description;
 use crate::ui::tests_layout::mount_scene;
 
@@ -164,11 +164,13 @@ fn a_script_decides_what_its_targets_mean() {
 }
 
 /// Catches a run in a kept message that hides or keeps the key of a run of one project, after the
-/// page of another project opened beside it.
+/// page of another project opened beside it, or that keeps showing the key that its command had
+/// before the operator moved it to another one.
 #[test]
 fn a_run_shows_the_key_of_the_project_on_screen() {
     let run = "0123456789abcdef0123456789abcdef";
     let (mut rt, _sent) = mount_scene("conversations", (1360.0, 3600.0), opens_the_panel);
+    let chip = "ref-run-panel-reply-turn-1-b0-01234567-3";
     bind(&mut rt, &format!("run.open:core/{run}"));
     for (project, shows) in [("web", false), ("core", true), ("web", false)] {
         rt.state.route = Route::Board {
@@ -176,8 +178,19 @@ fn a_run_shows_the_key_of_the_project_on_screen() {
         };
         rt.invalidate();
         frame(&mut rt);
-        let chip = "ref-run-panel-reply-turn-1-b0-01234567-3";
         assert_eq!(marked(&rt, [chip]), [shows], "{project}");
+    }
+
+    rt.state.route = Route::Board {
+        project: "core".to_owned(),
+    };
+    for keys in ["mod+j", "mod+u"] {
+        let config = OperatorConfig {
+            keymap: json!({ keys: format!("run.open:core/{run}") }),
+            ..Default::default()
+        };
+        load(&mut rt, Ok(config));
+        assert_eq!(shortcut_of(&rt, chip), chord(keys).label(), "{keys}");
     }
 }
 
@@ -187,7 +200,8 @@ fn retry_in_the_menu_of_a_step_shows_its_key_in_the_row_and_the_tooltip() {
     let (mut rt, _sent) = mount_scene("task-refresh-failed", (1360.0, 860.0), |state| {
         let page = state.active_task.as_mut().expect("page");
         let run = &mut page.task.as_mut().expect("task").runs[0];
-        run.can.retry = Can::allowed();
+        *run = sample_run_summary("run-142", "core/implement", "Failed");
+        assert!(run.can.retry.allowed);
         page.step_menu_run = Some(run.id.clone());
     });
     bind(&mut rt, "run.retry");
@@ -199,8 +213,12 @@ fn retry_in_the_menu_of_a_step_shows_its_key_in_the_row_and_the_tooltip() {
     let mut elements = rt.elements().into_iter();
     let item = elements.find(|e| e.key.as_deref() == Some(row.as_str()));
     let help = item.and_then(|item| item.help).expect("tooltip");
-    let keys = help.strip_prefix(&sentence);
-    assert!(keys.is_some_and(|keys| keys.ends_with('J')), "{help}");
+    let keys = if cfg!(target_os = "macos") {
+        "⌘ J"
+    } else {
+        "Ctrl J"
+    };
+    assert_eq!(help, format!("{sentence} {keys}"));
 }
 
 /// Catches controls of one item that show different keys, or a key that is shown first because of
@@ -244,32 +262,76 @@ fn every_control_shows_the_first_of_several_keys() {
     }
 }
 
-/// Catches an entry of a filter menu that offers a key which the open menu takes, or that hides the
-/// next key, which works.
+/// Catches a control that shows the key of a script, or the default one, while the operator set
+/// another key for the same command.
+#[test]
+fn a_control_shows_the_key_of_the_operator_before_those_of_scripts_and_the_default() {
+    let (mut rt, _sent) = open("overview", Value::Null);
+    assert_eq!(shortcut_of(&rt, "toolbar-refresh"), chord("mod+r").label());
+    let commands = &mut rt.state.commands;
+    commands.bind(acme(), chord("mod+b"), ids::VIEW_REFRESH);
+    rt.invalidate();
+    frame(&mut rt);
+    assert_eq!(shortcut_of(&rt, "toolbar-refresh"), chord("mod+b").label());
+    bind(&mut rt, "view.refresh");
+    assert_eq!(shortcut_of(&rt, "toolbar-refresh"), chord("mod+j").label());
+}
+
+/// Catches an entry of a filter menu that offers a key which the open menu takes, that hides one
+/// which works, or that shows no key though a later one works.
 #[test]
 fn the_filter_menus_offer_only_the_keys_that_work_while_they_are_open() {
     let clear = "conversation.clear-filters";
+    let with = |key: Key, mods: Mods| KeyEvent { key, mods };
+    let plain = |key: Key| with(key, Mods::default());
+    let shift = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    let primary = shortcut('j').mods;
     for scene in ["sidebar-conversations-filtered", "inbox-filtered"] {
-        for taken in ["down", "enter", "escape"] {
-            let (mut rt, _sent) = open(scene, json!({ taken: clear }));
-            assert_eq!(shortcut_of(&rt, "clear"), Value::Null, "{scene}: {taken}");
-            let config = OperatorConfig {
-                keymap: json!({ taken: clear, "mod+j": clear }),
-                ..Default::default()
-            };
-            load(&mut rt, Ok(config));
-            assert_eq!(marked(&rt, ["clear"]), [true], "{scene}: {taken}");
+        for (keys, works, ev) in [
+            ("down", false, plain(Key::Down)),
+            ("enter", false, plain(Key::Enter)),
+            ("escape", false, plain(Key::Escape)),
+            ("tab", false, plain(Key::Tab)),
+            // Unread, Archived, Instance, the project Billing, and Clear filters.
+            ("u", false, letter("u")),
+            ("a", false, letter("a")),
+            ("shift+a", false, with(Key::Text("A".to_owned()), shift)),
+            ("i", false, letter("i")),
+            ("b", false, letter("b")),
+            ("c", false, letter("c")),
+            ("o", true, letter("o")),
+            ("j", true, letter("j")),
+            ("shift+down", true, with(Key::Down, shift)),
+            ("mod+down", true, with(Key::Down, primary)),
+            ("mod+enter", true, with(Key::Enter, primary)),
+            ("mod+escape", true, with(Key::Escape, primary)),
+            ("mod+tab", true, with(Key::Tab, primary)),
+        ] {
+            let (mut rt, _sent) = open(scene, json!({ keys: clear }));
+            let shown = works.then(|| chord(keys).label());
+            assert_eq!(shortcut_of(&rt, "clear"), json!(shown), "{scene}: {keys}");
+            press(&mut rt, ev);
+            let filters = rt.state.conversation_ui.filter.is_on();
+            assert_eq!(filters, !works, "{scene}: {keys}");
+            if works {
+                continue;
+            }
+            let (mut rt, _sent) = open(scene, json!({ keys: clear, "mod+j": clear }));
+            assert_eq!(marked(&rt, ["clear"]), [true], "{scene}: {keys}");
             press(&mut rt, shortcut('j'));
-            assert!(!rt.state.conversation_ui.filter.is_on(), "{scene}");
+            let filters = rt.state.conversation_ui.filter.is_on();
+            assert!(!filters, "{scene}: {keys}, then mod+j");
         }
     }
 }
 
-/// Catches a long list that reads the whole keymap for each of its rows, and one that keeps its
-/// keys after the keymap changed.
+/// Catches a long list that reads the whole keymap again for each of its rows.
 #[test]
-fn a_view_reads_the_keymap_once_for_all_its_rows() {
-    let (mut rt, _sent) = open("overview", Value::Null);
+fn a_list_reads_the_keymap_once_for_all_its_rows() {
+    let (mut rt, _sent) = open("tasks", Value::Null);
     let reads = Rc::new(Cell::new(0));
     let count = reads.clone();
     let command = Command::on_target(SYNC, |_, _, _| {}).default_target(move |_| {
@@ -278,14 +340,18 @@ fn a_view_reads_the_keymap_once_for_all_its_rows() {
     });
     let commands = &mut rt.state.commands;
     commands.register_for(acme(), command.chord(chord("mod+j")));
-    commands.begin_view();
+    rt.invalidate();
+    frame(&mut rt);
+    let elements = rt.elements().into_iter();
+    let rows = elements.filter(|e| {
+        let key = e.key.as_deref();
+        key.is_some_and(|key| key.starts_with("tasks-table-row-"))
+    });
+    assert!(rows.count() > 1);
+    rt.invalidate();
     reads.set(0);
-    let before = rt.state.keys_revision();
-    assert_eq!(rt.state.keys_revision(), before);
+    rt.frame(1.0 / 60.0);
     assert_eq!(reads.get(), 1);
-
-    bind(&mut rt, "view.refresh");
-    assert_ne!(rt.state.keys_revision(), before);
 }
 
 /// Catches a link in a kept message that hides or keeps the key of its page, because the target
