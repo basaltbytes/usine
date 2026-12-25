@@ -4,6 +4,7 @@ import type { FactoryOverview } from "@usine/api/overview";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import type { Locator } from "vitest/browser";
 import { conversationServer, encodedResponse } from "~/lib/conversations/fixture";
 import { type Session, sessionQuery } from "~/lib/permissions";
 import { taskOverview } from "~/lib/tasks/fixture";
@@ -86,6 +87,13 @@ export const conversationBrowser = () => {
 };
 
 export type ConversationBrowser = ReturnType<typeof conversationBrowser>;
+
+/** Pastes `file` into the message box `box`. */
+export const pasteFile = (box: Locator, file: File) => {
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(file);
+  box.element().dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData }));
+};
 
 /** Returns the IDs of the conversations that the inbox lists, in order. */
 export const inboxRows = () =>

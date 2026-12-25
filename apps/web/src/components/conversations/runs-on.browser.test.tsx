@@ -14,6 +14,7 @@ import { page, userEvent } from "vitest/browser";
 import {
   conversationBrowser,
   type ConversationBrowser,
+  pasteFile,
 } from "~/components/conversations/browser-fixture";
 import { seedViews } from "~/features/projects/views-fixture";
 import {
@@ -30,7 +31,7 @@ import {
   takePosts,
   waiting,
 } from "~/lib/conversations/fixture";
-import { conversationKey } from "~/lib/conversations/queries";
+import { computersQuery, conversationKey } from "~/lib/conversations/queries";
 import { taskOverview } from "~/lib/tasks/fixture";
 import { sessionOf } from "~/lib/testing/access";
 import "~/index.css";
@@ -300,6 +301,33 @@ it("takes a message for a computer that isn't connected on an instance without a
   await expect.element(runsOn().getByText("MacBook Pro")).toBeVisible();
   await send("For later");
   await expect.poll(placesPosted).toEqual([undefined]);
+});
+
+// Catches a refusal that drops the files of a message that the member still writes.
+it.each([
+  ["a new conversation", "new"],
+  ["a reply", conversationId],
+])("keeps the draft of %s while no place can run it", async (_name, target) => {
+  browser.server.status = notSetUp;
+  browser.server.computers = [computerView];
+  continued();
+  await visit(`/tokens?conversation=${target}`);
+  const box = page.getByRole("textbox", { name: "Message" });
+  await box.fill("Explain this");
+  pasteFile(box, new File(["image"], "screen.png", { type: "image/png" }));
+  const file = page.getByRole("button", { name: "Remove screen.png" });
+  await expect.element(file).toBeVisible();
+
+  const { queryKey } = computersQuery();
+  browser.server.computers = [computerWith({ connected: false })];
+  await browser.queryClient.invalidateQueries({ queryKey });
+  await expect.element(page.getByText(notSetUp.reason).first()).toBeVisible();
+  await expect.element(box).not.toBeInTheDocument();
+
+  browser.server.computers = [computerView];
+  await browser.queryClient.invalidateQueries({ queryKey });
+  await expect.element(box).toHaveValue("Explain this");
+  await expect.element(file).toBeVisible();
 });
 
 it("moves a waiting turn to the instance", async () => {

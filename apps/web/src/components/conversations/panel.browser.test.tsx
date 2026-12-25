@@ -15,6 +15,7 @@ import { cdp, page, userEvent } from "vitest/browser";
 import {
   conversationBrowser,
   type ConversationBrowser,
+  pasteFile,
   inboxRows,
 } from "~/components/conversations/browser-fixture";
 import { seedViews } from "~/features/projects/views-fixture";
@@ -921,11 +922,7 @@ it("uploads a pasted image and displays its thumbnail after the conversation ref
   };
   await mount(`/tokens?conversation=${conversationId}`);
   await composer().fill("Look");
-  const transfer = new DataTransfer();
-  transfer.items.add(new File([bytes], name, { type: mediaType }));
-  composer()
-    .element()
-    .dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: transfer }));
+  pasteFile(composer(), new File([bytes], name, { type: mediaType }));
   const remove = panel().getByRole("button", { name: "Remove screen.png" });
   await expect.element(remove).toBeVisible();
   await sendButton().click();

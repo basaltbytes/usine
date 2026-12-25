@@ -48,6 +48,7 @@ export const NewConversation = ({ project, opened, back, composerRef }: NewConve
   const select = useId();
   const [chosen, setChosen] = useState<string>();
   const [draft, setDraft] = useState("");
+  const [files, setFiles] = useState<ReadonlyArray<File>>([]);
   const places = usePlaces();
   const [picked, setPicked] = useState<PlaceChoice>();
   const place = picked ?? firstPlace(places.instance, places.computers);
@@ -73,6 +74,7 @@ export const NewConversation = ({ project, opened, back, composerRef }: NewConve
     onMutate: () => setDraft(""),
     onError: (_error, { text }) => setDraft((current) => (current === "" ? text : current)),
     onSuccess: async (record) => {
+      setFiles([]);
       await queryClient.invalidateQueries({ queryKey: conversationsQuery().queryKey });
       opened(record.conversation.id);
     },
@@ -137,10 +139,10 @@ export const NewConversation = ({ project, opened, back, composerRef }: NewConve
               inputRef={composerRef}
               value={draft}
               change={setDraft}
+              files={files}
+              changeFiles={setFiles}
               sending={start.isPending}
-              send={(draft, clear) =>
-                start.mutate({ ...draft, scope, place }, { onSuccess: clear })
-              }
+              send={(draft) => start.mutate({ ...draft, scope, place })}
               controls={
                 <RunsOn
                   places={places}

@@ -12,6 +12,7 @@ import { page, userEvent } from "vitest/browser";
 import {
   conversationBrowser,
   type ConversationBrowser,
+  pasteFile,
 } from "~/components/conversations/browser-fixture";
 import { seedViews } from "~/features/projects/views-fixture";
 import {
@@ -23,6 +24,7 @@ import {
   encodedResponse,
   queued,
 } from "~/lib/conversations/fixture";
+import { computersQuery } from "~/lib/conversations/queries";
 import { runDetailQuery } from "~/lib/runs/queries";
 import { liveAttempt, runView } from "~/lib/runs/transcript/fixture";
 import { taskOverview, taskRepository } from "~/lib/tasks/fixture";
@@ -132,6 +134,45 @@ it.each([
       },
     },
   ]);
+});
+
+// Catches a draft that the member loses, or can't start, while the drawer knows no place for it.
+it("keeps a draft and its file before the first reads and while no place can run it", async () => {
+  const { server } = browser;
+  const reason = "The factory names no supervisor.";
+  server.status = { ...server.status, state: "setup-required", reason };
+  server.computers = [computerView];
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  browser.intercept((next) => async (input, init) => {
+    const { pathname } = new URL(new Request(input, init).url);
+    if (["/api/conversations/status", "/api/computers"].includes(pathname)) await answered;
+    return next(input, init);
+  });
+  await openDrawer();
+  const drawer = page.getByRole("dialog");
+  const box = drawer.getByPlaceholder("Message the supervisor about this run", { exact: false });
+  const file = drawer.getByRole("button", { name: "Remove screen.png" });
+  const send = drawer.getByRole("button", { name: "Send" });
+  await box.fill("Explain this");
+  pasteFile(box, new File(["image"], "screen.png", { type: "image/png" }));
+  await expect.element(file).toBeVisible();
+  await expect.element(send).toBeDisabled();
+  answer();
+  await expect.element(send).toBeEnabled();
+
+  const { queryKey } = computersQuery();
+  server.computers = [{ ...computerView, connected: false, available: false }];
+  await browser.queryClient.invalidateQueries({ queryKey });
+  await expect.element(drawer.getByText(reason)).toBeVisible();
+  await expect.element(box).not.toBeInTheDocument();
+
+  server.computers = [computerView];
+  await browser.queryClient.invalidateQueries({ queryKey });
+  await expect.element(box).toHaveValue("Explain this");
+  await expect.element(file).toBeVisible();
 });
 
 // Catches a message that goes to an instance that refuses it, and a member who isn't told why.

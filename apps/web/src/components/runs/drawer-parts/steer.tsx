@@ -36,6 +36,7 @@ export const Steer = ({ run, project, item }: SteerProps) => {
   const places = usePlaces();
   const place = firstPlace(places.instance, places.computers);
   const [draft, setDraft] = useState("");
+  const [files, setFiles] = useState<ReadonlyArray<File>>([]);
   const start = useMutation({
     mutationFn: async ({ text, files }: Draft) => {
       const { message, ...initial } = await firstMessage({
@@ -56,6 +57,7 @@ export const Steer = ({ run, project, item }: SteerProps) => {
     },
     onSuccess: async (record) => {
       setDraft("");
+      setFiles([]);
       await queryClient.invalidateQueries({ queryKey: conversationsQuery().queryKey });
       open(record.conversation.id);
     },
@@ -70,9 +72,11 @@ export const Steer = ({ run, project, item }: SteerProps) => {
         <PromptInput
           value={draft}
           change={setDraft}
+          files={files}
+          changeFiles={setFiles}
           sending={start.isPending}
           blocked={!places.loaded}
-          send={(draft, clear) => start.mutate(draft, { onSuccess: clear })}
+          send={start.mutate}
           placeholder={steerPlaceholder}
         />
       )}

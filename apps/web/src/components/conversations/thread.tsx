@@ -114,6 +114,7 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
   const { keepRead } = useConversationFilter();
   useMarkRead(id, record, keepRead);
   const [draft, setDraft] = useState("");
+  const [files, setFiles] = useState<ReadonlyArray<File>>([]);
   const places = usePlaces();
   const [picked, setPicked] = useState<PlaceChoice>();
   const current = placeOf(record.conversation.place, member);
@@ -154,6 +155,7 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
         queryClient.setQueryData(conversationKey(id), context.previous);
       setDraft((current) => (current === "" ? text : current));
     },
+    onSuccess: () => setFiles([]),
     onSettled: async (_posted, error, { place }) => {
       await refresh();
       // The conversation has this place now. A choice made since then is for the next message.
@@ -219,9 +221,11 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
             context={context}
             value={draft}
             change={setDraft}
+            files={files}
+            changeFiles={setFiles}
             sending={post.isPending}
             blocked={unplaced}
-            send={(draft, clear) => post.mutate({ ...draft, place: picked }, { onSuccess: clear })}
+            send={(draft) => post.mutate({ ...draft, place: picked })}
             controls={<RunsOn places={places} value={place} change={setPicked} />}
             stop={
               readOnly === undefined && running !== undefined

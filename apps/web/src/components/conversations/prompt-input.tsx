@@ -36,7 +36,10 @@ type PromptInputProps = {
   readonly value: string;
   readonly context?: ContextUsage | undefined;
   readonly change: (value: string) => void;
-  readonly send: (draft: Draft, clear: () => void) => void;
+  /** The attached files, which the owner of the draft keeps while it shows no message box. */
+  readonly files: ReadonlyArray<File>;
+  readonly changeFiles: (files: ReadonlyArray<File>) => void;
+  readonly send: (draft: Draft) => void;
   readonly sending: boolean;
   /** Whether the message can't be sent yet, for example without a place to run. */
   readonly blocked?: boolean;
@@ -59,6 +62,8 @@ export const PromptInput = ({
   value,
   context,
   change,
+  files,
+  changeFiles,
   send,
   sending,
   blocked = false,
@@ -70,7 +75,6 @@ export const PromptInput = ({
 }: PromptInputProps) => {
   const hint = useId();
   const picker = useRef<HTMLInputElement>(null);
-  const [files, setFiles] = useState<ReadonlyArray<File>>([]);
   const [tooLarge, setTooLarge] = useState(false);
   const empty = value.trim().length === 0 && files.length === 0;
   const add = (incoming: FileList) => {
@@ -80,7 +84,7 @@ export const PromptInput = ({
       next.length > MAX_ATTACHMENTS ||
       next.reduce((size, file) => size + file.size, 0) > MAX_ATTACHMENT_BYTES;
     setTooLarge(over);
-    if (!over) setFiles(next);
+    if (!over) changeFiles(next);
   };
   return (
     <form
@@ -101,7 +105,7 @@ export const PromptInput = ({
         event.preventDefault();
         if (empty || sending || blocked) return;
         setTooLarge(false);
-        send({ text: value, files }, () => setFiles([]));
+        send({ text: value, files });
         event.currentTarget.querySelector("textarea")?.focus();
       }}
     >
@@ -130,7 +134,7 @@ export const PromptInput = ({
               disabled={sending}
               aria-label={removeAttachmentLabel(file.name)}
               onClick={() => {
-                setFiles(files.filter((_, position) => position !== index));
+                changeFiles(files.filter((_, position) => position !== index));
                 setTooLarge(false);
               }}
             >
