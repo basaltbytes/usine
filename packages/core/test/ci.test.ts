@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { Effect, Option, Result, Schema } from "effect";
-import { isAutoRetryableFailure } from "../src/attempt/failure.ts";
+import { isAutoRetryableFailure, isBranchUnpushed } from "../src/attempt/failure.ts";
 import {
   BranchNotAtHead,
   PullRequestNotOpen,
@@ -102,6 +102,9 @@ it.each([
       failure.value.message,
       "The agent session ended without pushing its branch.",
     );
+    // The key limits the failure to one retry in a run.
+    assert.isTrue(isBranchUnpushed(failure.value));
+    assert.strictEqual(failure.value.cause, reason);
   }
 });
 

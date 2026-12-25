@@ -96,6 +96,18 @@ describe("auto-retry law", () => {
         Schema.decodeUnknownEffect(InfraFailure)({ ...encoded, agentFinished: false }),
       );
       expect(Result.isFailure(refused)).toBe(true);
+      // A failure with both keys would forbid a retry and ask for one.
+      const both = yield* Effect.result(
+        Schema.decodeEffect(InfraFailure)({
+          ...encoded,
+          agentFinished: true,
+          branchUnpushed: true,
+        }),
+      );
+      expect(Result.isFailure(both)).toBe(true);
+      expect(() =>
+        InfraFailure.make({ message: "", cause: "", agentFinished: true, branchUnpushed: true }),
+      ).toThrow();
     }),
   );
 
@@ -118,6 +130,9 @@ describe("auto-retry law", () => {
         // The engine adds the memory kills to the message of a failure that keeps the key.
         const unpushedAfterIssues = yield* failureAfterIssues(id, unpushed, issues);
         expect(unpushedAfterIssues).toMatchObject({ branchUnpushed: true });
+        expect(
+          shouldAutoRetry({ failure: unpushedAfterIssues, earlier: [], maxAutoAttempts: n(3) }),
+        ).toBe(false);
         const crashed = yield* failureAfterIssues(id, defect, issues);
         expect(crashed).toBe(defect);
       }),
@@ -168,6 +183,18 @@ describe("auto-retry law", () => {
     expect(retries([failed(unpushed)])).toBe(false);
     // The refusal doesn't count toward the cap, so only the earlier unpushed branch stops this one.
     expect(retries([failed(unpushed), failed(capacity)])).toBe(false);
+  });
+
+  it("counts unpushed branches and other infrastructure failures toward one cap", () => {
+    const retries = (
+      failure: InfraFailure,
+      earlier: ReadonlyArray<InfraFailure | ProviderCapacityFailure>,
+    ) => shouldAutoRetry({ failure, earlier: earlier.map(failed), maxAutoAttempts: n(3) });
+    // An earlier unpushed branch doesn't use up the retries of another failure.
+    expect(retries(infra, [unpushed])).toBe(true);
+    expect(retries(infra, [unpushed, infra])).toBe(false);
+    expect(retries(infra, [infra, unpushed])).toBe(false);
+    expect(retries(unpushed, [infra, infra])).toBe(false);
   });
 
   it("always retries a capacity refusal, and doesn't count refusals toward the cap", () => {

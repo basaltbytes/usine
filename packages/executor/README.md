@@ -93,7 +93,9 @@ Claude Code children receive `ENABLE_CLAUDEAI_MCP_SERVERS=0` and `CLAUDE_CODE_DI
 
 After a successful attempt report, every worker adapter harvests the checkout with `harvestFacts` from `@usine/core/step/harvest`, running `git` and `gh` in the attempt's environment. The run spec carries `CheckoutRequest.requiresCi`, which each request names because it has no default, so harvesting verifies the pull request that CI waits on against origin, as the core README describes. The durable session records the harvest's `unverifiedHandoff` in the step result, and the engine fails the attempt with it.
 
-If the loop requires CI and the checkout's branch isn't on origin, the attempt fails with `unpushedBranchFailure` from `@usine/core/ci` before the checkout is released. The release then salvages the checkout, and the engine's retry starts from the salvage.
+If the loop requires CI and the checkout's branch isn't on origin, the attempt fails with `unpushedBranchFailure` from `@usine/core/ci`, without reading its step outputs. An attempt whose checkout is still at the head of the pull request that started the run doesn't fail this way. Unverified issues, or an answer to the operator without work, fail the attempt with their own `AgentFailure` instead.
+
+The durable session stores the failure in the attempt journal before the checkout is released, so a restart finishes the attempt with it. The release then salvages the checkout. The engine's retry, if the attempt reported no issues and the run has automatic attempts left, starts from the newest salvage that was pushed. If the failure can't be stored, the checkout stays until the engine confirms the attempt's stop, which salvages it, or until a restart harvests it again.
 
 ### Salvage
 

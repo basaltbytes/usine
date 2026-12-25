@@ -30,7 +30,7 @@ import {
 import type { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { AgentFailure, type AttemptFailure, InfraFailure } from "@usine/core/attempt/failure";
-import { StepCompletion, StepResult } from "@usine/core/step/result";
+import { StepResult } from "@usine/core/step/result";
 import {
   type Cause,
   Context,
@@ -49,8 +49,9 @@ import {
   type AttemptRequest,
   AttemptRuntime,
   type FinishedAttempt,
+  finishedWith,
+  type HarvestedOutcome,
   ReportRecorded,
-  ResultRecorded,
   StoredRequest,
 } from "./attempt-runtime.ts";
 import { keepNotice } from "./coordinator/notices.ts";
@@ -342,7 +343,7 @@ type StubTaskState =
   | {
       readonly _tag: "finished";
       readonly report: AttemptReport;
-      result: Option.Option<StepCompletion>;
+      result: Option.Option<HarvestedOutcome>;
     }
   | { readonly _tag: "canceled" };
 
@@ -513,7 +514,7 @@ export const stubAttemptRuntime = (storage: StubStorage, parent: StubParent = co
             return Option.some(
               Option.match(state.result, {
                 onNone: (): FinishedAttempt => ReportRecorded.make({ report: state.report }),
-                onSome: (result) => ResultRecorded.make({ result }),
+                onSome: finishedWith,
               }),
             );
           }),

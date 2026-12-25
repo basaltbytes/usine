@@ -108,7 +108,14 @@ export const harvestedResult = (
           ),
         );
 
-/** A successful report with no stored harvested result. */
+/**
+ * What harvesting the checkout of a successful report gave: the harvested result, or the failure
+ * that the Attempt ends with instead.
+ */
+export const HarvestedOutcome = Schema.Union([StepCompletion, AttemptFailure]);
+export type HarvestedOutcome = typeof HarvestedOutcome.Type;
+
+/** A successful report with no stored harvested outcome. */
 export class ReportRecorded extends Schema.TaggedClass<
   ReportRecorded,
   Brand.Brand<"@usine/durable/attempt-runtime/ReportRecorded">
@@ -124,18 +131,24 @@ export class ResultRecorded extends Schema.TaggedClass<
   result: StepCompletion,
 }) {}
 
-/** A failure that `execute` returned. */
+/** A failure that `execute` returned, or one stored with `recordResult`. */
 export class FailureRecorded extends Schema.TaggedClass<
   FailureRecorded,
   Brand.Brand<"@usine/durable/attempt-runtime/FailureRecorded">
 >("@usine/durable/FailureRecorded")("FailureRecorded", {
-  /** The failure that `execute` returned. */
+  /** The failure that `execute` returned or `recordResult` stored. */
   failure: AttemptFailure,
 }) {}
 
 /** The stored state of an Attempt whose terminal envelope was relayed. */
 export const FinishedAttempt = Schema.Union([ReportRecorded, ResultRecorded, FailureRecorded]);
 export type FinishedAttempt = typeof FinishedAttempt.Type;
+
+/** Returns the final state of an Attempt whose harvested `outcome` is stored. */
+export const finishedWith = (outcome: HarvestedOutcome): FinishedAttempt =>
+  Schema.is(StepCompletion)(outcome)
+    ? ResultRecorded.make({ result: outcome })
+    : FailureRecorded.make({ failure: outcome });
 
 /**
  * Runs each Attempt's children and records the Attempt's state so that an `execute` call after an
@@ -163,10 +176,13 @@ export class AttemptRuntime extends Context.Service<
     readonly finished: (
       attemptId: AttemptId,
     ) => Effect.Effect<Option.Option<FinishedAttempt>, AttemptFailure>;
-    /** Stores the harvested result, which `finished` then returns as `ResultRecorded`. */
+    /**
+     * Stores the harvested outcome of a successful report. `finished` then returns a result as
+     * `ResultRecorded` and a failure as `FailureRecorded`.
+     */
     readonly recordResult: (
       attemptId: AttemptId,
-      result: StepCompletion,
+      result: HarvestedOutcome,
     ) => Effect.Effect<void, AttemptFailure>;
     /**
      * Stores the runaway guard's unsupervised time so a reattached guard resumes from it (#178).

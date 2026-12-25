@@ -13,6 +13,7 @@ import {
   SalvageRejected,
   SalvageRetained,
 } from "@usine/core/attempt/salvage";
+import { BranchNotAtHead, unpushedBranchFailure } from "@usine/core/ci";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
 import { CommitSha } from "@usine/core/repository";
@@ -26,6 +27,13 @@ import { Submission } from "../../src/engine/submission.ts";
 import { RunStore } from "../../src/store/store.ts";
 import { lifecycleSubmission, noGreenLabels } from "../store/fixtures.ts";
 import { type PersistenceAdapter, withPersistence } from "./adapter.ts";
+
+const chromiumKilled = ContainerOutOfMemoryKills.make({
+  container: ContainerId.make("a".repeat(64)),
+  kills: 1,
+  processes: [MemoryKilledProcess.make({ command: "chromium", pid: 1234 })],
+  memoryMib: ContainerMemoryMib.make(6940),
+});
 
 export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
   describe(`${adapter.name} RunStore attempt records contract`, () => {
@@ -274,8 +282,27 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
             const runId = RunId.make("unpushed-branch");
             yield* store.recordAndClaim(lifecycleSubmission, runId);
             const message = "The agent session ended without pushing its branch.";
-            /** Runs an Attempt that records `kills`, if any, and leaves its branch unpushed. */
-            const attempt = Effect.fnUntraced(function* (kills?: ContainerOutOfMemoryKills) {
+            const unpushed = unpushedBranchFailure(
+              BranchNotAtHead.make({
+                branch: "issue-42",
+                branchHead: Option.none(),
+                head: CommitSha.make("d".repeat(40)),
+              }),
+              { number: 42 },
+            );
+            assert(Option.isSome(unpushed));
+            const salvage = SalvagePushed.make({
+              ref: SalvageRef.make("usine/salvage/unpushed-branch/1"),
+              commit: CommitSha.make("d".repeat(40)),
+            });
+            /**
+             * Runs an Attempt that fails with an unpushed branch, after it records `ended`: the
+             * kills in its container and its salvage.
+             */
+            const attempt = Effect.fnUntraced(function* (ended?: {
+              readonly kills: ContainerOutOfMemoryKills;
+              readonly salvage: SalvagePushed;
+            }) {
               const started = yield* store.beginAttempt(
                 runId,
                 WorkerName.make("local"),
@@ -283,11 +310,14 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
                 Option.none(),
               );
               assert(started._tag === "AttemptStarted");
-              const { attempt } = started.execution;
-              if (kills !== undefined) yield* store.recordOutOfMemory(attempt.id, kills);
+              const { attempt, resume } = started.execution;
+              if (ended !== undefined) {
+                yield* store.recordSalvage(attempt.id, ended.salvage);
+                yield* store.recordOutOfMemory(attempt.id, ended.kills);
+              }
               const decision = yield* store.finishAttempt(
                 attempt,
-                Result.fail(InfraFailure.make({ message, cause: "", branchUnpushed: true })),
+                Result.fail(unpushed.value),
                 "UnlessUnmatched",
                 noGreenLabels,
               );
@@ -295,23 +325,57 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
               assert(recorded !== undefined && Option.isSome(recorded));
               assert(recorded.value._tag === "Failed");
               assert(recorded.value.failure._tag === "InfraFailure");
-              return { decision: decision._tag, message: recorded.value.failure.message };
+              return { decision: decision._tag, message: recorded.value.failure.message, resume };
             });
-            const killed = ContainerOutOfMemoryKills.make({
-              container: ContainerId.make("a".repeat(64)),
-              kills: 1,
-              processes: [MemoryKilledProcess.make({ command: "chromium", pid: 1234 })],
-              memoryMib: ContainerMemoryMib.make(6940),
-            });
-            const first = yield* attempt(killed);
+            const first = yield* attempt({ kills: chromiumKilled, salvage });
             assert.deepStrictEqual(first, {
               decision: "RetryAttempt",
               message: `${message} A process was killed for memory (chromium, limit 6,940 MiB).`,
+              resume: Option.none(),
             });
             const second = yield* attempt();
-            assert.deepStrictEqual(second, { decision: "RunFailed", message });
+            assert.deepStrictEqual(second, {
+              decision: "RunFailed",
+              message,
+              resume: Option.some(salvage),
+            });
           }),
         ),
+    );
+    it.live.each([
+      InfraFailure.make({ message: "The worker is unreachable", cause: "" }),
+      InfraFailure.make({ message: "GitHub couldn't be read", cause: "", agentFinished: true }),
+      AgentFailure.make({ message: "The tests fail" }),
+    ])("keeps the message of another failure after a memory kill: $message", (failure) =>
+      withPersistence(
+        adapter,
+        Effect.gen(function* () {
+          const store = yield* RunStore;
+          const runId = RunId.make("killed-otherwise");
+          yield* store.recordAndClaim(lifecycleSubmission, runId);
+          const started = yield* store.beginAttempt(
+            runId,
+            WorkerName.make("local"),
+            "local",
+            Option.none(),
+          );
+          assert(started._tag === "AttemptStarted");
+          const { attempt } = started.execution;
+          yield* store.recordOutOfMemory(attempt.id, chromiumKilled);
+          yield* store.finishAttempt(
+            attempt,
+            Result.fail(failure),
+            "UnlessUnmatched",
+            noGreenLabels,
+          );
+          const recorded = (yield* store.snapshot(runId)).attempts.at(-1)?.outcome;
+          assert(recorded !== undefined && Option.isSome(recorded));
+          assert(recorded.value._tag === "Failed");
+          assert.strictEqual(recorded.value.failure._tag, failure._tag);
+          assert(recorded.value.failure._tag === failure._tag);
+          assert.strictEqual(recorded.value.failure.message, failure.message);
+        }),
+      ),
     );
     it.live(
       "adds up the processes the kernel killed in each of an Attempt's containers, on that Attempt",

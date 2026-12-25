@@ -1,12 +1,11 @@
 import { AgentSessionId, type ChildSessionCount } from "@usine/core/agent/session";
 import type { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { StepCompletion } from "@usine/core/step/result";
 import { getTableName } from "drizzle-orm";
 import { Duration, Effect, Layer, Option, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 
-import { StoredRequest } from "../../attempt-runtime.ts";
+import { HarvestedOutcome, StoredRequest } from "../../attempt-runtime.ts";
 import { JournalError } from "../journal-error.ts";
 import {
   AttemptJournal,
@@ -58,7 +57,7 @@ const DecisionJson = json(EncodedDecision);
 const DelegationJson = json(Delegation);
 const ProgressJson = json(ChildProgress);
 const EnvelopeJson = json(AttemptChannel.OutboundEnvelope);
-const ResultJson = json(StepCompletion);
+const ResultJson = json(HarvestedOutcome);
 const InterventionJson = json(EncodedIntervention);
 
 const CoordinationRow = Schema.Struct({

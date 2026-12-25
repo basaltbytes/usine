@@ -209,10 +209,10 @@ export interface PickedOutcome {
 const withMemoryKills = (failure: AttemptFailure, attempt: Attempt): AttemptFailure =>
   isBranchUnpushed(failure) && Option.isSome(attempt.outOfMemory)
     ? InfraFailure.make({
-        message: `${failure.message} ${describeOutOfMemoryKills(attempt.outOfMemory.value)}`,
+        ...failure,
+        // An error's message and cause aren't enumerable.
         cause: failure.cause,
-        reportedIssues: failure.reportedIssues,
-        branchUnpushed: true,
+        message: `${failure.message} ${describeOutOfMemoryKills(attempt.outOfMemory.value)}`,
       })
     : failure;
 
