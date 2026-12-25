@@ -52,6 +52,7 @@ import {
   MergeConflict,
   MergeDraftPullRequest,
   MergeHeadMoved,
+  MergeMethodChanged,
   MergeMethodNotAllowedRefusal,
   MergeNoMethod,
   MergePullRequestNotOpen,
@@ -294,6 +295,10 @@ export const errorEntries = {
   "merge.no_method": error(
     MergeNoMethod,
     "The repository allows no merge method that usine can use.",
+  ),
+  "merge.method_changed": error(
+    MergeMethodChanged,
+    "The merge method changed from {expected} to {actual}. Check the merge again before you confirm it.",
   ),
   "merge.github_refused": error(MergeRefusedByGitHub, 'GitHub refused the merge: "{detail}"'),
   "code_host.request_failed": error(

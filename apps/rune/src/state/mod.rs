@@ -10,6 +10,7 @@ mod dock_badge;
 mod events;
 mod formatting;
 pub(crate) mod login_item;
+mod merge;
 mod operations;
 mod operator_config;
 mod preview;
@@ -77,6 +78,7 @@ pub use formatting::{
     format_cost, format_duration_ms, format_tokens, full_time_label, machine_provider_label,
     relative_time,
 };
+pub use merge::{MergeCheck, MergeConfirmation, NO_HEAD, NO_METHOD, merge_refusal};
 pub use operations::{OperationCall, OperationStatus};
 pub use preview::TaskPreview;
 pub use route::Route;
@@ -216,6 +218,7 @@ pub struct AppState {
     pub pending_operation_confirm: Option<OperationCall>,
     pub(crate) operations: operations::Operations,
     review_requests: rune::machine::Seq,
+    pub diff_comments: review::comments::DiffComments,
     pub agents: Vec<String>,
     pub refresh: refresh::RefreshStatus,
     pub loops_ui: crate::ui::loops::LoopsUiState,

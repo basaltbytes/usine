@@ -1,4 +1,5 @@
-//! Backend event reducers for Tasks, pull-request file diffs, walkthrough outputs, and merges.
+//! Backend event reducers for board moves, Tasks, pull-request file diffs, walkthrough outputs, and
+//! merges.
 
 use rune::TextEdit;
 use usine_rune_core::api::types::{
@@ -11,13 +12,41 @@ use usine_rune_core::walkthrough::{
     reconcile_review_state,
 };
 
-use crate::state::{AppState, Route, TaskState};
-
-fn merge_head_moved(head: &str) -> String {
-    format!("Head moved to {head:.7} while you confirmed")
-}
+use crate::state::merge::merge_head_moved;
+use crate::state::{AppState, BoardMovePhase, MergeCheck, Route, TaskState};
 
 impl AppState {
+    pub(super) fn on_board_move_finished(
+        &mut self,
+        project: String,
+        item_key: String,
+        error: Option<String>,
+    ) {
+        if let Some(msg) = error {
+            if let Some(list) = self.board_ui.moves.get_mut(&project) {
+                list.retain(|m| m.item_key != item_key);
+                if list.is_empty() {
+                    self.board_ui.moves.remove(&project);
+                }
+            }
+            self.board_ui
+                .move_errors
+                .insert(project.clone(), msg.clone());
+            self.push_toast(format!("Move item: {msg}"), true);
+            self.send(AppCommand::SelectProject(project));
+        } else {
+            self.board_ui.move_errors.remove(&project);
+            if let Some(list) = self.board_ui.moves.get_mut(&project)
+                && let Some(mv) = list.iter_mut().find(|m| m.item_key == item_key)
+            {
+                mv.phase = BoardMovePhase::Syncing;
+            }
+            if let Some(proj) = self.projects.get(&project).cloned() {
+                self.board_ui.reconcile_moves(&proj, &self.folded_lanes);
+            }
+        }
+    }
+
     pub(super) fn on_task_loaded(
         &mut self,
         key: TaskKey,
@@ -62,7 +91,6 @@ impl AppState {
                         key: canonical_key,
                         task: Some(task),
                         item: item.or(prev.item),
-                        merge: merge.clone().or(prev.merge),
                         loading: false,
                         load_error: None,
                         ..prev
@@ -71,18 +99,20 @@ impl AppState {
                 _ => TaskState::loaded(canonical_key, task, item, merge.clone()),
             };
             if let Some(m) = merge {
-                next.merges.insert(m.pull_request, m);
+                next.record_merge_check(m.pull_request, MergeCheck::Checked(m));
             }
-            if let Some((pr_num, expected_head)) = &next.confirm_merge_pr
+            if let Some(confirmation) = &next.confirm_merge_pr
                 && let Some(t) = &next.task
             {
                 let current_open_head = t
                     .items
                     .iter()
-                    .find(|i| i.number == *pr_num && i.is_pull_request() && i.is_open())
+                    .find(|i| {
+                        i.number == confirmation.pull_number && i.is_pull_request() && i.is_open()
+                    })
                     .and_then(|i| i.pull_request.as_ref())
                     .map(|pr| pr.head.as_str());
-                if current_open_head != Some(expected_head.as_str()) {
+                if current_open_head != Some(confirmation.head.as_str()) {
                     next.confirm_merge_pr = None;
                     if let Some(head) = current_open_head {
                         next.merge_error = Some(merge_head_moved(head));
@@ -221,6 +251,7 @@ impl AppState {
                 refetch_key = Some(active.key.clone());
             }
         }
+        self.place_comments();
         if let Some(key) = refetch_key
             && self
                 .active_task
@@ -498,32 +529,18 @@ impl AppState {
         merge: PullRequestMergeCheckView,
     ) {
         if let Some(active) = self.task_for_pull(&repository, pull_number) {
-            if let Some((pr, expected_head)) = &active.confirm_merge_pr
-                && *pr == pull_number
-            {
-                if !merge.can.merge.allowed {
-                    active.confirm_merge_pr = None;
-                    active.merge_error =
-                        Some(merge.refusal_message().unwrap_or_else(|| {
-                            "Pull request cannot be merged right now.".to_owned()
-                        }));
-                } else if merge.head.as_deref() != Some(expected_head.as_str()) {
-                    active.confirm_merge_pr = None;
-                    active.merge_error = Some(
-                        merge
-                            .head
-                            .as_deref()
-                            .map(merge_head_moved)
-                            .unwrap_or_else(|| "Head not recorded yet".to_owned()),
-                    );
-                } else if merge.method.is_none() {
-                    active.confirm_merge_pr = None;
-                    active.merge_error =
-                        Some("Pull request cannot be merged right now.".to_owned());
-                }
-            }
-            active.merges.insert(pull_number, merge.clone());
-            active.merge = Some(merge);
+            active.record_merge_check(pull_number, MergeCheck::Checked(merge));
+        }
+    }
+
+    pub(super) fn on_merge_check_failed(
+        &mut self,
+        repository: &str,
+        pull_number: u64,
+        error: String,
+    ) {
+        if let Some(active) = self.task_for_pull(repository, pull_number) {
+            active.record_merge_check(pull_number, MergeCheck::Failed(error));
         }
     }
 

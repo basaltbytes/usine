@@ -1,8 +1,15 @@
 //! Virtualized native GPU diff viewer for the PR `Files` tab, backed by `rune_kit::diff::DiffView`.
 
+mod comment_list;
+mod comments;
 mod header;
 pub(super) mod review;
 
+use std::rc::Rc;
+
+use crate::commands::diff::viewport as viewport_key;
+use crate::commands::ids;
+use crate::state::review::ReviewPlan;
 use crate::state::{AppState, TaskState};
 use crate::theme::{UsineTheme, icons, painted, tone_border};
 use crate::ui::components::code_lines::syntax_theme;
@@ -218,6 +225,7 @@ pub fn file_changes_view(
     pull_number: u64,
     scope: FileChangesScope,
     task_state: &TaskState,
+    plan: Rc<ReviewPlan>,
     theme: &UsineTheme,
 ) -> El {
     let total_files = changes.files.len();
@@ -344,7 +352,8 @@ pub fn file_changes_view(
                                 .build(&theme.kit)
                                 .key(format!("diff-collapse-all-{pull_number}")),
                         ),
-                ),
+                )
+                .children(comment_list::buttons(state, &plan, theme)),
         );
 
     let mut stack = col()
@@ -390,6 +399,7 @@ pub fn file_changes_view(
         changes.base.clone(),
         changes.head.clone(),
     );
+    let can_comment = !plan.destinations.is_empty();
     let repo_owned = repository.to_owned();
     let header_theme = theme.clone();
     let review_theme = theme.clone();
@@ -417,7 +427,7 @@ pub fn file_changes_view(
     .scroll_bar_styled(theme.scroll_bar())
     .header_height(FILE_HEADER_HEIGHT)
     .labels(|label| match label {
-        DiffLabel::CommentLine => Some("Ask the supervisor about these lines".into()),
+        DiffLabel::CommentLine => Some("Add comment".into()),
         DiffLabel::BinaryFile => Some("Patch omitted (binary or too large).".to_owned()),
         _ => None,
     })
@@ -432,16 +442,15 @@ pub fn file_changes_view(
             &header_theme,
         )
     })
-    .annotation(move |s, annotation| review::annotation(s, &annotation.id, &review_theme))
-    .on_select(move |_, _, tx| tx.focus(format!("pr-diff-viewport-{pull_number}"), false));
-    let diff_view = if state.can_ask_about_lines() {
-        let head = changes.head.clone();
-        diff_view.on_comment(move |s, range, tx| {
-            if let Some(task) = &mut s.active_task {
-                task.ask_about_lines(pull_number, &head, range);
-                tx.scroll_into_view(crate::state::review::QUESTION);
-                tx.focus_when_shown("review-input", false);
+    .annotation(move |s, annotation| review::annotation(s, &annotation.id, &plan, &review_theme))
+    .on_select(move |_, _, tx| tx.focus(viewport_key(pull_number), false));
+    let diff_view = if can_comment {
+        diff_view.on_comment(move |s: &mut AppState, range, tx| {
+            let task = s.active_task.as_mut();
+            if let Some(diff) = task.and_then(|task| task.pr_diff_states.get_mut(&pull_number)) {
+                diff.set_selection(Some(range));
             }
+            s.run_command(ids::DIFF_COMMENT, tx);
         })
     } else {
         diff_view
@@ -449,7 +458,7 @@ pub fn file_changes_view(
     .build(state, &theme.kit);
 
     let viewport = col()
-        .key(format!("pr-diff-viewport-{pull_number}"))
+        .key(viewport_key(pull_number))
         .w_full()
         .grow(1.0)
         .shrink()
@@ -458,11 +467,7 @@ pub fn file_changes_view(
         .focus_on_press()
         .no_focus_ring()
         .on_key(move |s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| {
-            if ev.key == rune::Key::Escape
-                && s.active_task
-                    .as_mut()
-                    .is_some_and(TaskState::dismiss_review)
-            {
+            if ev.key == rune::Key::Escape && s.dismiss_review() {
                 return true;
             }
             s.active_task
@@ -859,11 +864,11 @@ mod tests {
                 pull_number: 188,
                 scope: FileChangesScope::PullRequestFiles,
                 base: "main".to_owned(),
-                head: "feat/sse-tail".to_owned(),
+                head: "a91f4c82d1b20e31".to_owned(),
                 stale_head: false,
                 result: Ok(FileChangesView {
                     base: "main".to_owned(),
-                    head: "feat/sse-tail".to_owned(),
+                    head: "a91f4c82d1b20e31".to_owned(),
                     files_truncated: false,
                     total: Some(2),
                     next_offset: None,

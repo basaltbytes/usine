@@ -219,6 +219,7 @@ fn need_actions(
                         attempt_id: attempt_id.clone(),
                         target: Some(target.clone()),
                         action: InterveneKind::ReturnAnswer,
+                        review_request: None,
                     });
                 })
                 .build(&theme.kit)
