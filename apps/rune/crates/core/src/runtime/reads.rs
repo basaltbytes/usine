@@ -5,11 +5,16 @@ use crate::api::types::{
     AttentionView, ConfigurationCapabilitiesView, ConfigurationView, ConversationListResponse,
     DeskView, FactoryOverview, ProjectView, RunStatisticsView, StatisticsView, StatisticsWindow,
 };
-use std::{collections::HashMap, hash::Hash, sync::Arc};
+use crate::commands::BackendEvent;
+use crate::runtime::fetch::FetchCtx;
+use std::sync::{Arc, PoisonError};
+use std::{collections::HashMap, hash::Hash};
 use tokio::sync::Mutex;
+use tracing::info;
 
 #[derive(Default, Debug)]
 pub(super) struct Reads {
+    writes: Writes,
     pub navigation: Read<FactoryOverview>,
     pub attention: Read<AttentionView>,
     pub desk: Read<DeskView>,
@@ -72,5 +77,61 @@ impl<T: Clone> Read<T> {
 
     pub async fn clear(&self) {
         *self.0.lock().await = None;
+    }
+}
+
+/// Counts the writes that removed an entry from the lists of the app. The lock keeps the count and
+/// the event of a write or a read together, and is never held during a request.
+#[derive(Default, Debug)]
+struct Writes(std::sync::Mutex<u64>);
+
+impl Writes {
+    fn lock(&self) -> std::sync::MutexGuard<'_, u64> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The writes that had succeeded when a read started.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ReadStart(u64);
+
+impl FetchCtx {
+    pub(super) fn read_start(&self) -> ReadStart {
+        ReadStart(*self.reads.writes.lock())
+    }
+
+    /// Emits the end of a write that removes an entry from **Needs attention** or the desk.
+    pub(super) fn finish_write(
+        &self,
+        error: Option<String>,
+        event: impl FnOnce(Option<String>) -> BackendEvent,
+    ) {
+        let mut writes = self.reads.writes.lock();
+        if error.is_none() {
+            *writes += 1;
+        }
+        self.emit(event(error));
+    }
+
+    /// Emits a read of those lists, and tells whether it did. It emits none that started before a
+    /// successful write, because it can still contain the entry that the write removed. The refresh
+    /// after the write replaces it.
+    pub(super) fn emit_read(
+        &self,
+        start: ReadStart,
+        slot: &'static str,
+        event: BackendEvent,
+    ) -> bool {
+        let writes = self.reads.writes.lock();
+        let current = *writes == start.0;
+        if current {
+            self.emit(event);
+        } else {
+            info!(
+                slot,
+                "Discarded a read that started before a successful write"
+            );
+        }
+        current
     }
 }

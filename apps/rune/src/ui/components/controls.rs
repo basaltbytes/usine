@@ -60,16 +60,16 @@ pub fn two_step_danger_button(
 }
 
 /// A row whose switch runs a command. A press anywhere on the row moves the switch.
-pub(crate) struct SwitchRow {
-    label: &'static str,
+pub(crate) struct SwitchRow<'a> {
+    label: &'a str,
     on: bool,
     command: CommandId,
     disabled: bool,
     autofocus: bool,
 }
 
-impl SwitchRow {
-    pub(crate) fn new(label: &'static str, on: bool, command: CommandId) -> Self {
+impl<'a> SwitchRow<'a> {
+    pub(crate) fn new(label: &'a str, on: bool, command: CommandId) -> Self {
         Self {
             label,
             on,

@@ -1,4 +1,4 @@
-//! Slots: the named places of the window that show a list of registered entries.
+//! Slots: the named places of the app that show a list of registered entries.
 //!
 //! The app registers its own entries with [`Slot::register`] when it starts. A script uses
 //! [`Slot::register_for`] at any time, and [`AppState::remove_owner`] takes back all it
@@ -19,6 +19,7 @@ use std::borrow::Cow;
 use rune::El;
 use serde_json::Value;
 
+use crate::menu_bar::{self, MenuLine};
 use crate::registry::{Owner, Registered, Registry};
 use crate::state::AppState;
 use crate::ui::{app_settings, overview, settings, shell};
@@ -155,7 +156,7 @@ impl<T> Slot<T> {
     }
 }
 
-/// Every slot of the window.
+/// Every slot of the window, and the one of the menu bar.
 pub struct Slots {
     /// The tree between the sidebar's brand row and its account row. An entry is a row or a
     /// section with its rows.
@@ -169,6 +170,9 @@ pub struct Slots {
     pub overview: Slot<El>,
     /// The dialog with the preferences of the app on this computer. An entry is one row.
     pub app_settings: Slot<SettingRow>,
+    /// The menu of the icon in the menu bar or system tray, above the items that are always last.
+    /// An entry adds a group of lines.
+    pub menu_bar: Slot<Vec<MenuLine>>,
 }
 
 impl Default for Slots {
@@ -181,13 +185,14 @@ impl Default for Slots {
             worker_inspector: Slot::with(settings::workers::inspector_entries()),
             overview: Slot::with(overview::entries()),
             app_settings: Slot::with(app_settings::entries()),
+            menu_bar: Slot::with(menu_bar::entries()),
         }
     }
 }
 
 impl Slots {
     /// Each slot under its name in `config.json`.
-    fn named(&mut self) -> [(&'static str, &mut dyn AnySlot); 6] {
+    fn named(&mut self) -> [(&'static str, &mut dyn AnySlot); 7] {
         [
             ("sidebar", &mut self.sidebar),
             ("status_bar", &mut self.status_bar),
@@ -195,6 +200,7 @@ impl Slots {
             ("inspector.worker", &mut self.worker_inspector),
             ("overview", &mut self.overview),
             ("app_settings", &mut self.app_settings),
+            ("menu_bar", &mut self.menu_bar),
         ]
     }
 

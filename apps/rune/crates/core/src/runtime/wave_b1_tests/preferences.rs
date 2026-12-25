@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use super::*;
-use crate::config::Presence;
+use crate::config::PresenceChange;
 use crate::keychain::SecretStoreError;
 use crate::runtime::RuntimeHandle;
 use crate::version_gate::UpdateChannel;
@@ -434,57 +434,71 @@ async fn sidebar_folds_come_back_after_a_restart_and_unfolded_ones_do_not() {
     handle.shutdown_and_wait();
 }
 
-/// Catches a badge or a theme that comes back after a restart, and an edit of the file that the app
-/// ignores.
+/// Catches a choice that comes back after a restart, one that is saved over a hand edit of the other
+/// choice, and an edit of the file that the app ignores.
 #[tokio::test]
-async fn the_badge_and_the_theme_outlive_a_restart_and_follow_the_file() {
-    let tmp = TempDir::new().expect("temp dir");
-    let start = || {
-        let sink = Arc::new(EventRecorder::new());
-        let mut cfg = ActorStartConfig::new(
-            LaunchOptions::default(),
-            sink.clone(),
-            Arc::new(MemorySecretStore::persistent()),
-        );
-        cfg.paths_override = Some(temp_paths(&tmp));
-        cfg.headless = true;
-        (start_runtime_with_config(cfg), sink)
-    };
-    let badge = |event: &BackendEvent| match event {
-        BackendEvent::PresenceLoaded(presence) => Some(presence.app_badge),
+async fn each_presence_choice_outlives_a_restart_and_keeps_a_hand_edit_of_the_other() {
+    let presence = |event: &BackendEvent| match event {
+        BackendEvent::PresenceLoaded(presence) => Some((presence.app_badge, presence.menu_bar)),
         _ => None,
     };
+    let both_off =
+        |event: &BackendEvent| presence(event).filter(|loaded| *loaded == (false, false));
+    let cases = [
+        (r#"{ "menu_bar": false }"#, PresenceChange::AppBadge(false)),
+        (r#"{ "app_badge": false }"#, PresenceChange::MenuBar(false)),
+    ];
+    for (edit, change) in cases {
+        let tmp = TempDir::new().expect("temp dir");
+        let app = App::launch(&tmp, "{}");
+        assert_eq!(app.sink.wait_for(0, presence).await, (true, true));
+        app.edit(edit);
+        app.handle.send(AppCommand::ChangePresence(change));
+        // The window learns of the edit that the save found.
+        app.sink.wait_for(0, both_off).await;
+        let file = app.quit();
+        let saved = (&file["app_badge"], &file["menu_bar"]);
+        assert_eq!(saved, (&json!(false), &json!(false)), "{change:?}");
+
+        let app = App::launch(&tmp, &file.to_string());
+        assert_eq!(app.sink.wait_for(0, presence).await, (false, false));
+        let from = app.sink.len();
+        app.edit(r#"{ "app_badge": false }"#);
+        app.handle.send(AppCommand::ReloadConfig);
+        assert_eq!(app.sink.wait_for(from, presence).await, (false, true));
+        app.quit();
+    }
+}
+
+/// Catches a theme that is lost after a restart, and an edit of the file that the app ignores.
+#[tokio::test]
+async fn the_theme_outlives_a_restart_and_follows_the_file() {
     let theme = |event: &BackendEvent| match event {
         BackendEvent::ThemeLoaded(theme) => Some(theme.clone()),
         _ => None,
     };
+    let tmp = TempDir::new().expect("temp dir");
+    let app = App::launch(&tmp, "{}");
+    assert_eq!(app.sink.wait_for(0, theme).await, None);
+    app.handle.send(AppCommand::SetTheme("latte".to_owned()));
+    let file = app.quit();
 
-    let (handle, sink) = start();
-    assert!(sink.wait_for(0, badge).await);
-    assert_eq!(sink.wait_for(0, theme).await, None);
-    handle.send(AppCommand::SetPresence(Presence { app_badge: false }));
-    handle.send(AppCommand::SetTheme("latte".to_owned()));
-    handle.shutdown_and_wait();
-
-    let (handle, sink) = start();
-    assert!(!sink.wait_for(0, badge).await);
-    assert_eq!(sink.wait_for(0, theme).await.as_deref(), Some("latte"));
-    let from = sink.len();
-    let file = temp_paths(&tmp).config_file;
-    std::fs::write(&file, r#"{ "app_badge": true, "theme": "typo" }"#).expect("edit config");
+    let app = App::launch(&tmp, &file.to_string());
+    assert_eq!(app.sink.wait_for(0, theme).await.as_deref(), Some("latte"));
+    let from = app.sink.len();
+    app.edit(r#"{ "theme": "typo" }"#);
     // A save finds the edit too, and the app then names the theme that it doesn't have.
-    handle.send(AppCommand::SetSidebarFolded {
-        key: "agents".to_owned(),
-        folded: true,
-    });
-    assert!(sink.wait_for(from, badge).await);
-    assert_eq!(sink.wait_for(from, theme).await.as_deref(), Some("typo"));
+    app.fold("agents");
+    assert_eq!(
+        app.sink.wait_for(from, theme).await.as_deref(),
+        Some("typo")
+    );
     let named = |event: &BackendEvent| match event {
         BackendEvent::OperatorConfigLoaded(_) => Some(()),
         _ => None,
     };
-    sink.wait_for(from, named).await;
-    handle.shutdown_and_wait();
+    app.sink.wait_for(from, named).await;
+    app.quit();
 }
 
 /// Catches a saved preference that writes the key bindings or the layout of the launch over an edit
