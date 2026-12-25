@@ -4,7 +4,6 @@
 // @effect-diagnostics asyncFunction:off
 // @effect-diagnostics newPromise:off
 // @effect-diagnostics globalJson:off
-// @effect-diagnostics globalTimers:off
 // @effect-diagnostics processEnv:off
 // @effect-diagnostics schemaSync:off
 import { build } from "esbuild";
@@ -23,6 +22,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as frozenFor } from "node:timers/promises";
 import { CHILD_LIFELINE } from "../../src/child-host/lifeline.ts";
 import { PROCESS_OWNER } from "../../src/child-host/supervisor.ts";
 import { ownerProgram } from "../../src/child-host/worker/program.ts";
@@ -490,7 +490,7 @@ describe("standalone worker owner", () => {
     const owner = Number(readFileSync(pidFile, "utf8"));
     process.kill(owner, "SIGSTOP");
     relay.child.kill("SIGSTOP");
-    await new Promise((resolve) => setTimeout(resolve, lease + 500));
+    await frozenFor(lease + 500);
     // A container thaws all its processes together, and the lost connection's relay is gone.
     process.kill(owner, "SIGCONT");
     relay.child.kill("SIGKILL");
