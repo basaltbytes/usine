@@ -1,6 +1,9 @@
 //! What a send of comments takes along, and what each answer does.
 
 use super::*;
+use crate::state::TaskTab;
+use usine_rune_core::commands::ConversationCreateOrigin;
+use usine_rune_core::config::CommentState as SavedState;
 
 const IN_DOUBT: &str = "Couldn't confirm that this was sent";
 
@@ -84,36 +87,178 @@ fn a_send_leaves_out_deleted_comments_and_the_one_under_edit() {
     assert_eq!(texts(&rt), ["Edited", "Kept"]);
 }
 
-/// Catches a message without the save that keeps the app from sending it again after a crash.
+/// The states of the comments in each file that the app asked the disk to keep.
+fn saved_states(rx: &mut Commands) -> Vec<Vec<SavedState>> {
+    let commands = std::iter::from_fn(|| rx.try_recv().ok());
+    let files = commands.filter_map(|command| match command {
+        AppCommand::SaveReviewComments(saved) => Some(saved),
+        AppCommand::SendReview(send) => Some(send.comments),
+        _ => None,
+    });
+    let states = files.map(|file| file.0[0].comments.iter().map(|c| c.state.clone()).collect());
+    states.collect()
+}
+
+/// Leaves **Files** and opens it again, which reads the conversation of the review again.
+fn reopen_files(rt: &mut Runtime<AppState>) {
+    click(rt, "task-tab-issue");
+    click(rt, "task-tab-files");
+}
+
+/// Closes the connection to the server, and opens it again for the same member.
+fn reconnect(rt: &mut Runtime<AppState>) {
+    let ready = rt.state.server.clone();
+    let mut restarting = ready.clone();
+    restarting.phase = ServerPhase::Restarting;
+    apply(rt, BackendEvent::ServerStatusChanged(restarting));
+    apply(rt, BackendEvent::ServerStatusChanged(ready));
+    sign_in(rt, MEMBER);
+}
+
+/// Catches a message without the save that keeps the app from sending it again after a crash, and
+/// one whose save says that the next message is on its way too.
 #[test]
 fn a_message_takes_along_that_its_comments_are_on_their_way() {
     let (mut rt, mut rx) = page_in_conversation(|s| {
         comment(s, (REDUCER, 115, 115), supervisor(), "Why sort?");
         comment(s, (REDUCER, 117, 117), run_144(), "Use a set.");
     });
+    saved_states(&mut rx);
     click(&mut rt, "review-send");
-    let commands = std::iter::from_fn(|| rx.try_recv().ok());
-    let states: Vec<Vec<_>> = commands
-        .filter_map(|command| match command {
-            AppCommand::SendReview(send) => Some(send.comments),
-            _ => None,
-        })
-        .map(|saved| {
-            saved.0[0]
-                .comments
-                .iter()
-                .map(|c| c.state.clone())
-                .collect()
-        })
-        .collect();
-    let sending = usine_rune_core::config::CommentState::Sending;
     assert_eq!(
-        states,
+        saved_states(&mut rx),
         [
-            [sending.clone(), sending.clone()],
-            [sending.clone(), sending]
+            [SavedState::Sending, SavedState::Pending],
+            [SavedState::Sending, SavedState::Sending]
         ]
     );
+}
+
+/// Catches a comment that the app never sent but that is in doubt, and so left out of the next
+/// send, after a restart or a closed connection during the lookup of the conversation.
+#[test]
+fn a_comment_that_waits_for_the_conversation_is_still_unsent() {
+    for restarts in [true, false] {
+        let (mut rt, mut rx) = page(|s| {
+            comment(s, (REDUCER, 115, 115), supervisor(), "Why sort?");
+            comment(s, (REDUCER, 117, 117), run_144(), "Use a set.");
+        });
+        reopen_files(&mut rt);
+        saved(&mut rx);
+        click(&mut rt, "review-send");
+        let mut commands: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        let Some(AppCommand::SendReview(guidance)) = commands.pop() else {
+            panic!("expected the message to the run")
+        };
+        assert!(commands.is_empty());
+        let states = guidance.comments.0[0].comments.iter().map(|c| &c.state);
+        assert!(states.eq([&SavedState::Pending, &SavedState::Sending]));
+        let going = collect_visible_text(&rt);
+        assert_eq!(going.iter().filter(|text| *text == "Sending…").count(), 2);
+
+        answer(&mut rt, guidance.request, ReviewOutcome::Accepted);
+        let file = saved(&mut rx).unwrap();
+        if restarts {
+            (rt, rx) = restarted(Some(file));
+            reopen_files(&mut rt);
+        } else {
+            reconnect(&mut rt);
+            rt.state.active_task.as_mut().unwrap().active_tab = Some(TaskTab::Files);
+            reopen_files(&mut rt);
+        }
+        assert_eq!(comments(&rt)[0].state, CommentState::Pending);
+        let request = lookup(&mut rx).unwrap();
+        load_review(&mut rt, request, None);
+        press_send(&mut rt);
+        let commands = sent(&mut rx);
+        let [AppCommand::CreateConversation { body, .. }] = &commands[..] else {
+            panic!("expected one message, to the supervisor: {commands:?}")
+        };
+        assert!(body.ends_with("Why sort?") && !body.contains("Use a set."));
+    }
+}
+
+/// Catches a **Retry** that makes the app forget that the first message can have arrived: the
+/// comment would go out again in bulk, or although the conversation has it.
+#[test]
+fn a_retry_that_waits_for_the_conversation_stays_in_doubt() {
+    /// The page after a lost message, a failed lookup, and **Retry**. Returns the request of the
+    /// new lookup and the body of the lost message too.
+    fn retried() -> (Runtime<AppState>, Commands, u64, String) {
+        let (mut rt, mut rx) = page(|s| {
+            comment(s, (REDUCER, 115, 115), supervisor(), "Why sort?");
+        });
+        click(&mut rt, "review-send");
+        let commands = sent(&mut rx);
+        let [AppCommand::CreateConversation { body, origin, .. }] = &commands[..] else {
+            panic!("{commands:?}")
+        };
+        let ConversationCreateOrigin::TaskReview(request) = origin else {
+            panic!("{origin:?}")
+        };
+        answer(&mut rt, *request, lost());
+        let request = lookup(&mut rx).unwrap();
+        fail_lookup(&mut rt, request);
+        let retry = button(&rt, "send", 0);
+        click(&mut rt, &retry);
+        assert!(shows(&rt, "Sending…"));
+        let file = rt.state.diff_comments.saved().unwrap();
+        let state = &file.0[0].comments[0].state;
+        assert!(matches!(state, SavedState::Unconfirmed(_)), "{state:?}");
+        let request = lookup(&mut rx).unwrap();
+        (rt, rx, request, body.clone())
+    }
+    fn fail_lookup(rt: &mut Runtime<AppState>, request: u64) {
+        let result = Err("Busy".into());
+        apply(rt, BackendEvent::TaskReviewLoaded { request, result });
+    }
+
+    let (mut rt, mut rx, request, body) = retried();
+    load_review(&mut rt, request, Some(conversation(&body)));
+    assert!(comments(&rt).is_empty() && sent(&mut rx).iter().all(|c| !is_message(c)));
+    assert!(!rt.state.review_plan().sending);
+
+    let (mut rt, mut rx, request, _) = retried();
+    load_review(&mut rt, request, None);
+    assert_eq!(sent(&mut rx).iter().filter(|c| is_message(c)).count(), 1);
+
+    let (mut rt, mut rx, request, _) = retried();
+    fail_lookup(&mut rt, request);
+    assert!(in_doubt(&comments(&rt)[0]));
+    assert_eq!(rt.state.toast_count(), 1);
+    press_send(&mut rt);
+    assert!(sent(&mut rx).is_empty());
+
+    let (mut rt, ..) = retried();
+    reconnect(&mut rt);
+    assert!(in_doubt(&comments(&rt)[0]));
+}
+
+fn is_message(command: &AppCommand) -> bool {
+    matches!(
+        command,
+        AppCommand::CreateConversation { .. } | AppCommand::SendConversationMessage { .. }
+    )
+}
+
+/// Catches a refused **Retry** that makes a comment in doubt go out again in bulk, or that says
+/// nothing.
+#[test]
+fn a_refused_retry_leaves_a_comment_in_doubt() {
+    let (mut rt, mut rx) = page(|s| {
+        comment(s, (REDUCER, 117, 117), run_144(), "Use a set.");
+    });
+    click(&mut rt, "review-send");
+    let request = messages(&mut rx)[0].1;
+    answer(&mut rt, request, lost());
+    let retry = button(&rt, "send", 0);
+    click(&mut rt, &retry);
+    let request = messages(&mut rx)[0].1;
+    answer(&mut rt, request, ReviewOutcome::Refused("Denied".into()));
+    assert!(in_doubt(&comments(&rt)[0]));
+    assert_eq!(rt.state.toast_count(), 1);
+    press_send(&mut rt);
+    assert_eq!(messages(&mut rx), []);
 }
 
 /// Catches two messages on their way to the same reader, which can arrive out of order, and a

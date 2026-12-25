@@ -302,7 +302,6 @@ impl AppState {
                     let id = task.review.conversation.clone();
                     self.send(AppCommand::SetTaskReviewConversation(id));
                 }
-                self.confirm_comments();
                 self.review_looked_up(Ok(()));
             }
             Err(error) => {

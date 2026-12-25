@@ -22,8 +22,11 @@ enum Phase {
     Accepted,
 }
 
+/// The state of a comment after a send, from the quote in the message and the state before it.
+type Settle<'a> = dyn Fn(&Quote, &CommentState) -> CommentState + 'a;
+
 /// The state of a comment whose message can have arrived, with this quote.
-fn unconfirmed(quote: &Quote) -> CommentState {
+fn unconfirmed(quote: &Quote, _: &CommentState) -> CommentState {
     CommentState::Unconfirmed(quote.clone())
 }
 
@@ -33,11 +36,24 @@ pub(super) struct Batch {
     request: u64,
     key: ReviewKey,
     destination: Destination,
-    comments: Vec<Uuid>,
+    /// Each comment, and its state before this send.
+    comments: Vec<(Uuid, CommentState)>,
     phase: Phase,
 }
 
 impl Batch {
+    fn before(&self, id: Uuid) -> Option<&CommentState> {
+        let mut comments = self.comments.iter();
+        let (_, before) = comments.find(|(comment, _)| *comment == id)?;
+        Some(before)
+    }
+
+    /// The state of a comment whose message waits for the lookup, so that no server has it.
+    pub(super) fn undispatched(&self, key: &ReviewKey, id: Uuid) -> Option<&CommentState> {
+        let waits = self.phase == Phase::Lookup && self.is_from(key);
+        self.before(id).filter(|_| waits)
+    }
+
     fn task(&self) -> TaskKey {
         TaskKey {
             repository: self.key.task.repository.clone(),
@@ -92,34 +108,59 @@ impl AppState {
             return;
         };
         review.deleted = None;
-        for id in messages.iter().flat_map(|(_, comments)| comments) {
-            if let Some(comment) = review.get_mut(*id) {
-                comment.state = CommentState::Sending;
-            }
-        }
         self.show_changed_comments();
         let has_conversation = self.active_task.as_ref().is_some_and(|task| {
             task.review.conversation.is_some() || matches!(task.review.lookup, Lookup::Ready(_))
         });
         for (destination, comments) in messages {
-            let request = u64::from(self.review_requests.next().0);
-            let known = has_conversation || destination != Destination::Supervisor;
-            self.diff_comments.batches.push(Batch {
-                request,
-                key: key.clone(),
-                destination,
-                comments,
-                phase: if known { Phase::Sent } else { Phase::Lookup },
-            });
-            if known {
-                self.send_batch(request);
-            } else if !self
+            if has_conversation || destination != Destination::Supervisor {
+                self.dispatch(key.clone(), destination, &comments);
+                continue;
+            }
+            self.start_batch(key.clone(), destination, &comments, Phase::Lookup);
+            if !self
                 .active_task
                 .as_ref()
                 .is_some_and(|task| task.review.is_loading())
             {
                 self.load_task_review();
             }
+        }
+    }
+
+    /// Shows the comments as on their way. Returns the request of their message, or `None` if none
+    /// of them is left.
+    fn start_batch(
+        &mut self,
+        key: ReviewKey,
+        destination: Destination,
+        comments: &[Uuid],
+        phase: Phase,
+    ) -> Option<u64> {
+        let review = self.diff_comments.reviews.get_mut(&key)?;
+        let start = |id: &Uuid| {
+            let comment = review.get_mut(*id)?;
+            let before = std::mem::replace(&mut comment.state, CommentState::Sending);
+            Some((*id, before))
+        };
+        let comments: Vec<_> = comments.iter().filter_map(start).collect();
+        if comments.is_empty() {
+            return None;
+        }
+        let request = u64::from(self.review_requests.next().0);
+        self.diff_comments.batches.push(Batch {
+            request,
+            key,
+            destination,
+            comments,
+            phase,
+        });
+        Some(request)
+    }
+
+    fn dispatch(&mut self, key: ReviewKey, destination: Destination, comments: &[Uuid]) {
+        if let Some(request) = self.start_batch(key, destination, comments, Phase::Sent) {
+            self.send_batch(request);
         }
     }
 
@@ -156,7 +197,7 @@ impl AppState {
         let blocks: Vec<_> = batch
             .comments
             .iter()
-            .filter_map(|id| review.get(*id))
+            .filter_map(|(id, _)| review.get(*id))
             .map(|comment| comment.quote.message(&comment.text))
             .collect();
         let body = blocks.join("\n\n");
@@ -220,7 +261,7 @@ impl AppState {
             }
             ReviewOutcome::Accepted if !to_supervisor => {
                 let now = rune::time::system_now();
-                self.finish_batch(&batch, Some(&|_| CommentState::Sent(now)));
+                self.finish_batch(&batch, Some(&|_, _| CommentState::Sent(now)));
             }
             ReviewOutcome::Accepted if shown => {
                 let phase = Phase::Accepted;
@@ -249,11 +290,20 @@ impl AppState {
         }
     }
 
+    /// Gives the comments of a refused message the error. One that an earlier message can have
+    /// brought there stays in doubt, and its row has no place for the error.
     fn fail_batch(&mut self, batch: &Batch, error: &str, on_page: bool) {
-        if !on_page {
+        let in_doubt = |state: &CommentState| matches!(state, CommentState::Unconfirmed(_));
+        if !on_page || batch.comments.iter().any(|(_, before)| in_doubt(before)) {
             self.push_toast(format!("Couldn't send your comments: {error}"), true);
         }
-        let failed = |_: &Quote| CommentState::Failed(error.to_owned());
+        let failed = |_: &Quote, before: &CommentState| {
+            if in_doubt(before) {
+                before.clone()
+            } else {
+                CommentState::Failed(error.to_owned())
+            }
+        };
         self.finish_batch(batch, Some(&failed));
     }
 
@@ -263,20 +313,20 @@ impl AppState {
             .is_some_and(|task| task.key == *key && task.active_tab == Some(TaskTab::Files))
     }
 
-    /// Gives the comments of a batch the state that `state` makes of the quote in the message, or
-    /// drops those that the supervisor's conversation holds.
-    fn finish_batch(&mut self, batch: &Batch, state: Option<&dyn Fn(&Quote) -> CommentState>) {
+    /// Gives the comments of a batch their new state, or drops those that the supervisor's
+    /// conversation holds.
+    fn finish_batch(&mut self, batch: &Batch, state: Option<&Settle<'_>>) {
         if let Some(review) = self.diff_comments.reviews.get_mut(&batch.key) {
             match state {
                 Some(state) => {
                     for comment in &mut review.comments {
-                        if batch.comments.contains(&comment.id) {
-                            comment.state = state(&comment.quote);
+                        if let Some(before) = batch.before(comment.id) {
+                            comment.state = state(&comment.quote, before);
                         }
                     }
                 }
                 None => {
-                    review.drop_arrived(|comment| batch.comments.contains(&comment.id));
+                    review.drop_arrived(|comment| batch.before(comment.id).is_some());
                 }
             }
         }
@@ -295,20 +345,34 @@ impl AppState {
         for batch in batches.extract_if(.., accepted).collect::<Vec<_>>() {
             self.finish_batch(&batch, None);
         }
-        let waiting: Vec<_> = self
-            .diff_comments
-            .batches
-            .iter_mut()
-            .filter(|batch| batch.phase == Phase::Lookup && batch.task() == task)
-            .map(|batch| {
-                batch.phase = Phase::Sent;
-                batch.request
-            })
-            .collect();
-        for request in waiting {
-            match result {
-                Ok(()) => self.send_batch(request),
-                Err(error) => self.review_sent(request, ReviewOutcome::Refused(error.to_owned())),
+        let batches = &mut self.diff_comments.batches;
+        let waiting = |batch: &mut Batch| batch.phase == Phase::Lookup && batch.task() == task;
+        let waiting: Vec<_> = batches.extract_if(.., waiting).collect();
+        if let Err(error) = result {
+            for batch in waiting {
+                let on_page = self.pull_on_screen().as_ref() == Some(&batch.key);
+                self.fail_batch(&batch, error, on_page);
+            }
+            return;
+        }
+        for batch in &waiting {
+            self.take_back(batch);
+        }
+        // The conversation can hold a comment that the operator sends again.
+        self.confirm_comments();
+        for batch in waiting {
+            let comments: Vec<_> = batch.comments.iter().map(|(id, _)| *id).collect();
+            self.dispatch(batch.key, batch.destination, &comments);
+        }
+    }
+
+    /// Gives the comments of a message that didn't go out their states before the send.
+    fn take_back(&mut self, batch: &Batch) {
+        if let Some(review) = self.diff_comments.reviews.get_mut(&batch.key) {
+            for (id, before) in &batch.comments {
+                if let Some(comment) = review.get_mut(*id) {
+                    comment.state = before.clone();
+                }
             }
         }
     }
@@ -339,12 +403,14 @@ impl AppState {
         }
     }
 
-    /// The connection closed: what the server didn't answer is in doubt.
+    /// The connection closed: what the server didn't answer is in doubt. A message that waits for
+    /// the lookup didn't go out.
     pub(in crate::state) fn interrupt_comments(&mut self) {
-        for batch in std::mem::take(&mut self.diff_comments.batches) {
+        while let Some(batch) = self.diff_comments.batches.pop() {
             match batch.phase {
                 Phase::Accepted => self.finish_batch(&batch, None),
-                Phase::Lookup | Phase::Sent => self.finish_batch(&batch, Some(&unconfirmed)),
+                Phase::Lookup => self.finish_batch(&batch, Some(&|_, before| before.clone())),
+                Phase::Sent => self.finish_batch(&batch, Some(&unconfirmed)),
             }
         }
     }

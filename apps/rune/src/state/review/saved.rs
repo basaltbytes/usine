@@ -9,6 +9,7 @@ use usine_rune_core::config::{
 
 use super::comments::{CommentState, DiffComment, DiffComments, PullComments};
 use super::quote::{Quote, Selection};
+use super::send::Batch;
 use super::{Draft, DraftTarget, SelectionProblem};
 
 fn save_lines(range: &Selection) -> Result<SavedLines, InvalidQuote> {
@@ -67,13 +68,13 @@ fn load_state(state: config::CommentState, pull: u64) -> CommentState {
     }
 }
 
-fn save_comment(comment: &DiffComment) -> Result<SavedComment, InvalidQuote> {
+fn save_comment(comment: &DiffComment, state: &CommentState) -> Result<SavedComment, InvalidQuote> {
     Ok(SavedComment {
         id: comment.id,
         destination: comment.destination.clone(),
         quote: save_quote(&comment.quote)?,
         text: comment.text.clone(),
-        state: save_state(&comment.state)?,
+        state: save_state(state)?,
     })
 }
 
@@ -107,8 +108,16 @@ fn load_draft(saved: SavedDraft, pull: u64) -> Draft {
     }
 }
 
-fn save_review(key: &ReviewKey, review: &PullComments) -> Result<SavedReview, InvalidQuote> {
-    let comments = review.comments.iter().map(save_comment);
+fn save_review(
+    key: &ReviewKey,
+    review: &PullComments,
+    batches: &[Batch],
+) -> Result<SavedReview, InvalidQuote> {
+    let comments = review.comments.iter().map(|comment| {
+        let mut batches = batches.iter();
+        let undispatched = batches.find_map(|batch| batch.undispatched(key, comment.id));
+        save_comment(comment, undispatched.unwrap_or(&comment.state))
+    });
     let draft = review.draft.as_ref();
     let typed = draft.filter(|draft| !draft.input.text.trim().is_empty());
     Ok(SavedReview {
@@ -139,11 +148,12 @@ impl DiffComments {
         self.reviews = saved.0.into_iter().map(review).collect();
     }
 
-    /// What the disk keeps. Fails if a quote isn't valid, because the file could then not load, and
-    /// a file without it would lose what the operator typed.
+    /// What the disk keeps. A comment whose message waits for the lookup has its state before the
+    /// send. Fails if a quote isn't valid, because the file could then not load, and a file without
+    /// it would lose what the operator typed.
     pub fn saved(&self) -> Result<ReviewComments, InvalidQuote> {
         let reviews = self.reviews.iter();
-        let reviews = reviews.map(|(key, review)| save_review(key, review));
+        let reviews = reviews.map(|(key, review)| save_review(key, review, &self.batches));
         let mut reviews = reviews.collect::<Result<Vec<_>, _>>()?;
         reviews.retain(|review| !review.comments.is_empty() || review.draft.is_some());
         Ok(ReviewComments(reviews))
