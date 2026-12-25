@@ -6,7 +6,7 @@ import { catalog, HarnessCatalog } from "@usine/agents/harness";
 import { Harnesses } from "@usine/agents/harness/registry";
 import { WorkingDirectory } from "@usine/agents/runtime";
 import { runSupervisorTurn, SupervisorSeat, SupervisorTurn } from "@usine/agents/supervisor";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId } from "@usine/core/agent/session";
 import { WorkerName } from "@usine/core/worker";
 import { Context, Effect, Layer, Option, Schema, Stream } from "effect";
@@ -20,7 +20,7 @@ import { authFixture } from "../auth/fixture.ts";
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-6-astra"),
-  effort: "medium",
+  effort: Effort.make("medium"),
 });
 
 const container = { runtime: "docker", name: "supervisor" };

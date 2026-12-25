@@ -10,7 +10,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{AppCommand, BackendEvent, ServerPhase, ServerSnapshot};
 
 use super::toasts_notify::MAX_NOTIFIED_ATTENTION_IDS;
-use super::{AppState, Route};
+use super::{AppState, Route, scenes};
 
 fn sample_project(id: &str, repository: &str) -> ProjectView {
     ProjectView {
@@ -815,6 +815,103 @@ fn dock_badge_stays_clear_while_the_server_is_down_and_after_a_late_read_at_sign
     connect_and_read(&mut state, &mut tx);
     assert!(state.sse_live && state.needs_you_total() == 1);
     assert_eq!(state.dock_badge_count(), 0);
+}
+
+/// Catches a failed approval that leaves out the reason or its number, one that also interrupts an
+/// operator who sees the toast, one that nobody hears of, and a click that opens nothing.
+#[test]
+fn a_failed_approval_is_posted_only_out_of_focus_and_its_click_opens_the_entry() {
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-refusal-test"), None);
+    let setup = scenes().iter().find(|(name, _)| *name == "overview");
+    setup.expect("scene").1(&mut state);
+    let (sender, _sent) = tokio::sync::mpsc::unbounded_channel();
+    state.cmd_tx = Some(sender);
+    let mut tx = Tx::at(1.0);
+    let need = json!({
+        "_tag": "ApprovalNeed", "id": "need-3", "runId": "run-3", "repository": "acme/core",
+        "loop": "core/implement", "item": { "number": 42, "title": "Ship feature" },
+        "can": { "approve": { "allowed": true } },
+    });
+    let overview = state.overview.as_mut().expect("overview");
+    overview.set_attention(vec![NeedView::from_raw(need)], Vec::new());
+    state.assume_menu_bar(Some(true));
+    let posted = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let system = posted.clone();
+    state.post_through(Box::new(move |notification| {
+        system.borrow_mut().push(notification.clone());
+    }));
+    let mut refuse = |state: &mut AppState| {
+        assert!(state.approve_need("need-3"));
+        let refused = BackendEvent::RunActionFinished {
+            run_id: "run-3".to_owned(),
+            label: "Approve".to_owned(),
+            error: Some("The branch is gone".to_owned()),
+        };
+        state.apply_backend_event(refused, &mut tx);
+        assert!(state.has_error_toast("The branch is gone"));
+        posted.take()
+    };
+    let expected = rune_notify::Notification::new("usine-refused-need-3", "Couldn't approve #42")
+        .body("The branch is gone")
+        .info("kind", "run")
+        .info("run_id", "run-3")
+        .info("project", "core")
+        .info("repository", "acme/core")
+        .info("number", "42");
+
+    let mut focus = Tx::at(1.0);
+    state.on_window_focus(true, &mut focus);
+    assert_eq!(refuse(&mut state), []);
+    state.on_window_focus(false, &mut focus);
+    assert_eq!(refuse(&mut state), std::slice::from_ref(&expected));
+    // A window that hides can keep its focus.
+    state.on_window_focus(true, &mut focus);
+    state.on_close_request(&mut focus);
+    assert!(state.window_hidden());
+    assert_eq!(refuse(&mut state), [expected]);
+    // The system shows the window again without the app, as a press on the Dock icon does.
+    state.on_window_visibility(false);
+    state.on_window_visibility(true);
+    state.on_window_focus(true, &mut focus);
+    assert_eq!(refuse(&mut state), []);
+
+    state.on_close_request(&mut focus);
+    assert!(state.window_hidden());
+    let info = [("kind", "run"), ("run_id", "run-3"), ("project", "core")];
+    let click = rune_notify::Click {
+        id: "usine-refused-need-3".to_owned(),
+        info: info.map(|(k, v)| (k.to_owned(), v.to_owned())).into(),
+    };
+    state.handle_notification_click(click, &mut focus);
+    assert!(!state.window_hidden());
+    let run = Route::RunDetail {
+        project: Some("core".to_owned()),
+        run_id: "run-3".to_owned(),
+    };
+    assert_eq!(state.route, run);
+}
+
+/// Catches a notification service that holds up the window while it starts, a notification that
+/// overtakes an earlier one, and one that is lost because the system refused the one before.
+#[test]
+fn a_slow_notification_service_gets_every_notification_in_order_without_a_wait() {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+    const LIMIT: Duration = Duration::from_secs(10);
+    let (start, started) = channel();
+    let (service, received) = channel();
+    let post = super::toasts_notify::post_in_background(move |notification| {
+        started.recv_timeout(LIMIT).expect("start");
+        service.send(notification.clone()).expect("test");
+        false
+    });
+    let sent = ["first", "second"].map(|id| rune_notify::Notification::new(id, "Approve"));
+    sent.iter().for_each(post);
+    assert!(received.try_recv().is_err());
+    for expected in sent {
+        start.send(()).expect("service");
+        assert_eq!(received.recv_timeout(LIMIT), Ok(expected));
+    }
 }
 
 /// Catches a badge that keeps an old count when the operator turns it off, or back on.

@@ -15,7 +15,7 @@ import { LoopFile, LoopLabels, PromptTemplate } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
 import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
-import { Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { CiPolicy, type WorkflowRerun, WorkflowRunFacts } from "@usine/core/ci";
 import { CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
@@ -112,7 +112,7 @@ export const agent = AgentFile.make({
   name: AgentName.make("developer"),
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-6.1-sol"),
-  effort: "high",
+  effort: Effort.make("high"),
   persona: AgentPersona.make("Implement changes."),
 });
 export const loop = LoopFile.make({

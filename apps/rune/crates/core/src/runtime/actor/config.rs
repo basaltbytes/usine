@@ -5,7 +5,7 @@ use tracing::warn;
 use super::RuntimeActor;
 use crate::commands::{AppCommand, BackendEvent};
 use crate::config::{
-    ConfigFile, PersistedConfig, Presence, ReaderMemory, SaveError, lane_fold_key,
+    ConfigFile, PersistedConfig, PresenceChange, ReaderMemory, SaveError, lane_fold_key,
 };
 use crate::runtime::connections::ActiveTarget;
 
@@ -144,8 +144,8 @@ impl RuntimeActor {
         edits.operator || edits.theme
     }
 
-    pub(super) fn persist_presence(&mut self, presence: Presence) {
-        self.keep_preference(move |config| config.app_badge = Some(presence.app_badge));
+    pub(super) fn persist_presence(&mut self, change: PresenceChange) {
+        self.keep_preference(move |config| config.change_presence(change));
     }
 
     pub(super) fn persist_theme(&mut self, id: String) {

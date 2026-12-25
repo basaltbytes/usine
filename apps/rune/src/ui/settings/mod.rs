@@ -4,6 +4,7 @@
 pub mod access;
 pub mod agents;
 pub mod editor;
+mod effort;
 pub mod history;
 pub mod instance;
 pub mod members;

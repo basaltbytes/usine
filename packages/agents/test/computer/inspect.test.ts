@@ -4,7 +4,7 @@
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { HarnessReport } from "@usine/core/computer";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { WorkerName } from "@usine/core/worker";
 import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -198,7 +198,7 @@ describe("the report of a member's computer", () => {
       const brain = BrainSpec.make({
         harness: Harness.make("codex"),
         model: ModelId.make("gpt-6-astra"),
-        effort: "low",
+        effort: Effort.make("low"),
       });
       const at = Effect.fn(function* (exitCode: number) {
         const target = yield* installed("codex", "codex-cli 0.177.1", "", exitCode);
@@ -247,7 +247,7 @@ describe("the report of a member's computer", () => {
       const brain = BrainSpec.make({
         harness: Harness.make("codex"),
         model: ModelId.make("gpt-6-astra"),
-        effort: "low",
+        effort: Effort.make("low"),
       });
       const runtime = yield* codex;
       const newer = yield* installed("codex", "codex-cli 9.0.0");

@@ -85,6 +85,8 @@ impl AppState {
                         .or_insert_with(|| project.clone());
                 }
                 self.overview = Some(overview);
+                self.early_attention = None;
+                self.hide_approved_entries();
                 if was_empty {
                     tx.instant();
                 }
@@ -113,6 +115,9 @@ impl AppState {
                 if was_empty {
                     tx.instant();
                 }
+                if let Some((needs_you, dismissed_needs)) = self.early_attention.take() {
+                    self.show_attention(needs_you, dismissed_needs);
+                }
                 for project in &avatar_projects {
                     self.request_project_avatars(project);
                 }
@@ -121,12 +126,7 @@ impl AppState {
             BackendEvent::AttentionLoaded {
                 needs_you,
                 dismissed_needs,
-            } => {
-                if let Some(overview) = self.overview.as_mut() {
-                    overview.set_attention(needs_you, dismissed_needs);
-                    self.process_attention_notifications();
-                }
-            }
+            } => self.show_attention(needs_you, dismissed_needs),
             BackendEvent::DeskLoaded(desk) => {
                 let initial_desk = !self.desk_loaded || self.overview.is_none();
                 self.desk = desk;
@@ -293,8 +293,8 @@ impl AppState {
                 prepend_earlier,
                 earlier_attempt_id,
             } => self.on_run_loaded(detail, append_tail, prepend_earlier, earlier_attempt_id),
-            BackendEvent::AttentionActionFinished { target, success } => {
-                self.finish_need_action(target, success)
+            BackendEvent::AttentionActionFinished { target, error } => {
+                self.finish_need_action(target, error)
             }
             BackendEvent::RunActionFinished {
                 run_id,
@@ -766,7 +766,7 @@ impl AppState {
             self.anchor_unclocked_toasts(tx.clock());
             crate::ui::live_clock::sync_toast_wake(self, tx);
         }
-        self.sync_dock_badge();
+        self.sync_presence();
         self.sync_refresh_wake(tx);
         arm_wake_if_needed(self, tx);
     }

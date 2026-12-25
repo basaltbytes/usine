@@ -113,6 +113,7 @@ static SCENES: &[SceneEntry] = &[
     ("run-tools", scene_run_tools),
     ("run-long-output", |s| run::long_output(s, false)),
     ("run-long-output-expanded", |s| run::long_output(s, true)),
+    ("run-ansi-output", run::ansi_output),
     ("loops", scene_loops),
     ("loops-drawer", scene_loops_drawer),
     ("loops-menu", detail::scene_loops_menu),
@@ -161,6 +162,7 @@ static SCENES: &[SceneEntry] = &[
     ("agents", scene_agents),
     ("agent-detail", scene_agent_detail),
     ("agent-detail-unsaved", full::scene_agent_unsaved),
+    ("agent-detail-effort", full::scene_agent_effort),
     ("agent-model-warning", full::scene_agent_model_warning),
     ("editor-9", |s| full::scene_source(s, 9)),
     ("editor-99", |s| full::scene_source(s, 99)),
@@ -182,6 +184,13 @@ static SCENES: &[SceneEntry] = &[
     ("desktop-updates", desktop::scene_desktop_updates),
     ("app-settings", app_settings::dialog),
     ("app-settings-focus", app_settings::focused),
+    ("app-settings-all", app_settings::all),
+    (
+        "app-settings-login-off-in-system",
+        app_settings::login_off_in_system,
+    ),
+    ("app-settings-no-tray", app_settings::no_tray),
+    ("quit-confirm", app_settings::quit_confirm),
     ("app-settings-themes", app_settings::themes),
     ("status-bar-usage", status_bar::priced),
     ("status-bar-usage-partial", status_bar::partial),
@@ -200,29 +209,14 @@ static SCENES: &[SceneEntry] = &[
         desktop::scene_version_mismatch_next_on_stable,
     ),
     ("first-launch", desktop::scene_first_launch),
-    ("status-bar-script", plugins::scene_status_bar_script),
-    (
-        "status-bar-script-hover",
-        plugins::scene_status_bar_script_hover,
-    ),
-    (
-        "status-bar-script-error",
-        plugins::scene_status_bar_script_error,
-    ),
-    ("desktop-plugins", plugins::scene_desktop_plugins),
-    (
-        "desktop-plugins-detail",
-        plugins::scene_desktop_plugins_detail,
-    ),
-    (
-        "desktop-plugins-detail-error",
-        plugins::scene_desktop_plugins_detail_error,
-    ),
-    (
-        "desktop-plugins-empty",
-        plugins::scene_desktop_plugins_empty,
-    ),
-    ("account-menu-plugins", plugins::scene_account_menu),
+    ("status-bar-script", plugins::status_bar),
+    ("status-bar-script-hover", plugins::status_bar_hover),
+    ("status-bar-script-error", plugins::status_bar_error),
+    ("desktop-plugins", plugins::dialog),
+    ("desktop-plugins-detail", plugins::dialog_detail),
+    ("desktop-plugins-detail-error", plugins::dialog_detail_error),
+    ("desktop-plugins-empty", plugins::dialog_empty),
+    ("account-menu-plugins", plugins::account_menu),
 ];
 
 /// Returns the deterministic headless scenes for `--scene` / `--snap` and tests.

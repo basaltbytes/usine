@@ -120,7 +120,6 @@ const check = Effect.fn("OpenCodeRuntime.check")(function* (brain: BrainSpec, ta
   ).pipe(
     Effect.catchTags({
       UnknownModelError: (error) => loginUnavailable(brain, error.message),
-      UnsupportedEffortError: (error) => loginUnavailable(brain, error.message),
       PoolUnavailableError: (error) => loginUnavailable(brain, error.message),
     }),
   );

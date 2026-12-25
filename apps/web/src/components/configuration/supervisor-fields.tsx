@@ -1,12 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { Effort } from "@usine/core/agent/brain";
 import { type Ref, useId } from "react";
 import { ChoiceSelect } from "~/components/configuration/choice-select";
 import { harnessChoices } from "~/components/configuration/harness-choices";
 import { InfoHint } from "~/components/info-hint";
 import { LabeledField } from "~/components/configuration/labeled-field";
+import { SuggestedInput } from "~/components/configuration/suggested-input";
 import { Input } from "~/components/ui/input";
-import { NativeSelect } from "~/components/ui/native-select";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { supervisorFieldsCopy } from "~/lib/configuration/strings";
@@ -132,21 +131,17 @@ export const SupervisorFields = ({
           />
         </LabeledField>
         <LabeledField id={ids.effort} label={labels.effort} errors={errors("effort")}>
-          <NativeSelect
+          <SuggestedInput
             id={ids.effort}
-            className="w-full"
+            suggestions={data?.efforts ?? []}
             value={value.effort}
             disabled={disabled}
+            autoComplete="off"
+            spellCheck={false}
             aria-invalid={errors("effort").length > 0}
             aria-describedby={`${ids.effort}-help`}
             onChange={(event) => change("effort")(event.target.value)}
-          >
-            {(data?.efforts ?? Effort.literals).map((effort) => (
-              <option key={effort} value={effort}>
-                {effort}
-              </option>
-            ))}
-          </NativeSelect>
+          />
         </LabeledField>
       </div>
       {!row && ownTools !== null && ownToolsEffect !== null && (

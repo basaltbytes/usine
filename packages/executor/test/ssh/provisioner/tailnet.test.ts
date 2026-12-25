@@ -8,7 +8,7 @@ import { remoteCommandsFor } from "../../../src/remote/commands.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { ExecShell, RemoteShell } from "@usine/agents/child-host";
 import { Agent } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { RunId } from "@usine/core/run";
 import {
   BoatSnapshotName,
@@ -391,7 +391,7 @@ for (const [address, harness] of [
             brain: BrainSpec.make({
               harness: Harness.make(harness),
               model: ModelId.make(harness === "codex" ? "gpt-5.6-sol" : "claude-sonnet-4-6"),
-              effort: "high",
+              effort: Effort.make("high"),
             }),
           });
           const attempt = CheckoutRequest.make({ ...request, agent });

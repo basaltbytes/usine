@@ -162,6 +162,7 @@ pub const SLOTS: &[(&str, SlotUse)] = &[
     ("inspector.worker", SlotUse::Closed("not yet")),
     ("overview", SlotUse::Closed("not yet")),
     ("app_settings", SlotUse::Closed("not yet")),
+    ("menu_bar", SlotUse::Closed("not yet")),
 ];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]

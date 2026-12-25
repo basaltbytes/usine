@@ -1,10 +1,13 @@
 //! The Settings dialog: the preferences of the app on this computer. The settings of the instance,
 //! which every member shares, are in `ui::settings`.
 
-use rune::{Cursor, El, Tx, col};
-use rune_kit::{Dialog, Select, SelectAppearance, SelectOption, Switch};
+use rune::{Cursor, El, Tx, col, row, text};
+use rune_kit::{
+    Button, ButtonVariant, ControlSize, Dialog, Select, SelectAppearance, SelectOption, Switch,
+};
 
 use crate::commands::{CommandId, ids};
+use crate::menu_bar::PLACE;
 use crate::slots::{Entry, SettingRow};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme};
@@ -13,6 +16,10 @@ use crate::ui::shell;
 
 pub(crate) fn entries() -> Vec<Entry<SettingRow>> {
     vec![
+        Entry::new("login-item", login_item_row)
+            .at(5)
+            .visible(AppState::can_open_at_login),
+        Entry::new("menu-bar", menu_bar_row).at(7),
         Entry::new("theme", theme_row).at(10),
         Entry::new("app-badge", |s| {
             switch_row(
@@ -25,6 +32,62 @@ pub(crate) fn entries() -> Vec<Entry<SettingRow>> {
         .at(20)
         .visible(AppState::supports_app_badge),
     ]
+}
+
+fn login_item_row(state: &AppState) -> SettingRow {
+    let theme = &state.theme;
+    let switch = switch_row(
+        "Open at login",
+        state.opens_at_login(),
+        ids::LOGIN_ITEM_TOGGLE,
+        theme,
+    );
+    if !state.login_off_in_system() {
+        return switch;
+    }
+    if cfg!(target_os = "windows") {
+        return with_note(switch, note("Turned off in Windows Settings", theme));
+    }
+    let open = Button::new("Open System Settings")
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Small)
+        .on_press(AppState::open_login_settings)
+        .build(&theme.kit)
+        .key("app-settings-open-system-settings");
+    let line = row()
+        .w_full()
+        .gap(16.0)
+        .justify_between()
+        .center_y()
+        .child(note("Turned off in System Settings", theme))
+        .child(open);
+    with_note(switch, line)
+}
+
+fn menu_bar_row(state: &AppState) -> SettingRow {
+    let theme = &state.theme;
+    let label = format!("Show in {PLACE}");
+    let switch = switch_row(&label, state.menu_bar_on(), ids::MENU_BAR_TOGGLE, theme);
+    if state.lacks_system_tray() {
+        with_note(switch, note("This desktop has no system tray", theme))
+    } else {
+        switch
+    }
+}
+
+fn note(line: &'static str, theme: &UsineTheme) -> El {
+    text(line)
+        .font(theme.kit.ty.small)
+        .color(theme.colors.text_muted)
+}
+
+/// Puts `line` under a switch, closer to it than to the next one.
+fn with_note(mut switch: SettingRow, line: El) -> SettingRow {
+    switch.row = col()
+        .w_full()
+        .child(switch.row)
+        .child(row().w_full().pb(8.0).child(line));
+    switch
 }
 
 /// Whether the dialog has something to show, which the operator's layout decides. Without it,
@@ -47,6 +110,7 @@ pub(crate) fn open(state: &mut AppState) {
     shell::make_room_for_dialog(state);
     state.theme_select.close();
     state.app_settings_open = true;
+    state.read_login_item();
 }
 
 pub(crate) fn mount(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
@@ -122,8 +186,9 @@ mod tests {
     use rune_kit::headless::select_option_key;
     use serde_json::{Value, json};
     use usine_rune_core::commands::{AppCommand, BackendEvent};
-    use usine_rune_core::config::{OperatorConfig, Presence};
+    use usine_rune_core::config::{OperatorConfig, Presence, PresenceChange};
 
+    use crate::menu_bar::PLACE;
     use crate::registry::Owner;
     use crate::state::AppState;
     use crate::ui::tests::shortcut;
@@ -175,15 +240,13 @@ mod tests {
             let before = focused(&rt);
             press(&mut rt, shortcut(','));
             assert!(shows_dialog(&rt), "{scene}");
-            assert_eq!(focused(&rt).as_deref(), Some("Theme"), "{scene}");
-            press(&mut rt, Key::Tab.into());
-            let label = "Show a badge on usine's icon";
-            assert_eq!(focused(&rt).as_deref(), Some(label), "{scene}");
+            let label = format!("Show in {PLACE}");
+            assert_eq!(focused(&rt), Some(label), "{scene}");
 
             press(&mut rt, Key::Text(" ".to_owned()).into());
-            assert!(!rt.state.app_badge_on(), "{scene}");
+            assert!(!rt.state.menu_bar_on(), "{scene}");
             press(&mut rt, Key::Enter.into());
-            assert!(rt.state.app_badge_on(), "{scene}");
+            assert!(rt.state.menu_bar_on(), "{scene}");
 
             press(&mut rt, Key::Escape.into());
             assert!(!shows_dialog(&rt), "{scene}");
@@ -203,6 +266,8 @@ mod tests {
             dialog.fill
         };
         let before = canvas(&rt);
+        // The switch of the icon comes first.
+        press(&mut rt, Key::Tab.into());
         let open = || KeyEvent::from(Key::Text(" ".to_owned()));
         press(&mut rt, open());
         assert!(rt.state.theme_select.is_open());
@@ -288,16 +353,20 @@ mod tests {
         };
         while rx.try_recv().is_ok() {}
         press(&mut rt, Key::Tab.into());
+        press(&mut rt, Key::Tab.into());
         press(&mut rt, Key::Text(" ".to_owned()).into());
         assert!(!checked(&rt));
         let mut sent = std::iter::from_fn(|| rx.try_recv().ok());
         assert!(sent.any(|command| matches!(
             command,
-            AppCommand::SetPresence(Presence { app_badge: false })
+            AppCommand::ChangePresence(PresenceChange::AppBadge(false))
         )));
 
         for app_badge in [true, false] {
-            let loaded = BackendEvent::PresenceLoaded(Presence { app_badge });
+            let loaded = BackendEvent::PresenceLoaded(Presence {
+                app_badge,
+                menu_bar: true,
+            });
             rt.update(|s, tx| s.apply_backend_event(loaded, tx));
             frame(&mut rt);
             assert_eq!(checked(&rt), app_badge);
@@ -333,7 +402,7 @@ mod tests {
         assert!(shows_dialog(&rt));
         arrange(&mut rt, json!({ "app_settings": [] }));
         assert!(!shows_dialog(&rt));
-        arrange(&mut rt, json!({}));
+        arrange(&mut rt, json!({ "app_settings": ["app-badge"] }));
         assert!(!shows_dialog(&rt));
 
         press(&mut rt, shortcut(','));
@@ -417,5 +486,37 @@ mod tests {
         });
         press(&mut rt, shortcut(','));
         assert!(!rt.state.app_settings_open);
+    }
+    /// Catches a switch for a copy of the app that the system can't open at login, and a line about
+    /// the system that stays once it no longer applies.
+    #[test]
+    fn each_line_under_a_switch_shows_only_while_it_applies() {
+        use rune::login_item::LoginItemStatus;
+
+        let (mut rt, _rx) = mount_scene("app-settings", (1360.0, 860.0), |_| {});
+        assert!(rt.find("app-settings-login-item").is_none());
+        let system = if cfg!(target_os = "windows") {
+            "Turned off in Windows Settings"
+        } else {
+            "Turned off in System Settings"
+        };
+        for (status, off) in [
+            (LoginItemStatus::RequiresApproval, true),
+            (LoginItemStatus::Enabled, false),
+        ] {
+            rt.state.assume_login_item(status);
+            frame(&mut rt);
+            let row = accessibility_node(&rt, "app-settings-login-item").to_string();
+            assert!(row.contains("checked"), "{row}");
+            assert_eq!(row.contains(system), off, "{row}");
+        }
+        for (shown, line) in [(Some(true), false), (Some(false), true), (None, false)] {
+            rt.state.assume_menu_bar(shown);
+            frame(&mut rt);
+            let row = accessibility_node(&rt, "app-settings-menu-bar").to_string();
+            // Windows shows the icon as soon as its taskbar is back.
+            let line = line && !cfg!(target_os = "windows");
+            assert_eq!(row.contains("no system tray"), line, "{row}");
+        }
     }
 }

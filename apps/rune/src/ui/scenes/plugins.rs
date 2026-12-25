@@ -133,20 +133,20 @@ fn seed(state: &mut AppState, scripts: Vec<ScriptFiles>, off: &[&str]) {
     state.take_plugin_files(all(scripts, off));
 }
 
-pub(crate) fn scene_status_bar_script(state: &mut AppState) {
+pub(crate) fn status_bar(state: &mut AppState) {
     seed(state, vec![user_script(INIT)], &[]);
 }
 
-pub(crate) fn scene_status_bar_script_hover(state: &mut AppState) {
-    scene_status_bar_script(state);
+pub(crate) fn status_bar_hover(state: &mut AppState) {
+    status_bar(state);
     rune::scene_hover("status-user.failed");
 }
 
-pub(crate) fn scene_status_bar_script_error(state: &mut AppState) {
+pub(crate) fn status_bar_error(state: &mut AppState) {
     seed(state, vec![user_script(THROWS)], &[]);
 }
 
-pub(crate) fn scene_desktop_plugins(state: &mut AppState) {
+pub(crate) fn dialog(state: &mut AppState) {
     let builds = json!({
         "commands": [
             { "id": "open", "title": "Show running builds", "key": "mod+shift+b" },
@@ -172,22 +172,22 @@ pub(crate) fn scene_desktop_plugins(state: &mut AppState) {
     state.desktop_plugins.dialog_open = true;
 }
 
-pub(crate) fn scene_desktop_plugins_detail(state: &mut AppState) {
-    scene_desktop_plugins(state);
+pub(crate) fn dialog_detail(state: &mut AppState) {
+    dialog(state);
     state.desktop_plugins.detail = Some("builds".to_owned());
 }
 
-pub(crate) fn scene_desktop_plugins_detail_error(state: &mut AppState) {
-    scene_desktop_plugins(state);
+pub(crate) fn dialog_detail_error(state: &mut AppState) {
+    dialog(state);
     state.desktop_plugins.detail = Some("deploys".to_owned());
 }
 
-pub(crate) fn scene_desktop_plugins_empty(state: &mut AppState) {
+pub(crate) fn dialog_empty(state: &mut AppState) {
     seed(state, Vec::new(), &[]);
     state.desktop_plugins.dialog_open = true;
 }
 
-pub(crate) fn scene_account_menu(state: &mut AppState) {
+pub(crate) fn account_menu(state: &mut AppState) {
     seed(state, Vec::new(), &[]);
     state.sidebar_ui.account_menu_open = true;
 }

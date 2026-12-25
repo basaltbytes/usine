@@ -112,8 +112,11 @@ impl AppState {
             run_drawer: None,
             need_details_id: None,
             attention_first_seen: HashMap::new(),
+            early_attention: None,
+            approved_runs: HashSet::new(),
             notification_tray_open: false,
             pending_needs: Vec::new(),
+            approval_refusals: HashMap::new(),
             tray_confirm_cancel: None,
             overview_confirm_cancel: None,
             configuration: None,
@@ -180,6 +183,9 @@ impl AppState {
             desk_loaded: false,
             window: None,
             dock_badge: Default::default(),
+            menu_bar: Default::default(),
+            login_item: Default::default(),
+            notifier: Default::default(),
             dismissed_expanded: false,
             tray_dismissed_expanded: false,
             live_clocks: LiveClockStore::new(),
@@ -189,8 +195,8 @@ impl AppState {
         }
     }
 
-    /// Takes the window that carries the badge and follows the theme. Call on the UI thread.
-    pub fn attach_window(&mut self, window: WindowHandle) {
+    /// Gives the badge and the theme the window that shows them. Call on the UI thread.
+    pub(crate) fn show_badge_and_theme_on(&mut self, window: WindowHandle) {
         window.set_color_scheme(self.color_scheme());
         self.dock_badge.show(Some(&window));
         self.window = Some(window);
@@ -243,6 +249,7 @@ impl AppState {
         self.run_drawer = None;
         self.notification_tray_open = false;
         self.pending_needs.clear();
+        self.approval_refusals.clear();
         self.tray_confirm_cancel = None;
         self.overview_confirm_cancel = None;
         self.configuration = None;
@@ -295,6 +302,8 @@ impl AppState {
         self.error_banner = None;
         self.need_details_id = None;
         self.attention_first_seen.clear();
+        self.early_attention = None;
+        self.approved_runs.clear();
         self.notified_attention_ids.clear();
         self.attention_seeded = false;
         self.desk_loaded = false;
@@ -528,6 +537,13 @@ impl AppState {
 
     pub fn running_total(&self) -> usize {
         self.desk.running.len()
+    }
+
+    /// Whether the instance answered that no run is in progress and nothing needs the operator.
+    pub(crate) fn knows_nothing_runs(&self) -> bool {
+        // A shell of Overview has no entries.
+        let read = self.desk_loaded && self.overview.is_some() && self.attention_seeded;
+        read && self.running_total() == 0 && self.needs_you_total() == 0
     }
 
     pub fn needs_you_total(&self) -> usize {

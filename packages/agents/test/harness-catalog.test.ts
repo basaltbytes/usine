@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { BillingPool, PoolDescriptor } from "@usine/core/agent/pool";
 import {
   anthropic,
@@ -411,7 +411,11 @@ describe("harness catalog", () => {
 
   it("chooses the provider of a brain's model, in the descriptor's notation, and the Gateway's slot of it", () => {
     const brain = (harness: string, model: string) =>
-      BrainSpec.make({ harness: Harness.make(harness), model: ModelId.make(model), effort: "low" });
+      BrainSpec.make({
+        harness: Harness.make(harness),
+        model: ModelId.make(model),
+        effort: Effort.make("low"),
+      });
     const held = [openai.slot, opencodeGo.slot];
     assert.deepStrictEqual(
       catalog.modelProvider(brain("opencode", "opencode-go/glm-5.3")),

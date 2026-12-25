@@ -14,6 +14,7 @@ use crate::config::is_id_like;
 const APP_AREAS: &[&str] = &[
     "account",
     "agent",
+    "app",
     "app-badge",
     "binding",
     "browser",
@@ -27,8 +28,10 @@ const APP_AREAS: &[&str] = &[
     "init",
     "inspector",
     "lane",
+    "login-item",
     "loop",
     "member",
+    "menu-bar",
     "nav",
     "need",
     "palette",
@@ -48,6 +51,7 @@ const APP_AREAS: &[&str] = &[
     "updates",
     "upgrade",
     "view",
+    "window",
     "worker",
 ];
 

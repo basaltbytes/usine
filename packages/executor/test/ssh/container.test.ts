@@ -3,7 +3,7 @@ import { anthropic, CredentialUpstream, openai, opencodeGo } from "@usine/core/a
 import { assert, describe, it } from "@effect/vitest";
 import { CHILD_KILL_SCRIPT, HostUnreachable, RemoteShell } from "@usine/agents/child-host";
 import { Agent } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { HarnessReady } from "@usine/core/agent/capability";
 import {
   AttemptId,
@@ -76,7 +76,7 @@ const openCodeRequest = CheckoutRequest.make({
     brain: BrainSpec.make({
       harness: Harness.make("opencode"),
       model: ModelId.make("opencode-go/glm-5.3"),
-      effort: "low",
+      effort: Effort.make("low"),
     }),
   }),
 });
@@ -137,7 +137,7 @@ const LOGINS = [
     brain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("gpt-5.6-sol"),
-      effort: "low",
+      effort: Effort.make("low"),
     }),
     protocol: "openai-responses",
     mounted: ".codex/auth.json",
@@ -696,7 +696,7 @@ describe("SSH Worker with Docker", () => {
           brain: BrainSpec.make({
             harness: Harness.make("codex"),
             model: ModelId.make("gpt-5.6-sol"),
-            effort: "low",
+            effort: Effort.make("low"),
           }),
         }),
       });

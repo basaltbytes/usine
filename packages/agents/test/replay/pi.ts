@@ -8,7 +8,7 @@ import {
   createAssistantMessageEventStream,
   type Tool,
 } from "@earendil-works/pi-ai";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { Predicate, Schema } from "effect";
 import { piSdkLayer } from "../../src/harness/pi/sdk.ts";
 import { isJsonObject, Tape } from "./transcript.ts";
@@ -72,6 +72,7 @@ const RecordedEvent = Schema.declare(
 export const piTransport = (tape: Tape, agentDir: string) =>
   piSdkLayer({
     agentDir: () => agentDir,
+    createSession: createAgentSession,
     modelRuntime: async (signal) => {
       const session = tape.port("pi");
       let requests = 0;

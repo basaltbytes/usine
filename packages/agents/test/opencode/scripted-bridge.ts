@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { type AgentSessionEvent, AgentSessionId, ChildSession } from "@usine/core/agent/session";
 import { Interrupt } from "@usine/core/attempt/channel";
 import { WorkerName } from "@usine/core/worker";
@@ -273,7 +273,7 @@ export const childRequest = ChildRequest.make({
     brain: BrainSpec.make({
       harness: Harness.make("opencode"),
       model: ModelId.make("gpt-test"),
-      effort: "low",
+      effort: Effort.make("low"),
     }),
   }),
   prompt: "Do the scripted task.",

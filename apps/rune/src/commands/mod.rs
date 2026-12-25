@@ -32,12 +32,11 @@ use std::fmt;
 use std::rc::Rc;
 
 use rune::{Chord, KeyEvent, Tx};
-use serde_json::Value;
 
 use crate::registry::{Owner, Registered, Registry};
 use crate::state::AppState;
 use keymap::Keymap;
-use page::PageCommand;
+use page::{PageCommand, Supplied};
 
 /// Returns whether it did something. When it didn't, its key goes on to what has focus.
 pub type Handler = Rc<dyn Fn(&mut AppState, &mut Tx) -> bool>;
@@ -281,6 +280,8 @@ pub struct Command {
     /// Whether a plugin can run it.
     open_to_plugins: bool,
     run: Run,
+    /// See [`Command::off_page`].
+    fallback: Option<TargetHandler>,
 }
 
 impl Command {
@@ -299,6 +300,7 @@ impl Command {
             when: Rc::new(|state, _| !state.palette_open),
             open_to_plugins: false,
             run,
+            fallback: None,
         }
     }
 
@@ -329,6 +331,13 @@ impl Command {
     /// before the page opens.
     fn on_page(id: CommandId, target: PageTarget) -> Self {
         Self::from_run(id, Cow::Borrowed(""), Run::Page(target)).section(Section::Page)
+    }
+
+    /// Lets a caller name the target of a page command while no page on screen has it. `run` judges
+    /// by the state of the app, because a hidden window keeps the page of its last render.
+    fn off_page(mut self, run: impl Fn(&mut AppState, &str, &mut Tx) -> bool + 'static) -> Self {
+        self.fallback = Some(Rc::new(run));
+        self
     }
 
     /// Limits the command to these items.
@@ -504,25 +513,6 @@ impl Commands {
         self.keymap.rebuild(&self.registered);
     }
 
-    /// Applies the `keymap` object of `config.json` over the default chords and the bindings from
-    /// code. Returns the entries that no command could make valid. [`Self::unresolved`] names the
-    /// others that have no effect.
-    pub fn set_keymap(&mut self, config: &Value) -> Vec<SkippedBinding> {
-        self.keymap.configure(config, &self.registered)
-    }
-
-    /// The operator's bindings that don't fit the commands registered now. Each starts to work
-    /// when a command that fits it is registered.
-    pub fn unresolved(&self) -> Vec<SkippedBinding> {
-        self.keymap.unresolved(&self.registered)
-    }
-
-    /// The bindings from code and the default chords that have no effect, and that the operator
-    /// didn't override.
-    pub fn unresolved_in_code(&self) -> Vec<SkippedBinding> {
-        self.keymap.unresolved_in_code(&self.registered)
-    }
-
     /// The commands that `ev` can run, in the order to try them, and the chord that matched.
     fn resolve(&self, ev: &KeyEvent, tx: &Tx) -> Option<(Chord, &[CommandCall])> {
         self.keymap.resolve(ev, tx)
@@ -564,7 +554,14 @@ impl Commands {
                 let (run, target) = (run.clone(), call.target.clone()?);
                 Some(Rc::new(move |s, tx| run(s, &target, tx)))
             }
-            Run::Page(_) => page::handler(&page, call, dialog),
+            Run::Page(_) => match page::supplied(&page, call, dialog) {
+                Supplied::Ready(run) => Some(run),
+                Supplied::Blocked if state.draws_window() => None,
+                Supplied::Blocked | Supplied::Missing => {
+                    let (run, target) = (command.fallback.clone()?, call.target.clone()?);
+                    Some(Rc::new(move |s, tx| run(s, &target, tx)))
+                }
+            },
         }
     }
 

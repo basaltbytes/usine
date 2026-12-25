@@ -7,7 +7,7 @@ import { entityKey } from "~/features/configuration/lib/entities";
 import { accessOf, adminGrants } from "~/lib/testing/access";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { configurationQuery } from "~/lib/configuration/queries";
-import { Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceScope, PermissionGrant } from "@usine/core/access";
 import { AccessContext } from "~/lib/permissions";
 import { ProjectDetail } from "~/features/configuration/components/projects/detail";
@@ -465,7 +465,7 @@ describe("Settings page", () => {
                 supervisor: {
                   harness: Harness.make("claude"),
                   model: ModelId.make("claude-sonnet-5-5"),
-                  effort: "medium",
+                  effort: Effort.make("medium"),
                   ownTools: null,
                   unavailable:
                     "Supervisor sessions run in a container, and Podman or Docker isn't installed on the orchestrator host",
@@ -499,7 +499,7 @@ describe("Settings page", () => {
                 supervisor: {
                   harness: Harness.make("codex"),
                   model: ModelId.make("gpt-6-astra"),
-                  effort: "medium",
+                  effort: Effort.make("medium"),
                   ownTools,
                   unavailable: null,
                 },
@@ -596,15 +596,6 @@ describe("Settings page", () => {
   });
 });
 
-/** Returns the markup of the select labeled `label`, from its label to its closing tag. */
-const selectLabeled = (markup: string, label: string): string => {
-  const start = markup.indexOf(`>${label}</label>`);
-  assert.isAtLeast(start, 0, `the form has a ${label} field`);
-  const end = markup.indexOf("</select>", start);
-  assert.isAtLeast(end, 0, `the ${label} field is a select`);
-  return markup.slice(start, end);
-};
-
 /**
  * Returns the markup of the choice control labeled `label`, from its label to the end of the hidden
  * input that holds its value.
@@ -652,10 +643,7 @@ describe("Configuration forms", () => {
     assert.include(harness, ">Claude Code</span>");
     assert.include(harness, 'value="claude"');
     assert.include(inputLabeled(markup, "Supervisor model"), 'value="claude-sonnet-5-5"');
-    assert.include(
-      selectLabeled(markup, "Supervisor effort"),
-      '<option value="medium" selected="">',
-    );
+    assert.include(inputLabeled(markup, "Supervisor effort"), 'value="medium"');
     assert.include(text(markup), "The harness must serve usine tool sets.");
     assert.notInclude(text(markup), "own tools stay on", "Claude Code lists only its read tools");
 

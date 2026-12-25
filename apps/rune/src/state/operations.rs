@@ -336,6 +336,15 @@ mod tests {
         ));
         state.start_need_action(NeedAction::Retry("b".into()));
         assert!(rx.try_recv().is_err());
+
+        // An action without a run has no run that locks it.
+        assert!(state.start_need_action(NeedAction::Reset("ask".into())));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::ResetCycleBudget { .. })
+        ));
+        assert!(!state.start_need_action(NeedAction::Reset("ask".into())));
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]

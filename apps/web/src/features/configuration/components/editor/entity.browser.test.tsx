@@ -835,7 +835,6 @@ it("uses supported harnesses, accepts a custom model, and previews the edited Ma
     .poll(() => harnessField.element().querySelector("[data-slot=select-value]")?.textContent)
     .toBe("Claude Code");
   expect(harnessField.element().querySelector("[data-slot=brand-mark]")).not.toBeNull();
-  await page.getByRole("combobox", { name: "Effort", exact: true }).selectOptions("high");
   await page.getByRole("combobox", { name: "Model", exact: true }).fill("new-provider-model");
   await page
     .getByRole("textbox", { name: "Persona", exact: true })

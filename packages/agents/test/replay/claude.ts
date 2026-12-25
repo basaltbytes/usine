@@ -26,9 +26,6 @@ const Models = Schema.Array(
   Schema.Struct({
     value: Schema.String,
     resolvedModel: Schema.optionalKey(Schema.String),
-    supportsEffort: Schema.optionalKey(Schema.Boolean),
-    supportedEffortLevels: Schema.String.pipe(Schema.Array, Schema.optionalKey),
-    supportsThinkingOff: Schema.optionalKey(Schema.Boolean),
   }),
 );
 

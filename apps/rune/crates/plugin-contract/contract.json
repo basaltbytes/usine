@@ -432,7 +432,8 @@
     { "name": "inspector.agent", "closed": "not yet" },
     { "name": "inspector.worker", "closed": "not yet" },
     { "name": "overview", "closed": "not yet" },
-    { "name": "app_settings", "closed": "not yet" }
+    { "name": "app_settings", "closed": "not yet" },
+    { "name": "menu_bar", "closed": "not yet" }
   ],
   "manifest": [
     {

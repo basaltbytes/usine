@@ -72,6 +72,25 @@ impl Commands {
         }
         self.keymap.rebuild(&self.registered);
     }
+
+    /// Applies the `keymap` object of `config.json` over the default chords and the bindings from
+    /// code. Returns the entries that no command could make valid. [`Self::unresolved`] names the
+    /// others that have no effect.
+    pub fn set_keymap(&mut self, config: &Value) -> Vec<SkippedBinding> {
+        self.keymap.configure(config, &self.registered)
+    }
+
+    /// The operator's bindings that don't fit the commands registered now. Each starts to work
+    /// when a command that fits it is registered.
+    pub fn unresolved(&self) -> Vec<SkippedBinding> {
+        self.keymap.unresolved(&self.registered)
+    }
+
+    /// The bindings from code and the default chords that have no effect, and that the operator
+    /// didn't override.
+    pub fn unresolved_in_code(&self) -> Vec<SkippedBinding> {
+        self.keymap.unresolved_in_code(&self.registered)
+    }
 }
 
 pub(crate) fn json_type(value: &Value) -> &'static str {

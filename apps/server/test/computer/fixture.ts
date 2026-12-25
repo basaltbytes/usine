@@ -13,7 +13,7 @@ import { ReadyOverview } from "@usine/api/overview";
 import { LoadedInstance } from "@usine/config/instance";
 import { UsineConfig } from "@usine/config/factory";
 import { type PermissionGrant, ProjectScope } from "@usine/core/access";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { changeBusLayer } from "@usine/core/changes";
 import { ComputerId } from "@usine/core/computer";
 import { type ConversationId, defaultFormat, MessageBody } from "@usine/core/conversation";
@@ -71,7 +71,7 @@ export const laptopId = ComputerId.make("laptop");
 export const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-6-astra"),
-  effort: "medium",
+  effort: Effort.make("medium"),
 });
 export const alpha = ProjectScope.make({ project: ProjectId.make("alpha") });
 export const repository = RepositoryName.make("acme/demo");
