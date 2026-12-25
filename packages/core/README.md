@@ -74,7 +74,7 @@ Parent and child sessions record the resolved `pool` at launch. API-key sessions
 
 `AnswerWaiting` records when a session began waiting for background work. `AnswerWaitEnded` clears a wait that ends without a returned answer. `ReturnAnswer` asks the session to finish the wait as if the configured limit had passed.
 
-`SessionStarted.prompt` records the exact initial prompt sent to a child. It is `None` for parents and older transcripts.
+`SessionStarted.prompt` records the exact initial prompt sent to a child. It is `None` for parents and older transcripts. `SessionStarted.serverRestarted` is true when the session continues after a restart of the server that stopped its earlier process.
 
 ## Runs
 

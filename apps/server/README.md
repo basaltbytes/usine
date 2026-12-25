@@ -257,6 +257,8 @@ The Overview’s worker utilization uses stored configuration revisions to accou
 
 `test/computer/computer.test.ts` starts a server and a `usine computer` process with `test/fixtures/codex.mjs`, a Codex app-server that answers from the prompt. It covers a turn's events, usage, and place, a permission request, waiting, moving, a canceled turn, a killed process, another member's message, and a protocol mismatch. `link.test.ts` speaks for the computer over a real WebSocket, for the token checks and the limits, and `process.test.ts` for the instance.
 
+`test/lifecycle/server-restart.test.ts` runs an attempt with the server's shutdown, engine, SSH executor, coordinator, and process owner, a scripted Claude Code (`test/fixtures/restart-agent.mjs`), and an `ssh` that runs its commands on this machine. It stops the server with two signals or `SIGKILL` during a model turn, a foreground command, a background command, and between turns, starts it again, and checks that the same attempt and conversation push the work. It runs on Linux.
+
 ## Test storage
 
 Tests that pass a port to another process take it from the shared [test port helper](../../tooling/test/port.mts), never from a closed port-0 listener.
