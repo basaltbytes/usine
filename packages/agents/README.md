@@ -286,6 +286,8 @@ The durable attempt runtime supplies `ChildSessionLifecycle`. Detaching an attem
 
 An exited remote Claude Code or Codex process reopens its saved conversation through a replacement owner after confirming the old group stopped. The shared `/continuation` policy also applies to durable restart and Pi. Working children receive one instruction to inspect interrupted work before continuing, followed by unread operator messages. Held, paused, and idle children wait for guidance. Interrupted tool calls close with error results. A child can start at most three continuation turns within ten minutes; the fourth fails with `ContinuationLimitError`. The durable journal saves this history before sending input, so restart preserves the limit. Failed reopening returns an interrupted result and uses the existing child-session budget slot. If the native history confirms that the saved conversation is empty, the shared policy sends the original task as its first input: Codex reads the thread's turns, and OpenCode reads the session's user messages and inbox. A conversation with saved work receives the continuation instruction.
 
+If the lost Claude Code process ran a background command, the new process first reports it with an empty result that has `num_turns: 0` and the origin `task-notification`. The session skips that result and answers the continuation. An empty result of any other successful turn fails the session with `AgentResultError`: "The agent session ended without an answer".
+
 ## Outcome markers
 
 An unresolved blocker starts the final answer with `[usine:blocked]`, then details and incomplete work on that line or the next:

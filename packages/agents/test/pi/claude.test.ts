@@ -3034,6 +3034,67 @@ describe("Claude child backend", () => {
       }),
     );
 
+    // The resumed Claude Code first reports the background command that its lost process ran.
+    it.effect("answers after a resume that first reports the interrupted background command", () =>
+      Effect.gen(function* () {
+        const { outputs, layer, prompted, inputs } = yield* resumableSdk();
+        const models = (outputTokens: number) => ({
+          "claude-sonnet-4-6": { inputTokens: 0, outputTokens, cacheCreationInputTokens: 0 },
+        });
+        const turn = (id: string, outputTokens: number, content: ReadonlyArray<Schema.Json>) => ({
+          type: "assistant",
+          message: { id, usage: { input_tokens: 0, output_tokens: outputTokens }, content },
+        });
+        yield* Effect.gen(function* () {
+          const running = yield* (yield* ChildBackend).launch(
+            request(undefined, undefined, exitingHost(0)),
+          );
+          const transcript = yield* running.events.pipe(Stream.runCollect, Effect.forkChild);
+          const result = yield* Effect.forkChild(running.result);
+          yield* Deferred.await(prompted);
+          assert.strictEqual((yield* Queue.take(inputs)).message.content, request().prompt);
+          yield* Queue.offerAll(outputs[0]!, [
+            turn("before", 100, [
+              {
+                type: "tool_use",
+                id: "bash-1",
+                name: "Bash",
+                input: { command: "pnpm test", run_in_background: true },
+              },
+            ]),
+            gate,
+            lost,
+          ]);
+          assert.strictEqual((yield* Queue.take(inputs)).message.content, CONTINUATION_MESSAGE);
+          yield* Queue.offerAll(outputs.at(-1)!, [
+            {
+              type: "result",
+              subtype: "success",
+              result: "",
+              num_turns: 0,
+              origin: { kind: "task-notification" },
+              modelUsage: models(100),
+              model_usage_since_last_result: {},
+            },
+            { type: "system", subtype: "session_state_changed", state: "idle" },
+            turn("after", 7, [{ type: "text", text: "Pushed the branch." }]),
+            {
+              ...answered("Pushed the branch."),
+              num_turns: 1,
+              modelUsage: models(107),
+              model_usage_since_last_result: models(7),
+            },
+            { type: "system", subtype: "session_state_changed", state: "idle" },
+          ]);
+          assert.strictEqual((yield* Fiber.join(result)).message, "Pushed the branch.");
+          const tokens = (yield* Fiber.join(transcript)).flatMap((event) =>
+            event._tag === "SessionTokensUpdated" ? [event.totalTokens] : [],
+          );
+          assert.strictEqual(tokens.at(-1), 107, "one turn of 7 tokens after the restart");
+        }).pipe(Effect.provide(layer), Effect.scoped);
+      }),
+    );
+
     it.effect("ends the call in flight as interrupted when a remote process is lost", () =>
       Effect.gen(function* () {
         const { outputs, layer, prompted, inputs } = yield* resumableSdk();

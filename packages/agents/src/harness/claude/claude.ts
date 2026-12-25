@@ -51,6 +51,7 @@ import { SecureRandom } from "effect/crypto";
 import { ChildProcessSpawner } from "effect/process";
 import {
   type AgentCapacityError,
+  AgentResultError,
   HostLoginLock,
   ChildBackend,
   type InterruptedTool,
@@ -80,6 +81,7 @@ import {
   decodeCompletionUpdate,
   isAssistantMessage,
   isModelAnswer,
+  isTurnlessNotification,
   loginCheck,
   type LoginCheck,
   sessionEventsFrom,
@@ -737,6 +739,13 @@ const makeClaudeSessions = Effect.gen(function* () {
         const events = yield* sessionEventsFrom(message, session, inFlight, toolName);
         for (const event of events) yield* channel.emit(event);
         if (!Schema.is(ClaudeResultMessage)(message)) return;
+        if (isTurnlessNotification(message)) {
+          yield* Effect.logInfo(
+            "Claude reported ended background work without a turn; the session goes on",
+            { sessionId: session.id },
+          );
+          return;
+        }
         yield* conversation.turnStarted;
         yield* Ref.update(state, (current) => ({
           ...current,
@@ -778,7 +787,21 @@ const makeClaudeSessions = Effect.gen(function* () {
           });
           return;
         }
-        const answer = message.result.trim() || "Claude child session completed";
+        const answer = message.result.trim();
+        if (answer === "") {
+          yield* Effect.logWarning("Claude turn ended with an empty result; failing the session", {
+            sessionId: session.id,
+            turns: message.num_turns,
+            origin: message.origin?.kind,
+          });
+          yield* channel.fail(
+            AgentResultError.make({
+              sessionId: Option.some(session.id),
+              message: "The agent session ended without an answer",
+            }),
+          );
+          return;
+        }
         const { reportsSessionState } = yield* Ref.get(state);
         if (reportsSessionState) {
           yield* Ref.update(state, (current) => ({

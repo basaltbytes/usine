@@ -70,7 +70,22 @@ export const ClaudeResultMessage = Schema.Struct({
   stop_reason: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   /** The value of a turn with an output format, as its `StructuredOutput` tool received it. */
   structured_output: Schema.optionalKey(Schema.Json),
+  /** The model turns that the result covers. */
+  num_turns: Schema.optionalKey(Schema.Finite),
+  /** What started the result's turn, such as `task-notification` for ended background work. */
+  origin: Schema.Struct({ kind: Schema.String }).pipe(Schema.NullOr, Schema.optionalKey),
 });
+
+/**
+ * Returns whether `result` only reports ended background work, without a model turn. Claude Code
+ * sends such a result when it resumes a session whose background command its lost process ran.
+ */
+export const isTurnlessNotification = (result: typeof ClaudeResultMessage.Type): boolean =>
+  result.subtype === "success" &&
+  result.is_error !== true &&
+  result.num_turns === 0 &&
+  result.origin?.kind === "task-notification";
+
 const ClaudeBackgroundTasks = Schema.Struct({
   type: Schema.Literal("system"),
   subtype: Schema.Literal("background_tasks_changed"),
@@ -152,7 +167,7 @@ export interface ClaudeSignal {
  * Claude names the messages that a frame consumed in `user_message_uuids`: the first assistant
  * frame of a turn names the messages that started it, and a result names every message that the
  * turn folded in. A successful result without names counts the messages still queued in
- * `queued_turn_count`, each of which starts a turn of its own.
+ * `queued_turn_count`, each of which starts a turn of its own. A result without a turn read none.
  */
 export const claudeReceipts = ({ message, betweenTurns }: ClaudeSignal): ReadonlyArray<Receipt> => {
   const named = Option.map(
@@ -166,6 +181,7 @@ export const claudeReceipts = ({ message, betweenTurns }: ClaudeSignal): Readonl
         Receipt.ById({ ids, at: "now", opensTurn: betweenTurns && isAssistantMessage(message) }),
       ],
     });
+  if (isTurnlessNotification(message)) return [];
   const queued =
     message.subtype === "success" && message.result !== undefined
       ? message.queued_turn_count
