@@ -451,7 +451,7 @@ fn yaml_mode_panel(
     }
 
     panel = panel.child(
-        CodeEditor::new(&state.loops_ui.yaml_edit)
+        CodeEditor::new(state.loops_ui.shown_yaml())
             .language("yaml")
             .syntax_theme(syntax_theme(theme))
             .line_numbers(true)
@@ -459,7 +459,7 @@ fn yaml_mode_panel(
             .height(440.0)
             .read_only(!editable)
             .scroll_bar_styled(theme.scroll_bar())
-            .on_edit(|s: &mut AppState| &mut s.loops_ui.yaml_edit)
+            .on_edit(|s: &mut AppState| s.loops_ui.shown_yaml_mut())
             .build(&theme.detail_kit())
             .key("drawer-yaml-editor"),
     );

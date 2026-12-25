@@ -70,10 +70,12 @@ fn can_create_loop(state: &AppState, project_id: &str) -> bool {
         .is_some_and(|can| can.create_entity.loop_entity.allowed)
 }
 
-/// Closes each open form whose change the member can no longer make.
-pub(crate) fn close_refused_forms(state: &mut AppState) {
+/// Closes each open form whose change the member can no longer make, and shows a member who can only
+/// read the current YAML of the open loop.
+pub(crate) fn follow_access(state: &mut AppState) {
     if !state.loops_ui.can_edit() {
         state.loops_ui.close_editors();
+        state.loops_ui.show_current_yaml();
     }
     if state.loops_ui.new_loop.is_some() {
         let project = state.loops_ui.project.as_deref();

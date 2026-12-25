@@ -1,6 +1,6 @@
 //! The Loops page of a member who can read a project but can't change its loops.
 
-use rune::{Key, KeyEvent, Runtime};
+use rune::{Key, KeyEvent, Mods, Runtime};
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::{
@@ -390,6 +390,147 @@ fn next_revision(rt: &Runtime<AppState>, prompt: &str) -> ConfigurationEntityVie
     entity
 }
 
+fn command_key(rt: &mut Runtime<AppState>, key: char) {
+    rt.key(KeyEvent {
+        key: Key::Command(key),
+        mods: Mods {
+            cmd: true,
+            ..Mods::default()
+        },
+    });
+}
+
+fn open_yaml(rt: &mut Runtime<AppState>) {
+    click_key(rt, "drawer-mode-seg/segment1");
+    refresh(rt);
+    click_key(rt, "drawer-yaml-editor");
+}
+
+fn yaml_tab(rt: &Runtime<AppState>) -> &str {
+    &rt.state.loops_ui.shown_yaml().text
+}
+
+/// Saves the YAML and returns the revision, the original text, and the text that the command names.
+fn save_yaml(
+    rt: &mut Runtime<AppState>,
+    rx: &mut UnboundedReceiver<AppCommand>,
+) -> Option<(u64, String, String)> {
+    while rx.try_recv().is_ok() {}
+    click_key(rt, "loops-save-btn");
+    refresh(rt);
+    std::iter::from_fn(|| rx.try_recv().ok()).find_map(|command| match command {
+        AppCommand::SaveLoopText {
+            expected,
+            original_text,
+            text,
+            ..
+        } => Some((expected, original_text, text)),
+        _ => None,
+    })
+}
+
+/// Catches a **YAML** tab that is empty, or shows the loop that was open before, for a viewer.
+#[test]
+fn a_viewer_reads_the_yaml_of_each_loop_that_they_open() {
+    let (mut rt, _rx) = build_loops_runtime("loops-read-only");
+    for id in [ID, REVIEW] {
+        open_loop_drawer(&mut rt.state, id);
+        refresh(&mut rt);
+        open_yaml(&mut rt);
+        let text = &rt.state.loops_ui.stored_loops[id].0.text;
+        assert_eq!(yaml_tab(&rt), text, "{id}");
+    }
+}
+
+/// Catches a member's reversal of an edit that is lost because they can only read when the server's
+/// text of the edit arrives, before the reply to the save.
+#[test]
+fn an_edit_undone_during_its_save_comes_back_with_access() {
+    for pastes in [false, true] {
+        for fails in [false, true] {
+            for old_read_first in [None, Some(false), Some(true)] {
+                let case = format!("{pastes}, {fails}, {old_read_first:?}");
+                let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+                let allowed = project_entity(&rt.state);
+                let refused = (!fails).then(|| denied(&rt));
+                let old = implement(&rt);
+                open_yaml(&mut rt);
+                rt.paste("# allow a retry");
+                refresh(&mut rt);
+                let sent = yaml_tab(&rt).to_owned();
+                let save = save_yaml(&mut rt, &mut rx);
+                assert_eq!(save, Some((old.number, old.text.clone(), sent.clone())));
+
+                click_key(&mut rt, "drawer-yaml-editor");
+                if pastes {
+                    command_key(&mut rt, 'a');
+                    rt.paste(&old.text);
+                } else {
+                    command_key(&mut rt, 'z');
+                }
+                refresh(&mut rt);
+                assert_eq!(yaml_tab(&rt), old.text, "{case}");
+                if let Some(can_edit) = old_read_first {
+                    let project = can_edit.then(|| allowed.clone());
+                    read(&mut rt, project, old.clone());
+                }
+
+                // The server formats the text that it stores.
+                let stored = next_revision(&rt, "Allow a retry.");
+                read(&mut rt, refused, stored.clone());
+                assert_eq!(yaml_tab(&rt), stored.text, "{case}");
+                assert!(!rt.state.loops_ui.has_unsaved_changes(), "{case}");
+                let reply = BackendEvent::LoopTextSaved {
+                    project: "core".into(),
+                    name: ID.into(),
+                    revision: stored.number,
+                    text: sent,
+                };
+                apply(&mut rt, reply);
+                assert_eq!(yaml_tab(&rt), stored.text, "{case}");
+
+                read(&mut rt, Some(allowed), stored.clone());
+                assert_eq!(yaml_tab(&rt), old.text, "{case}");
+                let save = save_yaml(&mut rt, &mut rx);
+                assert_eq!(save, Some((stored.number, stored.text, old.text)), "{case}");
+            }
+        }
+    }
+}
+
+/// Catches an edit that the member undid without saving, and that hides the current YAML from them
+/// or has to be discarded once they can only read.
+#[test]
+fn an_undone_edit_is_no_edit_of_a_viewer() {
+    for pastes in [false, true] {
+        let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+        let allowed = project_entity(&rt.state);
+        let old = implement(&rt);
+        open_yaml(&mut rt);
+        rt.key(KeyEvent::from(Key::Text("x".into())));
+        refresh(&mut rt);
+        assert!(rt.state.loops_ui.has_unsaved_changes());
+        if pastes {
+            command_key(&mut rt, 'a');
+            rt.paste(&old.text);
+        } else {
+            command_key(&mut rt, 'z');
+        }
+        refresh(&mut rt);
+        assert!(!rt.state.loops_ui.has_unsaved_changes());
+
+        let entity = next_revision(&rt, "Add tests.");
+        read(&mut rt, Some(allowed), entity.clone());
+        let refused = denied(&rt);
+        read(&mut rt, Some(refused), entity.clone());
+        assert_eq!(yaml_tab(&rt), entity.text, "{pastes}");
+        click_key(&mut rt, "loops-view-switch/segment1");
+        refresh(&mut rt);
+        assert!(rt.find("leave-guard-discard-btn").is_none(), "{pastes}");
+        assert!(rt.find("loops-list-view").is_some(), "{pastes}");
+    }
+}
+
 /// Catches a new revision that a viewer has to discard as an edit of their own, also when the read
 /// that delivers it changes what the member can do.
 #[test]
@@ -407,7 +548,7 @@ fn a_new_revision_of_the_yaml_is_no_edit_of_a_viewer() {
         let entity = next_revision(&rt, "Add tests.");
         let text = entity.text.clone();
         read(&mut rt, Some(project), entity);
-        assert_eq!(rt.state.loops_ui.yaml_edit.text, text, "{scene}");
+        assert_eq!(yaml_tab(&rt), text, "{scene}");
 
         click_key(&mut rt, "loops-view-switch/segment1");
         refresh(&mut rt);
@@ -433,11 +574,11 @@ fn a_form_draft_is_saved_without_the_yaml_that_a_viewer_read() {
         read(&mut rt, Some(denied.clone()), entity.clone());
         click_key(&mut rt, "drawer-mode-seg/segment1");
         refresh(&mut rt);
-        assert_eq!(rt.state.loops_ui.yaml_edit.text, entity.text);
+        assert_eq!(yaml_tab(&rt), entity.text);
 
         let entity = next_revision(&rt, "Add tests.");
         read(&mut rt, Some(denied), entity.clone());
-        assert_eq!(rt.state.loops_ui.yaml_edit.text, entity.text);
+        assert_eq!(yaml_tab(&rt), entity.text);
         assert!(rt.state.loops_ui.drafts.loops.contains_key(ID));
 
         read(&mut rt, Some(allowed), entity);
@@ -478,13 +619,13 @@ fn losing_access_on_a_reload_shows_the_current_yaml() {
         };
         apply(&mut rt, ended);
         assert!(!rt.state.loops_ui.can_edit());
-        assert_eq!(rt.state.loops_ui.yaml_edit.text, entity.text, "{fails}");
+        assert_eq!(yaml_tab(&rt), entity.text, "{fails}");
         assert!(!rt.state.loops_ui.has_unsaved_changes(), "{fails}");
     }
 }
 
-/// Catches the answer to a form save that turns the YAML of a member who lost access meanwhile into
-/// an edit, which later revisions don't replace.
+/// Catches the answer to a form save that brings back the YAML from before the save, at once or when
+/// the drawer opens again, for a member who lost access meanwhile.
 #[test]
 fn a_form_save_that_ends_after_access_leaves_no_yaml_edit() {
     let (mut rt, _rx) = build_loops_runtime("loops-drawer");
@@ -507,12 +648,21 @@ fn a_form_save_that_ends_after_access_leaves_no_yaml_edit() {
     apply(&mut rt, finished);
     click_key(&mut rt, "drawer-mode-seg/segment1");
     refresh(&mut rt);
-    assert_eq!(rt.state.loops_ui.yaml_edit.text, saved.text);
+    assert_eq!(yaml_tab(&rt), saved.text);
     assert!(!rt.state.loops_ui.has_unsaved_changes());
+
+    open_loop_drawer(&mut rt.state, ID);
+    refresh(&mut rt);
+    assert!(rt.find("flow-loop-drawer").is_none());
+    open_loop_drawer(&mut rt.state, ID);
+    refresh(&mut rt);
+    click_key(&mut rt, "drawer-mode-seg/segment1");
+    refresh(&mut rt);
+    assert_eq!(yaml_tab(&rt), saved.text);
 
     let next = next_revision(&rt, "Add tests.");
     read(&mut rt, Some(denied), next.clone());
-    assert_eq!(rt.state.loops_ui.yaml_edit.text, next.text);
+    assert_eq!(yaml_tab(&rt), next.text);
 }
 
 /// Catches unsaved YAML that a later read drops because the member lost access in between, also when
@@ -533,13 +683,13 @@ fn losing_access_keeps_unsaved_yaml() {
             click_key(&mut rt, "drawer-mode-seg/segment0");
             refresh(&mut rt);
         }
-        let edited = rt.state.loops_ui.yaml_edit.text.clone();
+        let edited = yaml_tab(&rt).to_owned();
         assert!(edited.contains("# Mine"));
         for prompt in ["Add tests.", "Add more tests."] {
             let entity = next_revision(&rt, prompt);
             read(&mut rt, None, entity);
             assert!(!rt.state.loops_ui.can_edit());
-            assert_eq!(rt.state.loops_ui.yaml_edit.text, edited, "{prompt}");
+            assert_eq!(yaml_tab(&rt), edited, "{prompt}");
         }
     }
 }

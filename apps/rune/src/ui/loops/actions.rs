@@ -15,7 +15,7 @@ use crate::ui::loops::fields::priority_text;
 use crate::ui::loops::state::{
     ApprovalMode, DRAWER_WIDTH, DrawerEditorMode, LabelFormState, LoopsUiState, LoopsViewMode,
     NewLoopModalState, PendingLeave, PreviewModalState, REVEAL_MARGIN, ZOOM_MAX, ZOOM_MIN,
-    ZOOM_STEP,
+    ZOOM_STEP, is_touched,
 };
 
 impl LoopsUiState {
@@ -27,26 +27,36 @@ impl LoopsUiState {
         Some((stored.number, &stored.text))
     }
 
+    /// Returns whether the **YAML** tab shows an edit that leaving the page would discard.
     pub fn is_yaml_dirty(&self) -> bool {
-        self.drawer_mode == DrawerEditorMode::Yaml && self.has_yaml_edits()
+        self.yaml_tab_differs() && !self.shows_viewed_yaml()
     }
 
-    /// Returns whether the drawer's YAML differs from the loop's, also while the form shows. For a
-    /// member who can only read, text that nobody typed in is an old revision, not an edit.
-    pub(super) fn has_yaml_edits(&self) -> bool {
-        (self.can_edit() || self.yaml_edit.has_history())
+    /// Returns whether the **YAML** tab is open and its editor's text isn't the loop's.
+    pub(super) fn yaml_tab_differs(&self) -> bool {
+        self.drawer_mode == DrawerEditorMode::Yaml
             && self
-                .drawer_loop
-                .as_deref()
-                .and_then(|id| self.yaml_base(id))
-                .is_some_and(|(_, text)| self.yaml_edit.text != text)
+                .drawer_yaml()
+                .is_some_and(|text| self.yaml_edit.text != text)
     }
 
-    /// Replaces the drawer's YAML with the loop's, and leaves the form as it is.
+    /// Returns the current YAML of the drawer's loop.
+    pub(super) fn drawer_yaml(&self) -> Option<&str> {
+        let (_, text) = self.yaml_base(self.drawer_loop.as_deref()?)?;
+        Some(text)
+    }
+
+    /// Replaces the drawer's YAML with the loop's, and leaves the form as it is. The same text still
+    /// counts as edited if the member typed in it: it can be an edit undone during its save.
     pub(super) fn sync_yaml_buffer(&mut self, loop_id: &str) {
-        if let Some((_, text)) = self.yaml_base(loop_id) {
-            self.yaml_edit = TextEdit::new(text.to_owned());
+        let Some((_, text)) = self.yaml_base(loop_id) else {
+            return;
+        };
+        let mut yaml = TextEdit::new(text.to_owned());
+        if yaml.text == self.yaml_edit.text && is_touched(&self.yaml_edit) {
+            yaml.mark_edited();
         }
+        self.yaml_edit = yaml;
     }
 
     pub fn handle_loop_text_saved(
@@ -129,6 +139,7 @@ impl LoopsUiState {
         self.drawer_overlay = None;
         self.trigger_add_picker = None;
         self.sync_yaml_buffer(loop_id);
+        self.show_current_yaml();
     }
 
     // -----------------------------------------------------------------------

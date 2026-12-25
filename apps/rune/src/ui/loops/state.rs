@@ -129,6 +129,7 @@ mod access;
 mod approval;
 mod hover;
 pub use access::LoopsAccess;
+pub(in crate::ui::loops) use access::is_touched;
 pub use approval::ApprovalMode;
 pub use hover::LoopsLiveHover;
 
@@ -179,6 +180,8 @@ pub struct LoopsUiState {
     pub condition_edit: TextEdit,
     pub prompt_edit: TextEdit,
     pub yaml_edit: TextEdit,
+    /// The loop's current YAML, for a member who can only read it.
+    pub(super) viewed_yaml: TextEdit,
     // The PUT returns only the revision. The project refresh supplies the parsed form.
     pub(super) saved_yaml: HashMap<String, (u64, String)>,
     pub approval_cel_edit: TextEdit,
@@ -254,6 +257,7 @@ impl Default for LoopsUiState {
             condition_edit: TextEdit::default(),
             prompt_edit: TextEdit::default(),
             yaml_edit: TextEdit::default(),
+            viewed_yaml: TextEdit::default(),
             saved_yaml: HashMap::new(),
             approval_cel_edit: TextEdit::default(),
             check_edit: TextEdit::default(),
@@ -364,10 +368,8 @@ impl LoopsUiState {
         self.entities_hydrated = true;
         self.sync_from_configuration(config);
 
-        let was_viewed = self.shows_viewed_yaml();
+        let could_edit = self.can_edit();
         self.access = LoopsAccess::of(project_entity.as_ref());
-        // YAML that the member only read follows the new revision, and isn't an unsaved edit.
-        let viewed_yaml = was_viewed || self.shows_viewed_yaml();
         if let Some(proj_ent) = project_entity {
             if let Some(lanes) = read_lanes(&proj_ent.value) {
                 self.stored_lanes = lanes;
@@ -398,6 +400,9 @@ impl LoopsUiState {
         }
         self.stored_loops = next_loops;
 
+        if !could_edit || !self.can_edit() {
+            self.sync_untouched_yaml();
+        }
         if let Some(open_id) = self.drawer_loop.clone() {
             if !self.stored_loops.contains_key(&open_id) {
                 self.drawer_loop = None;
@@ -408,11 +413,7 @@ impl LoopsUiState {
                 if matches!(&self.selected, Some(Focus::Loop(sel)) if sel == &open_id) {
                     self.selected = None;
                 }
-            } else if self.drafts.loops.contains_key(&open_id) {
-                if viewed_yaml {
-                    self.sync_yaml_buffer(&open_id);
-                }
-            } else if viewed_yaml || !self.is_yaml_dirty() {
+            } else if !self.drafts.loops.contains_key(&open_id) && !self.yaml_tab_differs() {
                 self.sync_drawer_buffers(&open_id);
             }
         }
@@ -457,7 +458,6 @@ impl LoopsUiState {
             }
             "project" => {
                 self.access = LoopsAccess::of(Some(&entity));
-                self.show_current_yaml();
                 if let Some(lanes) = read_lanes(&entity.value) {
                     self.stored_lanes = lanes;
                 }
@@ -581,6 +581,7 @@ impl LoopsUiState {
                 self.head_number = self.head_number.max(revision);
                 if let Some(loop_id) = res.id.strip_prefix("loop:")
                     && let Some(draft) = self.drafts.loops.get(loop_id)
+                    && !self.viewer_has_read(loop_id, revision)
                 {
                     let mut updated_stored = draft.stored.clone();
                     updated_stored.value = draft.value.clone();
