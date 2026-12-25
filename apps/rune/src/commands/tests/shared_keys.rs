@@ -597,7 +597,10 @@ fn reviewed_diff(keymap: Value) -> (Runtime<AppState>, Sent) {
 
 fn sends_comments(sent: &mut Sent) -> bool {
     let mut sent = sent_commands(sent).into_iter();
-    sent.any(|command| matches!(command, AppCommand::Intervene { .. }))
+    sent.any(|command| {
+        matches!(command, AppCommand::SendReview(send)
+            if matches!(send.message, AppCommand::Intervene { .. }))
+    })
 }
 
 fn saves(sent: &mut Sent) -> bool {
