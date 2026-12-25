@@ -19,6 +19,7 @@ use super::{
     upgrade_compare_url,
 };
 use crate::state::{AppState, Destination, Route};
+use crate::ui::tests_layout::mount_scene;
 
 fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
     let mut out = Vec::new();
@@ -519,6 +520,30 @@ fn instance_settings_provider_actions_cancel_upgrade_and_non_admin_hiding() {
     assert!(rt.find("instance-providers-refresh").is_none());
     assert!(rt.find("instance-upgrade-refresh").is_none());
     assert!(rt.find("instance-runtime-status-body").is_some());
+}
+
+/// Catches a switch that only the pointer or only one of the two keys moves.
+#[test]
+fn space_and_enter_move_the_supervisor_switch() {
+    let switch = "instance-supervisor-enabled";
+    let (mut rt, _rx) = mount_scene("instance-settings", (1360.0, 860.0), |_| {});
+    let mut stops = 0;
+    while rt.presented_focus_key() != Some(switch) {
+        assert!(stops < 100, "Tab doesn't reach the switch");
+        rt.key(KeyEvent::from(Key::Tab));
+        rt.frame(1.0 / 60.0);
+        stops += 1;
+    }
+    let supervised = |rt: &Runtime<AppState>| {
+        let settings = &rt.state.entity_editor.form_value["settings"];
+        settings["supervisor"].is_object()
+    };
+    let before = supervised(&rt);
+    for (key, on) in [(Key::Text(" ".to_owned()), !before), (Key::Enter, before)] {
+        rt.key(KeyEvent::from(key.clone()));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(supervised(&rt), on, "{key:?}");
+    }
 }
 
 #[test]

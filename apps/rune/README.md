@@ -124,7 +124,7 @@ Give a detail that the operator reads, such as a time, a count, or a line number
 
 Use `ui::components::page_header` for the page heading, optional mark, metadata, and actions. Use `page_scroll` for scrolling pages and `page_frame` for fixed headers. Every non-split page uses the available content width and places navigation tabs directly below the heading. The headless tests in `src/ui/tests_design.rs` and its submodules check the registered scenes at 1360 × 860 and 960 × 620, stationary settings tabs, and rendering in every theme.
 
-Use `page_tabs` and `page_tab` for underlined page navigation. Build `SegmentedControl` with `theme.segmented_kit()` for view switches. Use theme text styles and `ControlSize::Small` for compact buttons. Page frames use 24 points of horizontal padding and 20 points of vertical padding and section spacing. Use `standard_card` or `nested_standard_card` for full-width columns with 16 points of padding and 12 points between children.
+Use `page_tabs` and `page_tab` for underlined page navigation. Build `SegmentedControl` with `theme.segmented_kit()` for view switches. Use `ui::components::Switch` for a setting that is on or off, and pass the text of its label as the name for screen readers. Clippy rejects `rune_kit::Switch` in a view, and `scripts/ci/rune-controls.mjs` rejects a view that sets the role `switch`, `tab`, or `tablist` itself. Use theme text styles and `ControlSize::Small` for compact buttons. Page frames use 24 points of horizontal padding and 20 points of vertical padding and section spacing. Use `standard_card` or `nested_standard_card` for full-width columns with 16 points of padding and 12 points between children.
 
 For custom layouts, use `panel_card` for cards, `surface_card` for nested surfaces, and `overlay_surface` for floating panels. Pass a row or column to the builder and set the spacing on the result. Mount kit dialogs and popovers with `ThemedOverlay::mount`. Dialogs are 520 points wide. Use `theme.kit.radius.md` for inputs, `xs` or `RADIUS_XXS` for small marks, and 999 for pills and circles.
 
@@ -184,6 +184,7 @@ cargo clippy --locked --manifest-path apps/rune/Cargo.toml --workspace --all-tar
 node scripts/ci/rune-core-dependencies.mjs
 node scripts/ci/rust-file-size.mjs
 node scripts/ci/rune-radii.mjs
+node scripts/ci/rune-controls.mjs
 node scripts/ci/rust-module-shape.mjs
 cargo deny --manifest-path apps/rune/Cargo.toml --locked check licenses bans sources
 cargo nextest run --locked --manifest-path apps/rune/Cargo.toml --workspace

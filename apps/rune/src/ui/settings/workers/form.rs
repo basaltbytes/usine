@@ -16,9 +16,10 @@ use super::serialize::{
 };
 use crate::state::AppState;
 use crate::theme::UsineTheme;
+use crate::ui::components::Switch;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    FormSection, choice_pills, fact_row, field_block, field_problem, field_row, toggle_switch,
+    FormSection, choice_pills, fact_row, field_block, field_problem, field_row,
 };
 
 /// The form for a new worker, which has no inspector yet.
@@ -115,11 +116,9 @@ pub(super) fn worker_form_sections(
         field_row(
             "Paused",
             None,
-            toggle_switch(
-                &format!("worker-paused-{safe_w}"),
-                paused,
-                busy,
-                move |s: &mut AppState| {
+            Switch::new("Paused", paused)
+                .disabled(busy)
+                .on_toggle(move |s: &mut AppState| {
                     let cur = s
                         .entity_editor
                         .form_value
@@ -133,9 +132,9 @@ pub(super) fn worker_form_sections(
                         obj.insert("paused".to_owned(), Value::Bool(true));
                     }
                     s.entity_editor.changed();
-                },
-                theme,
-            ),
+                })
+                .build(theme)
+                .key(format!("worker-paused-{safe_w}")),
             theme,
         ),
     ]);
@@ -346,13 +345,12 @@ pub(super) fn worker_form_sections(
         ));
 
         // Optional gateway
+        let gateway_title = "Credential gateway (optional)";
         let gw_enabled = ed.form_value.get("gateway").is_some_and(Value::is_object);
         let w_gw = worker_name.to_owned();
-        let gw_toggle = toggle_switch(
-            &format!("worker-gateway-toggle-{safe_w}"),
-            gw_enabled,
-            busy,
-            move |s: &mut AppState| {
+        let gw_toggle = Switch::new(gateway_title, gw_enabled)
+            .disabled(busy)
+            .on_toggle(move |s: &mut AppState| {
                 let cur = s
                     .entity_editor
                     .form_value
@@ -369,9 +367,9 @@ pub(super) fn worker_form_sections(
                     !k.starts_with("worker.gateway.") && !k.starts_with("worker.tailnet.")
                 });
                 s.entity_editor.changed();
-            },
-            theme,
-        );
+            })
+            .build(theme)
+            .key(format!("worker-gateway-toggle-{safe_w}"));
 
         let gateway = gw_enabled.then(|| {
             let gw_prov_key = "worker.gateway.llm_providers".to_owned();
@@ -535,7 +533,7 @@ pub(super) fn worker_form_sections(
                 ))
         });
         sections.push(
-            FormSection::new("Credential gateway (optional)", gateway.into_iter().collect())
+            FormSection::new(gateway_title, gateway.into_iter().collect())
                 .empty_card("Disabled — attempts use direct credentials on the worker.")
                 .note("Proxy GitHub and LLM credentials over a private network so secrets never enter attempts.")
                 .action(gw_toggle),

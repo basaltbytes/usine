@@ -2,6 +2,7 @@
 
 mod settings_tabs;
 mod surfaces;
+mod switches;
 mod syntax;
 
 use std::collections::BTreeMap;
@@ -841,7 +842,9 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
                 let kit_scroll_bar = ["-menu/", "app-theme-content/"].into_iter().any(in_list);
                 if (el.fill.a > 0.0 || el.border_color.is_some())
                     && !kit_scroll_bar
-                    && ![0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 999.0].contains(&el.radius)
+                    // A pill or a circle has at least half of its shorter side.
+                    && el.radius < el.rect[2].min(el.rect[3]) / 2.0
+                    && ![0.0, 2.0, 4.0, 6.0, 8.0, 12.0].contains(&el.radius)
                 {
                     violations
                         .entry(format!("radius {}", el.radius))

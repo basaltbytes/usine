@@ -14,6 +14,7 @@ mod link_routing;
 mod page;
 mod pill;
 pub(crate) mod read;
+mod switch;
 mod table;
 mod tabs;
 mod toasts;
@@ -35,7 +36,7 @@ pub use cards::{
     loading_skeleton_row, nested_standard_card, overlay_surface, panel_card, standard_card,
     surface_card, titled_card, with_raised_shadow,
 };
-pub use controls::{choice_pills, reveal_current_option, toggle_switch, two_step_danger_button};
+pub use controls::{choice_pills, reveal_current_option, two_step_danger_button};
 pub use forms::{dialog_footer, fact_row, field_block, field_divider, field_row, filter_field};
 pub use gate::{gate_card, gate_header, gate_screen, gate_target_row};
 pub use header::page_heading;
@@ -49,6 +50,7 @@ pub use pill::{
     INSPECTOR_PILL_MAX_W, PILL_GAP, Pill, PillSize, dot_mark, external_pill, floating_pill,
     jump_pill, state_mark,
 };
+pub use switch::Switch;
 pub(crate) use table::{Column, DataTable, data_table};
 pub(crate) use tabs::{page_tab, page_tabs};
 pub use toasts::mount_toasts;

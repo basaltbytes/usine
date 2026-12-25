@@ -357,6 +357,8 @@ On a task, select **Result**, **Files**, **Issue**, or **Walkthrough** when avai
 
 Use the segmented controls to switch between **Flow** and **List** on **Loops**, choose a run drawer tab, or compare changes in **Unified** or **Split** view. In **History**, select a revision kind to filter the list. Scroll the control horizontally if the window is too narrow to show all kinds. In statistics, select **7d**, **30d**, or **all** to change the reporting period.
 
+A switch turns a setting on or off, and looks and works the same on every page. Click it, or press **Tab** to reach it and then **Space** or **Enter**. A screen reader reads the name of the setting and whether it is on.
+
 ## Change keyboard shortcuts
 
 To choose your own shortcuts, edit `usine-rune/config.json` under your platform's configuration directory. On macOS, the file is `~/Library/Application Support/usine-rune/config.json`. Add a `keymap` object that maps a shortcut to a command ID:

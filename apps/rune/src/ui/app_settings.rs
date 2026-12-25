@@ -3,7 +3,7 @@
 
 use rune::{Cursor, El, Tx, col, row, text};
 use rune_kit::{
-    Button, ButtonVariant, ControlSize, Dialog, Select, SelectAppearance, SelectOption, Switch,
+    Button, ButtonVariant, ControlSize, Dialog, Select, SelectAppearance, SelectOption,
 };
 
 use crate::commands::{CommandId, ids};
@@ -11,7 +11,7 @@ use crate::menu_bar::PLACE;
 use crate::slots::{Entry, SettingRow};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme};
-use crate::ui::components::{field_row, reveal_current_option};
+use crate::ui::components::{Switch, field_row, reveal_current_option};
 use crate::ui::shell;
 
 pub(crate) fn entries() -> Vec<Entry<SettingRow>> {
@@ -163,11 +163,9 @@ fn switch_row(label: &str, on: bool, command: CommandId, theme: &UsineTheme) -> 
     let toggle = move |s: &mut AppState, tx: &mut Tx| {
         s.run_command(command.clone(), tx);
     };
-    let switch = Switch::new(on)
-        .label(label)
-        .hide_label()
+    let switch = Switch::new(label, on)
         .on_toggle_tx(toggle.clone())
-        .build(&theme.kit)
+        .build(theme)
         // The dialog's close button comes first, and the dialog opens on its first control.
         .autofocus();
     let row = field_row(label, None, switch, theme)

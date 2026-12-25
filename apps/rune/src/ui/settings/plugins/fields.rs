@@ -6,8 +6,9 @@ use usine_rune_core::api::types::PluginManifestView;
 use super::detail::ensure_plugin_object;
 use crate::state::AppState;
 use crate::theme::UsineTheme;
+use crate::ui::components::Switch;
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::editor::{choice_pills, field_block, field_problem, toggle_switch};
+use crate::ui::settings::editor::{choice_pills, field_block, field_problem};
 
 fn resolve<'a>(schema: &'a Value, node: &'a Value) -> &'a Value {
     node["$ref"]
@@ -88,16 +89,16 @@ pub(super) fn append(
                     .or_else(|| node.get("default"))
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                toggle_switch(
-                    &id,
-                    checked,
-                    ed.is_writing(),
-                    move |s| {
+                Switch::new(label.as_str(), checked)
+                    .disabled(ed.is_writing())
+                    .on_toggle(move |s| {
                         ensure_plugin_object(s).insert(name.clone(), (!checked).into());
                         s.entity_editor.changed();
-                    },
-                    theme,
-                )
+                    })
+                    .build(theme)
+                    .key(id.clone())
+                    // The field is a column, which stretches what it holds.
+                    .self_start()
             } else {
                 let kind = shape["type"].as_str().unwrap_or("string");
                 if matches!(kind, "object" | "array") {

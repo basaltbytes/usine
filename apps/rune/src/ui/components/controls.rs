@@ -1,8 +1,8 @@
 use super::surface_card;
 use crate::state::AppState;
-use crate::theme::{UsineTheme, tone_border};
+use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;
-use rune::{Cursor, El, el, row, text};
+use rune::{Cursor, El, row, text};
 use rune_kit::headless::{content_key, select_option_key};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use std::rc::Rc;
@@ -56,61 +56,6 @@ pub fn two_step_danger_button(
                 .build(&theme.kit)
                 .key(format!("{safe_key}-confirm")),
         )
-}
-
-/// Native pill toggle switch (`36×20` track, crisp `16×16` circular thumb, accent when checked,
-/// `surface_hover` when off) for boolean settings.
-pub fn toggle_switch(
-    key: &str,
-    checked: bool,
-    disabled: bool,
-    on_toggle: impl Fn(&mut AppState) + 'static,
-    theme: &UsineTheme,
-) -> El {
-    let safe_key = sanitize_key_segment(key);
-    let track_fill = if checked {
-        theme.colors.accent
-    } else {
-        theme.colors.surface_hover
-    };
-    let track_border = if checked {
-        tone_border(theme.colors.accent)
-    } else {
-        theme.colors.border_input
-    };
-    let thumb_fill = if checked {
-        theme.colors.ink_on_accent
-    } else {
-        theme.colors.text
-    };
-    let thumb_x = if checked { 18.0 } else { 2.0 };
-
-    let mut switch = el()
-        .key(safe_key)
-        .role("switch")
-        .label(if checked { "On" } else { "Off" })
-        .size(36.0, 20.0)
-        .shrink_by(0.0)
-        .radius(999.0)
-        .fill(track_fill)
-        .border(1.0, track_border)
-        .child(
-            el().absolute(thumb_x, 2.0)
-                .size(16.0, 16.0)
-                .radius(999.0)
-                .fill(thumb_fill)
-                .a11y_hidden(),
-        );
-
-    if disabled {
-        switch = switch.opacity(0.45);
-    } else {
-        switch = switch
-            .cursor(Cursor::Pointer)
-            .focusable(true)
-            .on_press(on_toggle);
-    }
-    switch
 }
 
 type ChoiceSelectHandler = Rc<dyn Fn(&mut AppState, String)>;
