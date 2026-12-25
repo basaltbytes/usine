@@ -1,12 +1,14 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { AttemptId } from "@usine/core/attempt";
+import { InstanceId } from "@usine/core/instance";
 import { RepositoryName } from "@usine/core/repository";
 import { SshDestination } from "@usine/core/worker";
 import { completes, type StubParent } from "@usine/durable/testing";
 import { Deferred, Effect, Fiber, Option } from "effect";
 import { CheckoutRequest, Executor } from "../../../src/executor.ts";
 import { SshWorkers } from "../../../src/ssh/ssh.ts";
+import { DOCKER_SCOPE } from "../docker-scope.ts";
 import { temporaryDirectoryOf } from "../fake-containers.ts";
 import {
   ADDRESS,
@@ -25,7 +27,7 @@ import {
 
 describe("an attempt container's /tmp", () => {
   const CONTAINER = "usine-remote-run_execute_1";
-  const DIRECTORY = temporaryDirectoryOf(WORKER_ROOT, INSTANCE_ID, request.attemptId);
+  const DIRECTORY = temporaryDirectoryOf(WORKER_ROOT, DOCKER_SCOPE, request.attemptId);
   const sink = {
     append: () => Effect.void,
     salvage: () => Effect.void,
@@ -77,9 +79,13 @@ describe("an attempt container's /tmp", () => {
     "goes with the containers of an earlier process, or alone if its container is gone, but stays for another instance",
     () => {
       const machine = dockerMachine();
-      const otherInstance = "5d0c9a1e-2f4b-4e8a-b7c6-3a9d1e0f2b8c";
-      const crashedIn = (worker: string, instanceId: string) =>
-        temporaryDirectoryOf(`${ADDRESS.root}/workers/${worker}`, instanceId, "crashed");
+      const otherInstance = InstanceId.make("5d0c9a1e-2f4b-4e8a-b7c6-3a9d1e0f2b8c");
+      const crashedIn = (worker: string, instanceId: InstanceId) =>
+        temporaryDirectoryOf(
+          `${ADDRESS.root}/workers/${worker}`,
+          { ...DOCKER_SCOPE, instanceId },
+          "crashed",
+        );
       for (const [name, worker, instanceId] of [
         ["usine-crashed", WORKER, INSTANCE_ID],
         ["usine-of-a-removed-worker", "eu-gone", INSTANCE_ID],
@@ -105,7 +111,7 @@ describe("an attempt container's /tmp", () => {
       }
       // The earlier process stopped before it started the container or after it removed it.
       machine.state.temporaryDirectories.add(
-        `${WORKER_ROOT}/container-tmp/${INSTANCE_ID}/without-container`,
+        temporaryDirectoryOf(WORKER_ROOT, DOCKER_SCOPE, "without-container"),
       );
       return Effect.gen(function* () {
         yield* (yield* Executor).prepare(request);
@@ -204,7 +210,7 @@ describe("an attempt container's /tmp", () => {
         );
       assert(run !== undefined);
       const name = run[run.indexOf("--name") + 1] ?? "";
-      const directory = temporaryDirectoryOf(WORKER_ROOT, INSTANCE_ID, name);
+      const directory = temporaryDirectoryOf(WORKER_ROOT, DOCKER_SCOPE, name);
       const mounts = run.filter((word) => word.includes('"destination=/tmp"'));
       assert.lengthOf(mounts, 1);
       assert.include(mounts[0], `upperdir=${directory}/files,`);
@@ -229,7 +235,7 @@ describe("an attempt container's /tmp", () => {
         assert.isTrue(machine.state.containers.get(name)?.running);
         assert.deepStrictEqual(
           [...machine.state.temporaryDirectories],
-          [temporaryDirectoryOf(WORKER_ROOT, INSTANCE_ID, name)],
+          [temporaryDirectoryOf(WORKER_ROOT, DOCKER_SCOPE, name)],
         );
       }).pipe(Effect.scoped, Effect.provide(executorRuntime(machine, mintingProvider())));
     },

@@ -36,12 +36,16 @@ export const localShell = (environment: Readonly<Record<string, string>>) =>
     destination: "worker",
   });
 
-/** Returns the container operations on `shell` for a Worker directory in `directory`. */
+/**
+ * Returns the container operations on `shell` for a Worker directory in `directory`, by a process
+ * whose GitHub App is `instance`.
+ */
 export const localContainers = Effect.fnUntraced(function* (
   shell: RemoteShell,
   directory: string,
   runtime: ContainerRuntime,
   image: ContainerImage,
+  instance = INSTANCE,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const commands = yield* remoteCommandsFor;
@@ -49,7 +53,7 @@ export const localContainers = Effect.fnUntraced(function* (
   const workerDirectory = `${directory}/workers/${ADDRESS.name}`;
   const nameOf = (id: string) => `usine-tmp-test-${safeSegment(id)}`;
   const pathOf = (id: string, instanceId = INSTANCE_ID) =>
-    temporaryDirectoryOf(workerDirectory, instanceId, id);
+    temporaryDirectoryOf(workerDirectory, { instance, instanceId, runtime }, id);
   const settingsOf = (process: string, instanceId: InstanceId): ContainerSettings => ({
     process,
     runtime,
@@ -61,7 +65,7 @@ export const localContainers = Effect.fnUntraced(function* (
       pids: ContainerPids.make(128),
     }),
     shmSizeMib: ContainerScratchMib.make(256),
-    instance: INSTANCE,
+    instance,
     instanceId,
   });
   /** Starts the container `name` of a preflight for `process`. */
@@ -101,14 +105,14 @@ export const localContainers = Effect.fnUntraced(function* (
   });
   /** Runs the sweep of `INSTANCE_ID` by `process`. */
   const sweep = (process: string) =>
-    containers.sweep(
-      shell,
-      INSTANCE,
-      INSTANCE_ID,
-      ADDRESS.name,
-      workerDirectory,
-      new Set([process]),
-      runtime,
-    );
+    containers
+      .sweep(
+        shell,
+        { instance, instanceId: INSTANCE_ID, runtime },
+        ADDRESS.name,
+        workerDirectory,
+        new Set([process]),
+      )
+      .pipe(Effect.map(({ removed }) => removed));
   return { commands, containers, workerDirectory, nameOf, pathOf, start, startPreflight, sweep };
 });

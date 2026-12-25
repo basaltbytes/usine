@@ -24,6 +24,7 @@ import {
 import type { SshWorkerAddress } from "../../../src/ssh/model.ts";
 import { SshWorkers } from "../../../src/ssh/ssh.ts";
 import { attemptTag } from "../../../src/ssh/provisioner/model.ts";
+import { DOCKER_SCOPE } from "../docker-scope.ts";
 import { temporaryDirectoryOf } from "../fake-containers.ts";
 import { sharedHarnesses } from "../harnesses.ts";
 import { fakeMachine, INSTANCE, INSTANCE_ID, request, TEST_AGENT, WORKER } from "../support.ts";
@@ -296,6 +297,23 @@ it.live("retires a machine with a leftover container that no cleanup reported", 
   );
 });
 
+it.live("retires a machine with a /tmp directory of another container runtime", () => {
+  const machine = machineFixture();
+  const providers = fakeProviders();
+  return Effect.gen(function* () {
+    yield* releaseAfter(machine, {
+      afterEnd: () =>
+        machine.state.temporaryDirectories.add(
+          temporaryDirectoryOf(WORKER_DIRECTORY, { ...DOCKER_SCOPE, runtime: "podman" }, "earlier"),
+        ),
+    });
+    assert.strictEqual(providers.hetzner.servers.size, 0);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(runtimeOf(machine, providers, reuseAddress(hetznerAddress))),
+  );
+});
+
 it.live("gives the next attempt of a reused machine no /tmp directory of an earlier one", () => {
   const machine = machineFixture();
   const providers = fakeProviders();
@@ -306,7 +324,7 @@ it.live("gives the next attempt of a reused machine no /tmp directory of an earl
       // The sweep sees only the directories of its own instance; the reset removes the others.
       afterEnd: () =>
         machine.state.temporaryDirectories
-          .add(`${WORKER_DIRECTORY}/container-tmp/${INSTANCE_ID}/residual`)
+          .add(temporaryDirectoryOf(WORKER_DIRECTORY, DOCKER_SCOPE, "residual"))
           .add(`${WORKER_DIRECTORY}/container-tmp/other-instance/residual`),
     });
     const next = yield* machines.create(WORKER, MACHINE_RUN, second, [TEST_AGENT.brain]);
@@ -316,7 +334,7 @@ it.live("gives the next attempt of a reused machine no /tmp directory of an earl
         yield* executor.prepare(CheckoutRequest.make({ ...request, attemptId: second }));
         assert.deepStrictEqual(
           [...machine.state.temporaryDirectories],
-          [temporaryDirectoryOf(WORKER_DIRECTORY, INSTANCE_ID, second)],
+          [temporaryDirectoryOf(WORKER_DIRECTORY, DOCKER_SCOPE, second)],
         );
       }),
     );

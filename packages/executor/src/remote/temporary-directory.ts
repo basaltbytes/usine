@@ -26,8 +26,22 @@ export const TEMPORARY_DIRECTORIES = "container-tmp";
 const TemporaryDirectory = Schema.String.pipe(Schema.brand("TemporaryDirectory"));
 export type TemporaryDirectory = typeof TemporaryDirectory.Type;
 
+/** What a container belongs to. A listing of a runtime's containers covers one scope. */
+export interface ContainerScope {
+  /** The value of the instance label, which the instances that share a GitHub App share too. */
+  readonly instance: string;
+  /** Tells apart the instances that share the App. */
+  readonly instanceId: InstanceId;
+  /** Each runtime lists only its own containers. */
+  readonly runtime: ContainerRuntime;
+}
+
 const instanceDirectory = (workerDirectory: string, instanceId: InstanceId): string =>
   `${workerDirectory}/${TEMPORARY_DIRECTORIES}/${instanceId}`;
+
+/** The start of the path of each directory of `scope`, which a digest without a hyphen follows. */
+const scopePrefix = (workerDirectory: string, scope: ContainerScope): string =>
+  `${instanceDirectory(workerDirectory, scope.instanceId)}/${scope.runtime}-${safeSegment(scope.instance)}-`;
 
 /** Escapes the characters that separate the options and the layers of an overlay mount. */
 const overlayPath = (path: string): string => path.replaceAll(/[\\,:]/gu, "\\$&");
@@ -127,7 +141,7 @@ interface DerivedContainer extends LabeledContainer {
  * `unverified`, and this sweep doesn't remove its path for another reason either.
  */
 const planSweep = (options: {
-  /** The directories on the machine under the Worker's directory of the instance. */
+  /** The directories of the scope on the machine under the Worker's directory. */
   readonly present: ReadonlyArray<string>;
   readonly removed: ReadonlyArray<DerivedContainer>;
   readonly kept: ReadonlyArray<DerivedContainer>;
@@ -157,20 +171,19 @@ export const temporaryDirectoriesFor = Effect.fnUntraced(function* (commands: Re
 
   /**
    * Returns the directory of the `/tmp` of `user`: an Attempt ID, or the name of a preflight's
-   * container. The name is a digest, since an Attempt ID can exceed the length of a file name.
+   * container. The name has a digest, since an Attempt ID can exceed the length of a file name.
    */
   const directoryOf = Effect.fn("RemoteExecutor.temporaryDirectoryOf")(function* (
     workerDirectory: string,
-    instanceId: InstanceId,
+    scope: ContainerScope,
     user: string,
   ) {
     const digest = yield* digests.digest(Digest.sha256, new TextEncoder().encode(user));
-    const root = instanceDirectory(workerDirectory, instanceId);
-    return TemporaryDirectory.make(`${root}/${Hex.encode(digest)}`);
+    return TemporaryDirectory.make(`${scopePrefix(workerDirectory, scope)}${Hex.encode(digest)}`);
   });
 
   /** Derives the directory of `container` in `workers`, which holds each Worker's directory. */
-  const derive = (workers: string, instanceId: InstanceId) =>
+  const derive = (workers: string, scope: ContainerScope) =>
     Effect.fnUntraced(function* (container: LabeledContainer) {
       const owner = Option.all([
         decodeWorker(container.worker),
@@ -178,7 +191,7 @@ export const temporaryDirectoriesFor = Effect.fnUntraced(function* (commands: Re
       ]);
       if (Option.isNone(owner)) return { ...container, derived: Option.none() };
       const [worker, user] = owner.value;
-      const directory = yield* directoryOf(`${workers}/${safeSegment(worker)}`, instanceId, user);
+      const directory = yield* directoryOf(`${workers}/${safeSegment(worker)}`, scope, user);
       return { ...container, derived: Option.some(directory) };
     });
 
@@ -233,16 +246,28 @@ export const temporaryDirectoriesFor = Effect.fnUntraced(function* (commands: Re
     );
   });
 
-  /** Lists the directories of `instanceId` in `workerDirectory`. */
+  /**
+   * Lists the directories of the instance ID of `scope` in `workerDirectory`. `unverifiable` has
+   * the ones of another App or runtime, whose containers a listing of `scope` doesn't show.
+   */
   const list = Effect.fn("RemoteExecutor.listTemporaryDirectories")(function* (
     shell: RemoteHost,
     workerDirectory: string,
-    instanceId: InstanceId,
+    scope: ContainerScope,
   ) {
-    const root = instanceDirectory(workerDirectory, instanceId);
+    const root = instanceDirectory(workerDirectory, scope.instanceId);
     yield* Effect.annotateCurrentSpan({ host: shell.destination, root });
     const output = yield* commands.run("cleanup", shell, "sh", ["-c", LIST_SCRIPT, "sh", root]);
-    return yield* directChildren("cleanup", root, output);
+    const paths = yield* directChildren("cleanup", root, output);
+    const prefix = scopePrefix(workerDirectory, scope);
+    const isOfScope = (path: string) => path.slice(0, path.lastIndexOf("-") + 1) === prefix;
+    const unverifiable = paths.filter((path) => !isOfScope(path));
+    if (unverifiable.length > 0)
+      yield* Effect.logWarning(
+        "Kept temporary directories of another container runtime or GitHub App, whose containers can still run",
+        { host: shell.destination, ...scope, directories: unverifiable.join(",") },
+      );
+    return { present: paths.filter(isOfScope), unverifiable };
   });
 
   /**
@@ -254,16 +279,16 @@ export const temporaryDirectoriesFor = Effect.fnUntraced(function* (commands: Re
     worker: WorkerName,
     options: {
       readonly workerDirectory: string;
-      readonly instanceId: InstanceId;
+      readonly scope: ContainerScope;
       readonly present: ReadonlyArray<string>;
       readonly removed: ReadonlyArray<LabeledContainer>;
       readonly kept: ReadonlyArray<LabeledContainer>;
     },
   ) {
-    const fields = { worker, host: shell.destination, instanceId: options.instanceId };
+    const fields = { worker, host: shell.destination, ...options.scope };
     yield* Effect.annotateCurrentSpan(fields);
     const workers = options.workerDirectory.slice(0, options.workerDirectory.lastIndexOf("/"));
-    const derived = derive(workers, options.instanceId);
+    const derived = derive(workers, options.scope);
     const removed = yield* Effect.forEach(options.removed, derived);
     const kept = yield* Effect.forEach(options.kept, derived);
     // Read after the listing, so a directory created since then is held or not listed.

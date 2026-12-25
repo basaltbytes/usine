@@ -651,11 +651,7 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
             ? removing(attemptId, removeStandalone("cleanup", machine, attemptId, worktree)).pipe(
                 Effect.andThen(
                   containers
-                    .temporaryDirectoryOf(
-                      machine.workerDirectory,
-                      current.settings.instanceId,
-                      attemptId,
-                    )
+                    .temporaryDirectoryOf(machine.workerDirectory, current.settings, attemptId)
                     .pipe(
                       Effect.flatMap((temporaryDirectory) =>
                         containers.remove(

@@ -52,20 +52,25 @@ export const machineResetFor = Effect.fnUntraced(function* (
         message: "The machine has no container runtime; it must be retired",
         cause: new Error("missing container runtime during reset"),
       });
-    const removed = yield* containers.sweep(
+    const { removed, unverifiable } = yield* containers.sweep(
       machine.shell,
-      instance,
-      instanceId,
+      { instance, instanceId, runtime: runtime.value },
       worker,
       machine.workerDirectory,
       new Set(),
-      runtime.value,
     );
     if (removed.length > 0)
       return yield* ExecutorOperationError.make({
         operation: "cleanup",
         message: "The previous attempt left containers; the machine must be retired",
         cause: new Error("leftover attempt containers"),
+      });
+    if (unverifiable.length > 0)
+      return yield* ExecutorOperationError.make({
+        operation: "cleanup",
+        message:
+          "The machine has temporary directories of another container runtime or GitHub App; the machine must be retired",
+        cause: new Error(unverifiable.join("\n")),
       });
     yield* commands.run("cleanup", machine.shell, "rm", [
       "-rf",

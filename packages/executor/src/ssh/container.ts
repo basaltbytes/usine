@@ -437,12 +437,10 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
     if (Option.isSome(runtime))
       yield* containers.sweep(
         machine.shell,
-        instance,
-        instanceId,
+        { instance, instanceId, runtime: runtime.value },
         worker,
         machine.workerDirectory,
         new Set([process]),
-        runtime.value,
       );
   });
   // Runs once per destination and worker, before its first container starts. A failure is

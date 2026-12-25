@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { env, getgid, getuid } from "node:process";
 import { ContainerRuntime } from "../../../src/remote/runtime.ts";
 import { INSTANCE_ID } from "../support.ts";
-import { localContainers, localShell, OTHER_INSTANCE_ID } from "./support.ts";
+import { INSTANCE, localContainers, localShell, OTHER_INSTANCE_ID } from "./support.ts";
 
 /** The container runtime that the supervisor sandbox's suite runs on too. CI sets it. */
 const configured = Schema.decodeUnknownOption(ContainerRuntime)(env.USINE_SANDBOX_TEST_RUNTIME);
@@ -116,7 +116,7 @@ describe.skipIf(Option.isNone(configured))("an attempt container's /tmp on a rea
             yield* run(host, LEAVE_READ_ONLY_SCRIPT);
             const directory = yield* containers.temporaryDirectoryOf(
               local.workerDirectory,
-              INSTANCE_ID,
+              { instance: INSTANCE, instanceId: INSTANCE_ID, runtime },
               second,
             );
             yield* containers.remove(shell, nameOf(second), runtime, directory);

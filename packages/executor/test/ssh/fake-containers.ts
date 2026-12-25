@@ -1,9 +1,10 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the fakes compute a path synchronously, and Digest is an effect
 import { createHash } from "node:crypto";
+import type { ContainerScope } from "../../src/remote/temporary-directory.ts";
 
-/** Returns the machine directory of the `/tmp` of the Attempt `id`. */
-export const temporaryDirectoryOf = (workerDirectory: string, instanceId: string, id: string) =>
-  `${workerDirectory}/container-tmp/${instanceId}/${createHash("sha256").update(id).digest("hex")}`;
+/** Returns the machine directory of the `/tmp` of the Attempt `id`, whose container is in `scope`. */
+export const temporaryDirectoryOf = (workerDirectory: string, scope: ContainerScope, id: string) =>
+  `${workerDirectory}/container-tmp/${scope.instanceId}/${scope.runtime}-${scope.instance}-${createHash("sha256").update(id).digest("hex")}`;
 
 /** A container on the fake machine. */
 export interface FakeContainer {

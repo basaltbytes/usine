@@ -14,7 +14,6 @@ import {
   MAX_KILLED_PROCESSES,
 } from "@usine/core/attempt";
 import type { Sink } from "@usine/core/attempt/channel";
-import type { InstanceId } from "@usine/core/instance";
 import { safeSegment } from "@usine/core/repository";
 import {
   ContainerId,
@@ -29,6 +28,7 @@ import type { RemoteCommands } from "./commands.ts";
 import { type ContainerRuntime, runtimeOptions } from "./runtime.ts";
 import { readKilledProcesses } from "./memory.ts";
 import {
+  type ContainerScope,
   type TemporaryDirectory,
   temporaryDirectoriesFor,
   temporaryMount,
@@ -106,18 +106,13 @@ const CONTAINER_HOME = "/home/usine";
 const SEED_DIRECTORY = "/usr/local/share/usine/seed";
 
 /** The image and limits of each Attempt container on a Worker. */
-export interface ContainerSettings {
+export interface ContainerSettings extends ContainerScope {
   /** Identifies the executor that started the container across connection aliases. */
   readonly process: string;
-  readonly runtime: ContainerRuntime;
   readonly hosts: Readonly<Record<string, string>>;
   readonly image: ContainerImage;
   readonly limits: ContainerLimits;
   readonly shmSizeMib: ContainerScratchMib;
-  /** The value of the instance label, which the instances that share a GitHub App share too. */
-  readonly instance: string;
-  /** The value of the instance ID label, which tells apart the instances that share the App. */
-  readonly instanceId: InstanceId;
 }
 
 /** How a Worker runs an Attempt's commands on its machine. */
@@ -484,7 +479,7 @@ export const containersFor = Effect.fnUntraced(function* (commands: RemoteComman
     }));
     const temporaryDirectory = yield* temporaryDirectories.directoryOf(
       spec.workerDirectory,
-      spec.settings.instanceId,
+      spec.settings,
       spec._tag === "Attempt" ? spec.attemptId : spec.name,
     );
     const [earlier, home = "", ...present] = (yield* commands.run(operation, shell, "sh", [
@@ -842,22 +837,26 @@ export const containersFor = Effect.fnUntraced(function* (commands: RemoteComman
   });
 
   /**
-   * Removes the containers labeled with `instance` and `instanceId` on the machine of `shell`
-   * whose process label is not in `kept`, with their temporary directories, and the temporary
-   * directories in `workerDirectory` that no container uses. Returns the container names removed.
+   * Removes the containers of `scope` on the machine of `shell` whose process label is not in
+   * `kept`, with their temporary directories, and the temporary directories of `scope` in
+   * `workerDirectory` that no container uses. Returns the container names removed, and the
+   * temporary directories it kept because another runtime or App can still use them.
    */
   const sweep = Effect.fn("RemoteExecutor.sweepContainers")(function* (
     shell: RemoteHost,
-    instance: string,
-    instanceId: InstanceId,
+    scope: ContainerScope,
     worker: WorkerName,
     workerDirectory: string,
     kept: ReadonlySet<string>,
-    runtime: ContainerRuntime,
   ) {
-    yield* Effect.annotateCurrentSpan({ host: shell.destination, worker, instance, instanceId });
+    const { instance, instanceId, runtime } = scope;
+    yield* Effect.annotateCurrentSpan({ host: shell.destination, worker, ...scope });
     // Listed before the containers, so a container that starts in between keeps its directory.
-    const present = yield* temporaryDirectories.list(shell, workerDirectory, instanceId);
+    const { present, unverifiable } = yield* temporaryDirectories.list(
+      shell,
+      workerDirectory,
+      scope,
+    );
     const listed = yield* commands
       .run("cleanup", shell, runtime, [
         "ps",
@@ -890,12 +889,12 @@ export const containersFor = Effect.fnUntraced(function* (commands: RemoteComman
     }
     yield* temporaryDirectories.sweep(shell, worker, {
       workerDirectory,
-      instanceId,
+      scope,
       present,
       removed,
       kept: listed.filter(({ owner }) => kept.has(owner)),
     });
-    return left;
+    return { removed: left, unverifiable };
   });
 
   /** Records that the checkout of `marker` is mounted in a container, before any container starts. */

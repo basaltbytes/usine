@@ -39,6 +39,13 @@ const stand = Effect.gen(function* () {
     HOME: directory,
     USINE_TEST_CONTAINERS: store,
   });
+  // Podman keeps its containers apart from Docker's.
+  yield* fs.makeDirectory(`${directory}/podman-containers`);
+  yield* fs.writeFileString(
+    `${directory}/bin/podman`,
+    '#!/bin/sh\nUSINE_TEST_CONTAINERS="$HOME/podman-containers" exec docker "$@"\n',
+    { mode: 0o755 },
+  );
   const process = localContainers(shell, directory, "docker", IMAGE);
   const modeOf = (path: string) =>
     fs.stat(path).pipe(Effect.map(({ mode }) => (mode & 0o7777).toString(8)));
@@ -283,6 +290,62 @@ describe("the scripts of an attempt container's /tmp", () => {
       const containers = yield* fs.readDirectory(store);
       assert.deepStrictEqual(containers, [stuck]);
     }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
+  it.live.each([
+    { change: "container runtime", runtime: "podman", instance: INSTANCE },
+    { change: "GitHub App", runtime: "docker", instance: `${INSTANCE}-2` },
+  ] as const)("keep the files of running containers after a change of $change", (changed) => {
+    const logs = capturedLogs();
+    return Effect.gen(function* () {
+      const { fs, directory, shell, local } = yield* stand;
+      const attempt = "run/execute/1";
+      const preflight = "usine-preflight-eu-1";
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* local.start(attempt);
+          yield* local.startPreflight(preflight, "earlier");
+          const files = [attempt, preflight].map((id) => `${local.pathOf(id)}/files/in-use`);
+          for (const file of files) yield* fs.writeFileString(file, "data");
+          const later = yield* localContainers(
+            shell,
+            directory,
+            changed.runtime,
+            IMAGE,
+            changed.instance,
+          );
+          const leftover = later.pathOf("leftover/execute/1");
+          yield* fs.makeDirectory(leftover);
+          const removed = yield* later.sweep("current");
+          assert.deepStrictEqual(removed, []);
+          const present = yield* Effect.filter([...files, leftover], (path) => fs.exists(path));
+          assert.deepStrictEqual(present, files, "only the leftover of its own scope goes");
+          const warned = logs.lines.filter((line) => line.includes("another container runtime"));
+          assert.lengthOf(warned, 1);
+          for (const id of [attempt, preflight]) assert.include(warned[0], local.pathOf(id));
+        }),
+      );
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(platform, logs.layer)));
+  });
+
+  it.live(
+    "start an Attempt again on another runtime without the files of its running container",
+    () =>
+      Effect.gen(function* () {
+        const { fs, directory, shell, local } = yield* stand;
+        const id = "run/execute/1";
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* local.start(id);
+            const file = `${local.pathOf(id)}/files/in-use`;
+            yield* fs.writeFileString(file, "data");
+            const later = yield* localContainers(shell, directory, "podman", IMAGE);
+            yield* Effect.scoped(later.start(id, "current"));
+            const kept = yield* fs.exists(file);
+            assert.isTrue(kept);
+          }),
+        );
+      }).pipe(Effect.scoped, Effect.provide(platform)),
   );
 
   it.live.each([
