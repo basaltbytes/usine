@@ -288,6 +288,23 @@ USINE_TOKEN=<token> usine mcp --origin https://usine.example.com
 
 Loads `/api/openapi.json` and the token's session at startup, exposing only the operations allowed by that token over stdio while logging to standard error. Tokens are sent only to the configured origin. See [Connect an MCP client](/guides/connect-an-mcp-client/).
 
+## usine computer
+
+| Argument | Type | Default | Description |
+| --- | --- | --- | --- |
+| `<instance-url>` | instance origin | required | Instance whose supervisor turns this computer runs for you. |
+| `--name` | text, up to 100 characters | host name | Name of the computer on the instance. After you rename the computer there, that name stays. |
+| `--claude` | path | `claude` on your login shell's `PATH` | Claude Code binary to run. |
+| `--codex` | path | `codex` on your login shell's `PATH` | Codex binary to run. |
+| `--data` | folder | `~/.usine/computer/<hash>`, with a hash of the instance's scheme, host, and port | Folder for the computer's ID, conversation folders, sources, and the home folder of usine's Codex. usine removes only files that it made there. |
+| `--id` | letters, digits, `-`, and `_`, up to 100 characters | created once in the data folder | ID of the computer on the instance. |
+
+```sh
+printf '%s\n' "$USINE_TOKEN" | usine computer https://usine.example.com
+```
+
+Reads your device token from the first line of standard input, connects to the instance, and runs your supervisor turns with the Claude Code or Codex sign-in on this computer. It logs to standard error and runs until you stop it. After a lost connection, it connects again with increasing delays of up to 30 seconds. It exits with an error when the instance refuses the token, when you remove the computer from the instance, when another process connects with the same ID, when you already have 20 computers on the instance, or when the two sides speak different protocol versions; the message then says which side to update. See [Run the supervisor on your computer](/guides/run-the-supervisor-on-your-computer/).
+
 ## Configuration commands
 
 See [`usine config`](/reference/configuration/config/) for `export`, `import`, `edit`, and `log`.

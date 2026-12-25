@@ -1,7 +1,8 @@
 import type { ContextUsage } from "@usine/core/agent/session";
 import type { SupervisorPlacementKind } from "@usine/core/agent";
 import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, type TurnFailure } from "@usine/core/conversation";
-import { tokensLabel, usdLabel } from "~/lib/strings";
+import { DateTime, Option } from "effect";
+import { timestampLabel, tokensLabel, usdLabel } from "~/lib/strings";
 import type { Usage } from "./usage";
 
 export const conversationsTitle = "Conversations";
@@ -74,13 +75,26 @@ export const keepQueuedLabel = "Keep queued";
 export const cancelingTurnLabel = "Canceling…";
 
 export const queuedLabel = "Queued";
+export const waitingForComputerLabel = (computer: string) => `Waiting for ${computer} to connect`;
 export const queuedBehindLabel = "Queued after the turn before it";
 export const reasoningLabel = "Reasoning";
 export const runningLabel = "Running";
 export const canceledLabel = (by: string) => `Canceled by ${by}`;
 export const failedLabel = "Failed";
-export const failureReason = (failure: TurnFailure) =>
-  failure._tag === "Interrupted" ? "The orchestrator restarted during the turn" : failure.message;
+export const failureReason = (failure: TurnFailure) => {
+  switch (failure._tag) {
+    case "Interrupted":
+      return "The orchestrator restarted during the turn";
+    case "TurnError":
+      return failure.message;
+    case "LimitReached":
+      return Option.match(failure.resetsAt, {
+        onNone: () => failure.message,
+        onSome: (at) =>
+          `${failure.message.replace(/\.$/u, "")}. Resets ${at.pipe(DateTime.formatIso, timestampLabel)}`,
+      });
+  }
+};
 export const unsentLabel = "Not sent";
 
 export const emptyListTitle = "No conversations";

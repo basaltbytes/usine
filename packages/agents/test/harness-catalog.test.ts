@@ -259,7 +259,9 @@ describe("harness catalog", () => {
             id: Harness.make("plan-client"),
             providers: [provider],
             capabilities: Arr.map(codex.capabilities, (profile) =>
-              CapabilityProfile.make({ ...profile, placements }),
+              profile.placements.includes("computer")
+                ? profile
+                : CapabilityProfile.make({ ...profile, placements }),
             ),
             pools: [HarnessPool.make({ pool: apiKeys, routes: ["gateway-api-key"] })],
           });

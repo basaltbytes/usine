@@ -41,6 +41,7 @@ import {
   type Conversation,
   conversationTimeline,
   isPending,
+  isUnstarted,
   withPendingPost,
 } from "~/lib/conversations/timeline";
 import { conversationUsage, type Usage } from "~/lib/conversations/usage";
@@ -174,9 +175,7 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
                     own={member !== undefined && entry.turn.member.id === member.id}
                     canceling={canceling(entry.turn.id)}
                     cancel={
-                      readOnly === undefined &&
-                      !isPending(entry.turn) &&
-                      entry.turn.state._tag === "Queued"
+                      readOnly === undefined && !isPending(entry.turn) && isUnstarted(entry.turn)
                         ? () => cancel.mutate(entry.turn.id)
                         : undefined
                     }

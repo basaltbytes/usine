@@ -1,0 +1,482 @@
+import { type Hello, type ComputerMessage, LINK_MAX_TURNS } from "@usine/api/computer/link";
+import type { SupervisorSource } from "@usine/agents/supervisor";
+import type { GitHubUserId } from "@usine/core/access";
+import { ChangeBus } from "@usine/core/changes";
+import {
+  ComputerId,
+  type ComputerName,
+  type HarnessReport,
+  MAX_COMPUTERS,
+} from "@usine/core/computer";
+import type { TurnId } from "@usine/core/conversation";
+import type { CommitSha, RepositoryName } from "@usine/core/repository";
+import {
+  type Brand,
+  Clock,
+  Context,
+  DateTime,
+  Deferred,
+  Effect,
+  Layer,
+  Option,
+  PubSub,
+  Queue,
+  Ref,
+  Schema,
+  type Scope,
+  Semaphore,
+} from "effect";
+import {
+  type ComputerLink,
+  type LinkChannel,
+  type LinkedTurn,
+  type LinkEnd,
+  linkFrame,
+  type Reporting,
+} from "./link.ts";
+import {
+  type Computer,
+  computerKey,
+  ComputerStore,
+  type ComputerStoreError,
+  type Sighting,
+} from "./store.ts";
+
+export { Computer, computerKey, ComputerStore, ComputerStoreError } from "./store.ts";
+export { linkFrame } from "./link.ts";
+export type { ComputerLink, LinkChannel, LinkEnd, LinkFrame } from "./link.ts";
+
+/** The member has no computer with this ID. */
+export class ComputerNotFound extends Schema.TaggedError<
+  ComputerNotFound,
+  Brand.Brand<"@usine/orchestrator/computers/computers/ComputerNotFound">
+>("@usine/orchestrator/ComputerNotFound")("ComputerNotFound", { computer: ComputerId }) {}
+
+/** The computer's link isn't open, or it didn't answer in time. */
+export class ComputerNotConnected extends Schema.TaggedError<
+  ComputerNotConnected,
+  Brand.Brand<"@usine/orchestrator/computers/computers/ComputerNotConnected">
+>("@usine/orchestrator/ComputerNotConnected")("ComputerNotConnected", {
+  computer: ComputerId,
+}) {}
+
+/** The member already has `MAX_COMPUTERS`, so the instance takes no new one. */
+export class TooManyComputers extends Schema.TaggedError<
+  TooManyComputers,
+  Brand.Brand<"@usine/orchestrator/computers/computers/TooManyComputers">
+>("@usine/orchestrator/TooManyComputers")("TooManyComputers", {
+  computer: ComputerId,
+  message: Schema.NonEmptyString,
+}) {}
+
+/** A stored computer, and whether its link is open. */
+export interface ComputerEntry {
+  readonly computer: Computer;
+  readonly connected: boolean;
+}
+
+/** Which computer can take a turn that waited for it. */
+export interface Vacancy {
+  readonly member: GitHubUserId;
+  readonly computer: ComputerId;
+}
+
+/** The instance's side of an open link. */
+export interface OpenedLink {
+  readonly name: ComputerName;
+  /** Handles one message of `bytes` from the computer. It waits while the message's turn is full. */
+  readonly receive: (message: ComputerMessage, bytes: number) => Effect.Effect<void>;
+  /** Completes when the instance ends the link, with the reason. */
+  readonly ended: Effect.Effect<LinkEnd>;
+}
+
+/** How long a computer has to check its harnesses again. */
+const CHECK_TIMEOUT = "60 seconds";
+
+/** How soon after a report the instance takes another one that it didn't ask for, in milliseconds. */
+const REPORT_INTERVAL = 10_000;
+
+/**
+ * Members' computers and their open links. Everything here is per member: a computer ID means the
+ * computer of the member who asks, never another member's.
+ */
+export class Computers extends Context.Service<
+  Computers,
+  {
+    readonly list: (
+      member: GitHubUserId,
+    ) => Effect.Effect<ReadonlyArray<ComputerEntry>, ComputerStoreError>;
+    readonly get: (
+      member: GitHubUserId,
+      id: ComputerId,
+    ) => Effect.Effect<ComputerEntry, ComputerNotFound | ComputerStoreError>;
+    readonly rename: (
+      member: GitHubUserId,
+      id: ComputerId,
+      name: ComputerName,
+    ) => Effect.Effect<ComputerEntry, ComputerNotFound | ComputerStoreError>;
+    /** Forgets the computer and ends its link, which fails its running turns. */
+    readonly remove: (
+      member: GitHubUserId,
+      id: ComputerId,
+    ) => Effect.Effect<void, ComputerNotFound | ComputerStoreError>;
+    /** Has the computer check its harnesses again, and returns it with the new report. */
+    readonly check: (
+      member: GitHubUserId,
+      id: ComputerId,
+    ) => Effect.Effect<ComputerEntry, ComputerNotFound | ComputerNotConnected | ComputerStoreError>;
+    /**
+     * Opens the link of the computer that said `hello`, which `channel` reaches, until the scope
+     * closes. It ends an older link of the same computer, and refuses a new computer of a member
+     * who has `MAX_COMPUTERS`. Closing the scope fails the turns that run there.
+     */
+    readonly connect: (
+      member: GitHubUserId,
+      hello: Hello,
+      channel: LinkChannel,
+    ) => Effect.Effect<OpenedLink, ComputerStoreError | TooManyComputers, Scope.Scope>;
+    /**
+     * The open link of a computer, if it is connected and its token passes its check now. Ends a
+     * link whose token doesn't.
+     */
+    readonly link: (
+      member: GitHubUserId,
+      id: ComputerId,
+    ) => Effect.Effect<Option.Option<ComputerLink>>;
+    /**
+     * Takes a place on the computer of `link` for `turn`, before the turn starts. Returns the
+     * effect that gives it back, or `None` while the computer runs as many turns as it can.
+     */
+    readonly takePlace: (
+      link: ComputerLink,
+      turn: TurnId,
+    ) => Effect.Effect<Option.Option<Effect.Effect<void>>>;
+    /** Each computer that, from now on, connects or has a place again after it was full. */
+    readonly vacancies: Effect.Effect<PubSub.Subscription<Vacancy>, never, Scope.Scope>;
+    /** The source that an open turn of the computer reads, or `None` when no turn does. */
+    readonly source: (
+      member: GitHubUserId,
+      id: ComputerId,
+      repository: RepositoryName,
+      revision: CommitSha,
+    ) => Effect.Effect<Option.Option<SupervisorSource>>;
+  }
+>()("@usine/orchestrator/computers/computers") {}
+
+/** Keeps the links of this orchestrator process, and the computers in `ComputerStore`. */
+export const computersLayer = Layer.effect(
+  Computers,
+  Effect.gen(function* () {
+    const store = yield* ComputerStore;
+    const bus = yield* ChangeBus;
+    const vacant = yield* Effect.acquireRelease(PubSub.unbounded<Vacancy>(), PubSub.shutdown);
+    /** The open links, which only the synchronous steps below change. */
+    const links = new Map<string, ComputerLink>();
+    /** The checks that wait for each link's next report. */
+    const checks = new WeakMap<
+      ComputerLink,
+      Set<Deferred.Deferred<void, ComputerNotConnected | ComputerStoreError>>
+    >();
+    /** Each change of a stored computer runs alone, with its look at the open link. */
+    const changes = yield* Semaphore.make(1);
+
+    const linkOf = (member: GitHubUserId, id: ComputerId) =>
+      Option.fromUndefinedOr(links.get(computerKey(member, id)));
+    const notify = (member: GitHubUserId) =>
+      bus.publish([
+        { audience: { _tag: "Readers" }, target: { kind: "computer", id: String(member) } },
+      ]);
+    const entry = (computer: Computer): ComputerEntry => ({
+      computer,
+      connected: Option.isSome(linkOf(computer.member, computer.id)),
+    });
+    const found = (id: ComputerId, computer: Option.Option<Computer>) =>
+      Option.match(computer, {
+        onNone: () => ComputerNotFound.make({ computer: id }),
+        onSome: (value) => Effect.succeed(entry(value)),
+      });
+    const get = (member: GitHubUserId, id: ComputerId) =>
+      Effect.flatMap(store.get(member, id), (computer) => found(id, computer));
+
+    /** Completes the checks that wait for a report of `link` with `outcome`. */
+    const answerChecks = (
+      link: ComputerLink,
+      outcome: Effect.Effect<void, ComputerNotConnected | ComputerStoreError>,
+    ) =>
+      Effect.forEach(checks.get(link) ?? [], (waiting) => Deferred.complete(waiting, outcome), {
+        discard: true,
+      });
+    const seeNow = Effect.fnUntraced(function* (
+      link: ComputerLink,
+      { name, harnesses }: Pick<Sighting, "name" | "harnesses">,
+    ) {
+      const at = yield* DateTime.now;
+      return yield* store.see({ member: link.member, id: link.id, name, harnesses, at });
+    });
+
+    const report = Effect.fn("Computers.report")(function* (
+      link: ComputerLink,
+      harnesses: ReadonlyArray<HarnessReport>,
+    ) {
+      yield* Effect.annotateCurrentSpan({ member: link.member, computer: link.id });
+      if (!link.isOpen())
+        return yield* Effect.logInfo("Ignored a report on a computer link that ended", {
+          member: link.member,
+          computer: link.id,
+        });
+      const { name } = yield* Ref.get(link.computer);
+      yield* seeNow(link, { name, harnesses }).pipe(
+        Effect.flatMap((computer) => Ref.set(link.computer, computer)),
+        Effect.tapError(({ operation }) =>
+          Effect.logError("Computer report not stored", { computer: link.id, operation }),
+        ),
+        Effect.matchEffect({
+          onSuccess: () => answerChecks(link, Effect.void),
+          onFailure: (error) => answerChecks(link, Effect.fail(error)),
+        }),
+      );
+      yield* notify(link.member);
+    }, changes.withPermit);
+
+    /** Whether to take a report that arrives now: one that a check asked for, or a late enough one. */
+    const takesReport = Effect.fnUntraced(function* (link: ComputerLink) {
+      const now = yield* Clock.currentTimeMillis;
+      return yield* Ref.modify(link.reporting, ({ asked, lastAt }): readonly [boolean, Reporting] =>
+        asked === 0 && Option.exists(lastAt, (at) => now - at < REPORT_INTERVAL)
+          ? [false, { asked, lastAt }]
+          : [true, { asked: Math.max(0, asked - 1), lastAt: Option.some(now) }],
+      );
+    });
+
+    const receive = (link: ComputerLink) => (message: ComputerMessage, bytes: number) => {
+      switch (message._tag) {
+        case "Ping":
+          return Effect.void;
+        case "Hello":
+          return Effect.logWarning("Ignored a second hello on a computer link", {
+            computer: link.id,
+          });
+        case "HarnessesChecked":
+          return Effect.flatMap(takesReport(link), (takes) =>
+            takes
+              ? report(link, message.harnesses)
+              : Effect.logWarning("Ignored a report that followed another one too soon", {
+                  member: link.member,
+                  computer: link.id,
+                }),
+          );
+        default: {
+          const turn = link.turns.get(message.turn);
+          return turn === undefined
+            ? Effect.logInfo("Ignored a computer's message about a turn that ended", {
+                computer: link.id,
+                turn: message.turn,
+                message: message._tag,
+              })
+            : Ref.update(turn.bytes, (sent) => sent + bytes).pipe(
+                Effect.andThen(Queue.offer(turn.messages, message)),
+                Effect.asVoid,
+              );
+        }
+      }
+    };
+
+    /** Takes `link` off the open links, and ends its turns and the checks that wait for it. */
+    const close = Effect.fnUntraced(function* (link: ComputerLink) {
+      links.delete(computerKey(link.member, link.id));
+      for (const { messages } of link.turns.values()) yield* Queue.end(messages);
+      yield* answerChecks(link, ComputerNotConnected.make({ computer: link.id }));
+    });
+    const storeLastSeen = (link: ComputerLink) =>
+      Ref.get(link.computer).pipe(
+        Effect.flatMap((computer) => seeNow(link, computer)),
+        Effect.catchTag("ComputerStoreError", ({ operation }) =>
+          Effect.logError("Computer's last connection not stored", {
+            computer: link.id,
+            operation,
+          }),
+        ),
+      );
+
+    const disconnect = Effect.fn("Computers.disconnect")(function* (link: ComputerLink) {
+      const { member, id, turns } = link;
+      yield* Effect.annotateCurrentSpan({ member, computer: id });
+      // A computer that its member removed stays removed, and a newer link stores its own report.
+      if (link.isOpen()) {
+        yield* close(link);
+        yield* storeLastSeen(link);
+      }
+      yield* Effect.logInfo("Computer disconnected", {
+        member,
+        computer: id,
+        turns: turns.size,
+      });
+      yield* notify(member);
+    }, changes.withPermit);
+
+    /**
+     * Ends `link` for good, within `changes`. Its turns end now, since the computer can be out of
+     * reach.
+     */
+    const end = Effect.fn("Computers.end")(function* (link: ComputerLink, reason: LinkEnd) {
+      yield* Effect.annotateCurrentSpan({ member: link.member, computer: link.id, reason });
+      yield* close(link);
+      yield* Deferred.succeed(link.end, reason);
+      yield* Effect.logInfo("Ended a computer's link", { computer: link.id, reason });
+    });
+
+    return Computers.of({
+      list: Effect.fn("Computers.list")(function* (member) {
+        yield* Effect.annotateCurrentSpan({ member });
+        const all = yield* store.list(member);
+        return all.map(entry);
+      }),
+      get: Effect.fn("Computers.get")(get),
+      rename: Effect.fn("Computers.rename")(function* (member, id, name) {
+        yield* Effect.annotateCurrentSpan({ member, computer: id });
+        const renamed = yield* store.rename(member, id, name);
+        const link = linkOf(member, id);
+        if (Option.isSome(renamed) && Option.isSome(link))
+          yield* Ref.set(link.value.computer, renamed.value);
+        const result = yield* found(id, renamed);
+        yield* notify(member);
+        return result;
+      }, changes.withPermit),
+      remove: Effect.fn("Computers.remove")(function* (member, id) {
+        yield* Effect.annotateCurrentSpan({ member, computer: id });
+        const link = linkOf(member, id);
+        if (Option.isSome(link)) yield* end(link.value, "removed");
+        if (!(yield* store.remove(member, id)))
+          return yield* ComputerNotFound.make({ computer: id });
+        yield* Effect.logInfo("Removed a member's computer", { member, computer: id });
+        yield* notify(member);
+      }, changes.withPermit),
+      check: Effect.fn("Computers.check")(function* (member, id) {
+        yield* Effect.annotateCurrentSpan({ member, computer: id });
+        yield* get(member, id);
+        const link = linkOf(member, id);
+        if (Option.isNone(link)) return yield* ComputerNotConnected.make({ computer: id });
+        const reported = yield* Deferred.make<void, ComputerNotConnected | ComputerStoreError>();
+        // The link can have ended since, and then answered the checks that it had.
+        if (!link.value.isOpen()) return yield* ComputerNotConnected.make({ computer: id });
+        const waiting = checks.get(link.value) ?? new Set();
+        checks.set(link.value, waiting);
+        waiting.add(reported);
+        yield* Ref.update(link.value.reporting, (reporting) => ({
+          ...reporting,
+          asked: reporting.asked + 1,
+        }));
+        yield* Effect.flatMap(linkFrame({ _tag: "CheckHarnesses" }), link.value.send);
+        yield* Deferred.await(reported).pipe(
+          Effect.timeoutOrElse({
+            duration: CHECK_TIMEOUT,
+            orElse: () => ComputerNotConnected.make({ computer: id }),
+          }),
+          Effect.ensuring(Effect.sync(() => waiting.delete(reported))),
+        );
+        return yield* get(member, id);
+      }),
+      connect: Effect.fn("Computers.connect")(function* (member, hello, channel) {
+        const { computer: id, name, harnesses, version } = hello;
+        yield* Effect.annotateCurrentSpan({ member, computer: id, version });
+        const key = computerKey(member, id);
+        const open = Effect.gen(function* () {
+          const at = yield* DateTime.now;
+          const all = yield* store.list(member);
+          if (all.length >= MAX_COMPUTERS && !all.some((computer) => computer.id === id)) {
+            yield* Effect.logWarning("Refused a computer beyond those that a member can have", {
+              member,
+              computer: id,
+              limit: MAX_COMPUTERS,
+            });
+            return yield* TooManyComputers.make({
+              computer: id,
+              message: `The member already has ${MAX_COMPUTERS} computers`,
+            });
+          }
+          const computer = yield* store.see({ member, id, name, harnesses, at });
+          const link: ComputerLink = {
+            ...channel,
+            member,
+            id,
+            computer: yield* Ref.make(computer),
+            turns: new Map<TurnId, LinkedTurn>(),
+            places: new Set<TurnId>(),
+            reporting: yield* Ref.make<Reporting>({ asked: 0, lastAt: Option.none() }),
+            isOpen: () => links.get(key) === link,
+            end: yield* Deferred.make<LinkEnd>(),
+          };
+          const older = linkOf(member, id);
+          if (Option.isSome(older)) yield* end(older.value, "replaced");
+          links.set(key, link);
+          return { computer, link };
+        });
+        const { computer, link } = yield* Effect.acquireRelease(
+          changes.withPermit(open),
+          ({ link }) => disconnect(link),
+        );
+        yield* Effect.logInfo("Computer connected", {
+          member,
+          computer: id,
+          name: computer.name,
+          version,
+          harnesses: harnesses.map((report) => report.harness).join(", "),
+        });
+        yield* notify(member);
+        yield* PubSub.publish(vacant, { member, computer: id });
+        return { name: computer.name, receive: receive(link), ended: Deferred.await(link.end) };
+      }),
+      link: Effect.fn("Computers.link")(function* (member, id) {
+        yield* Effect.annotateCurrentSpan({ member, computer: id });
+        const link = linkOf(member, id);
+        if (Option.isNone(link)) return link;
+        if (yield* link.value.admitted) return Option.filter(link, ({ isOpen }) => isOpen());
+        yield* Effect.logWarning("Ending a computer's link whose token didn't pass its check", {
+          member,
+          computer: id,
+        });
+        yield* Effect.gen(function* () {
+          if (!link.value.isOpen()) return;
+          yield* end(link.value, "unauthorized");
+          yield* storeLastSeen(link.value);
+          yield* notify(member);
+        }).pipe(changes.withPermit);
+        return Option.none();
+      }),
+      takePlace: Effect.fn("Computers.takePlace")(function* (link, turn) {
+        const { member, id, places } = link;
+        yield* Effect.annotateCurrentSpan({ member, computer: id, turn });
+        if (places.size >= LINK_MAX_TURNS) {
+          yield* Effect.logInfo("A turn waits: its computer runs as many as it can", {
+            computer: id,
+            turn,
+            limit: LINK_MAX_TURNS,
+          });
+          return Option.none();
+        }
+        places.add(turn);
+        return Option.some(
+          Effect.suspend(() => {
+            const full = places.size >= LINK_MAX_TURNS;
+            places.delete(turn);
+            // The turns that wait for a link that closed run when the computer connects again.
+            return full && link.isOpen()
+              ? Effect.asVoid(PubSub.publish(vacant, { member, computer: id }))
+              : Effect.void;
+          }),
+        );
+      }),
+      vacancies: PubSub.subscribe(vacant),
+      source: Effect.fn("Computers.source")(function* (member, id, repository, revision) {
+        yield* Effect.annotateCurrentSpan({ member, computer: id, repository, revision });
+        return Option.flatMap(linkOf(member, id), ({ turns }) =>
+          Option.fromUndefinedOr(
+            [...turns.values()]
+              .flatMap(({ sources }) => sources)
+              .find((source) => source.repository === repository && source.revision === revision),
+          ),
+        );
+      }),
+    });
+  }),
+);

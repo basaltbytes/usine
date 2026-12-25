@@ -118,6 +118,33 @@ export const ModelListParams = Schema.Struct({
 });
 export type ModelListParams = typeof ModelListParams.Type;
 
+export const ConfigReadParams = Schema.Struct({
+  includeLayers: Schema.Boolean,
+  /** The directory whose project configuration applies. */
+  cwd: Schema.String,
+});
+export type ConfigReadParams = typeof ConfigReadParams.Type;
+
+/** A source of the effective configuration, with the file or the folder that it comes from. */
+const ConfigLayer = Schema.Struct({
+  name: Schema.Struct({
+    type: Schema.String,
+    file: Schema.optionalKey(Schema.String),
+    dotCodexFolder: Schema.optionalKey(Schema.String),
+  }),
+  /** Why the layer doesn't apply, such as a project that isn't trusted. */
+  disabledReason: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
+});
+
+/** The part of the effective configuration that has its MCP servers, and the layers it is from. */
+export const ConfigReadResponse = Schema.Struct({
+  config: Schema.Struct({
+    mcp_servers: Schema.Record(Schema.String, Schema.Json).pipe(Schema.NullOr, Schema.optionalKey),
+  }),
+  /** Present because `ConfigReadParams` asks for them. */
+  layers: Schema.Array(ConfigLayer),
+});
+
 export interface GetAccountParams {
   readonly refreshToken?: boolean;
 }
@@ -126,6 +153,8 @@ const ApprovalPolicy = Schema.Literals(["never", "on-request", "untrusted"]).pip
   Schema.NullOr,
   Schema.optionalKey,
 );
+/** Overrides of the member's `config.toml` for one thread, by its key names. */
+const ThreadConfig = Schema.Record(Schema.String, Schema.Json).pipe(Schema.optionalKey);
 const Sandbox = Schema.Literals(["read-only", "workspace-write", "danger-full-access"]).pipe(
   Schema.NullOr,
   Schema.optionalKey,
@@ -158,6 +187,7 @@ export const ThreadStartParams = Schema.Struct({
   cwd: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   approvalPolicy: ApprovalPolicy,
   sandbox: Sandbox,
+  config: ThreadConfig,
   serviceName: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   ephemeral: Schema.Boolean.pipe(Schema.NullOr, Schema.optionalKey),
   /** Experimental: requires `experimentalApi`. A resumed thread restores the tools it started with. */
@@ -171,6 +201,7 @@ export const ThreadResumeParams = Schema.Struct({
   cwd: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   approvalPolicy: ApprovalPolicy,
   sandbox: Sandbox,
+  config: ThreadConfig,
   excludeTurns: Schema.optionalKey(Schema.Boolean),
 });
 export type ThreadResumeParams = typeof ThreadResumeParams.Type;
@@ -191,10 +222,10 @@ export const TurnStartParams = Schema.Struct({
   input: TurnInputs,
   cwd: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   approvalPolicy: ApprovalPolicy,
-  sandboxPolicy: Schema.Struct({ type: Schema.Literal("dangerFullAccess") }).pipe(
-    Schema.NullOr,
-    Schema.optionalKey,
-  ),
+  sandboxPolicy: Schema.Union([
+    Schema.Struct({ type: Schema.Literal("dangerFullAccess") }),
+    Schema.Struct({ type: Schema.Literal("readOnly"), networkAccess: Schema.Literal(false) }),
+  ]).pipe(Schema.NullOr, Schema.optionalKey),
   effort: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   /** The JSON Schema that constrains the turn's final assistant message. */
   outputSchema: Schema.optionalKey(Schema.Json),
@@ -240,6 +271,7 @@ export const AccountResponse = GetAccountResponse.mapFields(({ requiresOpenaiAut
     Schema.Struct({
       type: Schema.String,
       email: Schema.optionalKey(ChatgptAccount.fields.email),
+      planType: Schema.optionalKey(Schema.String),
     }).pipe(Schema.NullOr, Schema.optionalKey),
   ),
 }));
@@ -251,9 +283,10 @@ export const AccountUpdated = AccountUpdatedNotification.mapFields(({ authMode }
 export const ModelListResponse = GeneratedModelListResponse.mapFields(({ nextCursor, data }) => ({
   nextCursor,
   data: Schema.Array(
-    data.value.mapFields(({ id, model, hidden, supportedReasoningEfforts }) => ({
+    data.value.mapFields(({ id, model, displayName, hidden, supportedReasoningEfforts }) => ({
       id,
       model,
+      displayName: Schema.optionalKey(displayName),
       hidden: Schema.optionalKey(hidden),
       supportedReasoningEfforts: supportedReasoningEfforts.value
         .mapFields(({ reasoningEffort }) => ({ reasoningEffort }))

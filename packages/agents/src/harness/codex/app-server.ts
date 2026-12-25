@@ -173,15 +173,27 @@ const sandboxBaseUrlOverride = (environment: CodexClient["environment"]) => {
     : ["-c", `model_providers.${CODEX_SANDBOX_PROVIDER}.base_url=${quoteTomlString(baseUrl)}`];
 };
 
+/**
+ * The overrides on a member's computer: Codex starts in its read-only sandbox, and the computer's
+ * system configuration, which applies in every Codex home, starts no hook, notification, or web
+ * search outside it. The skills in the member's home folder aren't listed.
+ */
+const confinedConfigArgs: ReadonlyArray<string> = [
+  'sandbox_mode="read-only"',
+  'web_search="disabled"',
+  "features.hooks=false",
+  "notify=[]",
+  "skills.include_instructions=false",
+].flatMap((override) => ["-c", override]);
+
 const appServerArgs = (client: CodexClient) => [
   "app-server",
   "--stdio",
   "-c",
   repositoryTrustOverride(client.cwd),
-  // Every thread sets its own sandbox, so the default only skips the startup check of the Linux
-  // sandbox, which warns on each start in a container without user namespaces.
-  "-c",
-  'sandbox_mode="danger-full-access"',
+  // Every thread sets its own sandbox, so the full-access default only skips the startup check of
+  // the Linux sandbox, which warns on each start in a container without user namespaces.
+  ...(client.confined === true ? confinedConfigArgs : ["-c", 'sandbox_mode="danger-full-access"']),
   ...codexConfigArgs,
   ...sandboxBaseUrlOverride(client.environment),
   ...(client.host._tag === "LocalProcess" ? ["-c", 'cli_auth_credentials_store="file"'] : []),

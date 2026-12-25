@@ -28,6 +28,7 @@ export const ChangeTarget = Schema.Struct({
     "navigation",
     "conversation",
     "permission",
+    "computer",
   ]),
   id: Schema.String,
   repository: Schema.optionalKey(RepositoryName),

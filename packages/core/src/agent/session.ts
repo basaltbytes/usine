@@ -1,6 +1,7 @@
 import { Array as Arr, type Brand, DateTime, Effect, Option, Schema } from "effect";
 import { nonBlankString } from "../checks.ts";
 import { GatewayCredentialKind } from "../worker.ts";
+import { ComputerId, ranOnField } from "../computer.ts";
 import { AgentName } from "./agent.ts";
 import { BrainSpec } from "./brain.ts";
 import { BillingPool } from "./pool.ts";
@@ -132,6 +133,13 @@ export class HarnessSession extends Schema.Class<
   ),
   /** The native model provider ID checked on continuation, separate from its credential. */
   modelProvider: Schema.OptionFromOptionalKey(EndpointName).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
+  /**
+   * The member's computer that holds the conversation, or `None` when it is on a worker or on the
+   * instance. A session is resumed only where it was saved.
+   */
+  computer: Schema.OptionFromOptionalKey(ComputerId).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
 }) {}
@@ -389,6 +397,8 @@ export class SessionTokensUpdated extends Schema.TaggedClass<
   context: Schema.OptionFromOptionalKey(ContextUsage).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
+  /** Where the supervisor turn that spent it ran, or `None` for any other session. */
+  ranOn: ranOnField,
   /** The current Claude process's cumulative usage, used when reattaching that process. */
   processUsage: Schema.OptionFromOptionalKey(
     Schema.Struct({

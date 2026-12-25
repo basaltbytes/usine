@@ -1,13 +1,12 @@
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import type { Start } from "@usine/agents/harness/contract";
 import {
-  runSupervisorTurn,
   SupervisorPlacement,
   type SupervisorPlacementService,
   type SupervisorSeat,
   SupervisorSource,
 } from "@usine/agents/supervisor";
-import { GitHubUserId, PermissionGrant, permits, ProjectScope } from "@usine/core/access";
+import { GitHubUserId, PermissionGrant, permits, ProjectScope, TokenId } from "@usine/core/access";
 import { ChangeBus, changeBusLayer, type ScopedChange } from "@usine/core/changes";
 import {
   AnchorKind,
@@ -15,6 +14,7 @@ import {
   defaultFormat,
   MessageBody,
   PostedWithSession,
+  PostedWithToken,
   type Turn,
   turnGrants,
   TurnMember,
@@ -25,6 +25,8 @@ import { ProjectId } from "@usine/core/project";
 import { CommitSha } from "@usine/core/repository";
 import { Effect, Layer, Option, Ref } from "effect";
 import { Toolkit } from "effect/ai";
+import { computersLayer } from "../../src/computers/computers.ts";
+import { memoryComputerStoreLayer } from "../../src/computers/memory.ts";
 import { TurnAccess, TurnAccessError, type TurnRequests } from "../../src/conversation/access.ts";
 import {
   type ConversationRequest,
@@ -37,6 +39,7 @@ import { ActingCalls } from "../../src/conversation/permissions/acting.ts";
 import { memoryPermissionStoreLayer } from "../../src/conversation/permissions/memory.ts";
 import { permissionsLayer } from "../../src/conversation/permissions/permissions.ts";
 import type { PermissionStore } from "../../src/conversation/permissions/store.ts";
+import type { ComputerStore } from "../../src/computers/store.ts";
 import type { ConversationStore } from "../../src/conversation/store.ts";
 import { SupervisorSourceTrees } from "../../src/supervisor-sandbox.ts";
 import { CurrentInstance } from "../../src/current-instance/current-instance.ts";
@@ -54,6 +57,11 @@ export const grace = TurnMember.make({
   login: OperatorLogin.make("grace"),
 });
 export const as = (member: TurnMember) => ({ member, credential: PostedWithSession.make({}) });
+/** A poster with a device token that has less access than `member`. */
+export const withNarrowToken = (member: TurnMember) => ({
+  member,
+  credential: PostedWithToken.make({ tokenId: TokenId.make("narrow") }),
+});
 
 export const message = (text: string) => ({
   body: MessageBody.make(text),
@@ -82,19 +90,24 @@ const access = (
   refused: Ref.Ref<Option.Option<string>>,
   calls: Ref.Ref<ReadonlyArray<OperationCall>>,
   observed: Array<ObservedTurn>,
-) =>
-  Layer.succeed(TurnAccess)({
+) => {
+  const posterGrants = Effect.gen(function* () {
+    const refusal = yield* Ref.get(refused);
+    if (Option.isSome(refusal)) return yield* TurnAccessError.make({ message: refusal.value });
+    return yield* Ref.get(grants);
+  });
+  return Layer.succeed(TurnAccess)({
+    posterGrants: () => posterGrants,
+    usesComputers: (_member, { _tag }) => Effect.succeed(_tag === "PostedWithSession"),
     open: (_member, _credential, scope, requests) =>
       Effect.gen(function* () {
-        const refusal = yield* Ref.get(refused);
-        if (Option.isSome(refusal)) return yield* TurnAccessError.make({ message: refusal.value });
-        const current = yield* Ref.get(grants);
+        const current = yield* posterGrants;
         return {
           posterGrants: current,
           grants: turnGrants(scope, current),
           needsYou: ['{"_tag":"ApprovalNeed","runId":"run-1"}'],
           needsTotal: 3,
-          run: (turn, observe) =>
+          run: (run, turn, observe) =>
             Effect.gen(function* () {
               const { message, seat } = turn;
               observed.push({ message, seat, outcomes: requests.outcomes });
@@ -102,11 +115,12 @@ const access = (
               yield* Effect.forEach(pending, (call, index) =>
                 requests.call(call, Option.some(`call-${index}`)).pipe(Effect.orDie),
               );
-              return yield* runSupervisorTurn(turn, Toolkit.empty, observe);
+              return yield* run(turn, Toolkit.empty, observe);
             }),
         };
       }),
   });
+};
 
 export interface Setup {
   readonly scripts: Array<Script>;
@@ -116,6 +130,10 @@ export interface Setup {
   readonly published?: Array<ScopedChange>;
   /** The directory that holds each repository's exported source; `/sources` by default. */
   readonly sources?: string;
+  /** Runs before each turn has its sources. */
+  readonly preparing?: Effect.Effect<void>;
+  /** The store of the members' computers; an empty one in memory by default. */
+  readonly computers?: Layer.Layer<ComputerStore>;
 }
 
 /** Runs each allowed call as a success, records it, and gives each member `grants`. */
@@ -151,6 +169,9 @@ export const conversations = (
     const current = yield* Ref.make(loaded);
     const layer = conversationsLayer.pipe(
       Layer.provideMerge(permissionsLayer),
+      Layer.provideMerge(
+        computersLayer.pipe(Layer.provide(setup.computers ?? memoryComputerStoreLayer)),
+      ),
       Layer.provide(
         Layer.mergeAll(
           store,
@@ -160,7 +181,8 @@ export const conversations = (
           Layer.succeed(CurrentInstance)({ ...fixedInstance(loaded), get: Ref.get(current) }),
           Layer.succeed(SupervisorSourceTrees)({
             prepare: (repositories) =>
-              Effect.succeed(
+              Effect.as(
+                setup.preparing ?? Effect.void,
                 repositories.map((repository) =>
                   SupervisorSource.make({
                     repository,

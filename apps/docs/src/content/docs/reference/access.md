@@ -53,6 +53,23 @@ The local admin token is stored in `.usine/admin-token` (owner-only, mode `0600`
 
 Health, sign-in, `/api/openapi.json`, and `/api/version` are public; all other operator routes require authentication. Plugin webhook routes, `POST /webhooks/<plugin>` such as `/webhooks/github`, require no operator token: each verifies a delivery's signature with the secret that the plugin's entry maps (see [Webhooks](/reference/configuration/plugins/#webhooks)). See [Sign in to an instance](/guides/sign-in/) and [Grant member access](/guides/manage-members/).
 
+## Supervisor turns on a member's computer
+
+A member can [run supervisor turns on their own computer](/guides/run-the-supervisor-on-your-computer/):
+
+| Action | Who can do it |
+| --- | --- |
+| Connect a computer | A member with their own device token that has all of the member's access. The instance refuses a browser session, the local admin token, a token with narrower scopes or an operation ceiling, and a token that doesn't list every plugin operation that the member can call. It makes the same check every 15 seconds and before each turn, and closes the connection of a token that fails it, such as after it's revoked or expires, or after the member gets more access. |
+| List computers | Each member sees their own. For everyone else, including instance admins, a computer doesn't exist (HTTP 404 `conversation.computer_not_found`). |
+| Rename, check, or remove a computer | Its own member, with a browser session or with a device token that has all of the member's access. Any other token gets HTTP 403 `access.denied` with `data.reason` set to `full_access_required`. |
+| Run a turn on a computer | Its own member, with `operate` on the conversation's scope, and with a browser session or a token as in the row above. That includes a message without `place` in a conversation that runs on the computer. The instance checks the credential again before the turn starts, and fails a turn whose token lost some of the member's access. A message from another member, an event turn, or a turn that no member posted runs on the instance. |
+| Run the turn that reports the answers to permission requests | It runs where the turn that made the requests ran, with that turn's credential. |
+| Cancel a waiting or running turn | A member with `operate` on the conversation's scope. |
+| Move a waiting turn to the instance | A member with `operate` on the scope who can also post to the instance's supervisor. The member who posted the turn must be able to post there too, because the turn runs with their access. If that supervisor runs on the host, both need instance `admin`. |
+| Download a repository's source | The computer of an open turn that reads that repository, at the turn's revision. |
+
+A turn's tool calls run on the instance with the posting member's access, wherever the harness runs.
+
 ## Personal identity
 
 With [`github.identity: personal`](/reference/configuration/settings/#github-identity), usine acts on GitHub as the account of your token, and access follows that account:

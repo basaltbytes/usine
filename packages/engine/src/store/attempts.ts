@@ -1,6 +1,7 @@
 import { ChangeBus } from "@usine/core/changes";
 import { Attempt, AttemptId } from "@usine/core/attempt";
 import { InfraFailure } from "@usine/core/attempt/failure";
+import { BaseMergeRefund } from "@usine/core/cycle-budget";
 import { StartedAfterRestart } from "@usine/core/attempt/start";
 import { Run, RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
@@ -343,6 +344,11 @@ export const attemptOperations = Effect.gen(function* () {
           yield* tx.recordMoment(attempt.runId, "outcome", Option.some(name));
           if (!declaration.charge) yield* tx.cycles.refundOutcome(attempt.runId, name);
         }
+        if (decision._tag === "RunAwaitingCi" && Option.isSome(decision.mergedBase))
+          yield* tx.cycles.refund(
+            attempt.runId,
+            BaseMergeRefund.make({ base: decision.mergedBase.value }),
+          );
         yield* applyFinish(tx, attempt.runId, decision);
         if (Option.isSome(stop)) yield* suppressForOperator(tx, current, stop.value, suppression);
         return decision;

@@ -11,6 +11,7 @@ import {
   Message,
   MessageSequence,
   numbered,
+  placed,
   posted,
   replied,
   Turn,
@@ -179,10 +180,14 @@ export const sqliteConversationStoreLayer = Layer.effect(
         if (updated.length === 0)
           return yield* TurnConflict.make({ turn: from.id, expected: from.state._tag });
       });
+    const loadConversation = (id: ConversationId) =>
+      sql`SELECT value FROM usine_conversations WHERE id = ${id}`.pipe(
+        Effect.flatMap(decodeValues(ConversationJson)),
+        Effect.map(([conversation]) => conversation),
+      );
     const load = (id: ConversationId) =>
       Effect.gen(function* () {
-        const rows = yield* sql`SELECT value FROM usine_conversations WHERE id = ${id}`;
-        const [conversation] = yield* decodeValues(ConversationJson)(rows);
+        const conversation = yield* loadConversation(id);
         if (conversation === undefined) return Option.none<ConversationRecord>();
         const messages =
           yield* sql`SELECT value FROM usine_conversation_messages WHERE conversation_id = ${id} ORDER BY sequence`.pipe(
@@ -254,7 +259,8 @@ export const sqliteConversationStoreLayer = Layer.effect(
       create: Effect.fn("ConversationStore.create")(function* (conversation, post, attachments) {
         yield* Effect.annotateCurrentSpan({ conversation: conversation.id });
         return yield* Effect.gen(function* () {
-          const value = yield* encode(ConversationJson)(conversation);
+          const current = placed(conversation, post);
+          const value = yield* encode(ConversationJson)(current);
           yield* sql`INSERT INTO usine_conversations ${sql.insert({
             id: conversation.id,
             anchor_key: Option.match(conversation.anchor, {
@@ -265,10 +271,14 @@ export const sqliteConversationStoreLayer = Layer.effect(
             value,
           })}`;
           for (const file of attachments) yield* insertAttachment(conversation.id, file, 1);
-          const { message, turn } = posted(post, MessageSequence.make(1));
+          const { message, turn } = posted(post, MessageSequence.make(1), current.place);
           yield* insertMessage(message);
           yield* insertTurn(turn);
-          return ConversationRecord.make({ conversation, messages: [message], turns: [turn] });
+          return ConversationRecord.make({
+            conversation: current,
+            messages: [message],
+            turns: [turn],
+          });
         }).pipe(transaction, Effect.catchTag("SqlError", failure("create a conversation")));
       }),
       upload: Effect.fn("ConversationStore.upload")(function* (conversation, file) {
@@ -298,9 +308,8 @@ export const sqliteConversationStoreLayer = Layer.effect(
           reports: post.reports,
         });
         return yield* Effect.gen(function* () {
-          const [exists] =
-            yield* sql`SELECT id FROM usine_conversations WHERE id = ${post.conversation}`;
-          if (exists === undefined)
+          const conversation = yield* loadConversation(post.conversation);
+          if (conversation === undefined)
             return yield* ConversationNotFound.make({ conversation: post.conversation });
           const [queued] =
             yield* sql`SELECT id FROM usine_conversation_turns WHERE id = ${followUpOf(post.reports)}`;
@@ -318,9 +327,8 @@ export const sqliteConversationStoreLayer = Layer.effect(
       post: Effect.fn("ConversationStore.post")(function* (post) {
         yield* Effect.annotateCurrentSpan({ conversation: post.conversation });
         return yield* Effect.gen(function* () {
-          const [exists] =
-            yield* sql`SELECT id FROM usine_conversations WHERE id = ${post.conversation}`;
-          if (exists === undefined)
+          const conversation = yield* loadConversation(post.conversation);
+          if (conversation === undefined)
             return yield* ConversationNotFound.make({ conversation: post.conversation });
           if (isAttachedMessage(post.body)) {
             for (const { id } of post.body.attachments) {
@@ -331,7 +339,12 @@ export const sqliteConversationStoreLayer = Layer.effect(
             yield* checkBudget(post.conversation);
           }
           const sequence = yield* nextMessage(post.conversation);
-          const { message, turn } = posted(post, sequence);
+          const current = placed(conversation, post);
+          if (current !== conversation) {
+            const value = yield* encode(ConversationJson)(current);
+            yield* sql`UPDATE usine_conversations SET ${sql.update({ value })} WHERE id = ${conversation.id}`;
+          }
+          const { message, turn } = posted(post, sequence, current.place);
           yield* insertMessage(message);
           yield* insertTurn(turn);
           return Posted.make({ message, turn });
@@ -477,7 +490,7 @@ export const sqliteConversationStoreLayer = Layer.effect(
           Effect.catchTag(["SqlError", "SchemaError"], failure("read turn events")),
         );
       }),
-      open: sql`SELECT value FROM usine_conversation_turns WHERE state IN ('Queued', 'Running')`.pipe(
+      open: sql`SELECT value FROM usine_conversation_turns WHERE state IN ('Queued', 'Waiting', 'Running')`.pipe(
         Effect.flatMap(decodeValues(TurnJson)),
         Effect.map((turns) =>
           turns

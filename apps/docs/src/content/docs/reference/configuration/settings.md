@@ -105,6 +105,8 @@ usine chooses placement automatically at startup based on configured `workers` (
 - **Orchestrator host (`host`)**: used whenever any worker has `kind: local`. Turns run directly under the orchestrator's Unix user with the harness's local login and full local tool set, requiring no container runtime or extra sign-in. Repository snapshots (without `.git`) are copied into `.usine/supervisor/host/<sha256>/workspace` per turn and cleaned up afterward. Only instance admins can post messages; readiness runs local harness preflight (cached for five minutes on pass, 30 seconds on failure).
 - **Supervisor sandbox (`container`)**: used when no worker is local. Each turn runs inside a disposable, network-isolated container on the orchestrator host with repository snapshots mounted read-only at `<owner>/<repo>`, no instance secrets mounted, an in-memory harness home sized to `conversation_size_mib`, and a model relay over the container exec channel (see [Model route](#model-route)).
 
+A member can also run their own turns on their computer, whatever the placement of the instance. No setting turns this on or off, and it doesn't need `settings.supervisor`: the member chooses the harness, model, and effort for the conversation. Those turns receive the [standing instructions](#standing-instructions) but use neither the provider credentials nor the limits of the instance. See [Run the supervisor on your computer](/guides/run-the-supervisor-on-your-computer/).
+
 ### Tools per harness
 
 In the supervisor sandbox (`container` placement), each harness keeps the following native tools (on `host` placement, turns keep the same tools as local attempts):

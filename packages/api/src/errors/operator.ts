@@ -54,6 +54,7 @@ export class StoreFailed extends ApiError<StoreFailed>()("usine.store_failed", 5
     "permission",
     "review",
     "member",
+    "computer",
   ]),
   /** What usine tried to do, as its log names it. */
   operation: Schema.String,
@@ -569,6 +570,26 @@ export class TurnConflict extends ApiError<TurnConflict>()("conversation.turn_co
   turn: Schema.String,
 }) {}
 
+/** Only a turn that waits for a computer can move to the instance. */
+export class TurnNotWaiting extends ApiError<TurnNotWaiting>()(
+  "conversation.turn_not_waiting",
+  409,
+  { turn: Schema.String },
+) {}
+
+/** The calling member has no computer with this ID. */
+export class ComputerNotFound extends ApiError<ComputerNotFound>()(
+  "conversation.computer_not_found",
+  404,
+  { computer: Schema.String },
+) {}
+
+export class ComputerNotConnected extends ApiError<ComputerNotConnected>()(
+  "conversation.computer_not_connected",
+  409,
+  { computer: Schema.String },
+) {}
+
 /** The supervisor can't take the request; `detail` says why, as its status does. */
 export class SupervisorNotReady extends ApiError<SupervisorNotReady>()(
   "conversation.supervisor_not_ready",
@@ -655,6 +676,9 @@ export const operatorErrors = [
   TurnNotFound,
   ProjectUnknown,
   TurnConflict,
+  TurnNotWaiting,
+  ComputerNotFound,
+  ComputerNotConnected,
   SupervisorNotReady,
   PermissionRequestNotFound,
   RequestAnswered,

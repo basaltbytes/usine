@@ -39,6 +39,7 @@ export {
   summaryView,
   turnView,
 } from "../conversation/projection.ts";
+export { computerView } from "../computers/projection.ts";
 
 /**
  * Returns the refusal of a configuration write for `error`, with the sentence of its code. The

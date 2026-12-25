@@ -187,6 +187,11 @@ export class WorkerRequirements extends Schema.Class<
   ),
   /** Accepted CLI versions; an empty list accepts any installed version. */
   versions: Schema.Array(Schema.NonEmptyString),
+  /** The oldest CLI version that runs on a member's computer, where members install it. */
+  minimumVersion: Schema.Option(Schema.NonEmptyString).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+    Schema.withDecodingDefaultKey(Effect.succeedNone),
+  ),
   login: Schema.Struct({
     /** Host configuration variables owned by this harness. */
     environment: Schema.Array(Schema.NonEmptyString).pipe(

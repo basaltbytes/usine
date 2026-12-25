@@ -33,3 +33,11 @@ it.effect("knows the change that an activity entry sends", () =>
     assert.deepStrictEqual<unknown>(decoded, target);
   }),
 );
+
+it.effect("decodes a change to a computer, which clients read from the event stream", () =>
+  Effect.gen(function* () {
+    const target = { kind: "computer", id: "laptop" } as const;
+    const decoded = yield* Schema.decodeEffect(ChangeTarget)(target);
+    assert.deepStrictEqual(decoded, target);
+  }),
+);

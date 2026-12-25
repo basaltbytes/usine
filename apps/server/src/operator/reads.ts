@@ -2,7 +2,7 @@ import { Permissions } from "@usine/orchestrator/conversation/permissions";
 import { permitsSomewhere } from "@usine/orchestrator/operator/http";
 import { RequestPermissions } from "@usine/core/access";
 import { conversationPermissions } from "@usine/api/permissions";
-import { conversationReader } from "../supervisor/conversations-http.ts";
+import { requestCaller } from "../auth/caller.ts";
 import { LaneNotFound, ProjectNotFound, StoreFailed } from "@usine/api/errors";
 import type { FactoryOverview } from "@usine/api/overview";
 import { apiError } from "@usine/api/messages";
@@ -94,7 +94,7 @@ const overviewWithRequests = Effect.gen(function* () {
   const overview = yield* fromOperator((operator) => operator.overview);
   if (overview._tag !== "Ready") return overview;
   const permissions = yield* Effect.serviceOption(Permissions);
-  const member = yield* conversationReader;
+  const member = yield* requestCaller;
   if (Option.isNone(permissions) || Option.isNone(member)) return overview;
   const ceiling = yield* RequestOperations;
   const grants = yield* RequestPermissions;

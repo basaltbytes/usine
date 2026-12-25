@@ -25,12 +25,15 @@ import { bundledRegistry } from "../../support/registry.ts";
 
 export type Settings = NonNullable<(typeof UsineConfig.Encoded)["settings"]>;
 
-export const conversationInstance = (settings: Settings) =>
+export const conversationInstance = (
+  settings: Settings,
+  repositories: readonly [string, ...string[]] = ["acme/app"],
+) =>
   Effect.map(
     Schema.decodeEffect(UsineConfig)({
       version: 2,
-      repos: [{ name: "acme/app" }],
-      projects: [{ id: "factory", name: "Factory", repositories: ["acme/app"] }],
+      repos: repositories.map((name) => ({ name })),
+      projects: [{ id: "factory", name: "Factory", repositories }],
       settings,
     }),
     (config) =>

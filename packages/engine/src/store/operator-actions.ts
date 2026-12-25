@@ -237,6 +237,7 @@ export const operatorActions = Effect.gen(function* () {
             ),
           );
           yield* tx.stopCiRerunWatch(runId);
+          yield* tx.cycles.withdrawMergeRefund(runId);
           yield* tx.updateState(runId, decision.state);
           return "Reopened" satisfies RetryOutcome;
         }

@@ -182,7 +182,9 @@ export const greenLabels = (green: LoopGreenLabels = LoopGreenLabels.make({})) =
 export const scenario = Effect.fn("test.ciScenario")(function* (
   timeoutSeconds: number,
   configured: LoadedInstance | undefined = undefined,
-  fixCompletion: Effect.Effect<StepResult> = Effect.succeed(
+  fixCompletion:
+    | Effect.Effect<StepResult>
+    | ((execution: StepExecution) => Effect.Effect<StepResult>) = Effect.succeed(
     StepResult.make({ message: "Fixed", facts: [] }),
   ),
   report: "handoff" | "prose" = "handoff",
@@ -240,7 +242,13 @@ export const scenario = Effect.fn("test.ciScenario")(function* (
     execute: (execution) =>
       Ref.update(executions, (all) => [...all, execution]).pipe(
         Effect.andThen(Ref.updateAndGet(tasks, (all) => [...all, execution.task])),
-        Effect.flatMap((all) => (all.length === 1 ? Effect.succeed(result) : fixCompletion)),
+        Effect.flatMap((all) =>
+          all.length === 1
+            ? Effect.succeed(result)
+            : Effect.isEffect(fixCompletion)
+              ? fixCompletion
+              : fixCompletion(execution),
+        ),
         Effect.map(StepCompletion.fromResult),
       ),
   });

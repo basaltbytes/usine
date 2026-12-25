@@ -23,6 +23,10 @@
       "types": "./dist/check-run.d.ts",
       "default": "./dist/check-run.js"
     },
+    "./computer": {
+      "types": "./dist/computer.d.ts",
+      "default": "./dist/computer.js"
+    },
     "./credential/request": {
       "types": "./dist/credential/request.d.ts",
       "default": "./dist/credential/request.js"
