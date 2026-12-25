@@ -136,7 +136,11 @@ fn an_answer_settles_its_own_message_and_a_row_waits_for_its_note() {
     let [(true, question, body), (false, guidance, _)] = &messages(&mut rx)[..] else {
         panic!("expected two messages")
     };
-    answer(&mut rt, guidance + 100, ReviewOutcome::Accepted);
+    answer(
+        &mut rt,
+        guidance + 100,
+        ReviewOutcome::Refused("Late".into()),
+    );
     answer(&mut rt, *guidance, ReviewOutcome::Refused("Stopped".into()));
     let state = |rt: &Runtime<AppState>, index: usize| comments(rt)[index].state.clone();
     assert_eq!(state(&rt, 0), CommentState::Sending);
