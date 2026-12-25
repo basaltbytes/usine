@@ -79,7 +79,7 @@ The continuation policy saves the session's checkpoints, such as its saved conve
 A completion fails with `CompletionError`. Its `usage` carries the tokens and cost spent before the failure, as a `SessionTokensUpdated` like a successful completion's, or `None` when the harness reported none, as for a refusal at admission. Its `reason` is one of these:
 
 - `CompletionInvalid` for a value that the schema rejects, or none.
-- `CompletionRefused` when admission, the model, or its credential rules the request out, or the model declines. Claude Code and Pi report a declined answer when the provider marks it as a refusal. Codex reports no refusal, and some Pi providers send one as text, so there a declined answer fails as `CompletionInvalid`.
+- `CompletionRefused` when admission, the model, or its credential rules the request out, Codex refuses the content of the turn, such as its effort, or the model declines. Claude Code and Pi report a declined answer when the provider marks it as a refusal. Codex reports no refusal, and some Pi providers send one as text, so there a declined answer fails as `CompletionInvalid`.
 - `AgentCapacityError` for a provider capacity refusal or usage limit, with the limit's reset time when the harness reports one, as for a session.
 - `SessionOperationError` for a harness failure, or after 10 minutes without a value.
 
@@ -310,7 +310,7 @@ Claude Code, Codex, and Pi children log blocker and question reports at Info wit
 
 A child's report returns to the coordinator as text opening with its marker, and the coordinator's rules end the attempt with it. Held children can take guidance and replace their answer before release. A marker without details still fails.
 
-Model ids stay opaque until the harness checks its registry. Task failures use `AgentResultError`. `toAttemptFailure` maps `SessionOperationError` (SDK, process, and protocol failures) to a retryable infrastructure failure; `ChildSessionBudgetExceededError` becomes a non-retryable `ChildSessionBudgetFailure`.
+Model ids stay opaque until the harness checks its registry. Task failures use `AgentResultError`. A request whose content the harness refused, such as an unsupported effort, fails with `HarnessRefusedError`: a Codex `turn/start` answered with the JSON-RPC error -32600 or -32602, or an OpenCode session creation answered with HTTP 400 or 422. Its message is the harness's own, its cause keeps the transport context, and `toAttemptFailure` maps it to a non-retryable `AgentFailure`. A refused credential, a capacity message, and any other error of the request stay a `SessionOperationError`. `toAttemptFailure` maps `SessionOperationError` (SDK, process, and protocol failures) to a retryable infrastructure failure; `ChildSessionBudgetExceededError` becomes a non-retryable `ChildSessionBudgetFailure`.
 
 ## GitHub identity and reviews
 

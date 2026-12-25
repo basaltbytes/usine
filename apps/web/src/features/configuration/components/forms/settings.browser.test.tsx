@@ -11,6 +11,7 @@ import { RuleFields } from "./rule";
 import { SettingsFields } from "~/features/configuration/components/forms/settings";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
+import { suggestionsOf } from "~/lib/testing/suggestions";
 import "~/index.css";
 
 const renderSettings = (rule?: Schema.JsonObject) => {
@@ -75,7 +76,9 @@ it("writes the supervisor's brain under settings.supervisor and removes it when 
     await page
       .getByRole("textbox", { name: "Supervisor model", exact: true })
       .fill("claude-sonnet-5-5");
-    await page.getByRole("combobox", { name: "Supervisor effort", exact: true }).fill("persistent");
+    const effort = page.getByRole("combobox", { name: "Supervisor effort", exact: true });
+    expect(suggestionsOf(effort.element())).toEqual(capabilitiesFixture().efforts);
+    await effort.fill("persistent");
     expect(changes.at(-1)).toStrictEqual({
       settings: {
         ci_poll_interval: 60,

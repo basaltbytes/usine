@@ -10,7 +10,7 @@ import { EnginePersistenceError } from "@usine/engine/engine";
 import { NodeCrypto, NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { GitHubLabelName } from "@usine/core/label";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { HarnessUnavailableError } from "@usine/core/agent/capability";
 import { InstanceDirectory, InstanceId } from "@usine/core/instance";
 import { LoopName } from "@usine/core/loop";
@@ -286,12 +286,12 @@ const workers = Layer.succeed(WorkerStatus)({
     const codex = BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("gpt-5.6-sol"),
-      effort: "high",
+      effort: Effort.make("high"),
     });
     const claude = BrainSpec.make({
       harness: Harness.make("claude"),
       model: ModelId.make("claude-opus-4-1"),
-      effort: "xhigh",
+      effort: Effort.make("xhigh"),
     });
     const started = recordPreflight(
       unchecked(local),

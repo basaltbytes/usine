@@ -1,9 +1,10 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessModels } from "@usine/core/agent/capability";
 import { openai } from "@usine/core/agent/provider";
 import { ChildSession } from "@usine/core/agent/session";
+import { AgentFailure } from "@usine/core/attempt/failure";
 import { WorkerName } from "@usine/core/worker";
 import {
   type Cause,
@@ -24,7 +25,7 @@ import { AdmissionContext } from "../../src/harness/admission.ts";
 import type { CredentialRoute } from "../../src/harness/capability.ts";
 import { HarnessCatalog } from "../../src/harness/harness.ts";
 import { bridgeClient } from "../../src/harness/opencode/bridge/client.ts";
-import { BridgeRequest } from "../../src/harness/opencode/bridge/lines.ts";
+import { type BridgeAnswer, BridgeRequest } from "../../src/harness/opencode/bridge/lines.ts";
 import { serveConfig, sessionCredential } from "../../src/harness/opencode/config.ts";
 import {
   OPENCODE_BASE_URL,
@@ -37,7 +38,12 @@ import { openCodeRuntime } from "../../src/harness/opencode/opencode.ts";
 import { type OpenCodeTarget, OpenCodeServer } from "../../src/harness/opencode/server.ts";
 import { Harnesses } from "../../src/harness/registry.ts";
 import { ProbeTarget } from "../../src/harness/runtime.ts";
-import { ChildBackend, ChildRequest, type SessionOperationError } from "../../src/runtime.ts";
+import {
+  ChildBackend,
+  ChildRequest,
+  type SessionOperationError,
+  toAttemptFailure,
+} from "../../src/runtime.ts";
 import { childRequest, scriptedBackend, scriptedServer } from "./scripted-bridge.ts";
 
 const encoder = new TextEncoder();
@@ -97,7 +103,7 @@ const readinessOver = (
       BrainSpec.make({
         harness: Harness.make("opencode"),
         model: ModelId.make(model),
-        effort: "low",
+        effort: Effort.make("low"),
       }),
       ProbeTarget.make({
         host: LocalProcess.make(),
@@ -139,10 +145,13 @@ const listed = {
 };
 
 /**
- * A fake `OpenCodeServer` whose bridge lists `models` and answers every other request with status
- * 500. `requests` returns the method and path of each request that reached the bridge.
+ * A fake `OpenCodeServer` whose bridge lists `models` and answers every other request with `other`.
+ * `requests` returns the method and path of each request that reached the bridge.
  */
-const listingServer = (models: ReadonlyArray<Schema.Json>) =>
+const listingServer = (
+  models: ReadonlyArray<Schema.Json>,
+  other: Pick<BridgeAnswer, "status" | "body"> = { status: 500, body: { message: "not scripted" } },
+) =>
   Effect.gen(function* () {
     const requests = yield* Ref.make<ReadonlyArray<string>>([]);
     const bodies = yield* Ref.make<ReadonlyArray<BridgeRequest["body"]>>([]);
@@ -177,7 +186,7 @@ const listingServer = (models: ReadonlyArray<Schema.Json>) =>
             Effect.flatMap((sent) =>
               sent.path.startsWith("/api/model")
                 ? emit({ id: sent.id, status: 200, body: { data: [...models] } })
-                : emit({ id: sent.id, status: 500, body: { message: "not scripted" } }),
+                : emit({ id: sent.id, ...other }),
             ),
             Effect.forever,
             Effect.ignoreCause,
@@ -348,29 +357,68 @@ describe("OpenCode model check", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("creates a session with the effort as written as its variant", () =>
-    Effect.gen(function* () {
-      const server = yield* listingServer([listed]);
-      const { session } = childRequest;
-      yield* Effect.gen(function* () {
-        const backend = yield* ChildBackend;
-        return yield* backend.launch(
-          ChildRequest.make({
-            ...childRequest,
-            session: ChildSession.make({
-              ...session,
-              brain: BrainSpec.make({ ...session.brain, effort: "persistent" }),
-            }),
-          }),
+  it.effect.each([400, 422])(
+    "fails with OpenCode's own message when it refuses a session with status %i",
+    (status) =>
+      Effect.gen(function* () {
+        const message = "Unsupported effort persistent";
+        const server = yield* listingServer([listed], { status, body: { message } });
+        const error = yield* Effect.flatMap(ChildBackend, (backend) =>
+          backend.launch(childRequest),
+        ).pipe(Effect.provide(scriptedBackend(server.layer)), Effect.flip);
+        assert(error._tag === "HarnessRefusedError");
+        assert.deepStrictEqual(toAttemptFailure(error), AgentFailure.make({ message }));
+        assert.strictEqual(
+          error.cause.message,
+          `OpenCode refused POST /api/session (status ${status}: ${message})`,
+          "the cause keeps the transport context",
         );
-      }).pipe(Effect.provide(scriptedBackend(server.layer)), Effect.exit);
-      const requests = yield* server.requests;
-      const created = (yield* server.bodies)[requests.indexOf("POST /api/session")];
-      assert.deepStrictEqual(
-        Option.map(Schema.decodeUnknownOption(CreatedModel)(created), ({ model }) => model.variant),
-        Option.some("persistent"),
-      );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.each<Pick<BridgeAnswer, "status" | "body">>([
+    { status: 401, body: { message: "Unauthorized" } },
+    { status: 429, body: { message: "Too many requests" } },
+    { status: 500, body: { message: "Internal error" } },
+    { status: 400, body: null },
+  ])("keeps a session that OpenCode answers with $status and $body retryable", (answer) =>
+    Effect.gen(function* () {
+      const server = yield* listingServer([listed], answer);
+      const error = yield* Effect.flatMap(ChildBackend, (backend) =>
+        backend.launch(childRequest),
+      ).pipe(Effect.provide(scriptedBackend(server.layer)), Effect.flip);
+      assert.strictEqual(toAttemptFailure(error)._tag, "InfraFailure");
     }).pipe(Effect.scoped),
+  );
+
+  it.effect.each(["persistent", "off"])(
+    "creates a session with the effort %s as its variant",
+    (effort) =>
+      Effect.gen(function* () {
+        const server = yield* listingServer([listed]);
+        const { session } = childRequest;
+        yield* Effect.gen(function* () {
+          const backend = yield* ChildBackend;
+          return yield* backend.launch(
+            ChildRequest.make({
+              ...childRequest,
+              session: ChildSession.make({
+                ...session,
+                brain: BrainSpec.make({ ...session.brain, effort: Effort.make(effort) }),
+              }),
+            }),
+          );
+        }).pipe(Effect.provide(scriptedBackend(server.layer)), Effect.exit);
+        const requests = yield* server.requests;
+        const created = (yield* server.bodies)[requests.indexOf("POST /api/session")];
+        assert.deepStrictEqual(
+          Option.map(
+            Schema.decodeUnknownOption(CreatedModel)(created),
+            ({ model }) => model.variant,
+          ),
+          Option.some(effort),
+        );
+      }).pipe(Effect.scoped),
   );
 
   it.effect("refuses a session whose model OpenCode doesn't list before creating it", () =>
@@ -579,7 +627,11 @@ const CreatedModel = Schema.Struct({
 
 describe("OpenCode provider/model notation", () => {
   const brain = (model: string) =>
-    BrainSpec.make({ harness: opencode.id, model: ModelId.make(model), effort: "low" });
+    BrainSpec.make({
+      harness: opencode.id,
+      model: ModelId.make(model),
+      effort: Effort.make("low"),
+    });
 
   it.effect("selects OpenAI for a bare model ID, and the provider that a prefix names", () =>
     Effect.gen(function* () {

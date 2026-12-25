@@ -21,12 +21,14 @@ import {
 import { parentFields, resolvedSession } from "../adapter.ts";
 import { apiKeys } from "../pool.ts";
 import { CompletionReply, type CompletionRequest } from "../completion.ts";
+import { failRequest } from "../refusal.ts";
 import { codexChildAccount, initializeCodex } from "./account.ts";
 import {
   type CodexAppServer,
   type CodexClient,
   type CodexNotification,
   operationError,
+  refusedContent,
 } from "./app-server.ts";
 import {
   AgentMessageKindItem,
@@ -112,7 +114,13 @@ export const codexCompletion = (appServer: CodexAppServer["Service"]) =>
       effort: spec.session.brain.effort,
       outputSchema: schema,
     }).pipe(Effect.orDie);
-    const turnResponse = yield* connection.request("stream", "turn/start", encodedTurnParams);
+    const turnResponse = yield* connection
+      .request("stream", "turn/start", encodedTurnParams)
+      .pipe(
+        Effect.catchTag("SessionOperationError", (error) =>
+          failRequest(error, refusedContent(error)),
+        ),
+      );
     const turn = yield* decodeResponse(
       TurnStartResponse,
       "stream",

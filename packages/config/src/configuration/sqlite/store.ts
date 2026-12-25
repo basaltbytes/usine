@@ -136,11 +136,17 @@ export const sqliteConfigurationLayer = Layer.effect(
     // Stryker disable next-line StringLiteral: The span name only labels traces of the upgrade.
     const upgradeEfforts = Effect.fn("ConfigurationStore.upgradeEfforts")(function* () {
       const latest = yield* latestRevision;
-      // Stryker disable next-line ConditionalExpression: A store without a revision has no entities, so nothing changes.
-      if (Option.isNone(latest)) return;
+      if (Option.isNone(latest))
+        return yield* Effect.logInfo("Skipping the one-time upgrade of stored efforts", {
+          reason: "the store has no configuration",
+        });
       const entities = yield* storedEntities;
       const changes = effortUpgrade(entities);
-      if (changes.length === 0) return;
+      if (changes.length === 0)
+        return yield* Effect.logInfo("Skipping the one-time upgrade of stored efforts", {
+          reason: "no stored effort needs a replacement",
+          revision: latest.value,
+        });
       const revision = ConfigurationRevision.make({
         number: ConfigurationRevisionNumber.make(latest.value + 1),
         actor: Option.none(),

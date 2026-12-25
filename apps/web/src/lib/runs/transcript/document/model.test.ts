@@ -1,5 +1,5 @@
 import { AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
   BackgroundWork,
@@ -53,7 +53,7 @@ import { projectTranscript } from "~/lib/runs/transcript/model";
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5"),
-  effort: "medium",
+  effort: Effort.make("medium"),
 });
 const parent = ParentSession.make({
   id: AgentSessionId.make("parent"),

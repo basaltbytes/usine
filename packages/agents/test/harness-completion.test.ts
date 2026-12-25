@@ -1,7 +1,7 @@
 import { apiKeys } from "../src/harness/pool.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, type Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, type Harness, ModelId } from "@usine/core/agent/brain";
 import { anthropic } from "@usine/core/agent/provider";
 import {
   AgentSessionId,
@@ -91,7 +91,11 @@ const decision = RoleSpec.make({
 });
 
 const specFor = (role: RoleSpec, harness: Harness = claude.id) => {
-  const brain = BrainSpec.make({ harness, model: ModelId.make(`${harness}-model`), effort: "low" });
+  const brain = BrainSpec.make({
+    harness,
+    model: ModelId.make(`${harness}-model`),
+    effort: Effort.make("low"),
+  });
   return SessionSpec.make({
     session: RoleSession.make({
       id: AgentSessionId.make("decision-1"),
@@ -264,7 +268,7 @@ describe("structured completions through the registry", () => {
         const brain = BrainSpec.make({
           harness: opencode.id,
           model: ModelId.make("anthropic/claude-test"),
-          effort: "low",
+          effort: Effort.make("low"),
         });
         const admitted = admitBrain(
           listing,

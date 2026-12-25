@@ -1,6 +1,7 @@
 // @module-tag timing
 import { adminAccess, adminSessionJson } from "~/lib/testing/access";
 import { completion } from "~/lib/needs-you/fixture";
+import { suggestionsOf } from "~/lib/testing/suggestions";
 import { AccessContext } from "~/lib/permissions";
 import { SetupState } from "@usine/api/setup";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -864,6 +865,7 @@ describe("GitHub App access", () => {
 });
 
 describe("the Supervisor section", () => {
+  const containerNote = "Runs in a read-only container on this host.";
   const section = () => page.getByRole("region", { name: "Supervisor", exact: true });
   const harness = () => section().getByRole("combobox", { name: "Harness" });
   const model = () => section().getByRole("textbox", { name: "Model" });
@@ -913,9 +915,7 @@ describe("the Supervisor section", () => {
     expect(
       page.getByText("This harness keeps its own tools.", { exact: false }).elements(),
     ).toHaveLength(0);
-    expect(page.getByText("Runs in a read-only container on this host.").elements()).toHaveLength(
-      0,
-    );
+    expect(page.getByText(containerNote).elements()).toHaveLength(0);
   });
 
   it("saves the brain of the first agent that the supervisor can use before Open usine", async () => {
@@ -928,15 +928,14 @@ describe("the Supervisor section", () => {
     // The fields say nothing about a status: there's no supervisor to check yet.
     expect(section().getByText(beforeActivation).elements()).toHaveLength(0);
     // A click opens the harness's detail, so a tap on a phone does too.
-    const detail = page.getByText(
-      "Runs in a read-only container on this host. No extra credential.",
-    );
+    const detail = page.getByText(`${containerNote} No extra credential.`);
     expect(detail.elements()).toHaveLength(0);
     await section().getByRole("button", { name: "About the harness" }).click();
     await expect.element(detail).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => detail.elements()).toHaveLength(0);
     await model().fill("gpt-5.6-terra");
+    expect(suggestionsOf(effort().element())).toEqual(capabilitiesJson.efforts);
     await effort().fill("persistent");
     await section().getByRole("button", { name: "Save", exact: true }).click();
     await expect.element(section().getByText("gpt-5.6-terra · persistent")).toBeVisible();

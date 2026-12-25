@@ -48,6 +48,15 @@ export interface OpenCodeApi {
   readonly hasInput: (session: string) => Effect.Effect<boolean, SessionOperationError>;
 }
 
+/**
+ * Returns OpenCode's message if `error` reports that OpenCode refused the content of a request, with
+ * status 400 or 422, or `None` for another status and for a transport failure.
+ */
+export const refusedContent = ({ cause }: SessionOperationError): Option.Option<string> =>
+  Schema.is(BridgeAnswer)(cause) && (cause.status === 400 || cause.status === 422)
+    ? Option.map(Schema.decodeUnknownOption(ApiError)(cause.body), ({ message }) => message)
+    : Option.none();
+
 /** Returns the API of the bridge that `client` talks to, with errors naming `sessionId`. */
 export const openCodeApi = (
   client: Pick<BridgeClient, "request" | "setToolEnvironment">,

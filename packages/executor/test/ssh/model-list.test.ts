@@ -1,6 +1,6 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessModels } from "@usine/core/agent/capability";
 import { Agent } from "@usine/core/agent";
 import { anthropic, CredentialUpstream, openai, opencodeGo } from "@usine/core/agent/provider";
@@ -53,7 +53,7 @@ const codexModels = [
 const codex = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-sol"),
-  effort: "low",
+  effort: Effort.make("low"),
 });
 
 /** The progress of a preflight whose Codex check fails after Claude Code listed its models. */
@@ -481,7 +481,7 @@ describe("model lists of an SSH Worker's preflight", () => {
         BrainSpec.make({
           harness: Harness.make("opencode"),
           model: ModelId.make(`${opencodeGo.id}/${model}`),
-          effort: "low",
+          effort: Effort.make("low"),
         });
       const gateway = fakeGateway(machine, openCodeGoProviders("go-key"));
       return Effect.gen(function* () {

@@ -612,20 +612,6 @@ describe("event-driven coordinator runtime", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("fails with the harness's message when the harness rejects the session's effort", () =>
-    Effect.gen(function* () {
-      const database = yield* temporaryDatabase;
-      const process = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
-      const message = "Unsupported value: 'persistent' is not supported with this model.";
-      const request = coordinated("coordinator/fails/effort");
-      const execution = yield* process.execute(request, recordingSink().sink);
-      yield* (yield* process.nextChild).fail(message);
-      const failure = yield* Fiber.join(execution).pipe(Effect.flip);
-      assert.deepStrictEqual(failure, AgentFailure.make({ message }));
-      yield* process.stop;
-    }).pipe(Effect.scoped),
-  );
-
   it.live("fails as infrastructure when the Worker has no credential for the model's pool", () =>
     Effect.gen(function* () {
       const database = yield* temporaryDatabase;

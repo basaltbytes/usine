@@ -1,0 +1,187 @@
+// @module-tag timing
+import { NodeServices } from "@effect/platform-node";
+import { assert, it } from "@effect/vitest";
+import { Effort } from "@usine/core/agent/brain";
+import { AgentFailure } from "@usine/core/attempt/failure";
+import { jsonKey } from "@usine/core/json-key";
+import { Deferred, Effect, Layer, Option, Queue, Schema } from "effect";
+import { ChildProcessSpawner } from "effect/process";
+import { CodexAppServer, codexAppServerLive } from "../../../src/harness/codex/app-server.ts";
+import { codexChildLayer, codexRuntime } from "../../../src/harness/codex/codex.ts";
+import { codexCompletion } from "../../../src/harness/codex/completion.ts";
+import { taskTurn } from "../../../src/harness/user-turn.ts";
+import { ChildBackend, ChildSessionJournal, toAttemptFailure } from "../../../src/runtime.ts";
+import { isJsonObject } from "../../replay/transcript.ts";
+import {
+  completionSpec,
+  connectionLayer,
+  finishedTurn,
+  request,
+  successfulResponses,
+} from "./fixture.ts";
+import { fakeProcess, spawnerFor } from "./transport-fixture.ts";
+
+/** The Codex backend, whose children save nothing. */
+const codexChild = codexChildLayer.pipe(Layer.provideMerge(ChildSessionJournal.layerNoop));
+
+const decodeRpcRequest = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({ id: Schema.optionalKey(Schema.Int), method: Schema.String }),
+  ),
+);
+
+it.effect.each(["persistent", "off"])(
+  "sends the effort %s as written for a session and a completion",
+  (effort) => {
+    const calls: Array<{ readonly method: string; readonly params: Schema.Json }> = [];
+    const model = "gpt-5.6-terra";
+    const server = connectionLayer(
+      successfulResponses([{ id: model, model }]),
+      finishedTurn,
+      calls,
+    );
+    return Effect.gen(function* () {
+      const running = yield* (yield* ChildBackend).launch(request(model, Effort.make(effort)));
+      yield* running.result;
+      const appServer = yield* CodexAppServer;
+      yield* codexCompletion(appServer)({
+        spec: completionSpec(model, effort),
+        prompt: taskTurn("Approve?"),
+        schema: { type: "object" },
+        spent: () => Effect.void,
+      });
+      const turns = calls.filter(({ method }) => method === "turn/start");
+      assert.deepStrictEqual(
+        turns.map(({ params }) => (isJsonObject(params) ? params.effort : undefined)),
+        [effort, effort],
+      );
+    }).pipe(Effect.scoped, Effect.provide(codexChild.pipe(Layer.provideMerge(server))));
+  },
+);
+
+it.effect("launches a model by its catalog ID or its model name, and no other name", () => {
+  const calls: Array<{ readonly method: string; readonly params: Schema.Json }> = [];
+  const server = connectionLayer(
+    successfulResponses([{ id: "terra-preset", model: "gpt-5.6-terra" }]),
+    finishedTurn,
+    calls,
+  );
+  return Effect.gen(function* () {
+    const backend = yield* ChildBackend;
+    for (const model of ["terra-preset", "gpt-5.6-terra"])
+      yield* Effect.scoped(
+        Effect.flatMap(backend.launch(request(model)), (running) => running.result),
+      );
+    const error = yield* backend.launch(request("terra")).pipe(Effect.scoped, Effect.flip);
+    assert.strictEqual(error._tag, "UnknownModelError");
+    const threads = calls.filter(({ method }) => method === "thread/start");
+    assert.deepStrictEqual(
+      threads.map(({ params }) => (isJsonObject(params) ? params.model : undefined)),
+      ["terra-preset", "gpt-5.6-terra"],
+    );
+  }).pipe(Effect.provide(codexChild.pipe(Layer.provideMerge(server))));
+});
+
+/**
+ * An app-server process that answers each request but `turn/start`, which it answers with the
+ * JSON-RPC error `turnError`, or by exiting without one.
+ */
+const refusingAppServer = (turnError: Option.Option<Schema.Json>) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const process = yield* fakeProcess;
+      const encoder = new TextEncoder();
+      const responses: Readonly<Record<string, Schema.Json>> = successfulResponses([
+        { id: "gpt-5.6-terra", model: "gpt-5.6-terra" },
+      ]);
+      const answer = Effect.fnUntraced(function* (line: string) {
+        const { id, method } = yield* decodeRpcRequest(line);
+        if (id === undefined) return;
+        if (method === "turn/start" && Option.isNone(turnError))
+          return yield* Deferred.succeed(process.exit, ChildProcessSpawner.ExitCode(1));
+        const reply =
+          method === "turn/start" && Option.isSome(turnError)
+            ? { id, error: turnError.value }
+            : { id, result: responses[method] ?? {} };
+        yield* Queue.offer(process.stdout, encoder.encode(`${jsonKey(reply)}\n`));
+      });
+      yield* Effect.gen(function* () {
+        for (let next = 0; ; next++) {
+          while (process.stdinLines.length <= next) yield* Effect.yieldNow;
+          yield* answer(process.stdinLines[next] ?? "");
+        }
+      }).pipe(Effect.forkScoped);
+      return codexAppServerLive.pipe(Layer.provide(spawnerFor(process)));
+    }),
+  );
+
+/** Returns how a session and a completion fail when Codex answers `turn/start` with `turnError`. */
+const refusedTurns = (turnError: Option.Option<Schema.Json>) =>
+  Effect.gen(function* () {
+    const session = yield* Effect.flatMap(ChildBackend, (backend) =>
+      backend.launch(request()),
+    ).pipe(
+      Effect.flip,
+      Effect.scoped,
+      Effect.provide(codexChild.pipe(Layer.provide(refusingAppServer(turnError)))),
+    );
+    const completion = yield* codexRuntime.pipe(
+      Effect.flatMap(({ complete }) =>
+        complete(
+          completionSpec("gpt-5.6-terra"),
+          "Approve?",
+          Schema.Struct({ ok: Schema.Boolean }),
+        ),
+      ),
+      Effect.flip,
+      Effect.scoped,
+      Effect.provide(Layer.merge(refusingAppServer(turnError), NodeServices.layer)),
+    );
+    return { session, completion };
+  });
+
+it.effect.each([-32602, -32600])(
+  "fails with Codex's own message when it refuses a turn with JSON-RPC error %i",
+  (code) =>
+    Effect.gen(function* () {
+      const message = "Unsupported effort persistent";
+      const { session, completion } = yield* refusedTurns(Option.some({ code, message }));
+      assert(session._tag === "HarnessRefusedError");
+      assert.deepStrictEqual(toAttemptFailure(session), AgentFailure.make({ message }));
+      assert.strictEqual(
+        session.cause.message,
+        `Codex app-server returned an error: ${message}`,
+        "the cause keeps the transport context",
+      );
+      assert.deepStrictEqual(
+        [completion.reason._tag, completion.message],
+        ["CompletionRefused", message],
+      );
+    }),
+);
+
+it.effect.each<[string, Option.Option<Schema.Json>]>([
+  ["an internal error", Option.some({ code: -32603, message: "Internal error" })],
+  [
+    "a refused credential",
+    Option.some({ code: -32600, message: "unexpected status 401 Unauthorized" }),
+  ],
+  [
+    "an unavailable provider",
+    Option.some({ code: -32602, message: "unexpected status 503 Service Unavailable" }),
+  ],
+  [
+    "a model at capacity",
+    Option.some({
+      code: -32600,
+      message: "Selected model is at capacity. Try a different model.",
+    }),
+  ],
+  ["an exit", Option.none()],
+])("keeps a turn that fails on %s retryable", ([, turnError]) =>
+  Effect.gen(function* () {
+    const { session, completion } = yield* refusedTurns(turnError);
+    assert.strictEqual(toAttemptFailure(session)._tag, "InfraFailure");
+    assert.strictEqual(completion.reason._tag, "SessionOperationError");
+  }),
+);

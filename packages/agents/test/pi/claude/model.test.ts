@@ -1,8 +1,16 @@
+// @module-tag timing
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
+import { Effort } from "@usine/core/agent/brain";
 import { Effect, Layer, Schema } from "effect";
-import { ClaudeSdk, type ClaudeQueryOptions } from "../../../src/harness/claude/claude.ts";
+import { ClaudeSdk, claudeRuntime, claudeSdkLive } from "../../../src/harness/claude/claude.ts";
 import { ChildBackend, UnknownModelError } from "../../../src/runtime.ts";
-import { claudeChild, rateLimitEvent, request, scripted } from "./fixture.ts";
+import { runCompletion } from "../../replay/completion.ts";
+import { claudeChild, request, scripted, workerCommands } from "./fixture.ts";
+
+/** Returns the arguments of `args` that select the effort and turn thinking on or off. */
+const effortArguments = (args: ReadonlyArray<string>) =>
+  args.filter((arg) => /^--(?:effort|thinking)\b/u.test(arg));
 
 it.effect("rejects an unknown model through the typed channel before sending the prompt", () => {
   let closed = false;
@@ -29,19 +37,54 @@ it.effect("rejects an unknown model through the typed channel before sending the
   });
 });
 
-it.effect.each([
-  { effort: "persistent", sent: { effort: "persistent", thinking: { type: "adaptive" } } },
-  { effort: "off", sent: { effort: undefined, thinking: { type: "disabled" } } },
-] as const)("sends the effort $effort to Claude Code as $sent", ({ effort, sent }) => {
-  let options: ClaudeQueryOptions | undefined;
-  const sdk = Layer.succeed(ClaudeSdk)({
-    open: (_input, opened) => {
-      options = opened;
-      return scripted([rateLimitEvent]);
-    },
-  });
-  return Effect.gen(function* () {
-    yield* (yield* ChildBackend).launch(request("claude-sonnet-4-6", { effort }));
-    assert.deepStrictEqual<unknown>({ effort: options?.effort, thinking: options?.thinking }, sent);
-  }).pipe(Effect.scoped, Effect.provide(claudeChild.pipe(Layer.provide(sdk))));
-});
+const effortFlags = {
+  persistent: ["--thinking=adaptive", "--effort=persistent"],
+  minimal: ["--thinking=adaptive", "--effort=minimal"],
+  off: ["--thinking=disabled"],
+};
+
+it.live.each(Object.entries(effortFlags))(
+  "starts Claude Code for a session and a completion on the effort %s with %s",
+  ([effort, expected]) => {
+    const spawned: Array<ReadonlyArray<string>> = [];
+    // The Agent SDK builds the command line, and the test stops it before the process starts.
+    const sdk = Layer.effect(
+      ClaudeSdk,
+      Effect.map(ClaudeSdk, ({ open }) => ({
+        open: (input, options, tools) =>
+          open(
+            input,
+            {
+              ...options,
+              spawnClaudeCodeProcess: ({ args }) => {
+                spawned.push(args);
+                throw new Error("The test starts no Claude Code");
+              },
+            },
+            tools,
+          ),
+      })),
+    ).pipe(Layer.provide(claudeSdkLive));
+    const child = request("claude-sonnet-4-6", { effort: Effort.make(effort) });
+    return Effect.gen(function* () {
+      const backend = yield* ChildBackend;
+      yield* Effect.exit(backend.launch(child));
+      const runtime = yield* claudeRuntime;
+      yield* runCompletion("claude", "structured-result", runtime, child, {
+        placement: "local",
+        credential: "host-login",
+      }).pipe(Effect.exit);
+      assert.deepStrictEqual(spawned.map(effortArguments), [expected, expected]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        claudeChild.pipe(
+          Layer.provideMerge(sdk),
+          Layer.provideMerge(workerCommands(0).layer),
+          Layer.provideMerge(NodeCrypto.layer),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    );
+  },
+);

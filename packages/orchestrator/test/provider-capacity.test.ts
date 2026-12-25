@@ -13,7 +13,7 @@ import {
   toAttemptFailure,
 } from "@usine/agents/runtime";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ChildSession } from "@usine/core/agent/session";
 import { AttemptTask, pendingProviderRetry } from "@usine/core/attempt";
 import { SalvagePushed, SalvageRef } from "@usine/core/attempt/salvage";
@@ -42,7 +42,7 @@ const capacityMessage = "Selected model is at capacity. Please try a different m
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-test"),
-  effort: "high",
+  effort: Effort.make("high"),
 });
 const agent = Agent.make({
   name: AgentName.make("developer"),

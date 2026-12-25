@@ -140,6 +140,26 @@ const refusedRequest = (error: RpcError): CodexRequestRefused =>
       : "other",
   });
 
+/** The JSON-RPC codes that refuse a request's content: invalid request and invalid params. */
+const REFUSED_CONTENT_CODES = [-32600, -32602];
+const isRpcError = Schema.is(RpcErrorResponse.fields.error);
+
+/**
+ * Returns Codex's message if `error` reports that Codex refused the content of a request. Returns
+ * `None` for a transport failure, another JSON-RPC error, a refused credential, and a provider
+ * status other than 400 or 422.
+ */
+export const refusedContent = ({ cause }: SessionOperationError): Option.Option<string> =>
+  isRpcError(cause) &&
+  REFUSED_CONTENT_CODES.includes(cause.code) &&
+  refusedRequest(cause).reason === "other" &&
+  Option.match(httpStatusOf(cause), {
+    onNone: () => true,
+    onSome: (status) => status === 400 || status === 422,
+  })
+    ? Option.some(cause.message)
+    : Option.none();
+
 const RpcResponse = Schema.Union([RpcSuccessResponse, RpcErrorResponse]);
 const RpcMessage = Schema.Struct({
   method: Schema.String,

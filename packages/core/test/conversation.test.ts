@@ -1,3 +1,4 @@
+import { Effort } from "../src/agent/brain.ts";
 import { assert, it } from "@effect/vitest";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { Base64 } from "effect/encoding";
@@ -83,7 +84,7 @@ const usage = (tokens: number) =>
         brain: BrainSpec.make({
           harness: Harness.make("pi"),
           model: ModelId.make("openai/gpt-5.6-luna"),
-          effort: "low",
+          effort: Effort.make("low"),
         }),
       }),
       totalTokens: TokenCount.make(tokens),
@@ -271,7 +272,7 @@ const laptop = ComputerPlace.make({
   brain: BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("claude-sonnet-5-5"),
-    effort: "low",
+    effort: Effort.make("low"),
   }),
 });
 

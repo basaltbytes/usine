@@ -11,7 +11,7 @@ import { GitHubLabelName } from "@usine/core/label";
 import { LabelLaneSource, LaneName } from "@usine/config/board";
 import { UsineConfig } from "@usine/config/factory";
 import { AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { BillingPool } from "@usine/core/agent/pool";
 import { AgentSessionId, ParentSession, TokenCount, UsdAmount } from "@usine/core/agent/session";
 import { AttemptId } from "@usine/core/attempt";
@@ -133,7 +133,7 @@ const runForBoard = (id: string, state: "Waiting" | "Running" | "Failed" | "Succ
     agentBrain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("test-model"),
-      effort: "high",
+      effort: Effort.make("high"),
     }),
     id: RunId.make(id),
     itemKey,
@@ -643,7 +643,7 @@ describe("Task usage", () => {
         brain: BrainSpec.make({
           harness: Harness.make(harnesses[pool]),
           model: ModelId.make("model"),
-          effort: "high",
+          effort: Effort.make("high"),
         }),
       }),
       pool: BillingPool.make(pool),

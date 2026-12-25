@@ -1,5 +1,5 @@
 import { AgentFile } from "../../src/agent.ts";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Effect, Equal, Option, Result, Schema } from "effect";
 import {
@@ -340,7 +340,7 @@ workers:
         BrainSpec.make({
           harness: Harness.make(harness),
           model: ModelId.make(model),
-          effort: "low",
+          effort: Effort.make("low"),
         });
       const committed = (entities: ReadonlyArray<ConfigurationEntity>) =>
         commit(parser, Configuration.empty, zero, configurationDiff([], entities), metadata).pipe(
@@ -414,7 +414,7 @@ workers:
                 BrainSpec.make({
                   harness: Harness.make(harness),
                   model: ModelId.make("some-model"),
-                  effort: "low",
+                  effort: Effort.make("low"),
                 }),
               ),
             }),

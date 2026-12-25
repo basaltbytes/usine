@@ -27,7 +27,7 @@ import { ConfigurationInvalid, ConfigurationStoreError } from "./model.ts";
 import { sentEffort } from "./upgrade.ts";
 
 /** Logs that the import of `file` replaces `effort` with the `sent` one. */
-const logSentEffort = (file: string, effort: string, sent: string) =>
+const logSentEffort = (file: string, effort: Effort, sent: Effort) =>
   Effect.logWarning(
     "Imported the effort that earlier versions sent to the harness; write it in the file",
     { file, effort, sent },

@@ -241,6 +241,8 @@ export interface PiSdkSources {
   readonly modelRuntime: (signal: AbortSignal) => Promise<ModelRuntime>;
   /** The worker user's Pi settings directory. */
   readonly agentDir: () => string;
+  /** Opens a Pi session, which replaces options that its model doesn't support. */
+  readonly createSession: typeof createAgentSession;
 }
 
 /**
@@ -356,7 +358,7 @@ const piSdk = (sources: PiSdkSources): PiSdk["Service"] => ({
         break;
       }
     }
-    const { session } = await createAgentSession({
+    const { session } = await sources.createSession({
       ...piSessionTools(
         options.cwd,
         options.environment,
@@ -410,6 +412,7 @@ export const piSdkLayer = (sources: PiSdkSources) => Layer.succeed(PiSdk)(piSdk(
 export const piSdkLive = piSdkLayer({
   modelRuntime: (signal) => ModelRuntime.create({ signal }),
   agentDir: getAgentDir,
+  createSession: createAgentSession,
 });
 
 export interface AcquiredPiStart {

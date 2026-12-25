@@ -59,7 +59,7 @@ The coordinator runs children through `Delegations` in `src/coordinator/delegati
 
 The delegation commits the child's continuation identity (session ID, harness, home, and Codex model provider ID), worker, cumulative usage, and partial output before relaying them. Saved child identity excludes credential routes and billing metadata. Each launch resolves the current credential kind and repeats admission, including after a restart. Recovery keeps the child ID, child-session budget slot, and persisted operator hold and pause. Launch admission requires `resume-session` for the worker's placement and credential route.
 
-A child's `SessionOperationError` and a child that ends without a report are infrastructure failures, so the engine can retry the attempt from its recorded salvage. A child's provider capacity refusal ends the attempt with `ProviderCapacityFailure`, which keeps the usage-limit reset time, so the engine's retry waits for it.
+A child's `SessionOperationError` and a child that ends without a report are infrastructure failures, so the engine can retry the attempt from its recorded salvage. A child's `HarnessRefusedError`, for a request that the harness refused, ends the attempt with `AgentFailure` and the harness's message, without a retry. A child's provider capacity refusal ends the attempt with `ProviderCapacityFailure`, which keeps the usage-limit reset time, so the engine's retry waits for it.
 
 `AttemptReport.answeredOperator` is the child's `SessionResult.answeredOperator`: the child read an operator message or steer after its last tool call. `harvestedResult(report, facts, outputs)` builds a `StepCompletion`, and fails such a report with `AgentFailure` if the checkout has no facts or outputs.
 

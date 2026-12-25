@@ -6,7 +6,7 @@ import { coreMessage } from "@usine/api/messages";
 import { ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, assert, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { seedViews } from "~/features/projects/views-fixture";
 import { capabilitiesJson } from "~/lib/configuration/capabilities-json";
@@ -19,6 +19,7 @@ import {
 import { configurationQuery } from "~/lib/configuration/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { adminAccess, adminSession } from "~/lib/testing/access";
+import { suggestionsOf } from "~/lib/testing/suggestions";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -129,11 +130,7 @@ it("saves an effort that isn't suggested, and shows it in the agents list and in
   await mount("/configuration/agents/developer");
   const effort = page.getByRole("combobox", { name: "Effort", exact: true });
   await expect.element(effort).toHaveValue("high");
-  const input = effort.element();
-  assert(input instanceof HTMLInputElement);
-  expect([...(input.list?.options ?? [])].map(({ value }) => value)).toEqual(
-    capabilitiesJson.efforts,
-  );
+  expect(suggestionsOf(effort.element())).toEqual(capabilitiesJson.efforts);
   await effort.fill("persistent");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);

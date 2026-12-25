@@ -1,4 +1,11 @@
-import { connectionLayer, request, successfulResponses, userMessage } from "./fixture.ts";
+import {
+  completionSpec,
+  connectionLayer,
+  finishedTurn,
+  request,
+  successfulResponses,
+  userMessage,
+} from "./fixture.ts";
 import { CONTINUATION_MESSAGE } from "../../../src/harness/continuation.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
@@ -9,16 +16,12 @@ import {
   EndpointName,
   HarnessSession,
   HarnessSessionId,
-  RoleName,
-  RoleSession,
   TokenBreakdown,
   TokenCount,
   type SessionTokensUpdated,
   sessionPool,
 } from "@usine/core/agent/session";
-import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
-import { WorkerName } from "@usine/core/worker";
+import { Effort } from "@usine/core/agent/brain";
 import {
   Cause,
   Deferred,
@@ -51,14 +54,10 @@ import {
   toAttemptFailure,
   SessionOperationError,
   UnknownModelError,
-  WorkingDirectory,
 } from "../../../src/runtime.ts";
-import { AdmissionContext, AdmittedBrain } from "../../../src/harness/admission.ts";
 import { initializeCodex } from "../../../src/harness/codex/account.ts";
 import { codexCompletion } from "../../../src/harness/codex/completion.ts";
 import { CompletionReply } from "../../../src/harness/completion.ts";
-import { SessionSpec } from "../../../src/harness/contract.ts";
-import { RolePlacements, RoleSpec } from "../../../src/harness/role.ts";
 import {
   CodexAppServer,
   type CodexClient,
@@ -436,7 +435,7 @@ describe("Codex child backend", () => {
     it.effect(`refuses a saved Codex continuation after its ${field} changes`, () => {
       const original = request(
         "gpt-5.6-terra",
-        "off",
+        Effort.make("off"),
         RemoteShell.make({
           ssh: { command: "ssh", args: [] },
           sshEnvironment: {},
@@ -526,7 +525,7 @@ describe("Codex child backend", () => {
   it.effect("stops a retained remote child without resuming its conversation", () => {
     const original = request(
       "gpt-5.6-terra",
-      "off",
+      Effort.make("off"),
       RemoteShell.make({
         ssh: { command: "ssh", args: [] },
         sshEnvironment: {},
@@ -588,7 +587,7 @@ describe("Codex child backend", () => {
           ChildRequest.make({
             ...request(
               "gpt-5.6-terra",
-              "off",
+              Effort.make("off"),
               RemoteShell.make({
                 ssh: { command: "ssh", args: [] },
                 sshEnvironment: {},
@@ -3682,21 +3681,6 @@ describe("Codex child backend", () => {
     method: "thread/tokenUsage/updated",
     params: { threadId: "thread-1", turnId: "turn-1", tokenUsage: { total, last } },
   });
-  const finishedTurn: ReadonlyArray<CodexNotification> = [
-    {
-      method: "item/completed",
-      params: {
-        threadId: "thread-1",
-        turnId: "turn-1",
-        item: { type: "agentMessage", id: "m-1", text: "Done." },
-      },
-    },
-    {
-      method: "turn/completed",
-      params: { turn: { id: "turn-1", status: "completed", error: null } },
-    },
-  ];
-
   it.effect("reports the thread's tokens per billing rate and the requests above 272K", () => {
     const first = counts(130_000, 100_000, 20_000, 400);
     const notifications: ReadonlyArray<CodexNotification> = [
@@ -4058,7 +4042,7 @@ describe("Codex child backend", () => {
         return Effect.scoped(
           Effect.gen(function* () {
             const backend = yield* ChildBackend;
-            const running = yield* backend.launch(request("gpt-6.3-astra", "max"));
+            const running = yield* backend.launch(request("gpt-6.3-astra", Effort.make("max")));
             const result = yield* running.result;
             assert.strictEqual(result.message, "Done.");
             const thread = calls.find(({ method }) => method === "thread/start")?.params;
@@ -4134,44 +4118,6 @@ describe("Codex child backend", () => {
       );
     }
   }
-
-  /** A structured completion session on `model`. */
-  const completionSpec = (model: string) => {
-    const brain = BrainSpec.make({
-      harness: Harness.make("codex"),
-      model: ModelId.make(model),
-      effort: "low",
-    });
-    const role = RoleSpec.make({
-      name: RoleName.make("decision"),
-      placement: RolePlacements.make({ placements: ["local"], reason: "The test runs locally" }),
-      credential: Option.none(),
-      nativeTools: "all",
-      hostTools: false,
-      persistence: "ephemeral",
-      interventions: false,
-      output: "structured",
-    });
-    return SessionSpec.make({
-      session: RoleSession.make({
-        id: AgentSessionId.make("codex-completion-1"),
-        role: role.name,
-        agent: AgentName.make("developer"),
-        brain,
-      }),
-      admitted: AdmittedBrain.make({
-        role,
-        brain,
-        context: AdmissionContext.make({ placement: "local", credential: "host-login" }),
-        pool: Option.none(),
-      }),
-      host: LocalProcess.make(),
-      worker: WorkerName.make("local"),
-      machine: Option.none(),
-      cwd: WorkingDirectory.make("/workspace/repo"),
-      environment: { HOME: "/home/worker" },
-    });
-  };
 
   it.effect("reports a structured completion's requests above 272K", () => {
     const first = counts(130_000, 100_000, 20_000, 400);

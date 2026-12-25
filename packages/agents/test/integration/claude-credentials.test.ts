@@ -1,6 +1,6 @@
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { Config, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { LocalProcess } from "../../src/child-host/child-host.ts";
 import { AsyncInput, ClaudeSdk, claudeSdkLive } from "../../src/harness/claude/sdk.ts";
@@ -37,7 +37,7 @@ it.live(
         const brain = BrainSpec.make({
           harness: Harness.make("claude"),
           model: ModelId.make("claude-sonnet-4-6"),
-          effort: "low",
+          effort: Effort.make("low"),
         });
         const target = ProbeTarget.make({
           host: LocalProcess.make(),

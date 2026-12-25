@@ -1,5 +1,6 @@
 import {
   type AgentReport,
+  AgentResultError,
   AgentSessionError,
   type ChildBackend,
   reportText,
@@ -181,10 +182,17 @@ const reservedEvent = (
 
 /**
  * Returns the event for a session error of child `child`: a model that the harness
- * doesn't offer is a configuration failure, and any other error is a launch or transport failure.
+ * doesn't offer is a configuration failure, a request that the harness refused is a `failed` report
+ * with the harness's message, and any other error is a launch or transport failure.
  */
 const failureEvent = (child: ChildSessionCount, error: AgentSessionError): CoordinatorEvent => {
   const message = nonEmpty(error.message, "The child session failed");
+  if (error._tag === "HarnessRefusedError")
+    return reservedEvent(
+      child,
+      "failed",
+      AgentResultError.make({ sessionId: error.sessionId, message }),
+    );
   return error._tag === "UnknownModelError"
     ? ChildMisconfigured.make({ child, harness: error.harness, model: error.model, message })
     : ChildFailed.make({ child, message });

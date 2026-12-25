@@ -565,19 +565,13 @@ mod tests {
         }
     }
 
-    /// The effort is text for the harness: the form accepts a value that no suggestion has, and
-    /// shows it again after the save.
-    #[test]
-    fn an_effort_that_is_not_suggested_saves_and_shows_again() {
-        use crate::ui::tests::build_scene_runtime;
-
-        let (mut rt, mut rx) = build_scene_runtime("agent-detail");
+    /// Types `effort` in the form of `coding-agent`, saves, and returns the agent that the save sends.
+    fn save_with_effort(effort: &str) -> serde_json::Value {
+        let (mut rt, mut rx) = crate::ui::tests::build_scene_runtime("agent-detail");
         while rx.try_recv().is_ok() {}
-        let input = "agent-effort-input-coding-agent";
-        assert!(rt.find("agent-effort-coding-agent-high").is_some());
-        rt.click(input);
+        rt.click("agent-effort-input-coding-agent");
         rt.key(crate::ui::tests::shortcut('a'));
-        rt.paste("persistent");
+        rt.paste(effort);
         rt.frame(0.1);
         rt.click("entity-save-agent-coding-agent");
         rt.frame(0.1);
@@ -586,25 +580,53 @@ mod tests {
         else {
             panic!("expected SaveConfigurationEntity");
         };
-        let saved = replacement.value.expect("agent json");
+        replacement.value.expect("agent json")
+    }
+
+    /// The effort is text for the harness: the form accepts a value that no suggestion has, and the
+    /// form and the agent's row show it after the save.
+    #[test]
+    fn an_effort_that_is_not_suggested_saves_and_shows_again() {
+        use crate::ui::tests::build_scene_runtime;
+
+        let saved = save_with_effort("persistent");
         assert_eq!(saved["effort"], json!("persistent"));
 
         let (mut rt, _rx) = build_scene_runtime("agent-detail");
+        rt.update(|s, _| s.entity_editor.form_value = saved.clone());
+        rt.frame(0.1);
+        assert!(rt.find("agent-effort-coding-agent-high").is_some());
+        assert!(collect_texts(&rt).iter().any(|text| text == "persistent"));
+
+        let (mut rt, _rx) = build_scene_runtime("agents");
         rt.update(|s, _| {
-            s.entity_editor.form_value = saved;
-            s.configuration.as_mut().expect("configuration").agents[0].effort = "persistent".into();
+            let agents = &mut s.configuration.as_mut().expect("configuration").agents;
+            for agent in agents {
+                agent.effort = if saved["name"] == json!(agent.name) {
+                    saved["effort"].as_str().expect("effort").to_owned()
+                } else {
+                    "medium".to_owned()
+                };
+            }
         });
         rt.frame(0.1);
-        let field = rt.find(input).expect("effort field");
-        assert!(
-            collect_texts(&rt).iter().any(|text| text == "persistent"),
-            "{field:?}"
-        );
-        rt.update(|s, _| s.route = Route::Agents);
-        rt.frame(0.1);
         rt.settle_all();
-        assert!(rt.find("agent-row-coding-agent").is_some());
-        assert!(collect_texts(&rt).iter().any(|text| text == "persistent"));
+        let elements = rt.elements();
+        let row = crate::ui::tests_design::keyed(&elements, "agent-row-coding-agent");
+        let texts: Vec<_> = elements
+            .iter()
+            .filter(|el| el.path.starts_with(&row.path))
+            .filter_map(|el| el.text.as_deref())
+            .collect();
+        assert!(texts.contains(&"persistent"), "{texts:?}");
+        assert!(!texts.contains(&"medium"), "{texts:?}");
+    }
+
+    /// The server rejects a blank effort, so the form must not replace it with the default one.
+    #[test]
+    fn a_blank_effort_is_sent_blank_and_a_padded_one_is_trimmed() {
+        assert_eq!(save_with_effort("   ")["effort"], json!(""));
+        assert_eq!(save_with_effort("  off  ")["effort"], json!("off"));
     }
 
     #[test]

@@ -11,7 +11,7 @@ import {
   SupervisorSource,
 } from "@usine/agents/supervisor";
 import { InstanceScope, PermissionGrant, ProjectScope } from "@usine/core/access";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessReady, HarnessUnavailableError } from "@usine/core/agent/capability";
 import { AgentSessionId, HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
 import { ProjectId } from "@usine/core/project";
@@ -24,7 +24,7 @@ import { hostPlacementLayer } from "../../src/supervisor/supervisor.ts";
 const brain = BrainSpec.make({
   harness: Harness.make("claude"),
   model: ModelId.make("claude-sonnet-5-5"),
-  effort: "low",
+  effort: Effort.make("low"),
 });
 const local = WorkerName.make("local");
 const conversation = AgentSessionId.make("conversation-1");

@@ -1,7 +1,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
   ChildSession,
@@ -62,7 +62,7 @@ const request = StoredRequest.make({
       brain: BrainSpec.make({
         harness: Harness.make("codex"),
         model: ModelId.make("gpt-6-astra"),
-        effort: "medium",
+        effort: Effort.make("medium"),
       }),
       persona: AgentPersona.make("Implement the issue."),
     }),

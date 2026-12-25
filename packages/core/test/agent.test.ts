@@ -17,13 +17,24 @@ describe("Agent", () => {
         persona: "Implement the issue.",
       });
       expect(stored.decision).toEqual(
-        Option.some(DecisionBrain.make({ model: ModelId.make("gpt-5.6-terra"), effort: "low" })),
+        Option.some(
+          DecisionBrain.make({ model: ModelId.make("gpt-5.6-terra"), effort: Effort.make("low") }),
+        ),
       );
     }),
   );
 });
 
 describe("Effort", () => {
+  it.effect.each(["x", "😀"])("accepts at most 64 characters of %s", (character) =>
+    Effect.gen(function* () {
+      const longest = yield* Schema.decodeEffect(Effort)(character.repeat(64));
+      expect(longest).toBe(character.repeat(64));
+      const tooLong = yield* Schema.decodeEffect(Effort)(character.repeat(65)).pipe(Effect.flip);
+      expect(tooLong.message).toContain("Expected an effort of at most 64 characters");
+    }),
+  );
+
   it.effect("names the limit that a refused effort breaks", () =>
     Effect.gen(function* () {
       const refusal = (effort: string) =>

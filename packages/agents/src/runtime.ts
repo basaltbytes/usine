@@ -394,6 +394,22 @@ export class SessionOperationError extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
+/**
+ * An error for a request whose content the harness refused, such as an effort that it doesn't
+ * accept. The same request fails the same way, unlike one that failed in transport.
+ */
+export class HarnessRefusedError extends Schema.TaggedError<
+  HarnessRefusedError,
+  Brand.Brand<"@usine/agents/runtime/HarnessRefusedError">
+>("@usine/agents/HarnessRefusedError")("HarnessRefusedError", {
+  /** The affected session, or `None` when no session identity is available. */
+  sessionId: Schema.OptionFromNullOr(AgentSessionId),
+  /** The harness's own message, without the request that it answers. */
+  message: Schema.NonEmptyString,
+  /** The failed request, with its transport context. */
+  cause: SessionOperationError,
+}) {}
+
 /** A saved conversation cannot continue under the current harness configuration. */
 export class ContinuationMismatchError extends Schema.TaggedError<
   ContinuationMismatchError,
@@ -437,6 +453,7 @@ export const AgentSessionError = Schema.Union([
   AgentBlockedError,
   AgentQuestionError,
   ChildSessionBudgetExceededError,
+  HarnessRefusedError,
   SessionOperationError,
 ]);
 export type AgentSessionError = typeof AgentSessionError.Type;
@@ -583,6 +600,7 @@ export const toAttemptFailure = (error: AgentSessionError): AttemptFailure =>
     SessionInterruptedError: (error) => InfraFailure.make({ message: error.message, cause: error }),
     PoolUnavailableError: ({ message }) => AgentFailure.make({ message }),
     AgentResultError: ({ message }) => AgentFailure.make({ message }),
+    HarnessRefusedError: ({ message }) => AgentFailure.make({ message }),
     AgentCapacityError: ({ message, resetsAt }) =>
       ProviderCapacityFailure.make({ message, resetsAt }),
     AgentBlockedError: ({ message }) => BlockedFailure.make({ message }),

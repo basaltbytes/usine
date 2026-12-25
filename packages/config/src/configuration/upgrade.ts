@@ -1,3 +1,4 @@
+import { Effort } from "@usine/core/agent/brain";
 import { isFactoryStream } from "@usine/core/factory-event";
 import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
 import type { ProjectId } from "@usine/core/project";
@@ -438,14 +439,14 @@ export const upgradeMessage = (upgrades: ReadonlyArray<StoredUpgrade>): string =
  * The efforts that earlier versions replaced when they started a session, by harness ID, with the
  * value that they sent.
  */
-const SENT_EFFORTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  claude: { minimal: "low" },
-  codex: { off: "none" },
-  opencode: { off: "none" },
+const SENT_EFFORTS: Readonly<Record<string, Readonly<Record<string, Effort>>>> = {
+  claude: { minimal: Effort.make("low") },
+  codex: { off: Effort.make("none") },
+  opencode: { off: Effort.make("none") },
 };
 
 /** Returns the effort that earlier versions sent to `harness` for `effort`, if it was another one. */
-export const sentEffort = (harness: string, effort: string): Option.Option<string> =>
+export const sentEffort = (harness: string, effort: string): Option.Option<Effort> =>
   Record.get(SENT_EFFORTS, harness).pipe(Option.flatMap(Record.get(effort)));
 
 /**

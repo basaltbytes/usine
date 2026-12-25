@@ -1,7 +1,7 @@
 import { catalog } from "@usine/agents/harness";
 import { BillingPool } from "@usine/core/agent/pool";
 import { AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
   ParentSession,
@@ -212,7 +212,7 @@ it("warns at 80 percent for either window under its pool's label and skips expir
       brain: BrainSpec.make({
         harness: Harness.make("pi"),
         model: ModelId.make("test/model"),
-        effort: "high",
+        effort: Effort.make("high"),
       }),
     }),
     pool: BillingPool.make("chatgptPlan"),

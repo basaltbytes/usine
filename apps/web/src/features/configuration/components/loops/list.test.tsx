@@ -7,7 +7,7 @@ import { entityKey } from "~/features/configuration/lib/entities";
 import { accessOf, adminGrants } from "~/lib/testing/access";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { configurationQuery } from "~/lib/configuration/queries";
-import { Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceScope, PermissionGrant } from "@usine/core/access";
 import { AccessContext } from "~/lib/permissions";
 import { ProjectDetail } from "~/features/configuration/components/projects/detail";
@@ -465,7 +465,7 @@ describe("Settings page", () => {
                 supervisor: {
                   harness: Harness.make("claude"),
                   model: ModelId.make("claude-sonnet-5-5"),
-                  effort: "medium",
+                  effort: Effort.make("medium"),
                   ownTools: null,
                   unavailable:
                     "Supervisor sessions run in a container, and Podman or Docker isn't installed on the orchestrator host",
@@ -499,7 +499,7 @@ describe("Settings page", () => {
                 supervisor: {
                   harness: Harness.make("codex"),
                   model: ModelId.make("gpt-6-astra"),
-                  effort: "medium",
+                  effort: Effort.make("medium"),
                   ownTools,
                   unavailable: null,
                 },
