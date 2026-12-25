@@ -393,9 +393,11 @@ fn check_item(state: &AppState, label: &str, on: bool, call: CommandCall) -> Men
         })
 }
 
-/// Shows the key that runs `call`, the command of `item`.
+/// Shows the key that runs `call`, the command of `item`, unless the filter menu
+/// [takes](menu_takes) it. Its entries have no access keys.
 fn with_shortcut(item: MenuItem, state: &AppState, call: &CommandCall) -> MenuItem {
-    match state.chord(call.clone()) {
+    let usable = |chord: &Chord| !menu_takes(chord, &[]);
+    match state.chords(call).find(usable) {
         Some(chord) => item.shortcut(chord.label()),
         None => item,
     }

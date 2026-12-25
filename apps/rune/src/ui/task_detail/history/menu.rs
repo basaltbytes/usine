@@ -3,7 +3,7 @@ use crate::commands::{CommandId, ids, run_page_target};
 use crate::state::{AppState, RunEditFormState, RunEditIntent, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
-use crate::ui::components::{MENU_MAX_WIDTH, surface_card, with_menu_shortcut};
+use crate::ui::components::{MENU_MAX_WIDTH, surface_card, with_menu_shortcut, with_shortcut_help};
 use crate::ui::run::parts::short_prefix;
 use crate::ui::stall::retry_description;
 use rune::{Chord, Color, Cursor, El, TextEdit, Tx, col, el, row, text};
@@ -348,6 +348,7 @@ fn step_menu_item(
                 .nowrap()
                 .shrink_by(0.0),
         );
+    let chord = command.as_ref().and_then(|(_, chord)| *chord);
     item = match command {
         Some((command, chord)) => {
             let item = item.page_press(command, label, on_press);
@@ -356,7 +357,7 @@ fn step_menu_item(
         None => item.on_press_tx(on_press),
     };
     if let Some(help) = tip {
-        item = item.help(help);
+        item = with_shortcut_help(item.help(help), chord);
     }
     item
 }
