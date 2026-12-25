@@ -169,11 +169,6 @@ impl RuntimeActor {
                 success,
             } if generation.is_current(current) => {
                 if !success {
-                    if let RefreshSlot::Task(key) = &slot
-                        && self.active_view.task.as_ref() == Some(key)
-                    {
-                        self.active_view.task_validator = None;
-                    }
                     self.refreshes.freshness.forget(&slot);
                 }
                 self.on_refresh_slot_done(slot);

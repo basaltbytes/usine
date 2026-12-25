@@ -158,7 +158,7 @@ impl FetchCtx {
             .task_conditional(&key.repository, key.number, etag)
             .await
         {
-            Ok(Conditional::Modified(body)) => TaskRead::Modified(Box::new(body)),
+            Ok(Conditional::Modified(body)) => Ok(TaskRead::Modified(Box::new(body))),
             Ok(Conditional::NotModified) => {
                 let Some(validator) = validator else {
                     warn!(?key, "Received 304 without a task validator");
@@ -169,18 +169,15 @@ impl FetchCtx {
                     status = 304,
                     "Task unchanged, refreshing linked items"
                 );
-                TaskRead::Unchanged(validator)
+                Ok(TaskRead::Unchanged(validator))
             }
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(repository = %key.repository, number = key.number, error = %err, "Failed to fetch task detail");
-                self.emit(BackendEvent::TaskLoadFailed {
-                    key,
-                    error: ReadError::from_api(&err, "usine.item_not_found"),
-                });
-                return false;
+                Err(ReadError::from_api(&err, "usine.item_not_found"))
             }
         };
+        let success = task.is_ok();
         self.send_internal(InternalEvent::TaskFetched {
             generation: ReadGeneration {
                 started: self.my_gen,
@@ -191,7 +188,7 @@ impl FetchCtx {
             task,
             source,
         });
-        true
+        success
     }
 
     pub async fn fetch_task_item(&self, key: TaskKey) {

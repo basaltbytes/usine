@@ -154,7 +154,8 @@ impl AppState {
     /// and the file.
     pub(crate) fn sync_workspace(&mut self, tx: &mut Tx) {
         let returned = self.return_tabs();
-        if self.restore_tabs() || returned {
+        let restored = self.restore_tabs();
+        if self.join_tasks() || restored || returned {
             tx.instant();
         }
         self.refresh.schedule(tx);

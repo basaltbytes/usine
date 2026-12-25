@@ -2,16 +2,16 @@
 
 use rune::TextEdit;
 use usine_rune_core::api::types::{
-    FileChangesScope, FileChangesView, ItemView, PullRequestMergeCheckView, RunSummaryView,
-    TaskRunsPageView, TaskView,
+    FileChangesView, ItemView, PullRequestMergeCheckView, RunSummaryView, TaskRunsPageView,
+    TaskView,
 };
-use usine_rune_core::commands::{AppCommand, ReadError, TaskKey};
+use usine_rune_core::commands::{AppCommand, FileComparison, ReadError, TaskKey};
 use usine_rune_core::walkthrough::{
     WalkthroughFileDiff, WalkthroughReviewState, decode_walkthrough, empty_review_state,
     reconcile_review_state,
 };
 
-use crate::state::task::merge_head_moved;
+use crate::state::task::{files_key, merge_head_moved};
 use crate::state::{AppState, Route, TaskState};
 
 impl AppState {
@@ -30,23 +30,38 @@ impl AppState {
         if canonical != key {
             self.rename_task(&key, &canonical);
         }
+        // A page from before one of these items joined the task is older than this answer.
+        for item in self.all_tasks().filter(|page| {
+            page.key.repository == canonical.repository
+                && page.key != key
+                && page.key.number != canonical.number
+                && task.goes_by(page.key.number)
+        }) {
+            item.forget_read();
+        }
         let on_screen = matches!(
             &self.route,
             Route::TaskDetail { repository, number, .. }
                 if *repository == canonical.repository && *number == canonical.number
         );
+        let kept = self.take_kept_task(&canonical);
         let kept = if on_screen {
-            self.active_task.take().filter(|shown| {
+            let shown = self.active_task.take().filter(|shown| {
                 let read = shown.task.as_ref();
                 shown.key == key
                     || shown.key == canonical
                     || read.is_some_and(|read| {
                         read.repository == task.repository && read.number == task.number
                     })
-            })
+            });
+            // A page that still loads has less than what is left of an earlier visit.
+            match shown {
+                Some(shown) if shown.task.is_some() => Some(shown),
+                shown => kept.or(shown),
+            }
         } else {
             let renamed = self.take_kept_task(&key);
-            self.take_kept_task(&canonical).or(renamed)
+            kept.or(renamed)
         };
         let mut next = match kept {
             Some(kept) => kept.reloaded(canonical, task, item, merge),
@@ -65,7 +80,7 @@ impl AppState {
 
     /// Moves the page of `key` to the task `canonical`, which keeps what a later read showed. A
     /// page that has no read of it yet goes on loading.
-    pub(super) fn on_task_renamed(&mut self, key: &TaskKey, canonical: &TaskKey) {
+    pub(in crate::state) fn on_task_renamed(&mut self, key: &TaskKey, canonical: &TaskKey) {
         self.rename_task(key, canonical);
         if self.task_for_update(canonical).is_none() {
             if let Some(task) = self.task_for_update(key) {
@@ -79,7 +94,7 @@ impl AppState {
         self.take_kept_task(key);
     }
 
-    /// Gives the tab of the task `old` the name that the server uses. A task that has a tab under
+    /// Gives each tab of the task `old` the name that the server uses. A task that has a tab under
     /// that name keeps it, and the renamed one closes.
     fn rename_task(&mut self, old: &TaskKey, new: &TaskKey) {
         let tabs = self.workspace.with_set_aside().map(|tab| tab.id);
@@ -98,11 +113,10 @@ impl AppState {
             }
             _ => None,
         });
-        let Some((id, route)) = renamed.last() else {
-            return;
-        };
-        tracing::info!(?old, ?new, "The server names the task of a tab differently");
-        self.rename_page(id, route);
+        for (id, route) in renamed.collect::<Vec<_>>() {
+            tracing::info!(?old, ?new, "The server names the task of a tab differently");
+            self.rename_page(id, route);
+        }
     }
 
     pub(super) fn on_task_item_loaded(&mut self, key: TaskKey, item: ItemView) {
@@ -131,7 +145,7 @@ impl AppState {
         key: TaskKey,
         result: Result<TaskRunsPageView, String>,
     ) {
-        if let Some(active) = self.task_for_update(&key) {
+        if let Some(active) = self.task_waiting_for_runs(&key) {
             active.loading_more_runs = false;
             match result {
                 Ok(page) => {
@@ -155,15 +169,14 @@ impl AppState {
 
     pub(super) fn on_pull_request_files_loaded(
         &mut self,
-        repository: String,
-        pull_number: u64,
-        range: (FileChangesScope, String, String),
+        comparison: &FileComparison,
         result: Result<FileChangesView, String>,
         stale_head: bool,
     ) {
-        let (scope, base, head) = range;
+        let cache_key = files_key(comparison);
+        let pull_number = comparison.pull_number;
         let mut refetch_key: Option<TaskKey> = None;
-        if let Some(active) = self.task_for_pull(&repository, pull_number) {
+        if let Some(active) = self.task_for_files(comparison) {
             let matches_active_compare = active
                 .task
                 .as_ref()
@@ -176,10 +189,7 @@ impl AppState {
                 .map(|meta| {
                     crate::ui::task_detail::files::resolve_pr_compare(active, pull_number, meta)
                 })
-                .is_none_or(|(active_scope, active_base, active_head)| {
-                    active_scope == scope && active_base == base && active_head == head
-                });
-            let cache_key = (pull_number, scope, base, head);
+                .is_none_or(|(scope, base, head)| (pull_number, scope, base, head) == cache_key);
             match result {
                 Ok(data) => {
                     if matches_active_compare || !active.pr_diff_states.contains_key(&pull_number) {
@@ -202,6 +212,8 @@ impl AppState {
                 active.etag = None;
                 refetch_key = Some(active.key.clone());
             }
+        } else {
+            tracing::info!(?comparison, "Dropped the files of a page that is gone");
         }
         if let Some(key) = refetch_key
             && self
@@ -523,9 +535,10 @@ impl AppState {
         pull_number: u64,
         error: Option<String>,
     ) {
-        if let Some(active) = self.task_for_pull(&repository, pull_number)
-            && active.merging_pr == Some(pull_number)
-        {
+        let merging = self
+            .all_tasks()
+            .find(|task| task.key.repository == repository && task.merging_pr == Some(pull_number));
+        if let Some(active) = merging {
             active.merging_pr = None;
             match &error {
                 Some(msg) => {

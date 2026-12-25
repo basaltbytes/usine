@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 use usine_rune_core::api::types::{FileChangesScope, FilePatchView};
-use usine_rune_core::commands::{ReadError, TaskKey};
+use usine_rune_core::commands::{FileComparison, ReadError};
 
 use super::*;
 use crate::state::PendingConnectionSwitch;
@@ -241,10 +241,10 @@ fn the_last_ten_closed_tabs_return_after_a_restart() {
 const DIFF: &str = "pr-diff-view-188";
 const LINE: &str = "df1.n5";
 
-type Loaded = (BackendEvent, BackendEvent);
+pub(super) type Loaded = (BackendEvent, BackendEvent);
 
 /// What the server sends for the task on screen, and for the files of a pull request.
-fn task_and_files(state: &AppState, pull_number: u64) -> Loaded {
+pub(super) fn task_and_files(state: &AppState, pull_number: u64) -> Loaded {
     let task = state.active_task.as_ref().expect("a task");
     let ((_, scope, base, head), files) = task.pr_files.iter().next().expect("files");
     let loaded = BackendEvent::TaskLoaded {
@@ -255,11 +255,14 @@ fn task_and_files(state: &AppState, pull_number: u64) -> Loaded {
         etag: None,
     };
     let files = BackendEvent::PullRequestFilesLoaded {
-        repository: task.key.repository.clone(),
-        pull_number,
-        scope: *scope,
-        base: base.clone(),
-        head: head.clone(),
+        comparison: FileComparison {
+            task: task.key.clone(),
+            repository: task.key.repository.clone(),
+            pull_number,
+            scope: *scope,
+            base: base.clone(),
+            head: head.clone(),
+        },
         result: Ok(files.data.clone().expect("loaded files")),
         stale_head: false,
     };
@@ -403,13 +406,10 @@ fn a_diff_comes_back_at_its_row_after_the_diff_of_another_pull_request() {
 
 /// The same files, as the changes of the first attempt.
 fn of_the_attempt(mut files: BackendEvent) -> BackendEvent {
-    if let BackendEvent::PullRequestFilesLoaded {
-        scope, base, head, ..
-    } = &mut files
-    {
-        *scope = FileChangesScope::CommitRangeFiles;
-        *base = "9c12ab00".to_owned();
-        *head = "a91f4c82".to_owned();
+    if let BackendEvent::PullRequestFilesLoaded { comparison, .. } = &mut files {
+        comparison.scope = FileChangesScope::CommitRangeFiles;
+        comparison.base = "9c12ab00".to_owned();
+        comparison.head = "a91f4c82".to_owned();
     }
     files
 }
@@ -436,8 +436,11 @@ fn at_head((mut task, mut files): Loaded, new_head: &str) -> Loaded {
         let pull = items.find_map(|item| item.pull_request.as_mut());
         pull.expect("a pull request").head = new_head.to_owned();
     }
-    if let BackendEvent::PullRequestFilesLoaded { head, result, .. } = &mut files {
-        *head = new_head.to_owned();
+    if let BackendEvent::PullRequestFilesLoaded {
+        comparison, result, ..
+    } = &mut files
+    {
+        comparison.head = new_head.to_owned();
         result.as_mut().expect("loaded files").head = new_head.to_owned();
     }
     (task, files)
@@ -506,12 +509,12 @@ fn each_comparison_of_a_pull_request_has_its_own_row() {
     assert!((top(&rt, LINE) - start_of_diff).abs() < 1.0);
 }
 
-const FIRST: &str = "extend(incoming)";
-const SECOND: &str = "second_patch()";
+pub(super) const FIRST: &str = "extend(incoming)";
+pub(super) const SECOND: &str = "second_patch()";
 
 /// The task and the files of its pull request at another head, with [`SECOND`] in place of
 /// [`FIRST`].
-fn second_patch(state: &AppState) -> Loaded {
+pub(super) fn second_patch(state: &AppState) -> Loaded {
     let (task, mut files) = at_head(task_and_files(state, 188), "ea5274fe");
     if let BackendEvent::PullRequestFilesLoaded { result, .. } = &mut files
         && let FilePatchView::Text { text, .. } =
@@ -520,80 +523,6 @@ fn second_patch(state: &AppState) -> Loaded {
         *text = text.replace(FIRST, SECOND);
     }
     (task, files)
-}
-
-/// Catches a tab of a pull request that stays beside the one of its task, or takes its newer code
-/// away, when a later read of the task replied first.
-#[test]
-fn a_tab_of_a_pull_request_gives_way_to_the_newer_page_of_its_task() {
-    let key = |number| TaskKey {
-        repository: "acme/core".to_owned(),
-        number,
-    };
-    for (pull_on_screen, task_closed) in [(false, false), (true, false), (true, true)] {
-        let (mut rt, mut rx) = open("task-files", 860.0, |_| {});
-        let (task, files) = second_patch(&rt.state);
-        run(&mut rt, "tab.open:task.open:core/acme/core#188");
-        press(&mut rt, shortcut('1'));
-        apply(&mut rt, task);
-        apply(&mut rt, files);
-        if pull_on_screen {
-            press(&mut rt, shortcut('2'));
-            assert!(!on_screen(&rt, SECOND));
-        }
-        if task_closed {
-            run(&mut rt, "tab.close-others");
-        }
-        assert_eq!(rt.state.workspace.len(), if task_closed { 1 } else { 2 });
-
-        sent(&mut rx);
-        let renamed = BackendEvent::TaskRenamed {
-            key: key(188),
-            canonical: key(142),
-        };
-        apply(&mut rt, renamed);
-        assert_eq!(rt.state.workspace.len(), 1);
-        assert!(
-            on_screen(&rt, SECOND) && !on_screen(&rt, FIRST),
-            "the pull request on screen: {pull_on_screen}, the task closed: {task_closed}"
-        );
-        let reads_files = |cmd: &AppCommand| matches!(cmd, AppCommand::LoadPullRequestFiles { .. });
-        assert!(!sent(&mut rx).iter().any(reads_files));
-    }
-}
-
-/// Catches a page that goes on loading under the number of its pull request, and shows neither an
-/// error nor a reply for its task.
-#[test]
-fn a_page_that_still_loads_takes_the_name_of_its_task() {
-    let key = |number| TaskKey {
-        repository: "acme/core".to_owned(),
-        number,
-    };
-    let (mut rt, _rx) = open("task-files", 860.0, |_| {});
-    let (task, _) = task_and_files(&rt.state, 188);
-    rt.state.active_task = None;
-    run(&mut rt, "task.open:core/acme/core#188");
-    let renamed = BackendEvent::TaskRenamed {
-        key: key(188),
-        canonical: key(142),
-    };
-    apply(&mut rt, renamed);
-    let error = ReadError::Failed("The server is busy".to_owned());
-    let failed = BackendEvent::TaskLoadFailed {
-        key: key(142),
-        error,
-    };
-    apply(&mut rt, failed);
-    assert!(on_screen(&rt, "The server is busy"));
-    apply(&mut rt, task);
-    assert_eq!(rt.state.workspace.len(), 1);
-    let shown = rt.state.active_task.as_ref().expect("a task");
-    assert_eq!(shown.task.as_ref().map(|task| task.number), Some(142));
-    assert!(matches!(
-        rt.state.route,
-        Route::TaskDetail { number: 142, .. }
-    ));
 }
 
 /// Catches the code of the head before, under a pull request that went back to commits whose files

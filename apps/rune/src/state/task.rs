@@ -10,7 +10,7 @@ use rune_kit::syntax::lang_for_path;
 use usine_rune_core::api::types::{
     FileChangesScope, FileChangesView, ItemView, PullRequestMergeCheckView, TaskItemView, TaskView,
 };
-use usine_rune_core::commands::{ReadError, TaskKey};
+use usine_rune_core::commands::{FileComparison, ReadError, TaskKey};
 use usine_rune_core::walkthrough::{
     Block, CodeView, FileContentResolution, GapExpansion, SplitDiffRow, UnifiedDiffRow,
     WalkthroughDecodeError, WalkthroughFile, WalkthroughFileDiff, WalkthroughPayload,
@@ -41,6 +41,15 @@ pub enum PrCompareChoice {
 
 /// A pull request and the comparison of its files: scope, base, and head.
 pub type PrFilesKey = (u64, FileChangesScope, String, String);
+
+pub(super) fn files_key(comparison: &FileComparison) -> PrFilesKey {
+    (
+        comparison.pull_number,
+        comparison.scope,
+        comparison.base.clone(),
+        comparison.head.clone(),
+    )
+}
 
 /// Cached PR or commit-range file diff payload.
 #[derive(Clone, Debug, Default)]
@@ -439,6 +448,11 @@ impl TaskState {
     pub fn shown_task(&self) -> Option<&TaskView> {
         let missing = matches!(self.load_error, Some(ReadError::NotFound));
         self.task.as_ref().filter(|_| !missing)
+    }
+
+    /// Whether the task has loaded, and `number` is the task or one of its items.
+    pub(super) fn goes_by(&self, number: u64) -> bool {
+        self.task.as_ref().is_some_and(|task| task.goes_by(number))
     }
 
     /// Fills the diff of each pull request whose comparison changed from the files that are already

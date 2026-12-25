@@ -1,10 +1,11 @@
 //! The active detail occupies one reserved place. Inactive entries are ordered oldest first. An
 //! entry that has a tab stays as long as the tab.
 
+use super::task::files_key;
 use super::{AppState, RunState, TabKey, TaskState};
 use std::collections::VecDeque;
 use usine_rune_core::api::types::{RunDetailView, TaskView};
-use usine_rune_core::commands::{AppCommand, DetailKey, TaskKey};
+use usine_rune_core::commands::{AppCommand, DetailKey, FileComparison, TaskKey};
 
 const TASKS: usize = 8;
 const RUNS: usize = 4;
@@ -48,14 +49,21 @@ impl AppState {
         self.active_task.iter_mut().chain(&mut self.recent.tasks)
     }
 
-    /// The loaded task `key`, with the case of the repository left out.
-    pub(super) fn loaded_task(&self, key: &TaskKey) -> Option<&TaskView> {
+    /// The task `number`, with the case of the repository left out.
+    fn task_entry(&self, repository: &str, number: u64) -> Option<&TaskState> {
         let mut entries = self.active_task.iter().chain(&self.recent.tasks);
-        let entry = entries.find(|entry| {
-            entry.key.number == key.number
-                && entry.key.repository.eq_ignore_ascii_case(&key.repository)
-        })?;
-        entry.task.as_ref()
+        entries.find(|entry| {
+            entry.key.number == number && entry.key.repository.eq_ignore_ascii_case(repository)
+        })
+    }
+
+    pub(super) fn loaded_task(&self, key: &TaskKey) -> Option<&TaskView> {
+        self.task_entry(&key.repository, key.number)?.task.as_ref()
+    }
+
+    /// The task that the page of `number` shows, unless the server no longer finds it.
+    pub(super) fn shown_task(&self, repository: &str, number: u64) -> Option<&TaskView> {
+        self.task_entry(repository, number)?.shown_task()
     }
 
     pub(super) fn take_kept_task(&mut self, key: &TaskKey) -> Option<TaskState> {
@@ -90,6 +98,18 @@ impl AppState {
         self.all_tasks().find(|entry| entry.key == *key)
     }
 
+    /// The task whose page asked for more runs under the number `key`. The task can have got another
+    /// number since then.
+    pub(super) fn task_waiting_for_runs(&mut self, key: &TaskKey) -> Option<&mut TaskState> {
+        self.all_tasks()
+            .filter(|entry| {
+                entry.loading_more_runs
+                    && entry.key.repository == key.repository
+                    && entry.goes_by(key.number)
+            })
+            .min_by_key(|entry| entry.key != *key)
+    }
+
     pub(super) fn task_for_output(&mut self, run_id: &str, name: &str) -> Option<&mut TaskState> {
         self.all_tasks().find(|entry| {
             entry.task.as_ref().is_some_and(|t| {
@@ -100,19 +120,28 @@ impl AppState {
         })
     }
 
+    /// The task that has loaded with the pull request `number`. A page that still loads under that
+    /// number asked for nothing beside its task.
     pub(super) fn task_for_pull(
         &mut self,
         repository: &str,
         number: u64,
     ) -> Option<&mut TaskState> {
-        self.all_tasks().find(|entry| {
-            entry.key.repository == repository
-                && (entry.key.number == number
-                    || entry
-                        .task
-                        .as_ref()
-                        .is_some_and(|t| t.items.iter().any(|i| i.number == number)))
-        })
+        self.all_tasks()
+            .find(|entry| entry.key.repository == repository && entry.goes_by(number))
+    }
+
+    /// The task whose page asked for the files of `comparison`. A page whose task has got another
+    /// number since then has the comparison under that one.
+    pub(super) fn task_for_files(&mut self, comparison: &FileComparison) -> Option<&mut TaskState> {
+        let files = files_key(comparison);
+        let holds = |entry: &TaskState| entry.pr_files.contains_key(&files);
+        self.all_tasks()
+            .filter(|entry| {
+                entry.key.repository == comparison.repository
+                    && (holds(entry) || entry.goes_by(comparison.pull_number))
+            })
+            .min_by_key(|entry| (!holds(entry), entry.key != comparison.task))
     }
 
     pub(super) fn keep_task(&mut self, entry: TaskState) {
@@ -240,11 +269,13 @@ impl AppState {
 
     pub fn hover_detail(&self, key: &DetailKey, hovered: bool) {
         let kept = match key {
-            DetailKey::Task(key) => self
-                .active_task
-                .iter()
-                .chain(self.recent.tasks.iter().filter(|t| t.task.is_some()))
-                .any(|t| &t.key == key),
+            DetailKey::Task(key) => {
+                self.active_task
+                    .iter()
+                    .chain(self.recent.tasks.iter().filter(|t| t.task.is_some()))
+                    .any(|t| &t.key == key)
+                    || self.task_page(key).is_some()
+            }
             DetailKey::Run(id) => self
                 .active_run
                 .iter()

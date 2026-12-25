@@ -12,13 +12,13 @@ const ATTENTION: &str = "/api/views/attention";
 const OVERVIEW: &str = "/api/views/overview";
 const DESK: &str = "/api/views/desk";
 
-struct Held {
-    request: RecordedRequest,
+pub(super) struct Held {
+    pub request: RecordedRequest,
     socket: TcpStream,
 }
 
 impl Held {
-    async fn reply(mut self, status: u16, body: Value) {
+    pub async fn reply(mut self, status: u16, body: Value) {
         let body = body.to_string();
         let response = format!(
             "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nETag: \"{status}\"\r\n\
@@ -30,7 +30,10 @@ impl Held {
 }
 
 /// Answers each write with `write`, and leaves the reads of `held` to the test.
-async fn serve(write: u16, held: [&'static str; 2]) -> (String, mpsc::UnboundedReceiver<Held>) {
+pub(super) async fn serve(
+    write: u16,
+    held: [&'static str; 2],
+) -> (String, mpsc::UnboundedReceiver<Held>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let (tx, rx) = mpsc::unbounded_channel();

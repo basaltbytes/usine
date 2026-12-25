@@ -842,7 +842,7 @@ mod tests {
     fn diff_view_keyboard_navigation_and_selection_copy_work_on_scrollable_diff() {
         use rune_kit::diff::{LineRange, LineRef, Side};
         use usine_rune_core::api::types::FileChangesScope;
-        use usine_rune_core::commands::BackendEvent;
+        use usine_rune_core::commands::{BackendEvent, FileComparison, TaskKey};
 
         let mut rt = build_files_scene();
         // Deliver two tall files (~1,800 pt total) so the virtualized DiffView scrolls cleanly.
@@ -857,11 +857,17 @@ mod tests {
         let mut tx = rune::Tx::default();
         rt.state.apply_backend_event(
             BackendEvent::PullRequestFilesLoaded {
-                repository: "acme/core".to_owned(),
-                pull_number: 188,
-                scope: FileChangesScope::PullRequestFiles,
-                base: "main".to_owned(),
-                head: "feat/sse-tail".to_owned(),
+                comparison: FileComparison {
+                    task: TaskKey {
+                        repository: "acme/core".to_owned(),
+                        number: 142,
+                    },
+                    repository: "acme/core".to_owned(),
+                    pull_number: 188,
+                    scope: FileChangesScope::PullRequestFiles,
+                    base: "main".to_owned(),
+                    head: "feat/sse-tail".to_owned(),
+                },
                 stale_head: false,
                 result: Ok(FileChangesView {
                     base: "main".to_owned(),

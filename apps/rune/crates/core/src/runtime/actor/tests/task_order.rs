@@ -1,6 +1,7 @@
 //! Replies that end in another order than their reads started. The server resolves pull request 188
 //! to task 142, so both reads are for the same task.
 
+use super::late_reads::{Held, serve};
 use super::notices::task_with_pull;
 use super::reads::notice;
 use super::*;
@@ -176,4 +177,186 @@ async fn an_unchanged_reply_for_another_snapshot_reads_the_task_again() {
     deliver(&mut actor, unchanged).await;
     finish_reads(&mut actor, &mut internal).await;
     assert_eq!(shown_heads(&sink), ["first", "second", "first"]);
+}
+
+/// The actor beside a server that leaves the reads of the task and of its pull request to the test.
+struct HeldTask {
+    actor: RuntimeActor,
+    internal: Internal,
+    sink: Arc<RecordingSink>,
+    reads: mpsc::UnboundedReceiver<Held>,
+}
+
+impl HeldTask {
+    async fn start() -> Self {
+        let views = [
+            "/api/views/tasks/acme/core/142",
+            "/api/views/tasks/acme/core/188",
+        ];
+        let (url, reads) = serve(200, views).await;
+        let sink = Arc::new(RecordingSink::new());
+        let (mut actor, internal) = test_actor(sink.clone());
+        actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+        Self {
+            actor,
+            internal,
+            sink,
+            reads,
+        }
+    }
+
+    async fn open(&mut self, number: u64) -> Held {
+        let open = AppCommand::OpenTask {
+            validator: None,
+            repository: "acme/core".into(),
+            number,
+        };
+        let mut commands = mpsc::unbounded_channel().1;
+        self.actor.handle_command(open, &mut commands).await;
+        self.next_read(number).await
+    }
+
+    async fn next_read(&mut self, number: u64) -> Held {
+        let read = tokio::time::timeout(Duration::from_secs(8), self.reads.recv());
+        let read = read.await.expect("a read in time").expect("a read");
+        assert!(read.request.target.ends_with(&format!("/{number}")));
+        read
+    }
+
+    /// Answers the read of `number`, and handles everything until that read has ended.
+    async fn answer(&mut self, read: Held, number: u64, status: u16, body: serde_json::Value) {
+        read.reply(status, body).await;
+        loop {
+            let event = tokio::time::timeout(Duration::from_secs(8), self.internal.recv());
+            let event = event.await.unwrap().unwrap();
+            let ended = matches!(&event, InternalEvent::RefreshSlotDone { slot, .. }
+                if *slot == RefreshSlot::Task(key(number)));
+            deliver(&mut self.actor, event).await;
+            if ended {
+                return;
+            }
+        }
+    }
+
+    /// What the app got for the page of the task: heads, and the numbers of failed reads.
+    fn shown(&self) -> Vec<String> {
+        let events = self.sink.snapshot().into_iter();
+        let shown = events.filter_map(|event| match event {
+            BackendEvent::TaskLoaded { task, .. } => {
+                let mut pulls = task.items.into_iter().filter_map(|item| item.pull_request);
+                Some(pulls.next().unwrap().head)
+            }
+            BackendEvent::TaskLoadFailed { key, error } => {
+                Some(format!("{} {error:?}", key.number))
+            }
+            _ => None,
+        });
+        shown.collect()
+    }
+}
+
+fn missing() -> serde_json::Value {
+    json!({"code": "usine.item_not_found"})
+}
+
+/// Catches old code that takes the place of a newer "Task not found".
+#[tokio::test]
+async fn an_older_result_leaves_a_newer_not_found() {
+    let mut task = HeldTask::start().await;
+    let older = task.open(PULL).await;
+    let newer = task.open(ISSUE).await;
+    task.answer(newer, ISSUE, 404, missing()).await;
+    task.answer(older, PULL, 200, task_with_pull("first", "pr-open"))
+        .await;
+    assert_eq!(task.shown(), ["142 NotFound"]);
+    assert_eq!(renames(&task.sink), 1);
+
+    let again = task.open(ISSUE).await;
+    assert!(!again.request.headers.contains_key("if-none-match"));
+    task.answer(again, ISSUE, 200, task_with_pull("second", "pr-open"))
+        .await;
+    assert_eq!(task.shown(), ["142 NotFound", "second"]);
+}
+
+/// Catches a late error that hides a newer result, or that takes the validator of that result.
+#[tokio::test]
+async fn an_older_error_leaves_a_newer_result() {
+    for (status, body) in [(404, missing()), (503, json!({"message": "Busy"}))] {
+        let mut task = HeldTask::start().await;
+        let older = task.open(ISSUE).await;
+        let newer = task.open(PULL).await;
+        task.answer(newer, PULL, 200, task_with_pull("second", "pr-open"))
+            .await;
+        task.answer(older, ISSUE, status, body).await;
+        assert_eq!(task.shown(), ["second"]);
+
+        let again = task.next_read(ISSUE).await;
+        assert_eq!(again.request.headers["if-none-match"], "\"200\"");
+        task.answer(again, ISSUE, 304, json!({})).await;
+        assert_eq!(task.shown(), ["second"]);
+    }
+}
+
+/// Catches an error for the number of a pull request that is shown although its task, which lists
+/// it, has a newer result.
+#[tokio::test]
+async fn an_older_error_for_a_pull_request_leaves_the_newer_task() {
+    let mut task = HeldTask::start().await;
+    let older = task.open(PULL).await;
+    let newer = task.open(ISSUE).await;
+    task.answer(newer, ISSUE, 200, task_with_pull("second", "pr-open"))
+        .await;
+    task.answer(older, PULL, 404, missing()).await;
+    assert_eq!(task.shown(), ["second"]);
+    assert_eq!(renames(&task.sink), 1);
+}
+
+/// Catches an older result that is shown although a later read of the task, under the number of
+/// its pull request, failed. The page asks again.
+#[tokio::test]
+async fn an_older_result_waits_after_a_newer_error_for_its_pull_request() {
+    let mut task = HeldTask::start().await;
+    let older = task.open(ISSUE).await;
+    let newer = task.open(PULL).await;
+    let joined = AppCommand::OpenTask {
+        validator: None,
+        repository: "acme/core".into(),
+        number: ISSUE,
+    };
+    let mut commands = mpsc::unbounded_channel().1;
+    task.actor.handle_command(joined, &mut commands).await;
+    task.answer(newer, PULL, 404, missing()).await;
+    task.answer(older, ISSUE, 200, task_with_pull("first", "pr-open"))
+        .await;
+    assert_eq!(task.shown(), ["188 NotFound"]);
+
+    let again = task.next_read(ISSUE).await;
+    task.answer(again, ISSUE, 200, task_with_pull("second", "pr-open"))
+        .await;
+    assert_eq!(task.shown(), ["188 NotFound", "second"]);
+}
+
+/// Catches a task that goes on missing after the server finds it again, because the read after the
+/// error compares with the page from before it.
+#[tokio::test]
+async fn a_read_after_an_error_asks_for_the_whole_task() {
+    let mut task = HeldTask::start().await;
+    let first = task.open(ISSUE).await;
+    task.answer(first, ISSUE, 200, task_with_pull("first", "pr-open"))
+        .await;
+    for (revision, status, body) in [
+        (1, 404, missing()),
+        (2, 200, task_with_pull("first", "pr-open")),
+    ] {
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(1)).await;
+        tokio::time::resume();
+        let changed = notice(revision, "item", "acme/core#142");
+        task.actor.handle_change_notice(changed);
+        let read = task.next_read(ISSUE).await;
+        let compares = read.request.headers.contains_key("if-none-match");
+        assert_eq!(compares, status == 404);
+        task.answer(read, ISSUE, status, body).await;
+    }
+    assert_eq!(task.shown(), ["first", "142 NotFound", "first"]);
 }

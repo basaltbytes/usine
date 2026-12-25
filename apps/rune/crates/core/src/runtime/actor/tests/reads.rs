@@ -113,6 +113,7 @@ async fn missing_task_and_unavailable_description_report_different_failures() {
             number,
         };
         actor.handle_command(open(1), &mut commands).await;
+        finish_reads(&mut actor, &mut internal).await;
         assert!(matches!(
             events.recv().await,
             Some(BackendEvent::TaskLoadFailed { key, error: ReadError::NotFound })

@@ -78,19 +78,11 @@ impl std::fmt::Debug for AppCommand {
                 .finish(),
             Self::LoadPullRequestFiles {
                 project,
-                repository,
-                pull_number,
-                scope,
-                base,
-                head,
+                comparison,
             } => f
                 .debug_struct("LoadPullRequestFiles")
                 .field("project", project)
-                .field("repository", repository)
-                .field("pull_number", pull_number)
-                .field("scope", scope)
-                .field("base", base)
-                .field("head", head)
+                .field("comparison", comparison)
                 .finish(),
             Self::OpenRun { run_id, .. } => {
                 f.debug_struct("OpenRun").field("run_id", run_id).finish()

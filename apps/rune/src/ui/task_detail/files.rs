@@ -6,7 +6,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{
     FileChangesScope, TaskAttemptChangesView, TaskItemView, TaskView,
 };
-use usine_rune_core::commands::AppCommand;
+use usine_rune_core::commands::{AppCommand, FileComparison};
 
 use crate::state::{AppState, PrCompareChoice, PrFilesCache, TaskState};
 use crate::theme::{UsineTheme, icons};
@@ -49,7 +49,7 @@ pub fn dispatch_pr_files(
     force: bool,
 ) {
     let key = (pull_number, scope, base.clone(), head.clone());
-    let should_fetch = if let Some(active) = state.active_task.as_mut() {
+    let asked_by = if let Some(active) = state.active_task.as_mut() {
         let cached_ready = active
             .pr_files
             .get(&key)
@@ -57,28 +57,31 @@ pub fn dispatch_pr_files(
             .and_then(|e| e.data.clone());
         if let Some(data) = cached_ready {
             active.sync_pr_diff_state(key, &data);
-            false
+            None
         } else {
             let entry = active.pr_files.entry(key).or_default();
             if entry.loading {
-                false
+                None
             } else {
                 entry.loading = true;
                 entry.error = None;
-                true
+                Some(active.key.clone())
             }
         }
     } else {
-        false
+        None
     };
-    if should_fetch {
+    if let Some(task) = asked_by {
         state.send(AppCommand::LoadPullRequestFiles {
             project: project.to_owned(),
-            repository: repository.to_owned(),
-            pull_number,
-            scope,
-            base,
-            head,
+            comparison: FileComparison {
+                task,
+                repository: repository.to_owned(),
+                pull_number,
+                scope,
+                base,
+                head,
+            },
         });
     }
 }

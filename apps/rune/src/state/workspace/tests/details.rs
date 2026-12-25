@@ -31,7 +31,7 @@ fn task(number: u64) -> Route {
     }
 }
 
-/// Sends the task on screen again, under another number.
+/// Sends the task on screen again, as another task with items of its own.
 fn read_as(rt: &mut Runtime<AppState>, number: u64) {
     let key = TaskKey {
         repository: "acme/core".to_owned(),
@@ -39,6 +39,13 @@ fn read_as(rt: &mut Runtime<AppState>, number: u64) {
     };
     let mut copy = rt.state.loaded_task(&key).cloned().expect("a task");
     copy.number = number;
+    for item in &mut copy.items {
+        item.number = if item.number == 142 {
+            number
+        } else {
+            number + 1000
+        };
+    }
     apply(
         rt,
         BackendEvent::TaskLoaded {

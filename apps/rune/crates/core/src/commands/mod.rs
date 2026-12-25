@@ -199,6 +199,17 @@ pub(crate) struct PullRevision {
     pub head: Option<String>,
 }
 
+/// The files that the page of `task` compares. The answer carries it back to that page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileComparison {
+    pub task: TaskKey,
+    pub repository: String,
+    pub pull_number: u64,
+    pub scope: crate::api::types::FileChangesScope,
+    pub base: String,
+    pub head: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TaskLinks {
     pub newest_pr_number: Option<u64>,

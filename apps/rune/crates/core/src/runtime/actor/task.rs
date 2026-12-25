@@ -1,5 +1,5 @@
 use super::*;
-use crate::commands::TaskLinks;
+use crate::commands::{ReadError, TaskLinks};
 use crate::runtime::fetch::TaskRead;
 use crate::runtime::refresh::{MergeOrigin, PullKey};
 
@@ -60,21 +60,28 @@ impl RuntimeActor {
         );
     }
 
-    /// Takes the reply to a read of `requested`. The page of a task and the validator of its next
-    /// read stay together: both come from the read that started last.
+    /// Takes the answer to a read of `requested`: a page, an unchanged page, or an error. What the
+    /// app shows of a task and the validator of its next read stay together: both come from the
+    /// answered read that started last.
     pub(super) fn on_task_fetched(
         &mut self,
         requested: TaskKey,
         read: u64,
-        task: TaskRead,
+        task: Result<TaskRead, ReadError>,
         source: RefreshSource,
     ) {
+        let mut numbers = vec![requested.clone()];
         let canonical = match &task {
-            TaskRead::Modified(body) => TaskKey {
-                repository: body.value.repository.clone(),
-                number: body.value.number,
-            },
-            TaskRead::Unchanged(_) => requested.clone(),
+            Ok(TaskRead::Modified(body)) => {
+                let key = |number| TaskKey {
+                    repository: body.value.repository.clone(),
+                    number,
+                };
+                numbers.extend(body.value.items.iter().map(|item| key(item.number)));
+                key(body.value.number)
+            }
+            Ok(TaskRead::Unchanged(_)) => requested.clone(),
+            Err(_) => self.refreshes.task_order.task_of(&requested),
         };
         let open = self.active_view.task.as_ref();
         let requested_open = open == Some(&requested);
@@ -92,12 +99,14 @@ impl RuntimeActor {
                 .freshness
                 .forget(&RefreshSlot::Task(requested.clone()));
         }
-        if !self.refreshes.task_order.accept(&canonical, read) {
+        let failed = task.is_err();
+        if !self.refreshes.task_order.accept(&canonical, &numbers, read) {
             info!(
                 ?requested,
                 ?canonical,
                 read,
-                "Dropped a task reply that a later read overtook"
+                failed,
+                "Dropped the answer for a task that a later read overtook"
             );
             if canonical != requested {
                 self.sink.emit(BackendEvent::TaskRenamed {
@@ -111,7 +120,15 @@ impl RuntimeActor {
             return;
         }
         let (links, etag) = match task {
-            TaskRead::Modified(body) => {
+            Err(error) => {
+                if active {
+                    self.active_view.task_validator = None;
+                }
+                let key = requested;
+                self.sink.emit(BackendEvent::TaskLoadFailed { key, error });
+                return;
+            }
+            Ok(TaskRead::Modified(body)) => {
                 let links = TaskLinks::from(&body.value);
                 self.sink.emit(BackendEvent::TaskLoaded {
                     key: requested,
@@ -122,7 +139,7 @@ impl RuntimeActor {
                 });
                 (links, body.etag)
             }
-            TaskRead::Unchanged(validator) => {
+            Ok(TaskRead::Unchanged(validator)) => {
                 let held = self.active_view.task_validator.as_ref();
                 if active && held.map(|held| &held.etag) != Some(&validator.etag) {
                     info!(

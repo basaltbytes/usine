@@ -1,3 +1,5 @@
+use usine_rune_core::commands::TaskKey;
+
 use super::Route;
 
 /// What makes two routes the same page. A page has at most one tab.
@@ -15,6 +17,18 @@ pub enum TabKey {
 }
 
 impl Route {
+    pub(in crate::state) fn task_key(&self) -> Option<TaskKey> {
+        match self {
+            Self::TaskDetail {
+                repository, number, ..
+            } => Some(TaskKey {
+                repository: repository.clone(),
+                number: *number,
+            }),
+            _ => None,
+        }
+    }
+
     pub fn tab_key(&self) -> TabKey {
         match self {
             Self::Overview => TabKey::Overview,

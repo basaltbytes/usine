@@ -189,20 +189,10 @@ impl AppState {
                 result,
             } => self.on_task_runs_page_loaded(key, result),
             BackendEvent::PullRequestFilesLoaded {
-                repository,
-                pull_number,
-                scope,
-                base,
-                head,
+                comparison,
                 result,
                 stale_head,
-            } => self.on_pull_request_files_loaded(
-                repository,
-                pull_number,
-                (scope, base, head),
-                result,
-                stale_head,
-            ),
+            } => self.on_pull_request_files_loaded(&comparison, result, stale_head),
             BackendEvent::RunGitHubChangesLoaded { run_id, result } => {
                 self.on_run_github_changes_loaded(run_id, result);
             }

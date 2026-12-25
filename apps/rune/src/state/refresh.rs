@@ -257,10 +257,11 @@ impl AppState {
     ) -> Option<(Source, Option<&'a str>)> {
         use BackendEvent as Event;
         let config = shows_configuration(route);
-        let task = |key: &TaskKey| {
+        let is_task = |of: &str, task: u64| {
             matches!(route, Route::TaskDetail { repository, number, .. }
-                if repository == &key.repository && *number == key.number)
+                if repository == of && *number == task)
         };
+        let task = |key: &TaskKey| is_task(&key.repository, key.number);
         let run = |id: &str| matches!(route, Route::RunDetail { run_id, .. } if run_id == id);
         let overview = *route == Route::Overview;
         let desk = overview || matches!(route, Route::Board { .. } | Route::Tasks { .. });
@@ -318,7 +319,9 @@ impl AppState {
             } if route.shows_project_read(project, false) => {
                 (Source::Lane(lane.clone()), Some(error.as_str()))
             }
-            Event::TaskLoaded { key, .. } if task(key) => (Source::Task, None),
+            Event::TaskLoaded {
+                key, task: read, ..
+            } if task(key) || is_task(&read.repository, read.number) => (Source::Task, None),
             Event::TaskLoadFailed { key, error } if task(key) => {
                 (Source::Task, Some(read_message(error, "Task not found")))
             }

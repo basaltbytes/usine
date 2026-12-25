@@ -183,31 +183,15 @@ impl RuntimeActor {
             } => self.load_task_review(request, project, anchor, conversation_id),
             AppCommand::LoadPullRequestFiles {
                 project,
-                repository,
-                pull_number,
-                scope,
-                base,
-                head,
+                comparison,
             } => {
                 if let Some(ctx) = self.fetch_ctx() {
                     tokio::spawn(async move {
-                        ctx.fetch_pull_request_files(
-                            project,
-                            repository,
-                            pull_number,
-                            scope,
-                            base,
-                            head,
-                        )
-                        .await;
+                        ctx.fetch_pull_request_files(project, comparison).await;
                     });
                 } else {
                     self.sink.emit(BackendEvent::PullRequestFilesLoaded {
-                        repository,
-                        pull_number,
-                        scope,
-                        base,
-                        head,
+                        comparison,
                         result: Err("Local server is not running".to_owned()),
                         stale_head: false,
                     });

@@ -6,15 +6,16 @@ use serde_json::{Map, Value};
 
 use crate::api::types::{
     Attachment, ConfigurationReplacement, ConfigurationWrite, ConversationAnchorPayload,
-    CreateIssuePayload, CreateTokenRequest, FileChangesScope, InterventionTarget,
-    SetTokenScopesRequest, StatisticsWindow, Uploads,
+    CreateIssuePayload, CreateTokenRequest, InterventionTarget, SetTokenScopesRequest,
+    StatisticsWindow, Uploads,
 };
 use crate::flow::EntitySave;
 use crate::version_gate::UpdateChannel;
 use crate::walkthrough::WalkthroughReviewState;
 
 use super::{
-    ConfigSection, ConversationCreateOrigin, InterveneKind, PermissionAnswer, RunActionKind,
+    ConfigSection, ConversationCreateOrigin, FileComparison, InterveneKind, PermissionAnswer,
+    RunActionKind,
 };
 
 /// Commands dispatched from UI interactions to the background Tokio actor.
@@ -70,11 +71,7 @@ pub enum AppCommand {
     },
     LoadPullRequestFiles {
         project: String,
-        repository: String,
-        pull_number: u64,
-        scope: FileChangesScope,
-        base: String,
-        head: String,
+        comparison: FileComparison,
     },
     OpenRun {
         after: Option<u64>,

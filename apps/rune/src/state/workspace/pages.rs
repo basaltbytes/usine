@@ -1,5 +1,7 @@
 //! Which tab shows a page, and what happens to a tab when its page changes or closes.
 
+use usine_rune_core::commands::TaskKey;
+
 use super::{ClosedTab, OpenIn, Tab, TabId, TabPage};
 use crate::state::{AppState, ConversationTarget, Destination, EditorSlot, Route, TabKey};
 
@@ -36,6 +38,49 @@ impl AppState {
         self.tab_with(key).and_then(|id| self.tab_route(id))
     }
 
+    /// The page that a tab has for the task of `key`, whose number can be the one of an item of that
+    /// task. A tab that loaded a task of that number comes first.
+    pub(in crate::state) fn task_page(&self, key: &TaskKey) -> Option<&Route> {
+        let tabs = self.workspace.with_set_aside();
+        let pages = tabs.filter_map(|tab| {
+            let page = self.page_of(tab);
+            Some((page, page.task_key()?))
+        });
+        let holding = pages.filter(|(_, task)| {
+            let shown = self.shown_task(&task.repository, task.number);
+            task.repository.eq_ignore_ascii_case(&key.repository)
+                && shown.is_some_and(|shown| shown.goes_by(key.number))
+        });
+        holding
+            .min_by_key(|(_, task)| task.number != key.number)
+            .map(|(page, _)| page)
+    }
+
+    /// The page to open for `route`: the one of its task when a tab has it.
+    fn page_for(&self, route: Route) -> Route {
+        let task = route.task_key().and_then(|key| self.task_page(&key));
+        task.cloned().unwrap_or(route)
+    }
+
+    /// Gives each tab under the number of an item the page of its task, once another tab knows that
+    /// task. Returns whether another page is on screen.
+    pub(super) fn join_tasks(&mut self) -> bool {
+        let before = self.page_on_screen();
+        let tabs = self.workspace.with_set_aside();
+        let joined: Vec<_> = tabs
+            .filter_map(|tab| {
+                let number = self.page_of(tab).task_key()?;
+                let task = self.task_page(&number)?.task_key()?;
+                Some((number, task))
+            })
+            .filter(|(number, task)| number != task)
+            .collect();
+        for (number, task) in joined {
+            self.on_task_renamed(&number, &task);
+        }
+        self.page_on_screen() != before
+    }
+
     /// Another tab beside `id` that shows the page `key`.
     fn duplicate_of(&self, id: TabId, key: &TabKey) -> Option<TabId> {
         let aside = self.workspace.is_set_aside(id);
@@ -62,7 +107,7 @@ impl AppState {
     /// Opens a page in a tab after the current one, which stays selected. A tab that shows the
     /// page already rings instead.
     pub(crate) fn open_behind(&mut self, destination: Destination) {
-        let Some(route) = destination.route() else {
+        let Some(route) = destination.route().map(|route| self.page_for(route)) else {
             return;
         };
         if let Some(shown) = self.tab_showing(&route.tab_key()) {
@@ -75,10 +120,11 @@ impl AppState {
         self.workspace.insert_next(route, opens);
     }
 
-    /// Shows `route` in the tab that has the page. Without one, the page takes the place of the
-    /// page on screen, or gets a tab after it when that page has unsaved edits. The only tab of
-    /// the setup shows every page.
+    /// Shows `route` in the tab that has the page, or the task of that page. Without one, the page
+    /// takes the place of the page on screen, or gets a tab after it when that page has unsaved
+    /// edits. The only tab of the setup shows every page.
     pub(in crate::state) fn show_page(&mut self, route: Route, open_in: OpenIn) {
+        let route = self.page_for(route);
         let shown = self.tab_showing(&route.tab_key());
         let selected = self.workspace.selected();
         if shown == Some(selected) || !self.can_add_tabs() {

@@ -170,7 +170,7 @@ The path at the top of a page, such as **Core › Tasks**, stays in place while 
 
 ### Work in tabs
 
-The app opens pages in tabs at the top of the window. A page you open replaces the page in the current tab. If a tab already shows that page, the app selects the tab instead. **Loops**, **Conversations**, and the settings and administration pages use one tab each, whichever project, conversation, or entity you open in them.
+The app opens pages in tabs at the top of the window. A page you open replaces the page in the current tab. If a tab already shows that page, the app selects the tab instead. A task and its pull requests are one page, so a pull request of a task that is open in a tab selects that tab. **Loops**, **Conversations**, and the settings and administration pages use one tab each, whichever project, conversation, or entity you open in them.
 
 - To open a page in a new tab and stay on the current page, hold **Command** on macOS or **Ctrl** on Windows and Linux while you select a link, or select it with the middle mouse button. A run you open this way opens on its own page, not in the drawer. If a tab already shows the page, that tab flashes.
 - To open a conversation in a new tab, you can also right-click it and select **Open in new tab**.

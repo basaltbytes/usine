@@ -559,10 +559,12 @@ async fn operator_check_joining_a_queued_automatic_check_reports_its_error_once(
         actor.on_task_fetched(
             key.clone(),
             read,
-            crate::runtime::fetch::TaskRead::Modified(Box::new(crate::api::client::Tagged {
-                value: task,
-                etag: None,
-            })),
+            Ok(crate::runtime::fetch::TaskRead::Modified(Box::new(
+                crate::api::client::Tagged {
+                    value: task,
+                    etag: None,
+                },
+            ))),
             RefreshSource::Live,
         );
     }

@@ -12,13 +12,13 @@ use tracing::{debug, info, warn};
 use crate::api::client::{ApiError, Conditional, UsineClient};
 use crate::api::types::{
     ChangeNotice, ConfigProblem, ConversationEventEntry, ConversationEventsResponse,
-    ConversationView, FileChangesScope, LoopDraftRequest, LoopPreviewRequest, RunDetailView,
-    StatisticsWindow, TaskView,
+    ConversationView, LoopDraftRequest, LoopPreviewRequest, RunDetailView, StatisticsWindow,
+    TaskView,
 };
 use crate::auth_flow::LoopbackCallbackServer;
 use crate::commands::{
-    BackendEvent, ConfigSection, ConfigurationEntityProbe, EventSink, ReadError, TaskKey,
-    TaskLinks, TaskValidator,
+    BackendEvent, ConfigSection, ConfigurationEntityProbe, EventSink, FileComparison, ReadError,
+    TaskKey, TaskLinks, TaskValidator,
 };
 use crate::runtime::browser_auth::{
     BrowserAuthExchangedEvent, BrowserAuthPreparedEvent, RedactedUrl,
@@ -91,7 +91,7 @@ pub(crate) enum InternalEvent {
         requested: TaskKey,
         /// The place of this read in the order that the task reads started in.
         read: u64,
-        task: TaskRead,
+        task: Result<TaskRead, ReadError>,
         source: RefreshSource,
     },
     WalkthroughReviewSaveDone {

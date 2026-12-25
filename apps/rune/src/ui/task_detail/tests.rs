@@ -13,7 +13,7 @@ use usine_rune_core::api::types::{
     Message, PullRequestMergeCheckView, TaskAttemptChangesView, TaskIssueLinkView, TaskMergeView,
     TaskOpenedByView, TaskOutputView, TaskRunLaneView, VerifiedIssueView,
 };
-use usine_rune_core::commands::{AppCommand, BackendEvent, ReadError};
+use usine_rune_core::commands::{AppCommand, BackendEvent, FileComparison, ReadError, TaskKey};
 
 use crate::state::{AppState, PrCompareChoice, TaskTab, scenes};
 use crate::ui::scenes::sample_run_summary;
@@ -423,11 +423,14 @@ fn files_tab_compare_picker_and_unified_diff_viewer() {
             c,
             AppCommand::LoadPullRequestFiles {
                 project,
-                repository,
-                pull_number: 188,
-                scope: FileChangesScope::PullRequestFiles,
-                base,
-                head,
+                comparison: FileComparison {
+                    task: TaskKey { number: 142, .. },
+                    repository,
+                    pull_number: 188,
+                    scope: FileChangesScope::PullRequestFiles,
+                    base,
+                    head,
+                },
             } if project == "core" && repository == "acme/core" && base == "main" && head == "feat/sse-tail"
         )),
         "opening Files tab must dispatch PullRequestFiles load, got: {cmds:?}"
@@ -437,11 +440,17 @@ fn files_tab_compare_picker_and_unified_diff_viewer() {
     apply_event(
         &mut rt,
         BackendEvent::PullRequestFilesLoaded {
-            repository: "acme/core".to_owned(),
-            pull_number: 188,
-            scope: FileChangesScope::PullRequestFiles,
-            base: "main".to_owned(),
-            head: "feat/sse-tail".to_owned(),
+            comparison: FileComparison {
+                task: TaskKey {
+                    repository: "acme/core".to_owned(),
+                    number: 142,
+                },
+                repository: "acme/core".to_owned(),
+                pull_number: 188,
+                scope: FileChangesScope::PullRequestFiles,
+                base: "main".to_owned(),
+                head: "feat/sse-tail".to_owned(),
+            },
             stale_head: false,
             result: Ok(FileChangesView {
                 base: "main".to_owned(),
@@ -545,10 +554,13 @@ fn files_tab_compare_picker_and_unified_diff_viewer() {
         att_cmds.iter().any(|c| matches!(
             c,
             AppCommand::LoadPullRequestFiles {
-                pull_number: 188,
-                scope: FileChangesScope::CommitRangeFiles,
-                base,
-                head,
+                comparison: FileComparison {
+                    pull_number: 188,
+                    scope: FileChangesScope::CommitRangeFiles,
+                    base,
+                    head,
+                    ..
+                },
                 ..
             } if base == "1111111aaaaaaa" && head == "2222222bbbbbbb"
         )),
@@ -1256,7 +1268,10 @@ fn multi_pr_files_selection_survives_background_sse_refresh_and_tab_reclick() {
     assert!(
         bg_cmds.iter().any(|c| matches!(
             c,
-            AppCommand::LoadPullRequestFiles { pull_number: 20, head, .. } if head == "bbb2222"
+            AppCommand::LoadPullRequestFiles {
+                comparison: FileComparison { pull_number: 20, head, .. },
+                ..
+            } if head == "bbb2222"
         )),
         "SSE refresh should still prefetch updated PR #20 head in the background, got: {bg_cmds:?}"
     );

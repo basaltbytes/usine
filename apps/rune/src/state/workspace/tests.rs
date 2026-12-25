@@ -22,6 +22,7 @@ mod saving;
 mod scrolling;
 mod setup;
 mod strip;
+mod task_pages;
 
 type Window = (Runtime<AppState>, UnboundedReceiver<AppCommand>);
 

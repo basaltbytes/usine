@@ -169,18 +169,18 @@ impl FetchCtx {
         });
     }
 
-    pub async fn fetch_pull_request_files(
-        &self,
-        project: String,
-        repository: String,
-        pull_number: u64,
-        scope: FileChangesScope,
-        base: String,
-        head: String,
-    ) {
+    pub async fn fetch_pull_request_files(&self, project: String, comparison: FileComparison) {
+        let FileComparison {
+            repository,
+            pull_number,
+            scope,
+            base,
+            head,
+            ..
+        } = &comparison;
         let (result, stale_head) = match self
             .client
-            .pull_request_files(&project, &repository, pull_number, scope, &base, &head)
+            .pull_request_files(&project, repository, *pull_number, *scope, base, head)
             .await
         {
             Ok(files) => (Ok(files), false),
@@ -205,11 +205,7 @@ impl FetchCtx {
             }
         };
         self.emit(BackendEvent::PullRequestFilesLoaded {
-            repository,
-            pull_number,
-            scope,
-            base,
-            head,
+            comparison,
             result,
             stale_head,
         });

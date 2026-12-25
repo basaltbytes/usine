@@ -7,13 +7,13 @@ use crate::api::types::{
     ConfigurationEntityView, ConfigurationRevisionPage, ConfigurationRevisionView,
     ConfigurationView, ConfigurationWriteProgress, ConversationEventEntry, ConversationListEntry,
     ConversationStatusView, ConversationView, CreatedIssue, CreatedTokenResponse, DeskView,
-    FactoryOverview, FileChangesScope, FileChangesView, GitHubIdentityView, InstanceTokenView,
-    ItemView, LoopPreviewResponse, MemberView, Message, NeedView, PluginOperationView,
-    PluginPreflightView, PluginsView, ProjectView, ProviderStatusView, PullRequestMergeCheckView,
-    RepositoryLabelView, RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView,
-    RunSummaryView, SetupIdentityOutcome, SetupStateView, StandingGrantView, StandingGrantsView,
-    StatisticsView, StatisticsWindow, SupervisorActionsView, TaskRunsPageView, TaskView,
-    UpgradeView, WorkerPreflightView, WorkersResponse,
+    FactoryOverview, FileChangesView, GitHubIdentityView, InstanceTokenView, ItemView,
+    LoopPreviewResponse, MemberView, Message, NeedView, PluginOperationView, PluginPreflightView,
+    PluginsView, ProjectView, ProviderStatusView, PullRequestMergeCheckView, RepositoryLabelView,
+    RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView, RunSummaryView,
+    SetupIdentityOutcome, SetupStateView, StandingGrantView, StandingGrantsView, StatisticsView,
+    StatisticsWindow, SupervisorActionsView, TaskRunsPageView, TaskView, UpgradeView,
+    WorkerPreflightView, WorkersResponse,
 };
 use crate::config::SavedConnection;
 use crate::flow::EntitySaveResult;
@@ -24,7 +24,7 @@ use crate::walkthrough::WalkthroughReviewState;
 
 use super::{
     BrowserAuthState, ConfigurationEntityProbe, ConfigurationWriteError, ConversationCreateOrigin,
-    LogLine, ReadError, ServerSnapshot, SetupManifestState, TaskKey, TokenView,
+    FileComparison, LogLine, ReadError, ServerSnapshot, SetupManifestState, TaskKey, TokenView,
 };
 
 /// Asynchronous updates pushed from the Tokio actor into Rune UI state via `AppHandle::update`.
@@ -119,11 +119,7 @@ pub enum BackendEvent {
         result: Result<Vec<RunSummaryView>, String>,
     },
     PullRequestFilesLoaded {
-        repository: String,
-        pull_number: u64,
-        scope: FileChangesScope,
-        base: String,
-        head: String,
+        comparison: FileComparison,
         result: Result<FileChangesView, String>,
         stale_head: bool,
     },
