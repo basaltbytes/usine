@@ -3,7 +3,6 @@ import { PullRequestNumber } from "@usine/core/item";
 import { StepOutputContext, StepOutputStore } from "../step-outputs/store.ts";
 import { ChangeBus } from "@usine/core/changes";
 import type { Attempt, AttemptId } from "@usine/core/attempt";
-import * as AttemptChannel from "@usine/core/attempt/channel";
 import { type AttemptFailure, DefectFailure, InfraFailure } from "@usine/core/attempt/failure";
 import type { RunId } from "@usine/core/run";
 import type { StepCompletion } from "@usine/core/step/result";
@@ -45,6 +44,7 @@ import { effectsFor } from "./effects.ts";
 import { outcomeResultFor } from "./outcome.ts";
 import { loopPauseHoldFor } from "./loop-pause.ts";
 import { type OpenAttempt, reattaching, startsNewAttempt } from "./open-attempt.ts";
+import { currentEnvelopes, reattachedFor } from "./reattach.ts";
 import { retryingStore } from "./store-retry.ts";
 import { runIdFor, Submission } from "./submission.ts";
 import { UnconfirmedStop } from "./unconfirmed-stops.ts";
@@ -150,6 +150,7 @@ export class RunDriver extends Context.Service<
       const fibers = yield* FiberMap.make<RunId>();
       const recovered = yield* Deferred.make<void>();
       const checkouts = yield* checkoutRecoveryFor(store, executor);
+      const reattached = reattachedFor(store, admission);
       const labelWriter = yield* LoopEffects;
       const runner = yield* EffectRunner;
       const loopEffects = effectsFor(labelWriter, runner, store);
@@ -566,22 +567,13 @@ export class RunDriver extends Context.Service<
               .pipe(
                 retryingStore(runId, "read the attempt transcript"),
                 asAttemptFailure,
-                // Reattached Attempts recorded the current protocol version. A version bump must
-                // convert retired envelopes here for Attempts open across the upgrade.
-                Effect.map((entries) =>
-                  entries.flatMap(({ envelope }) =>
-                    envelope.version === AttemptChannel.PROTOCOL_VERSION ? [envelope] : [],
-                  ),
-                ),
+                Effect.map(currentEnvelopes),
               ),
             // Until this point, the driver reconciles a checkout that startup kept, for example on
             // a cancel (#180).
-            checkoutAcquired: checkouts.acquired(execution.attempt.id).pipe(
-              // The transcript of a reattached Attempt already has its `Started` envelope.
-              Effect.andThen(
-                execution.reattach ? admission.reattached(execution.run) : Effect.void,
-              ),
-            ),
+            checkoutAcquired: checkouts
+              .acquired(execution.attempt.id)
+              .pipe(Effect.andThen(execution.reattach ? reattached(execution) : Effect.void)),
           })
           .pipe(
             Effect.catchDefect((defect) =>

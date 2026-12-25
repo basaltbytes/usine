@@ -128,3 +128,29 @@ it.effect("a handover ends at its limit while an attempt still prepares", () =>
     }),
   ).pipe(Effect.provide(AttemptAdmission.layer)),
 );
+
+it.effect("a reservation that completes as a handover closes admission starts no attempt", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const admission = yield* AttemptAdmission;
+      const attempted = yield* Ref.make(false);
+      const released = yield* Deferred.make<void>();
+      const waiting = yield* Effect.forkScoped(
+        admission.withAttempt(
+          RunId.make("reserved"),
+          // The handover closes admission inside the reservation, whose slot is then free to use.
+          Effect.acquireRelease(admission.handover("5 minutes"), () =>
+            Deferred.succeed(released, undefined),
+          ).pipe(Effect.uninterruptible),
+          () => Ref.set(attempted, true),
+        ),
+        { startImmediately: true },
+      );
+      yield* Deferred.await(released);
+      assert.strictEqual(waiting.pollUnsafe(), undefined);
+      const ran = yield* Ref.get(attempted);
+      assert.isFalse(ran);
+      assert.strictEqual((yield* admission.phases).size, 0);
+    }),
+  ).pipe(Effect.provide(AttemptAdmission.layer)),
+);

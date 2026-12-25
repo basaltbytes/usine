@@ -34,6 +34,61 @@ it.effect("holds the new version until the helper recorded the result", () =>
   }),
 );
 
+it.effect.each([
+  {
+    ending: "fails",
+    outcome: Option.some(
+      UpgradeRecord.make({ previous, target, status: "failed", reason: "The helper stopped" }),
+    ),
+  },
+  {
+    ending: "is rolled back",
+    outcome: Option.some(
+      UpgradeRecord.make({
+        previous,
+        target,
+        status: "rolled-back",
+        reason: "The new server was not ready",
+        failureStage: "health-check",
+      }),
+    ),
+  },
+  { ending: "loses its record", outcome: Option.none<UpgradeRecord>() },
+  {
+    ending: "accepts another version",
+    outcome: Option.some(
+      UpgradeRecord.make({ previous, target: ReleaseVersion.make("3.0.0"), status: "good" }),
+    ),
+  },
+])("keeps holding the new version when its upgrade $ending", ({ outcome: ended }) =>
+  Effect.gen(function* () {
+    const outcome = yield* Ref.make(Option.some(installing));
+    const hold = yield* upgradeHold(target, Option.some({ outcome: Ref.get(outcome) }));
+    assert(Option.isSome(hold));
+    const held = yield* Effect.forkChild(hold.value, { startImmediately: true });
+    yield* Ref.set(outcome, ended);
+    yield* TestClock.adjust("10 minutes");
+    assert.isUndefined(held.pollUnsafe(), "only an accepted version is released");
+
+    // The helper recorded its result just after the platform saw it stop.
+    const good = UpgradeRecord.make({ previous, target, status: "good" });
+    yield* Ref.set(outcome, Option.some(good));
+    yield* TestClock.adjust("2 seconds");
+    yield* Fiber.join(held);
+  }),
+);
+
+it.effect("holds no start after its upgrade ended without accepting it", () =>
+  Effect.gen(function* () {
+    const failed = UpgradeRecord.make({ previous, target, status: "failed", reason: "stopped" });
+    const restarted = yield* upgradeHold(
+      target,
+      Option.some({ outcome: Effect.succeedSome(failed) }),
+    );
+    assert.isTrue(Option.isNone(restarted));
+  }),
+);
+
 it.effect("holds no other start", () =>
   Effect.gen(function* () {
     const rolledBack = yield* upgradeHold(

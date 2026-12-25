@@ -1,11 +1,12 @@
 import { readAdminToken } from "./auth/local.ts";
 import { InstanceDirectory } from "@usine/core/instance";
 import { RunId } from "@usine/core/run";
-import { type Brand, Config, Console, Duration, Effect, Option, Ref, Schema } from "effect";
+import { type Brand, Config, Console, Duration, Effect, Option, Schema } from "effect";
 import { DEFAULT_START_TIMEOUT_SECONDS, type LifecycleOptions, type Port } from "./cli.ts";
 import { requestWait, SHUTDOWN_LIMIT, withdrawWait } from "./handover.ts";
 import { instanceFiles, type InstanceRecord, ProcessId } from "./instance/record.ts";
 import { gatewayTokenVariables, hasLiveAttempt, listRuns } from "./instance/operator-api.ts";
+import { readUnfinished } from "./instance/unfinished.ts";
 import { probeInstance, processAlive, signalProcess } from "./instance/state.ts";
 import { configuredLaunchdService, launchdState } from "./instance/launchd.ts";
 import {
@@ -16,7 +17,6 @@ import {
 } from "./instance/service.ts";
 
 const EXIT_POLL_INTERVAL = "200 millis";
-const LIVE_POLL_INTERVAL = "1 second";
 /** How long a stop waits by default: the server's handover, and the shutdown after it. */
 const STOP_TIMEOUT = Duration.sum(SHUTDOWN_LIMIT, Duration.seconds(30));
 /** The longest that the process can take to exit after the second signal. */
@@ -36,7 +36,7 @@ export class StopTimeoutError extends Schema.TaggedError<
   command: LifecycleCommandName,
   pid: ProcessId,
   timeout: Schema.Duration,
-  /** The Runs whose Attempts are still live. */
+  /** The Runs whose Attempts are still live, or none if the instance didn't list them. */
   runs: Schema.Array(RunId),
   /** The service that supervises the instance. */
   unit: Schema.Option(ServiceUnit),
@@ -148,21 +148,26 @@ export const refuseMissingEnvironment = Effect.fn("Cli.refuseMissingEnvironment"
 });
 
 /**
- * Returns the Runs with a live Attempt, none if the operator API doesn't answer, or `None` if the
- * instance runs an older release, which doesn't list them.
+ * Returns the Runs with a live Attempt. Returns none and prints why if they are unknown: the
+ * operator API doesn't answer, or the instance runs an older release, which doesn't list them.
  */
-const liveRuns = (port: Port, directory: InstanceDirectory) =>
+const liveRuns = (command: LifecycleCommandName, port: Port, directory: InstanceDirectory) =>
   listRuns(port, directory).pipe(
-    Effect.map((runs) => Option.some(runs.filter(hasLiveAttempt).map(({ id }) => id))),
+    Effect.map((runs): ReadonlyArray<RunId> => runs.filter(hasLiveAttempt).map(({ id }) => id)),
     Effect.catchTags({
       OperatorApiError: (error) =>
         Effect.logWarning("Could not list the running runs", {
           url: error.url,
           reason: error.reason,
-        }).pipe(Effect.as(Option.some<ReadonlyArray<RunId>>([]))),
-      OlderInstanceError: (error) =>
-        Effect.logDebug("The instance doesn't list its runs", { url: error.url }).pipe(
-          Effect.as(Option.none<ReadonlyArray<RunId>>()),
+        }).pipe(
+          Effect.andThen(
+            Console.log(`usine ${command} couldn't list the running attempts: ${error.reason}`),
+          ),
+          Effect.as<ReadonlyArray<RunId>>([]),
+        ),
+      OlderInstanceError: () =>
+        olderInstance(command, port, `usine ${command} can't list its running attempts.`).pipe(
+          Effect.as<ReadonlyArray<RunId>>([]),
         ),
     }),
   );
@@ -214,8 +219,8 @@ const attemptsOf = (runs: ReadonlyArray<RunId>) =>
  * it, so that the supervisor doesn't restart it, else with `SIGTERM`. The server then hands over,
  * or first waits for its running Attempts with `wait`. Without `wait`, a process that still runs
  * after the timeout gets a second `SIGTERM`, which skips the handover, and then `SIGKILL`. Doesn't
- * repeat the first signal to a process that records that it is stopping. Prints how many Attempts
- * stay unfinished.
+ * repeat the first signal to a process that records that it is stopping. Prints the count of
+ * unfinished Attempts that the process left, or that it left none.
  */
 export const stopProcess = Effect.fn("Cli.stopProcess")(function* (
   command: LifecycleCommandName,
@@ -235,15 +240,15 @@ export const stopProcess = Effect.fn("Cli.stopProcess")(function* (
   const files = instanceFiles(directory);
   const stopping = Option.exists(record, ({ stoppingSince }) => stoppingSince !== undefined);
   const port = Option.map(record, ({ launch }) => launch.port);
-  const listed = Option.isSome(port)
-    ? yield* liveRuns(port.value, directory)
-    : Option.some<ReadonlyArray<RunId>>([]);
-  if (Option.isNone(listed) && Option.isSome(port))
-    yield* olderInstance(command, port.value, `usine ${command} can't list its running attempts.`);
-  const live = yield* Ref.make(Option.getOrElse(listed, (): ReadonlyArray<RunId> => []));
+  const none: ReadonlyArray<RunId> = [];
+  const live = Option.match(port, {
+    onNone: () => Effect.succeed(none),
+    onSome: (current) => liveRuns(command, current, directory),
+  });
+  const running = yield* live;
   const fileFailure = (error: { readonly message: string }) =>
     WaitRequestError.make({ command, path: files.waitForAttempts, reason: error.message });
-  if (!options.wait) yield* withdrawWait(files).pipe(Effect.mapError(fileFailure));
+  if (!options.wait) yield* withdrawWait(files, pid).pipe(Effect.mapError(fileFailure));
   else if (!stopping) yield* requestWait(files, pid).pipe(Effect.mapError(fileFailure));
   if (stopping) {
     yield* Console.log(`usine (pid ${pid}) is already stopping. Waiting for it to exit.`);
@@ -259,33 +264,16 @@ export const stopProcess = Effect.fn("Cli.stopProcess")(function* (
     yield* Console.log(`Stopping usine (pid ${pid}).`);
     yield* signalProcess(pid, "SIGTERM");
   }
-  const running = yield* Ref.get(live);
   if (running.length > 0)
     yield* Console.log(
       options.wait
         ? `Waiting for ${attemptsOf(running)} to finish.`
         : `Handing over ${attemptsOf(running)}: usine starts no other attempt, and finishes short phases in at most 5 minutes.`,
     );
-  // The API answers until the handover ends, so the last answer tells what stays unfinished.
-  const follow = Option.match(port, {
-    onNone: () => Effect.never,
-    onSome: (current) =>
-      listRuns(current, directory).pipe(
-        Effect.flatMap((runs) =>
-          Ref.set(
-            live,
-            runs.filter(hasLiveAttempt).map(({ id }) => id),
-          ),
-        ),
-        Effect.ignore,
-        Effect.delay(LIVE_POLL_INTERVAL),
-        Effect.forever,
-      ),
-  });
   const limit = Option.getOrElse(options.timeout, () =>
     options.wait ? Duration.infinity : STOP_TIMEOUT,
   );
-  if (!(yield* Effect.raceFirst(waitForExit(pid, limit), follow))) {
+  if (!(yield* waitForExit(pid, limit))) {
     yield* Effect.logWarning("The instance process did not exit before the timeout", {
       command,
       pid,
@@ -293,17 +281,26 @@ export const stopProcess = Effect.fn("Cli.stopProcess")(function* (
       timeoutSeconds: Duration.toSeconds(limit),
     });
     if (options.wait) {
-      const runs = yield* Ref.get(live);
+      const runs = yield* live;
       return yield* StopTimeoutError.make({ command, pid, timeout: limit, runs, unit });
     }
     yield* endProcess(command, pid, limit);
   }
-  const unfinished = yield* Ref.get(live);
-  yield* Effect.logInfo("The instance process exited", { command, pid, unfinished });
+  const unfinished = yield* readUnfinished(files, pid);
+  yield* Effect.logInfo("The instance process exited", {
+    command,
+    pid,
+    unfinished: Option.getOrUndefined(unfinished),
+  });
   yield* Console.log(
-    unfinished.length === 0
-      ? "usine stopped."
-      : `usine stopped. ${attemptsOf(unfinished)} ${unfinished.length === 1 ? "stays" : "stay"} unfinished and ${unfinished.length === 1 ? "resumes" : "resume"} at the next start.`,
+    Option.match(unfinished, {
+      onNone: () =>
+        "usine stopped. It left no count of unfinished attempts; the next start resumes any.",
+      onSome: (runs) =>
+        runs.length === 0
+          ? "usine stopped."
+          : `usine stopped. ${attemptsOf(runs)} ${runs.length === 1 ? "stays" : "stay"} unfinished and ${runs.length === 1 ? "resumes" : "resume"} at the next start.`,
+    }),
   );
 });
 

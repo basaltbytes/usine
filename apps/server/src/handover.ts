@@ -21,12 +21,17 @@ export const requestWait = Effect.fn("Handover.requestWait")(function* (
   files: InstanceFiles,
   pid: ProcessId,
 ) {
+  yield* Effect.annotateCurrentSpan({ pid, path: files.waitForAttempts });
   const fileSystem = yield* FileSystem.FileSystem;
   yield* fileSystem.writeFileString(files.waitForAttempts, `${pid}\n`, { mode: 0o600 });
 });
 
-/** Withdraws the request of `requestWait`: a server that waits already hands over at once. */
-export const withdrawWait = Effect.fn("Handover.withdrawWait")(function* (files: InstanceFiles) {
+/** Withdraws the request of `requestWait`: the server `pid`, if it waits already, hands over at once. */
+export const withdrawWait = Effect.fn("Handover.withdrawWait")(function* (
+  files: InstanceFiles,
+  pid: ProcessId,
+) {
+  yield* Effect.annotateCurrentSpan({ pid, path: files.waitForAttempts });
   const fileSystem = yield* FileSystem.FileSystem;
   yield* fileSystem.remove(files.waitForAttempts, { force: true });
 });
@@ -36,6 +41,7 @@ const waitRequested = Effect.fn("Handover.waitRequested")(function* (
   files: InstanceFiles,
   pid: ProcessId,
 ) {
+  yield* Effect.annotateCurrentSpan({ pid, path: files.waitForAttempts });
   const fileSystem = yield* FileSystem.FileSystem;
   if (!(yield* fileSystem.exists(files.waitForAttempts))) return false;
   const named = yield* fileSystem.readFileString(files.waitForAttempts);
@@ -53,6 +59,7 @@ export const instanceHandover = Effect.fn("Handover.instance")(function* (option
   readonly pid: ProcessId;
   readonly attemptLimit: Effect.Effect<Duration.Duration>;
 }) {
+  yield* Effect.annotateCurrentSpan({ pid: options.pid, instanceDirectory: options.directory });
   const fileSystem = yield* FileSystem.FileSystem;
   const waits = waitRequested(instanceFiles(options.directory), options.pid).pipe(
     Effect.catch((error) =>
@@ -78,6 +85,7 @@ export const instanceHandover = Effect.fn("Handover.instance")(function* (option
       engine: Pick<RunEngine["Service"], "drain" | "handover">,
       turns: Pick<SupervisorHandover["Service"], "finish">,
     ) {
+      yield* Effect.annotateCurrentSpan({ pid: options.pid });
       if (yield* waits) {
         const limit = yield* options.attemptLimit;
         yield* Effect.logInfo("The stop waits until the running attempts finish", {

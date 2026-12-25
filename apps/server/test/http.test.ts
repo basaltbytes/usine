@@ -1099,6 +1099,17 @@ describe("operator HTTP API", () => {
         );
         assert.strictEqual(accepted.status, 200);
         assert.deepStrictEqual(requested, ["idle"]);
+        const defaulted = yield* Effect.promise(() =>
+          upgradeApp.handler(
+            new Request("http://localhost/api/upgrade", {
+              headers: authorization,
+              method: "POST",
+              body: jsonKey({}),
+            }),
+          ),
+        );
+        assert.strictEqual(defaulted.status, 200);
+        assert.deepStrictEqual(requested, ["idle", "now"], "a request without a timing is now");
         const canceled = yield* Effect.promise(() =>
           upgradeApp.handler(
             new Request("http://localhost/api/upgrade", {
@@ -1108,7 +1119,7 @@ describe("operator HTTP API", () => {
           ),
         );
         assert.strictEqual(canceled.status, 200);
-        assert.deepStrictEqual(requested, ["idle", "cancel"]);
+        assert.deepStrictEqual(requested, ["idle", "now", "cancel"]);
       } finally {
         yield* Effect.promise(() => upgradeApp.dispose());
       }

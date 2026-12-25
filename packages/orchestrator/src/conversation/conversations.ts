@@ -677,7 +677,7 @@ export const conversationsLayer = Layer.effect(
         );
         if (Option.isNone(ran)) {
           yield* Effect.logInfo(
-            "The server stops; the next start runs the queued supervisor turn",
+            "The server stops; the next start runs the supervisor turn that didn't start or was cut",
             {
               conversation: id,
               turn: pending.id,

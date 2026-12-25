@@ -164,7 +164,7 @@ A reset records a fresh polling request. Trigger adapters read `CycleBudgets.gen
 
 To handle shutdown during startup, provide `RunEngineShutdown` (`/engine`): a fresh `Deferred<void>` allocated before building the runtime. Completing it closes admission at once, recovered work included. After startup, `drain()` waits for admitted outcomes. The server installs this before building its runtime.
 
-To hold startup recovery, provide `RunEngineHold` (`/engine`): an effect that the engine awaits. The runtime then builds without it, and until the effect completes, the engine drives no run and calls the executor for none: it reattaches, stops, recovers, and sweeps nothing. The server uses it while an upgrade can still be rolled back.
+To hold startup recovery, provide `RunEngineHold` (`/engine`): an effect that the engine awaits. The runtime then builds without it, and until the effect completes, the engine drives no run and calls the executor for none: it reattaches, stops, recovers, and sweeps nothing. `intervene` rejects operator input for an attempt that the engine hasn't reached, and `cancel` and `discardLeftovers` wait for the release. The server uses it while an upgrade can still be rolled back.
 
 ## Composition
 

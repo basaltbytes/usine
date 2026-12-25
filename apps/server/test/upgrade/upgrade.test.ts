@@ -384,12 +384,15 @@ it.live("authenticates system upgrade checks and requests with the local admin-t
     const token = "u".repeat(43);
     writeFileSync(join(directory, ".usine", "admin-token"), token, { mode: 0o600 });
     const requests: Array<string> = [];
+    const bodies: Array<string> = [];
     const client = HttpClient.make((request) => {
       if (request.headers.authorization !== `Bearer ${token}`)
         return Effect.succeed(
           HttpClientResponse.fromWeb(request, new Response(null, { status: 401 })),
         );
       requests.push(`${request.method} ${new URL(request.url).pathname}`);
+      if (request.body._tag === "Uint8Array")
+        bodies.push(new TextDecoder().decode(request.body.body));
       return Effect.succeed(
         HttpClientResponse.fromWeb(
           request,
@@ -430,10 +433,20 @@ it.live("authenticates system upgrade checks and requests with the local admin-t
       assert.deepEqual(requests, ["GET /api/upgrade"]);
       yield* requestSystemUpgrade(directory, record, implicit);
       assert.deepEqual(requests, ["GET /api/upgrade", "GET /api/upgrade", "POST /api/upgrade"]);
+      const waiting = LifecycleOptions.make({ timeout: Option.none(), wait: true });
+      yield* requestSystemUpgrade(
+        directory,
+        record,
+        UpgradeCommand.make({ ...implicit, options: waiting }),
+      );
+      assert.deepEqual(bodies, [
+        '{"timing":"now","version":"2.0.0"}',
+        '{"timing":"idle","version":"2.0.0"}',
+      ]);
       rmSync(join(directory, ".usine", "admin-token"));
       const refused = yield* requestSystemUpgrade(directory, record, implicit).pipe(Effect.flip);
       assert.include(refused.message, "admin token");
-      assert.lengthOf(requests, 3);
+      assert.lengthOf(requests, 5);
     }).pipe(Effect.provideService(HttpClient.HttpClient, client), Effect.provide(services));
   }),
 );

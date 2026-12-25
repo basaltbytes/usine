@@ -97,7 +97,7 @@ export const systemUpgradePlatform = Effect.fn("Server.systemUpgradePlatform")(f
             ...result.value,
             status: "failed",
             reason:
-              "The upgrade helper stopped before recording an outcome. Check its service output.",
+              "The upgrade helper stopped before recording an outcome. Check its service output, then restart usine: until then, a new version that it didn't accept starts no attempt.",
           }),
         );
       }

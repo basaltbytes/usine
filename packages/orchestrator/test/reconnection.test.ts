@@ -40,6 +40,9 @@ it("shows a run as reconnecting from the restart until its attempt resumed", () 
   assert.deepStrictEqual({ ...during.reconnection }, { line: "Reconnecting", active: true });
   assert.isTrue(view({ startedAt: restarted, phases: phases("reattaching") }).reconnection?.active);
 
+  const again = view({ startedAt: restarted, phases: phases("reattaching") }, { reattached: true });
+  assert.isNull(again.attempts[0]?.reattachedLine, "a second restart hasn't resumed it yet");
+
   const after = view({ startedAt: restarted, phases: phases("running") }, { reattached: true });
   assert.isFalse(after.reconnection?.active);
   assert.strictEqual(
@@ -52,6 +55,8 @@ it("carries the line for a lost connection, and none for a run that isn't runnin
   const own = view({ startedAt: now, phases: phases("preparing") });
   assert.deepStrictEqual({ ...own.reconnection }, { line: "Reconnecting", active: false });
   assert.isNull(own.attempts[0]?.reattachedLine);
+  // Between its admission's end and its stored outcome, an attempt of this process has no phase.
+  assert.isFalse(view({ startedAt: now, phases: phases() }).reconnection?.active);
   const waiting = view(
     { startedAt: restarted, phases: phases() },
     { state: RunState.Waiting.make() },

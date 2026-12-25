@@ -739,16 +739,44 @@ it.each([
   [
     ["running", "running", "running", "running", "running", "running", "running"],
     "7 attempts stop their current command and resume.",
+    "The upgrade waits until 7 attempts finish, which can take hours, and no other attempt starts until then.",
+  ],
+  [
+    ["running"],
+    "1 attempt stops its current command and resumes.",
+    "The upgrade waits until 1 attempt finishes, which can take hours, and no other attempt starts until then.",
   ],
   [
     ["finishing", "reattaching"],
     "The restart waits at most 5 minutes for 2 attempts that start or finish.",
+    "The upgrade waits until 2 attempts finish, which can take hours, and no other attempt starts until then.",
   ],
-  [[], "No attempt is running."],
-] as const)("says what an upgrade now does to attempts that are %s", (phases, sentence) => {
+  [[], "No attempt is running.", "No attempt is running, so the upgrade starts at once."],
+] as const)("says what an upgrade does to attempts that are %s", (phases, now, idle) => {
   const running: ReadonlyArray<AttemptPhase> = phases;
   const effects = restartEffects(
     new Map(running.map((phase, index) => [RunId.make(`run-${index}`), phase])),
   );
-  expect(upgradeEffect(effects).now).toBe(sentence);
+  const effect = upgradeEffect(effects);
+  expect(effect.now).toBe(now);
+  expect(effect.idle).toBe(idle);
+});
+
+it("says why a restart resumes or waits for an attempt in each phase", () => {
+  const phases: ReadonlyArray<AttemptPhase> = ["preparing", "reattaching", "running", "finishing"];
+  const effects = restartEffects(new Map(phases.map((phase) => [RunId.make(phase), phase])));
+  expect(effects.map(({ run, effect, reason }) => [run, effect, reason])).toEqual([
+    ["preparing", "waits", "It prepares its checkout, and the restart waits until its agent runs."],
+    [
+      "reattaching",
+      "waits",
+      "It resumes after an earlier restart, and this restart waits until it has resumed.",
+    ],
+    [
+      "running",
+      "resumes",
+      "Its agent runs, so its command in progress stops and it resumes after the restart.",
+    ],
+    ["finishing", "waits", "It stores its results, and the restart waits until they are stored."],
+  ]);
 });

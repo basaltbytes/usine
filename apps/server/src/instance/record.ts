@@ -122,6 +122,8 @@ export interface InstanceFiles {
   readonly id: string;
   /** Names the process whose next stop waits for its running attempts. */
   readonly waitForAttempts: string;
+  /** The runs whose attempts the last stopped process left unfinished. */
+  readonly unfinished: string;
 }
 
 export const instanceFiles = (directory: string): InstanceFiles => {
@@ -135,6 +137,7 @@ export const instanceFiles = (directory: string): InstanceFiles => {
     backups: join(folder, "backups"),
     id: join(folder, "instance-id"),
     waitForAttempts: join(folder, "wait-for-attempts"),
+    unfinished: join(folder, "unfinished-attempts.json"),
   };
 };
 

@@ -1,6 +1,6 @@
 // @module-tag timing
 import { jsonKey } from "@usine/core/json-key";
-import { DateTime, Effect, Option } from "effect";
+import { DateTime, Effect, Fiber, Option, Schedule } from "effect";
 import {
   chmodSync,
   existsSync,
@@ -16,6 +16,7 @@ import {
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { join } from "node:path";
 import { assert, describe, it } from "@effect/vitest";
+import type { InstanceDirectory } from "@usine/core/instance";
 import { ServerOrigin } from "../../src/deployment.ts";
 import { writeAdminToken } from "../../src/auth/local.ts";
 import { holdInstance } from "../../src/instance/lock.ts";
@@ -47,6 +48,16 @@ import { freePort } from "../support/port.ts";
 
 registerLifecycleCleanup();
 
+/** Waits until the instance recorded its first signal, while its handover is held. */
+const handingOver = (directory: InstanceDirectory) =>
+  probeInstance(directory).pipe(
+    Effect.repeat({
+      schedule: Schedule.spaced("50 millis"),
+      until: (state) => state._tag === "Running" && state.record.stoppingSince !== undefined,
+    }),
+    Effect.provide(services),
+  );
+
 describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
   it.live(
     "starts in the background, records the new process, and stops it after the handover",
@@ -61,7 +72,18 @@ describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
         );
         assert.strictEqual(readFileSync(files.pid, "utf8").trim(), String(record.pid));
 
-        yield* stop(directory, options(20)).pipe(Effect.provide(services));
+        const handover = join(directory, "fixture-handover");
+        writeFileSync(handover, "never");
+        const stopping = yield* Effect.forkChild(
+          stop(directory, options(20)).pipe(Effect.provide(services)),
+        );
+        yield* handingOver(directory);
+        yield* Effect.sleep("1 second");
+        assert.strictEqual(stopping.pollUnsafe(), undefined, "the stop waits for the handover");
+        assert.isTrue(alive(record.pid));
+        assert.isTrue(existsSync(files.pid));
+        rmSync(handover);
+        yield* Fiber.join(stopping);
 
         assert.isFalse(alive(record.pid));
         assert.isFalse(existsSync(files.record));
@@ -156,6 +178,28 @@ describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
         "usine stopped. 1 attempt (run run-live) stays unfinished and resumes at the next start.",
       );
       yield* stop(directory, options(20)).pipe(Effect.provide(services));
+    }),
+  );
+
+  it.live("counts the unfinished attempts after the handover, not before it", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const record = yield* startFixture(directory);
+      const runs = join(directory, "fixture-runs.json");
+      const handover = join(directory, "fixture-handover");
+      writeFileSync(runs, jsonKey([{ id: "run-live", state: "Running" }]));
+      writeFileSync(handover, "never");
+
+      const stopping = yield* Effect.forkChild(runCli(directory, ["stop", "--timeout", "20"]));
+      yield* handingOver(directory);
+      // The attempt finishes in the last moment of the handover.
+      writeFileSync(runs, jsonKey([{ id: "run-live", state: "Succeeded" }]));
+      rmSync(handover);
+      const output = yield* Fiber.join(stopping);
+
+      assert.include(output, "Handing over 1 attempt (run run-live)");
+      assert.match(output, /^usine stopped\.$/mu);
+      assert.isFalse(alive(record.pid));
     }),
   );
 
@@ -259,6 +303,7 @@ describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
 
         const stopped = yield* runCli(directory, ["stop", "--timeout", "20"]);
         assert.include(stopped, `${older} usine stop can't list its running attempts.`);
+        assert.include(stopped, "usine stopped. It left no count of unfinished attempts;");
         assert.isFalse(alive(state.record.pid));
       }),
   );
@@ -344,7 +389,10 @@ describe("instance lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
         output,
         new RegExp(`usine \\(pid ${record.pid}\\) did not exit within 1s\\. Sent SIGKILL`, "u"),
       );
-      assert.match(output, /usine stopped\./u);
+      assert.include(
+        output,
+        "usine stopped. It left no count of unfinished attempts; the next start resumes any.",
+      );
       assert.isFalse(alive(record.pid));
       const state = yield* probeInstance(directory).pipe(Effect.provide(services));
       assert(state._tag === "Stopped");

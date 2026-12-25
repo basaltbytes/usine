@@ -26,6 +26,7 @@ import {
   Layer,
   Match,
   Option,
+  Ref,
   Result,
   Schedule,
 } from "effect";
@@ -94,6 +95,8 @@ const makeRunEngine = Effect.gen(function* () {
   const digests = yield* Digest.Digest;
   const labelWriter = yield* LoopEffects;
   const runner = yield* EffectRunner;
+  const hold = yield* Effect.serviceOption(RunEngineHold);
+  const held = yield* Ref.make(Option.isSome(hold));
 
   const submit = Effect.fn("RunEngine.submit")(function* (submission: Submission) {
     const requestedRunId = yield* runIdFor(submission).pipe(
@@ -240,6 +243,18 @@ const makeRunEngine = Effect.gen(function* () {
         runId,
         attemptId,
         message: "This attempt is no longer running",
+      });
+    }
+    if (yield* Ref.get(held)) {
+      yield* Effect.logInfo("Operator input rejected while the host holds startup recovery", {
+        runId,
+        attemptId,
+      });
+      return yield* RunInterventionRejectedError.make({
+        runId,
+        attemptId,
+        message:
+          "usine restarted and hasn't reached this attempt yet. Try again once the run no longer reconnects.",
       });
     }
     yield* stepExecutor.intervene(attemptId, intervention).pipe(
@@ -401,7 +416,6 @@ const makeRunEngine = Effect.gen(function* () {
   );
   // Startup reconciliation runs here because this layer is memoized; `Layer.tap` would run it
   // once per service the engine is provided to.
-  const hold = yield* Effect.serviceOption(RunEngineHold);
   if (Option.isNone(hold)) {
     yield* driver.recoverWorkspaces;
     yield* scheduleEffects;
@@ -423,6 +437,7 @@ const makeRunEngine = Effect.gen(function* () {
     yield* Effect.logInfo("The host holds startup recovery; the engine touches no Attempt");
     yield* Effect.gen(function* () {
       yield* hold.value;
+      yield* Ref.set(held, false);
       yield* Effect.logInfo("The host released startup recovery");
       yield* persistently(driver.recoverWorkspaces);
       yield* scheduleEffects;

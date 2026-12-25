@@ -397,10 +397,6 @@
       "rules": { "max-lines": ["error", { "max": 1226 }] }
     },
     {
-      "files": ["apps/server/test/upgrade/helper.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1037 }] }
-    },
-    {
       "files": ["apps/web/src/components/needs-you/needs-you.browser.test.tsx"],
       "rules": { "max-lines": ["error", { "max": 1004 }] }
     },

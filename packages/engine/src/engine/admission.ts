@@ -37,8 +37,11 @@ export class AttemptAdmission extends Context.Service<
     readonly enterPhase: (runId: RunId, phase: AttemptPhase) => Effect.Effect<void>;
     /** Enters the phase that begins with `envelope`, once the transcript of `runId` has it. */
     readonly recorded: (runId: RunId, envelope: AttemptChannel.Envelope) => Effect.Effect<void>;
-    /** Marks the reattached Attempt of the Run as running, and tells the Run's readers. */
-    readonly reattached: (run: Pick<Run, "id" | "loop">) => Effect.Effect<void>;
+    /** Enters `phase`, which the reattached Attempt of the Run goes on in, and tells the Run's readers. */
+    readonly reattached: (
+      run: Pick<Run, "id" | "loop">,
+      phase: AttemptPhase,
+    ) => Effect.Effect<void>;
     /** What each admitted Attempt does now, by its Run. */
     readonly phases: Effect.Effect<ReadonlyMap<RunId, AttemptPhase>>;
     readonly drain: Effect.Effect<void>;
@@ -276,8 +279,8 @@ export class AttemptAdmission extends Context.Service<
             onNone: () => Effect.void,
             onSome: (phase) => enterPhase(runId, phase),
           }),
-        reattached: ({ id, loop }: Pick<Run, "id" | "loop">) =>
-          enterPhase(id, "running").pipe(
+        reattached: ({ id, loop }: Pick<Run, "id" | "loop">, phase: AttemptPhase) =>
+          enterPhase(id, phase).pipe(
             Effect.andThen(
               bus.publish([{ audience: { _tag: "Loop", loop }, target: { kind: "run", id } }]),
             ),

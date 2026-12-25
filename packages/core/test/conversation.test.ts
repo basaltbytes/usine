@@ -50,7 +50,6 @@ import {
   LimitReached,
   makeAttachedMessage,
   Message,
-  MAX_TURN_CUTS,
   MemberPost,
   MessageBody,
   MessageSequence,
@@ -363,19 +362,19 @@ it("holds the queue with a waiting turn until it moves to the instance or ends",
   assert.deepStrictEqual([moved.id, moved.message], [first.id, first.message]);
 });
 
-it("runs a turn that stops cut again up to its limit, also after a wait for a computer", () => {
+it("runs a turn that stops cut again however often they do, also after a wait for a computer", () => {
   const computer = { computer: ComputerId.make("laptop"), name: ComputerName.make("Laptop") };
   let turn = restartTurn(running("t1", 1), "replayed");
   const { ranOn } = turn;
-  if (Option.isNone(ranOn)) return assert.fail("A running turn has its place");
-  for (let cut = 1; cut <= MAX_TURN_CUTS; cut += 1) {
-    const again = Option.getOrThrow(requeueTurn(turn));
+  assert(Option.isSome(ranOn), "a running turn has its place");
+  // More cuts than the six rolling restarts of a long investigation.
+  for (let cut = 1; cut <= 12; cut += 1) {
+    const again = requeueTurn(turn);
     assert.strictEqual(again.state.cuts, cut);
     assert.isUndefined(again.restarted, "the cut session's record goes with it");
     const moved = moveToInstance(awaitComputer(again, computer, at(2)));
     turn = startTurn(moved, at(3), ranOn.value);
   }
-  assert.isTrue(Option.isNone(requeueTurn(turn)), "a turn that every start cuts must end");
 });
 
 it("keeps a conversation's place until a post sets another one", () => {

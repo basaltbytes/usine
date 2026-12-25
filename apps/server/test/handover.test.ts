@@ -36,7 +36,10 @@ const fixture = Effect.gen(function* () {
         ),
         handover: called("handover"),
       },
-      { finish: () => called("turns") },
+      {
+        finish: (limit) =>
+          called(`turns within ${Duration.format(Duration.fromInputUnsafe(limit))}`),
+      },
     ),
   };
 });
@@ -50,7 +53,7 @@ it.effect("hands over without waiting for the attempts, within its limit", () =>
     assert.deepStrictEqual(limit, SHUTDOWN_LIMIT);
     yield* work;
     const made = yield* calls;
-    assert.deepStrictEqual(made, ["handover", "turns"]);
+    assert.deepStrictEqual(made, ["handover", "turns within 2m"]);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -63,7 +66,7 @@ it.effect("waits for the attempts after a request, and then hands over", () =>
     yield* Deferred.succeed(finished, undefined);
     yield* work;
     const made = yield* calls;
-    assert.deepStrictEqual(made, ["drain", "drained", "handover", "turns"]);
+    assert.deepStrictEqual(made, ["drain", "drained", "handover", "turns within 2m"]);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -72,9 +75,9 @@ it.live("stops waiting for the attempts once the request is withdrawn", () =>
     const { files, calls, work } = yield* fixture;
     yield* requestWait(files, pid);
     const working = yield* Effect.forkChild(work, { startImmediately: true });
-    yield* withdrawWait(files);
+    yield* withdrawWait(files, pid);
     yield* Fiber.join(working);
     const made = yield* calls;
-    assert.deepStrictEqual(made, ["drain", "handover", "turns"]);
+    assert.deepStrictEqual(made, ["drain", "handover", "turns within 2m"]);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

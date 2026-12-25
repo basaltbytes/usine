@@ -51,7 +51,8 @@ import { configurationLayer, initializeConfiguration } from "./configuration/run
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { InstanceDirectory, type InstanceId } from "@usine/core/instance";
 import type { ReleaseVersion } from "@usine/core/upgrade";
-import { RunEngine, RunEngineHold, RunEngineShutdown } from "@usine/engine/engine";
+import { RunEngine, RunEngineShutdown } from "@usine/engine/engine";
+import { RunReader } from "@usine/engine/run-reader";
 import { GitHubIdentity } from "@usine/github/identity";
 import { admitSoleMember, prepareGitHub, reportPersonalLoops } from "./github-identity.ts";
 import { loadLocalCredentials, loadLocalSecrets } from "@usine/github/local-secrets";
@@ -105,7 +106,8 @@ import { reloadOnHangup } from "./reload-signal.ts";
 import { logUnhandledRejections } from "./unhandled-rejection.ts";
 import { withGracefulShutdown } from "./shutdown.ts";
 import { instanceHandover } from "./handover.ts";
-import { upgradeHold } from "./upgrade/hold.ts";
+import { leaveUnfinished } from "./instance/unfinished.ts";
+import { heldRuntime } from "./upgrade/hold.ts";
 import { warnIfSystemSleeps } from "./system-sleep.ts";
 import { tracingLayer } from "./tracing.ts";
 import { monitorEventLoop } from "./event-loop.ts";
@@ -205,6 +207,8 @@ const start = Effect.fnUntraced(function* (
   /** The plugins that the loader loaded, and the failures that plugins and their checks show. */
   plugins: Context.Context<LoadedPlugins | SourceFailures>,
 ) {
+  const readerContext = yield* Layer.build(RunReader.layer.pipe(Layer.provide(database)));
+  yield* leaveUnfinished(directory, record.pid).pipe(Effect.provideContext(readerContext));
   yield* reloadOnHangup(instances);
   const { config: initial } = yield* instances.get;
   const identity = initial.github.identity;
@@ -348,18 +352,10 @@ const start = Effect.fnUntraced(function* (
     const platform = yield* systemUpgradePlatform(directory, record);
     // While the upgrade helper can still roll back to the version before this one, nothing touches
     // an attempt or runs a turn, so that the earlier version finds them as it left them.
-    const hold = yield* upgradeHold(record.version, platform);
-    const built = Layer.build(runtime).pipe(
+    const { context, released, turns } = yield* heldRuntime(record.version, platform, runtime).pipe(
       Effect.provideContext(events),
       Effect.provideService(RunEngineShutdown, shutdown),
     );
-    const context = yield* Option.match(hold, {
-      onNone: () => built,
-      onSome: (released) => Effect.provideService(built, RunEngineHold, released),
-    });
-    const released = Option.getOrElse(hold, () => Effect.void);
-    const turnsContext = yield* Layer.build(SupervisorHandover.layer(released));
-    const turns = Context.get(turnsContext, SupervisorHandover);
     // Each plugin's webhook is verified with the secret that its entry maps.
     const webhooks = webhookEndpoint({
       instances,

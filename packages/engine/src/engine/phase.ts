@@ -1,5 +1,5 @@
 import type * as AttemptChannel from "@usine/core/attempt/channel";
-import { Option } from "effect";
+import { Array as Arr, Option } from "effect";
 
 /**
  * What an admitted Attempt does now. `preparing` lasts from admission until its agent starts,
@@ -25,3 +25,15 @@ export const phaseAfter = (envelope: AttemptChannel.Envelope): Option.Option<Att
       return Option.none();
   }
 };
+
+/**
+ * Returns the phase that a reattached Attempt goes on in: `finishing` when its agent's last message
+ * is among `envelopes`, the newest of its transcript, because no second one marks that phase.
+ */
+export const phaseAfterReattach = (
+  envelopes: ReadonlyArray<AttemptChannel.Envelope>,
+): AttemptPhase =>
+  Option.getOrElse(
+    Arr.findLast(envelopes, (envelope) => phaseAfter(envelope)),
+    () => "running",
+  );

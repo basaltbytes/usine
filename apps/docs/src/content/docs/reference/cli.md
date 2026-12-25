@@ -135,7 +135,7 @@ Before the first check ends, the line reads `access not checked yet`. When the a
 usine stop
 ```
 
-Starts no other attempt, stops after a [short handover](/guides/upgrade-an-instance/#what-happens-to-running-attempts), and prints how many attempts stay unfinished. The next start resumes them.
+Starts no other attempt, stops after a [short handover](/guides/upgrade-an-instance/#what-happens-to-running-attempts), and prints how many attempts stay unfinished, once the instance has exited. The next start resumes them. An instance that had to be killed, or that runs an older release, leaves no count, and the command says so.
 
 If the instance still runs after the timeout, the command sends a second signal, which skips the rest of the handover, and then `SIGKILL`. With `--wait`, the timeout only ends the command, and the instance keeps waiting. To stop such an instance without waiting longer, run `usine stop`.
 

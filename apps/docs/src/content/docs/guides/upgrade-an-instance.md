@@ -62,7 +62,7 @@ The server and the upgrade helper that run now perform the upgrade, so the first
 
 Confirm that `usine status` reports the target version and the web UI loads after sign-in.
 
-During a managed upgrade, the helper downloads the target package into the npm cache and backs up `.usine/runtime.sqlite` to check that a backup works (requiring free space equal to twice the database and WAL size on both the backup and instance filesystems). It then stops the server, copies the database again, installs the new release, and waits up to 180 seconds for `/api/ready` and `/api/version`. Until the helper records the upgrade as good, the new server touches no attempt. If installation or readiness fails, the helper restores the prior package and the last copy, so the prior server finds the attempts as it left them, and records the failure in **Instance > Settings**. Fix the reported cause before retrying; automatic mode skips a failed version and tries the next newer release.
+During a managed upgrade, the helper downloads the target package into the npm cache and backs up `.usine/runtime.sqlite` to check that a backup works (requiring free space equal to twice the database and WAL size on both the backup and instance filesystems). It then stops the server, copies the database again, installs the new release, and waits up to 180 seconds for `/api/ready` and `/api/version`. Until the helper records the upgrade as good, the new server touches no attempt. If installation or readiness fails, the helper restores the prior package and the last copy, so the prior server finds the attempts as it left them, and records the failure in **Instance > Settings**. If the helper itself stops before it records a result, the new server keeps answering but starts no attempt: check the output of the helper's service, then restart usine to run the version that is installed. Fix the reported cause before retrying; automatic mode skips a failed version and tries the next newer release.
 
 ## Clients after an upgrade
 
@@ -156,6 +156,6 @@ Run `sudo systemctl daemon-reload` after saving. On macOS, set the same variable
 
 - `USINE_UPGRADE_BACKUP_DIR`: dedicated absolute directory writable by the helper user.
 - `USINE_UPGRADE_BACKUP_KEEP`: number of successful backups to retain (`1` or greater).
-- `USINE_UPGRADE_BACKUP_HOOK`: executable called with `<backup-dir> <previous-version> <target-version>` after the upgrade succeeds (15-minute timeout; hook errors are logged without rolling back the upgrade). The attempts resume before it runs. You can't start another upgrade until it ends.
+- `USINE_UPGRADE_BACKUP_HOOK`: executable called with `<backup-dir> <previous-version> <target-version>` after the upgrade succeeds (15-minute timeout; hook errors are logged without rolling back the upgrade). It starts once the upgrade is recorded as good, which also lets the attempts resume. You can't start another upgrade until it ends.
 
 These variables apply to the upgrade helper service, not the instance `.env`. See the [CLI upgrade reference](/reference/cli/#usine-upgrade) for flags and options.

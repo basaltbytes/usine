@@ -100,9 +100,11 @@ it.live.each(["node", "flock"])(
           expect((yield* upgrades.status).phase).toBe("idle");
           executable(missing, "exit 0");
           yield* platform.value.preflight;
-          writeFileSync(join(folder, "helper-state"), "activating");
-          const busy = yield* platform.value.preflight.pipe(Effect.flip);
-          expect(busy.message).toContain("still archives the backup of the last upgrade");
+          for (const state of ["activating", "active"]) {
+            writeFileSync(join(folder, "helper-state"), state);
+            const busy = yield* platform.value.preflight.pipe(Effect.flip);
+            expect(busy.message, state).toContain("still archives the backup of the last upgrade");
+          }
         }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
       } finally {
         rmSync(folder, { recursive: true, force: true });

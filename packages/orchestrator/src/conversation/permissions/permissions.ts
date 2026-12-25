@@ -320,6 +320,11 @@ export const permissionsLayer = Layer.effect(
       turn: RunningTurn,
       call: OperationCall,
     ) {
+      yield* Effect.annotateCurrentSpan({
+        conversation: turn.conversation,
+        turn: turn.id,
+        operation: call.operation,
+      });
       if (turn.state.cuts === undefined) return Option.none<PermissionRequest>();
       const { startedAt } = turn.state;
       const requests = yield* store.ofTurn(turn.id);

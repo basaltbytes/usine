@@ -32,15 +32,23 @@ it.effect("ends at its limit, and then starts no call that the stop would cut", 
     Effect.gen(function* () {
       const handover = yield* SupervisorHandover;
       const calls = yield* Ref.make(0);
-      yield* Effect.forkScoped(handover.turn(Effect.never), { startImmediately: true });
+      const cut = yield* Effect.forkScoped(handover.turn(Effect.never), {
+        startImmediately: true,
+      });
       const finishing = yield* Effect.forkScoped(handover.finish("2 minutes"), {
         startImmediately: true,
       });
       yield* handover.call(Ref.update(calls, (count) => count + 1));
       yield* TestClock.adjust("119 seconds");
       assert.isUndefined(finishing.pollUnsafe());
+      assert.isUndefined(cut.pollUnsafe());
       yield* TestClock.adjust("1 second");
       yield* Fiber.join(finishing);
+      const ended = yield* Fiber.join(cut);
+      assert.isTrue(
+        Option.isNone(ended),
+        "the limit ends the turn itself, not the runtime's close",
+      );
       yield* Effect.forkScoped(handover.call(Ref.update(calls, (count) => count + 1)), {
         startImmediately: true,
       });

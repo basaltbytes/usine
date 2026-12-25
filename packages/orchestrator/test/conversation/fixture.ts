@@ -83,7 +83,13 @@ export const request = (text: string): ConversationRequest => ({
 /** The commit that every turn reads of each repository. */
 export const head = CommitSha.make("0123456789abcdef0123456789abcdef01234567");
 
-type ObservedTurn = { message: string; seat: SupervisorSeat; outcomes: TurnRequests["outcomes"] };
+type ObservedTurn = {
+  message: string;
+  seat: SupervisorSeat;
+  outcomes: TurnRequests["outcomes"];
+  /** The tokens that the conversation spent before the turn's session. */
+  spent: number | undefined;
+};
 
 /** Runs the scripted tool calls before the harness replies, unless the poster lost access. */
 const access = (
@@ -110,8 +116,9 @@ const access = (
           needsTotal: 3,
           run: (run, turn, observe) =>
             Effect.gen(function* () {
-              const { message, seat } = turn;
-              observed.push({ message, seat, outcomes: requests.outcomes });
+              const { message, seat, usage } = turn;
+              const spent = Option.getOrUndefined(usage)?.totalTokens;
+              observed.push({ message, seat, outcomes: requests.outcomes, spent });
               const pending = yield* Ref.getAndSet(calls, []);
               yield* Effect.forEach(pending, (call, index) =>
                 requests.call(call, Option.some(`call-${index}`)).pipe(Effect.orDie),

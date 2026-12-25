@@ -301,16 +301,11 @@ export class OutcomesMessage extends Schema.Class<
 export const Message = Schema.Union([MemberMessage, SupervisorMessage, OutcomesMessage]);
 export type Message = typeof Message.Type;
 
-/** How often a turn that a stop of the orchestrator cut can run again before it fails. */
-export const MAX_TURN_CUTS = 5;
-
 /**
  * How many times a stop of the orchestrator cut the turn while it ran, absent when none did. The
  * turn then runs again from its message.
  */
-const cuts = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_TURN_CUTS })).pipe(
-  Schema.optionalKey,
-);
+const cuts = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(Schema.optionalKey);
 
 /** A turn that waits for the conversation's earlier turns to end, or to run again after a stop. */
 export class Queued extends Schema.TaggedClass<
@@ -366,7 +361,10 @@ export class Succeeded extends Schema.TaggedClass<
   usage,
 }) {}
 
-/** The orchestrator stopped while the turn ran, more often than the turn can run again. */
+/**
+ * The orchestrator stopped while the turn ran. Only turns that an earlier version stored have it:
+ * a turn that a stop cuts runs again.
+ */
 export class Interrupted extends Schema.TaggedClass<
   Interrupted,
   Brand.Brand<"@usine/core/conversation/Interrupted">
@@ -517,14 +515,15 @@ export const startTurn = (turn: PendingTurn, at: DateTime.Utc, ranOn: RanOn): Ru
   );
 
 /**
- * Returns `turn`, which a stop of the orchestrator cut, queued to run again from its message, or
- * `None` when it was cut too often. Its stored events stay.
+ * Returns `turn`, which a stop of the orchestrator cut, queued to run again from its message. Its
+ * stored events stay.
  */
-export const requeueTurn = (turn: RunningTurn): Option.Option<QueuedTurn> => {
-  const cut = (turn.state.cuts ?? 0) + 1;
-  if (cut > MAX_TURN_CUTS) return Option.none();
+export const requeueTurn = (turn: RunningTurn): QueuedTurn => {
   const { restarted: _, ...fields } = turn;
-  return Option.some(withState({ ...fields, ranOn: Option.none() }, Queued.make({ cuts: cut })));
+  return withState(
+    { ...fields, ranOn: Option.none() },
+    Queued.make({ cuts: (turn.state.cuts ?? 0) + 1 }),
+  );
 };
 
 /** Returns `turn` waiting for its `computer` to connect. */

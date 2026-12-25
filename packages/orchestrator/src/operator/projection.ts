@@ -159,11 +159,13 @@ export const declaredWorkers = (workers: ReadonlyArray<ConfigWorker>): DeclaredW
 
 /**
  * Returns the operator's view of `attempt`, with `report`, the final report it kept, if any, and
- * `outcome`, the Loop outcome applied for that report, if any.
+ * `outcome`, the Loop outcome applied for that report, if any. An open Attempt whose Run
+ * reconnects hasn't resumed after the latest restart, so it has no `reattachedLine`.
  */
 const attemptSummaryView = (
   attempt: RunSummary["attempts"][number] | RunSnapshot["attempts"][number],
   workers: WorkerAccesses,
+  reconnection: ReconnectionView | null,
   report: string | null = null,
   outcome: OutcomeName | null = null,
 ): AttemptSummaryView =>
@@ -187,10 +189,11 @@ const attemptSummaryView = (
       onNone: () => null,
       onSome: DateTime.formatIso,
     }),
-    reattachedLine: Option.match(attempt.reattachedAt, {
-      onNone: () => null,
-      onSome: () => "Resumed; the command in progress was stopped",
-    }),
+    reattachedLine:
+      Option.isNone(attempt.reattachedAt) ||
+      (Option.isNone(attempt.outcome) && reconnection?.active === true)
+        ? null
+        : "Resumed; the command in progress was stopped",
     outOfMemory: Option.getOrNull(attempt.outOfMemory),
   });
 
@@ -352,6 +355,7 @@ export const runSummaryView = (
 ): RunSummaryView => {
   const open = RunState.isOpen(snapshot.run.state);
   const providerRetry = providerRetryOf(snapshot, capacity, workers.holderOf);
+  const reconnection = reconnectionOf(snapshot, engine);
   const unresolved = !Option.contains(
     snapshot.resolvedFailureAttemptId,
     snapshot.attempts.at(-1)?.id,
@@ -368,13 +372,15 @@ export const runSummaryView = (
     ciWait: snapshot.run.state._tag === "AwaitingCi" ? snapshot.run.state.handoff : null,
     upgradeWait:
       open && upgrade !== null && upgrade.runIds.includes(snapshot.run.id) ? upgrade.wait : null,
-    reconnection: reconnectionOf(snapshot, engine),
+    reconnection,
     providerRetry: Option.getOrNull(providerRetry),
     loopPaused: pausedLoops.has(snapshot.run.loop),
     machineWait: open ? (waits.get(snapshot.run.id) ?? null) : null,
     openedAt: DateTime.formatIso(snapshot.run.openedAt),
     closedAt: Option.match(snapshot.closedAt, { onNone: () => null, onSome: DateTime.formatIso }),
-    attempts: snapshot.attempts.map((attempt) => attemptSummaryView(attempt, workers.accesses)),
+    attempts: snapshot.attempts.map((attempt) =>
+      attemptSummaryView(attempt, workers.accesses, reconnection),
+    ),
     approvalReason: Option.getOrNull(snapshot.approvalReason),
     approval: Option.match(snapshot.approval, {
       onNone: () => null,
@@ -413,9 +419,10 @@ export const runView = (
   waits: ReadonlyMap<RunId, MachineQuotaWait> = new Map(),
   engine: EngineWaits = noEngineWaits,
   item: RunView["item"] = rawItemRef(snapshot.itemKey),
-): RunView =>
-  RunView.make({
-    ...runSummaryView(summarizeRun(snapshot), pausedLoops, workers, waits, engine),
+): RunView => {
+  const summary = runSummaryView(summarizeRun(snapshot), pausedLoops, workers, waits, engine);
+  return RunView.make({
+    ...summary,
     item,
     issues: Option.toArray(snapshot.step.result).flatMap(({ facts }) =>
       facts.filter((fact) => fact._tag === "Issue"),
@@ -430,6 +437,7 @@ export const runView = (
         ...attemptSummaryView(
           attempt,
           workers.accesses,
+          summary.reconnection,
           Option.getOrNull(Option.map(attempt.result, ({ message }) => message)),
           Option.getOrNull(Option.flatMap(attempt.result, ({ outcome }) => outcome)),
         ),
@@ -437,6 +445,7 @@ export const runView = (
       }),
     ),
   });
+};
 
 const transcriptPayload = (
   payload: AttemptChannel.OutboundPayload | AttemptChannel.InboundPayload,

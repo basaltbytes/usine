@@ -1,6 +1,8 @@
 // @module-tag timing
 import { assert, it } from "@effect/vitest";
-import { Context, Deferred, Effect, Exit, Layer, Option, Ref, Scope } from "effect";
+import { Intervention, OperatorMessage, ParentTarget } from "@usine/core/attempt/channel";
+import { WorkerName } from "@usine/core/worker";
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Scope } from "effect";
 import { ReconcileInterval, RunEngine, RunEngineHold } from "../src/engine/engine.ts";
 import { StepExecutor } from "../src/step-executor.ts";
 import {
@@ -17,7 +19,10 @@ it.live("touches no Attempt and no Worker until the host releases the start", ()
   withInstance((directory) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const earlierPlans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([Effect.never]);
+        const earlierPlans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
+          Effect.never,
+          Effect.never,
+        ]);
         const earlierScope = yield* Scope.make();
         const earlierServices = yield* Scope.provide(
           Layer.build(engineLayer(directory, executorLayer(earlierPlans))),
@@ -26,7 +31,10 @@ it.live("touches no Attempt and no Worker until the host releases the start", ()
         const earlier = Context.get(earlierServices, RunEngine);
         const running = yield* earlier.submit(submission({ number: 30 }));
         assert(running._tag === "Claimed");
-        yield* waitFor(earlier, running.runId, ({ attempts }) => attempts.length === 1);
+        const unwanted = yield* earlier.submit(submission({ number: 32, item: "unwanted" }));
+        assert(unwanted._tag === "Claimed");
+        for (const { runId } of [running, unwanted])
+          yield* waitFor(earlier, runId, ({ attempts }) => attempts.length === 1);
         yield* Scope.close(earlierScope, Exit.void);
         const touched = yield* Ref.make<ReadonlyArray<string>>([]);
         const touches =
@@ -49,7 +57,12 @@ it.live("touches no Attempt and no Worker until the host releases the start", ()
           reserve: (run, pending, worker) =>
             base.reserve(run, pending, worker).pipe(touches("reserve")),
           sweep: base.sweep.pipe(touches("sweep")),
-          execute: (execution, io) => base.execute(execution, io).pipe(touches("execute")),
+          intervene: (id, input) => base.intervene(id, input).pipe(touches("intervene")),
+          discard: (worker, attempts) => base.discard(worker, attempts).pipe(touches("discard")),
+          execute: (execution, io) =>
+            (execution.run.id === unwanted.runId ? Effect.never : base.execute(execution, io)).pipe(
+              touches("execute"),
+            ),
         });
         const release = yield* Deferred.make<void>();
         const context = yield* Layer.build(engineLayer(directory, watched)).pipe(
@@ -59,8 +72,29 @@ it.live("touches no Attempt and no Worker until the host releases the start", ()
         const engine = Context.get(context, RunEngine);
         const accepted = yield* engine.submit(submission({ number: 31, item: "new-item" }));
         assert(accepted._tag === "Claimed");
+        const [open] = (yield* engine.inspect(running.runId)).attempts;
+        assert(open !== undefined);
+        const input = Intervention.make({
+          operator: "Philippe",
+          target: ParentTarget.make(),
+          action: OperatorMessage.make({ message: "Continue" }),
+        });
+        const rejected = yield* Effect.flip(engine.intervene(running.runId, open.id, input));
+        assert(rejected._tag === "RunInterventionRejectedError");
+        assert.include(rejected.message, "hasn't reached this attempt yet");
+        const cancel = yield* Effect.forkScoped(engine.cancel(unwanted.runId), {
+          startImmediately: true,
+        });
+        const discard = yield* Effect.forkScoped(
+          engine.discardLeftovers(WorkerName.make("retired")),
+          { startImmediately: true },
+        );
         // Long enough for a periodic reconcile, had one started.
         yield* Effect.sleep("50 millis");
+        assert.strictEqual(cancel.pollUnsafe(), undefined, "a cancel waits for the release");
+        assert.strictEqual(discard.pollUnsafe(), undefined, "a discard waits for the release");
+        const unwantedRun = yield* engine.inspect(unwanted.runId);
+        assert.strictEqual(unwantedRun.run.state._tag, "Running");
         const beforeRelease = yield* Ref.get(touched);
         assert.deepStrictEqual(beforeRelease, []);
         const held = yield* engine.inspect(running.runId);
@@ -77,6 +111,13 @@ it.live("touches no Attempt and no Worker until the host releases the start", ()
           ({ run }) => run.state._tag === "Succeeded",
         );
         assert.strictEqual(resumed.attempts.length, 2);
+        yield* Fiber.join(cancel);
+        const canceled = yield* engine.inspect(unwanted.runId);
+        assert.strictEqual(canceled.run.state._tag, "Canceled");
+        const discarded = yield* Fiber.join(discard);
+        assert.strictEqual(discarded, 0);
+        const afterRelease = yield* Ref.get(touched);
+        assert.include(afterRelease, "discard");
         yield* waitFor(engine, accepted.runId, ({ run }) => run.state._tag === "Succeeded");
       }),
     ),

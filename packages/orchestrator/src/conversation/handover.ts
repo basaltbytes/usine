@@ -1,4 +1,4 @@
-import { Context, type Duration, Effect, Layer, Option, TxRef } from "effect";
+import { Context, Deferred, type Duration, Effect, Layer, Option, TxRef } from "effect";
 
 interface Work {
   /** Set once the handover begins: no further turn starts. */
@@ -12,7 +12,7 @@ interface Work {
 /**
  * The supervisor work of this process that a restart waits for: running turns, and the calls that
  * members allowed. The host ends it with `finish` before it closes the runtime. A turn that didn't
- * start stays queued, and one that the close cuts runs again after the next start.
+ * start stays queued, and one that `finish` cuts runs again after the next start.
  */
 export class SupervisorHandover extends Context.Service<
   SupervisorHandover,
@@ -22,11 +22,17 @@ export class SupervisorHandover extends Context.Service<
      * process and its database with an earlier version, which would run them again.
      */
     readonly released: Effect.Effect<void>;
-    /** Runs a turn, or returns `None` without running it once the handover began. */
+    /**
+     * Runs a turn. Returns `None` without running it once the handover began, and interrupts it and
+     * returns `None` when the handover reaches its limit first.
+     */
     readonly turn: <A, E, R>(run: Effect.Effect<A, E, R>) => Effect.Effect<Option.Option<A>, E, R>;
     /** Runs an allowed call. Once the handover ended, never starts it, until interrupted. */
     readonly call: <A, E, R>(run: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
-    /** Starts no further turn, and waits at most `limit` for the running turns and calls. */
+    /**
+     * Starts no further turn, and waits at most `limit` for the running turns and calls. Then cuts
+     * the turns that still run. Calls that still run go on until the runtime closes.
+     */
     readonly finish: (limit: Duration.Input) => Effect.Effect<void>;
   }
 >()("@usine/orchestrator/conversation/handover/SupervisorHandover") {
@@ -39,6 +45,8 @@ const makeHandover = Effect.fn("SupervisorHandover.make")(function* (
   released: Effect.Effect<void>,
 ) {
   const work = yield* TxRef.make<Work>({ closing: false, closed: false, turns: 0, calls: 0 });
+  /** Completed when the handover reaches its limit, which cuts the running turns. */
+  const cut = yield* Deferred.make<void>();
 
   /** Runs `run` counted under `kind`, unless `refused` says that it can't start. */
   const counted = <A, E, R>(
@@ -67,7 +75,12 @@ const makeHandover = Effect.fn("SupervisorHandover.make")(function* (
 
   return {
     released,
-    turn: <A, E, R>(run: Effect.Effect<A, E, R>) => counted("turns", ({ closing }) => closing, run),
+    turn: <A, E, R>(run: Effect.Effect<A, E, R>) =>
+      counted(
+        "turns",
+        ({ closing }) => closing,
+        Effect.raceFirst(Effect.asSome(run), Deferred.await(cut).pipe(Effect.as(Option.none<A>()))),
+      ).pipe(Effect.map(Option.flatten)),
     call: <A, E, R>(run: Effect.Effect<A, E, R>) =>
       counted("calls", ({ closed }) => closed, run).pipe(
         Effect.flatMap(Option.match({ onNone: () => Effect.never, onSome: Effect.succeed })),
@@ -84,6 +97,7 @@ const makeHandover = Effect.fn("SupervisorHandover.make")(function* (
         return yield* Effect.logInfo("Supervisor handover completed; every turn ended");
       yield* close;
       const left = yield* TxRef.get(work);
+      yield* Deferred.succeed(cut, undefined);
       yield* Effect.logWarning(
         "Supervisor handover reached its limit; the next start runs the cut turns again",
         { turns: left.turns, calls: left.calls },
