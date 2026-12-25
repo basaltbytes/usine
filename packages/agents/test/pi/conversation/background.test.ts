@@ -432,6 +432,90 @@ describe("background work", () => {
     }),
   );
 
+  it.effect.each([
+    {
+      work: "ended",
+      background: nothingRuns,
+      limit: Option.none(),
+      after: BACKGROUND_TURN_GRACE,
+      limitPassed: false,
+    },
+    {
+      work: "still runs",
+      background: Option.some([ciWatch]),
+      limit: Option.some(10),
+      after: Duration.minutes(1),
+      limitPassed: true,
+    },
+  ])(
+    "returns a waiting answer after a reported turn that ran no model turn, when its work $work",
+    ({ background, limit, after, limitPassed }) =>
+      Effect.gen(function* () {
+        const session = yield* conversation(child("turn-skipped"), {}, limit);
+        yield* session.reportBackground(Option.some([ciWatch, lint]));
+        yield* session.finish("Watching CI");
+        yield* session.reportBackground(background);
+        yield* TestClock.adjust("2 minutes");
+        yield* session.turnReported;
+        yield* TestClock.adjust("7 minutes");
+        assert.isUndefined(session.result.pollUnsafe(), "the reported turn keeps the session open");
+        yield* session.turnSkipped;
+        yield* TestClock.adjust(Duration.subtract(after, Duration.seconds(1)));
+        assert.isUndefined(session.result.pollUnsafe(), "the answer waits again");
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual((yield* Fiber.join(session.result)).message, "Watching CI");
+        const events = yield* session.events;
+        assert.deepStrictEqual(limitsPassed(events), [limitPassed]);
+      }),
+  );
+
+  it.effect(
+    "returns a kept answer that a Release found dropped by a turn without a model turn",
+    () =>
+      Effect.gen(function* () {
+        const session = yield* conversation(
+          child("kept-turn-skipped"),
+          { held: true },
+          Option.some(10),
+        );
+        yield* session.reportBackground(Option.some([ciWatch]));
+        yield* session.finish("Watching CI");
+        yield* TestClock.adjust("10 minutes");
+        yield* session.turnReported;
+        yield* session.turnSkipped;
+        assert.isUndefined(session.result.pollUnsafe(), "the Hold keeps the restored answer");
+        yield* session.turnReported;
+        yield* session.intervene(Release.make(), noDelivery);
+        assert.isUndefined(session.result.pollUnsafe(), "the reported turn keeps the session open");
+        yield* session.turnSkipped;
+        assert.strictEqual((yield* Fiber.join(session.result)).message, "Watching CI");
+        const events = yield* session.events;
+        assert.deepStrictEqual(limitsPassed(events), [true]);
+      }),
+  );
+
+  it.effect.each(["a model turn", "a steer", "a process restart"] as const)(
+    "doesn't restore a waiting answer that %s replaces",
+    (successor) =>
+      Effect.gen(function* () {
+        const session = yield* conversation(child("turn-confirmed"));
+        const steer = session.intervene(Steer.make({ message: "Check the logs." }), noDelivery);
+        yield* session.reportBackground(Option.some([ciWatch]));
+        yield* session.finish("Watching CI");
+        yield* session.reportBackground(nothingRuns);
+        yield* session.turnReported;
+        if (successor === "a model turn") yield* session.turnStarted;
+        else if (successor === "a steer") yield* steer;
+        else yield* session.processLost;
+        yield* session.turnSkipped;
+        yield* TestClock.adjust("1 day");
+        assert.isUndefined(session.result.pollUnsafe(), "the old answer doesn't return");
+        yield* session.turnStarted;
+        yield* session.finish("CI passed");
+        assert.strictEqual((yield* Fiber.join(session.result)).message, "CI passed");
+      }),
+  );
+
   it.effect(
     "reports a recovery's continuation after a waiting answer replaced the idle report",
     () =>

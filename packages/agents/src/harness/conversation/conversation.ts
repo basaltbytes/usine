@@ -159,6 +159,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     held: restored.held,
     paused: restored.paused,
     answer: Option.none(),
+    dropped: Option.none(),
     idleReported: false,
     operatorInput: Option.none(),
     closing: false,
@@ -486,16 +487,17 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     yield* channel.finish(session, message, answeredOperator, limitPassed);
   });
 
-  const { awaitBackgroundWork, cancelWait, reportBackground, returnAnswer } = backgroundWait({
-    session,
-    channel,
-    state,
-    mutex,
-    scope,
-    transition,
-    finish,
-    maxBackgroundWaitMinutes: options.maxBackgroundWaitMinutes,
-  });
+  const { awaitBackgroundWork, cancelWait, reportBackground, restoreAnswer, returnAnswer } =
+    backgroundWait({
+      session,
+      channel,
+      state,
+      mutex,
+      scope,
+      transition,
+      finish,
+      maxBackgroundWaitMinutes: options.maxBackgroundWaitMinutes,
+    });
 
   /** Ends a takeover: returns the idle report, or the kept answer, unless the session is paused. */
   const release = Effect.gen(function* () {
@@ -596,10 +598,10 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
       paused: false,
       // The turn replaces an idle report or a kept answer; an answer that waits keeps its timers
       // until the turn starts.
-      answer: Option.map(
-        Option.filter(current.answer, Answer.$is("Waiting")),
-        ({ message, timers }) => Answer.Waiting({ message, timers, turnRequested: true }),
+      answer: Option.map(Option.filter(current.answer, Answer.$is("Waiting")), (waiting) =>
+        Answer.Waiting({ ...waiting, turnRequested: true }),
       ),
+      dropped: Option.none(),
       idleReported: false,
       resume: next,
       recovery: Option.map(current.recovery, () => ({ guided: true })),
@@ -720,6 +722,16 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
      * answer that an ended wait kept for a Release.
      */
     turnStarted: mutex.withPermits(1)(cancelWait("turn started")),
+    /**
+     * Records that the harness reported a turn that no message confirms yet: does what
+     * `turnStarted` does, but `turnSkipped` can restore the answer until `turnStarted`.
+     */
+    turnReported: mutex.withPermits(1)(cancelWait("turn reported")),
+    /**
+     * Records that the reported turn ended without a model turn, and restores the answer that
+     * `turnReported` dropped.
+     */
+    turnSkipped: mutex.withPermits(1)(restoreAnswer),
     /**
      * Records that the session's turn ended: drops the session's own inputs that the harness didn't
      * record, activates any inputs held with `after-turn` for the next turn, and optionally runs

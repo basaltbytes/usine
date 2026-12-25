@@ -12,7 +12,10 @@ import { attachmentStarts, sendAttachments } from "../contract/attachments.ts";
 import {
   claudeChild,
   claudeChildWith,
+  infoLines,
   loginLock,
+  logLines,
+  openOutput,
   rateLimitEvent,
   request,
   scripted,
@@ -153,45 +156,6 @@ const loginRace = (contended: number) => {
   });
   return { launches, sdk };
 };
-
-/** Returns a logger `layer` and the info lines logged where it is provided. */
-/** Collects the messages logged at `levels`. */
-const logLines = (levels: ReadonlyArray<string>) => {
-  const lines: Array<string> = [];
-  // The level of each entry in `lines`, at the same index.
-  const lineLevels: Array<string> = [];
-  const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
-    if (!levels.includes(logLevel)) return;
-    lines.push(jsonKey(message));
-    lineLevels.push(logLevel);
-  });
-  return { lines, lineLevels, layer: Logger.layer([logger]) };
-};
-
-const infoLines = () => logLines(["Info"]);
-
-/**
- * A Claude SDK whose output stays open, after the login check, until the test offers more.
- * `query.closed` is whether the session closed the query.
- */
-const openOutput = (messages: ReadonlyArray<Schema.Json>) =>
-  Effect.gen(function* () {
-    const output = yield* Queue.make<Schema.Json, Cause.Done>();
-    yield* Queue.offerAll(output, [rateLimitEvent, ...messages]);
-    const query = { closed: false };
-    const sdk = Layer.succeed(ClaudeSdk)({
-      open: () => ({
-        ...scripted([]),
-        close: () => {
-          query.closed = true;
-          Queue.endUnsafe(output);
-        },
-        [Symbol.asyncIterator]: () =>
-          Stream.toAsyncIterable(Stream.fromQueue(output))[Symbol.asyncIterator](),
-      }),
-    });
-    return { output, query, sdk };
-  });
 
 /** Advances the test clock in 5-second steps until `fiber` ends. */
 const joinAdvancingClock = Effect.fn(function* <A, E>(fiber: Fiber.Fiber<A, E>) {
@@ -3038,6 +3002,7 @@ describe("Claude child backend", () => {
     it.effect("answers after a resume that first reports the interrupted background command", () =>
       Effect.gen(function* () {
         const { outputs, layer, prompted, inputs } = yield* resumableSdk();
+        const logs = infoLines();
         const models = (outputTokens: number) => ({
           "claude-sonnet-4-6": { inputTokens: 0, outputTokens, cacheCreationInputTokens: 0 },
         });
@@ -3077,6 +3042,10 @@ describe("Claude child backend", () => {
               model_usage_since_last_result: {},
             },
             { type: "system", subtype: "session_state_changed", state: "idle" },
+          ]);
+          while (!logs.lines.some((line) => line.includes("usage; counting it once")))
+            yield* Effect.yieldNow;
+          yield* Queue.offerAll(outputs.at(-1)!, [
             turn("after", 7, [{ type: "text", text: "Pushed the branch." }]),
             {
               ...answered("Pushed the branch."),
@@ -3084,6 +3053,13 @@ describe("Claude child backend", () => {
               modelUsage: models(107),
               model_usage_since_last_result: models(7),
             },
+            gate,
+          ]);
+          // The snapshot follows the result, so the child has read the result.
+          while (snapshots(logs.lines) < 3) yield* Effect.yieldNow;
+          assert.isUndefined(result.pollUnsafe(), "the answer waits for the idle state");
+          yield* Queue.offerAll(outputs.at(-1)!, [
+            { type: "system", subtype: "background_tasks_changed", tasks: [] },
             { type: "system", subtype: "session_state_changed", state: "idle" },
           ]);
           assert.strictEqual((yield* Fiber.join(result)).message, "Pushed the branch.");
@@ -3091,7 +3067,7 @@ describe("Claude child backend", () => {
             event._tag === "SessionTokensUpdated" ? [event.totalTokens] : [],
           );
           assert.strictEqual(tokens.at(-1), 107, "one turn of 7 tokens after the restart");
-        }).pipe(Effect.provide(layer), Effect.scoped);
+        }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(logs.layer))), Effect.scoped);
       }),
     );
 

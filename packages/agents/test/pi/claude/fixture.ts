@@ -3,14 +3,28 @@ import { NodeCrypto } from "@effect/platform-node";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec, type Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ChildSession } from "@usine/core/agent/session";
+import { jsonKey } from "@usine/core/json-key";
 import { WorkerName } from "@usine/core/worker";
-import { Effect, Layer, Option, Redacted, type Schema, Semaphore, Sink, Stream } from "effect";
+import {
+  type Cause,
+  Effect,
+  Layer,
+  Logger,
+  Option,
+  Queue,
+  Redacted,
+  type Schema,
+  Semaphore,
+  Sink,
+  Stream,
+} from "effect";
 import { ChildProcessSpawner, type CommandLine } from "effect/process";
 import { type ChildHost, LocalProcess } from "../../../src/child-host/child-host.ts";
 import {
   claudeChildLayer,
   type ClaudeModelInfo,
   type ClaudeQuery,
+  ClaudeSdk,
 } from "../../../src/harness/claude/claude.ts";
 import {
   ChildRequest,
@@ -123,3 +137,41 @@ export const scripted = (
     Stream.fromIterable([{ type: "system", subtype: "init", session_id: sessionId }, ...messages]),
   ),
 });
+
+/** Collects the messages logged at `levels`. */
+export const logLines = (levels: ReadonlyArray<string>) => {
+  const lines: Array<string> = [];
+  // The level of each entry in `lines`, at the same index.
+  const lineLevels: Array<string> = [];
+  const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+    if (!levels.includes(logLevel)) return;
+    lines.push(jsonKey(message));
+    lineLevels.push(logLevel);
+  });
+  return { lines, lineLevels, layer: Logger.layer([logger]) };
+};
+
+export const infoLines = () => logLines(["Info"]);
+
+/**
+ * A Claude SDK whose output stays open, after the login check, until the test offers more.
+ * `query.closed` is whether the session closed the query.
+ */
+export const openOutput = (messages: ReadonlyArray<Schema.Json>) =>
+  Effect.gen(function* () {
+    const output = yield* Queue.make<Schema.Json, Cause.Done>();
+    yield* Queue.offerAll(output, [rateLimitEvent, ...messages]);
+    const query = { closed: false };
+    const sdk = Layer.succeed(ClaudeSdk)({
+      open: () => ({
+        ...scripted([]),
+        close: () => {
+          query.closed = true;
+          Queue.endUnsafe(output);
+        },
+        [Symbol.asyncIterator]: () =>
+          Stream.toAsyncIterable(Stream.fromQueue(output))[Symbol.asyncIterator](),
+      }),
+    });
+    return { output, query, sdk };
+  });

@@ -1,4 +1,5 @@
 import {
+  type AgentSessionId,
   ContextUsage,
   type SessionTokensUpdated,
   TokenBreakdown,
@@ -213,6 +214,32 @@ export interface RestoredUsage {
   readonly processTokens: Option.Option<TokenCount>;
   readonly restored: SessionUsage;
 }
+
+/** Logs how the first result of session `sessionId`'s new process settled the usage that Claude restored. */
+export const logRestoredUsage = (
+  sessionId: AgentSessionId,
+  { resultTokens, processTokens, restored }: RestoredUsage,
+) =>
+  Option.match(processTokens, {
+    onNone: () =>
+      Effect.logInfo("Claude result reports no usage of this process alone; counting all of it", {
+        sessionId,
+        resultTokens,
+      }),
+    onSome: (processTokens) =>
+      restored.totalTokens > 0
+        ? Effect.logInfo("Claude restored the resumed session's usage; counting it once", {
+            sessionId,
+            resultTokens,
+            processTokens,
+            restoredTokens: restored.totalTokens,
+          })
+        : Effect.logInfo("Claude restored no usage of the resumed session", {
+            sessionId,
+            resultTokens,
+            processTokens,
+          }),
+  });
 
 /** A session meter's reading: the session's usage and, at a process's first result, `restored`. */
 export interface SessionReading {

@@ -64,7 +64,7 @@ import { sdkProcessSpawner } from "../../child-host/sdk.ts";
 import { sessionRecovery } from "../recovery.ts";
 import { sessionChannel } from "../session.ts";
 import { sessionConversation } from "../conversation/conversation.ts";
-import { claudeSessionMeter, claudeTokenMeter, type RestoredUsage } from "../usage.ts";
+import { claudeSessionMeter, claudeTokenMeter, logRestoredUsage } from "../usage.ts";
 import { structuredCompletion } from "../completion.ts";
 import { claudeCompletion } from "./completion.ts";
 import { checkClaudeModel } from "./model.ts";
@@ -185,7 +185,10 @@ interface ClaudeState {
   readonly betweenTurns: boolean;
   /** Whether Claude reports its session state, so that its idle state ends a turn. */
   readonly reportsSessionState: boolean;
-  /** The answer of the last turn, until Claude reports that the session is idle. */
+  /**
+   * The answer of the last turn, until Claude reports that the session is idle, or until a message
+   * starts another turn.
+   */
   readonly completedTurn: Option.Option<string>;
   /** The API retries reported in the current turn. */
   readonly retries: number;
@@ -559,6 +562,15 @@ const makeClaudeSessions = Effect.gen(function* () {
         try: () => current.input.offer(userMessage(message, uuid, files)),
         catch: (cause) => operationError("steer", spec, "Can't send a message to Claude", cause),
       });
+      const withdrawn = yield* Ref.modify(state, (latest) => [
+        latest.completedTurn,
+        { ...latest, completedTurn: Option.none() },
+      ]);
+      if (Option.isSome(withdrawn))
+        yield* Effect.logInfo(
+          "The message starts another turn; its answer replaces the last turn's answer",
+          { sessionId: session.id },
+        );
       return betweenTurns ? ("next-turn" as const) : ("queued" as const);
     });
     const conversation = yield* sessionConversation({
@@ -661,28 +673,18 @@ const makeClaudeSessions = Effect.gen(function* () {
       yield* channel.fail(refusal);
     });
 
-    /** Logs how a new process's first result settled the usage that Claude restored. */
-    const logRestored = ({ resultTokens, processTokens, restored }: RestoredUsage) =>
-      Option.match(processTokens, {
-        onNone: () =>
-          Effect.logInfo(
-            "Claude result reports no usage of this process alone; counting all of it",
-            { sessionId: session.id, resultTokens },
-          ),
-        onSome: (processTokens) =>
-          restored.totalTokens > 0
-            ? Effect.logInfo("Claude restored the resumed session's usage; counting it once", {
-                sessionId: session.id,
-                resultTokens,
-                processTokens,
-                restoredTokens: restored.totalTokens,
-              })
-            : Effect.logInfo("Claude restored no usage of the resumed session", {
-                sessionId: session.id,
-                resultTokens,
-                processTokens,
-              }),
-      });
+    /**
+     * Returns `answer`, the last turn's, unless a message withdrew it. Checks this under the
+     * conversation's lock, which a message being sent holds.
+     */
+    const finishTurn = (answer: string) =>
+      conversation.finishUnlessUnread(
+        answer,
+        Ref.modify(state, (current) => [
+          Option.isNone(current.completedTurn) ? 1 : 0,
+          { ...current, completedTurn: Option.none() },
+        ]),
+      );
 
     /** Applies one message from Claude to the session. */
     const handle = (message: Schema.Json) =>
@@ -700,7 +702,11 @@ const makeClaudeSessions = Effect.gen(function* () {
           });
         if (Option.isSome(reported.retry)) return yield* reportRetry(reported.retry.value);
         if (isAssistantMessage(message)) {
-          yield* Ref.update(state, (current) => ({ ...current, betweenTurns: false }));
+          yield* Ref.update(state, (current) => ({
+            ...current,
+            betweenTurns: false,
+            completedTurn: Option.none(),
+          }));
           yield* conversation.turnStarted;
         }
         if (isModelAnswer(message)) {
@@ -717,22 +723,23 @@ const makeClaudeSessions = Effect.gen(function* () {
           if (update.subtype === "background_tasks_changed") {
             yield* conversation.reportBackground(Option.some(backgroundWork(update)));
           } else {
-            const candidate = yield* Ref.modify(state, (current) => [
-              current.completedTurn,
-              { ...current, reportsSessionState: true, completedTurn: Option.none() },
-            ]);
-            if (update.state !== "idle") yield* conversation.turnStarted;
+            const { completedTurn } = yield* Ref.updateAndGet(state, (current) => ({
+              ...current,
+              reportsSessionState: true,
+            }));
+            if (update.state !== "idle") yield* conversation.turnReported;
             // The SDK reports idle after the result flush and the background-notification loop.
             // Only the first idle report after a result finishes with its answer; an empty task
             // snapshot returns a waiting answer only once the conversation's grace period passes.
-            if (update.state === "idle" && Option.isSome(candidate))
-              yield* conversation.finish(candidate.value);
+            if (update.state === "idle" && Option.isSome(completedTurn))
+              yield* finishTurn(completedTurn.value);
           }
           return;
         }
         const used = usage.read(message);
         if (Option.isSome(used)) {
-          if (Option.isSome(used.value.restored)) yield* logRestored(used.value.restored.value);
+          if (Option.isSome(used.value.restored))
+            yield* logRestoredUsage(session.id, used.value.restored.value);
           yield* channel.emit(SessionTokensUpdated.make({ session, ...used.value.usage }));
         }
         const inFlight = yield* channel.toolsInFlight;
@@ -744,6 +751,7 @@ const makeClaudeSessions = Effect.gen(function* () {
             "Claude reported ended background work without a turn; the session goes on",
             { sessionId: session.id },
           );
+          yield* conversation.turnSkipped;
           return;
         }
         yield* conversation.turnStarted;
@@ -802,16 +810,12 @@ const makeClaudeSessions = Effect.gen(function* () {
           );
           return;
         }
-        const { reportsSessionState } = yield* Ref.get(state);
-        if (reportsSessionState) {
-          yield* Ref.update(state, (current) => ({
-            ...current,
-            completedTurn: Option.some(answer),
-          }));
-        } else {
-          // Older Claude Code versions on Workers do not send session-state messages.
-          yield* conversation.finish(answer);
-        }
+        const { reportsSessionState } = yield* Ref.updateAndGet(state, (current) => ({
+          ...current,
+          completedTurn: Option.some(answer),
+        }));
+        // Older Claude Code versions on Workers do not send session-state messages.
+        if (!reportsSessionState) yield* finishTurn(answer);
       });
 
     /**

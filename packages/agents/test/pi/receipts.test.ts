@@ -184,6 +184,23 @@ describe("receipt matching on Claude Code's decoder", () => {
     );
   });
 
+  it("reads no sent message on a notification's result without a turn", () => {
+    assert.deepStrictEqual(
+      claudeReceipts({
+        message: {
+          type: "result",
+          subtype: "success",
+          result: "",
+          num_turns: 0,
+          origin: { kind: "task-notification" },
+          queued_turn_count: 0,
+        },
+        betweenTurns: true,
+      }),
+      [],
+    );
+  });
+
   it("counts nothing on a failed result", () => {
     assert.deepStrictEqual(
       claudeReceipts({
