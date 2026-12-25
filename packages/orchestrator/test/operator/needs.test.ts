@@ -53,6 +53,7 @@ import { AppCredentialsRejected, AppRepositoryNotSelected } from "@usine/github/
 import { GitHubAccount } from "@usine/github/account";
 import { filterOverview } from "../../src/operator/access.ts";
 import { partitionNeeds, projectAttention } from "../../src/operator/attention.ts";
+import { personalOverview, type Viewer } from "../../src/operator/can.ts";
 import { accessCheckNeeds, accessNeeds } from "../../src/operator/github-access/projection.ts";
 import {
   ApprovalFact,
@@ -130,6 +131,27 @@ const [checksFailing] = accessCheckNeeds(
   }),
 );
 
+/** An instance with the two projects, for the reads that a member's permissions filter. */
+const accessInstance = Schema.decodeEffect(UsineConfig)({
+  version: 2,
+  repos: [{ name: alphaRepository }, { name: betaRepository }],
+  projects: [
+    { id: "alpha", name: "Alpha", repositories: [alphaRepository] },
+    { id: "beta", name: "Beta", repositories: [betaRepository] },
+  ],
+}).pipe(
+  Effect.map((config) =>
+    LoadedInstance.make({
+      config,
+      agents: [],
+      invalidAgents: [],
+      loops: [],
+      quarantinedLoops: [],
+      warnings: [],
+    }),
+  ),
+);
+
 const complete = (facts: ReadonlyArray<NeedFact>) => partitionNeeds(facts, [], projects).needsYou;
 const projectsOf = (facts: ReadonlyArray<NeedFact>) =>
   complete(facts).map((need) => [need._tag, need.projects] as const);
@@ -170,22 +192,7 @@ describe("needProjects", () => {
     "a member without `admin` receives no token need, and none of their projects is marked for it",
     () =>
       Effect.gen(function* () {
-        const config = yield* Schema.decodeEffect(UsineConfig)({
-          version: 2,
-          repos: [{ name: alphaRepository }, { name: betaRepository }],
-          projects: [
-            { id: "alpha", name: "Alpha", repositories: [alphaRepository] },
-            { id: "beta", name: "Beta", repositories: [betaRepository] },
-          ],
-        });
-        const instance = LoadedInstance.make({
-          config,
-          agents: [],
-          invalidAgents: [],
-          loops: [],
-          quarantinedLoops: [],
-          warnings: [],
-        });
+        const instance = yield* accessInstance;
         const needsYou = complete([token]);
         const view = ReadyOverview.make({
           projects: projectAttention(projects, needsYou),
@@ -608,6 +615,7 @@ describe("the buttons of the core's operations", () => {
       }),
       button("ApprovalNeed", "Approve", "usine.approve", { runId }),
       button("EffectFailureNeed", "Send again", "usine.retry_effect", { runId, applicationId: 17 }),
+      button("RunFailureNeed", "Retry", "usine.retry", { runId }),
       button(
         "UnconfiguredWorkerNeed",
         "Discard leftovers",
@@ -626,8 +634,49 @@ describe("the buttons of the core's operations", () => {
         attemptId,
         outcome: "closed",
       }),
+      button("RunFailureNeed", "Retry", "usine.retry", { runId }),
     ]);
   });
+
+  // Catches a failed run without Retry for a member who may retry it, and with one for a viewer.
+  it.effect("offers Retry on a failed run to a member who may retry it, and not to a viewer", () =>
+    Effect.gen(function* () {
+      const needsYou = complete([
+        RunFailureFact.make({
+          id: "run-failure",
+          repository: alphaRepository,
+          runId,
+          loop,
+          failure: AgentFailureView.make({ message: "The agent stopped." }),
+        }),
+      ]);
+      const instance = yield* accessInstance;
+      const operations = (role: "operator" | "viewer") => {
+        const { permissions } = RoleBinding.make({
+          name: `alpha-${role}`,
+          member: GitHubUserId.make(7),
+          role,
+          scope: ProjectScope.make({ project: alpha }),
+        });
+        const reader: Viewer = {
+          grants: permissions,
+          member: true,
+          admits: () => true,
+          lists: () => true,
+          instance,
+          pluginOperations: new Map(),
+        };
+        const overview = ReadyOverview.make({ projects, loops: [], needsYou, webPages: "all" });
+        return personalOverview(reader, overview).needsYou.flatMap(({ notice }) =>
+          notice.actions.flatMap((action) =>
+            action._tag === "Operation" ? [[action.operation, action.can.allowed]] : [],
+          ),
+        );
+      };
+      assert.deepStrictEqual(operations("operator"), [["usine.retry", true]]);
+      assert.deepStrictEqual(operations("viewer"), []);
+    }),
+  );
 
   it("offers no GitHub access check for an unavailable GitHub token, which exists only without an App", () => {
     const [need] = complete([token]);
