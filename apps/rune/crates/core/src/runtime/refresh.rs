@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use tokio::time::Instant;
+use tracing::info;
 
 use crate::commands::{DetailKey, TaskKey};
 
@@ -182,6 +183,17 @@ struct SlotState {
     last_start: Option<Instant>,
     in_flight: bool,
     pending: Option<SlotOptions>,
+    /// Why the hidden window holds `pending`, once the log tells it.
+    hold: Option<Hold>,
+}
+
+/// Why a live read waits longer than it does while the window shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Hold {
+    /// Nothing outside the window shows what it reads.
+    Unseen,
+    /// The menu of the icon follows it at a longer interval.
+    LongerInterval,
 }
 
 impl SlotState {
@@ -213,7 +225,42 @@ impl SlotState {
         }
         self.in_flight = true;
         self.last_start = Some(now);
+        self.hold = None;
         self.pending.take()
+    }
+
+    fn hold(&self, slot: &RefreshSlot, audience: Audience, now: Instant) -> Option<Hold> {
+        let pending = self.pending.as_ref()?;
+        if self.in_flight || pending.source != RefreshSource::Live {
+            return None;
+        }
+        if !slot.can_run_live(audience) {
+            return Some(Hold::Unseen);
+        }
+        let longer = slot.interval(audience) > slot.interval(Audience::Window);
+        let waits = self.deadline(slot, audience, now)? > now;
+        (longer && waits).then_some(Hold::LongerInterval)
+    }
+
+    /// Logs when the hidden window starts to hold the pending read, or holds it for another reason.
+    /// The notices that arrive during the wait log nothing.
+    fn log_hold(&mut self, slot: &RefreshSlot, audience: Audience, now: Instant) {
+        let hold = self.hold(slot, audience, now);
+        if hold == self.hold {
+            return;
+        }
+        self.hold = hold;
+        let Some(reason) = hold else {
+            return;
+        };
+        let wait = self.deadline(slot, audience, now).map(|at| at - now);
+        info!(
+            ?slot,
+            ?audience,
+            ?reason,
+            ?wait,
+            "Holding a live refresh while the window is hidden"
+        );
     }
 }
 
@@ -252,7 +299,10 @@ impl RefreshCoordinator {
             Some(pending) => pending.merge(options),
             None => state.pending = Some(options),
         }
-        state.start(slot, audience, Instant::now())
+        let now = Instant::now();
+        let start = state.start(slot, audience, now);
+        state.log_hold(slot, audience, now);
+        start
     }
 
     pub(crate) fn complete(&mut self, slot: &RefreshSlot) {
@@ -283,6 +333,7 @@ impl RefreshCoordinator {
             if let Some(options) = state.start(slot, audience, now) {
                 ready.push((slot.clone(), options));
             }
+            state.log_hold(slot, audience, now);
             state.in_flight
                 || state.pending.is_some()
                 || state
