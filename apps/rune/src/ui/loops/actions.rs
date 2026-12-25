@@ -28,12 +28,22 @@ impl LoopsUiState {
     }
 
     pub fn is_yaml_dirty(&self) -> bool {
-        self.drawer_mode == DrawerEditorMode::Yaml
-            && self
-                .drawer_loop
-                .as_deref()
-                .and_then(|id| self.yaml_base(id))
-                .is_some_and(|(_, text)| self.yaml_edit.text != text)
+        self.drawer_mode == DrawerEditorMode::Yaml && self.has_yaml_edits()
+    }
+
+    /// Returns whether the drawer's YAML differs from the loop's, also while the form shows.
+    pub(super) fn has_yaml_edits(&self) -> bool {
+        self.drawer_loop
+            .as_deref()
+            .and_then(|id| self.yaml_base(id))
+            .is_some_and(|(_, text)| self.yaml_edit.text != text)
+    }
+
+    /// Replaces the drawer's YAML with the loop's, and leaves the form as it is.
+    pub(super) fn sync_yaml_buffer(&mut self, loop_id: &str) {
+        if let Some((_, text)) = self.yaml_base(loop_id) {
+            self.yaml_edit = TextEdit::new(text.to_owned());
+        }
     }
 
     pub fn handle_loop_text_saved(
@@ -88,11 +98,7 @@ impl LoopsUiState {
         let Some((_, stored_loop)) = self.stored_loops.get(loop_id) else {
             return;
         };
-        let Some((_, text)) = self.yaml_base(loop_id) else {
-            return;
-        };
         let flow = self.drafts.effective_loop(loop_id, stored_loop);
-        self.yaml_edit = TextEdit::new(text.to_owned());
         self.trigger_inputs.clear();
         self.condition_edit = TextEdit::new(flow.condition.clone().unwrap_or_default());
         self.prompt_edit = TextEdit::new(flow.body.clone());
@@ -119,6 +125,7 @@ impl LoopsUiState {
         self.prompt_editing = false;
         self.drawer_overlay = None;
         self.trigger_add_picker = None;
+        self.sync_yaml_buffer(loop_id);
     }
 
     // -----------------------------------------------------------------------

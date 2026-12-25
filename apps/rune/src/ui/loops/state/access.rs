@@ -34,7 +34,7 @@ impl LoopsUiState {
     /// Returns whether the drawer's YAML is unedited text that the member can only read. The next
     /// revision replaces it.
     pub(super) fn shows_viewed_yaml(&self) -> bool {
-        !self.can_edit() && !self.is_yaml_dirty()
+        !self.can_edit() && !self.has_yaml_edits()
     }
 
     /// Drops the access that an earlier read gave when the project's entity can't be read again.
@@ -62,5 +62,7 @@ impl LoopsUiState {
         self.trigger_add_picker = None;
         self.prompt_editing = false;
         self.writing_sheet_open = false;
+        self.agent_select.close();
+        self.fix_loop_select.close();
     }
 }

@@ -408,9 +408,11 @@ impl LoopsUiState {
                 if matches!(&self.selected, Some(Focus::Loop(sel)) if sel == &open_id) {
                     self.selected = None;
                 }
-            } else if !self.drafts.loops.contains_key(&open_id)
-                && (viewed_yaml || !self.is_yaml_dirty())
-            {
+            } else if self.drafts.loops.contains_key(&open_id) {
+                if viewed_yaml {
+                    self.sync_yaml_buffer(&open_id);
+                }
+            } else if viewed_yaml || !self.is_yaml_dirty() {
                 self.sync_drawer_buffers(&open_id);
             }
         }

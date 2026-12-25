@@ -361,21 +361,66 @@ fn a_new_revision_of_the_yaml_is_no_edit_of_a_viewer() {
     }
 }
 
-/// Catches unsaved YAML that a later read drops because the member lost access in between.
+/// Catches a save that restores the YAML of an old revision, which the member only read, because the
+/// form has a draft.
 #[test]
-fn losing_access_keeps_unsaved_yaml() {
-    let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+fn a_form_draft_is_saved_without_the_yaml_that_a_viewer_read() {
+    let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+    click_key(&mut rt, "drawer-trig-without-rm-blocked");
+    let allowed = project_entity(&rt.state);
+    let mut denied = allowed.clone();
+    denied.can = Some(can(false, true));
+    let entity = implement(&rt);
+    read(&mut rt, Some(denied.clone()), entity);
     click_key(&mut rt, "drawer-mode-seg/segment1");
     refresh(&mut rt);
-    click_key(&mut rt, "drawer-yaml-editor");
-    rt.paste("# Mine");
-    refresh(&mut rt);
-    let edited = rt.state.loops_ui.yaml_edit.text.clone();
-    for prompt in ["Add tests.", "Add more tests."] {
-        let entity = next_revision(&rt, prompt);
-        read(&mut rt, None, entity);
-        assert!(!rt.state.loops_ui.can_edit());
-        assert_eq!(rt.state.loops_ui.yaml_edit.text, edited, "{prompt}");
+
+    let entity = next_revision(&rt, "Add tests.");
+    read(&mut rt, Some(denied), entity.clone());
+    assert_eq!(rt.state.loops_ui.yaml_edit.text, entity.text);
+    assert!(rt.state.loops_ui.drafts.loops.contains_key(ID));
+
+    read(&mut rt, Some(allowed), entity);
+    click_key(&mut rt, "loops-save-btn");
+    let sent: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    let saves = |command: &AppCommand| match command {
+        AppCommand::SaveFlowBatch { saves, .. } => saves.len(),
+        _ => 0,
+    };
+    assert_eq!(sent.iter().map(saves).sum::<usize>(), 1);
+    assert!(
+        !sent
+            .iter()
+            .any(|command| matches!(command, AppCommand::SaveLoopText { .. }))
+    );
+}
+
+/// Catches unsaved YAML that a later read drops because the member lost access in between, also when
+/// the form shows and has a draft.
+#[test]
+fn losing_access_keeps_unsaved_yaml() {
+    for form_draft in [false, true] {
+        let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+        if form_draft {
+            click_key(&mut rt, "drawer-trig-without-rm-blocked");
+        }
+        click_key(&mut rt, "drawer-mode-seg/segment1");
+        refresh(&mut rt);
+        click_key(&mut rt, "drawer-yaml-editor");
+        rt.paste("# Mine");
+        refresh(&mut rt);
+        if form_draft {
+            click_key(&mut rt, "drawer-mode-seg/segment0");
+            refresh(&mut rt);
+        }
+        let edited = rt.state.loops_ui.yaml_edit.text.clone();
+        assert!(edited.contains("# Mine"));
+        for prompt in ["Add tests.", "Add more tests."] {
+            let entity = next_revision(&rt, prompt);
+            read(&mut rt, None, entity);
+            assert!(!rt.state.loops_ui.can_edit());
+            assert_eq!(rt.state.loops_ui.yaml_edit.text, edited, "{prompt}");
+        }
     }
 }
 
@@ -398,6 +443,16 @@ fn losing_access_closes_each_open_form() {
             ID,
             "drawer-trig-start-add-btn",
             "drawer-trig-start-pick-review",
+        ),
+        (
+            ID,
+            "drawer-agent-select-trigger",
+            "drawer-agent-select-content",
+        ),
+        (
+            ID,
+            "drawer-ci-fix-select-trigger",
+            "drawer-ci-fix-select-content",
         ),
         (REVIEW, "drawer-add-outcome-btn", "outcome-form"),
         (ID, "flow-label-ready", "label-form-apply"),
