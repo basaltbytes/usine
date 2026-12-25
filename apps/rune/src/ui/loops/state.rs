@@ -381,7 +381,10 @@ impl LoopsUiState {
         self.entities_hydrated = true;
         self.sync_from_configuration(config);
 
+        let was_viewed = self.shows_viewed_yaml();
         self.access = LoopsAccess::of(project_entity.as_ref());
+        // YAML that the member only read follows the new revision, and isn't an unsaved edit.
+        let viewed_yaml = was_viewed || self.shows_viewed_yaml();
         if let Some(proj_ent) = project_entity {
             if let Some(lanes) = read_lanes(&proj_ent.value) {
                 self.stored_lanes = lanes;
@@ -422,7 +425,9 @@ impl LoopsUiState {
                 if matches!(&self.selected, Some(Focus::Loop(sel)) if sel == &open_id) {
                     self.selected = None;
                 }
-            } else if !self.drafts.loops.contains_key(&open_id) && !self.is_yaml_dirty() {
+            } else if !self.drafts.loops.contains_key(&open_id)
+                && (viewed_yaml || !self.is_yaml_dirty())
+            {
                 self.sync_drawer_buffers(&open_id);
             }
         }

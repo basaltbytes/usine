@@ -326,6 +326,59 @@ fn keys_in_the_source_of_a_loop_change_nothing_for_a_viewer() {
     }
 }
 
+/// Returns the next revision of the open loop, as another member saves it.
+fn next_revision(rt: &Runtime<AppState>, prompt: &str) -> ConfigurationEntityView {
+    let mut entity = implement(rt);
+    entity.number += 1;
+    entity.text.push_str(prompt);
+    entity.value["body"] = json!(prompt);
+    entity
+}
+
+/// Catches a new revision that a viewer has to discard as an edit of their own, also when the read
+/// that delivers it changes what the member can do.
+#[test]
+fn a_new_revision_of_the_yaml_is_no_edit_of_a_viewer() {
+    for (scene, replaces) in [
+        ("loops-drawer-read-only", false),
+        ("loops-drawer-read-only", true),
+        ("loops-drawer", false),
+    ] {
+        let (mut rt, _rx) = build_loops_runtime(scene);
+        click_key(&mut rt, "drawer-mode-seg/segment1");
+        refresh(&mut rt);
+        let mut project = project_entity(&rt.state);
+        project.can = Some(can(replaces, false));
+        let entity = next_revision(&rt, "Add tests.");
+        let text = entity.text.clone();
+        read(&mut rt, Some(project), entity);
+        assert_eq!(rt.state.loops_ui.yaml_edit.text, text, "{scene}");
+
+        click_key(&mut rt, "loops-view-switch/segment1");
+        refresh(&mut rt);
+        assert!(rt.find("leave-guard-discard-btn").is_none(), "{scene}");
+        assert!(rt.find("loops-list-view").is_some(), "{scene}");
+    }
+}
+
+/// Catches unsaved YAML that a later read drops because the member lost access in between.
+#[test]
+fn losing_access_keeps_unsaved_yaml() {
+    let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+    click_key(&mut rt, "drawer-mode-seg/segment1");
+    refresh(&mut rt);
+    click_key(&mut rt, "drawer-yaml-editor");
+    rt.paste("# Mine");
+    refresh(&mut rt);
+    let edited = rt.state.loops_ui.yaml_edit.text.clone();
+    for prompt in ["Add tests.", "Add more tests."] {
+        let entity = next_revision(&rt, prompt);
+        read(&mut rt, None, entity);
+        assert!(!rt.state.loops_ui.can_edit());
+        assert_eq!(rt.state.loops_ui.yaml_edit.text, edited, "{prompt}");
+    }
+}
+
 /// Catches a form or a picker that outlives the permission to edit on one of the reads that deliver
 /// it, or that comes back with the permission.
 #[test]

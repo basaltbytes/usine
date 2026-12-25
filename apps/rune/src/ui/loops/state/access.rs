@@ -31,6 +31,12 @@ impl LoopsUiState {
         self.access == LoopsAccess::Edit
     }
 
+    /// Returns whether the drawer's YAML is unedited text that the member can only read. The next
+    /// revision replaces it.
+    pub(super) fn shows_viewed_yaml(&self) -> bool {
+        !self.can_edit() && !self.is_yaml_dirty()
+    }
+
     /// Drops the access that an earlier read gave when the project's entity can't be read again.
     pub(crate) fn handle_entity_reload_failed(
         &mut self,
