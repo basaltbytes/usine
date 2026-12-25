@@ -329,6 +329,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       changed: ${{ steps.paths.outputs.changed }}
+      rune: ${{ steps.paths.outputs.rune }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -343,11 +344,37 @@ jobs:
           if [ -n "$paths" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
+          paths=$(git diff --name-only --no-renames "$BASE...$HEAD" -- apps/rune/Cargo.lock apps/rune/Cargo.toml)
+          if [ -n "$paths" ]; then
+            echo "rune=true" >> "$GITHUB_OUTPUT"
+          fi
 
   macos:
     needs: macos-changes
     if: needs.macos-changes.outputs.changed == 'true'
     uses: ./.github/workflows/macos.yml
+
+  # Builds the desktop app on macOS before a release does. macOS minutes are scarce, so only a
+  # change of its dependencies or features starts it.
+  rune-macos:
+    needs: macos-changes
+    if: needs.macos-changes.outputs.rune == 'true'
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.99.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "apps/rune -> target"
+      - run: cargo build --locked --manifest-path apps/rune/Cargo.toml -p usine-rune
 
   flake:
     if: github.event_name == 'pull_request'
@@ -612,6 +639,7 @@ jobs:
         git-oldest,
         macos-changes,
         macos,
+        rune-macos,
         flake,
         packed,
         mutation,
