@@ -10,10 +10,10 @@ import { RunDatabase } from "../database/database.ts";
 import { itemProjections } from "../database/schema.ts";
 import { type EnginePersistenceError, persistence } from "../engine/error.ts";
 import { activityWrites } from "../activity/queries.ts";
-import { BoardMoves } from "../board-moves/board-moves.ts";
+import { boardMoveWrites } from "../board-moves/queries.ts";
 import { EffectApplications } from "../effects/applications.ts";
 import { changeTransaction } from "../store/changes.ts";
-import { ItemActivity, labelWritesReader } from "./activity.ts";
+import { ItemActivity, labelWritesReader, noItemChanges } from "./activity.ts";
 import { ItemProjection } from "./model.ts";
 
 const ItemProjectionRow = Schema.Struct(ItemProjection.fields);
@@ -170,7 +170,9 @@ const makeWriter = Effect.gen(function* () {
             .returning({ itemKey: itemProjections.itemKey })
             .execute();
           if (written.length === 0) return false;
-          const events = yield* decodeRows(stored === undefined ? [] : [stored]).pipe(
+          const { events, boardMoveLabels } = yield* decodeRows(
+            stored === undefined ? [] : [stored],
+          ).pipe(
             Effect.flatMap(([previous]) =>
               eventsBetween({
                 previous: Option.map(Option.fromUndefinedOr(previous), (row) =>
@@ -184,7 +186,7 @@ const makeWriter = Effect.gen(function* () {
               Effect.logWarning(
                 "The stored item doesn't decode; it is replaced without activity entries",
                 { itemKey: item.itemKey, message: error.message },
-              ).pipe(Effect.as([])),
+              ).pipe(Effect.as(noItemChanges)),
             ),
           );
           const { append } = activityWrites(transaction, record);
@@ -194,6 +196,8 @@ const makeWriter = Effect.gen(function* () {
               repository: item.repository,
               itemKey: Option.some(item.itemKey),
             });
+          const { see } = boardMoveWrites(transaction, record);
+          yield* Effect.forEach(boardMoveLabels, see, { discard: true });
           yield* record(projectionChange(item.itemKey, Option.getOrNull(item.repository)));
           return true;
         }),
@@ -299,9 +303,16 @@ export class ItemProjectionWriter extends Context.Service<
    * changes.
    */
   static readonly layer = Layer.effect(ItemProjectionWriter, makeWriter).pipe(
-    Layer.provide([BoardMoves.layer, EffectApplications.layer]),
+    Layer.provide(EffectApplications.layer),
   );
 }
 
-export { ItemActivity, type ItemEvent, type ItemObservation, type LabelWrite } from "./activity.ts";
+export {
+  ItemActivity,
+  type ItemChanges,
+  type ItemEvent,
+  type ItemObservation,
+  type LabelWrite,
+  noItemChanges,
+} from "./activity.ts";
 export { ItemContentHash, ItemProjection } from "./model.ts";

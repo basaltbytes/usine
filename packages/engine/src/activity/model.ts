@@ -6,7 +6,7 @@ import type { OperatorActor } from "@usine/core/operator";
 import type { StreamName } from "@usine/core/plugin";
 import type { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
-import { DateTime, Duration, Option, type Schema } from "effect";
+import { type DateTime, Duration, Option, type Schema } from "effect";
 
 /** How long the log keeps an entry after its event happened. */
 export const ACTIVITY_RETENTION = Duration.days(90);
@@ -100,10 +100,3 @@ export const memberActor = (member: Option.Option<OperatorActor>): Option.Option
 
 /** The key that keeps one `item.merged` entry for a merge made in usine and then read from GitHub. */
 export const mergedOnceKey = (itemKey: ItemKey) => Option.some(`merged:${itemKey}`);
-
-/**
- * The key that keeps one `item.moved` entry for a board move at `at` that usine logs when GitHub
- * accepts it, and again when it reads the changed labels.
- */
-export const movedOnceKey = (itemKey: ItemKey, at: DateTime.Utc) =>
-  Option.some(`moved:${itemKey}:${DateTime.formatIso(at)}`);

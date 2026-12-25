@@ -4,9 +4,11 @@ import type { ItemKey } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
 import type { RunId } from "@usine/core/run";
 import { inArray } from "drizzle-orm";
-import { Context, DateTime, Effect, Option } from "effect";
+import { Context, DateTime, Effect } from "effect";
+import type { Option } from "effect";
 import type { ActivityDraft } from "../activity/model.ts";
-import { type BoardMoveRecord, BoardMoves } from "../board-moves/board-moves.ts";
+import type { BoardMoveId, BoardMoveLabels, BoardMoveRecord } from "../board-moves/board-moves.ts";
+import { movesOnItem, unseenLabels } from "../board-moves/queries.ts";
 import type { RunDatabaseClient } from "../database/database.ts";
 import { attempts } from "../database/schema.ts";
 import { EffectApplications } from "../effects/applications.ts";
@@ -14,9 +16,9 @@ import { EnginePersistenceError } from "../engine/error.ts";
 import type { ItemProjection } from "./model.ts";
 
 /**
- * Labels that usine changed on an item, at the time before it sent the first request. GitHub
- * accepted the change of an effect. It accepted the change of a board move if the move's `answer`
- * says so; a move without an answer can still be on its way.
+ * Labels that usine asked GitHub to change on an item, at the time before it sent the first
+ * request. GitHub accepted the change of an effect. For a board move, the move's `answer` says
+ * whether it did, and the labels are only those that no earlier read has seen the move change.
  */
 export interface LabelWrite {
   readonly at: DateTime.Utc;
@@ -24,7 +26,7 @@ export interface LabelWrite {
   readonly removed: ReadonlyArray<string>;
   /** A member's move on the board, or the loop effect of an agent's run. */
   readonly cause:
-    | { readonly _tag: "BoardMove"; readonly move: BoardMoveRecord }
+    | { readonly _tag: "BoardMove"; readonly id: BoardMoveId; readonly move: BoardMoveRecord }
     | {
         readonly _tag: "Effect";
         readonly run: RunId;
@@ -38,7 +40,7 @@ export interface ItemObservation {
   /** `None` for an item that usine didn't store before. */
   readonly previous: Option.Option<ItemProjection>;
   readonly current: ItemProjection;
-  /** Returns the label changes of usine on the item at or after `since`, oldest first. */
+  /** Returns the label writes of usine on the item at or after `since`, oldest first. */
   readonly labelWrites: (
     since: DateTime.Utc,
   ) => Effect.Effect<ReadonlyArray<LabelWrite>, EnginePersistenceError>;
@@ -46,6 +48,15 @@ export interface ItemObservation {
 
 /** An event of the observed item, whose repository and key the writer adds. */
 export type ItemEvent = Omit<ActivityDraft, "repository" | "itemKey">;
+
+/** What the comparison of two observations found. */
+export interface ItemChanges {
+  readonly events: ReadonlyArray<ItemEvent>;
+  /** The label changes that aren't in `events` because the entry of a board move tells them. */
+  readonly boardMoveLabels: ReadonlyArray<BoardMoveLabels>;
+}
+
+export const noItemChanges: ItemChanges = { events: [], boardMoveLabels: [] };
 
 /**
  * Tells what happened to an item between two observations, for the activity log. The source's
@@ -61,19 +72,16 @@ export const ItemActivity = Context.Reference<{
   readonly prepare: (
     item: ItemProjection,
   ) => Effect.Effect<
-    (
-      observation: ItemObservation,
-    ) => Effect.Effect<ReadonlyArray<ItemEvent>, EnginePersistenceError>
+    (observation: ItemObservation) => Effect.Effect<ItemChanges, EnginePersistenceError>
   >;
 }>("@usine/engine/ItemActivity", {
-  defaultValue: () => ({ prepare: () => Effect.succeed(() => Effect.succeed([])) }),
+  defaultValue: () => ({ prepare: () => Effect.succeed(() => Effect.succeed(noItemChanges)) }),
 });
 
-/** Returns the reader of usine's own label changes, from its board moves and applied effects. */
+/** Returns the reader of usine's own label writes, from its board moves and applied effects. */
 export const labelWritesReader = Effect.fn("ItemActivity.labelWritesReader")(function* (
   database: RunDatabaseClient,
 ) {
-  const moves = yield* BoardMoves;
   const effects = yield* EffectApplications;
 
   const agentsOf = Effect.fn("ItemActivity.agentsOf")(function* (ids: ReadonlyArray<AttemptId>) {
@@ -89,21 +97,17 @@ export const labelWritesReader = Effect.fn("ItemActivity.labelWritesReader")(fun
   return Effect.fn("ItemActivity.labelWrites")(
     function* (itemKey: ItemKey, since: DateTime.Utc) {
       yield* Effect.annotateCurrentSpan({ itemKey });
-      // GitHub can have accepted a part of a refused move, but someone else can change the rest.
-      const moved = (yield* moves.onItem(itemKey, since)).filter(({ answer }) =>
-        Option.match(answer, { onNone: () => true, onSome: ({ accepted }) => accepted }),
-      );
+      const moved = yield* movesOnItem(database, itemKey, since);
       // Until GitHub accepts a change, someone else can be the one who changed the label.
       const applied = (yield* effects.onItem(itemKey, since)).filter(
         ({ state }) => state === "applied" || state === "reverted",
       );
       const agents = yield* agentsOf(applied.map(({ attemptId }) => attemptId));
       return [
-        ...moved.map((move): LabelWrite => ({
-          at: move.at,
-          added: move.added,
-          removed: move.removed,
-          cause: { _tag: "BoardMove", move },
+        ...moved.map((stored): LabelWrite => ({
+          at: stored.move.at,
+          ...unseenLabels(stored),
+          cause: { _tag: "BoardMove", id: stored.id, move: stored.move },
         })),
         ...applied.flatMap(({ at, added, removed, attemptId, runId, loop }): Array<LabelWrite> => {
           const agent = agents.get(attemptId);

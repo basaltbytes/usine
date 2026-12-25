@@ -1,3 +1,4 @@
+import type { ActivityActor } from "@usine/core/activity";
 import type { GitHubWriter } from "@usine/github/identity";
 
 /** An account as GitHub names it in a label's history. */
@@ -5,6 +6,9 @@ export interface GitHubAccount {
   readonly login: string;
   readonly type: string;
 }
+
+/** Returns the actor of an event for which GitHub gives only a login. */
+export const gitHubActor = (login: string): ActivityActor => ({ kind: "github", name: login });
 
 /** Returns how GitHub names `writer`: an App by its slug, without the `[bot]` of its login. */
 export const accountOf = (writer: GitHubWriter) =>

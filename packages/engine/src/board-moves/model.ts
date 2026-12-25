@@ -1,6 +1,9 @@
+import { ActivityActor } from "@usine/core/activity";
 import { ItemKey } from "@usine/core/item";
+import { LoopName } from "@usine/core/loop";
 import { OperatorActor } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
+import { RunId } from "@usine/core/run";
 import { type Brand, Effect, Schema } from "effect";
 
 const LabelNames = Schema.Array(Schema.NonEmptyString);
@@ -16,8 +19,8 @@ export type BoardMoveWriter = typeof BoardMoveWriter.Type;
 /** How the label requests of a move ended. */
 export const BoardMoveAnswer = Schema.Struct({
   /**
-   * Whether GitHub accepted every request. When it's `false`, GitHub can still have changed some of
-   * the labels.
+   * Whether usine knows that GitHub accepted every request. When it's `false`, GitHub can still have
+   * changed some of the labels.
    */
   accepted: Schema.Boolean,
   /** The UTC time after the last request. */
@@ -28,6 +31,23 @@ export type BoardMoveAnswer = typeof BoardMoveAnswer.Type;
 /** Identifies a recorded move. */
 export const BoardMoveId = Schema.Int.pipe(Schema.brand("BoardMoveId"));
 export type BoardMoveId = typeof BoardMoveId.Type;
+
+/**
+ * Label changes that one read of an item saw and that board moves can have made. The `item.moved`
+ * entry of an accepted move tells them. If GitHub accepted none of the moves, the log gets a
+ * `labels.changed` entry with the other fields instead.
+ */
+export const BoardMoveLabels = Schema.Struct({
+  /** The moves that name the labels: the one that made the changes, or each that has no answer. */
+  moves: Schema.NonEmptyArray(BoardMoveId),
+  added: LabelNames,
+  removed: LabelNames,
+  at: Schema.DateTimeUtcFromString,
+  actor: Schema.OptionFromNullOr(ActivityActor),
+  run: Schema.OptionFromNullOr(RunId),
+  loop: Schema.OptionFromNullOr(LoopName),
+});
+export type BoardMoveLabels = typeof BoardMoveLabels.Type;
 
 /**
  * An operator Board move and the lane labels sent to GitHub for it, including labels that were
@@ -67,8 +87,8 @@ export class BoardMoveRecord extends Schema.Class<
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
   /**
-   * `None` until the label requests end, for a move whose answer usine couldn't store, and for one
-   * that an earlier version recorded.
+   * `None` until the label requests end. When usine stops before that, its next start stores that
+   * it doesn't know of an acceptance.
    */
   answer: Schema.OptionFromNullOr(BoardMoveAnswer).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),

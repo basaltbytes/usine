@@ -34,6 +34,10 @@ export class WriteFailures extends Context.Service<
       Effect.Effect<void, EnginePersistenceError>,
       EnginePersistenceError
     >;
+    readonly rejectActivityInsert: Effect.Effect<
+      Effect.Effect<void, EnginePersistenceError>,
+      EnginePersistenceError
+    >;
     readonly rejectRunUpdate: Effect.Effect<
       Effect.Effect<void, EnginePersistenceError>,
       EnginePersistenceError

@@ -1,36 +1,24 @@
+import { ChangeBus } from "@usine/core/changes";
 import type { ItemKey } from "@usine/core/item";
-import { and, asc, eq, gte } from "drizzle-orm";
-import { Context, type DateTime, Effect, Layer, Option, Schema } from "effect";
+import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { RunDatabase } from "../database/database.ts";
 import { boardMoves } from "../database/schema.ts";
 import { type EnginePersistenceError, persistence } from "../engine/error.ts";
+import { changeTransaction } from "../store/changes.ts";
 import { encodeDateTime } from "../store/codec.ts";
-import { BoardMoveAnswer, BoardMoveId, BoardMoveRecord, BoardMoveWriter } from "./model.ts";
+import { type BoardMoveAnswer, BoardMoveId, BoardMoveRecord, BoardMoveWriter } from "./model.ts";
+import { boardMoveWrites, movesOnItem, unansweredMoves } from "./queries.ts";
 
-const BoardMoveRow = Schema.Struct({
-  repository: BoardMoveRecord.fields.repository,
-  itemKey: BoardMoveRecord.fields.itemKey,
-  at: Schema.DateTimeUtcFromString,
-  fromLane: BoardMoveRecord.fields.fromLane,
-  toLane: BoardMoveRecord.fields.toLane,
-  added: BoardMoveRecord.fields.added,
-  removed: BoardMoveRecord.fields.removed,
-  movedBy: BoardMoveRecord.fields.movedBy,
-  writer: BoardMoveRecord.fields.writer,
-  answer: BoardMoveRecord.fields.answer,
-});
-
-const decodeRows = Schema.decodeUnknownEffect(Schema.Array(BoardMoveRow));
 const encodeAdded = Schema.encodeEffect(BoardMoveRecord.fields.added);
 const encodeRemoved = Schema.encodeEffect(BoardMoveRecord.fields.removed);
 const encodeWriter = Schema.encodeEffect(Schema.OptionFromNullOr(BoardMoveWriter));
-const encodeAnswer = Schema.encodeEffect(BoardMoveAnswer);
 const decodeIds = Schema.decodeUnknownEffect(
   Schema.NonEmptyArray(Schema.Struct({ moveId: BoardMoveId })),
 );
 
 const makeBoardMoves = Effect.gen(function* () {
   const database = yield* RunDatabase;
+  const bus = yield* ChangeBus;
   return {
     record: Effect.fn("BoardMoves.record")(function* (move: BoardMoveRecord) {
       yield* Effect.annotateCurrentSpan({ repository: move.repository, itemKey: move.itemKey });
@@ -67,40 +55,14 @@ const makeBoardMoves = Effect.gen(function* () {
       answer: BoardMoveAnswer,
     ) {
       yield* Effect.annotateCurrentSpan({ moveId, accepted: answer.accepted });
-      const answerJson = yield* encodeAnswer(answer);
-      yield* database
-        .update(boardMoves)
-        .set({ answerJson })
-        .where(eq(boardMoves.moveId, moveId))
-        .execute();
-      yield* Effect.logDebug("Stored GitHub's answer to a Board move", {
-        moveId,
-        accepted: answer.accepted,
-      });
+      yield* changeTransaction(
+        database,
+        bus,
+      )((transaction, record) => boardMoveWrites(transaction, record).settle(moveId, answer));
     }, persistence("store the answer to a board move")),
     onItem: Effect.fn("BoardMoves.onItem")(function* (itemKey: ItemKey, since: DateTime.Utc) {
       yield* Effect.annotateCurrentSpan({ itemKey });
-      const rows = yield* database
-        .select({
-          repository: boardMoves.repository,
-          itemKey: boardMoves.itemKey,
-          at: boardMoves.movedAt,
-          fromLane: boardMoves.fromLane,
-          toLane: boardMoves.toLane,
-          added: boardMoves.addedJson,
-          removed: boardMoves.removedJson,
-          movedBy: boardMoves.movedBy,
-          writer: boardMoves.writerJson,
-          answer: boardMoves.answerJson,
-        })
-        .from(boardMoves)
-        .where(and(eq(boardMoves.itemKey, itemKey), gte(boardMoves.movedAt, encodeDateTime(since))))
-        .orderBy(asc(boardMoves.movedAt), asc(boardMoves.moveId))
-        .execute();
-
-      return (yield* decodeRows(rows, { onExcessProperty: "error" })).map((row) =>
-        BoardMoveRecord.make(row),
-      );
+      return (yield* movesOnItem(database, itemKey, since)).map(({ move }) => move);
     }, persistence("read board moves")),
   } as const;
 });
@@ -117,7 +79,11 @@ export class BoardMoves extends Context.Service<
      * was sent.
      */
     readonly record: (move: BoardMoveRecord) => Effect.Effect<BoardMoveId, EnginePersistenceError>;
-    /** Stores how the label requests of a recorded move ended. */
+    /**
+     * Stores how the label requests of a recorded move ended, and in the same transaction the
+     * activity entries that depend on it: `item.moved` for an accepted move, and for a refused one
+     * the label changes that a read already saw. Skips a move that has an answer.
+     */
     readonly answer: (
       moveId: BoardMoveId,
       answer: BoardMoveAnswer,
@@ -133,4 +99,44 @@ export class BoardMoves extends Context.Service<
   static readonly layer = Layer.effect(BoardMoves, makeBoardMoves);
 }
 
-export { BoardMoveAnswer, BoardMoveId, BoardMoveRecord, BoardMoveWriter } from "./model.ts";
+/**
+ * Settles, when the engine starts, the moves whose answer usine stopped before it could store. usine
+ * doesn't know whether GitHub accepted them, so the activity log gets their label changes and no
+ * `item.moved`. Build it before a new move can be recorded.
+ */
+export const boardMoveRecoveryLayer = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const database = yield* RunDatabase;
+    const moves = yield* BoardMoves;
+    const at = yield* DateTime.now;
+    const interrupted = yield* unansweredMoves(database);
+    for (const { id } of interrupted)
+      yield* moves.answer(id, { accepted: false, at }).pipe(
+        Effect.andThen(
+          Effect.logInfo("Settled a Board move that usine stopped during", { moveId: id }),
+        ),
+        Effect.catch((error) =>
+          Effect.logWarning(
+            "Could not settle a Board move that usine stopped during; the next start tries again",
+            { moveId: id, operation: error.operation },
+          ),
+        ),
+      );
+  }).pipe(
+    Effect.withSpan("BoardMoves.recover"),
+    Effect.catch((error) =>
+      Effect.logWarning(
+        "Could not read the Board moves that usine stopped during; the next start tries again",
+        { errorTag: error._tag },
+      ),
+    ),
+  ),
+);
+
+export {
+  BoardMoveAnswer,
+  BoardMoveId,
+  BoardMoveLabels,
+  BoardMoveRecord,
+  BoardMoveWriter,
+} from "./model.ts";

@@ -780,6 +780,16 @@
       "entityType": "columns"
     },
     {
+      "table": "usine_board_moves",
+      "name": "seen_json",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
       "table": "usine_ci_rerun_watches",
       "name": "run_id",
       "type": "text",
@@ -3797,6 +3807,12 @@
       "table": "usine_board_moves",
       "name": "usine_board_moves_answer_json_valid",
       "value": "json_valid(\"answer_json\")",
+      "entityType": "checks"
+    },
+    {
+      "table": "usine_board_moves",
+      "name": "usine_board_moves_seen_json_valid",
+      "value": "json_valid(\"seen_json\")",
       "entityType": "checks"
     },
     {

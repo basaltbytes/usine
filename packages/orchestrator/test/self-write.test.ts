@@ -155,9 +155,15 @@ const awaitCondition = <A, E>(effect: Effect.Effect<A, E>, until: (value: A) => 
     Effect.timeout("24 seconds"),
   );
 
-const fakeGitHub = (move?: "success" | "rate limit") =>
+/** How GitHub answers a label swap. A rate limit comes after it added the label. */
+type SwapAnswer = "success" | "rate limit";
+
+/** `moves` answers the label swaps in order, and its last answer repeats. */
+const fakeGitHub = (...moves: ReadonlyArray<SwapAnswer>) =>
   Effect.gen(function* () {
-    let labels: ReadonlyArray<string> | undefined = move === undefined ? undefined : ["backlog"];
+    let labels: ReadonlyArray<string> | undefined = moves.length === 0 ? undefined : ["backlog"];
+    let swaps = 0;
+    let beforeAnswer: Effect.Effect<void> = Effect.void;
     let writeFailure: GitHubRateLimitError | undefined;
     // GitHub's times have whole seconds, so a change can look older than the move that made it.
     let changedAt = "2026-09-06T12:00:00Z";
@@ -237,8 +243,11 @@ const fakeGitHub = (move?: "success" | "rate limit") =>
         Effect.gen(function* () {
           assert.isDefined(labels);
           const now = yield* DateTime.now;
+          const answer = moves[Math.min(swaps, moves.length - 1)];
+          swaps += 1;
           change(now, { add: mutation.add, by: { login: "usine-test", type: "Bot" } });
-          if (move === "rate limit") {
+          if (answer === "rate limit") {
+            yield* beforeAnswer;
             const error = GitHubRateLimitError.make({
               operation: "update-item-labels",
               retryAt: DateTime.makeUnsafe((yield* Clock.currentTimeMillis) + 300),
@@ -248,7 +257,9 @@ const fakeGitHub = (move?: "success" | "rate limit") =>
             return yield* error;
           }
           change(now, { remove: mutation.remove });
-          return labels;
+          const swapped = labels;
+          yield* beforeAnswer;
+          return swapped;
         }),
     });
 
@@ -265,6 +276,18 @@ const fakeGitHub = (move?: "success" | "rate limit") =>
       layer: Layer.mergeAll(writer, issues, Layer.succeed(GitHubPolling, github)),
       posts,
       change,
+      /** Changes the labels of the next swaps, and then holds GitHub's answer until `release`. */
+      holdAnswers: Effect.gen(function* () {
+        const changed = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        beforeAnswer = Deferred.succeed(changed, undefined).pipe(
+          Effect.andThen(Deferred.await(release)),
+        );
+        return {
+          changed: Deferred.await(changed).pipe(Effect.timeout("20 seconds")),
+          release: Deferred.succeed(release, undefined),
+        };
+      }),
       changeRequests: () => changeRequests,
       writeFailure: () => writeFailure,
     };
@@ -303,6 +326,9 @@ const itemEntries = (activity: ActivityLog["Service"]) =>
         entries.map(({ event, actor }) => ({ event, actor: Option.getOrNull(actor) })),
       ),
     );
+/** Returns the entries once there are `count`, for one that usine stores in the background. */
+const awaitEntries = (activity: ActivityLog["Service"], count: number) =>
+  awaitCondition(itemEntries(activity), ({ length }) => length >= count);
 /** The entry of `ada`'s move of the item to Ready. */
 const movedByAda = {
   event: { type: "item.moved", details: { fromLane: "Backlog", toLane: "Ready" } },
@@ -528,21 +554,31 @@ describe("Board self-writes", () => {
     }),
   );
 
-  const refusingAppend = Operator.layer.pipe(
-    Layer.updateService(ActivityLog, (log) => ({
-      ...log,
-      append: () =>
-        Effect.fail(EnginePersistenceError.make({ operation: "append activity", cause: "full" })),
-    })),
-  );
+  /** The store refuses GitHub's first answer to a move, and takes the next one. */
+  const refusingAnswerOnce = () =>
+    Operator.layer.pipe(
+      Layer.updateService(BoardMoves, (moves) => {
+        let refused = false;
+        return {
+          ...moves,
+          answer: (...answered) =>
+            Effect.suspend(() => {
+              if (refused) return moves.answer(...answered);
+              refused = true;
+              return Effect.fail(
+                EnginePersistenceError.make({ operation: "answer a move", cause: "full" }),
+              );
+            }),
+        };
+      }),
+    );
 
   it.live.each([
-    ["the store refused its entry", refusingAppend, testAppLayer],
+    ["the store refused GitHub's answer once", refusingAnswerOnce(), testAppLayer],
     ["the log can't read usine's account", Operator.layer, unknownAccount],
-    ["neither works", refusingAppend, unknownAccount],
     [
-      "neither works and the move couldn't read the account",
-      refusingAppend.pipe(Layer.provide(unknownAccount)),
+      "neither the log nor the move can read usine's account",
+      Operator.layer.pipe(Layer.provide(unknownAccount)),
       unknownAccount,
     ],
   ] as const)(
@@ -557,17 +593,14 @@ describe("Board self-writes", () => {
         yield* pollOnce;
         yield* operator.moveBoardItem(moveToReady).pipe(asAda);
         yield* pollOnce;
-        const logged = yield* itemEntries(activity);
+        const logged = yield* awaitEntries(activity, 1);
         assert.deepStrictEqual(logged, [movedByAda]);
       }),
   );
 
   it.live("logs an accepted move and the label that somebody else added again after it", () =>
     Effect.gen(function* () {
-      const { operator, github, activity, pollOnce } = yield* boardFixture(
-        fakeGitHub("success"),
-        refusingAppend,
-      );
+      const { operator, github, activity, pollOnce } = yield* boardFixture(fakeGitHub("success"));
       yield* pollOnce;
       yield* operator.moveBoardItem(moveToReady).pipe(asAda);
       const now = yield* DateTime.now;
@@ -600,6 +633,107 @@ describe("Board self-writes", () => {
       yield* pollOnce;
       const completed = yield* itemEntries(activity);
       assert.deepStrictEqual(completed, [labelsChanged([], ["backlog"], null), partial]);
+    }),
+  );
+
+  it.live("logs a move that a read saw before GitHub's answer", () =>
+    Effect.gen(function* () {
+      const { operator, github, activity, pollOnce } = yield* boardFixture(
+        fakeGitHub("success"),
+        refusingAnswerOnce(),
+      );
+      yield* pollOnce;
+      const { changed, release } = yield* github.holdAnswers;
+      const moving = yield* operator.moveBoardItem(moveToReady).pipe(asAda, Effect.forkScoped);
+      yield* changed;
+      yield* pollOnce;
+      const beforeAnswer = yield* itemEntries(activity);
+      assert.deepStrictEqual(beforeAnswer, []);
+      yield* release;
+      yield* Fiber.join(moving);
+      yield* pollOnce;
+      yield* pollOnce;
+      const logged = yield* awaitEntries(activity, 1);
+      assert.deepStrictEqual(logged, [movedByAda]);
+    }),
+  );
+
+  it.live("logs a move whose labels somebody changed back before the first read", () =>
+    Effect.gen(function* () {
+      const { operator, github, activity, pollOnce } = yield* boardFixture(
+        fakeGitHub("success"),
+        refusingAnswerOnce(),
+      );
+      yield* pollOnce;
+      yield* operator.moveBoardItem(moveToReady).pipe(asAda);
+      const undone = yield* DateTime.now;
+      github.change(undone, { add: ["backlog"], remove: ["ready"] });
+      yield* pollOnce;
+      const logged = yield* awaitEntries(activity, 1);
+      assert.deepStrictEqual(logged, [movedByAda]);
+    }),
+  );
+
+  it.live("logs the label of a refused move that a read saw before GitHub's answer", () =>
+    Effect.gen(function* () {
+      const { operator, github, activity, pollOnce } = yield* boardFixture(
+        fakeGitHub("rate limit"),
+      );
+      yield* pollOnce;
+      const { changed, release } = yield* github.holdAnswers;
+      const moving = yield* operator
+        .moveBoardItem(moveToReady)
+        .pipe(asAda, Effect.flip, Effect.forkScoped);
+      yield* changed;
+      yield* pollOnce;
+      const beforeAnswer = yield* itemEntries(activity);
+      assert.deepStrictEqual(beforeAnswer, []);
+      yield* release;
+      yield* Fiber.join(moving);
+      const logged = yield* itemEntries(activity);
+      assert.deepStrictEqual(logged, [labelsChanged(["ready"], [], usineActor)]);
+    }),
+  );
+
+  const addedReady = labelsChanged(["ready"], [], usineActor);
+  it.live.each([
+    ["a read saw the first move and its undoing", true],
+    ["no read saw the first move", false],
+  ] as const)("logs the label of a refused move after an accepted one, when %s", ([, seen]) =>
+    Effect.gen(function* () {
+      const { operator, github, activity, backoff, pollOnce } = yield* boardFixture(
+        fakeGitHub("success", "rate limit"),
+      );
+      yield* pollOnce;
+      yield* operator.moveBoardItem(moveToReady).pipe(asAda);
+      if (seen) yield* pollOnce;
+      const now = yield* DateTime.now;
+      github.change(DateTime.add(now, { seconds: 3 }), { add: ["backlog"], remove: ["ready"] });
+      if (seen) yield* pollOnce;
+      const before = yield* itemEntries(activity);
+      yield* operator.moveBoardItem(moveToReady).pipe(asAda, Effect.flip);
+      const until = yield* backoff.until;
+      yield* Effect.sleep(until - (yield* Clock.currentTimeMillis) + 10);
+      yield* pollOnce;
+      const logged = yield* itemEntries(activity);
+      assert.deepStrictEqual(logged, [addedReady, ...before]);
+      assert.strictEqual(logged.filter(({ event }) => event.type === "item.moved").length, 1);
+    }),
+  );
+
+  it.live("logs no label of an accepted move when the same move again is refused", () =>
+    Effect.gen(function* () {
+      const { operator, activity, backoff, pollOnce } = yield* boardFixture(
+        fakeGitHub("success", "rate limit"),
+      );
+      yield* pollOnce;
+      yield* operator.moveBoardItem(moveToReady).pipe(asAda);
+      yield* operator.moveBoardItem(moveToReady).pipe(asAda, Effect.flip);
+      const until = yield* backoff.until;
+      yield* Effect.sleep(until - (yield* Clock.currentTimeMillis) + 10);
+      yield* pollOnce;
+      const logged = yield* itemEntries(activity);
+      assert.deepStrictEqual(logged, [movedByAda]);
     }),
   );
 

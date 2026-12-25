@@ -108,7 +108,7 @@ import type {
 import { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
 export { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
 import { type GitHubError, GitHubIdentity } from "@usine/github/identity";
-import { Context, DateTime, Effect, Exit, Layer, Match, Option, Result } from "effect";
+import { Context, DateTime, Effect, Exit, Layer, Match, Option, Result, Schedule } from "effect";
 import { projectedItem, pullRequestSource } from "../board/items.ts";
 import type { ItemEntryCursor, ItemView } from "@usine/api/task";
 import { itemPage } from "./item/projection.ts";
@@ -155,7 +155,6 @@ import type { RunGitHubChangesView } from "@usine/api/run";
 import { TaskReader } from "./task/task.ts";
 import type { TaskSummaryView, TaskView } from "@usine/api/task";
 import type { TaskReadError } from "./errors.ts";
-import { boardMoveEvent } from "../activity/board-move.ts";
 import { readActivityPage } from "./activity/activity.ts";
 import type { ActivityPageView } from "@usine/api/activity";
 import { OperatorDesk } from "./desk/desk.ts";
@@ -577,7 +576,6 @@ const makeOperator = Effect.gen(function* () {
     pools: yield* BillingPools,
   };
   const boardMoves = yield* BoardMoves;
-  const activity = yield* ActivityLog;
   const sources = yield* TriggerSources;
   const backoff = yield* GitHubBackoff;
   const githubChanges = yield* RunGitHubChanges;
@@ -967,47 +965,48 @@ const makeOperator = Effect.gen(function* () {
       // Recorded before the write, so the Run reader never attributes the swap to an Agent.
       const moveId = yield* boardMoves.record(recorded);
       const storeAnswer = Effect.fn("Operator.storeMoveAnswer")(function* (accepted: boolean) {
-        yield* Effect.annotateCurrentSpan({ moveId, item: recorded.itemKey, accepted });
-        yield* boardMoves.answer(moveId, { accepted, at: yield* DateTime.now }).pipe(
+        yield* Effect.annotateCurrentSpan({ moveId, itemKey: recorded.itemKey, accepted });
+        const store = boardMoves.answer(moveId, { accepted, at: yield* DateTime.now });
+        yield* store.pipe(
           Effect.catch((error) =>
             Effect.logWarning(
-              "Could not store GitHub's answer to the Board move; the activity log leaves out its labels",
-              {
-                repository: move.repository,
-                item: move.item,
-                accepted,
-                operation: error.operation,
-              },
+              "Could not store GitHub's answer to the Board move; trying again in the background",
+              { moveId, itemKey: recorded.itemKey, accepted, operation: error.operation },
+            ).pipe(
+              // The activity log waits for the answer. If usine stops first, its next start settles
+              // the move.
+              Effect.andThen(
+                store.pipe(
+                  Effect.tapError(({ operation }) =>
+                    Effect.logWarning("Retrying to store GitHub's answer to the Board move", {
+                      moveId,
+                      operation,
+                    }),
+                  ),
+                  Effect.retry(
+                    Schedule.min([
+                      Schedule.exponential("200 millis"),
+                      Schedule.spaced("30 seconds"),
+                    ]),
+                  ),
+                  Effect.delay("100 millis"),
+                  Effect.forkIn(scope),
+                ),
+              ),
             ),
           ),
         );
       });
       const stream =
         movedItem.stream === pullRequestSource ? pullRequestStreamName : issueStreamName;
-      const logMove = activity
-        .append({
-          ...boardMoveEvent(recorded),
-          repository: Option.some(recorded.repository),
-          itemKey: Option.some(recorded.itemKey),
-        })
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logWarning(
-              "Could not add the Board move to the activity log; the read of its labels adds it",
-              { repository: move.repository, item: move.item, operation: error.operation },
-            ),
-          ),
-        );
       const applied = yield* github.updateLabels(move.repository, move.item, mutation).pipe(
-        // GitHub's answer is stored and an accepted move is logged in this finalizer: after an
-        // interruption during it, a later one no longer sees the answer. The answer comes first, so
-        // the read of the labels can add an entry that this one couldn't.
+        // GitHub's answer is stored in this finalizer, with the activity entries that depend on it:
+        // after an interruption during it, a later one no longer sees the answer.
         // A failed or interrupted request may have applied part of the label
         // swap. Reconcile it without replacing the writer's original outcome.
         // A rate limit on the write also defers the source's next request to GitHub.
         Effect.onExit((exit) =>
           storeAnswer(Exit.isSuccess(exit)).pipe(
-            Effect.andThen(Effect.when(logMove, Effect.succeed(Exit.isSuccess(exit)))),
             Effect.andThen(
               backoff.defer(
                 Option.flatMap(Exit.findErrorOption(exit), (error) =>

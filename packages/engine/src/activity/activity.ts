@@ -80,7 +80,6 @@ export {
   ACTIVITY_RETENTION,
   memberActor,
   mergedOnceKey,
-  movedOnceKey,
   type ActivityCursor,
   type ActivityDraft,
   type ActivityEntry,

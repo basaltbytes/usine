@@ -69,6 +69,11 @@ const failures = Layer.effect(
           persistence,
           Effect.as(client`DROP TRIGGER reject_moment`.pipe(persistence, Effect.asVoid)),
         ),
+      rejectActivityInsert:
+        client`CREATE TRIGGER reject_activity BEFORE INSERT ON usine_activity BEGIN SELECT RAISE(ABORT, 'activity insertion unavailable'); END`.pipe(
+          persistence,
+          Effect.as(client`DROP TRIGGER reject_activity`.pipe(persistence, Effect.asVoid)),
+        ),
       rejectRunUpdate:
         client`CREATE TRIGGER reject_closing BEFORE UPDATE ON usine_runs BEGIN SELECT RAISE(ABORT, 'run update unavailable'); END`.pipe(
           persistence,

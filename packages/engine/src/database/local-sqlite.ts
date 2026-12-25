@@ -33,7 +33,7 @@ import {
 } from "../repository-label-projection/repository-label-projection.ts";
 import { LoopControl } from "../loop-control/loop-control.ts";
 import type { LoopSubscriptions } from "../loop-subscriptions/loop-subscriptions.ts";
-import { BoardMoves } from "../board-moves/board-moves.ts";
+import { boardMoveRecoveryLayer, BoardMoves } from "../board-moves/board-moves.ts";
 import { PullRequestMerges } from "../pull-request-merges/pull-request-merges.ts";
 import { CycleBudgets } from "../cycle-budget/cycle-budget.ts";
 import { layerWithDatabase, type RunEngine } from "../engine/engine.ts";
@@ -162,6 +162,7 @@ export const localSqliteLayer = (instanceDirectory: InstanceDirectory) => {
 };
 
 const activityRetention = activityRetentionLayer.pipe(Layer.provide(ActivityLog.layer));
+const boardMoveRecovery = boardMoveRecoveryLayer.pipe(Layer.provide(BoardMoves.layer));
 
 /**
  * Returns the local engine runtime, including startup recovery and periodic reconciliation.
@@ -205,6 +206,7 @@ export const layer = (
       ),
     ),
     Layer.merge(activityRetention.pipe(Layer.provide(database))),
+    Layer.merge(boardMoveRecovery.pipe(Layer.provide(database))),
     Layer.provide([NodeServices.layer, NodeCrypto.layerDigest]),
   );
 

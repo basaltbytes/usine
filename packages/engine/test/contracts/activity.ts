@@ -28,6 +28,7 @@ import { RetryRequest } from "../../src/engine/retry.ts";
 import { Submission } from "../../src/engine/submission.ts";
 import {
   ItemActivity,
+  noItemChanges,
   ItemContentHash,
   type ItemEvent,
   ItemProjection,
@@ -135,7 +136,9 @@ const itemEvent = (
 });
 /** Tells `events` of every stored change of an item. */
 const eventsOfItems = (events: ReadonlyArray<ItemEvent>) =>
-  Layer.succeed(ItemActivity, { prepare: () => Effect.succeed(() => Effect.succeed(events)) });
+  Layer.succeed(ItemActivity, {
+    prepare: () => Effect.succeed(() => Effect.succeed({ ...noItemChanges, events })),
+  });
 
 export const activityContract = (adapter: PersistenceAdapter) => {
   describe(`${adapter.name} ActivityLog contract`, () => {
