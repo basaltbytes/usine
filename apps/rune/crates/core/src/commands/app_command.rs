@@ -230,6 +230,7 @@ pub enum AppCommand {
         repository: String,
         pull_number: u64,
         head: String,
+        method: String,
     },
     RunAction {
         run_id: String,

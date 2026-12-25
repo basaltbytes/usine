@@ -9,11 +9,11 @@ mod task;
 
 use rune::Tx;
 use usine_rune_core::api::types::{FactoryOverview, ProjectView, SetupIdentityOutcome};
-use usine_rune_core::commands::{AppCommand, BackendEvent, BrowserAuthState, ServerPhase};
+use usine_rune_core::commands::{BackendEvent, BrowserAuthState, ServerPhase};
 
 use crate::ui::live_clock::arm_wake_if_needed;
 
-use super::{AppState, BoardMovePhase, LanePage, Route, SetupRead};
+use super::{AppState, LanePage, Route, SetupRead};
 use server::server_target_changed;
 
 const MAX_LOG_LINES: usize = 400;
@@ -168,31 +168,7 @@ impl AppState {
                 project,
                 item_key,
                 error,
-            } => {
-                if let Some(msg) = error {
-                    if let Some(list) = self.board_ui.moves.get_mut(&project) {
-                        list.retain(|m| m.item_key != item_key);
-                        if list.is_empty() {
-                            self.board_ui.moves.remove(&project);
-                        }
-                    }
-                    self.board_ui
-                        .move_errors
-                        .insert(project.clone(), msg.clone());
-                    self.push_toast(format!("Move item: {msg}"), true);
-                    self.send(AppCommand::SelectProject(project));
-                } else {
-                    self.board_ui.move_errors.remove(&project);
-                    if let Some(list) = self.board_ui.moves.get_mut(&project)
-                        && let Some(mv) = list.iter_mut().find(|m| m.item_key == item_key)
-                    {
-                        mv.phase = BoardMovePhase::Syncing;
-                    }
-                    if let Some(proj) = self.projects.get(&project).cloned() {
-                        self.board_ui.reconcile_moves(&proj, &self.folded_lanes);
-                    }
-                }
-            }
+            } => self.on_board_move_finished(project, item_key, error),
             BackendEvent::TaskLoaded {
                 key,
                 task,
@@ -276,6 +252,11 @@ impl AppState {
                 pull_number,
                 merge,
             } => self.on_merge_check_loaded(repository, pull_number, merge),
+            BackendEvent::MergeCheckFailed {
+                repository,
+                pull_number,
+                error,
+            } => self.on_merge_check_failed(&repository, pull_number, error),
             BackendEvent::MergePullFinished {
                 repository,
                 pull_number,

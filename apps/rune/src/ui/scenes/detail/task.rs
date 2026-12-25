@@ -12,6 +12,9 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::TaskKey;
 use usine_rune_core::walkthrough::{ReviewMark, WalkthroughReviewState};
 
+/// The recorded head of #188, which its merge check also answers for.
+const PULL_HEAD: &str = "a91f4c82d1b20e31";
+
 pub(crate) fn scene_task(state: &mut AppState) {
     seed_ready_base(state);
     state.route = Route::TaskDetail {
@@ -54,7 +57,7 @@ pub(crate) fn scene_task(state: &mut AppState) {
                     conflicting: false,
                     pull_request: Some(TaskPullRequestMeta {
                         base: "main".to_owned(),
-                        head: "feat/sse-tail".to_owned(),
+                        head: PULL_HEAD.to_owned(),
                         checks: Some("Succeeded".to_owned()),
                         review: Some("Succeeded".to_owned()),
                     }),
@@ -149,7 +152,7 @@ pub(crate) fn scene_task(state: &mut AppState) {
         }),
         Some(PullRequestMergeCheckView {
             pull_request: 188,
-            head: Some("a91f4c82d1b20e31".to_owned()),
+            head: Some(PULL_HEAD.to_owned()),
             method: Some("squash".to_owned()),
             can: MergeCan {
                 merge: Can::allowed(),
@@ -192,25 +195,14 @@ pub(crate) fn scene_task_palette(state: &mut AppState) {
 }
 
 pub(crate) fn scene_task_files(state: &mut AppState) {
-    files_at(state, "feat/sse-tail");
-}
-
-pub(crate) fn files_at(state: &mut AppState, head: &str) {
     scene_task(state);
     if let Some(ts) = state.active_task.as_mut() {
-        if let Some(pr) = ts
-            .task
-            .as_mut()
-            .and_then(|task| task.items.iter_mut().find_map(|i| i.pull_request.as_mut()))
-        {
-            pr.head = head.into();
-        }
         ts.active_tab = Some(TaskTab::Files);
         ts.selected_pr_files = Some(188);
         ts.expanded_pr_changes.insert(188);
         let changes = FileChangesView {
             base: "main".to_owned(),
-            head: head.to_owned(),
+            head: PULL_HEAD.to_owned(),
             files: vec![
                 ChangedFileView {
                     path: "src/state/transcript_reducer.rs".to_owned(),
@@ -259,7 +251,7 @@ pub(crate) fn files_at(state: &mut AppState, head: &str) {
                 188,
                 FileChangesScope::PullRequestFiles,
                 "main".to_owned(),
-                head.to_owned(),
+                PULL_HEAD.to_owned(),
             ),
             PrFilesCache {
                 loading: false,
