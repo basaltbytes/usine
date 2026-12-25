@@ -1,4 +1,6 @@
 import { brainAdmissionProblems, supervisorAdmissionProblems } from "../instance/admission.ts";
+import { DecisionBrain } from "@usine/core/agent";
+import { BrainSpec, type Effort } from "@usine/core/agent/brain";
 import { InstanceDirectory } from "@usine/core/instance";
 import {
   Array as Arr,
@@ -12,7 +14,7 @@ import {
   Schema,
 } from "effect";
 import { AgentFile } from "../agent.ts";
-import { UsineConfig } from "../factory.ts";
+import { Settings, UsineConfig } from "../factory.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
 import { LoadedInstance } from "../instance/instance.ts";
 import { loopReferenceFailure, referenceIndex } from "../instance/references.ts";
@@ -22,6 +24,51 @@ import { writeYaml } from "../yaml/writer.ts";
 import { migrateProjects } from "../project/operations.ts";
 import { configurationWarnings } from "./commit.ts";
 import { ConfigurationInvalid, ConfigurationStoreError } from "./model.ts";
+import { sentEffort } from "./upgrade.ts";
+
+/** Logs that the import of `file` replaces `effort` with the `sent` one. */
+const logSentEffort = (file: string, effort: string, sent: string) =>
+  Effect.logWarning(
+    "Imported the effort that earlier versions sent to the harness; write it in the file",
+    { file, effort, sent },
+  );
+
+/** Returns `agent` with the efforts that earlier versions sent to its harness. */
+const withSentEfforts = Effect.fnUntraced(function* (agent: AgentFile) {
+  const replace = <A extends { readonly effort: Effort }>(brain: A) =>
+    Option.match(sentEffort(agent.harness, brain.effort), {
+      onNone: () => Effect.succeed(brain.effort),
+      onSome: (sent) =>
+        logSentEffort(`agents/${agent.name}.md`, brain.effort, sent).pipe(Effect.as(sent)),
+    });
+  return AgentFile.make({
+    ...agent,
+    effort: yield* replace(agent),
+    decision: Option.isNone(agent.decision)
+      ? agent.decision
+      : Option.some(
+          DecisionBrain.make({
+            ...agent.decision.value,
+            effort: yield* replace(agent.decision.value),
+          }),
+        ),
+  });
+});
+
+/** Returns `config` with the supervisor effort that earlier versions sent to its harness. */
+const withSentSupervisorEffort = Effect.fnUntraced(function* (config: UsineConfig) {
+  const { supervisor } = config.settings;
+  const sent = Option.flatMap(supervisor, ({ harness, effort }) => sentEffort(harness, effort));
+  if (Option.isNone(supervisor) || Option.isNone(sent)) return config;
+  yield* logSentEffort("usine.yaml", supervisor.value.effort, sent.value);
+  return UsineConfig.make({
+    ...config,
+    settings: Settings.make({
+      ...config.settings,
+      supervisor: Option.some(BrainSpec.make({ ...supervisor.value, effort: sent.value })),
+    }),
+  });
+});
 
 export {
   checkConfigurationDraft,
@@ -104,6 +151,7 @@ export class ConfigurationFolder extends Context.Service<
               Effect.flatMap((source) =>
                 parser.parseUsineYaml(InstancePath.make("usine.yaml"), source),
               ),
+              Effect.flatMap(withSentSupervisorEffort),
               Effect.result,
             );
             if (Result.isFailure(config)) problems.push(config.failure);
@@ -136,7 +184,9 @@ export class ConfigurationFolder extends Context.Service<
                 }
                 return values;
               });
-            const agents = yield* load<AgentFile>("agents", "error", parser.parseAgentFile);
+            const agents = yield* load("agents", "error", (file, source) =>
+              parser.parseAgentFile(file, source).pipe(Effect.flatMap(withSentEfforts)),
+            );
             const loops =
               Result.isSuccess(config) && config.success.version === 2
                 ? (yield* Effect.forEach(config.success.projects, (project) =>

@@ -1,7 +1,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { InstanceDirectory } from "@usine/core/instance";
-import { Effect, Equal, FileSystem, Layer } from "effect";
+import { Effect, Equal, FileSystem, Layer, Option } from "effect";
 import { LoadedInstance } from "../../src/instance/instance.ts";
 import { INSTANCE_LABELS_MESSAGE } from "../../src/parser.ts";
 import { testParserLayer } from "../support/streams.ts";
@@ -76,4 +76,52 @@ it.effect(
         ),
       ),
     ),
+);
+
+it.effect("imports the efforts that earlier versions sent, and any other effort as written", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const folder = yield* ConfigurationFolder;
+    const directory = yield* fs.makeTempDirectoryScoped();
+    const root = InstanceDirectory.make(directory);
+    const instance = yield* fixture;
+    yield* folder.export(root, instance);
+    const agent = (harness: string, effort: string, decision: string) =>
+      `---\nharness: ${harness}\nmodel: openai/gpt-test\neffort: ${effort}\ndecision: { model: openai/gpt-test, effort: ${decision} }\n---\nWork.\n`;
+    yield* fs.writeFileString(`${root}/agents/claude.md`, agent("claude", "off", "minimal"));
+    yield* fs.writeFileString(`${root}/agents/codex.md`, agent("codex", "off", "persistent"));
+    yield* fs.writeFileString(`${root}/agents/pi.md`, agent("pi", "off", "minimal"));
+    const source = yield* fs.readFileString(`${root}/usine.yaml`);
+    yield* fs.writeFileString(
+      `${root}/usine.yaml`,
+      source.replace(
+        /^settings:$/mu,
+        "settings:\n  supervisor: { harness: claude, model: claude-sonnet-5-5, effort: minimal }",
+      ),
+    );
+    const { agents, config } = yield* folder.load(root);
+    expect(Option.map(config.settings.supervisor, ({ effort }) => effort)).toEqual(
+      Option.some("low"),
+    );
+    expect(
+      agents.map(({ name, effort, decision }) => [
+        name,
+        effort,
+        ...Option.toArray(Option.map(decision, (brain) => brain.effort)),
+      ]),
+    ).toEqual([
+      ["claude", "off", "low"],
+      ["codex", "none", "persistent"],
+      ["developer", "persistent"],
+      ["pi", "off", "minimal"],
+    ]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      ConfigurationFolder.layer.pipe(
+        Layer.provide(testParserLayer),
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
+  ),
 );

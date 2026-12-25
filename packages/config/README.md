@@ -10,7 +10,7 @@ Stores versioned configuration and imports and exports the files of a [usine](ht
 
 - `usine.yaml`: schema version, the managed-repo registry, projects with their lanes and GitHub labels, settings, workers, plugin entries, and operator login.
 - `projects/<project>/loops/*.md`: strict YAML frontmatter and a Markdown prompt. The parser type-checks trigger, approval, and priority conditions and every `{{ CEL expression }}` against the trigger's payload.
-- `agents/*.md`: harness, model, effort, an optional decision brain, and persona. Parsing ignores the `coordinator`, `parent_model`, and `parent_effort` keys of earlier versions, in agent files and in `settings`.
+- `agents/*.md`: harness, model, effort, an optional decision brain, and persona. Parsing ignores the `coordinator`, `parent_model`, and `parent_effort` keys of earlier versions, in agent files and in `settings`. An effort is any text of 1 to 64 characters. Earlier versions translated some efforts for the harness, so the folder loader and, once per database, the SQLite store replace them with the value that the harness received: `minimal` with `low` for Claude Code, and `off` with `none` for Codex and OpenCode, in agents, decision brains, and `settings.supervisor`. The store records that it did so in the `usine_configuration_upgrades` table, so an effort saved later stays as written.
 
 Each worker accepts `paused` (default `false`), which keeps new attempts off the worker while its running attempts finish. Encoding omits `paused: false`, so exports of unpaused workers stay unchanged.
 

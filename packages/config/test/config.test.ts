@@ -1343,6 +1343,26 @@ workers:
     }).pipe(Effect.provide(testParserLayer)),
   );
 
+  it.effect("accepts any effort of 1 to 64 characters in an agent and its decision brain", () =>
+    Effect.gen(function* () {
+      const { parseAgentFile } = yield* ConfigParser;
+      const parse = (effort: string, decision: string) =>
+        parseAgentFile(
+          InstancePath.make("agents/developer.md"),
+          `---\nharness: codex\nmodel: gpt-6.1-sol\neffort: ${effort}\ndecision: { model: gpt-6.1-sol, effort: ${decision} }\n---\nPersona body.`,
+        );
+      const agent = yield* parse("persistent", "'  ultra '");
+      expect(agent.agent.brain.effort).toBe("persistent");
+      expect(Option.map(agent.decision, ({ effort }) => effort)).toEqual(Option.some("ultra"));
+      for (const effort of ["''", "' '", "x".repeat(65)]) {
+        const own = yield* parse(effort, "low").pipe(Effect.flip);
+        expect(own.details?.map(({ path }) => path)).toEqual([["effort"]]);
+        const decision = yield* parse("low", effort).pipe(Effect.flip);
+        expect(decision.details?.map(({ path }) => path)).toEqual([["decision", "effort"]]);
+      }
+    }).pipe(Effect.provide(testParserLayer)),
+  );
+
   it.effect("round-trips named outcomes and rejects malformed ones", () =>
     Effect.gen(function* () {
       const parser = yield* ConfigParser;
@@ -2163,14 +2183,6 @@ describe("InstanceFolder", () => {
       const loaded = yield* folder.load(acceptanceRoot).pipe(Effect.withLogger(logger));
 
       expect(warnings).toContainEqual([
-        "Agent file left out of the roster; Loops that use it are quarantined",
-        {
-          file: "agents/intern.md",
-          stage: "schema",
-          message: loaded.invalidAgents[0]?.error.message,
-        },
-      ]);
-      expect(warnings).toContainEqual([
         "Loop quarantined; it opens no Runs until its file is fixed",
         {
           file: "loops/unknown-agent.md",
@@ -2205,9 +2217,12 @@ describe("InstanceFolder", () => {
       expect(loaded.quarantinedLoops[1]?.error.message).toBe(
         'Unknown agent "ghost": agents/ghost.md is missing or invalid. Fix the agent file, or set agent to an existing agent.',
       );
-      expect(loaded.agents.map(({ name }) => name)).toEqual(["developer", "reviewer"]);
-      expect(loaded.invalidAgents.map(({ file }) => file)).toEqual(["agents/intern.md"]);
-      expect(loaded.invalidAgents[0]?.error.stage).toBe("schema");
+      expect(loaded.agents.map(({ name, effort }) => [name, effort])).toEqual([
+        ["developer", "high"],
+        ["intern", "sometimes"],
+        ["reviewer", "xhigh"],
+      ]);
+      expect(loaded.invalidAgents).toEqual([]);
     }).pipe(Effect.provide(instanceFolderLayer)),
   );
 
