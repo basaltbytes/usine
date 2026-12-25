@@ -125,6 +125,8 @@ export interface RuntimeState {
   keeps?: string;
   /** How `info` answers; by default Podman runs without root. */
   info?: Answer;
+  /** How `ps` answers; by default it lists the containers that the runtime still runs. */
+  list?: Answer;
   image?: Answer;
   pull?: Answer;
   /** How `tar -c` in a sandbox answers; by default it prints `archive` and exits with 0. */
@@ -171,6 +173,7 @@ const runtimeAnswers = (left: ReadonlyArray<string>, relay: RuntimeState, remove
     if (args[0] === "pull") return relay.pull ?? { stdout: "", exitCode: 0 };
     if (args[0] === "info") return relay.info ?? { stdout: "true", exitCode: 0 };
     if (args[0] === "ps") {
+      if (relay.list !== undefined) return relay.list;
       const filter = args.find((arg) => arg.startsWith("label=usine.supervisor.conversation="));
       return {
         stdout: [...containers]

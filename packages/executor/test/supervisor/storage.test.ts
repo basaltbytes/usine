@@ -726,6 +726,43 @@ describe("the supervisor's startup check", () => {
     );
   }
 
+  for (const [cause, broken] of [
+    [
+      "can't list its containers",
+      { list: { stdout: "", stderr: "podman is broken", exitCode: 125 } },
+    ],
+    ["is missing", { missing: true }],
+  ] satisfies ReadonlyArray<[string, Partial<RuntimeState>]>)
+    it.effect(`refuses turns on Docker while Podman ${cause} and still runs a container`, () =>
+      withRoot((root) =>
+        Effect.gen(function* () {
+          const { calls, container, podmanState, sandbox } = yield* switchedRuntime(root, "");
+          Object.assign(podmanState, broken);
+          const unlisted = yield* sandbox.recheck;
+          assert(Option.isSome(unlisted), "the container on Podman can't be verified as removed");
+          assert.include(unlisted.value.message, "earlier supervisor containers on podman;");
+          const refused = yield* sandbox.open(turn).pipe(Effect.scoped, Effect.flip);
+          assert.include(refused.message, "earlier supervisor containers on podman;");
+          assert.isEmpty(turnRuns(calls));
+
+          delete podmanState.list;
+          delete podmanState.missing;
+          const kept = yield* sandbox.recheck;
+          assert(Option.isSome(kept), "Podman lists the container again but can't remove it");
+          delete podmanState.keeps;
+          const before = calls.length;
+          const recovered = yield* sandbox.recheck;
+          assert.deepStrictEqual(recovered, Option.none());
+          assert.deepStrictEqual(removals(calls.slice(before)), [container]);
+          yield* sandbox.open(turn).pipe(Effect.scoped);
+          assert.deepStrictEqual(
+            turnRuns(calls).map(([command]) => command),
+            ["docker"],
+          );
+        }),
+      ),
+    );
+
   it.effect("refuses turns until neither runtime runs a container of an earlier process", () =>
     withRoot((root) =>
       Effect.gen(function* () {
