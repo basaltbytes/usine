@@ -1,5 +1,6 @@
 import { GitMergeIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
+import type { MergeMethod } from "@usine/core/merge";
 import type { CommitSha } from "@usine/core/repository";
 import type { TaskItemView, TaskPageView } from "@usine/api/task";
 import { useId, useState } from "react";
@@ -29,6 +30,8 @@ import {
   mergeHeadMovedDetail,
   mergeHeadMovedWhileConfirming,
   mergeLabel,
+  mergeMethodChangedDetail,
+  mergeMethodChangedWhileConfirming,
   mergeNoHead,
   merging,
 } from "~/features/tasks/strings";
@@ -56,13 +59,26 @@ export const MergeButton = ({ task, item, several, merge }: MergeButtonProps) =>
     />
   );
 
+/** The merge that the member asked to confirm. */
+type Confirmation = {
+  readonly head: CommitSha;
+  readonly method: MergeMethod;
+  /** False once a check stopped supporting the merge, so that a later check can't reopen it. */
+  readonly open: boolean;
+};
+
 type CheckedMergeProps = MergeButtonProps & { readonly head: CommitSha };
 
 /** Asks the server whether it would merge at `head`, and offers the merge only when it would. */
 const CheckedMerge = ({ task, item, head, several, merge }: CheckedMergeProps) => {
   const check = useQuery(mergeCheckQuery(task.repository, item.number, head));
-  // The head that the open confirmation names; a refetch with a new head closes it.
-  const [confirming, setConfirming] = useState<CommitSha | null>(null);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const offered = check.isSuccess && check.data.can.merge.allowed ? check.data.method : null;
+  if (
+    confirmation?.open === true &&
+    (confirmation.head !== head || confirmation.method !== offered)
+  )
+    setConfirmation({ ...confirmation, open: false });
   if (check.isPending)
     return <MergeControl item={item} several={several} merge={merge} note={mergeChecking} />;
   if (check.isError)
@@ -85,34 +101,48 @@ const CheckedMerge = ({ task, item, head, several, merge }: CheckedMergeProps) =
         note={can.merge.allowed ? undefined : can.merge.reason.message}
       />
     );
-  const moved = confirming !== null && confirming !== head;
+  // The dialog keeps what the member read, also while it closes.
+  const shown = confirmation ?? { head, method };
+  const change =
+    shown.head !== head
+      ? { note: mergeHeadMovedWhileConfirming(head), detail: mergeHeadMovedDetail }
+      : shown.method !== method
+        ? { note: mergeMethodChangedWhileConfirming(method), detail: mergeMethodChangedDetail }
+        : undefined;
   return (
     <>
       <MergeControl
         item={item}
         several={several}
         merge={merge}
-        note={moved ? mergeHeadMovedWhileConfirming(head) : undefined}
-        detail={moved ? mergeHeadMovedDetail : undefined}
-        open={() => setConfirming(head)}
+        note={change?.note}
+        detail={change?.detail}
+        open={() => setConfirmation({ head, method, open: true })}
       />
       <AlertDialog
-        open={confirming === head}
-        onOpenChange={(open) => setConfirming(open ? head : null)}
+        open={confirmation?.open ?? false}
+        onOpenChange={(open) => {
+          if (!open) setConfirmation(null);
+        }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{mergeConfirmTitle(item.number)}</AlertDialogTitle>
             <AlertDialogDescription>
-              {mergeConfirmDescription(item.number, item.title, method, head)} {mergeBranchDeleted}
+              {mergeConfirmDescription(item.number, item.title, shown.method, shown.head)}{" "}
+              {mergeBranchDeleted}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{mergeCancel}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                setConfirming(null);
-                merge.mutate({ pullRequest: item.number, head });
+                setConfirmation(null);
+                merge.mutate({
+                  pullRequest: item.number,
+                  head: shown.head,
+                  method: shown.method,
+                });
               }}
             >
               {mergeConfirm}

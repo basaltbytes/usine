@@ -1,6 +1,6 @@
 // @module-tag timing
 import { PullRequestNumber } from "@usine/core/item";
-import { refused } from "@usine/core/can";
+import { allowed, refused } from "@usine/core/can";
 import { Message, MessageCode } from "@usine/core/message";
 import { OperatorLogin } from "@usine/core/operator";
 import { CommitSha } from "@usine/core/repository";
@@ -9,6 +9,7 @@ import { Array as EffectArray } from "effect";
 import { flushSync } from "react-dom";
 import { expect, it } from "vitest";
 import { page } from "vitest/browser";
+import { mergeCheckKey } from "~/features/tasks/queries";
 import { taskQuery } from "~/lib/tasks/queries";
 import { overviewQuery } from "~/lib/overview";
 import { navigationView, taskPageView } from "~/lib/testing/views";
@@ -85,7 +86,13 @@ it("merges an open pull request at the head the page shows, after a confirmation
     await dialog.getByRole("button", { name: "Merge", exact: true }).click();
     await expect
       .poll(() => fake.merges)
-      .toEqual([{ path: `/api/projects/${taskRepository}/pulls/42/merge`, head: prHead }]);
+      .toEqual([
+        {
+          path: `/api/projects/${taskRepository}/pulls/42/merge`,
+          head: prHead,
+          method: "squash",
+        },
+      ]);
     await expect
       .element(taskHeader().getByRole("link", { name: "Pull request #42, merged", exact: true }))
       .toBeVisible();
@@ -112,22 +119,24 @@ it("closes the confirmation when the head moves, and says so", async () => {
 
   const pushed = CommitSha.make("e".repeat(40));
   const task = taskWithChanges();
-  app.queryClient.setQueryData(
-    taskQuery(taskRepository, PullRequestNumber.make(40)).queryKey,
-    taskPageView(
-      TaskView.make({
-        ...task,
-        items: EffectArray.map(task.items, (item) =>
-          item.pullRequest === null
-            ? item
-            : TaskItemView.make({
-                ...item,
-                pullRequest: TaskPullRequestState.make({ ...item.pullRequest, head: pushed }),
-              }),
-        ),
-      }),
-    ),
-  );
+  const moveHead = (head: CommitSha) =>
+    app.queryClient.setQueryData(
+      taskQuery(taskRepository, PullRequestNumber.make(40)).queryKey,
+      taskPageView(
+        TaskView.make({
+          ...task,
+          items: EffectArray.map(task.items, (item) =>
+            item.pullRequest === null
+              ? item
+              : TaskItemView.make({
+                  ...item,
+                  pullRequest: TaskPullRequestState.make({ ...item.pullRequest, head }),
+                }),
+          ),
+        }),
+      ),
+    );
+  moveHead(pushed);
   await expect.element(dialog).not.toBeInTheDocument();
   await expect
     .element(mergeButton())
@@ -136,7 +145,95 @@ it("closes the confirmation when the head moves, and says so", async () => {
   expect(fake.merges).toEqual([]);
 
   await mergeButton().click();
-  await expect.element(page.getByRole("alertdialog")).toMatchTextContent("at eeeeeee");
+  await expect.element(dialog).toMatchTextContent("at eeeeeee");
+
+  // The check of the first head is still cached, so it answers at once.
+  moveHead(prHead);
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect
+    .element(mergeButton())
+    .toHaveAccessibleDescription("Head moved to aaaaaaa while you confirmed");
+});
+
+/** Returns a merge check's refused entry with `code` and `message`. */
+const refusedWith = (code: string, message: string) =>
+  refused(Message.make({ code: MessageCode.make(code), data: {}, message }));
+
+/** Reads the merge checks again, as a refresh of the task does. */
+const checkAgain = () => app.queryClient.invalidateQueries({ queryKey: mergeCheckKey });
+
+it("closes the confirmation when the merge method changes, and then merges with the new one", async () => {
+  fake.tasks.set("40", taskWithChanges());
+  await mount(40);
+  await mergeButton().click();
+  const dialog = page.getByRole("alertdialog");
+  await expect.element(dialog).toMatchTextContent("squashed into one commit");
+
+  fake.mergeMethod = "rebase";
+  await checkAgain();
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect
+    .element(mergeButton())
+    .toHaveAccessibleDescription("Merge method changed to rebase while you confirmed");
+
+  // The first method coming back doesn't reopen a confirmation that closed.
+  fake.mergeMethod = "squash";
+  await checkAgain();
+  await expect.element(mergeButton()).not.toHaveAccessibleDescription();
+  await expect.element(dialog).not.toBeInTheDocument();
+
+  fake.mergeMethod = "rebase";
+  await checkAgain();
+  await mergeButton().click();
+  await expect.element(dialog).toMatchTextContent("rebased onto the base branch");
+  expect(fake.merges).toEqual([]);
+  await dialog.getByRole("button", { name: "Merge", exact: true }).click();
+  await expect
+    .poll(() => fake.merges)
+    .toEqual([
+      { path: `/api/projects/${taskRepository}/pulls/42/merge`, head: prHead, method: "rebase" },
+    ]);
+});
+
+it("keeps the confirmation closed when a check refuses the merge and a later one allows it", async () => {
+  fake.tasks.set("40", taskWithChanges());
+  await mount(40);
+  await mergeButton().click();
+  const dialog = page.getByRole("alertdialog");
+  await expect.element(dialog).toBeVisible();
+
+  fake.mergeCan = refusedWith("merge.checks_failed", "A check on the head failed.");
+  await checkAgain();
+  await expect.element(dialog).not.toBeInTheDocument();
+
+  fake.mergeCan = allowed;
+  await checkAgain();
+  await expect.element(mergeButton()).toBeEnabled();
+  await expect.element(dialog).not.toBeInTheDocument();
+});
+
+it("shows the server's sentence when it refuses the confirmed method", async () => {
+  fake.tasks.set("40", taskWithChanges());
+  await mount(40);
+  await mergeButton().click();
+  const message =
+    "The merge method changed from squash to rebase. Check the merge again before you confirm it.";
+  fake.mergeRejection = {
+    code: "merge.method_changed",
+    data: { expected: "squash", actual: "rebase" },
+    message,
+  };
+  fake.mergeMethod = "rebase";
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByRole("button", { name: "Merge", exact: true }).click();
+  await expect.element(page.getByText(message)).toBeVisible();
+  expect(fake.merges).toHaveLength(1);
+
+  // The refusal reads the check again, so the next confirmation names the new method.
+  await expect.poll(() => fake.mergeChecks).toHaveLength(2);
+  await expect.element(mergeButton()).toBeEnabled();
+  await mergeButton().click();
+  await expect.element(dialog).toMatchTextContent("rebased onto the base branch");
 });
 
 it("shows why a merge failed", async () => {
@@ -153,10 +250,6 @@ it("shows why a merge failed", async () => {
   await expect.element(page.getByText("A check on the head failed.")).toBeVisible();
   await expect.element(mergeButton()).toBeVisible();
 });
-
-/** Returns a merge check's refused entry with `code` and `message`. */
-const refusedWith = (code: string, message: string) =>
-  refused(Message.make({ code: MessageCode.make(code), data: {}, message }));
 
 it.each([
   { code: "merge.head_moved", message: "The head moved from eeeeeee to fffffff." },
