@@ -124,6 +124,9 @@ impl RuntimeActor {
         if edits.presence {
             self.emit_presence();
         }
+        if edits.harnesses {
+            self.computers.mark_stale();
+        }
         if edits.update_channel {
             self.start_updater();
         }

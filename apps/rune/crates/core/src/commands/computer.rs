@@ -1,0 +1,106 @@
+//! What the app knows about this computer, which can run the member's conversations, and what the
+//! member asks of it.
+
+use std::path::PathBuf;
+
+use crate::api::types::{BrainSpec, HarnessReport};
+use crate::config::{ComputerSettings, Harnesses};
+use crate::server::LinkEndReason;
+
+/// The link of this computer to the instance of the open connection.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum LinkState {
+    #[default]
+    Off,
+    Starting,
+    Connected,
+    /// The link closed, and opens again by itself.
+    Disconnected,
+    /// The link ended for good.
+    Ended {
+        reason: LinkEndReason,
+        message: String,
+    },
+    /// `usine computer` can't run. The app tries again.
+    Failed(String),
+}
+
+/// What the last check of the agents on this computer found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AgentCheck {
+    pub running: bool,
+    /// `None` before the first check.
+    pub reports: Option<Vec<HarnessReport>>,
+    pub error: Option<String>,
+}
+
+/// Why the last sign-in of an agent failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignInError {
+    pub harness: String,
+    pub message: String,
+}
+
+/// This computer, as the open connection sees it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ThisComputer {
+    /// The saved remote connection that the settings are for, or `None` when there is none.
+    pub connection_id: Option<String>,
+    /// The ID of this computer on every instance.
+    pub id: String,
+    pub default_name: String,
+    pub settings: ComputerSettings,
+    pub harnesses: Harnesses,
+    pub check: AgentCheck,
+    /// The agent whose sign-in waits for the member.
+    pub signing_in: Option<String>,
+    pub sign_in_error: Option<SignInError>,
+    pub link: LinkState,
+    /// The turns that are open on this computer, for every connection.
+    pub open_turns: u64,
+}
+
+impl ThisComputer {
+    pub fn name(&self) -> &str {
+        self.settings.name.as_deref().unwrap_or(&self.default_name)
+    }
+
+    pub fn reports(&self) -> &[HarnessReport] {
+        self.check.reports.as_deref().unwrap_or_default()
+    }
+
+    /// Returns whether an agent here can run a turn, as the last check found.
+    pub fn is_signed_in(&self) -> bool {
+        self.reports().iter().any(HarnessReport::can_run)
+    }
+}
+
+/// A change to this computer, which the app makes without the instance.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ComputerCommand {
+    /// Checks the agents. Without `again`, only when no check ran yet.
+    Check {
+        again: bool,
+    },
+    /// Turns running the member's conversations on this computer on or off.
+    SetEnabled(bool),
+    /// Renames this computer. A blank name is the host name.
+    SetName(String),
+    /// Sets the binary of an agent, or goes back to the one on `PATH`.
+    SetPath {
+        harness: String,
+        path: Option<PathBuf>,
+    },
+    /// Sets the agent, model, and effort of new conversations.
+    SetDefaults(BrainSpec),
+    /// Notes that the member answered the offer to use this computer.
+    DeclineOffer,
+    SignIn {
+        harness: String,
+    },
+    CancelSignIn,
+    /// Removes one of the member's computers from the instance.
+    Remove {
+        id: String,
+    },
+}

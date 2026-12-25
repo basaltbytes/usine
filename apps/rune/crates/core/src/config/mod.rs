@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use crate::version_gate::{CLIENT_VERSION, UpdateChannel, default_update_channel};
 
+mod computer;
 mod connections;
 mod file;
 mod reader;
@@ -22,6 +23,8 @@ pub use reader::{DisclosureState, ReaderBookmark, ReaderMemory, ReadingAnchor};
 mod server_discovery;
 
 pub use crate::env::{REMOTE_TOKEN_ENV, SERVER_ENTRY_ENV};
+pub(crate) use computer::clean_computer_name;
+pub use computer::{ComputerSettings, HarnessSettings, Harnesses, default_computer_name};
 pub use connections::{ConnectionKind, SavedConnection, normalize_origin};
 pub(crate) use connections::{new_connection_id, same_origin};
 pub(crate) use file::{ConfigFile, MovedConnection, SaveError};
@@ -387,6 +390,8 @@ pub struct PersistedConfig {
     pub update_channel: Option<UpdateChannel>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app_badge: Option<bool>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub harnesses: Harnesses,
     #[serde(skip)]
     pub operator: OperatorConfig,
 }

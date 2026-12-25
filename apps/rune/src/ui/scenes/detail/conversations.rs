@@ -151,6 +151,7 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
         anchor: None,
         created_by: "operator".to_owned(),
         created_at: "2026-12-08T21:20:00Z".to_owned(),
+        place: Default::default(),
     };
     let conv_2 = ConversationRecord {
         id: "conv-2".to_owned(),
@@ -159,6 +160,7 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
         anchor: None,
         created_by: "operator".to_owned(),
         created_at: "2026-12-08T19:40:00Z".to_owned(),
+        place: Default::default(),
     };
 
     let conv_2_live_turn = TurnView {
@@ -173,6 +175,8 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
         queued_at: "2026-12-08T19:45:00Z".to_owned(),
         state: json!({ "_tag": "Running", "startedAt": "2026-12-08T19:45:02Z" }),
         notice: None,
+        place: Default::default(),
+        ran_on: None,
     };
 
     state.conversations = vec![
@@ -439,6 +443,8 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
                     "endedAt": "2026-12-08T21:20:14Z"
                 }),
                 notice: None,
+                place: Default::default(),
+                ran_on: None,
             },
             TurnView {
                 id: "turn-2".to_owned(),
@@ -455,6 +461,8 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
                     "startedAt": "2026-12-08T21:43:52Z"
                 }),
                 notice: None,
+                place: Default::default(),
+                ran_on: None,
             },
         ],
         requests: vec![

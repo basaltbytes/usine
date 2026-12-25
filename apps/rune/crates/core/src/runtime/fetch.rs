@@ -41,6 +41,8 @@ impl ReadGeneration {
 /// Internal notifications sent from async fetch/SSE/timer tasks back to the runtime actor.
 #[derive(Debug)]
 pub(crate) enum InternalEvent {
+    /// Independent of the server, so it belongs to no generation.
+    Computer(crate::runtime::computer::ComputerEvent),
     SseNotice {
         generation: u64,
         notice: ChangeNotice,
@@ -453,7 +455,8 @@ impl ActiveView {
             RefreshSlot::FlowProject(project) => {
                 self.loops_open && self.project.as_deref() == Some(project.as_str())
             }
-            RefreshSlot::ConversationStatus
+            RefreshSlot::Computers
+            | RefreshSlot::ConversationStatus
             | RefreshSlot::Conversations
             | RefreshSlot::UnreadConversations => true,
             RefreshSlot::ActiveConversation => self.conversation_id.is_some(),
@@ -590,6 +593,20 @@ impl FetchCtx {
             }
         }
         true
+    }
+
+    pub async fn fetch_computers(&self) -> bool {
+        let result = self.client.computers().await;
+        if let Err(err) = &result {
+            self.observe_api_error(err);
+            debug!(error = %err, "Failed to fetch /api/computers");
+        }
+        let loaded = result.is_ok();
+        self.emit(BackendEvent::ComputersLoaded(result.map_err(|err| {
+            // An instance from before computers has no such operation.
+            ReadError::from_status(&err, 404)
+        })));
+        loaded
     }
 
     pub async fn fetch_unread(&self) -> bool {

@@ -8,6 +8,7 @@ impl RuntimeActor {
     ) -> bool {
         let current = self.current_gen();
         match event {
+            InternalEvent::Computer(event) => self.on_computer_event(event),
             InternalEvent::SseNotice { generation, notice } if generation == current => {
                 self.handle_change_notice(notice);
             }

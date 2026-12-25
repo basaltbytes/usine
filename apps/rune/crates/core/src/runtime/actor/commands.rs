@@ -790,6 +790,7 @@ impl RuntimeActor {
                     });
                 }
             }
+            AppCommand::Computer(command) => self.handle_computer_command(command),
             mutation => self.dispatch_mutation(mutation),
         }
         true

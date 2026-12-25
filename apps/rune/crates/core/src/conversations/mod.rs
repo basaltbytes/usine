@@ -1,5 +1,6 @@
 //! Pure supervisor conversation timeline builder and permission-request formatting engine.
 
+pub mod computers;
 pub mod requests;
 #[cfg(test)]
 mod tests;

@@ -180,6 +180,7 @@ async fn creating_a_task_review_leaves_the_selected_conversation_open() {
     let plan = ctx
         .execute_mutation(
             AppCommand::CreateConversation {
+                place: None,
                 project: Some("core".into()),
                 title: Some("Review".into()),
                 anchor: Some(ConversationAnchorPayload::task_review("acme/core", 142)),
@@ -221,6 +222,7 @@ async fn rejected_task_review_reply_reports_the_error_to_its_question() {
     mutation_context(&url, sink.clone())
         .execute_mutation(
             AppCommand::SendConversationMessage {
+                place: None,
                 conversation_id: "review".into(),
                 body: "Why?".into(),
                 uploads: Default::default(),

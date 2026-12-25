@@ -36,6 +36,7 @@ fn conversation(id: &str, title: &str, project: Option<&str>, at: &str) -> Conve
             anchor: None,
             created_by: "operator".to_owned(),
             created_at: at.to_owned(),
+            place: Default::default(),
         },
         last_turn: None,
         last_message: 1,

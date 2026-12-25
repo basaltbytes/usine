@@ -105,6 +105,7 @@ async fn saved_session_starts_all_initial_reads_before_overview_or_auth_info_ret
             "/api/configuration/capabilities",
             "/api/operations",
             "/api/agents",
+            "/api/computers",
             "/api/conversations/status",
             "/api/conversations",
             "/api/conversations/unread",

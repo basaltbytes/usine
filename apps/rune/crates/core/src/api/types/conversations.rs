@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Attachment, AuthMember, Message};
+use super::{Attachment, AuthMember, Message, Place, RanOn};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ConversationStatusView {
@@ -50,6 +50,9 @@ pub struct ConversationRecord {
     pub anchor: Option<Value>,
     pub created_by: String,
     pub created_at: String,
+    /// Where the conversation's next turns run.
+    #[serde(default)]
+    pub place: Place,
 }
 
 impl ConversationRecord {
@@ -356,6 +359,12 @@ pub struct TurnView {
     /// The sentence shown above the turn, such as that the supervisor started a new session.
     #[serde(default)]
     pub notice: Option<Message>,
+    /// Where the turn runs.
+    #[serde(default)]
+    pub place: Place,
+    /// `None` before the turn starts, and in records from before places.
+    #[serde(default)]
+    pub ran_on: Option<RanOn>,
 }
 
 impl TurnView {

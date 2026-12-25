@@ -1,5 +1,6 @@
 //! Managed local `@usine/server` child process lifecycle, log streaming, and crash supervision.
 
+mod computer;
 mod logs;
 mod supervise;
 #[cfg(test)]
@@ -26,6 +27,8 @@ use crate::server::logs::{
 };
 use crate::shell_env::{EnvError, resolve_node_binary};
 
+pub use computer::LinkEndReason;
+pub(crate) use computer::{CommandEnd, ComputerReport, LinkTarget, UsineCli};
 pub use logs::{LOG_RING_CAPACITY, MAX_LOG_FILE_BYTES, sanitize_log_line};
 pub use supervise::{
     CrashDecision, CrashWindow, DEFAULT_CRASH_WINDOW, DEFAULT_MAX_CRASHES, stop_child_gracefully,

@@ -124,7 +124,11 @@ impl RuntimeActor {
         }
     }
 
-    fn token_for(&self, id: &str, origin: &str) -> Result<Option<String>, SecretStoreError> {
+    pub(super) fn token_for(
+        &self,
+        id: &str,
+        origin: &str,
+    ) -> Result<Option<String>, SecretStoreError> {
         let stored = self.stored_token(id)?;
         let issued_here = |stored: &StoredToken| same_origin(&stored.origin, origin);
         if stored.as_ref().is_some_and(|stored| !issued_here(stored)) {
@@ -146,6 +150,7 @@ impl RuntimeActor {
     }
 
     fn delete_token(&self, id: &str) {
+        self.computers.mark_stale();
         if let Err(err) = self.with_store(|store| store.delete(&key(id))) {
             warn!(connection_id = %id, error = %err, "Failed to delete remote token from secret store");
         }

@@ -231,6 +231,7 @@ impl RuntimeActor {
         self.dispatch_refresh_slot(RefreshSlot::PluginOperations, SlotOptions::default());
         self.dispatch_refresh_slot(RefreshSlot::Agents, SlotOptions::default());
         self.dispatch_refresh_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
+        self.dispatch_refresh_slot(RefreshSlot::Computers, SlotOptions::default());
         self.refresh_conversations();
     }
 
@@ -457,6 +458,7 @@ impl RuntimeActor {
                 RefreshSlot::FlowProject(project) => {
                     ctx.fetch_flow_project(project).await;
                 }
+                RefreshSlot::Computers => success = ctx.fetch_computers().await,
                 RefreshSlot::ConversationStatus => {
                     success = ctx.fetch_conversation_status().await;
                 }
@@ -577,6 +579,7 @@ impl RefreshBatch {
             Attention,
             PluginOperations,
             Agents,
+            Computers,
             ConversationStatus,
             Conversations,
             UnreadConversations,

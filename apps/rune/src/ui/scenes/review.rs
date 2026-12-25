@@ -78,6 +78,7 @@ pub(crate) fn conversation(body: &str) -> ConversationView {
             anchor: Some(json!({"kind":"task-review","reference":"acme/core#142"})),
             created_by: "operator".into(),
             created_at: TIME.into(),
+            place: Default::default(),
         },
         turns: vec![TurnView {
             id: "turn-1".into(),
@@ -91,6 +92,8 @@ pub(crate) fn conversation(body: &str) -> ConversationView {
             queued_at: TIME.into(),
             state: json!({"_tag":"Succeeded","startedAt":TIME,"endedAt":TIME}),
             notice: None,
+            place: Default::default(),
+            ran_on: None,
         }],
         messages: vec![message(1, "member", body), message(2, "supervisor", ANSWER)],
         requests: Vec::new(),

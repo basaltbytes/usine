@@ -2,6 +2,7 @@
 
 mod actor;
 mod browser_auth;
+mod computer;
 mod connections;
 mod fetch;
 mod freshness;
@@ -49,6 +50,8 @@ pub(crate) struct ActorStartConfig {
     #[cfg(test)]
     pub preconnected_local: Option<(String, String)>,
     #[cfg(test)]
+    pub computer_cli: Option<crate::server::UsineCli>,
+    #[cfg(test)]
     pub updater_override: Option<updates::UpdaterTestOverride>,
 }
 
@@ -70,6 +73,8 @@ impl ActorStartConfig {
             headless: false,
             #[cfg(test)]
             preconnected_local: None,
+            #[cfg(test)]
+            computer_cli: None,
             #[cfg(test)]
             updater_override: None,
         }

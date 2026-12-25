@@ -7,7 +7,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{MessageBody, PermissionGrant, Uploads};
+use super::{MessageBody, PermissionGrant, PlaceChoice, Uploads};
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -207,6 +207,9 @@ pub struct SendMessageRequest {
     pub format: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reply: Option<ReplyFormatPayload>,
+    /// Where this message's turn and the later ones run. Without it, the place stays.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<PlaceChoice>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -389,6 +392,7 @@ mod tests {
                 body: MessageBody::Text("Hello".to_owned()),
                 format: None,
                 reply: None,
+                place: None,
             },
         };
         let encoded = serde_json::to_string(&minimal).expect("serialize");
@@ -397,6 +401,7 @@ mod tests {
         assert!(!encoded.contains("title"));
         assert!(!encoded.contains("format"));
         assert!(!encoded.contains("reply"));
+        assert!(!encoded.contains("place"));
 
         let full = CreateConversationRequest {
             scope: ConversationScopePayload::Project {
@@ -414,10 +419,21 @@ mod tests {
                 reply: Some(ReplyFormatPayload {
                     format: "markdown".to_owned(),
                 }),
+                place: Some(PlaceChoice::Computer {
+                    computer: "laptop".to_owned(),
+                    brain: crate::api::types::BrainSpec {
+                        harness: "claude".to_owned(),
+                        model: "opus".to_owned(),
+                        effort: "high".to_owned(),
+                    },
+                }),
             },
         };
         let encoded_full = serde_json::to_string(&full).expect("serialize full");
         assert!(encoded_full.contains(r#""anchor":{"kind":"run","reference":"run-1"}"#));
         assert!(encoded_full.contains(r#""reply":{"format":"markdown"}"#));
+        assert!(encoded_full.contains(
+            r#""place":{"_tag":"Computer","computer":"laptop","brain":{"harness":"claude","model":"opus","effort":"high"}}"#
+        ));
     }
 }
