@@ -5,9 +5,8 @@ import * as AttemptChannel from "@usine/core/attempt/channel";
 import { WorkerName } from "@usine/core/worker";
 import { DateTime, Effect, Equal, Exit, Option, References, Result } from "effect";
 
-import { AttemptReport, StoredRequest } from "../../src/attempt-runtime.ts";
+import { AttemptReport } from "../../src/attempt-runtime.ts";
 import {
-  AttemptJournal,
   ChildProgress,
   ContinuationsSaved,
   ReceiptsSaved,
@@ -40,13 +39,13 @@ import {
   Transition,
   UsageSaved,
 } from "../../src/coordinator/journal.ts";
-import { attemptRequest } from "../support.ts";
-import type { FailingJournalFixture, JournalAdapter, JournalFixture } from "./adapter.ts";
-
-const storedRequest = (attemptId: string, cwd = "/workspace/usine") => {
-  const { spec, worker } = attemptRequest(attemptId);
-  return StoredRequest.make({ spec, worker, cwd });
-};
+import {
+  type FailingJournalFixture,
+  type JournalAdapter,
+  journal,
+  storedRequest,
+  using,
+} from "./adapter.ts";
 
 const envelope = (attemptId: AttemptId, sequence: number) =>
   AttemptChannel.OutboundEnvelope.make({
@@ -86,9 +85,6 @@ const step = (
   });
 
 const revision = JournalRevision.make;
-const using = <A, E>(fixture: JournalFixture, work: Effect.Effect<A, E, AttemptJournal>) =>
-  work.pipe(Effect.provide(fixture.open));
-const journal = Effect.service(AttemptJournal);
 const dies = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.exit, Effect.map(Exit.hasDies));
 

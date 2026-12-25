@@ -4,19 +4,7 @@ import { IssueNumber } from "@usine/core/item";
 import { StepCompletion, StepResult } from "@usine/core/step/result";
 import { Duration, Effect, Option, Schema } from "effect";
 
-import { StoredRequest } from "../../src/attempt-runtime.ts";
-import { AttemptJournal } from "../../src/coordinator/journal.ts";
-import { attemptRequest } from "../support.ts";
-import type { JournalAdapter, JournalFixture } from "./adapter.ts";
-
-const storedRequest = (attemptId: string) => {
-  const { spec, worker, cwd } = attemptRequest(attemptId);
-  return StoredRequest.make({ spec, worker, cwd });
-};
-
-const using = <A, E>(fixture: JournalFixture, work: Effect.Effect<A, E, AttemptJournal>) =>
-  work.pipe(Effect.provide(fixture.open));
-const journal = Effect.service(AttemptJournal);
+import { type JournalAdapter, journal, storedRequest, using } from "./adapter.ts";
 
 /** Registers the contract of what harvesting a finished Attempt stores, for `adapter`. */
 export const harvestedOutcomeContract = (adapter: JournalAdapter) =>

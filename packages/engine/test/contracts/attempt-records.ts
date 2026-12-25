@@ -4,7 +4,7 @@ import {
   MemoryKilledProcess,
   OutOfMemoryKills,
 } from "@usine/core/attempt";
-import { AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
+import { AgentFailure, failureAfterIssues, InfraFailure } from "@usine/core/attempt/failure";
 import {
   type AttemptSalvage,
   SalvagePartlyPushed,
@@ -15,12 +15,12 @@ import {
 } from "@usine/core/attempt/salvage";
 import { BranchNotAtHead, unpushedBranchFailure } from "@usine/core/ci";
 import { DedupKey, Event, EventId } from "@usine/core/event";
-import { ItemKey } from "@usine/core/item";
+import { IssueNumber, ItemKey } from "@usine/core/item";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepResult } from "@usine/core/step/result";
 import { ContainerId, ContainerMemoryMib, WorkerName } from "@usine/core/worker";
-import { Effect, Option, Result } from "effect";
+import { Effect, Option, Predicate, Result } from "effect";
 
 import { plainRetry } from "../../src/engine/retry.ts";
 import { Submission } from "../../src/engine/submission.ts";
@@ -34,6 +34,16 @@ const chromiumKilled = ContainerOutOfMemoryKills.make({
   processes: [MemoryKilledProcess.make({ command: "chromium", pid: 1234 })],
   memoryMib: ContainerMemoryMib.make(6940),
 });
+
+/** The failure of a session that ended without pushing its branch `issue-42`. */
+const unpushedBranch = unpushedBranchFailure(
+  BranchNotAtHead.make({
+    branch: "issue-42",
+    branchHead: Option.none(),
+    head: CommitSha.make("d".repeat(40)),
+  }),
+  { number: 42 },
+);
 
 export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
   describe(`${adapter.name} RunStore attempt records contract`, () => {
@@ -282,15 +292,8 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
             const runId = RunId.make("unpushed-branch");
             yield* store.recordAndClaim(lifecycleSubmission, runId);
             const message = "The agent session ended without pushing its branch.";
-            const unpushed = unpushedBranchFailure(
-              BranchNotAtHead.make({
-                branch: "issue-42",
-                branchHead: Option.none(),
-                head: CommitSha.make("d".repeat(40)),
-              }),
-              { number: 42 },
-            );
-            assert(Option.isSome(unpushed));
+            assert(Option.isSome(unpushedBranch));
+            const unpushed = unpushedBranch.value;
             const salvage = SalvagePushed.make({
               ref: SalvageRef.make("usine/salvage/unpushed-branch/1"),
               commit: CommitSha.make("d".repeat(40)),
@@ -317,7 +320,7 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
               }
               const decision = yield* store.finishAttempt(
                 attempt,
-                Result.fail(unpushed.value),
+                Result.fail(unpushed),
                 "UnlessUnmatched",
                 noGreenLabels,
               );
@@ -341,6 +344,52 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
             });
           }),
         ),
+    );
+    it.live("adds a memory kill to an unpushed branch without losing its reported issues", () =>
+      Effect.gen(function* () {
+        const fixture = yield* adapter.fixture;
+        const runId = RunId.make("unpushed-after-issues");
+        assert(Option.isSome(unpushedBranch));
+        const unpushed = unpushedBranch.value;
+        yield* Effect.gen(function* () {
+          const store = yield* RunStore;
+          yield* store.recordAndClaim(lifecycleSubmission, runId);
+          const started = yield* store.beginAttempt(
+            runId,
+            WorkerName.make("local"),
+            "local",
+            Option.none(),
+          );
+          assert(started._tag === "AttemptStarted");
+          const { attempt } = started.execution;
+          yield* store.recordOutOfMemory(attempt.id, chromiumKilled);
+          const failure = yield* failureAfterIssues(attempt.id, unpushed, [IssueNumber.make(7)]);
+          const decision = yield* store.finishAttempt(
+            attempt,
+            Result.fail(failure),
+            "UnlessUnmatched",
+            noGreenLabels,
+          );
+          assert.strictEqual(decision._tag, "RunFailed", "a retry could open the issue twice");
+        }).pipe(Effect.provide(fixture.open));
+        const reopened = yield* RunStore.pipe(
+          Effect.flatMap((store) => store.snapshot(runId)),
+          Effect.provide(fixture.open),
+        );
+        const recorded = reopened.attempts.at(-1)?.outcome;
+        assert(recorded !== undefined && Option.isSome(recorded));
+        assert(recorded.value._tag === "Failed");
+        assert(recorded.value.failure._tag === "InfraFailure");
+        const { message, cause, reportedIssues, branchUnpushed } = recorded.value.failure;
+        assert.include(message, "The attempt reported #7.");
+        assert.include(message, "A process was killed for memory (chromium, limit 6,940 MiB).");
+        assert.deepStrictEqual(
+          { reportedIssues, branchUnpushed },
+          { reportedIssues: Option.some([IssueNumber.make(7)]), branchUnpushed: true },
+        );
+        assert(Predicate.hasProperty(cause, "branch"), "the failure keeps its cause");
+        assert.strictEqual(cause.branch, "issue-42");
+      }).pipe(Effect.scoped),
     );
     it.live.each([
       InfraFailure.make({ message: "The worker is unreachable", cause: "" }),
