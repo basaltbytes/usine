@@ -53,8 +53,6 @@ Set `max_background_wait_minutes` to cap that wait. When the limit expires while
 
 When a Claude subscription hits its usage limit on an account with usage credits enabled, Claude Code bills subsequent requests to credits. By default (`allow_usage_credits: false`), usine closes the child on the first credit-billed report and enters a capacity-group wait until the plan window resets (see [Provider capacity waits](/guides/retry-a-run/#provider-capacity-waits)). Set `allow_usage_credits: true` to let Claude Code attempts continue on usage credits. This setting applies to attempts only, not the supervisor.
 
-Supported reasoning effort values are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`, depending on the selected harness and model (see [Agents](/reference/configuration/agents/#agent)).
-
 ### Output retention
 
 A step output can hold source code: a walkthrough carries the old and new contents of every changed file. Without `output_retention_days`, usine keeps the content of every output. With it, usine deletes, at startup and every hour, the content of each output whose issue or pull request closed or merged more than that many days ago, whatever the outcome of the attempt that stored it. The close time is the time of the merge, or of the close. For a pull request closed without merging, it is the time of the pull request's last change that polling stored, which is the close or later. usine never deletes the content of an output of an open item, of an item that polling never stored, or of a schedule run.
@@ -74,7 +72,7 @@ The supervisor observes and operates the factory for a member and inspects repos
 | --- | --- | --- | --- |
 | `harness` | `claude`, `codex`, or `pi` | required | Harness that runs supervisor turns. |
 | `model` | string | required | Model ID for the selected harness. |
-| `effort` | effort | required | Reasoning effort for supervisor turns. |
+| `effort` | effort | required | Reasoning effort for supervisor turns, as text that usine passes to the harness. See [Reasoning effort](/reference/configuration/agents/#reasoning-effort). |
 
 ```yaml
 version: 2

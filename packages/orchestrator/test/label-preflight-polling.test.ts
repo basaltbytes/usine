@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { GitHubLabelName } from "@usine/core/label";
 import { RepositoryName } from "@usine/core/repository";
@@ -39,7 +39,7 @@ const agent = AgentFile.make({
   name: AgentName.make("developer"),
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-sol"),
-  effort: "high",
+  effort: Effort.make("high"),
   persona: AgentPersona.make("Implement the issue."),
 });
 const loop = LoopFile.make({

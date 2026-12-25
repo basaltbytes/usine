@@ -4,7 +4,7 @@ The documentation site uses [Astro Starlight](https://starlight.astro.build) wit
 
 Give coding agents [llms.txt](https://docs.usine.dev/llms.txt) for a page index and links to the full and abridged documentation.
 
-The desktop guide covers [Windows installation and updates](src/content/docs/guides/use-the-desktop-app.md#windows), [refresh status and read errors](src/content/docs/guides/use-the-desktop-app.md#check-when-a-page-last-updated), [questions about diff lines](src/content/docs/guides/use-the-desktop-app.md#ask-about-lines-in-a-diff), [syntax highlighting in walkthroughs](src/content/docs/guides/use-the-desktop-app.md#review-a-task), [page tabs and view switches](src/content/docs/guides/use-the-desktop-app.md#find-page-actions), [repository status and board lanes](src/content/docs/guides/use-the-desktop-app.md#manage-project-repositories-and-lanes), [board issue creation](src/content/docs/guides/use-the-desktop-app.md#create-a-github-issue), supervisor permission requests, waiting answers, and server upgrade checks.
+The desktop guide covers [Windows installation and updates](src/content/docs/guides/use-the-desktop-app.md#windows), [refresh status and read errors](src/content/docs/guides/use-the-desktop-app.md#check-when-a-page-last-updated), [comments on diff lines](src/content/docs/guides/use-the-desktop-app.md#comment-on-lines-of-a-diff), [syntax highlighting in walkthroughs](src/content/docs/guides/use-the-desktop-app.md#review-a-task), [page tabs and view switches](src/content/docs/guides/use-the-desktop-app.md#find-page-actions), [repository status and board lanes](src/content/docs/guides/use-the-desktop-app.md#manage-project-repositories-and-lanes), [board issue creation](src/content/docs/guides/use-the-desktop-app.md#create-a-github-issue), supervisor permission requests, waiting answers, and server upgrade checks.
 
 The [desktop guide](src/content/docs/guides/use-the-desktop-app.md#edit-configuration) explains how to edit loop source, view revisions, and delete a loop in Flow. The [loop reference](src/content/docs/reference/configuration/loops.md) describes cycle refunds. The [background work settings](src/content/docs/reference/configuration/settings.md#background-work) explain how to return an answer while work is running.
 
@@ -18,7 +18,7 @@ The [desktop guide](src/content/docs/guides/use-the-desktop-app.md#message-the-s
 
 The supervisor guide explains how to [check the context window](src/content/docs/guides/ask-the-supervisor.md#check-the-context-window), [post from a script with a device token](src/content/docs/guides/ask-the-supervisor.md#post-from-a-script), [review permission requests](src/content/docs/guides/ask-the-supervisor.md#answer-a-permission-request) from **Needs attention**, and check their outcomes. The [operator API reference](src/content/docs/reference/operator-api.mdx#move-a-board-item) describes lane IDs, names, and move errors. The [task summary reference](src/content/docs/reference/operator-api.mdx#polling-summaries-and-detail) explains how to look up a card by any linked item.
 
-The [agent reference](src/content/docs/reference/configuration/agents.md) explains how the Claude harness checks reasoning effort before sending the first message.
+The [agent reference](src/content/docs/reference/configuration/agents.md) explains how usine passes the reasoning effort to the harness.
 
 The [standing instructions reference](src/content/docs/reference/configuration/settings.md#standing-instructions) describes how to edit and revert the supervisor persona.
 

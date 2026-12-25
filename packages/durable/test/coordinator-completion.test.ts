@@ -20,7 +20,7 @@ import {
 import type { HarnessRuntime } from "@usine/agents/harness/node";
 import { Harnesses } from "@usine/agents/harness/registry";
 import { Agent, DecisionBrain } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
   ChildSessionCount,
@@ -89,7 +89,7 @@ const requestFor = (attemptId: string, decision = true, maxChildren = 3, harness
         ...agent,
         brain: BrainSpec.make({ ...agent.brain, harness: harness ?? agent.brain.harness }),
         decision: decision
-          ? Option.some(DecisionBrain.make({ model: DECISION_MODEL, effort: "low" }))
+          ? Option.some(DecisionBrain.make({ model: DECISION_MODEL, effort: Effort.make("low") }))
           : Option.none(),
       }),
     }),
@@ -238,7 +238,7 @@ describe("structured completion wake-up", () => {
       const brain = BrainSpec.make({
         harness: Harness.make("claude"),
         model: DECISION_MODEL,
-        effort: "low",
+        effort: Effort.make("low"),
       });
       assert.deepStrictEqual(
         decision,
@@ -521,7 +521,10 @@ describe("structured completion wake-up", () => {
               model: ModelId.make(model),
             }),
             decision: Option.some(
-              DecisionBrain.make({ model: ModelId.make(decisionModel), effort: "low" }),
+              DecisionBrain.make({
+                model: ModelId.make(decisionModel),
+                effort: Effort.make("low"),
+              }),
             ),
           });
           const { decision, calls, recorded, fellBack } = yield* wake(

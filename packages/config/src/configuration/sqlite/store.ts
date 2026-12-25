@@ -9,6 +9,8 @@ import { ConfigFileError, InstancePath } from "../../file.ts";
 import { commit, validateConfiguration, validateStoredConfiguration } from "../commit.ts";
 import { configurationEntities, quarantinedStoredLoops } from "../entities.ts";
 import {
+  EFFORT_UPGRADE_MESSAGE,
+  effortUpgrade,
   mergedChanges,
   projectLabelMessage,
   projectLabelUpgrade,
@@ -102,6 +104,66 @@ export const sqliteConfigurationLayer = Layer.effect(
         ),
       );
     });
+
+    /** Writes `revision`, which an upgrade of the stored values makes, and its entity values. */
+    const recordUpgrade = Effect.fnUntraced(function* (revision: ConfigurationRevision) {
+      const value = yield* Schema.encodeEffect(RevisionJson)(revision);
+      yield* sql`INSERT INTO ${sql(revisionTable)} ${sql.insert({ number: revision.number, value })}`;
+      // Every removal comes before the first insert, which can reuse a removed key.
+      for (const { key, after } of revision.changes)
+        if (Option.isNone(after))
+          yield* sql`DELETE FROM ${sql(entityTable)} WHERE key = ${key.key}`;
+      const last = yield* sql<{
+        readonly position: number | null;
+      }>`SELECT MAX(position) AS position FROM ${sql(entityTable)}`;
+      // Stryker disable next-line OptionalChaining: MAX always returns one row. The check only narrows the type.
+      let position = last[0]?.position ?? 0;
+      for (const change of revision.changes) {
+        if (Option.isNone(change.after)) continue;
+        const encoded = yield* Schema.encodeEffect(EntityJson)(
+          ConfigurationEntity.make({ key: change.key, value: change.after.value }),
+        );
+        if (Option.isSome(change.before))
+          yield* sql`UPDATE ${sql(entityTable)} SET value = ${encoded} WHERE key = ${change.key.key}`;
+        else {
+          position += 1;
+          yield* sql`INSERT INTO ${sql(entityTable)} ${sql.insert({ key: change.key.key, position, value: encoded })}`;
+        }
+      }
+    });
+
+    // Runs once per database, unlike the upgrade below: a later save keeps an effort as written.
+    // Stryker disable next-line StringLiteral: The span name only labels traces of the upgrade.
+    const upgradeEfforts = Effect.fn("ConfigurationStore.upgradeEfforts")(function* () {
+      const latest = yield* latestRevision;
+      if (Option.isNone(latest))
+        return yield* Effect.logInfo("Skipping the one-time upgrade of stored efforts", {
+          reason: "the store has no configuration",
+        });
+      const entities = yield* storedEntities;
+      const changes = effortUpgrade(entities);
+      if (changes.length === 0)
+        return yield* Effect.logInfo("Skipping the one-time upgrade of stored efforts", {
+          reason: "no stored effort needs a replacement",
+          revision: latest.value,
+        });
+      const revision = ConfigurationRevision.make({
+        number: ConfigurationRevisionNumber.make(latest.value + 1),
+        actor: Option.none(),
+        time: yield* DateTime.now,
+        message: Option.some(EFFORT_UPGRADE_MESSAGE),
+        changes,
+      });
+      yield* recordUpgrade(revision);
+      yield* Effect.logInfo("Replaced stored efforts with the values that usine sent", {
+        revision: revision.number,
+        entities: changes.map(({ key }) => key.key),
+      });
+    });
+    yield* Migrator.make({})({
+      table: "usine_configuration_upgrades",
+      loader: Migrator.fromRecord({ "1_efforts": upgradeEfforts() }),
+    }).pipe(Effect.mapError(failure("upgrade stored efforts")));
 
     // Rewrites stored values that the current rules reject or ignore, in one recorded revision.
     yield* Effect.gen(function* () {
@@ -211,28 +273,7 @@ export const sqliteConfigurationLayer = Layer.effect(
         ),
         changes,
       });
-      const value = yield* Schema.encodeEffect(RevisionJson)(revision);
-      yield* sql`INSERT INTO ${sql(revisionTable)} ${sql.insert({ number: revision.number, value })}`;
-      // Every removal comes before the first insert, which can reuse a removed key.
-      for (const { key, after } of changes)
-        if (Option.isNone(after))
-          yield* sql`DELETE FROM ${sql(entityTable)} WHERE key = ${key.key}`;
-      const last = yield* sql<{
-        readonly position: number | null;
-      }>`SELECT MAX(position) AS position FROM ${sql(entityTable)}`;
-      let position = last[0]?.position ?? 0;
-      for (const change of changes) {
-        if (Option.isNone(change.after)) continue;
-        const encoded = yield* Schema.encodeEffect(EntityJson)(
-          ConfigurationEntity.make({ key: change.key, value: change.after.value }),
-        );
-        if (Option.isSome(change.before))
-          yield* sql`UPDATE ${sql(entityTable)} SET value = ${encoded} WHERE key = ${change.key.key}`;
-        else {
-          position += 1;
-          yield* sql`INSERT INTO ${sql(entityTable)} ${sql.insert({ key: change.key.key, position, value: encoded })}`;
-        }
-      }
+      yield* recordUpgrade(revision);
       for (const { change, removed } of applied)
         yield* Effect.logInfo("Removed stored keys that usine ignores", {
           revision: revision.number,

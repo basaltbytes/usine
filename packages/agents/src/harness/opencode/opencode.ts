@@ -44,9 +44,10 @@ import { HarnessCatalog } from "../harness.ts";
 import { apiKeys } from "../pool.ts";
 import { type HarnessRuntime, openWithTools } from "../runtime.ts";
 import { sessionRecovery } from "../recovery.ts";
+import { failRequest } from "../refusal.ts";
 import { sessionChannel } from "../session.ts";
 import type { HostToolSet } from "../tools.ts";
-import { type OpenCodeApi, openCodeApi } from "./api.ts";
+import { type OpenCodeApi, openCodeApi, refusedContent } from "./api.ts";
 import {
   ActiveSessions,
   decodeEvent,
@@ -167,15 +168,21 @@ const makeOpenCodeSessions = Effect.gen(function* () {
     const model = yield* checkModel(api, brain, choice, Option.some(spec.cwd));
     const info = yield* Option.match(reference, {
       onNone: () =>
-        api.read(SessionInfo, "launch", "POST", "/api/session", {
-          title: `usine ${spec.session.agent}`,
-          location: { directory: spec.cwd },
-          model,
-          permissions: sessionPermissions(
-            spec.admitted.role.nativeTools,
-            Option.isSome(toolServer) ? "served" : "none",
-          ).map((rule) => ({ ...rule })),
-        }),
+        api
+          .read(SessionInfo, "launch", "POST", "/api/session", {
+            title: `usine ${spec.session.agent}`,
+            location: { directory: spec.cwd },
+            model,
+            permissions: sessionPermissions(
+              spec.admitted.role.nativeTools,
+              Option.isSome(toolServer) ? "served" : "none",
+            ).map((rule) => ({ ...rule })),
+          })
+          .pipe(
+            Effect.catchTag("SessionOperationError", (error) =>
+              failRequest(error, refusedContent(error)),
+            ),
+          ),
       onSome: (saved) =>
         api.read(SessionInfo, "launch", "GET", `/api/session/${encodeURIComponent(saved.id)}`),
     });

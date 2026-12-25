@@ -82,9 +82,12 @@ pub(crate) fn serialize_settings_value(base: &Value, inputs: &HashMap<String, Te
     if let Some(supervisor) = settings
         .get_mut("supervisor")
         .and_then(Value::as_object_mut)
-        && let Some(edit) = inputs.get("settings.supervisor.model")
     {
-        supervisor.insert("model".into(), Value::from(edit.text.trim()));
+        for key in ["model", "effort"] {
+            if let Some(edit) = inputs.get(&format!("settings.supervisor.{key}")) {
+                supervisor.insert(key.into(), Value::from(edit.text.trim()));
+            }
+        }
     }
     if let Some(edit) = inputs.get("settings.supervisor_persona") {
         set_optional(

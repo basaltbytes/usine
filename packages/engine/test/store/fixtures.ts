@@ -1,6 +1,6 @@
 import { PluginName } from "@usine/core/plugin";
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { Event, DedupKey, EventId } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
@@ -17,7 +17,7 @@ export const testAgent = Agent.make({
   brain: BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("claude-sonnet-4-6"),
-    effort: "high",
+    effort: Effort.make("high"),
   }),
   persona: AgentPersona.make("Implement the task."),
 });

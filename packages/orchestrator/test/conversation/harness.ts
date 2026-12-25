@@ -10,7 +10,7 @@ import {
 } from "@usine/agents/supervisor";
 import { WorkerName } from "@usine/core/worker";
 import { WorkingDirectory, SessionResult } from "@usine/agents/runtime";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   type AgentSessionEvent,
   HarnessSession,
@@ -58,7 +58,7 @@ export const available: SupervisorPlacementService = {
 export const brain = BrainSpec.make({
   harness: Harness.make("claude"),
   model: ModelId.make("claude-sonnet-5-5"),
-  effort: "low",
+  effort: Effort.make("low"),
 });
 
 /**

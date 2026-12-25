@@ -48,7 +48,7 @@ settings:
   );
   const agent = yield* parser.parseAgentFile(
     InstancePath.make("agents/developer.md"),
-    "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\n---\nImplement the issue.\n",
+    "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: persistent\n---\nImplement the issue.\n",
   );
   const loop = yield* parser.parseLoopFile(
     InstancePath.make("loops/implement.md"),

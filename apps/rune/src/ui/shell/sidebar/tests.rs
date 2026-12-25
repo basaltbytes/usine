@@ -107,6 +107,7 @@ fn a_conversation_shows_its_project_only_among_several() {
 fn a_saved_fold_of_instance_hides_nothing() {
     let (mut rt, _rx) = mount("sidebar");
     let saved = BackendEvent::PreferencesLoaded {
+        review_comments: None,
         folded_lanes: Default::default(),
         folded_sidebar: ["instance".to_owned()].into(),
         reader: Default::default(),
@@ -169,6 +170,7 @@ fn folds_are_saved_and_come_back_with_the_preferences() {
     restarted.update(|state, tx| {
         state.apply_backend_event(
             BackendEvent::PreferencesLoaded {
+                review_comments: None,
                 folded_lanes: Default::default(),
                 folded_sidebar: folded,
                 reader: Default::default(),

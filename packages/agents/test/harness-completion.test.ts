@@ -1,7 +1,7 @@
 import { apiKeys } from "../src/harness/pool.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, type Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, type Harness, ModelId } from "@usine/core/agent/brain";
 import { anthropic } from "@usine/core/agent/provider";
 import {
   AgentSessionId,
@@ -37,7 +37,6 @@ import {
   PoolUnavailableError,
   RestartState,
   UnknownModelError,
-  UnsupportedEffortError,
   WorkingDirectory,
   ChildSessionJournal,
 } from "../src/runtime.ts";
@@ -92,7 +91,11 @@ const decision = RoleSpec.make({
 });
 
 const specFor = (role: RoleSpec, harness: Harness = claude.id) => {
-  const brain = BrainSpec.make({ harness, model: ModelId.make(`${harness}-model`), effort: "low" });
+  const brain = BrainSpec.make({
+    harness,
+    model: ModelId.make(`${harness}-model`),
+    effort: Effort.make("low"),
+  });
   return SessionSpec.make({
     session: RoleSession.make({
       id: AgentSessionId.make("decision-1"),
@@ -265,7 +268,7 @@ describe("structured completions through the registry", () => {
         const brain = BrainSpec.make({
           harness: opencode.id,
           model: ModelId.make("anthropic/claude-test"),
-          effort: "low",
+          effort: Effort.make("low"),
         });
         const admitted = admitBrain(
           listing,
@@ -421,17 +424,6 @@ describe("the structured completion seam", () => {
     {
       outcome: "an unknown model",
       reply: Effect.fail(UnknownModelError.make({ ...brain, message: "No such model" })),
-      reason: "CompletionRefused",
-    },
-    {
-      outcome: "an unsupported effort",
-      reply: Effect.fail(
-        UnsupportedEffortError.make({
-          ...brain,
-          effort: "low",
-          message: "The model doesn't reason",
-        }),
-      ),
       reason: "CompletionRefused",
     },
     {

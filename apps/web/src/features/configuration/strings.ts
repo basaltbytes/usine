@@ -387,6 +387,7 @@ export const formCopy = {
   model: "Model",
   persona: "Persona",
   modelHint: "Suggestions use models configured for this harness. Any model ID is accepted.",
+  effortHint: "The harness gets this text as written, so any value that it supports works.",
   preview: "Preview persona",
   hidePreview: "Hide preview",
   loading: "Loading choices…",

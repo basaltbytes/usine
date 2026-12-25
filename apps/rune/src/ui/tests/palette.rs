@@ -192,6 +192,7 @@ fn session_commands_target_the_live_attempt_on_the_page_and_transcript_drawer() 
         assert!(matches!(rx.try_recv(), Ok(AppCommand::Intervene {
             run_id, attempt_id, target: Some(InterventionTarget::Parent),
             action: InterveneKind::OperatorMessage(body),
+            review_request: None,
         }) if run_id == "run-142" && attempt_id == "att-142-2" && body == "Continue"));
         assert!(commands(&mut rt, "Send").is_empty());
     }

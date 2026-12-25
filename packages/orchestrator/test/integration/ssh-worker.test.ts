@@ -9,7 +9,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { childPidFile, type RemoteShell, sshArguments } from "@usine/agents/child-host";
 import { UsineConfig } from "@usine/config/factory";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessReady } from "@usine/core/agent/capability";
 import { AgentSessionId } from "@usine/core/agent/session";
 import { AttemptTask } from "@usine/core/attempt";
@@ -116,7 +116,7 @@ const sshFor = (values: Effect.Success<typeof settings>) => ({
 });
 
 const brain = (harness: Harness, model: string) =>
-  BrainSpec.make({ harness, model: ModelId.make(model), effort: "low" });
+  BrainSpec.make({ harness, model: ModelId.make(model), effort: Effort.make("low") });
 
 const agent = Agent.make({
   name: AgentName.make("developer"),

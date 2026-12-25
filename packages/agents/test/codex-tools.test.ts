@@ -1,7 +1,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   type AgentSessionEvent,
   AgentSessionId,
@@ -77,7 +77,7 @@ const role = RoleSpec.make({
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-terra"),
-  effort: "low",
+  effort: Effort.make("low"),
 });
 const spec = SessionSpec.make({
   session: RoleSession.make({

@@ -9,7 +9,7 @@ import { LoadedInstance } from "@usine/config/instance";
 import { CurrentInstance, type WorkerReload } from "../src/current-instance/current-instance.ts";
 import { AgentFile } from "@usine/config/agent";
 import { DecisionBrain } from "@usine/core/agent";
-import { ModelId } from "@usine/core/agent/brain";
+import { Effort, ModelId } from "@usine/core/agent/brain";
 import { UsineConfig } from "@usine/config/factory";
 import { Attempt, AttemptId, AttemptNumber } from "@usine/core/attempt";
 import { InfraFailure } from "@usine/core/attempt/failure";
@@ -266,7 +266,10 @@ describe("Worker scheduler on a provisioned Worker", () => {
           persona,
           ...brain,
           decision: Option.some(
-            DecisionBrain.make({ model: ModelId.make("decision-model"), effort: "low" }),
+            DecisionBrain.make({
+              model: ModelId.make("decision-model"),
+              effort: Effort.make("low"),
+            }),
           ),
         });
         const context = yield* scheduler(fake.machines, config, fixedConfigLayer(config, [agent]));

@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, RoleName, RoleSession } from "@usine/core/agent/session";
 import { WorkerName } from "@usine/core/worker";
 import { type Brand, Context, DateTime, Effect, Exit, Layer, Option, Schema, Tracer } from "effect";
@@ -393,7 +393,7 @@ const spec = (harness: string, hostTools: boolean, nativeTools: NativeTools = "n
   const brain = BrainSpec.make({
     harness: Harness.make(harness),
     model: ModelId.make("probe"),
-    effort: "low",
+    effort: Effort.make("low"),
   });
   return SessionSpec.make({
     session: RoleSession.make({

@@ -13,7 +13,7 @@ use usine_rune_core::commands::TaskKey;
 use usine_rune_core::walkthrough::{ReviewMark, WalkthroughReviewState};
 
 /// The recorded head of #188, which its merge check also answers for.
-pub(crate) const PULL_HEAD: &str = "a91f4c82d1b20e31";
+const PULL_HEAD: &str = "a91f4c82d1b20e31";
 
 pub(crate) fn scene_task(state: &mut AppState) {
     seed_ready_base(state);

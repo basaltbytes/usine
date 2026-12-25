@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { LaneName } from "@usine/config/board";
 import { PriorityValue } from "@usine/config/loop";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import type { ScopedChange } from "@usine/core/changes";
 import { DedupKey, Event, EventId } from "@usine/core/event";
@@ -42,7 +42,7 @@ const submission = Submission.make({
     brain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("gpt-5.6-sol"),
-      effort: "high",
+      effort: Effort.make("high"),
     }),
     persona: AgentPersona.make("Implement the issue."),
   }),

@@ -763,7 +763,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "List configuration capabilities")
         .annotate(
           OpenApi.Description,
-          "Returns supported harnesses, the harnesses that can run the supervisor, reasoning efforts, the billing pools that the harnesses declare, the entity kinds that have a form, the streams that a loop can listen to with their settings and CEL environment, the worker kinds, and the providers that take an API key.",
+          "Returns supported harnesses, the harnesses that can run the supervisor, the reasoning efforts to suggest, the billing pools that the harnesses declare, the entity kinds that have a form, the streams that a loop can listen to with their settings and CEL environment, the worker kinds, and the providers that take an API key.",
         ),
       HttpApiEndpoint.get("configurationPlugins", "/api/configuration/plugins", {
         success: PluginsView,

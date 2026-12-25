@@ -17,7 +17,13 @@
     },
     "check": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", "!README.md", "!CHANGELOG.md", "$TURBO_ROOT$/tooling/test/**"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!README.md",
+        "!CHANGELOG.md",
+        "$TURBO_ROOT$/tooling/test/**",
+        "$TURBO_ROOT$/scripts/type-check.mjs"
+      ]
     },
     "test": {
       "dependsOn": ["^build"],

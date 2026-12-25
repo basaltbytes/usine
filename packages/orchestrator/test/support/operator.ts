@@ -19,7 +19,7 @@ import { AttentionAcknowledgements, type AttentionAcknowledgement } from "@usine
 import { memoryActivityLog } from "./activity.ts";
 import { BoardMoveId, type BoardMoveRecord, BoardMoves } from "@usine/engine/board-moves";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AgentName, Agent, AgentPersona } from "@usine/core/agent";
 import { AttemptId, Attempt, AttemptNumber, AttemptTask } from "@usine/core/attempt";
 import { DedupKey, EventId, Event } from "@usine/core/event";
@@ -138,7 +138,7 @@ const alertProjection = ItemProjection.make({
 export const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-sol"),
-  effort: "high",
+  effort: Effort.make("high"),
 });
 
 const config = Schema.decodeEffect(UsineConfig)({
@@ -291,7 +291,11 @@ const sessionOf = (
   model: string,
   agent: string,
 ): ParentSession | ChildSession => {
-  const sessionBrain = BrainSpec.make({ harness, model: ModelId.make(model), effort: "high" });
+  const sessionBrain = BrainSpec.make({
+    harness,
+    model: ModelId.make(model),
+    effort: Effort.make("high"),
+  });
   return harness === "pi"
     ? ParentSession.make({
         id: AgentSessionId.make(id),
@@ -332,7 +336,7 @@ const gatewayClaudeChild = ChildSession.make({
   brain: BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("claude-opus-4-7"),
-    effort: "high",
+    effort: Effort.make("high"),
   }),
   gatewayCredential: Option.some("api-key"),
 });
