@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { staticChecks } from "./ci/static-checks.mjs";
 
 const { prepare } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url))).scripts;
 
@@ -63,12 +64,14 @@ function pushFixture(t, step) {
   git("config", "user.email", "test@example.com");
   mkdirSync(join(cwd, ".githooks"));
   copyFileSync(new URL("../.githooks/pre-push", import.meta.url), join(cwd, ".githooks/pre-push"));
-  copyFileSync(new URL("./gate.mjs", import.meta.url), join(cwd, "gate.mjs"));
   mkdirSync(join(cwd, "scripts/ci"), { recursive: true });
-  for (const name of ["name-prefixes", "download-pins", "effect-suppressions"]) {
+  for (const file of ["gate.mjs", "ci/static-checks.mjs"]) {
+    copyFileSync(new URL(file, import.meta.url), join(cwd, "scripts", file));
+  }
+  for (const name of staticChecks) {
     writeFileSync(join(cwd, `scripts/ci/${name}.mjs`), "");
   }
-  git("add", ".githooks", "gate.mjs", "scripts/ci");
+  git("add", ".githooks", "scripts/gate.mjs", "scripts/ci");
   git("commit", "-qm", "base");
   git("init", "-q", "--bare", "remote.git");
   git("remote", "add", "origin", join(cwd, "remote.git"));
@@ -76,7 +79,7 @@ function pushFixture(t, step) {
     join(cwd, "pnpm"),
     `#!/bin/sh
 set -e
-if [ "$1" = gate ]; then exec node gate.mjs; fi
+if [ "$1" = gate ]; then exec node scripts/gate.mjs; fi
 ${step}
 `,
     { mode: 0o755 },

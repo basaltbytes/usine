@@ -1,9 +1,13 @@
+import { ChangeBus } from "@usine/core/changes";
 import type { ItemKey } from "@usine/core/item";
 import { asc, inArray } from "drizzle-orm";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
+import { mergedOnceKey } from "../activity/model.ts";
+import { activityWrites } from "../activity/queries.ts";
 import { RunDatabase } from "../database/database.ts";
 import { pullRequestMerges } from "../database/schema.ts";
-import { EnginePersistenceError } from "../engine/error.ts";
+import { type EnginePersistenceError, persistence } from "../engine/error.ts";
+import { changeTransaction } from "../store/changes.ts";
 import { encodeDateTime } from "../store/codec.ts";
 import { PullRequestMergeRecord } from "./model.ts";
 
@@ -13,13 +17,9 @@ const MergeRow = Schema.Struct({
 });
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(MergeRow));
 
-const persistence =
-  (operation: string) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, EnginePersistenceError, R> =>
-    Effect.mapError(effect, (cause) => EnginePersistenceError.make({ operation, cause }));
-
 const makePullRequestMerges = Effect.gen(function* () {
   const database = yield* RunDatabase;
+  const bus = yield* ChangeBus;
   return {
     record: Effect.fn("PullRequestMerges.record")(function* (merge: PullRequestMergeRecord) {
       yield* Effect.annotateCurrentSpan({
@@ -27,19 +27,36 @@ const makePullRequestMerges = Effect.gen(function* () {
         itemKey: merge.itemKey,
         commit: merge.commit,
       });
-      yield* database
-        .insert(pullRequestMerges)
-        .values({
-          repository: merge.repository,
-          itemKey: merge.itemKey,
-          pullRequest: merge.pullRequest,
-          head: merge.head,
-          commit: merge.commit,
-          method: merge.method,
-          mergedBy: merge.mergedBy,
-          mergedAt: encodeDateTime(merge.mergedAt),
-        })
-        .execute();
+      yield* changeTransaction(
+        database,
+        bus,
+      )((transaction, record) =>
+        Effect.gen(function* () {
+          yield* transaction
+            .insert(pullRequestMerges)
+            .values({
+              repository: merge.repository,
+              itemKey: merge.itemKey,
+              pullRequest: merge.pullRequest,
+              head: merge.head,
+              commit: merge.commit,
+              method: merge.method,
+              mergedBy: merge.mergedBy,
+              mergedAt: encodeDateTime(merge.mergedAt),
+            })
+            .execute();
+          yield* activityWrites(transaction, record).append({
+            event: { type: "item.merged", details: {} },
+            at: merge.mergedAt,
+            actor: Option.some({ kind: "member", name: merge.mergedBy }),
+            repository: Option.some(merge.repository),
+            itemKey: Option.some(merge.itemKey),
+            run: Option.none(),
+            loop: Option.none(),
+            onceKey: mergedOnceKey(merge.itemKey),
+          });
+        }),
+      );
       yield* Effect.logDebug("Recorded a pull request merge", {
         repository: merge.repository,
         pullRequest: merge.pullRequest,

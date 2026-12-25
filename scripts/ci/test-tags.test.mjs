@@ -42,18 +42,21 @@ test("the git tag applies to command names, including the first argument in an a
   assert.ok(!missingGitTag('command === "git"'));
 });
 
-test("the tag check rejects an untagged process test under test/ until the file is tagged", (t) => {
+test("the tag check reads an untracked test and skips a deleted one", (t) => {
   const { pkg, git, run } = timingFixture(t);
   const path = join(pkg, "test/child.test.ts");
   const source = 'import { spawn } from "node:child_process";';
   writeFileSync(path, source);
-  git("add", path);
   const missing = run("./test-tags.mjs");
   assert.equal(missing.status, 1);
   assert.ok(missing.stderr.includes("packages/example/test/child.test.ts"), missing.stderr);
   writeFileSync(path, `// @module-tag timing\n${source}`);
   const tagged = run("./test-tags.mjs");
   assert.equal(tagged.status, 0, tagged.stderr);
+  git("add", path);
+  rmSync(path);
+  const deleted = run("./test-tags.mjs");
+  assert.equal(deleted.status, 0, deleted.stderr);
 });
 
 test("the tag check follows local test helpers through cycles and stops at src", (t) => {

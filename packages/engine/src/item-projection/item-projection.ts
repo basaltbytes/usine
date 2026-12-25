@@ -8,7 +8,12 @@ import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { distinctFrom } from "../database/dialect.ts";
 import { RunDatabase } from "../database/database.ts";
 import { itemProjections } from "../database/schema.ts";
-import { EnginePersistenceError } from "../engine/error.ts";
+import { type EnginePersistenceError, persistence } from "../engine/error.ts";
+import { activityWrites } from "../activity/queries.ts";
+import { BoardMoves } from "../board-moves/board-moves.ts";
+import { EffectApplications } from "../effects/applications.ts";
+import { changeTransaction } from "../store/changes.ts";
+import { ItemActivity, labelWritesReader } from "./activity.ts";
 import { ItemProjection } from "./model.ts";
 
 const ItemProjectionRow = Schema.Struct(ItemProjection.fields);
@@ -24,11 +29,6 @@ const decodeUnsettled = Schema.decodeUnknownEffect(
 );
 const encodePayload = Schema.encodeEffect(Schema.JsonObject);
 const encodeGoneAt = Schema.encodeEffect(ItemProjectionRow.fields.goneAt);
-
-const persistence =
-  (operation: string) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, EnginePersistenceError, R> =>
-    Effect.mapError(effect, (cause) => EnginePersistenceError.make({ operation, cause }));
 
 /** The options for listing Item projections, newest first. */
 export interface ItemProjectionListOptions {
@@ -124,6 +124,8 @@ const projectionChange = (id: ItemKey, repository: RepositoryName | null): Scope
 const makeWriter = Effect.gen(function* () {
   const database = yield* RunDatabase;
   const bus = yield* ChangeBus;
+  const activity = yield* ItemActivity;
+  const labelWrites = yield* labelWritesReader(database);
   return {
     upsert: Effect.fn("ItemProjectionWriter.upsert")(function* (item: ItemProjection) {
       yield* Effect.annotateCurrentSpan({
@@ -143,20 +145,60 @@ const makeWriter = Effect.gen(function* () {
         payloadJson,
         goneAt,
       };
-      const changed = yield* database
-        .insert(itemProjections)
-        .values({ itemKey: item.itemKey, ...values })
-        .onConflictDoUpdate({
-          target: itemProjections.itemKey,
-          set: values,
-          setWhere: sql`${itemProjections.contentHash} != ${item.contentHash} OR ${distinctFrom(itemProjections.goneAt, sql`${goneAt}`)}
+      const eventsBetween = yield* activity.prepare(item);
+      const changed = yield* changeTransaction(
+        database,
+        bus,
+      )((transaction, record) =>
+        Effect.gen(function* () {
+          const [stored] = yield* transaction
+            .select(projectionSelection)
+            .from(itemProjections)
+            .where(eq(itemProjections.itemKey, item.itemKey))
+            .execute();
+          const written = yield* transaction
+            .insert(itemProjections)
+            .values({ itemKey: item.itemKey, ...values })
+            .onConflictDoUpdate({
+              target: itemProjections.itemKey,
+              set: values,
+              setWhere: sql`${itemProjections.contentHash} != ${item.contentHash} OR ${distinctFrom(itemProjections.goneAt, sql`${goneAt}`)}
             OR ${distinctFrom(itemProjections.settledAt, sql`${values.settledAt}`)}
             OR ${distinctFrom(itemProjections.repository, sql`${values.repository}`)}
             OR ${itemProjections.ordinal} != ${item.ordinal} OR ${itemProjections.stream} != ${item.stream} OR ${itemProjections.source} != ${item.source}`,
-        })
-        .returning({ itemKey: itemProjections.itemKey })
-        .execute();
-      if (changed.length === 0) {
+            })
+            .returning({ itemKey: itemProjections.itemKey })
+            .execute();
+          if (written.length === 0) return false;
+          const events = yield* decodeRows(stored === undefined ? [] : [stored]).pipe(
+            Effect.flatMap(([previous]) =>
+              eventsBetween({
+                previous: Option.map(Option.fromUndefinedOr(previous), (row) =>
+                  ItemProjection.make(row),
+                ),
+                current: item,
+                labelWrites: (since) => labelWrites(item.itemKey, since),
+              }),
+            ),
+            Effect.catchTag("SchemaError", (error) =>
+              Effect.logWarning(
+                "The stored item doesn't decode; it is replaced without activity entries",
+                { itemKey: item.itemKey, message: error.message },
+              ).pipe(Effect.as([])),
+            ),
+          );
+          const { append } = activityWrites(transaction, record);
+          for (const event of events)
+            yield* append({
+              ...event,
+              repository: item.repository,
+              itemKey: Option.some(item.itemKey),
+            });
+          yield* record(projectionChange(item.itemKey, Option.getOrNull(item.repository)));
+          return true;
+        }),
+      );
+      if (!changed) {
         yield* Effect.logDebug("Item projection already matched the observed snapshot", {
           repository: item.repository,
           item: item.ordinal,
@@ -164,7 +206,6 @@ const makeWriter = Effect.gen(function* () {
         });
         return false;
       }
-      yield* bus.publish([projectionChange(item.itemKey, Option.getOrNull(item.repository))]);
       yield* Effect.logDebug("Item projection updated from trigger polling", {
         repository: item.repository,
         item: item.ordinal,
@@ -257,7 +298,10 @@ export class ItemProjectionWriter extends Context.Service<
    * Writes item snapshots to the supplied runtime database, invalidating operator projections on
    * changes.
    */
-  static readonly layer = Layer.effect(ItemProjectionWriter, makeWriter);
+  static readonly layer = Layer.effect(ItemProjectionWriter, makeWriter).pipe(
+    Layer.provide([BoardMoves.layer, EffectApplications.layer]),
+  );
 }
 
+export { ItemActivity, type ItemEvent, type ItemObservation, type LabelWrite } from "./activity.ts";
 export { ItemContentHash, ItemProjection } from "./model.ts";

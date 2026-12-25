@@ -21,6 +21,7 @@ const started = LoopLabelRecord.make({
   at: lifecycleSubmission.event.receivedAt,
   added: [label("agent-in-progress")],
   removed: [label("ready-for-agent")],
+  state: "applied",
   failure: Option.none(),
 });
 
@@ -45,6 +46,7 @@ export const loopLabelRecordsContract = (adapter: PersistenceAdapter) => {
           });
           const earlier = LoopLabelRecord.make({
             ...started,
+            state: "applying",
             at: DateTime.subtract(started.at, { seconds: 1 }),
           });
           yield* seed(later);
@@ -76,10 +78,12 @@ export const loopLabelRecordsContract = (adapter: PersistenceAdapter) => {
             attemptId: AttemptId.make("attempt-2"),
             moment: "question",
             at: DateTime.add(started.at, { seconds: 5 }),
+            state: "failed",
             failure: Option.some("Label not found"),
           });
           const refusedFirst = LoopLabelRecord.make({
             ...started,
+            state: "failed",
             failure: Option.some("GitHub returned 502"),
           });
           const otherAttempt = LoopLabelRecord.make({

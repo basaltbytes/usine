@@ -3,17 +3,12 @@ import { Schema, Context, Effect, Layer, Option } from "effect";
 import { eq } from "drizzle-orm";
 import { RunDatabase } from "../database/database.ts";
 import { cursors } from "../database/schema.ts";
-import { EnginePersistenceError } from "../engine/error.ts";
+import { type EnginePersistenceError, persistence } from "../engine/error.ts";
 
 export { CursorKey } from "@usine/core/cursor";
 
 const CursorRow = Schema.Struct({ value: Schema.Json });
 const decodeCursorRows = Schema.decodeUnknownEffect(Schema.Array(CursorRow));
-
-const persistence =
-  (operation: string) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, EnginePersistenceError, R> =>
-    Effect.mapError(effect, (cause) => EnginePersistenceError.make({ operation, cause }));
 
 /** The durable cursor store. A stored value that no longer decodes with `schema` reads as `None` and is logged. */
 export class CursorStore extends Context.Service<

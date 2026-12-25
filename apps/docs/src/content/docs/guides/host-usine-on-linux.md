@@ -50,7 +50,7 @@ On an instance without a local worker, the [supervisor](/reference/configuration
    [Unit]
    Description=usine orchestrator
    Wants=network-online.target
-   After=network-online.target
+   After=network-online.target docker.service
    ConditionPathIsDirectory=/home/usine/factory
 
    [Service]
@@ -71,6 +71,8 @@ On an instance without a local worker, the [supervisor](/reference/configuration
    [Install]
    WantedBy=multi-user.target
    ```
+
+   With `After=docker.service`, when systemd starts both services, such as at boot, it starts usine after Docker's startup finishes. The line doesn't start Docker, and has no effect on a server without Docker.
 
    Keep `usine up` in the foreground so systemd tracks the main process, and use `KillMode=mixed` so active attempts can drain before remaining processes exit. Store service credentials in `/home/usine/factory/.env` (mode `0600`) instead of `EnvironmentFile=`; the server reads `.env` directly.
 
