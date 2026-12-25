@@ -5,6 +5,7 @@ pub(super) mod review;
 
 use crate::state::{AppState, TaskState};
 use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::code_lines::syntax_theme;
 use crate::ui::components::compact_empty_state;
 use header::render_file_header;
 use rune::{Color, Cursor, El, KeyEvent, Tx, col, icon, row, text};
@@ -406,6 +407,7 @@ pub fn file_changes_view(
     )
     .key(format!("pr-diff-view-{pull_number}"))
     .look(diff_look(theme))
+    .syntax_theme(syntax_theme(theme))
     .code_font(theme.mono_table())
     .fold_row(FoldRow::Summary)
     .scroll_bar_styled(theme.scroll_bar())

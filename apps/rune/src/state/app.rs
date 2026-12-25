@@ -1,5 +1,5 @@
 use crate::ui::shell::inspector::Inspector;
-use rune::{Image, ImageCache, Pixels, TextEdit, Tx};
+use rune::{Image, ImageCache, Pixels, Provided, TextEdit, Tx, WindowHandle};
 use rune_kit::ToastStack;
 use rune_kit::diff::DiffState;
 use rune_kit::shell::PaneState;
@@ -22,15 +22,19 @@ use usine_rune_core::version_gate::{
 use super::{
     AccessUiState, AppState, BoardUiState, ConfigCatalogState, ConversationPanelState,
     ConversationUiState, EntityEditorState, HistoryUiState, MembersUiState, OperationCall,
-    OwnerAvatarEntry, Route, StatisticsUiState, TokensUiState, UpgradeUiState, WorkersUiState,
+    OwnerAvatarEntry, Route, StatisticsUiState, Themes, TokensUiState, UpgradeUiState,
+    WorkersUiState,
 };
 use crate::theme::UsineTheme;
 use crate::ui::live_clock::{AGE_CADENCE, LiveClockKind, LiveClockStore};
 
 impl AppState {
     pub fn new(instance_dir: PathBuf, cmd_tx: Option<UnboundedSender<AppCommand>>) -> Self {
+        let themes = Themes::default();
         Self {
-            theme: UsineTheme::mocha(),
+            theme: Provided::new(UsineTheme::new(themes.active())),
+            themes,
+            theme_select: Default::default(),
             cmd_tx,
             avatar_cache: None,
             decoding: Vec::new(),
@@ -169,6 +173,7 @@ impl AppState {
             frame_remembered: false,
             is_scene_fixture: false,
             desk_loaded: false,
+            window: None,
             dock_badge: Default::default(),
             dismissed_expanded: false,
             tray_dismissed_expanded: false,
@@ -177,6 +182,13 @@ impl AppState {
             deterministic_now_ms: None,
             empty_diff_state: DiffState::default(),
         }
+    }
+
+    /// Takes the window that carries the badge and follows the theme. Call on the UI thread.
+    pub fn attach_window(&mut self, window: WindowHandle) {
+        window.set_color_scheme(self.color_scheme());
+        self.dock_badge.show(Some(&window));
+        self.window = Some(window);
     }
 
     /// Marks this state as a deterministic headless scene/fixture so platform hooks (AppKit

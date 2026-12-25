@@ -15,6 +15,7 @@ use crate::commands::page::{self, PageButton, Takes};
 use crate::commands::{before_fields, history_target, ids};
 use crate::state::{AppState, EditorSlot, Route};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::code_lines::syntax_theme;
 use crate::ui::components::{loading_skeleton_panel, standard_card};
 use crate::ui::markdown::sanitize_key_segment;
 
@@ -403,6 +404,7 @@ pub fn entity_editor_shell(
                     .language(source_language(&config.kind))
                     .label("Configuration source")
                     .style(theme.mono_table())
+                    .syntax_theme(syntax_theme(theme))
                     .gutter_digits(1)
                     .highlight_active_line(false)
                     .wrap(false)

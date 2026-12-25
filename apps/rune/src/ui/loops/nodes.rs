@@ -6,12 +6,11 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::flow::{
     FLOW_SIZES, FlowLabel, FlowLoop, FlowStream, Focus, LabelNote, Moment, MomentRef, ProblemPlace,
-    canonical_label_name, label_text_color_rgb, node_rows, other_start_labels, problem_place,
-    same_label,
+    canonical_label_name, node_rows, other_start_labels, problem_place, same_label,
 };
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, rgb, tone_border};
+use crate::theme::{UsineTheme, icons, tone_border};
 pub use crate::ui::components::{brand_mark_el, with_raised_shadow};
 use crate::ui::loops::state::{open_label_popover, open_loop_drawer, open_moment_popover};
 
@@ -21,11 +20,6 @@ pub fn label_anchor_key(label_name: &str) -> String {
 
 pub fn row_anchor_key(loop_id: &str, moment_id: &str) -> String {
     format!("flow-row-{loop_id}-{moment_id}")
-}
-
-pub fn lifted_accent_color(accent_hex: &str) -> Color {
-    let (r, g, b) = label_text_color_rgb(accent_hex);
-    rgb(r, g, b)
 }
 
 pub fn stream_icon(stream: &FlowStream) -> &'static Icon {
@@ -92,7 +86,7 @@ pub fn label_token_color(name: &str, labels: &[FlowLabel], theme: &UsineTheme) -
     labels
         .iter()
         .find(|entry| same_label(&entry.name, name))
-        .map(|entry| lifted_accent_color(&entry.accent_hex))
+        .map(|entry| theme.label_ink(&entry.accent_hex))
         .unwrap_or(theme.colors.text_secondary)
 }
 
@@ -129,7 +123,7 @@ pub fn label_node(
     opacity: &Live<f32>,
     theme: &UsineTheme,
 ) -> El {
-    let accent = lifted_accent_color(&label.accent_hex);
+    let accent = theme.label_ink(&label.accent_hex);
     let anchor = label_anchor_key(&label.name);
     let label_clone = label.clone();
     let hover_name = label.name.clone();

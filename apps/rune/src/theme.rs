@@ -7,9 +7,12 @@
 pub mod icons;
 
 mod overlay;
+mod palettes;
 mod typography;
 
 pub use overlay::{ThemedOverlay, raised_shadow, top_dialog};
+pub use palettes::ThemePreset;
+pub(crate) use palettes::{default_preset, first_party};
 
 use rune::color::srgb_decode;
 use rune::{Color, TextStyle};
@@ -17,6 +20,7 @@ use rune_kit::{
     DialogMetrics, Kit, PaletteFocus, PaletteSeed, ScrollBarStyle, SegmentedMetrics, StateColors,
     SwitchMetrics, TextAreaMetrics,
 };
+use usine_rune_core::flow::label_text_color_rgb;
 
 pub const RADIUS_XXS: f32 = 2.0;
 pub const SEGMENT_PADDING: f32 = 6.0;
@@ -26,7 +30,7 @@ pub fn tone_border(color: Color) -> Color {
 }
 
 /// Semantic color tokens driving every surface, ink level, status tone, border, and chart series.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Hash)]
 pub struct UsineColors {
     // Surface elevation tiers (deepest inset -> canvas -> raised controls).
     pub sunken: Color,
@@ -73,108 +77,13 @@ pub struct UsineColors {
 }
 
 impl UsineColors {
-    /// Catppuccin Mocha dark semantic palette (default desktop theme).
-    pub fn mocha() -> Self {
-        let sunken = rgb(0x11, 0x11, 0x1b);
-        let accent = rgb(0xcb, 0xa6, 0xf7);
-        let run_active = rgb(0x89, 0xb4, 0xfa);
-        let run_waiting = rgb(0xfa, 0xb3, 0x87);
-        let run_succeeded = rgb(0xa6, 0xe3, 0xa1);
-        let teal = rgb(0x94, 0xe2, 0xd5);
-        let flamingo = rgb(0xf2, 0xcd, 0xcd);
-        Self {
-            sunken,
-            panel: rgb(0x18, 0x18, 0x25),
-            canvas: rgb(0x1e, 0x1e, 0x2e),
-            surface: rgb(0x31, 0x32, 0x44),
-            surface_hover: rgb(0x45, 0x47, 0x5a),
-            surface_active: rgb(0x58, 0x5b, 0x70),
-            text: rgb(0xcd, 0xd6, 0xf4),
-            text_secondary: rgb(0xba, 0xc2, 0xde),
-            text_muted: rgb(0xa6, 0xad, 0xc8),
-            text_faint: rgb(0x6c, 0x70, 0x86),
-            ink_on_accent: sunken,
-            accent,
-            info: rgb(0x74, 0xc7, 0xec),
-            run_active,
-            run_waiting,
-            needs_you: run_waiting,
-            run_failed: rgb(0xf3, 0x8b, 0xa8),
-            run_succeeded,
-            run_canceled: rgb(0x6c, 0x70, 0x86),
-            warning: rgb(0xf9, 0xe2, 0xaf),
-            border_subtle: Color::WHITE.alpha(0.07),
-            border_input: Color::WHITE.alpha(0.10),
-            border_strong: Color::WHITE.alpha(0.16),
-            border_overlay: Color::WHITE.alpha(0.12),
-            hover_subtle: Color::WHITE.alpha(0.05),
-            hover_strong: Color::WHITE.alpha(0.10),
-            overlay_scrim: sunken.alpha(0.72),
-            shadow: Color::BLACK,
-            note_fill: rgb(0x3a, 0x35, 0x2b),
-            brand_tile_bg: rgb(0xef, 0xf1, 0xf5),
-            chart_series: [
-                run_active,
-                accent,
-                teal,
-                run_waiting,
-                run_succeeded,
-                flamingo,
-            ],
-        }
+    #[cfg(test)]
+    pub(crate) fn mocha() -> Self {
+        *default_preset().colors()
     }
 
-    /// Catppuccin Latte light semantic palette.
-    pub fn latte() -> Self {
-        let sunken = rgb(0xdc, 0xe0, 0xe8);
-        let canvas = rgb(0xef, 0xf1, 0xf5);
-        let text = rgb(0x4c, 0x4f, 0x69);
-        let accent = rgb(0x88, 0x39, 0xef);
-        let run_active = rgb(0x1e, 0x66, 0xf5);
-        let run_waiting = rgb(0xfe, 0x64, 0x0b);
-        let run_succeeded = rgb(0x40, 0xa0, 0x2b);
-        let teal = rgb(0x17, 0x92, 0x99);
-        let flamingo = rgb(0xdd, 0x78, 0x78);
-        Self {
-            sunken,
-            panel: rgb(0xe6, 0xe9, 0xef),
-            canvas,
-            surface: rgb(0xcc, 0xd0, 0xda),
-            surface_hover: rgb(0xbc, 0xc0, 0xcc),
-            surface_active: rgb(0xac, 0xb0, 0xbe),
-            text,
-            text_secondary: rgb(0x5c, 0x5f, 0x77),
-            text_muted: rgb(0x6c, 0x6f, 0x85),
-            text_faint: rgb(0x8c, 0x8f, 0xa1),
-            ink_on_accent: canvas,
-            accent,
-            info: rgb(0x20, 0x9f, 0xb5),
-            run_active,
-            run_waiting,
-            needs_you: run_waiting,
-            run_failed: rgb(0xd2, 0x0f, 0x39),
-            run_succeeded,
-            run_canceled: rgb(0x8c, 0x8f, 0xa1),
-            warning: rgb(0xdf, 0x8e, 0x1d),
-            border_subtle: text.alpha(0.10),
-            border_input: text.alpha(0.16),
-            border_strong: text.alpha(0.24),
-            border_overlay: text.alpha(0.18),
-            hover_subtle: text.alpha(0.05),
-            hover_strong: text.alpha(0.10),
-            overlay_scrim: text.alpha(0.42),
-            shadow: text,
-            note_fill: rgb(0xdf, 0x8e, 0x1d).alpha(0.14),
-            brand_tile_bg: canvas,
-            chart_series: [
-                run_active,
-                accent,
-                teal,
-                run_waiting,
-                run_succeeded,
-                flamingo,
-            ],
-        }
+    pub(crate) fn is_dark(&self) -> bool {
+        self.text.luminance() > self.canvas.luminance()
     }
 
     /// Maps a Run, Attempt, Project, Loop, or GitHub item state key to its semantic tone.
@@ -253,8 +162,9 @@ pub struct UsineTheme {
 }
 
 impl UsineTheme {
-    /// Builds a complete desktop theme from a semantic [`UsineColors`] palette.
-    fn from_colors(dark: bool, colors: UsineColors) -> Self {
+    pub fn new(preset: &ThemePreset) -> Self {
+        let colors = *preset.colors();
+        let dark = colors.is_dark();
         let mut kit = Kit::from_palette_focus(
             PaletteSeed {
                 bg: colors.canvas,
@@ -321,6 +231,9 @@ impl UsineTheme {
         kit.c.std_border = colors.border_subtle;
         // Rune Kit uses the top of the knob gradient for the switch thumb border.
         kit.c.depth_top = colors.border_strong;
+        let knob = if dark { colors.text } else { colors.canvas };
+        kit.c.knob = knob;
+        kit.c.knob_on = knob;
 
         kit.c.hover = colors.hover_subtle;
         kit.c.pressed = colors.hover_strong;
@@ -387,14 +300,30 @@ impl UsineTheme {
         }
     }
 
-    /// Builds the default dark desktop theme (Catppuccin Mocha).
-    pub fn mocha() -> Self {
-        Self::from_colors(true, UsineColors::mocha())
+    #[cfg(test)]
+    pub(crate) fn mocha() -> Self {
+        Self::new(&default_preset())
     }
 
-    /// Builds the light desktop theme (Catppuccin Latte).
-    pub fn latte() -> Self {
-        Self::from_colors(false, UsineColors::latte())
+    /// The color of a GitHub label for text and lines, made light or dark enough to read. `hex` is
+    /// its color as GitHub gives it.
+    pub fn label_ink(&self, hex: &str) -> Color {
+        /// Reads at 4.5:1 on a panel of a light theme.
+        const DARK_INK: f32 = 0.13;
+        if self.kit.dark {
+            let (r, g, b) = label_text_color_rgb(hex);
+            return rgb(r, g, b);
+        }
+        let Some(raw) = parse_github_hex(hex) else {
+            return self.colors.text_muted;
+        };
+        let scale = DARK_INK / raw.luminance().max(DARK_INK);
+        Color {
+            r: raw.r * scale,
+            g: raw.g * scale,
+            b: raw.b * scale,
+            a: raw.a,
+        }
     }
 
     pub fn scroll_bar(&self) -> ScrollBarStyle {

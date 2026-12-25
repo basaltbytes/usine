@@ -17,6 +17,7 @@ use usine_rune_core::flow::{EntitySaveStatus, FlowLoop, ProblemPlace, problem_pl
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::code_lines::syntax_theme;
 use crate::ui::components::{Callout, Pill, overlay_surface, status_badge};
 use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
@@ -445,6 +446,7 @@ fn yaml_mode_panel(
         .child(
             CodeEditor::new(&state.loops_ui.yaml_edit)
                 .language("yaml")
+                .syntax_theme(syntax_theme(theme))
                 .line_numbers(true)
                 .wrap(false)
                 .height(440.0)
@@ -566,6 +568,7 @@ pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme
     content = content.child(
         CodeEditor::new(&state.loops_ui.prompt_edit)
             .language("markdown")
+            .syntax_theme(syntax_theme(theme))
             .line_numbers(true)
             .wrap(true)
             .height(editor_h)

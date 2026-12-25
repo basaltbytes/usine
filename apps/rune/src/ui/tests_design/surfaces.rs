@@ -2,7 +2,7 @@ use rune::{ElementInfo, Runtime};
 
 use super::{SIZES, ancestors, keyed, mount_scene};
 use crate::state::{AppState, Route, scenes};
-use crate::theme::{UsineTheme, raised_shadow};
+use crate::theme::{UsineTheme, first_party, raised_shadow};
 
 pub(super) fn check_surfaces(
     rt: &Runtime<AppState>,
@@ -121,22 +121,43 @@ fn conversation_panel_uses_the_floating_surface() {
     }
 }
 
+/// Catches a surface that keeps the colors of another theme, because they are literals, depend only
+/// on light or dark, or are in content that isn't built again when the operator chooses a theme.
 #[test]
-fn all_scenes_render_cleanly_in_light_theme() {
+fn all_scenes_take_every_theme() {
     for &(scene, _) in scenes() {
-        let (rt, _rx) = mount_scene(scene, SIZES[0], |s| {
-            s.theme = UsineTheme::latte();
-        });
-        assert_eq!(
-            rt.paint_keep_mismatches(),
-            0,
-            "latte theme PaintKeep mismatch in {scene}"
-        );
-        let elements = rt.elements();
-        assert!(
-            !elements.is_empty(),
-            "latte theme rendered empty tree for {scene}"
-        );
-        check_surfaces(&rt, &elements, scene, SIZES[0], &rt.state.theme);
+        let (mut rt, _rx) = mount_scene(scene, SIZES[0], |_| {});
+        let themes = rt.state.themes.iter().map(|theme| theme.id().to_owned());
+        // The default theme comes last, after the others.
+        for id in themes.collect::<Vec<_>>().iter().rev() {
+            rt.update(|state, tx| assert!(state.choose_theme(id, tx)));
+            rt.frame(1.0 / 60.0);
+            let context = format!("{scene} in {id}");
+            assert_eq!(rt.paint_keep_mismatches(), 0, "{context}");
+            let elements = rt.elements();
+            assert!(!elements.is_empty(), "{context}");
+            check_surfaces(&rt, &elements, &context, SIZES[0], &rt.state.theme);
+        }
     }
+}
+
+/// Catches rows that are built once and keep the text of the former theme, dark on dark.
+#[test]
+fn memoized_rows_follow_a_change_of_theme() {
+    let themes = first_party();
+    let light = themes.iter().find(|theme| !theme.is_dark());
+    let id = light.expect("a light theme").id();
+    let log = |rt: &Runtime<AppState>| {
+        let rows = rt.elements().into_iter();
+        let rows = rows.filter(|e| e.path.contains("/boot-log-rows/"));
+        rows.filter_map(|e| e.text_color).collect::<Vec<_>>()
+    };
+    let (mut rt, _rx) = mount_scene("boot", SIZES[0], |_| {});
+    rt.update(|state, tx| assert!(state.choose_theme(id, tx)));
+    rt.frame(1.0 / 60.0);
+    let (light, _rx) = mount_scene("boot", SIZES[0], |state| {
+        state.launch_with_theme(id).expect("theme");
+    });
+    assert!(!log(&light).is_empty());
+    assert_eq!(log(&rt), log(&light));
 }

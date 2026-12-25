@@ -15,6 +15,7 @@ use usine_rune_core::flow::{
 use crate::commands::ids;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::code_lines::syntax_theme;
 use crate::ui::components::{Pill, surface_card};
 use crate::ui::loops::drawer::triggers::{field_problems, problems_list_el};
 use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
@@ -205,6 +206,7 @@ pub fn task_section(
             .child(
                 CodeEditor::new(&state.loops_ui.prompt_edit)
                     .language("markdown")
+                    .syntax_theme(syntax_theme(theme))
                     .line_numbers(true)
                     .wrap(true)
                     .height(200.0)

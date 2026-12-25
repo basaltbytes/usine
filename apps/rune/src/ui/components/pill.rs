@@ -1,13 +1,12 @@
 //! The one pill: every status, label, count, tag, and code chip, and every pill to press.
 
 use rune::{Color, Cursor, El, Icon, Tx, el, icon, row, text};
-use usine_rune_core::flow::{label_text_color_rgb, parse_hex_rgb};
 
 use super::brand::usine_mark_running_el;
 use super::cards::with_raised_shadow;
 use super::link_routing::open_external_url;
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, rgb, tone_border};
+use crate::theme::{UsineTheme, icons, parse_github_hex, tone_border};
 
 /// Space between the parts of a pill.
 pub const PILL_GAP: f32 = 6.0;
@@ -67,7 +66,8 @@ pub struct Pill {
     pressable: bool,
     tone: Option<Color>,
     ink: Option<Color>,
-    github: Option<(Color, Color)>,
+    /// The color of a GitHub label, as the hex digits that GitHub gives.
+    github: Option<String>,
     max_w: Option<f32>,
     lead: Option<El>,
     trail: Option<El>,
@@ -127,11 +127,7 @@ impl Pill {
 
     /// The colors of a GitHub label, or neutral when it has none.
     pub fn github(mut self, hex: Option<&str>) -> Self {
-        self.github = hex.and_then(|hex| {
-            let (r, g, b) = parse_hex_rgb(hex)?;
-            let (ink_r, ink_g, ink_b) = label_text_color_rgb(hex);
-            Some((rgb(r, g, b), rgb(ink_r, ink_g, ink_b)))
-        });
+        self.github = hex.map(str::to_owned);
         self
     }
 
@@ -207,7 +203,9 @@ impl Pill {
 
     pub fn build(self, theme: &UsineTheme) -> El {
         let c = &theme.colors;
-        let (fill, border, hover, ink) = match (self.fill, self.github, self.tone) {
+        let github = self.github.as_deref();
+        let github = github.and_then(|hex| Some((parse_github_hex(hex)?, theme.label_ink(hex))));
+        let (fill, border, hover, ink) = match (self.fill, github, self.tone) {
             (_, Some((raw, ink)), _) => (
                 raw.alpha(0.122),
                 Some(c.border_strong),

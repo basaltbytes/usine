@@ -21,6 +21,7 @@ mod run;
 mod settings;
 mod sidebar;
 mod task;
+mod theme;
 mod toasts_notify;
 
 #[cfg(test)]
@@ -28,10 +29,10 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 
-use rune::{Image, ImageCache, TextEdit};
-use rune_kit::ToastStack;
+use rune::{Image, ImageCache, Provided, TextEdit, WindowHandle};
 use rune_kit::diff::DiffState;
 use rune_kit::shell::PaneState;
+use rune_kit::{SelectState, ToastStack};
 use tokio::sync::mpsc::UnboundedSender;
 
 use usine_rune_core::api::types::{
@@ -92,6 +93,8 @@ pub use task::{
     TaskState, TaskTab, WalkthroughDiffMode, WalkthroughReviewCache, WalkthroughUiState,
     compute_cached_file_diff,
 };
+pub(crate) use theme::Themes;
+pub use theme::UnknownTheme;
 pub use toasts_notify::{TOAST_ERROR_SECS, TOAST_INFO_SECS, ToastPayload};
 
 #[derive(Default)]
@@ -112,7 +115,11 @@ pub enum OwnerAvatarEntry {
 
 /// Complete client state owned by Rune's UI thread.
 pub struct AppState {
-    pub theme: UsineTheme,
+    /// The theme that the window shows. The root of the view provides it, so that memoized content
+    /// is built again when it changes.
+    pub theme: Provided<UsineTheme>,
+    pub(crate) themes: Themes,
+    pub(crate) theme_select: SelectState,
     pub cmd_tx: Option<UnboundedSender<AppCommand>>,
     pub avatar_cache: Option<ImageCache>,
     /// Images whose decode [`AppState::poll_decodes`] hasn't reported yet.
@@ -248,6 +255,7 @@ pub struct AppState {
     pub frame_remembered: bool,
     pub is_scene_fixture: bool,
     desk_loaded: bool,
+    window: Option<WindowHandle>,
     dock_badge: dock_badge::DockBadge,
     pub dismissed_expanded: bool,
     pub tray_dismissed_expanded: bool,

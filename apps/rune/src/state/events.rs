@@ -476,6 +476,7 @@ impl AppState {
                 self.board_ui.fold_overrides = folded_lanes.into_iter().collect();
             }
             BackendEvent::PresenceLoaded(presence) => self.show_presence(presence),
+            BackendEvent::ThemeLoaded(id) => self.on_theme_loaded(id, tx),
             BackendEvent::OperatorConfigLoaded(config) => self.apply_operator_config(config, tx),
             BackendEvent::ConversationEventsLoaded {
                 conversation_id,

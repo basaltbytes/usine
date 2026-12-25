@@ -10,6 +10,7 @@ mod structure;
 use crate::commands::CommandCall;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::code_lines::syntax_theme;
 use crate::ui::components::{inset_header_corners, open_markdown_link};
 use blocks::render_blocks;
 use rune::{Color, El, TextStyle, Tx, col, row, text};
@@ -84,6 +85,7 @@ pub fn markdown_style(theme: &UsineTheme, muted: bool) -> MarkdownStyle {
     let mut style = MarkdownStyle::from_kit(&theme.kit)
         .body_font(theme.body())
         .code_block_font(theme.kit.ty.mono)
+        .syntax_theme(syntax_theme(theme))
         .heading_font(1, theme.heading_lg())
         .heading_font(2, theme.heading_lg())
         .heading_font(3, theme.kit.ty.ui_medium)
@@ -175,11 +177,7 @@ pub fn plain_markdown_el(
                 .child(header)
                 .child(card)
         })
-        .code_frame_key(if muted {
-            "mocha-code-frame-muted-v1"
-        } else {
-            "mocha-code-frame-v1"
-        })
+        .code_frame_key((muted, theme.colors))
         .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_markdown_link(s, url, tx));
     if streaming {
         md = md.reveal(0.16);
