@@ -5,16 +5,14 @@ use usine_rune_core::api::types::{
     ConversationView, TurnView,
 };
 
-use super::{AppState, detail::files_at};
-
-const HEAD: &str = "a91f4c82d1b20e31";
+use super::{AppState, detail::PULL_HEAD, scene_task_files};
 
 const TIME: &str = "2026-12-08T21:27:00Z";
 const QUESTION: &str = "Why do we sort the events before removing duplicates?";
 const ANSWER: &str = "The two batches can overlap. Sorting by **sequence and attempt ID** puts duplicates next to each other so that `dedup_by` can remove them.";
 
 pub(super) fn question_box(state: &mut AppState) {
-    files_at(state, HEAD);
+    scene_task_files(state);
     state.conversation_status = Some(ConversationStatusView {
         state: "ready".into(),
         reason: None,
@@ -26,7 +24,7 @@ pub(super) fn question_box(state: &mut AppState) {
         task.set_review(0, None);
         task.ask_about_lines(
             188,
-            HEAD,
+            PULL_HEAD,
             LineRange {
                 file: 0,
                 start: LineRef::new(Side::New, 115),

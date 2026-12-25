@@ -74,11 +74,31 @@ fn pull(rt: &mut Runtime<AppState>) -> &mut TaskItemView {
     items.find(|item| item.number == 188).expect("pull request")
 }
 
+/// Refreshes the open task page, which records `head` for #188. The refresh carries no merge check.
+fn refresh(rt: &mut Runtime<AppState>, head: &str) {
+    let page = rt.state.active_task.as_ref().expect("page");
+    let key = page.key.clone();
+    let mut task = page.task.clone().expect("task");
+    let pull = task.items.iter_mut().find(|item| item.number == 188);
+    let meta = pull.and_then(|item| item.pull_request.as_mut());
+    meta.expect("recorded head").head = head.to_owned();
+    let event = BackendEvent::TaskLoaded {
+        etag: None,
+        key,
+        task,
+        item: None,
+        merge: None,
+    };
+    apply_event(rt, event);
+}
+
 /// Adds #189 to the task page, with an allowed check at `head`.
 fn add_second_pull(rt: &mut Runtime<AppState>, head: &str) {
     let mut second = pull(rt).clone();
     second.number = 189;
     second.item_key = "acme/core#189".to_owned();
+    let meta = second.pull_request.as_mut();
+    meta.expect("recorded head").head = head.to_owned();
     let task = rt.state.active_task.as_mut().and_then(|a| a.task.as_mut());
     task.expect("task").items.push(second);
     apply_event(rt, loaded(189, Some(head), Some("squash"), Can::allowed()));
@@ -275,27 +295,51 @@ fn a_check_with_the_same_answer_keeps_the_confirmation_and_its_method() {
     }
 }
 
+/// Catches a refresh of the same head that closes the dialog, and one of a new head that keeps it
+/// open or that offers **Merge** at the old head until the server checks the new one.
+#[test]
+fn a_new_head_closes_the_confirmation_and_disables_merge_until_its_check() {
+    let (mut rt, mut rx) = build_task_runtime();
+    click_key(&mut rt, "task-merge-btn-188");
+    refresh(&mut rt, HEAD);
+    assert!(confirming(&rt));
+
+    let new_head = "c0ffee1234567890";
+    refresh(&mut rt, new_head);
+    assert!(!confirming(&rt));
+    let moved = "Head moved to c0ffee1 while you confirmed";
+    assert!(collect_text(&rt).iter().any(|text| text == moved));
+
+    let checking = "Checking pull request merge eligibility";
+    assert_merge_off(&mut rt, &mut rx, checking);
+    let late = loaded(188, Some(HEAD), Some("squash"), Can::allowed());
+    apply_event(&mut rt, late);
+    assert_merge_off(&mut rt, &mut rx, checking);
+
+    let current = loaded(188, Some(new_head), Some("rebase"), Can::allowed());
+    apply_event(&mut rt, current);
+    click_key(&mut rt, "task-merge-btn-188");
+    drain_commands(&mut rx);
+    click_key(&mut rt, "task-merge-confirm-btn");
+    let sent = drain_commands(&mut rx);
+    assert!(
+        matches!(sent.as_slice(), [AppCommand::MergePull { pull_number: 188, head, method, .. }]
+            if head == new_head && method == "rebase"),
+        "{sent:?}"
+    );
+}
+
 /// Catches an open dialog whose title changes under the operator when the task refreshes.
 #[test]
 fn a_new_title_does_not_change_the_open_confirmation() {
     let (mut rt, _rx) = build_task_runtime();
-    let item = pull(&mut rt);
-    item.title = "Read title".to_owned();
-    item.pull_request.as_mut().expect("recorded head").head = HEAD.to_owned();
+    pull(&mut rt).title = "Read title".to_owned();
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     click_key(&mut rt, "task-merge-btn-188");
 
     pull(&mut rt).title = "New title".to_owned();
-    let active = rt.state.active_task.as_ref().expect("page");
-    let reloaded = BackendEvent::TaskLoaded {
-        etag: None,
-        key: active.key.clone(),
-        task: active.task.clone().expect("task"),
-        item: None,
-        merge: None,
-    };
-    apply_event(&mut rt, reloaded);
+    refresh(&mut rt, HEAD);
     assert!(confirming(&rt));
     let texts = collect_text(&rt);
     let named = |title: &str| texts.iter().any(|text| text.starts_with(title));

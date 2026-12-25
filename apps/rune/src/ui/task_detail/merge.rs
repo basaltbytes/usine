@@ -165,10 +165,15 @@ fn pr_merge_control(
         }
         return unavailable_merge(pr_num, &reason, &reason, recheck_btn, theme);
     }
-    if pr.pull_request.is_none() {
+    let Some(recorded) = pr.pull_request.as_ref() else {
         return unavailable_merge(pr_num, NO_HEAD, NO_HEAD, recheck_btn, theme);
-    }
-    let Some(check) = check else {
+    };
+    // After a push, the task names the new head before its check arrives.
+    let current = check.filter(|check| {
+        let head = check.head.as_ref();
+        head.is_none_or(|head| *head == recorded.head)
+    });
+    let Some(check) = current else {
         return row()
             .key(format!("task-merge-ctrl-{pr_num}"))
             .gap(6.0)

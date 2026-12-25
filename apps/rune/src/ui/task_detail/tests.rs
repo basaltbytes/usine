@@ -329,7 +329,6 @@ fn auto_checked_merge_modal_and_refusal_state() {
 
 #[test]
 fn merge_check_closes_confirmation_and_reports_a_changed_or_missing_head() {
-    let (mut rt, _) = build_task_runtime();
     for (head, message) in [
         (
             Some("c0ffee1234567890"),
@@ -337,6 +336,7 @@ fn merge_check_closes_confirmation_and_reports_a_changed_or_missing_head() {
         ),
         (None, "Head not recorded yet"),
     ] {
+        let (mut rt, _) = build_task_runtime();
         click_key(&mut rt, "task-merge-btn-188");
         assert!(rt.find("task-merge-confirm-body").is_some());
         apply_event(
@@ -357,48 +357,13 @@ fn merge_check_closes_confirmation_and_reports_a_changed_or_missing_head() {
         assert!(rt.find("task-merge-confirm-body").is_none());
         assert!(rt.find("task-merge-error-banner").is_some());
         assert!(collect_text(&rt).iter().any(|text| text == message));
-    }
 
-    click_key(&mut rt, "task-merge-btn-188");
-    assert!(
-        rt.find("task-merge-confirm-body").is_none(),
-        "merge without a checked head SHA must stay disabled"
-    );
-}
-
-#[test]
-fn task_reload_keeps_the_confirmed_head_open_and_reports_a_new_head() {
-    let (mut rt, _) = build_task_runtime();
-    click_key(&mut rt, "task-merge-btn-188");
-    let active = rt.state.active_task.as_ref().unwrap();
-    let key = active.key.clone();
-    let mut task = active.task.clone().unwrap();
-    for head in ["a91f4c82d1b20e31", "c0ffee1234567890"] {
-        task.items
-            .iter_mut()
-            .find_map(|i| i.pull_request.as_mut())
-            .unwrap()
-            .head = head.into();
-        apply_event(
-            &mut rt,
-            BackendEvent::TaskLoaded {
-                etag: None,
-                key: key.clone(),
-                task: task.clone(),
-                item: None,
-                merge: None,
-            },
-        );
-        assert_eq!(
-            rt.find("task-merge-confirm-body").is_some(),
-            head == "a91f4c82d1b20e31"
+        click_key(&mut rt, "task-merge-btn-188");
+        assert!(
+            rt.find("task-merge-confirm-body").is_none(),
+            "merge must stay disabled without a check of the recorded head"
         );
     }
-    assert!(
-        collect_text(&rt)
-            .iter()
-            .any(|t| t == "Head moved to c0ffee1 while you confirmed")
-    );
 }
 
 #[test]
@@ -432,7 +397,7 @@ fn files_tab_compare_picker_and_unified_diff_viewer() {
                 scope: FileChangesScope::PullRequestFiles,
                 base,
                 head,
-            } if project == "core" && repository == "acme/core" && base == "main" && head == "feat/sse-tail"
+            } if project == "core" && repository == "acme/core" && base == "main" && head == "a91f4c82d1b20e31"
         )),
         "opening Files tab must dispatch PullRequestFiles load, got: {cmds:?}"
     );
@@ -445,11 +410,11 @@ fn files_tab_compare_picker_and_unified_diff_viewer() {
             pull_number: 188,
             scope: FileChangesScope::PullRequestFiles,
             base: "main".to_owned(),
-            head: "feat/sse-tail".to_owned(),
+            head: "a91f4c82d1b20e31".to_owned(),
             stale_head: false,
             result: Ok(FileChangesView {
                 base: "main".to_owned(),
-                head: "feat/sse-tail".to_owned(),
+                head: "a91f4c82d1b20e31".to_owned(),
                 files_truncated: false,
                 total: Some(5),
                 next_offset: None,
