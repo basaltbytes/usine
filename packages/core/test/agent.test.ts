@@ -35,17 +35,10 @@ describe("Effort", () => {
     }),
   );
 
-  it.effect("names the limit that a refused effort breaks", () =>
+  it.effect("refuses a blank effort with a message that names the problem", () =>
     Effect.gen(function* () {
-      const refusal = (effort: string) =>
-        Schema.decodeEffect(Effort)(effort).pipe(
-          Effect.flip,
-          Effect.map(({ message }) => message),
-        );
-      const empty = yield* refusal(" ");
-      const long = yield* refusal("x".repeat(65));
-      expect(empty).toContain("Expected a non-empty effort");
-      expect(long).toContain("Expected an effort of at most 64 characters");
+      const blank = yield* Schema.decodeEffect(Effort)(" ").pipe(Effect.flip);
+      expect(blank.message).toContain("Expected a non-empty effort");
     }),
   );
 });

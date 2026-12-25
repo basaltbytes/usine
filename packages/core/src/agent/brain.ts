@@ -18,7 +18,10 @@ export type Harness = typeof Harness.Type;
 export const Effort = Schema.Trim.check(
   Schema.isMinLength(1, { message: "Expected a non-empty effort" }),
   Schema.isMaxCodePoints(64, { message: "Expected an effort of at most 64 characters" }),
-).pipe(Schema.brand("Effort"));
+).pipe(
+  // Stryker disable next-line StringLiteral: The brand distinguishes types at compile time. The checks validate the effort.
+  Schema.brand("Effort"),
+);
 export type Effort = typeof Effort.Type;
 
 /** The harness, model, and reasoning effort selected for an agent session. */
