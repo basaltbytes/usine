@@ -213,9 +213,11 @@ impl App {
         fs::write(self.folder.path().join(name), text).expect("write");
     }
 
+    /// Waits for the file `name` and its text, which the stub writes after it makes the file.
     fn read(&self, name: &str) -> String {
         eventually(name, || {
-            fs::read_to_string(self.folder.path().join(name)).ok()
+            let text = fs::read_to_string(self.folder.path().join(name)).ok()?;
+            (!text.is_empty()).then_some(text)
         })
     }
 
@@ -415,6 +417,8 @@ fn a_crashed_link_starts_again_and_a_removed_one_turns_the_switch_off() {
     });
     let again = app.wait("the next link", |computer| computer.open_turns == 1);
     assert_eq!(again.link, LinkState::Connected);
+    // The stub doesn't look for the next file anymore.
+    app.read("pid-9");
 
     app.write("removed", "");
     app.send(ComputerCommand::SetPath {

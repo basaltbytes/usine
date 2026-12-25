@@ -78,6 +78,8 @@ fn a_message_runs_at_the_chosen_place_with_its_agent_model_and_effort() {
             let command = ids::CONVERSATION_RUN_ON.on(refused.replace('_', ":"));
             state.run_command(command, tx);
         });
+        let id = PlaceId::parse(&refused.replace('_', ":")).expect("a place");
+        assert!(!rt.state.run_on(&id), "{refused}");
         let place = rt.state.place_for(&Composer::New).expect("a place");
         assert_eq!(place.computer(), Some("laptop"), "{refused}");
     }
@@ -404,6 +406,12 @@ fn a_conversation_on_an_instance_that_stopped_moves_only_when_asked() {
     let id = rt.state.conversations[0].conversation.id.clone();
     let reply = Composer::Reply(id);
     assert_eq!(rt.state.place_for(&reply), Some(PlaceChoice::Instance));
+    let status = rt.state.conversation_status.take();
+    rt.state.computers.this.settings.enabled = false;
+    // The app read no status yet, so the instance decides.
+    assert!(rt.state.can_send_from(&reply));
+    assert_eq!(rt.state.default_place(), Some(PlaceChoice::Instance));
+    rt.state.conversation_status = status;
     let notice = "Choose another place for it under Runs on.";
     let shown = |rt: &Runtime<AppState>| rt.accessibility_json().to_string().contains(notice);
     assert!(rt.find("conv-choose-place").is_some());
@@ -513,6 +521,7 @@ fn the_offer_needs_an_agent_that_is_signed_in() {
             on_remote(state, false, vec![report]);
         });
         assert_eq!(rt.find("computer-offer").is_some(), offers);
+        assert_eq!(rt.state.offers_this_computer(), offers);
     }
 }
 

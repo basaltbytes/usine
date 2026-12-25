@@ -370,7 +370,7 @@ impl AppState {
                 return None;
             }
         }
-        if self.instance_place().available {
+        if self.instance_takes_messages() {
             return Some(PlaceChoice::Instance);
         }
         let place = |computer: ComputerView| {
@@ -411,9 +411,15 @@ impl AppState {
         active.filter(|active| active.conversation.id == id)
     }
 
+    /// Whether the instance runs the member's messages, as far as the app knows. The server still
+    /// decides about one that the member sends before the app read the supervisor's status.
+    fn instance_takes_messages(&self) -> bool {
+        self.conversation_status.is_none() || self.instance_place().available
+    }
+
     /// Whether a message at `place` runs, now or once its computer connects.
     pub(crate) fn takes_messages(&self, place: &PlaceChoice) -> bool {
-        place.computer().is_some() || self.instance_place().available
+        place.computer().is_some() || self.instance_takes_messages()
     }
 
     /// Whether the next message of `composer` has a place that runs it.
@@ -435,7 +441,7 @@ impl AppState {
     /// Returns whether a new conversation has a place, or gets one once the agents here are checked.
     pub fn can_start_conversation(&self) -> bool {
         let place = self.default_place();
-        self.conversation_status.is_none() || place.is_none_or(|place| self.takes_messages(&place))
+        place.is_none_or(|place| self.takes_messages(&place))
     }
 
     /// Returns the place that a new conversation tells the server. The server runs one without a
