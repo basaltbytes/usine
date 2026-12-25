@@ -1,0 +1,270 @@
+//! What a send of comments takes along, and what each answer does.
+
+use super::*;
+
+const IN_DOUBT: &str = "Couldn't confirm that this was sent";
+
+/// Answers a message with comments.
+fn answer(rt: &mut Runtime<AppState>, request: u64, outcome: ReviewOutcome) {
+    apply(rt, BackendEvent::TaskReviewSent { request, outcome });
+}
+
+fn lost() -> ReviewOutcome {
+    ReviewOutcome::Unconfirmed("The connection closed.".into())
+}
+
+fn load_review(rt: &mut Runtime<AppState>, request: u64, view: Option<ConversationView>) {
+    let result = Ok(view);
+    apply(rt, BackendEvent::TaskReviewLoaded { request, result });
+}
+
+/// The page of a task whose review has a conversation already.
+fn page_in_conversation(setup: impl Fn(&mut AppState)) -> (Runtime<AppState>, Commands) {
+    page(|s| {
+        let view = conversation("Not a comment");
+        s.active_task.as_mut().unwrap().set_review(0, Some(&view));
+        setup(s);
+    })
+}
+
+/// The messages with comments that went out: whether to the supervisor, the request, and the body.
+fn messages(rx: &mut Commands) -> Vec<(bool, u64, String)> {
+    let message = |command| match command {
+        AppCommand::SendConversationMessage {
+            review_request: Some(request),
+            body,
+            ..
+        } => Some((true, request, body)),
+        AppCommand::Intervene {
+            review_request: Some(request),
+            action: InterveneKind::Steer(body),
+            ..
+        } => Some((false, request, body)),
+        _ => None,
+    };
+    sent(rx).into_iter().filter_map(message).collect()
+}
+
+/// The request for the conversation of the review.
+fn lookup(rx: &mut Commands) -> Option<u64> {
+    let mut requests = sent(rx).into_iter().filter_map(|command| match command {
+        AppCommand::LoadTaskReview { request, .. } => Some(request),
+        _ => None,
+    });
+    requests.next_back()
+}
+
+/// Catches a message with a comment that the operator deleted, or with the old text of one that
+/// the operator is changing.
+#[test]
+fn a_send_leaves_out_deleted_comments_and_the_one_under_edit() {
+    let (mut rt, mut rx) = page_in_conversation(|s| {
+        for (line, text) in [(115, "Deleted"), (116, "Edited"), (117, "Kept")] {
+            comment(s, (REDUCER, line, line), supervisor(), text);
+        }
+    });
+    let edit = button(&rt, "edit", 1);
+    click(&mut rt, &edit);
+    let delete = button(&rt, "delete", 0);
+    click(&mut rt, &delete);
+    press_send(&mut rt);
+    let bodies: Vec<_> = messages(&mut rx).into_iter().map(|m| m.2).collect();
+    assert_eq!(bodies.len(), 1);
+    assert!(bodies[0].ends_with("\n\nKept") && !bodies[0].contains("ed\n"));
+    assert_eq!(input_text(&rt), Some("Edited"));
+}
+
+/// Catches two messages on their way to the same reader, which can arrive out of order, and a
+/// reader that waits for a message to another one.
+#[test]
+fn each_reader_gets_one_message_at_a_time() {
+    let (mut rt, mut rx) = page_in_conversation(|s| {
+        comment(s, (REDUCER, 115, 115), supervisor(), "First");
+    });
+    click(&mut rt, "review-send");
+    let first = messages(&mut rx)[0].1;
+    comment(&mut rt.state, (REDUCER, 116, 116), supervisor(), "Second");
+    comment(&mut rt.state, (REDUCER, 117, 117), run_144(), "Third");
+    settle(&mut rt);
+    press_send(&mut rt);
+    let second = button(&rt, "send", 1);
+    click(&mut rt, &second);
+    assert_eq!(messages(&mut rx), []);
+
+    add_neighbour(&mut rt);
+    switch_to(&mut rt, 189);
+    select_on(&mut rt.state, 189, 115);
+    for (to, text) in [(supervisor(), "Fourth"), (run_144(), "Fifth")] {
+        assert!(rt.state.open_comment_box(to));
+        *rt.state.comment_input().unwrap() = TextEdit::new(text);
+        assert!(rt.state.add_comment());
+    }
+    settle(&mut rt);
+    click(&mut rt, "review-send");
+    let [(false, _, body)] = &messages(&mut rx)[..] else {
+        panic!("expected one message, to the run")
+    };
+    assert!(body.ends_with("Fifth"));
+
+    answer(&mut rt, first, ReviewOutcome::Refused("Busy".into()));
+    let fourth = button(&rt, "send", 0);
+    click(&mut rt, &fourth);
+    let [(true, _, body)] = &messages(&mut rx)[..] else {
+        panic!("expected one message, to the supervisor")
+    };
+    assert!(body.ends_with("Fourth"));
+}
+
+fn select_on(state: &mut AppState, pull: u64, line: u32) {
+    let task = state.active_task.as_mut().unwrap();
+    let diff = task.pr_diff_states.get_mut(&pull).unwrap();
+    diff.set_selection(Some(rune_kit::diff::LineRange {
+        file: REDUCER,
+        start: LineRef::new(Side::New, line),
+        end: LineRef::new(Side::New, line),
+    }));
+}
+
+/// Catches an answer that settles another message, and a row that goes before its note is there.
+#[test]
+fn an_answer_settles_its_own_message_and_a_row_waits_for_its_note() {
+    let (mut rt, mut rx) = page_in_conversation(|s| {
+        comment(s, (REDUCER, 115, 115), supervisor(), "Why sort?");
+        comment(s, (REDUCER, 117, 117), run_144(), "Use a set.");
+    });
+    click(&mut rt, "review-send");
+    let [(true, question, body), (false, guidance, _)] = &messages(&mut rx)[..] else {
+        panic!("expected two messages")
+    };
+    answer(&mut rt, guidance + 100, ReviewOutcome::Accepted);
+    answer(&mut rt, *guidance, ReviewOutcome::Refused("Stopped".into()));
+    let state = |rt: &Runtime<AppState>, index: usize| comments(rt)[index].state.clone();
+    assert_eq!(state(&rt, 0), CommentState::Sending);
+    assert_eq!(state(&rt, 1), CommentState::Failed("Stopped".into()));
+
+    answer(&mut rt, *question, ReviewOutcome::Accepted);
+    assert_eq!(texts(&rt), ["Why sort?", "Use a set."]);
+    let request = lookup(&mut rx).unwrap();
+    load_review(&mut rt, request, Some(conversation(body)));
+    assert_eq!(texts(&rt), ["Use a set."]);
+    assert!(rt.find("review-note-1-0").is_some());
+}
+
+/// Catches a failure that nobody sees because the operator went to another tab.
+#[test]
+fn a_failure_after_the_operator_left_the_page_shows_a_toast() {
+    for (outcome, state) in [
+        (
+            ReviewOutcome::Refused("Denied".into()),
+            CommentState::Failed("Denied".into()),
+        ),
+        (lost(), CommentState::Unconfirmed),
+    ] {
+        let (mut rt, mut rx) = page_in_conversation(|s| {
+            comment(s, (REDUCER, 115, 115), supervisor(), "Why sort?");
+        });
+        click(&mut rt, "review-send");
+        let request = messages(&mut rx)[0].1;
+        click(&mut rt, "task-tab-issue");
+        answer(&mut rt, request, outcome);
+        assert_eq!(rt.state.toast_count(), 1);
+        click(&mut rt, "task-tab-files");
+        assert_eq!(comments(&rt)[0].state, state);
+    }
+}
+
+/// Catches a comment that the app sends a second time on its own after a lost answer, and one that
+/// the operator can send twice while the app still reads whether it arrived.
+#[test]
+fn after_a_lost_answer_only_the_operator_sends_a_comment_again() {
+    let (mut rt, mut rx) = page_in_conversation(|s| {
+        comment(s, (REDUCER, 115, 115), supervisor(), "Why sort?");
+        comment(s, (REDUCER, 117, 117), run_144(), "Use a set.");
+    });
+    click(&mut rt, "review-send");
+    let going = messages(&mut rx);
+    answer(&mut rt, going[1].1, lost());
+    answer(&mut rt, going[0].1, lost());
+    let request = lookup(&mut rx).unwrap();
+    let doubts = collect_visible_text(&rt);
+    let doubts = doubts.iter().filter(|text| *text == IN_DOUBT);
+    assert_eq!(doubts.count(), 2);
+    press_send(&mut rt);
+    let [question, guidance] = [0, 1].map(|index| button(&rt, "send", index));
+    click(&mut rt, &question);
+    assert_eq!(messages(&mut rx), []);
+    click(&mut rt, &guidance);
+    assert_eq!(messages(&mut rx).len(), 1);
+
+    load_review(&mut rt, request, Some(conversation("Something else")));
+    assert_eq!(texts(&rt), ["Why sort?", "Use a set."]);
+    click(&mut rt, &question);
+    assert_eq!(messages(&mut rx)[0].2, going[0].2);
+}
+
+/// Catches a comment in doubt that goes because the conversation has a similar one, and one that
+/// stays because its lines moved while the message was on its way.
+#[test]
+fn only_its_own_note_confirms_a_comment() {
+    /// What is left after the conversation arrives that `held` makes of the lost message.
+    fn left(held: impl Fn(&str) -> ConversationView) -> usize {
+        let (mut rt, mut rx) = page_in_conversation(|s| {
+            comment(s, (REDUCER, 117, 117), supervisor(), "Faster?");
+        });
+        click(&mut rt, "review-send");
+        let (_, request, body) = messages(&mut rx).remove(0);
+        push(&mut rt.state, add_line);
+        settle(&mut rt);
+        answer(&mut rt, request, lost());
+        let request = lookup(&mut rx).unwrap();
+        assert_eq!(comments(&rt)[0].quote.range.from, 117);
+        load_review(&mut rt, request, Some(held(&body)));
+        comments(&rt).len()
+    }
+    assert_eq!(left(conversation), 0);
+    for (part, other) in [
+        ("Faster?", "Slower?"),
+        ("dedup_by", "dedup_by_key"),
+        ("lines 117-117", "lines 116-116"),
+        ("#188", "#189"),
+        ("a91f4c82d1b2", "0123456789ab"),
+    ] {
+        let kept = left(|body| {
+            assert!(body.contains(part));
+            conversation(&body.replace(part, other))
+        });
+        assert_eq!(kept, 1, "{other}");
+    }
+    let from_somebody_else = |body: &str| {
+        let mut view = conversation(body);
+        view.turns[0].member.id = MEMBER + 1;
+        view
+    };
+    assert_eq!(left(from_somebody_else), 1);
+}
+
+/// Catches a box that closes, or that edits a comment that is gone, when the original arrives.
+#[test]
+fn changed_text_stays_in_the_box_once_the_original_arrived() {
+    for (typed, left) in [(" Really?", Some("Why sort? Really?")), ("", None)] {
+        let (mut rt, mut rx) = page_in_conversation(|s| {
+            comment(s, (REDUCER, 115, 115), supervisor(), "Why sort?");
+        });
+        click(&mut rt, "review-send");
+        let (_, request, body) = messages(&mut rx).remove(0);
+        answer(&mut rt, request, lost());
+        let request = lookup(&mut rx).unwrap();
+        let edit = button(&rt, "edit", 0);
+        click(&mut rt, &edit);
+        type_text(&mut rt, typed);
+        load_review(&mut rt, request, Some(conversation(&body)));
+        assert!(comments(&rt).is_empty());
+        assert_eq!(input_text(&rt), left);
+        assert_eq!(rt.find("review-input").is_some(), left.is_some());
+        if let Some(text) = left {
+            press(&mut rt, Key::Enter, false);
+            assert_eq!(texts(&rt), [text]);
+            assert_eq!(comments(&rt)[0].quote.range.from, 115);
+        }
+    }
+}

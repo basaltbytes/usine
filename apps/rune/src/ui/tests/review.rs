@@ -1,12 +1,20 @@
+mod destinations;
+mod editor;
+mod following;
+mod identity;
+mod sending;
+
 use super::*;
-use crate::state::PendingConnectionSwitch;
 use crate::state::review::comments::{CommentState, Destination, DiffComment};
-use crate::ui::scenes::review::{comment, conversation, files, push, select};
+use crate::ui::scenes::review::{MEMBER, comment, conversation, files, push, select};
 use crate::ui::scenes::sample_run_summary;
 use rune_kit::diff::{LineRef, Side};
-use usine_rune_core::api::types::InterventionTarget;
-use usine_rune_core::commands::{InterveneKind, ServerPhase};
-use usine_rune_core::keychain::KeychainStatus;
+use usine_rune_core::api::types::{
+    FileChangesScope, FileChangesView, InterventionTarget, RunStateView, RunSummaryView,
+    TaskItemView, TaskView,
+};
+use usine_rune_core::commands::{InterveneKind, ReviewOutcome, ServerPhase};
+use usine_rune_core::config::ReviewComments;
 
 type Commands = mpsc::UnboundedReceiver<AppCommand>;
 
@@ -51,6 +59,27 @@ fn shows(rt: &Runtime<AppState>, text: &str) -> bool {
     collect_visible_text(rt).iter().any(|t| t == text)
 }
 
+/// Says who is signed in to the instance on screen.
+fn sign_in(rt: &mut Runtime<AppState>, member: u64) {
+    let session = AuthSessionResponse {
+        member: Some(AuthMember {
+            id: member,
+            login: "operator".into(),
+        }),
+        permissions: vec![PermissionGrant {
+            permission: "admin".into(),
+            scope: PermissionScope::Instance,
+        }],
+        operations: None,
+        plugin_operations: Vec::new(),
+        csrf: None,
+        refusal: None,
+        can: None,
+        grantable: Vec::new(),
+    };
+    apply(rt, BackendEvent::SessionLoaded(session));
+}
+
 /// What the app sent, without the saves of the comments.
 fn sent(rx: &mut Commands) -> Vec<AppCommand> {
     std::iter::from_fn(|| rx.try_recv().ok())
@@ -69,6 +98,101 @@ fn run_144() -> Destination {
     }
 }
 
+/// The last comments that the app asked the disk to keep.
+fn saved(rx: &mut Commands) -> Option<ReviewComments> {
+    let commands = std::iter::from_fn(|| rx.try_recv().ok());
+    let saves = commands.filter_map(|command| match command {
+        AppCommand::SaveReviewComments(saved) => Some(saved),
+        _ => None,
+    });
+    saves.last()
+}
+
+/// The page after a restart of the app that read `saved` from the disk.
+fn restarted(saved: Option<ReviewComments>) -> (Runtime<AppState>, Commands) {
+    let (mut rt, mut rx) = page(|_| ());
+    apply(
+        &mut rt,
+        BackendEvent::PreferencesLoaded {
+            folded_lanes: Default::default(),
+            folded_sidebar: Default::default(),
+            reader: Default::default(),
+            review_comments: saved,
+        },
+    );
+    sent(&mut rx);
+    (rt, rx)
+}
+
+fn task(state: &mut AppState) -> &mut TaskView {
+    state.active_task.as_mut().unwrap().task.as_mut().unwrap()
+}
+
+fn pull(state: &mut AppState, number: u64) -> &mut TaskItemView {
+    let mut items = task(state).items.iter_mut();
+    items.find(|item| item.number == number).unwrap()
+}
+
+/// The changes of the pull request in the scene.
+fn changes(state: &AppState) -> FileChangesView {
+    let files = &state.active_task.as_ref().unwrap().pr_files;
+    let whole = |scope: &FileChangesScope| *scope == FileChangesScope::PullRequestFiles;
+    let mut loaded = files
+        .iter()
+        .filter(|((pull, scope, ..), _)| *pull == 188 && whole(scope));
+    loaded.find_map(|(_, cache)| cache.data.clone()).unwrap()
+}
+
+/// Delivers the task again, with the new `head` of one of its pull requests.
+fn load_task(rt: &mut Runtime<AppState>, number: u64, head: &str) {
+    let key = rt.state.active_task.as_ref().unwrap().key.clone();
+    let mut next = task(&mut rt.state).clone();
+    let mut items = next.items.iter_mut();
+    let item = items.find(|item| item.number == number).unwrap();
+    item.pull_request.as_mut().unwrap().head = head.into();
+    let loaded = BackendEvent::TaskLoaded {
+        key,
+        task: next,
+        item: None,
+        merge: None,
+        etag: None,
+    };
+    apply(rt, loaded);
+}
+
+/// Answers the request for the files of a pull request.
+fn load_files(
+    rt: &mut Runtime<AppState>,
+    pull_number: u64,
+    scope: FileChangesScope,
+    files: FileChangesView,
+) {
+    let loaded = BackendEvent::PullRequestFilesLoaded {
+        repository: "acme/core".into(),
+        pull_number,
+        scope,
+        base: files.base.clone(),
+        head: files.head.clone(),
+        result: Ok(files),
+        stale_head: false,
+    };
+    apply(rt, loaded);
+}
+
+/// Adds #189 with the same changes as #188, and shows #188.
+fn add_neighbour(rt: &mut Runtime<AppState>) {
+    let mut item = pull(&mut rt.state, 188).clone();
+    item.number = 189;
+    item.item_key = "acme/core#189".into();
+    task(&mut rt.state).items.push(item);
+    let files = changes(&rt.state);
+    load_files(rt, 189, FileChangesScope::PullRequestFiles, files);
+}
+
+fn switch_to(rt: &mut Runtime<AppState>, pull: u64) {
+    click(rt, &format!("pr-files-switch-{pull}"));
+}
+
 /// The page after `setup` of its comments, with nothing sent yet.
 fn page(setup: impl Fn(&mut AppState)) -> (Runtime<AppState>, Commands) {
     let (mut rt, mut rx) = build_scene_runtime("task-files");
@@ -81,6 +205,24 @@ fn page(setup: impl Fn(&mut AppState)) -> (Runtime<AppState>, Commands) {
 
 fn comments(rt: &Runtime<AppState>) -> &[DiffComment] {
     &rt.state.comments_on_screen().unwrap().comments
+}
+
+fn texts(rt: &Runtime<AppState>) -> Vec<&str> {
+    comments(rt).iter().map(|c| &c.text[..]).collect()
+}
+
+/// Presses the send key while the focus is in the diff, outside the box.
+fn press_send(rt: &mut Runtime<AppState>) {
+    rt.update(|_, tx| tx.focus("pr-diff-viewport-188", false));
+    settle(rt);
+    press(rt, Key::Enter, true);
+}
+
+/// The patch of the reducer with one more line before the added ones.
+fn add_line(patch: &str) -> String {
+    let patch = patch.replace("-114,7 +114,13", "-114,7 +114,14");
+    let first = "+        self.events.extend";
+    patch.replace(first, &format!("+        // Merge.\n{first}"))
 }
 
 fn row(rt: &Runtime<AppState>, index: usize) -> String {
@@ -300,7 +442,7 @@ fn each_destination_gets_one_message_and_the_rows_follow_its_answer() {
         &mut rt,
         BackendEvent::TaskReviewSent {
             request: *request,
-            result: Ok(()),
+            outcome: ReviewOutcome::Accepted,
         },
     );
     assert!(rt.find("review-note-1-0").is_some() && rt.find("review-note-1-1").is_some());
@@ -348,7 +490,7 @@ fn a_refused_send_keeps_the_text_and_retry_sends_it_again() {
             &mut rt,
             BackendEvent::TaskReviewSent {
                 request: *request,
-                result: Err("Posting denied".into()),
+                outcome: ReviewOutcome::Refused("Posting denied".into()),
             },
         );
         assert!(shows(&rt, "Couldn't send") && shows(&rt, "Posting denied"));
@@ -400,6 +542,7 @@ fn a_closed_connection_leaves_comments_in_doubt_until_the_conversation_shows_the
     assert!(shows(&rt, "Couldn't confirm that this was sent"));
     rt.state.active_task.as_mut().unwrap().active_tab = Some(crate::state::TaskTab::Files);
     apply(&mut rt, BackendEvent::ServerStatusChanged(ready));
+    sign_in(&mut rt, MEMBER);
     let commands = sent(&mut rx);
     assert!(!commands.iter().any(|command| matches!(
         command,
@@ -409,7 +552,7 @@ fn a_closed_connection_leaves_comments_in_doubt_until_the_conversation_shows_the
         AppCommand::LoadTaskReview { request, .. } => Some(*request),
         _ => None,
     });
-    assert_eq!(rt.state.outgoing()[0].comments.len(), 1);
+    assert_eq!(rt.state.review_plan().outgoing[0].comments.len(), 1);
     apply(
         &mut rt,
         BackendEvent::TaskReviewLoaded {
@@ -418,8 +561,7 @@ fn a_closed_connection_leaves_comments_in_doubt_until_the_conversation_shows_the
         },
     );
     assert!(rt.find("review-note-1-0").is_some());
-    let left: Vec<_> = comments(&rt).iter().map(|c| &c.text[..]).collect();
-    assert_eq!(left, ["Faster?"]);
+    assert_eq!(texts(&rt), ["Faster?"]);
 }
 
 /// Catches a restart that loses what the operator typed.
@@ -434,23 +576,7 @@ fn comments_and_the_open_box_come_back_from_what_was_saved() {
     type_text(&mut rt, "Half a tho");
     rt.frame(2.0);
     rt.frame(2.0);
-    let commands = std::iter::from_fn(|| rx.try_recv().ok());
-    let saves = commands.filter_map(|command| match command {
-        AppCommand::SaveReviewComments(saved) => Some(saved),
-        _ => None,
-    });
-    let saved = saves.last();
-
-    let (mut restarted, _) = page(|_| ());
-    apply(
-        &mut restarted,
-        BackendEvent::PreferencesLoaded {
-            folded_lanes: Default::default(),
-            folded_sidebar: Default::default(),
-            reader: Default::default(),
-            review_comments: saved,
-        },
-    );
+    let (restarted, _) = restarted(saved(&mut rx));
     assert!(shows(&restarted, "Why sort?") && shows(&restarted, "Is this enough?"));
     assert_eq!(input_text(&restarted), Some("Half a tho"));
     assert!(restarted.find("review-input").is_some());
@@ -463,13 +589,7 @@ fn comments_follow_their_lines_and_stay_in_the_list_once_these_are_gone() {
         comment(s, (REDUCER, 115, 115), run_144(), "Why sort?");
         comment(s, (REDUCER, 117, 117), run_144(), "Faster?");
         push(s, |patch| {
-            patch
-                .replace("-114,7 +114,13", "-114,7 +114,14")
-                .replace(
-                    "+        self.events.extend",
-                    "+        // Merge.\n+        self.events.extend",
-                )
-                .replace("dedup_by(", "dedup_by_key(")
+            add_line(patch).replace("dedup_by(", "dedup_by_key(")
         });
     });
     assert_eq!(comments(&rt)[0].quote.range.from, 116);
@@ -539,16 +659,14 @@ fn undo_puts_a_deleted_comment_back_in_its_place() {
     assert!(shows(&rt, "Comment deleted") && shows(&rt, "Send to implement #142 (1)"));
     assert_eq!(top(&rt, "review-comment-deleted"), before);
     click(&mut rt, "diff-undo-delete");
-    let texts: Vec<_> = comments(&rt).iter().map(|c| &c.text[..]).collect();
-    assert_eq!(texts, ["First", "Second"]);
+    assert_eq!(texts(&rt), ["First", "Second"]);
 
     let delete = button(&rt, "delete", 1);
     click(&mut rt, &delete);
     let delete = button(&rt, "delete", 0);
     click(&mut rt, &delete);
     click(&mut rt, "diff-undo-delete");
-    let texts: Vec<_> = comments(&rt).iter().map(|c| &c.text[..]).collect();
-    assert_eq!(texts, ["First"]);
+    assert_eq!(texts(&rt), ["First"]);
 }
 
 /// Catches a box that starts with the wrong reader, or that takes the keyboard away.
@@ -571,61 +689,6 @@ fn the_menu_changes_the_destination_and_the_next_box_keeps_it() {
     press(&mut rt, Key::Enter, false);
     press(&mut rt, Key::Text("c".into()), false);
     assert_eq!(destination(&rt), run_144());
-}
-
-/// Catches comments that are sent, or that block the page, while the run that wrote the changes
-/// isn't the one that the box starts with.
-#[test]
-fn a_box_starts_with_the_newest_run_that_changed_the_pull_request() {
-    let (rt, _) = page(|s| {
-        let view = s.active_task.as_mut().unwrap().task.as_mut().unwrap();
-        let mut author = sample_run_summary("run-145", "core/fix-review", "Running");
-        author.opened_at = "2026-12-08T21:20:00Z".into();
-        view.runs.push(author);
-        let mut change = view.attempt_changes[0].clone();
-        change.pull_request = 188;
-        for id in ["run-144", "run-145"] {
-            change.run_id = id.into();
-            view.attempt_changes.push(change.clone());
-        }
-    });
-    let Some(Destination::Run { id, name }) = rt.state.default_destination() else {
-        panic!("expected a run")
-    };
-    assert_eq!((&id[..], &name[..]), ("run-145", "fix-review #142"));
-}
-
-/// Catches a connection's comments that stay on disk after it is gone, and a removal that fails
-/// but still deletes them.
-#[test]
-fn removing_a_connection_removes_its_comments_once_it_is_gone() {
-    use usine_rune_core::config::SavedConnection;
-
-    let connection = SavedConnection::remote("https://usine.example".into(), None);
-    let id = connection.id.clone();
-    let updated = |connections: &[SavedConnection]| BackendEvent::ConnectionsUpdated {
-        connections: connections.to_vec(),
-        active_connection_id: Some(id.clone()),
-        running_connection_id: Some(id.clone()),
-        keychain_status: KeychainStatus::Available,
-    };
-    let (mut rt, _) = build_scene_runtime("overview");
-    apply(&mut rt, updated(std::slice::from_ref(&connection)));
-    files(&mut rt.state);
-    comment(&mut rt.state, (REDUCER, 115, 115), run_144(), "Why sort?");
-    let kept = |rt: &Runtime<AppState>| rt.state.diff_comments.saved().0.len();
-    let remove = |rt: &mut Runtime<AppState>| {
-        rt.state
-            .execute_connection_switch(PendingConnectionSwitch::RemoveConnection {
-                id: id.clone(),
-            });
-    };
-    remove(&mut rt);
-    apply(&mut rt, updated(&[connection]));
-    assert_eq!(kept(&rt), 1);
-    remove(&mut rt);
-    apply(&mut rt, updated(&[]));
-    assert_eq!(kept(&rt), 0);
 }
 
 #[test]
