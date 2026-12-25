@@ -5,7 +5,7 @@ import { RunDatabase } from "../database/database.ts";
 import { boardMoves } from "../database/schema.ts";
 import { type EnginePersistenceError, persistence } from "../engine/error.ts";
 import { encodeDateTime } from "../store/codec.ts";
-import { BoardMoveRecord } from "./model.ts";
+import { BoardMoveAnswer, BoardMoveId, BoardMoveRecord, BoardMoveWriter } from "./model.ts";
 
 const BoardMoveRow = Schema.Struct({
   repository: BoardMoveRecord.fields.repository,
@@ -16,11 +16,18 @@ const BoardMoveRow = Schema.Struct({
   added: BoardMoveRecord.fields.added,
   removed: BoardMoveRecord.fields.removed,
   movedBy: BoardMoveRecord.fields.movedBy,
+  writer: BoardMoveRecord.fields.writer,
+  answer: BoardMoveRecord.fields.answer,
 });
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(BoardMoveRow));
 const encodeAdded = Schema.encodeEffect(BoardMoveRecord.fields.added);
 const encodeRemoved = Schema.encodeEffect(BoardMoveRecord.fields.removed);
+const encodeWriter = Schema.encodeEffect(Schema.OptionFromNullOr(BoardMoveWriter));
+const encodeAnswer = Schema.encodeEffect(BoardMoveAnswer);
+const decodeIds = Schema.decodeUnknownEffect(
+  Schema.NonEmptyArray(Schema.Struct({ moveId: BoardMoveId })),
+);
 
 const makeBoardMoves = Effect.gen(function* () {
   const database = yield* RunDatabase;
@@ -29,7 +36,8 @@ const makeBoardMoves = Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ repository: move.repository, itemKey: move.itemKey });
       const addedJson = yield* encodeAdded(move.added);
       const removedJson = yield* encodeRemoved(move.removed);
-      yield* database
+      const writerJson = yield* encodeWriter(move.writer);
+      const stored = yield* database
         .insert(boardMoves)
         .values({
           repository: move.repository,
@@ -40,8 +48,11 @@ const makeBoardMoves = Effect.gen(function* () {
           addedJson: addedJson,
           removedJson: removedJson,
           movedBy: Option.getOrNull(move.movedBy),
+          writerJson,
         })
+        .returning({ moveId: boardMoves.moveId })
         .execute();
+      const [{ moveId }] = yield* decodeIds(stored);
       yield* Effect.logDebug("Recorded a Board move before writing its labels", {
         repository: move.repository,
         itemKey: move.itemKey,
@@ -49,7 +60,24 @@ const makeBoardMoves = Effect.gen(function* () {
         fromLane: move.fromLane,
         toLane: move.toLane,
       });
+      return moveId;
     }, persistence("record board move")),
+    answer: Effect.fn("BoardMoves.answer")(function* (
+      moveId: BoardMoveId,
+      answer: BoardMoveAnswer,
+    ) {
+      yield* Effect.annotateCurrentSpan({ moveId, accepted: answer.accepted });
+      const answerJson = yield* encodeAnswer(answer);
+      yield* database
+        .update(boardMoves)
+        .set({ answerJson })
+        .where(eq(boardMoves.moveId, moveId))
+        .execute();
+      yield* Effect.logDebug("Stored GitHub's answer to a Board move", {
+        moveId,
+        accepted: answer.accepted,
+      });
+    }, persistence("store the answer to a board move")),
     onItem: Effect.fn("BoardMoves.onItem")(function* (itemKey: ItemKey, since: DateTime.Utc) {
       yield* Effect.annotateCurrentSpan({ itemKey });
       const rows = yield* database
@@ -62,6 +90,8 @@ const makeBoardMoves = Effect.gen(function* () {
           added: boardMoves.addedJson,
           removed: boardMoves.removedJson,
           movedBy: boardMoves.movedBy,
+          writer: boardMoves.writerJson,
+          answer: boardMoves.answerJson,
         })
         .from(boardMoves)
         .where(and(eq(boardMoves.itemKey, itemKey), gte(boardMoves.movedAt, encodeDateTime(since))))
@@ -82,8 +112,16 @@ const makeBoardMoves = Effect.gen(function* () {
 export class BoardMoves extends Context.Service<
   BoardMoves,
   {
-    /** Records a move before it's sent to GitHub. If recording fails, nothing was sent. */
-    readonly record: (move: BoardMoveRecord) => Effect.Effect<void, EnginePersistenceError>;
+    /**
+     * Records a move before it's sent to GitHub, without its `answer`. If recording fails, nothing
+     * was sent.
+     */
+    readonly record: (move: BoardMoveRecord) => Effect.Effect<BoardMoveId, EnginePersistenceError>;
+    /** Stores how the label requests of a recorded move ended. */
+    readonly answer: (
+      moveId: BoardMoveId,
+      answer: BoardMoveAnswer,
+    ) => Effect.Effect<void, EnginePersistenceError>;
     /** Returns the Item's moves at or after `since`, oldest first. */
     readonly onItem: (
       itemKey: ItemKey,
@@ -95,4 +133,4 @@ export class BoardMoves extends Context.Service<
   static readonly layer = Layer.effect(BoardMoves, makeBoardMoves);
 }
 
-export { BoardMoveRecord } from "./model.ts";
+export { BoardMoveAnswer, BoardMoveId, BoardMoveRecord, BoardMoveWriter } from "./model.ts";

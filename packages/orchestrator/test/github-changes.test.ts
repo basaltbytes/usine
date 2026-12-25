@@ -307,6 +307,7 @@ const testLayer = (
   });
   const boardMoves = Layer.succeed(BoardMoves)({
     record: () => Effect.die("unused"),
+    answer: () => Effect.die("unused"),
     onItem: (key, since) =>
       Effect.succeed(
         [boardMove].filter(

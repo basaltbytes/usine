@@ -266,7 +266,7 @@ These are the events:
 | `item.reviewed`                  | `items`    | A review approves or requests changes                | The reviewer                                                   | `state`: `approved` or `changes-requested` |
 | `loop.paused`, `loop.resumed`    | `loops`    | A member pauses or resumes a loop                    | The member                                                     | none                                       |
 
-A board move has only its `item.moved` entry, not one for the labels that it changed. When GitHub accepts only part of a move, the log has no entry for it. usine credits an agent with a label change only after GitHub accepted it. GitHub doesn't tell usine who removed a label, so the actor of a removal is `null` unless one of usine's agents made it.
+A board move has only its `item.moved` entry, not one for the labels that it changed. When GitHub refuses a move after it changed some of the labels, the log has no `item.moved` for it, and a `labels.changed` entry tells which labels changed. usine credits an agent with a label change only after GitHub accepted it. GitHub doesn't tell usine who removed a label, so the actor of a removal is `null` unless one of usine's agents made it.
 
 Select entries with `category`, which you can repeat, `project`, `item`, `run`, and `failed`. You see the entries of the repositories that you can read. An entry without a repository, such as `loop.paused`, requires `read` on the instance.
 

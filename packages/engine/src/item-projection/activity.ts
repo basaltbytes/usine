@@ -15,7 +15,8 @@ import type { ItemProjection } from "./model.ts";
 
 /**
  * Labels that usine changed on an item, at the time before it sent the first request. GitHub
- * accepted the change of an effect. The change of a board move can also have failed.
+ * accepted the change of an effect. It accepted the change of a board move if the move's `answer`
+ * says so; a move without an answer can still be on its way.
  */
 export interface LabelWrite {
   readonly at: DateTime.Utc;
@@ -88,7 +89,10 @@ export const labelWritesReader = Effect.fn("ItemActivity.labelWritesReader")(fun
   return Effect.fn("ItemActivity.labelWrites")(
     function* (itemKey: ItemKey, since: DateTime.Utc) {
       yield* Effect.annotateCurrentSpan({ itemKey });
-      const moved = yield* moves.onItem(itemKey, since);
+      // GitHub can have accepted a part of a refused move, but someone else can change the rest.
+      const moved = (yield* moves.onItem(itemKey, since)).filter(({ answer }) =>
+        Option.match(answer, { onNone: () => true, onSome: ({ accepted }) => accepted }),
+      );
       // Until GitHub accepts a change, someone else can be the one who changed the label.
       const applied = (yield* effects.onItem(itemKey, since)).filter(
         ({ state }) => state === "applied" || state === "reverted",

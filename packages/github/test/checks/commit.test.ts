@@ -14,13 +14,20 @@ const run = (name: string, app: string, fields: Schema.JsonObject): Schema.JsonO
   started_at: started,
   completed_at: ended,
   html_url: `https://github.com/${repository}/runs/${name}`,
-  details_url: null,
+  details_url: `https://ci.example.com/${name}`,
   ...fields,
 });
 const checkRuns = [
   run("build", "github-actions", {}),
   run("test", "github-actions", { conclusion: "timed_out" }),
-  run("lint", "github-actions", { status: "queued", conclusion: null, completed_at: null }),
+  // An App can leave out the page on GitHub and give only its own.
+  run("lint", "github-actions", {
+    status: "queued",
+    conclusion: null,
+    completed_at: null,
+    html_url: "",
+    details_url: "https://ci.example.com/lint",
+  }),
   // The App of the test identity posts this one, so it's usine's own.
   run("usine", "usine-basaltbytes", { conclusion: "failure" }),
 ];
@@ -64,6 +71,7 @@ it.effect("lists a commit's check runs and statuses, failures first, without usi
         url: Option.some("https://deploy.example.com/1"),
       }),
     ]);
+    assert.deepStrictEqual(checks[3]?.url, Option.some("https://ci.example.com/lint"));
     // GitHub changes a pending status's time at each update, so it isn't a completion.
     assert.deepStrictEqual(checks.slice(4), [
       CommitCheck.make({

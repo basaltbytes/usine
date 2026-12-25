@@ -632,10 +632,15 @@ export const boardMoves = snakeCase.table(
     removedJson: text({ mode: "json" }).$type<unknown>().notNull(),
     /** Null for a move that an earlier version recorded, or one without a member. */
     movedBy: text().$type<OperatorActor>(),
+    writerJson: text({ mode: "json" }).$type<unknown>(),
+    /** Null until the label requests end. */
+    answerJson: text({ mode: "json" }).$type<unknown>(),
   },
   (table) => [
     check("usine_board_moves_added_json_valid", jsonValid(table.addedJson)),
     check("usine_board_moves_removed_json_valid", jsonValid(table.removedJson)),
+    check("usine_board_moves_writer_json_valid", jsonValid(table.writerJson)),
+    check("usine_board_moves_answer_json_valid", jsonValid(table.answerJson)),
     index("usine_board_moves_item").on(table.itemKey, table.movedAt),
   ],
 );

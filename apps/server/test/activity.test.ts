@@ -129,10 +129,12 @@ const append = (
   event: ActivityEvent,
   fields: Partial<Parameters<ActivityLog["Service"]["append"]>[0]>,
 ) =>
-  Effect.flatMap(ActivityLog, (log) =>
-    log.append({
+  Effect.gen(function* () {
+    const log = yield* ActivityLog;
+    yield* log.append({
       event,
-      at: DateTime.makeUnsafe("2026-12-24T10:00:00Z"),
+      // The server deletes entries that are older than 90 days when it opens the store.
+      at: yield* DateTime.now,
       actor: Option.none(),
       repository: Option.some(open),
       itemKey: Option.none(),
@@ -140,8 +142,8 @@ const append = (
       loop: Option.none(),
       onceKey: Option.none(),
       ...fields,
-    }),
-  );
+    });
+  });
 
 /**
  * Writes a store with `seed`, and serves the API of setup mode over it. Setup mode reads the log

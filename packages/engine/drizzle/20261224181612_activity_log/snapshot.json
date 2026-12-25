@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "88169bff-104d-4513-a7e9-3410aded0e14",
+  "id": "44c28684-4661-4566-a2fd-c2c582ace6c5",
   "prevIds": ["20a9107a-2983-4c9e-b5b6-cd8314f56352", "7296dcdb-e9a5-494b-a65c-0381608625cf"],
   "ddl": [
     {
@@ -752,6 +752,26 @@
     {
       "table": "usine_board_moves",
       "name": "moved_by",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "usine_board_moves",
+      "name": "writer_json",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "usine_board_moves",
+      "name": "answer_json",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -3765,6 +3785,18 @@
       "table": "usine_board_moves",
       "name": "usine_board_moves_removed_json_valid",
       "value": "json_valid(\"removed_json\")",
+      "entityType": "checks"
+    },
+    {
+      "table": "usine_board_moves",
+      "name": "usine_board_moves_writer_json_valid",
+      "value": "json_valid(\"writer_json\")",
+      "entityType": "checks"
+    },
+    {
+      "table": "usine_board_moves",
+      "name": "usine_board_moves_answer_json_valid",
+      "value": "json_valid(\"answer_json\")",
       "entityType": "checks"
     },
     {

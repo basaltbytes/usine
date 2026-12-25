@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { InstanceScope } from "@usine/core/access";
 import { ActivitySequence } from "@usine/core/activity";
+import { AttemptContext } from "@usine/core/attempt";
 import type { AttemptFailure } from "@usine/core/attempt/failure";
 import { AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
 import { type ChangeAudience, ChangeBus } from "@usine/core/changes";
@@ -218,6 +219,19 @@ export const activityContract = (adapter: PersistenceAdapter) => {
           });
           yield* store.recordAndClaim(waiting, runId);
           yield* store.recordAndClaim(waiting, runId);
+          // Another event that claims the same run ID doesn't open the run again.
+          yield* store.recordAndClaim(
+            Submission.make({
+              ...waiting,
+              event: Event.make({
+                ...waiting.event,
+                id: EventId.make("same-run"),
+                dedupKey: DedupKey.make("same-run"),
+              }),
+              itemKey: ItemKey.make("same-run-item"),
+            }),
+            runId,
+          );
           const interrupted = yield* begin(runId);
           yield* store.interruptAttempt(runId, interrupted.id);
           const reported = yield* begin(runId);
@@ -227,6 +241,13 @@ export const activityContract = (adapter: PersistenceAdapter) => {
             "UnlessUnmatched",
             noGreenLabels,
           );
+          const stale = CommitSha.make("b".repeat(40));
+          const settled = yield* store.settleCi(
+            runId,
+            stale,
+            CiFailed.make({ message: "The tests of an older head failed" }),
+          );
+          assert.isFalse(settled);
           for (let settling = 0; settling < 2; settling++)
             yield* store.settleCi(runId, head, CiFailed.make({ message: "The tests failed" }));
           // A green rerun of the checks resolves the failure, and no member does.
@@ -499,6 +520,15 @@ export const activityContract = (adapter: PersistenceAdapter) => {
             Option.none(),
           );
           yield* failWith(runId, AgentFailure.make({ message: "The agent stopped again" }));
+          const { task, agent } = lifecycleSubmission;
+          yield* store.retry(
+            runId,
+            RetryRequest.make({
+              requestedBy: Option.some(member),
+              amendment: Option.some(AttemptContext.make({ task, agent })),
+            }),
+            Option.none(),
+          );
 
           const { entries } = yield* log.page({ ...oldestFirst, run: Option.some(runId) });
           const started = (number: number) => [
@@ -520,6 +550,7 @@ export const activityContract = (adapter: PersistenceAdapter) => {
               ["run.retried", { edited: false }],
               started(3),
               closed,
+              ["run.retried", { edited: true }],
             ],
           );
           const failed = yield* log.page({ ...latest, failed: Option.some(true) });
@@ -528,8 +559,12 @@ export const activityContract = (adapter: PersistenceAdapter) => {
             "run.closed",
             "attempt.failed",
           ]);
-          const retried = entries.find(({ event }) => event.type === "run.retried");
-          assert.deepStrictEqual(retried?.actor, Option.some({ kind: "member", name: member }));
+          const retries = entries.filter(({ event }) => event.type === "run.retried");
+          const byMember = Option.some({ kind: "member" as const, name: member });
+          assert.deepStrictEqual(
+            retries.map(({ actor }) => actor),
+            [byMember, byMember],
+          );
         }),
       ),
     );

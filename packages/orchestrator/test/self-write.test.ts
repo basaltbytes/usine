@@ -11,6 +11,7 @@ import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
 import { Trigger } from "@usine/config/stream";
+import { type ActivityActor, usineActor } from "@usine/core/activity";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -34,7 +35,8 @@ import { GitHubIssueWriter } from "@usine/github/issue-writer";
 import { GitHubItemHistory } from "@usine/github/item-history";
 import { GitHubItemWriter } from "@usine/github/item-writer";
 import { noGitHubMerges } from "./support/merges.ts";
-import { GitHubRateLimitError } from "@usine/github/github-app";
+import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
+import { GitHubIdentity } from "@usine/github/identity";
 import {
   ChangedIssue,
   ContentHash,
@@ -159,8 +161,35 @@ const fakeGitHub = (move?: "success" | "rate limit") =>
     let writeFailure: GitHubRateLimitError | undefined;
     // GitHub's times have whole seconds, so a change can look older than the move that made it.
     let changedAt = "2026-09-06T12:00:00Z";
+    let labelEvents: IssuePayload["labelEvents"] = {};
+    let changes = 0;
     const posts: Array<ReadonlyArray<string>> = [];
     let changeRequests = 0;
+    /** Changes the labels at `at`. GitHub names who added a label, and not who removed one. */
+    const change = (
+      at: DateTime.Utc,
+      {
+        add = [],
+        remove = [],
+        by = { login: "bob", type: "User" },
+      }: {
+        readonly add?: ReadonlyArray<string>;
+        readonly remove?: ReadonlyArray<string>;
+        readonly by?: { readonly login: string; readonly type: string };
+      },
+    ) => {
+      const current = labels ?? [];
+      const added = add.filter((name) => !current.includes(name));
+      // GitHub ignores a label that the item already has, or already lacks.
+      if (added.length === 0 && !remove.some((name) => current.includes(name))) return;
+      changes += 1;
+      changedAt = DateTime.formatIso(at).replace(/\.\d+Z$/u, "Z");
+      labels = [...current, ...added].filter((name) => !remove.includes(name));
+      labelEvents = Object.fromEntries([
+        ...Object.entries(labelEvents).filter(([name]) => !remove.includes(name)),
+        ...added.map((name) => [name, { actor: by, createdAt: changedAt }] as const),
+      ]);
+    };
     const catalog = yield* Schema.decodeEffect(RepositoryLabelCatalog)({
       entityTag: null,
       labels: ["ready", "backlog"].map((name) => ({
@@ -198,8 +227,8 @@ const fakeGitHub = (move?: "success" | "rate limit") =>
           }
           assert.isDefined(labels);
           return IssueSnapshot.make({
-            payload: { ...payload(labels), updatedAt: changedAt },
-            contentHash: ContentHash.make((labels.includes("ready") ? "b" : "a").repeat(64)),
+            payload: { ...payload(labels), updatedAt: changedAt, labelEvents },
+            contentHash: ContentHash.make(String(changes).padStart(64, "0")),
           });
         }),
     };
@@ -207,9 +236,8 @@ const fakeGitHub = (move?: "success" | "rate limit") =>
       updateLabels: (_repository, _item, mutation) =>
         Effect.gen(function* () {
           assert.isDefined(labels);
-          labels = [...new Set([...labels, ...mutation.add])];
           const now = yield* DateTime.now;
-          changedAt = DateTime.formatIso(now).replace(/\.\d+Z$/u, "Z");
+          change(now, { add: mutation.add, by: { login: "usine-test", type: "Bot" } });
           if (move === "rate limit") {
             const error = GitHubRateLimitError.make({
               operation: "update-item-labels",
@@ -219,7 +247,7 @@ const fakeGitHub = (move?: "success" | "rate limit") =>
             writeFailure = error;
             return yield* error;
           }
-          labels = labels.filter((label) => !mutation.remove.includes(label));
+          change(now, { remove: mutation.remove });
           return labels;
         }),
     });
@@ -236,6 +264,7 @@ const fakeGitHub = (move?: "success" | "rate limit") =>
     return {
       layer: Layer.mergeAll(writer, issues, Layer.succeed(GitHubPolling, github)),
       posts,
+      change,
       changeRequests: () => changeRequests,
       writeFailure: () => writeFailure,
     };
@@ -279,9 +308,30 @@ const movedByAda = {
   event: { type: "item.moved", details: { fromLane: "Backlog", toLane: "Ready" } },
   actor: { kind: "member", name: "ada" },
 } as const;
+const labelsChanged = (
+  added: ReadonlyArray<string>,
+  removed: ReadonlyArray<string>,
+  actor: ActivityActor | null,
+) => ({ event: { type: "labels.changed" as const, details: { added, removed } }, actor });
 const asAda = Effect.provideService(ActingMember, Option.some(OperatorLogin.make("ada")));
 
-const boardFixture = (gitHubFixture = fakeGitHub(), operatorLayer = Operator.layer) =>
+/** GitHub's answer when usine asks for its own account during an outage. */
+const unknownAccount = Layer.mock(GitHubIdentity)({
+  kind: "app",
+  writer: Effect.fail(
+    GitHubApiError.make({
+      operation: "discover-installation",
+      status: Option.some(503),
+      message: "GitHub is unavailable",
+    }),
+  ),
+});
+
+const boardFixture = (
+  gitHubFixture = fakeGitHub(),
+  operatorLayer = Operator.layer,
+  logIdentity: Layer.Layer<GitHubIdentity> = testAppLayer,
+) =>
   Effect.gen(function* () {
     const github = yield* gitHubFixture;
     const fixtureInstance = yield* instance;
@@ -309,7 +359,7 @@ const boardFixture = (gitHubFixture = fakeGitHub(), operatorLayer = Operator.lay
       Layer.provide(executor),
       Layer.provide(alwaysHoldsLayer),
       Layer.provide(LoopEffects.none),
-      Layer.provide(gitHubItemActivityLayer.pipe(Layer.provide(testAppLayer))),
+      Layer.provide(gitHubItemActivityLayer.pipe(Layer.provide(logIdentity))),
     );
     const dependencies = Layer.mergeAll(
       testAppLayer,
@@ -442,8 +492,8 @@ describe("Board self-writes", () => {
           const logged = yield* itemEntries(activity);
           assert.deepStrictEqual(
             logged,
-            outcome === "success" ? [movedByAda] : [],
-            "the log has the move that GitHub accepted, and never its labels too",
+            outcome === "success" ? [movedByAda] : [labelsChanged(["ready"], [], usineActor)],
+            "the log has the move that GitHub accepted without its labels, or else what changed",
           );
           yield* applyMove;
           yield* checkNextPoll(waiting);
@@ -478,21 +528,78 @@ describe("Board self-writes", () => {
     }),
   );
 
-  it.live("logs a move at the read of its labels when the store refused its entry", () =>
+  const refusingAppend = Operator.layer.pipe(
+    Layer.updateService(ActivityLog, (log) => ({
+      ...log,
+      append: () =>
+        Effect.fail(EnginePersistenceError.make({ operation: "append activity", cause: "full" })),
+    })),
+  );
+
+  it.live.each([
+    ["the store refused its entry", refusingAppend, testAppLayer],
+    ["the log can't read usine's account", Operator.layer, unknownAccount],
+    ["neither works", refusingAppend, unknownAccount],
+    [
+      "neither works and the move couldn't read the account",
+      refusingAppend.pipe(Layer.provide(unknownAccount)),
+      unknownAccount,
+    ],
+  ] as const)(
+    "logs an accepted move once, without its labels, when %s",
+    ([, operating, identity]) =>
+      Effect.gen(function* () {
+        const { operator, activity, pollOnce } = yield* boardFixture(
+          fakeGitHub("success"),
+          operating,
+          identity,
+        );
+        yield* pollOnce;
+        yield* operator.moveBoardItem(moveToReady).pipe(asAda);
+        yield* pollOnce;
+        const logged = yield* itemEntries(activity);
+        assert.deepStrictEqual(logged, [movedByAda]);
+      }),
+  );
+
+  it.live("logs an accepted move and the label that somebody else added again after it", () =>
     Effect.gen(function* () {
-      const failure = EnginePersistenceError.make({ operation: "append activity", cause: "full" });
-      const refusing = Operator.layer.pipe(
-        Layer.updateService(ActivityLog, (log) => ({ ...log, append: () => Effect.fail(failure) })),
-      );
-      const { operator, activity, startPolling, waitForApproval } = yield* boardFixture(
+      const { operator, github, activity, pollOnce } = yield* boardFixture(
         fakeGitHub("success"),
-        refusing,
+        refusingAppend,
       );
-      yield* startPolling;
+      yield* pollOnce;
       yield* operator.moveBoardItem(moveToReady).pipe(asAda);
-      yield* waitForApproval;
+      const now = yield* DateTime.now;
+      github.change(now, { remove: ["ready"] });
+      github.change(DateTime.add(now, { minutes: 1 }), { add: ["ready"] });
+      yield* pollOnce;
       const logged = yield* itemEntries(activity);
-      assert.deepStrictEqual(logged, [movedByAda]);
+      assert.sameDeepMembers(logged, [
+        movedByAda,
+        labelsChanged(["ready"], [], { kind: "github", name: "bob" }),
+      ]);
+    }),
+  );
+
+  it.live("logs no move that GitHub refused, also when somebody else completes it", () =>
+    Effect.gen(function* () {
+      const { operator, github, activity, backoff, pollOnce } = yield* boardFixture(
+        fakeGitHub("rate limit"),
+      );
+      yield* pollOnce;
+      yield* operator.moveBoardItem(moveToReady).pipe(asAda, Effect.flip);
+      const until = yield* backoff.until;
+      yield* Effect.sleep(until - (yield* Clock.currentTimeMillis) + 10);
+      yield* pollOnce;
+      const partial = labelsChanged(["ready"], [], usineActor);
+      const afterRefusal = yield* itemEntries(activity);
+      assert.deepStrictEqual(afterRefusal, [partial]);
+      const now = yield* DateTime.now;
+      github.change(DateTime.add(now, { minutes: 1 }), { remove: ["backlog"] });
+      yield* pollOnce;
+      const completed = yield* itemEntries(activity);
+      assert.deepStrictEqual(completed, [labelsChanged([], ["backlog"], null), partial]);
     }),
   );
 

@@ -4,14 +4,21 @@ import { assert, describe, it } from "@effect/vitest";
 import { ActivitySequence, type ActivityType } from "@usine/core/activity";
 import { BoundEffect, EffectRefusedError, GITHUB_LABELS } from "@usine/core/effect";
 import { InstanceDirectory } from "@usine/core/instance";
-import { rawItemRef } from "@usine/core/item";
+import { type ItemKey, rawItemRef } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
 import { ActivityLog } from "@usine/engine/activity";
 import { BoardMoveRecord, BoardMoves } from "@usine/engine/board-moves";
-import { EffectApplications, type LoopLabelRecord, LoopEffects } from "@usine/engine/effects";
+import {
+  EffectApplications,
+  EffectRunner,
+  type LoopLabelRecord,
+  LoopEffects,
+  type PreparedEffect,
+  templateRun,
+} from "@usine/engine/effects";
 import { RunEngine, Submission } from "@usine/engine/engine";
 import {
   ItemContentHash,
@@ -29,7 +36,7 @@ import { DateTime, Effect, FileSystem, Layer, Option, Schedule, type Schema } fr
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { gitHubItemActivityLayer } from "../src/activity/item-activity.ts";
 import { submission } from "./local-worker/support.ts";
-import { testAppLayer } from "./support/github-app.ts";
+import { testAppLayer, testPersonalIdentity } from "./support/github-app.ts";
 import { alwaysHoldsLayer } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
 
@@ -53,28 +60,37 @@ const endlessExecutor = Layer.succeed(StepExecutor)({
   execute: () => Effect.never,
 });
 
-/** Loops that swap `ready` for `In Progress` when a run starts, and send the swap with `apply`. */
+/** Swaps `ready` for `In Progress` on the item. */
+const labelSwap = (itemKey: ItemKey): PreparedEffect => ({
+  bound: BoundEffect.make({
+    effect: GITHUB_LABELS,
+    args: { add: ["In Progress"], remove: ["ready"] },
+    target: Option.some(rawItemRef(itemKey)),
+  }),
+  idempotent: true,
+  refusal: Option.none(),
+});
+
+/** Loops that make the swap when a run starts, and send it with `apply`. */
 const startLabels = (apply: LoopEffects["Service"]["apply"]) =>
   Layer.succeed(LoopEffects)({
     ...LoopEffects.empty,
     declared: ({ itemKey }, { moment }) =>
-      Effect.succeedSome(
-        moment === "start"
-          ? [
-              {
-                bound: BoundEffect.make({
-                  effect: GITHUB_LABELS,
-                  args: { add: ["In Progress"], remove: ["ready"] },
-                  target: Option.some(rawItemRef(itemKey)),
-                }),
-                idempotent: true,
-                refusal: Option.none(),
-              },
-            ]
-          : [],
-      ),
+      Effect.succeedSome(moment === "start" ? [labelSwap(itemKey)] : []),
     apply,
   });
+
+/** An App whose account usine can't read. */
+const unknownAccount = Layer.mock(GitHubIdentity)({
+  kind: "app",
+  writer: Effect.fail(
+    GitHubApiError.make({
+      operation: "discover-installation",
+      status: Option.some(503),
+      message: "GitHub is unavailable",
+    }),
+  ),
+});
 
 interface Fixture {
   readonly identity?: Layer.Layer<GitHubIdentity>;
@@ -374,47 +390,149 @@ describe("GitHub item activity", () => {
       }),
       {
         effects: startLabels(accept),
-        identity: Layer.mock(GitHubIdentity)({
-          kind: "app",
-          writer: Effect.fail(
-            GitHubApiError.make({
-              operation: "discover-installation",
-              status: Option.some(503),
-              message: "GitHub is unavailable",
-            }),
-          ),
-        }),
+        identity: unknownAccount,
       },
     ),
   );
 
+  // A personal identity's login can also be the slug of an App.
+  it.live.each([
+    ["User", agentChange.by, true],
+    ["Bot", "github octocat", false],
+  ] as const)("credits a label that the %s octocat set to %s", ([type, by, ofRun]) =>
+    withEngine(
+      Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        const created = DateTime.subtract(now, { days: 1 });
+        yield* observe("issue", 7, issue(created));
+        const write = yield* labelWriteOfRun(7, "applied");
+        const setAt = DateTime.add(write.at, { minutes: 1 });
+        yield* observe(
+          "issue",
+          7,
+          issue(created, {
+            updatedAt: gitHubTime(setAt),
+            labels: labels("in progress"),
+            labelEvents: { "in progress": setBy("octocat", type, setAt) },
+          }),
+        );
+        const entries = (yield* logged).map(({ details, by, run }) => ({ details, by, run }));
+        assert.deepStrictEqual(entries, [
+          {
+            details: { added: ["in progress"], removed: [] },
+            by,
+            run: ofRun ? String(write.runId) : null,
+          },
+        ]);
+      }),
+      { effects: startLabels(accept), identity: testPersonalIdentity().layer },
+    ),
+  );
+
+  it.live("credits the agent with labels that its loop changed and then changed back", () =>
+    withEngine(
+      Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const runner = yield* EffectRunner;
+        const itemKey = gitHubItemKey(repository, 7);
+        const now = yield* DateTime.now;
+        const created = DateTime.subtract(now, { days: 1 });
+        yield* observe("issue", 7, issue(created, { labels: labels("ready") }));
+        const claimed = yield* engine.submit(
+          Submission.make({ ...submission(7), repository, itemKey }),
+        );
+        assert(claimed._tag === "Claimed");
+        const { runId } = claimed;
+        const snapshot = yield* engine.inspect(runId).pipe(
+          Effect.repeat({
+            until: ({ attempts }) => attempts.length > 0,
+            schedule: Schedule.spaced("10 millis"),
+          }),
+          Effect.timeout("20 seconds"),
+        );
+        const attempt = snapshot.attempts[0];
+        assert(attempt !== undefined);
+        const run = templateRun(snapshot, attempt.id);
+        const context = yield* LoopEffects.empty.context(run, "outcome", Option.none());
+        const applied = yield* runner.apply([labelSwap(itemKey)], run, context, "driver");
+        yield* runner.revert(applied, run, context);
+        // GitHub's payload is from between the two changes.
+        const setAt = yield* DateTime.now;
+        yield* observe(
+          "issue",
+          7,
+          issue(created, {
+            updatedAt: gitHubTime(setAt),
+            labels: labels("in progress"),
+            labelEvents: { "in progress": setBy("usine-test", "Bot", setAt) },
+          }),
+        );
+        const entries = (yield* logged).map(({ details, by, run }) => ({ details, by, run }));
+        assert.deepStrictEqual(entries, [
+          {
+            details: { added: agentChange.added, removed: agentChange.removed },
+            by: agentChange.by,
+            run: String(runId),
+          },
+        ]);
+      }),
+      { effects: Layer.succeed(LoopEffects)({ ...LoopEffects.empty, apply: accept }) },
+    ),
+  );
+
+  const movedAt = DateTime.makeUnsafe("2026-12-24T10:00:00Z");
+  /** Records `ada`'s move from Backlog to Ready at `movedAt`, which GitHub accepted a second later. */
+  const acceptedMove = Effect.fn("acceptedMove")(function* (login: Option.Option<string>) {
+    const moves = yield* BoardMoves;
+    const id = yield* moves.record(
+      BoardMoveRecord.make({
+        repository,
+        itemKey: gitHubItemKey(repository, 9),
+        at: movedAt,
+        fromLane: "Backlog",
+        toLane: "Ready",
+        added: ["ready"],
+        removed: ["backlog"],
+        movedBy: Option.some(OperatorLogin.make("ada")),
+        writer: Option.some({ type: "Bot", login }),
+      }),
+    );
+    yield* moves.answer(id, { accepted: true, at: DateTime.add(movedAt, { seconds: 1 }) });
+  });
+  const movedByAda = {
+    type: "item.moved" as const,
+    details: { fromLane: "Backlog", toLane: "Ready" },
+    by: "member ada",
+    at: gitHubTime(movedAt),
+    run: null,
+  };
+  const changed = (
+    by: string | null,
+    added: ReadonlyArray<string>,
+    removed: ReadonlyArray<string>,
+    at: DateTime.Utc,
+  ) => ({
+    type: "labels.changed" as const,
+    details: { added, removed },
+    by,
+    at: gitHubTime(at),
+    run: null,
+  });
+
   // The setter's time against the move's. usine records a move just before it sends the labels,
   // and GitHub's clock can trail by a second or two.
   it.live.each([
-    ["10 minutes after", "item.moved", { minutes: 10 }],
-    ["more than 10 minutes after", "labels.changed", { minutes: 10, seconds: 1 }],
-    ["2 seconds before", "item.moved", { seconds: -2 }],
-    ["more than 2 seconds before", "labels.changed", { seconds: -3 }],
-  ] as const)("reads labels set %s a board move as %s", ([, type, after]) =>
+    ["10 minutes after", { minutes: 10 }, true, false],
+    ["more than 10 minutes after", { minutes: 10, seconds: 1 }, false, true],
+    ["2 seconds before", { seconds: -2 }, true, false],
+    ["more than 2 seconds before", { seconds: -3 }, true, true],
+  ] as const)("reads labels set %s a board move", ([, after, showsMove, showsLabels]) =>
     withEngine(
       Effect.gen(function* () {
-        const moves = yield* BoardMoves;
-        const movedAt = DateTime.makeUnsafe("2026-12-24T10:00:00Z");
         const setAt = DateTime.add(movedAt, after);
         const created = DateTime.subtract(movedAt, { days: 1 });
         yield* observe("issue", 9, issue(created, { labels: labels("backlog") }));
-        yield* moves.record(
-          BoardMoveRecord.make({
-            repository,
-            itemKey: gitHubItemKey(repository, 9),
-            at: movedAt,
-            fromLane: "Backlog",
-            toLane: "Ready",
-            added: ["ready"],
-            removed: ["backlog"],
-            movedBy: Option.some(OperatorLogin.make("ada")),
-          }),
-        );
+        yield* acceptedMove(Option.some("usine-test"));
         yield* observe(
           "issue",
           9,
@@ -425,31 +543,83 @@ describe("GitHub item activity", () => {
           }),
         );
         const entries = yield* logged;
-        const change = (
-          by: string | null,
-          added: ReadonlyArray<string>,
-          removed: ReadonlyArray<string>,
-        ) => ({
-          type: "labels.changed" as const,
-          details: { added, removed },
-          by,
-          at: gitHubTime(setAt),
-          run: null,
-        });
-        assert.sameDeepMembers(
-          entries,
-          type === "item.moved"
-            ? [
-                {
-                  type,
-                  details: { fromLane: "Backlog", toLane: "Ready" },
-                  by: "member ada",
-                  at: gitHubTime(movedAt),
-                  run: null,
-                },
-              ]
-            : [change("usine usine", ["ready"], []), change(null, [], ["backlog"])],
-        );
+        assert.sameDeepMembers(entries, [
+          ...(showsMove ? [movedByAda] : []),
+          ...(showsLabels
+            ? [changed("usine usine", ["ready"], [], setAt), changed(null, [], ["backlog"], setAt)]
+            : []),
+        ]);
+      }),
+    ),
+  );
+
+  // Another account can add the label again before usine reads the item.
+  it.live.each([
+    ["another bot", Option.some("usine-test"), "dependabot", "Bot", 1],
+    ["a user with the App's login", Option.some("usine-test"), "usine-test", "User", 1],
+    ["a user when usine never read its account", Option.none(), "ada", "User", 1],
+    [
+      "a bot after the move when usine never read its account",
+      Option.none(),
+      "usine-test",
+      "Bot",
+      4,
+    ],
+  ] as const)(
+    "names %s beside a board move while usine can't read its account",
+    ([, recorded, login, type, seconds]) =>
+      withEngine(
+        Effect.gen(function* () {
+          const setAt = DateTime.add(movedAt, { seconds });
+          const created = DateTime.subtract(movedAt, { days: 1 });
+          yield* observe("issue", 9, issue(created, { labels: labels("backlog") }));
+          yield* acceptedMove(recorded);
+          yield* observe(
+            "issue",
+            9,
+            issue(created, {
+              updatedAt: gitHubTime(setAt),
+              labels: labels("ready"),
+              labelEvents: { ready: setBy(login, type, setAt) },
+            }),
+          );
+          const entries = yield* logged;
+          assert.sameDeepMembers(entries, [
+            movedByAda,
+            changed(`github ${login}`, ["ready"], [], setAt),
+          ]);
+        }),
+        { identity: unknownAccount },
+      ),
+  );
+
+  it.live("logs a removal of a label that somebody added again after the move removed it", () =>
+    withEngine(
+      Effect.gen(function* () {
+        const created = DateTime.subtract(movedAt, { days: 1 });
+        const later = (minutes: number) => DateTime.add(movedAt, { minutes });
+        const ready = setBy("usine-test", "Bot", movedAt);
+        const read = (minutes: number, names: ReadonlyArray<string>, events: Schema.JsonObject) =>
+          observe(
+            "issue",
+            9,
+            issue(created, {
+              updatedAt: gitHubTime(later(minutes)),
+              labels: labels(...names),
+              labelEvents: events,
+            }),
+          );
+        yield* read(-1, ["backlog"], {});
+        yield* acceptedMove(Option.some("usine-test"));
+        yield* read(0, ["ready"], { ready });
+        yield* read(1, ["ready", "backlog"], { ready, backlog: setBy("bob", "User", later(1)) });
+        yield* read(2, ["ready"], { ready });
+        const entries = yield* logged;
+        assert.deepStrictEqual(entries, [
+          movedByAda,
+          changed("github bob", ["backlog"], [], later(1)),
+          changed(null, [], ["backlog"], later(2)),
+        ]);
       }),
     ),
   );
@@ -503,24 +673,26 @@ describe("GitHub item activity", () => {
     ),
   );
 
-  it.live("logs a merge whose time GitHub leaves out, and no close", () =>
-    withEngine(
-      Effect.gen(function* () {
-        const now = yield* DateTime.now;
-        const created = DateTime.subtract(now, { days: 1 });
-        const updatedAt = gitHubTime(now);
-        yield* observe("pr", 10, pullRequest(created));
-        yield* observe(
-          "pr",
-          10,
-          pullRequest(created, { state: "MERGED", merged: true, mergedAt: null, updatedAt }),
-        );
-        const entries = yield* logged;
-        assert.deepStrictEqual(entries, [
-          { type: "item.merged", details: {}, by: null, at: updatedAt, run: null },
-        ]);
-      }),
-    ),
+  it.live.each(["MERGED", "CLOSED"])(
+    "logs a merge in the state %s whose time GitHub leaves out, and no close",
+    (state) =>
+      withEngine(
+        Effect.gen(function* () {
+          const now = yield* DateTime.now;
+          const created = DateTime.subtract(now, { days: 1 });
+          const updatedAt = gitHubTime(now);
+          yield* observe("pr", 10, pullRequest(created));
+          yield* observe(
+            "pr",
+            10,
+            pullRequest(created, { state, merged: true, mergedAt: null, updatedAt }),
+          );
+          const entries = yield* logged;
+          assert.deepStrictEqual(entries, [
+            { type: "item.merged", details: {}, by: null, at: updatedAt, run: null },
+          ]);
+        }),
+      ),
   );
 
   // GitHub names an App by its slug, and the payload doesn't tell an App's review from a user's.

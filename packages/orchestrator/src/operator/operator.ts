@@ -107,14 +107,14 @@ import type {
 } from "@usine/api/task";
 import { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
 export { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
-import type { GitHubError } from "@usine/github/identity";
+import { type GitHubError, GitHubIdentity } from "@usine/github/identity";
 import { Context, DateTime, Effect, Exit, Layer, Match, Option, Result } from "effect";
 import { projectedItem, pullRequestSource } from "../board/items.ts";
 import type { ItemEntryCursor, ItemView } from "@usine/api/task";
 import { itemPage } from "./item/projection.ts";
 import { BillingPools } from "@usine/core/agent/pool";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
-import { prepareBoardMove, resolveBoardRequest } from "./board-move.ts";
+import { boardMoveWriter, prepareBoardMove, resolveBoardRequest } from "./board-move.ts";
 import { labelMutationForBoardMove } from "../board/projection.ts";
 import { TriggerSources } from "../plugins/supervisor.ts";
 import { loadedOperations, PluginOperations } from "../plugins/operations/operations.ts";
@@ -567,6 +567,7 @@ const makeOperator = Effect.gen(function* () {
   const runs = yield* RunEngine;
   const controls = yield* LoopControl;
   const github = yield* GitHubItemWriter;
+  const identity = yield* GitHubIdentity;
   const merger = yield* PullRequestMerger;
   const reader = yield* RunReader;
   const boardReaders = {
@@ -951,6 +952,7 @@ const makeOperator = Effect.gen(function* () {
         move,
       );
       const mutation = labelMutationForBoardMove(board, target);
+      const writer = yield* boardMoveWriter(identity);
       const recorded = BoardMoveRecord.make({
         repository: move.repository,
         itemKey: movedItem.itemKey,
@@ -960,9 +962,26 @@ const makeOperator = Effect.gen(function* () {
         added: mutation.add,
         removed: mutation.remove,
         movedBy: yield* requestActor(instance.config.operator),
+        writer: Option.some(writer),
       });
       // Recorded before the write, so the Run reader never attributes the swap to an Agent.
-      yield* boardMoves.record(recorded);
+      const moveId = yield* boardMoves.record(recorded);
+      const storeAnswer = Effect.fn("Operator.storeMoveAnswer")(function* (accepted: boolean) {
+        yield* Effect.annotateCurrentSpan({ moveId, item: recorded.itemKey, accepted });
+        yield* boardMoves.answer(moveId, { accepted, at: yield* DateTime.now }).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning(
+              "Could not store GitHub's answer to the Board move; the activity log leaves out its labels",
+              {
+                repository: move.repository,
+                item: move.item,
+                accepted,
+                operation: error.operation,
+              },
+            ),
+          ),
+        );
+      });
       const stream =
         movedItem.stream === pullRequestSource ? pullRequestStreamName : issueStreamName;
       const logMove = activity
@@ -980,13 +999,15 @@ const makeOperator = Effect.gen(function* () {
           ),
         );
       const applied = yield* github.updateLabels(move.repository, move.item, mutation).pipe(
-        // Only a move that GitHub accepted is logged. That has to happen in this finalizer: after an
-        // interruption during it, a later one no longer sees GitHub's answer.
+        // GitHub's answer is stored and an accepted move is logged in this finalizer: after an
+        // interruption during it, a later one no longer sees the answer. The answer comes first, so
+        // the read of the labels can add an entry that this one couldn't.
         // A failed or interrupted request may have applied part of the label
         // swap. Reconcile it without replacing the writer's original outcome.
         // A rate limit on the write also defers the source's next request to GitHub.
         Effect.onExit((exit) =>
-          Effect.when(logMove, Effect.succeed(Exit.isSuccess(exit))).pipe(
+          storeAnswer(Exit.isSuccess(exit)).pipe(
+            Effect.andThen(Effect.when(logMove, Effect.succeed(Exit.isSuccess(exit)))),
             Effect.andThen(
               backoff.defer(
                 Option.flatMap(Exit.findErrorOption(exit), (error) =>

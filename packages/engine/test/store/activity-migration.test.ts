@@ -16,7 +16,12 @@ import { WorkerName } from "@usine/core/worker";
 import { DateTime, Effect, FileSystem, Layer, Option, Result, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
-import { ActivityLog, type ActivityQuery } from "../../src/activity/activity.ts";
+import {
+  type ActivityDraft,
+  ActivityLog,
+  type ActivityQuery,
+  movedOnceKey,
+} from "../../src/activity/activity.ts";
 import { BoardMoveRecord, BoardMoves } from "../../src/board-moves/board-moves.ts";
 import { localSqliteLayer } from "../../src/database/local-sqlite.ts";
 import { type AttemptResult, RejectedCompletion } from "../../src/engine/lifecycle.ts";
@@ -90,6 +95,26 @@ it.live("fills the log of an upgraded store with what live writes would have log
     });
     const failure = AgentFailure.make({ message: "No outcome" });
     const outcome = OutcomeName.make("done");
+    const { repository } = lifecycleSubmission;
+    const move = BoardMoveRecord.make({
+      repository,
+      itemKey: ItemKey.make("moved"),
+      at: ago(5),
+      fromLane: "Ready",
+      toLane: "Doing",
+      added: ["doing"],
+      removed: [],
+    });
+    const moved: ActivityDraft = {
+      event: { type: "item.moved", details: { fromLane: "Ready", toLane: "Doing" } },
+      at: move.at,
+      actor: Option.none(),
+      repository: Option.some(repository),
+      itemKey: Option.some(move.itemKey),
+      run: Option.none(),
+      loop: Option.none(),
+      onceKey: movedOnceKey(move.itemKey, move.at),
+    };
 
     const live = yield* Effect.gen(function* () {
       const store = yield* RunStore;
@@ -114,28 +139,12 @@ it.live("fills the log of an upgraded store with what live writes would have log
       );
       const failed = RunId.make("failed");
       yield* store.recordAndClaim(submission("failed", ago(6)), failed);
-      const { repository } = lifecycleSubmission;
-      const move = BoardMoveRecord.make({
-        repository,
-        itemKey: ItemKey.make("moved"),
-        at: ago(5),
-        fromLane: "Ready",
-        toLane: "Doing",
-        added: ["doing"],
-        removed: [],
-      });
-      yield* (yield* BoardMoves).record(move);
+      const moves = yield* BoardMoves;
+      yield* moves.record(move);
+      // Two moves of an item in one millisecond have one key, so the upgrade keeps one of them.
+      yield* moves.record(move);
       // The board's service logs a move once GitHub accepted it.
-      yield* log.append({
-        event: { type: "item.moved", details: { fromLane: "Ready", toLane: "Doing" } },
-        at: move.at,
-        actor: Option.none(),
-        repository: Option.some(repository),
-        itemKey: Option.some(move.itemKey),
-        run: Option.none(),
-        loop: Option.none(),
-        onceKey: Option.none(),
-      });
+      yield* log.append(moved);
       yield* (yield* PullRequestMerges).record(
         PullRequestMergeRecord.make({
           repository,
@@ -168,13 +177,17 @@ it.live("fills the log of an upgraded store with what live writes would have log
 
       const sql = yield* SqlClient.SqlClient;
       yield* sql`DROP TABLE usine_activity`;
-      yield* sql`ALTER TABLE usine_board_moves DROP COLUMN moved_by`;
+      for (const column of ["moved_by", "writer_json", "answer_json"])
+        yield* sql`ALTER TABLE usine_board_moves DROP COLUMN ${sql(column)}`;
       yield* sql`DELETE FROM usine_migrations WHERE name LIKE '%_activity_log'`;
       return entries;
     }).pipe(Effect.provide(open()), Effect.scoped);
 
     yield* Effect.gen(function* () {
-      const { entries } = yield* (yield* ActivityLog).page(everything);
+      const log = yield* ActivityLog;
+      // The read of the labels can report the move again after the upgrade.
+      yield* log.append(moved);
+      const { entries } = yield* log.page(everything);
       const facts = (entry: (typeof entries)[number]) => Struct.omit(entry, ["sequence"]);
       // The store keeps only the last closing of a run, and events older than 90 days stay out.
       const expected = live.filter(
