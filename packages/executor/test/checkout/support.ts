@@ -31,13 +31,11 @@ import {
   Fiber,
   FileSystem,
   Layer,
-  Logger,
   Option,
   Path,
   Redacted,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner, type CommandLine } from "effect/process";
-import { TestClock } from "effect/testing";
 import { allowlistedEnvironment } from "../../src/child-command.ts";
 import {
   type AttemptPlace,
@@ -106,8 +104,14 @@ export const request = CheckoutRequest.make({
 export const requestFor = (number: number) =>
   CheckoutRequest.make({ ...request, attemptId: AttemptId.make(`local-run/execute/${number}`) });
 
-export const reattaching = (checkout: CheckoutRequest = request) =>
-  CheckoutRequest.make({ ...checkout, reattach: true });
+export const reattaching = (
+  checkout: CheckoutRequest = request,
+  reattachDeadline = Option.none<DateTime.Utc>(),
+) => CheckoutRequest.make({ ...checkout, reattach: true, reattachDeadline });
+
+/** The request to reattach `checkout` with one try: its deadline is now. */
+export const reattachingOnce = (checkout: CheckoutRequest) =>
+  Effect.map(DateTime.now, (now) => reattaching(checkout, Option.some(now)));
 
 /** The windows of `ATTEMPT_ID` alone on its Item, open since before any test time. */
 export const aloneOnItem = singleAttemptWindows(ATTEMPT_ID, Option.none());
@@ -514,27 +518,6 @@ export const failingOutputs = (place: AttemptPlace): AttemptPlace =>
           )
         : access.inCheckout(operation, command, args, limit),
   }));
-
-/** Runs `reattachment`, and passes the wait after each of its tries that fails. */
-export const passingRetries = <A, E, R>(reattachment: Effect.Effect<A, E, R>) =>
-  Effect.gen(function* () {
-    let waiting = false;
-    const running = yield* reattachment.pipe(
-      Effect.withLogger(
-        Logger.make<unknown, void>(({ message }) => {
-          if (Array.isArray(message) && String(message[0]).endsWith("trying again")) waiting = true;
-        }),
-      ),
-      Effect.forkChild,
-    );
-    while (running.pollUnsafe() === undefined) {
-      yield* TestClock.withLive(Effect.sleep("10 millis"));
-      if (!waiting) continue;
-      waiting = false;
-      yield* TestClock.adjust("30 seconds");
-    }
-    return yield* Fiber.join(running);
-  }).pipe(Effect.provide(TestClock.layer()));
 
 /** Returns the commit that `ref` points at in origin, or `None`. */
 export const originRef = (stand: Stand, ref: string) =>

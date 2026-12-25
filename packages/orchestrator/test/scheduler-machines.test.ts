@@ -11,13 +11,11 @@ import { AgentFile } from "@usine/config/agent";
 import { DecisionBrain } from "@usine/core/agent";
 import { Effort, ModelId } from "@usine/core/agent/brain";
 import { UsineConfig } from "@usine/config/factory";
-import { Attempt, AttemptId, AttemptNumber } from "@usine/core/attempt";
+import { AttemptId } from "@usine/core/attempt";
 import { InfraFailure } from "@usine/core/attempt/failure";
-import { Run, RunId } from "@usine/core/run";
-import * as RunState from "@usine/core/run/state";
-import { Step } from "@usine/core/step";
+import { RunId } from "@usine/core/run";
 import { MachineId, WorkerName } from "@usine/core/worker";
-import { StepExecution, StepExecutor } from "@usine/engine/step-executor";
+import { StepExecutor } from "@usine/engine/step-executor";
 import {
   type CheckoutRequest,
   Executor,
@@ -49,6 +47,7 @@ import { WorkerStatus } from "../src/worker-status.ts";
 import { fixedConfigLayer, fixedInstance } from "./support/current-instance.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { submission, testAgent, testMachineCheck } from "./local-worker/support.ts";
+import { testExecution } from "./support/execution.ts";
 import { schedulerTestLayer } from "./support/sources.ts";
 
 const POOL = WorkerName.make("pool");
@@ -196,44 +195,8 @@ const scheduler = (
     );
   });
 
-const executionOf = (runId: RunId, attemptId: AttemptId, reattach = false) => {
-  const selected = submission(1);
-  return StepExecution.make({
-    requiresCi: false,
-    attempt: Attempt.make({
-      task: selected.task,
-      agent: selected.agent.name,
-      operatorIntervened: false,
-      id: attemptId,
-      runId,
-      stepName: selected.step,
-      worker: POOL,
-      number: AttemptNumber.make(1),
-      brain: testAgent.brain,
-      parentModel: Option.none(),
-      startedAt: selected.event.receivedAt,
-      outcome: Option.none(),
-      endedAt: Option.none(),
-      salvage: Option.none(),
-    }),
-    event: selected.event,
-    run: Run.make({
-      id: runId,
-      eventId: selected.event.id,
-      loop: selected.loop,
-      state: RunState.start(RunState.Pending.make()),
-      openedAt: selected.event.receivedAt,
-    }),
-    step: Step.make({ runId, name: selected.step, result: Option.none() }),
-    repository: selected.repository,
-    revision: selected.revision,
-    task: selected.task,
-    agent: selected.agent,
-    permissions: selected.permissions,
-    resume: Option.none(),
-    reattach,
-  });
-};
+const executionOf = (runId: RunId, attemptId: AttemptId, reattach = false) =>
+  testExecution({ runId, attemptId, worker: POOL, reattach });
 
 const sink = {
   append: () => Effect.void,

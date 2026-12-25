@@ -7,6 +7,7 @@ import { DateTime, Effect, Option, Redacted } from "effect";
 import type { CommandLine } from "effect/process";
 import {
   type AttemptConnections,
+  CheckoutRequest,
   Executor,
   ExecutorOperationError,
   WorkerMachines,
@@ -15,7 +16,15 @@ import { attemptTag } from "../../../src/ssh/provisioner/model.ts";
 import type { SshWorkerAddress } from "../../../src/ssh/model.ts";
 import { SshWorkers } from "../../../src/ssh/ssh.ts";
 import { ADDRESS, fakeMachine, INSTANCE, request, WORKER } from "../support.ts";
-import { hetznerAddress, RUN, runtimeOf, sink, pinnedEarlier } from "./fixtures.ts";
+import {
+  boatAddress,
+  boxdAddress,
+  hetznerAddress,
+  RUN,
+  runtimeOf,
+  sink,
+  pinnedEarlier,
+} from "./fixtures.ts";
 import { fakeProviders } from "./fake-providers.ts";
 
 /** Returns the command's arguments with any `Redacted` value revealed. */
@@ -233,3 +242,53 @@ it.live("keeps the machine of an Attempt whose checkout the recovery can't inspe
     ),
   );
 });
+
+for (const [provider, address, refuse, listings] of [
+  [
+    "hetzner",
+    hetznerAddress,
+    ({ hetzner }) => {
+      hetzner.token = "replaced";
+    },
+    ({ calls }) => calls.length,
+  ],
+  [
+    "boat",
+    boatAddress,
+    ({ boat }) => {
+      boat.token = "replaced";
+    },
+    ({ calls }) => calls.length,
+  ],
+  [
+    "boxd",
+    boxdAddress,
+    ({ boxd }) => {
+      boxd.keyRefused = true;
+    },
+    ({ boxd }) => boxd.refusedCalls,
+  ],
+] satisfies ReadonlyArray<
+  readonly [
+    string,
+    SshWorkerAddress,
+    (providers: ReturnType<typeof fakeProviders>) => void,
+    (providers: ReturnType<typeof fakeProviders>) => number,
+  ]
+>)
+  it.live(`ends a reattachment at once when ${provider} refuses the token`, () => {
+    const machine = fakeMachine();
+    machine.state.localFiles.set("/keys/usine_boat.pub", "ssh-ed25519 AAAA test\n");
+    const providers = fakeProviders();
+    refuse(providers);
+    return Effect.gen(function* () {
+      const executor = yield* Executor;
+      const before = listings(providers);
+      const refused = yield* executor
+        .prepare(CheckoutRequest.make({ ...request, reattach: true }))
+        .pipe(Effect.scoped, Effect.flip);
+      assert(refused._tag === "WorkerCapabilityError", refused.message);
+      assert.strictEqual(refused.capability, "provider");
+      assert.strictEqual(listings(providers) - before, 1);
+    }).pipe(Effect.scoped, Effect.provide(runtimeOf(machine, providers, address)));
+  });

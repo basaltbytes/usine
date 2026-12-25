@@ -41,6 +41,7 @@ import {
 } from "../../executor.ts";
 import { CheckoutGone } from "../../reattachment.ts";
 import type { RemoteCommands } from "../../remote/commands.ts";
+import { locateError, operationError } from "./errors.ts";
 import {
   machineReuseOf,
   type MachineGateway,
@@ -113,10 +114,6 @@ const randomHex = (length: number) =>
   Effect.forEach(Array.from({ length }), () => Random.nextIntBetween(0, 16)).pipe(
     Effect.map((digits) => digits.map((digit) => digit.toString(16)).join("")),
   );
-
-const operationError =
-  (operation: "prepare" | "cleanup") => (error: { readonly message: string }) =>
-    ExecutorOperationError.make({ operation, message: error.message, cause: error });
 
 /**
  * Returns the machines of the SSH executor's provisioned Workers: the `WorkerMachines` port for
@@ -857,7 +854,7 @@ export const provisionedMachinesFor = Effect.fn("SshExecutor.provisionedMachines
       if (Option.isSome(entry.machine)) return entry.machine.value;
     }
     const located = yield* locate(worker, attemptId, "lease").pipe(
-      Effect.mapError(operationError("prepare")),
+      Effect.mapError(locateError(worker)),
     );
     const machine = Option.flatMap(located, ({ machine }) => machine);
     if (Option.isSome(machine)) {

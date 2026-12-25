@@ -23,6 +23,10 @@ class ProviderRefused extends Schema.TaggedError<
 
 export type ProviderFailure = ProviderUnanswered | ProviderRefused;
 
+/** Whether the provider answered that the token is invalid or lacks a permission. */
+export const refusesToken = (failure: ProviderFailure): boolean =>
+  failure._tag === "ProviderRefused" && (failure.status === 401 || failure.status === 403);
+
 /** A decoded provider API response. */
 export interface ProviderResponse {
   readonly status: number;

@@ -34,6 +34,7 @@ import { StepCompletion } from "@usine/core/step/result";
 import {
   type Brand,
   Context,
+  type DateTime,
   Effect,
   Option,
   Predicate,
@@ -335,6 +336,13 @@ export class CheckoutRequest extends Schema.Class<
    * reuses the existing checkout and launch reattaches to the parent.
    */
   reattach: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
+  /**
+   * When a reattachment that fails is no longer tried again: the `reattachmentDeadline` of a caller
+   * that already spent time on it. If `None`, preparation sets the deadline when it starts.
+   */
+  reattachDeadline: Schema.Option(Schema.DateTimeUtc).pipe(
+    Schema.withConstructorDefault(Effect.succeed(Option.none<DateTime.Utc>())),
+  ),
   /**
    * The GitHub login the Attempt writes as, copied into the RunSpec's `botLogin`; harvesting
    * collects comments by this author. If `None`, harvesting asks GitHub for the credential's login.
@@ -640,6 +648,6 @@ export class WorkerMachines extends Context.Service<
 
 export { hostLoginLockLayer } from "./host-login-lock.ts";
 
-export { retryReattachment } from "./reattachment.ts";
+export { type Reattachment, reattachmentDeadline, retryReattachment } from "./reattachment.ts";
 
 export type { AttemptConnections } from "./attempt-connections.ts";

@@ -2,11 +2,28 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { StubStorage } from "@usine/durable/testing";
-import { DateTime, Deferred, Effect, Fiber, Layer, Option, Redacted } from "effect";
+import {
+  Clock,
+  DateTime,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  Option,
+  Predicate,
+  Redacted,
+} from "effect";
+import { TestClock } from "effect/testing";
+import type { AttemptPlace } from "../../src/checkout/checkout.ts";
 import {
   CheckoutRequest,
   CodeHost,
   CredentialUnavailableError,
+  type ExecutorError,
+  ExecutorOperationError,
+  WorkerCapabilityError,
   WorkerCredential,
 } from "../../src/executor.ts";
 import {
@@ -17,7 +34,6 @@ import {
   inProcess,
   observe,
   originRef,
-  passingRetries,
   reattaching,
   recordingSink,
   removeCheckout,
@@ -26,6 +42,18 @@ import {
   withStand,
   writeWork,
 } from "./support.ts";
+
+const unreachable = ExecutorOperationError.make({
+  operation: "prepare",
+  message: "The machine can't be reached",
+  cause: new Error("ssh exited with code 255"),
+});
+const containerRuntimeDown = WorkerCapabilityError.make({
+  worker: request.worker,
+  capability: "container",
+  message: "Docker doesn't respond",
+  cause: new Error("docker exited with code 1"),
+});
 
 describe("checkout lifecycle", () => {
   describe("reattachment", () => {
@@ -172,15 +200,117 @@ describe("checkout lifecycle", () => {
           });
           yield* inProcess(stand, { storage, credentials }, ({ lifecycle, placeFor }) =>
             Effect.gen(function* () {
-              const place = placeFor(request);
-              const prepared = yield* passingRetries(
-                lifecycle.prepare(reattaching(), Effect.succeed(place)),
-              );
+              const place = Effect.succeed(placeFor(request));
+              const prepared = yield* lifecycle.prepare(reattaching(), place);
               assert.strictEqual(asked, 3);
               yield* lifecycle.isLive(ATTEMPT_ID).pipe(Effect.map((live) => assert.isTrue(live)));
               const completed = yield* prepared.launch(recordingSink().sink);
               assert.strictEqual(completed.result.message, `Completed: ${request.task}`);
             }),
+          );
+        }),
+      ),
+    );
+
+    it.live.each([
+      { spent: 0, tries: 34, last: 871 },
+      // The caller read the commit author for 871 of the 900 seconds.
+      { spent: 871, tries: 5, last: 15 },
+    ])(
+      "tries again after growing waits within 15 minutes, of which $spent seconds are spent",
+      ({ spent, tries, last }) =>
+        withStand((stand) =>
+          Effect.gen(function* () {
+            const storage = new StubStorage();
+            yield* stopMidAttempt(stand, storage);
+            yield* inProcess(stand, { storage }, ({ lifecycle }) =>
+              Effect.gen(function* () {
+                const seconds: Array<number> = [];
+                const tried = yield* Deferred.make<void>();
+                const place = Clock.currentTimeMillis.pipe(
+                  Effect.tap((now) => Effect.sync(() => void seconds.push(now / 1000))),
+                  Effect.andThen(Deferred.succeed(tried, undefined)),
+                  Effect.andThen(Effect.fail(unreachable)),
+                );
+                const deadline =
+                  spent === 0
+                    ? Option.none()
+                    : Option.some(DateTime.makeUnsafe((900 - spent) * 1000));
+                const failing = yield* lifecycle
+                  .prepare(reattaching(request, deadline), place)
+                  .pipe(Effect.scoped, Effect.flip, Effect.forkChild);
+                yield* Deferred.await(tried);
+                yield* TestClock.adjust("20 minutes");
+                const error = yield* Fiber.join(failing);
+                assert.strictEqual(error, unreachable);
+                assert.deepStrictEqual(
+                  seconds.slice(0, 8),
+                  [0, 1, 3, 7, 15, 31, 61, 91].slice(0, tries),
+                );
+                assert.lengthOf(seconds, tries);
+                assert.strictEqual(seconds.at(-1), last);
+              }).pipe(Effect.provide(TestClock.layer())),
+            );
+          }),
+        ),
+    );
+
+    it.live("reattaches once a worker that couldn't be reached or run containers recovers", () =>
+      withStand((stand) =>
+        Effect.gen(function* () {
+          const storage = new StubStorage();
+          yield* stopMidAttempt(stand, storage);
+          yield* inProcess(stand, { storage }, ({ lifecycle, placeFor }) =>
+            Effect.gen(function* () {
+              const failures: Array<ExecutorError> = [unreachable, containerRuntimeDown];
+              const place = Effect.suspend((): Effect.Effect<AttemptPlace, ExecutorError> => {
+                const failure = failures.shift();
+                return failure === undefined
+                  ? Effect.succeed(placeFor(request))
+                  : Effect.fail(failure);
+              });
+              const prepared = yield* lifecycle.prepare(reattaching(), place);
+              const completed = yield* prepared.launch(recordingSink().sink);
+              assert.strictEqual(completed.result.message, `Completed: ${request.task}`);
+            }),
+          );
+        }),
+      ),
+    );
+
+    it.live("logs only the Attempt's ID and worker and the error of a failed try", () =>
+      withStand((stand) =>
+        Effect.gen(function* () {
+          const storage = new StubStorage();
+          yield* stopMidAttempt(stand, storage);
+          const logged: Array<unknown> = [];
+          yield* inProcess(stand, { storage }, ({ lifecycle }) =>
+            Effect.gen(function* () {
+              const deadline = yield* Effect.map(DateTime.now, DateTime.add({ seconds: 2 }));
+              yield* lifecycle
+                .prepare(reattaching(request, Option.some(deadline)), unreachable)
+                .pipe(Effect.scoped, Effect.flip);
+            }),
+          ).pipe(
+            Effect.withLogger(
+              Logger.make<unknown, void>(({ message }) => {
+                if (Array.isArray(message)) logged.push(...message.slice(1));
+              }),
+            ),
+          );
+          const failure = {
+            attemptId: ATTEMPT_ID,
+            worker: request.worker,
+            errorTag: "ExecutorOperationError",
+            message: unreachable.message,
+          };
+          const retried: ReadonlyArray<unknown> = [
+            { ...failure, retry: 1, delay: Duration.seconds(1) },
+            failure,
+          ];
+          assert.deepStrictEqual(
+            logged.filter((fields) => Predicate.hasProperty(fields, "errorTag")),
+            retried,
           );
         }),
       ),
@@ -231,19 +361,44 @@ describe("checkout lifecycle", () => {
               const { events, place } = observe(failingOutputs(placeFor(request)));
               const { worktree } = place.form.layout;
               yield* writeWork(worktree);
-              const error = yield* passingRetries(
-                lifecycle.prepare(reattaching(), Effect.succeed(place)).pipe(Effect.scoped),
-              ).pipe(Effect.flip);
+              // The first wait takes a second, so the deadline allows at least one more try.
+              const deadline = yield* Effect.map(DateTime.now, DateTime.add({ seconds: 4 }));
+              const error = yield* lifecycle
+                .prepare(reattaching(request, Option.some(deadline)), Effect.succeed(place))
+                .pipe(Effect.scoped, Effect.flip);
               assert.include(error.message, "node exited with code 3");
               const disposals = events.filter((event) => event.startsWith("dispose"));
               assert.isAbove(disposals.length, 1);
               assert.deepStrictEqual([...new Set(disposals)], ["dispose Kept(reattach)"]);
+              const access = events.filter((event) => event.startsWith("access"));
+              assert.deepStrictEqual(
+                access,
+                disposals.flatMap(() => ["access", "access released"]),
+                "each try releases its access before the next one",
+              );
               yield* expectPath(`${worktree}/work.txt`, true);
               const salvage = yield* originRef(stand, request.salvageRef);
               assert.isTrue(
                 Option.isNone(salvage),
                 "the engine's recovery salvages and records it",
               );
+              yield* lifecycle.isLive(ATTEMPT_ID).pipe(Effect.map((live) => assert.isFalse(live)));
+            }),
+          );
+        }),
+      ),
+    );
+
+    it.live("removes a clean checkout and stops the parent when no launch follows", () =>
+      withStand((stand) =>
+        Effect.gen(function* () {
+          const storage = new StubStorage();
+          yield* stopMidAttempt(stand, storage);
+          yield* inProcess(stand, { storage }, ({ lifecycle, placeFor }) =>
+            Effect.gen(function* () {
+              const place = placeFor(request);
+              yield* lifecycle.prepare(reattaching(), Effect.succeed(place)).pipe(Effect.scoped);
+              yield* expectPath(place.form.layout.worktree, false);
               yield* lifecycle.isLive(ATTEMPT_ID).pipe(Effect.map((live) => assert.isFalse(live)));
             }),
           );

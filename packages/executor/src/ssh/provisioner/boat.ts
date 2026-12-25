@@ -6,7 +6,13 @@ import {
   WorkerCapabilityError,
 } from "../../executor.ts";
 import type { BoatProvisioner } from "../model.ts";
-import { failureText, type ProviderFailure, providerApiFor, ProviderUnanswered } from "./http.ts";
+import {
+  failureText,
+  type ProviderFailure,
+  providerApiFor,
+  ProviderUnanswered,
+  refusesToken,
+} from "./http.ts";
 import {
   attemptTag,
   attemptsFromTag,
@@ -179,7 +185,7 @@ export const boatDriverFor = (
       ProviderApiError.make({
         provider: "boat",
         operation,
-        status: failure._tag === "ProviderRefused" ? Option.some(failure.status) : Option.none(),
+        refused: creationReason(failure) === "refused" && refusesToken(failure),
         message: `Boat couldn't ${operation}: ${failureText(failure)}`,
       });
 

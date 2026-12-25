@@ -28,7 +28,7 @@ import { readFileSync } from "node:fs";
 import { CheckoutRequest, Executor } from "../../src/executor.ts";
 import { SHARED_CACHES, STOP_CHILDREN_SCRIPT } from "../../src/remote/container.ts";
 import { ATTEMPT_IMAGE, type SshWorkerAddress, SshWorkers } from "../../src/ssh/ssh.ts";
-import { passingRetries, refusingCancel } from "../checkout/support.ts";
+import { reattachingOnce, refusingCancel } from "../checkout/support.ts";
 import {
   fakeGateway,
   gatewayAddress,
@@ -1745,13 +1745,13 @@ describe("SSH Worker with Docker", () => {
           yield* stopWhileRunning(machine, credentials, storage);
           machine.state.docker = change === "docker-installed" ? "running" : "absent";
           const before = machine.state.calls.length;
+          const reattachment = yield* reattachingOnce(request);
           const failure = yield* Effect.flatMap(Executor, (executor) =>
-            executor.prepare(CheckoutRequest.make({ ...request, reattach: true })),
+            executor.prepare(reattachment),
           ).pipe(
             Effect.flip,
             Effect.scoped,
             Effect.provide(runtime(machine, credentials, completes, storage)),
-            passingRetries,
           );
           assert.include(
             failure.message,

@@ -105,6 +105,17 @@ const operationError =
   (error: SandboxRequestError): ExecutorOperationError =>
     ExecutorOperationError.make({ operation, message: error.message, cause: error });
 
+/** Returns the failure of a preparation's request: a `credentials` gap if the Worker refused the token. */
+const prepareError = (error: SandboxRequestError): ExecutorOperationError | WorkerCapabilityError =>
+  error.refused
+    ? WorkerCapabilityError.make({
+        worker: error.worker,
+        capability: "credentials",
+        message: error.message,
+        cause: error,
+      })
+    : operationError("prepare")(error);
+
 /** Returns why `address` can't run `brain`, or `None` if it can. */
 const brainGap = (
   address: CloudflareWorkerAddress,
@@ -799,9 +810,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
       yield* claim(name);
       yield* Cache.get(orphansReconciled, worker);
       if (request.reattach) {
-        const summary = yield* worker.client
-          .get(name)
-          .pipe(Effect.mapError(operationError("prepare")));
+        const summary = yield* worker.client.get(name).pipe(Effect.mapError(prepareError));
         if (!Option.exists(summary, ({ running }) => running))
           return yield* ExecutorOperationError.make({
             operation: "prepare",

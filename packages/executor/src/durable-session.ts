@@ -43,7 +43,7 @@ import {
 } from "./executor.ts";
 import { guardSeed } from "./guard.ts";
 import { type AcquiredAttempt, type AttemptStop, preparedAttemptsFor } from "./prepared-attempt.ts";
-import { CheckoutGone, reattaching } from "./reattachment.ts";
+import { CheckoutGone, reattaching, reattachmentDeadline } from "./reattachment.ts";
 
 interface ActiveAttempt {
   readonly worker: AttemptWorkspace["worker"];
@@ -694,6 +694,17 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
     runtime.recordUnsupervised,
   );
 
+  const reattached = Effect.fn("DurableSession.reattach")(function* (
+    acquire: Effect.Effect<AcquiredAttempt, ExecutorError, Scope.Scope>,
+    { attemptId, worker, reattachDeadline }: CheckoutRequest,
+  ) {
+    yield* Effect.annotateCurrentSpan({ attemptId, worker });
+    const deadline = Option.isSome(reattachDeadline)
+      ? reattachDeadline.value
+      : yield* reattachmentDeadline;
+    return yield* acquire.pipe(reattaching({ attemptId, worker, deadline }));
+  });
+
   /**
    * Wraps an executor's `acquire` with `preparedAttemptsFor`. Retries a reattachment that fails
    * for a temporary reason, as in `reattaching`; the parent task and the checkout stay meanwhile.
@@ -712,7 +723,7 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
             attempts.delete(request.attemptId);
             registrations.delete(request.attemptId);
           }),
-        ).pipe(Effect.andThen(request.reattach ? acquire.pipe(reattaching(request)) : acquire)),
+        ).pipe(Effect.andThen(request.reattach ? reattached(acquire, request) : acquire)),
         request,
       )
       .pipe(

@@ -52,6 +52,10 @@ const isTransient = (code: string): boolean => {
   return reason === "unreachable" || reason === "quota";
 };
 
+/** Whether boxd refused the API key, or the key lacks a permission. */
+const refusesKey = (code: string): boolean =>
+  code === "UNAUTHENTICATED" || code === "PERMISSION_DENIED";
+
 const terminalStates = new Set(["stopped", "failed", "destroyed"]);
 
 /**
@@ -127,7 +131,7 @@ export const boxdPreflightError = (
         ? failure.available.length === 0
           ? `boxd lists no regions, so it runs in one place, but worker "${worker}" sets provisioner.region ${failure.region}. Remove provisioner.region from the worker.`
           : `boxd has no region "${failure.region}" with an API endpoint. Set provisioner.region of worker "${worker}" to one of the regions boxd lists: ${failure.available.join(", ")}.`
-        : failure.code === "UNAUTHENTICATED" || failure.code === "PERMISSION_DENIED"
+        : refusesKey(failure.code)
           ? `boxd refused the API key of worker "${worker}". Create one with boxd auth keys create usine --kind member and set provisioner.token_env.`
           : isTransient(failure.code)
             ? transientMessage(worker, failure)
@@ -136,19 +140,21 @@ export const boxdPreflightError = (
 
 /**
  * Explains a failure while connecting to the region of `worker`: a `MachineUnavailableError`,
- * which the scheduler retries, when boxd doesn't answer or rate-limits, otherwise the
- * `boxdPreflightError`.
+ * which the scheduler retries, unless boxd refuses the call or the region can't be used, otherwise
+ * the `boxdPreflightError`.
  */
 export const boxdConnectError = (
   worker: WorkerName,
   failure: BoxdConnectFailure,
 ): MachineUnavailableError | WorkerCapabilityError =>
-  failure._tag === "BoxdCallError" && isTransient(failure.code)
+  failure._tag === "BoxdCallError" && reasonOf(failure.code) !== "refused"
     ? MachineUnavailableError.make({
         worker,
         provider: "boxd",
         reason: reasonOf(failure.code),
-        message: transientMessage(worker, failure),
+        message: isTransient(failure.code)
+          ? transientMessage(worker, failure)
+          : `boxd couldn't ${failure.operation} for worker "${worker}": ${failure.code}: ${failure.message}`,
       })
     : boxdPreflightError(worker, failure);
 
@@ -174,7 +180,7 @@ export const boxdDriverFor = (
       ProviderApiError.make({
         provider: "boxd",
         operation,
-        status: Option.none(),
+        refused: refusesKey(failure.code),
         message: `boxd couldn't ${operation}: ${failure.code}: ${failure.message}`,
       });
     const capability = (message: string) => providerFault(worker, message);

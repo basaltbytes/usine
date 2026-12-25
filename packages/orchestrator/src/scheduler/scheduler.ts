@@ -21,6 +21,7 @@ import {
   CheckoutRequest,
   Executor,
   ExecutorError,
+  reattachmentDeadline,
   writerLoginFor,
   type MachineHold,
   type WorkerMachines,
@@ -971,10 +972,13 @@ export const stepExecutorLayer = (
                   toolStream: Option.some(loop.trigger.on),
                 };
           const { attempt, reattach } = execution;
+          const reattachDeadline = reattach
+            ? yield* Effect.asSome(reattachmentDeadline)
+            : Option.none();
           const commitAuthor = yield* commitAuthorOf(
             identity,
             { attemptId: attempt.id, worker: attempt.worker },
-            reattach,
+            reattachDeadline,
           );
           // Only exe.dev writes to GitHub through another bot than the author of the commits.
           const writerLogin = writerLoginFor(executor.kind, commitAuthor.login);
@@ -999,6 +1003,7 @@ export const stepExecutorLayer = (
                 salvageRef: salvageRefFor(execution.run.id, execution.attempt.number),
                 resume: execution.resume,
                 reattach: execution.reattach,
+                reattachDeadline,
                 writerLogin: Option.some(writerLogin),
                 ...toolOptions,
                 requiresCi: execution.requiresCi,
@@ -1104,7 +1109,7 @@ export const stepExecutorLayer = (
               commitAuthorOf(
                 identity,
                 { attemptId: attempt.attemptId, worker: attempt.worker },
-                false,
+                Option.none(),
               ),
             )
             .pipe(

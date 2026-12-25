@@ -10,8 +10,8 @@ import {
 } from "@usine/durable/testing";
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Ref } from "effect";
 import { CheckoutRequest, Executor } from "../../src/executor.ts";
+import { reattachingOnce } from "../checkout/support.ts";
 import { keptCheckoutRecovery } from "../../src/provision.ts";
-import { passingRetries } from "../checkout/support.ts";
 import { capturedLogs, COMMIT_AUTHOR, fails, mintingProvider } from "../ssh/support.ts";
 import { ACCESS_CLIENT_SECRET, type FakeWorkerState, fakeWorker } from "./fake-worker.ts";
 import {
@@ -267,14 +267,12 @@ describe("cloudflare Worker recovery", { timeout: SANDBOX_TEST_TIMEOUT }, () => 
         );
 
         // After the restart, GitHub doesn't answer when the reattachment asks for a token.
+        const reattachment = yield* reattachingOnce(request);
         const refused = yield* Executor.pipe(
-          Effect.flatMap((cloudflare) =>
-            cloudflare.prepare(CheckoutRequest.make({ ...request, reattach: true })),
-          ),
+          Effect.flatMap((cloudflare) => cloudflare.prepare(reattachment)),
           Effect.flip,
           Effect.scoped,
           Effect.provide(executor(worker, unreachableGitHub, completes, storage)),
-          passingRetries,
         );
         assert.strictEqual(refused._tag, "CredentialUnavailableError");
         const kept = worker.state.sandboxes.get(SANDBOX);
@@ -303,5 +301,48 @@ describe("cloudflare Worker recovery", { timeout: SANDBOX_TEST_TIMEOUT }, () => 
         );
         assert.isFalse(worker.state.sandboxes.has(SANDBOX));
       }).pipe(Effect.scoped),
+  );
+
+  it.live("asks a Worker that refuses the Access service token only once", () =>
+    Effect.gen(function* () {
+      const worker = yield* fakeWorker;
+      const refused = yield* Executor.pipe(
+        Effect.flatMap((cloudflare) =>
+          cloudflare.prepare(CheckoutRequest.make({ ...request, reattach: true })),
+        ),
+        Effect.flip,
+        Effect.scoped,
+        Effect.provide(
+          executor(worker, mintingProvider(), completes, new StubStorage(), [ANTHROPIC], "revoked"),
+        ),
+      );
+      assert(refused._tag === "WorkerCapabilityError");
+      assert.strictEqual(refused.capability, "credentials");
+      assert.include(refused.message, "the Worker refused the Access service token");
+      assert.lengthOf(
+        worker.state.requests.filter((line) => line === `GET /v1/sandboxes/${SANDBOX}`),
+        1,
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("asks a Worker that fails again, and ends the reattachment once it has no sandbox", () =>
+    Effect.gen(function* () {
+      const worker = yield* fakeWorker;
+      worker.state.failReads = 1;
+      const gone = yield* Executor.pipe(
+        Effect.flatMap((cloudflare) =>
+          cloudflare.prepare(CheckoutRequest.make({ ...request, reattach: true })),
+        ),
+        Effect.flip,
+        Effect.scoped,
+        Effect.provide(executor(worker, mintingProvider(), completes, new StubStorage())),
+      );
+      assert.include(gone.message, "so its checkout is gone");
+      assert.lengthOf(
+        worker.state.requests.filter((line) => line === `GET /v1/sandboxes/${SANDBOX}`),
+        2,
+      );
+    }).pipe(Effect.scoped),
   );
 });
