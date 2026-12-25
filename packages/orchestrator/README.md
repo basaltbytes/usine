@@ -126,7 +126,17 @@ A `FailedAttemptView` in a run detail read has `report`, the final report that t
 
 `Operator.activity` reads a page of the log of `@usine/engine/activity` with the entries that the caller can read, each with a sentence from `activitySummary`. An entry without a repository needs `read` on the instance. An entry whose item is stored in a repository that the caller can't read, or has no usable title or URL, has no item.
 
-`gitHubItemActivityLayer` (`src/activity/item-activity.ts`) compares the stored and the new payload of an issue or pull request. It logs an item that it sees for the first time only if the item was created in the last ten minutes, so a new repository doesn't fill the log. For a label that usine's own account changed, it looks for a board move or an effect that GitHub accepted in the ten minutes before that names the label. An effect gives the agent and the run. `moveBoardItem` records the account that it writes as, stores whether GitHub accepted the move, and then logs an accepted one. If that last write fails, the read of the labels adds the entry, and `movedOnceKey` keeps one of them. The recorded account also identifies the move's labels while usine can't read its own account. A refused move isn't logged; the labels that it still changed give `labels.changed`. While a move has no stored answer, its labels are left out of the log, and the server log names them. A payload that doesn't decode gives a warning and no entries.
+`gitHubItemActivityLayer` (`src/activity/item-activity.ts`) compares the stored and the new payload of an issue or pull request. It logs an item that it sees for the first time only if the item was created in the last ten minutes, so a new repository doesn't fill the log. For a label change, `src/activity/labels.ts` looks for a board move or an applied effect in the ten minutes before that names the label. An effect gives the agent and the run.
+
+Only GitHub's answer to a board move adds `item.moved`, never a label difference. `moveBoardItem` records the account that it writes as, and `BoardMoves.answer` stores the answer and the entry in one transaction. If that fails, `moveBoardItem` tries again in the background. A label change that a move can have made isn't in `labels.changed`:
+
+- If GitHub accepted the move, the `item.moved` entry tells the change.
+- If the move has no answer, the change is stored with the move. A refusal then adds its `labels.changed` entry.
+- If GitHub refused the move, the change is logged when a read sees it.
+
+A move accounts for each of its labels once, so a later change of a label that a read already saw isn't the move's. A refused move that can have added a label comes before an older accepted one, unless the item still is as the accepted move left it. The account that the move recorded decides whether it set a label, then the account that usine has now, and then the account's type and the time of the answer.
+
+A payload that doesn't decode gives a warning and no entries.
 
 ### Task
 
