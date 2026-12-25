@@ -52,6 +52,9 @@ pub(super) struct UpdaterHandle {
     cmd_tx: mpsc::UnboundedSender<UpdaterCmd>,
     shutdown_tx: watch::Sender<bool>,
     task: JoinHandle<()>,
+    /// The channel that the operator chose last and that was saved. The updater task can still be
+    /// on its way to it.
+    channel: UpdateChannel,
     /// The channel that a confirmation would switch to.
     requested_channel: Option<UpdateChannel>,
 }
@@ -88,10 +91,11 @@ impl RuntimeActor {
         self.stop_updater();
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let channel = self.config.values().resolved_update_channel();
 
         let spec = UpdaterStartSpec {
             paths: self.paths.clone(),
-            persisted_channel: self.config.values().resolved_update_channel(),
+            persisted_channel: channel,
             client_version: self.client_version.clone(),
             headless: self.headless,
             smoke_test: self.options.smoke_test,
@@ -105,6 +109,7 @@ impl RuntimeActor {
             cmd_tx,
             shutdown_tx,
             task,
+            channel,
             requested_channel: None,
         });
     }
@@ -138,8 +143,13 @@ impl RuntimeActor {
                     UpdaterCmd::CancelChannelSwitch
                 }
             }
-            AppCommand::SwitchUpdateChannel(channel) => {
+            AppCommand::ToggleUpdateChannel => {
                 self.replace_requested_channel(None);
+                let Some(channel) = self.updater.as_ref().map(|updater| updater.channel.other())
+                else {
+                    debug!("Ignoring an update channel toggle with no updater running");
+                    return;
+                };
                 if self.save_update_channel(channel) {
                     UpdaterCmd::SwitchChannel(channel)
                 } else {
@@ -169,6 +179,11 @@ impl RuntimeActor {
         let saved = self.save_action("Switch update channel", |config| {
             config.update_channel = Some(channel);
         });
+        if saved.is_some()
+            && let Some(updater) = &mut self.updater
+        {
+            updater.channel = channel;
+        }
         saved.is_some()
     }
 }
@@ -478,9 +493,10 @@ mod tests {
 
     use tempfile::TempDir;
 
+    use crate::EVENT_WAIT;
     use crate::config::{PersistedConfig, SavedConnection};
     use crate::keychain::MemorySecretStore;
-    use crate::runtime::{ActorStartConfig, start_runtime_with_config};
+    use crate::runtime::{ActorStartConfig, RuntimeHandle, start_runtime_with_config};
     use crate::updater::platform::{
         PlatformError, StageRequest, StagedUpdate, save_staged_receipt,
     };
@@ -505,26 +521,22 @@ mod tests {
             self.events.lock().expect("lock events").clone()
         }
 
-        async fn wait_for<F>(&self, timeout: Duration, predicate: F) -> bool
+        async fn wait_for<F>(&self, predicate: F) -> bool
         where
             F: Fn(&[BackendEvent]) -> bool,
         {
-            let deadline = tokio::time::Instant::now() + timeout;
-            loop {
-                if predicate(&self.snapshot()) {
-                    return true;
+            tokio::time::timeout(EVENT_WAIT, async {
+                loop {
+                    // Created before the check, so that it also hears an event during the check.
+                    let emitted = self.notify.notified();
+                    if predicate(&self.snapshot()) {
+                        return;
+                    }
+                    emitted.await;
                 }
-                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-                if remaining.is_zero() {
-                    return false;
-                }
-                if tokio::time::timeout(remaining, self.notify.notified())
-                    .await
-                    .is_err()
-                {
-                    return predicate(&self.snapshot());
-                }
-            }
+            })
+            .await
+            .is_ok()
         }
     }
 
@@ -644,7 +656,7 @@ mod tests {
 
         // 1. Initial snapshot restores pre-existing staged update as ReadyToRestart.
         let saw_ready = sink
-            .wait_for(Duration::from_secs(5), |events| {
+            .wait_for(|events| {
                 events.iter().any(|ev| {
                     matches!(
                         ev,
@@ -659,7 +671,7 @@ mod tests {
         // 2. Request and cancel channel switch without persisting.
         assert!(handle.send(AppCommand::RequestUpdateChannelSwitch(UpdateChannel::Next)));
         let saw_pending = sink
-            .wait_for(Duration::from_secs(5), |events| {
+            .wait_for(|events| {
                 events.iter().any(|ev| {
                     matches!(
                         ev,
@@ -673,7 +685,7 @@ mod tests {
 
         assert!(handle.send(AppCommand::CancelUpdateChannelSwitch));
         let saw_canceled = sink
-            .wait_for(Duration::from_secs(5), |events| {
+            .wait_for(|events| {
                 events.iter().rev().find_map(|ev| match ev {
                     BackendEvent::UpdaterChanged(snap) => {
                         Some(snap.pending_channel_switch.is_none())
@@ -693,7 +705,7 @@ mod tests {
         // 3. RestartToUpdate invokes handoff and emits UpdaterRestartRequested.
         assert!(handle.send(AppCommand::RestartToUpdate));
         let saw_restart = sink
-            .wait_for(Duration::from_secs(5), |events| {
+            .wait_for(|events| {
                 events
                     .iter()
                     .any(|ev| matches!(ev, BackendEvent::UpdaterRestartRequested))
@@ -738,7 +750,7 @@ mod tests {
         let handle = start_runtime_with_config(start_cfg);
 
         assert!(
-            sink.wait_for(Duration::from_secs(5), |events| {
+            sink.wait_for(|events| {
                 events
                     .iter()
                     .any(|ev| matches!(ev, BackendEvent::UpdaterChanged(_)))
@@ -748,7 +760,7 @@ mod tests {
 
         assert!(handle.send(AppCommand::RequestUpdateChannelSwitch(UpdateChannel::Next)));
         assert!(
-            sink.wait_for(Duration::from_secs(5), |events| {
+            sink.wait_for(|events| {
                 events.iter().any(|ev| {
                     matches!(
                         ev,
@@ -762,7 +774,7 @@ mod tests {
 
         assert!(handle.send(AppCommand::ConfirmUpdateChannelSwitch));
         assert!(
-            sink.wait_for(Duration::from_secs(5), |events| {
+            sink.wait_for(|events| {
                 events.iter().any(|ev| {
                     matches!(
                         ev,
@@ -793,13 +805,17 @@ mod tests {
         })
     }
 
-    /// Catches a switch that the saved file follows and the running app doesn't, and one that goes
-    /// through, or stays requested, when the file can't be saved.
-    #[tokio::test]
-    async fn a_direct_switch_moves_the_running_app_only_when_it_is_saved() {
-        const WAIT: Duration = Duration::from_secs(5);
-        let tmp = TempDir::new().expect("tempdir");
-        let paths = temp_paths(&tmp);
+    /// Starts the app on `channel`, saved in its file, where each check fails at once.
+    fn start_on(
+        tmp: &TempDir,
+        channel: UpdateChannel,
+    ) -> (RuntimeHandle, Arc<CollectingSink>, DesktopPaths) {
+        let paths = temp_paths(tmp);
+        let saved = PersistedConfig {
+            update_channel: Some(channel),
+            ..PersistedConfig::default()
+        };
+        saved.save(&paths.config_file).expect("save config");
         let sink = Arc::new(CollectingSink::new());
         let mut start_cfg = ActorStartConfig::new(
             crate::config::LaunchOptions::default(),
@@ -808,27 +824,40 @@ mod tests {
         );
         start_cfg.paths_override = Some(paths.clone());
         start_cfg.updater_override = Some(UpdaterTestOverride {
-            config: updater_config(&paths),
+            config: UpdaterConfig {
+                initial_channel: channel,
+                ..updater_config(&paths)
+            },
             backend: Arc::new(StubBackend::new()),
             startup_delay: None,
         });
-        let handle = start_runtime_with_config(start_cfg);
+        (start_runtime_with_config(start_cfg), sink, paths)
+    }
 
-        assert!(handle.send(AppCommand::SwitchUpdateChannel(UpdateChannel::Next)));
+    /// Returns whether the app now follows `channel` and asked for its manifest.
+    fn settled_on(events: &[BackendEvent], channel: UpdateChannel) -> bool {
         // The failed check names the manifest that it asked for.
-        let checked_next = |snapshot: &UpdaterSnapshot| {
-            snapshot.active_channel == UpdateChannel::Next
-                && matches!(&snapshot.status, UpdaterStatus::Error { message } if message.contains("/next.json"))
-        };
-        assert!(
-            sink.wait_for(WAIT, |events| updater_snapshots(events).any(checked_next))
-                .await
-        );
+        let manifest = format!("/{channel}.json");
+        updater_snapshots(events).next_back().is_some_and(|last| {
+            last.active_channel == channel
+                && matches!(&last.status, UpdaterStatus::Error { message } if message.contains(&manifest))
+        })
+    }
+
+    /// Catches a toggle that the saved file follows and the running app doesn't, and one that goes
+    /// through, stays requested, or counts as made, when the file can't be saved.
+    #[tokio::test]
+    async fn a_toggle_moves_the_running_app_only_when_it_is_saved() {
+        let (next, stable) = (UpdateChannel::Next, UpdateChannel::Stable);
+        let tmp = TempDir::new().expect("tempdir");
+        let (handle, sink, paths) = start_on(&tmp, stable);
+
+        assert!(handle.send(AppCommand::ToggleUpdateChannel));
+        assert!(sink.wait_for(|events| settled_on(events, next)).await);
         let saved = std::fs::read_to_string(&paths.config_file).expect("read config");
         assert!(saved.contains("\"next\""), "{saved}");
 
         std::fs::write(&paths.config_file, "{ \"update_channel\": ").expect("break config");
-        let stable = UpdateChannel::Stable;
         assert!(handle.send(AppCommand::RequestUpdateChannelSwitch(stable)));
         let pending = |events: &[BackendEvent]| {
             updater_snapshots(events)
@@ -836,30 +865,47 @@ mod tests {
                 .and_then(|snapshot| snapshot.pending_channel_switch)
         };
         assert!(
-            sink.wait_for(WAIT, |events| pending(events) == Some(stable))
+            sink.wait_for(|events| pending(events) == Some(stable))
                 .await
         );
         let from = sink.snapshot().len();
-        assert!(handle.send(AppCommand::SwitchUpdateChannel(stable)));
-        assert!(
-            sink.wait_for(WAIT, |events| pending(events).is_none())
-                .await
-        );
+        assert!(handle.send(AppCommand::ToggleUpdateChannel));
+        assert!(sink.wait_for(|events| pending(events).is_none()).await);
+        let after = sink.snapshot().split_off(from);
         let failed = |event: &BackendEvent| {
             matches!(event, BackendEvent::ActionFinished { error: Some(_), .. })
         };
-        assert!(sink.snapshot()[from..].iter().any(failed));
+        assert!(after.iter().any(failed));
+        assert!(updater_snapshots(&after).all(|snapshot| snapshot.active_channel == next));
 
-        // A request that outlives the failed switch would be saved by this confirmation.
+        // A request that outlives the failed toggle would be saved by this confirmation, and the
+        // next toggle would lead back to Pre-release.
         std::fs::write(&paths.config_file, &saved).expect("repair config");
         assert!(handle.send(AppCommand::ConfirmUpdateChannelSwitch));
+        assert!(handle.send(AppCommand::ToggleUpdateChannel));
+        assert!(sink.wait_for(|events| settled_on(events, stable)).await);
         handle.shutdown_and_wait();
         let config = PersistedConfig::load(&paths.config_file).expect("load config");
-        assert_eq!(config.update_channel, Some(UpdateChannel::Next));
-        assert!(
-            updater_snapshots(&sink.snapshot()[from..])
-                .all(|snapshot| snapshot.active_channel == UpdateChannel::Next)
-        );
+        assert_eq!(config.update_channel, Some(stable));
+    }
+
+    /// Catches a second press, before the app shows the result of the first one, that repeats it
+    /// instead of undoing it.
+    #[tokio::test]
+    async fn two_quick_toggles_end_on_the_first_channel() {
+        for first in [UpdateChannel::Stable, UpdateChannel::Next] {
+            let tmp = TempDir::new().expect("tempdir");
+            let (handle, sink, paths) = start_on(&tmp, first);
+            assert!(handle.send(AppCommand::ToggleUpdateChannel));
+            assert!(handle.send(AppCommand::ToggleUpdateChannel));
+            assert!(
+                sink.wait_for(|events| settled_on(events, first)).await,
+                "{first}"
+            );
+            handle.shutdown_and_wait();
+            let config = PersistedConfig::load(&paths.config_file).expect("load config");
+            assert_eq!(config.update_channel, Some(first));
+        }
     }
 
     /// Catches a switch that keeps the polling interval of the previous channel, and one that
@@ -941,7 +987,7 @@ mod tests {
 
         let handle = start_runtime_with_config(start_cfg);
         let saw_disabled = sink
-            .wait_for(Duration::from_secs(5), |events| {
+            .wait_for(|events| {
                 events.iter().any(|ev| {
                     matches!(
                         ev,

@@ -217,7 +217,7 @@ async fn a_switched_update_channel_survives_a_restart() {
     let tmp = TempDir::new().expect("temp dir");
     let mut app = App::launch(&tmp, &json!({}).to_string());
     for channel in [UpdateChannel::Next, UpdateChannel::Stable] {
-        app.handle.send(AppCommand::SwitchUpdateChannel(channel));
+        app.handle.send(AppCommand::ToggleUpdateChannel);
         let file = app.file.clone();
         assert_eq!(app.quit()["update_channel"], channel.as_str());
 
@@ -259,7 +259,7 @@ async fn an_action_that_cannot_be_saved_reports_failure_and_changes_nothing() {
             name: None,
         },
         AppCommand::ConfirmUpdateChannelSwitch,
-        AppCommand::SwitchUpdateChannel(UpdateChannel::Stable),
+        AppCommand::ToggleUpdateChannel,
     ];
     for action in actions {
         let sent = format!("{action:?}");

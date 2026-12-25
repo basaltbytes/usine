@@ -821,6 +821,114 @@ mod tests {
         );
     }
 
+    fn offer(version: &str) -> UpdateDecision {
+        UpdateDecision::Install {
+            version: version.to_owned(),
+            target: sample_target(version),
+            notes_url: None,
+            required: false,
+        }
+    }
+
+    fn check_finished(state: &MachineState, decision: UpdateDecision) -> UpdaterEvent {
+        UpdaterEvent::CheckFinished {
+            attempt: state.attempt,
+            checked_at: "2026-12-13T12:00:00Z".to_owned(),
+            decision,
+            signature_target: None,
+        }
+    }
+
+    /// Catches a switch under an update that the app is already installing.
+    #[test]
+    fn a_direct_switch_waits_for_an_update_that_installs() {
+        let staged = direct_state(true).with_preexisting_staged("0.11.0".to_owned(), None, false);
+        let (applying, _) = step(staged, UpdaterEvent::ApplyRequested);
+        assert!(matches!(applying.status, UpdaterStatus::Applying { .. }));
+        let target = UpdateChannel::Next;
+        let (after, effects) = step(applying.clone(), UpdaterEvent::SwitchChannel { target });
+        assert_eq!(effects, []);
+        assert_eq!(after.snapshot(), applying.snapshot());
+    }
+
+    /// Catches a late result of the previous channel that replaces the status of the new one, and
+    /// an offer of the previous channel that can still be downloaded or installed.
+    #[test]
+    fn a_direct_switch_drops_the_offer_and_the_late_results_of_the_previous_channel() {
+        let (state, _) = step(
+            direct_state(false),
+            UpdaterEvent::CheckRequested { manual: true },
+        );
+        let found = check_finished(&state, offer("0.11.0"));
+        let (state, _) = step(state, found);
+        assert!(matches!(
+            state.status,
+            UpdaterStatus::UpdateAvailable { .. }
+        ));
+        let attempt = state.attempt;
+
+        let target = UpdateChannel::Next;
+        let (mut state, _) = step(state, UpdaterEvent::SwitchChannel { target });
+        let switched = state.snapshot();
+        assert_eq!(switched.status, UpdaterStatus::Checking);
+        for late in [
+            UpdaterEvent::CheckFailed {
+                attempt,
+                message: "offline".to_owned(),
+            },
+            UpdaterEvent::StageFailed {
+                attempt,
+                message: "sha256 mismatch".to_owned(),
+            },
+            UpdaterEvent::StageFinished {
+                attempt,
+                version: "0.11.0".to_owned(),
+                notes_url: None,
+                is_channel_switch: false,
+            },
+        ] {
+            let (after, effects) = step(state, late.clone());
+            assert_eq!(effects, [], "{late:?}");
+            assert_eq!(after.snapshot(), switched, "{late:?}");
+            state = after;
+        }
+
+        let failed = UpdaterEvent::CheckFailed {
+            attempt: state.attempt,
+            message: "offline".to_owned(),
+        };
+        let (mut state, _) = step(state, failed);
+        let offline = state.snapshot();
+        assert!(matches!(offline.status, UpdaterStatus::Error { .. }));
+        for request in [
+            UpdaterEvent::DownloadRequested,
+            UpdaterEvent::ApplyRequested,
+        ] {
+            let (after, effects) = step(state, request.clone());
+            assert_eq!(effects, [], "{request:?}");
+            assert_eq!(after.snapshot(), offline, "{request:?}");
+            state = after;
+        }
+    }
+
+    /// Catches a return to a channel that offers the update that was staged there before the switch
+    /// discarded its files.
+    #[test]
+    fn a_return_to_a_channel_downloads_its_update_again() {
+        let mut state =
+            direct_state(true).with_preexisting_staged("0.11.0".to_owned(), None, false);
+        for target in [UpdateChannel::Next, UpdateChannel::Stable] {
+            state = step(state, UpdaterEvent::SwitchChannel { target }).0;
+        }
+        let found = check_finished(&state, offer("0.11.0"));
+        let (state, effects) = step(state, found);
+        assert!(matches!(state.status, UpdaterStatus::Downloading { .. }));
+        assert!(matches!(
+            effects.first(),
+            Some(UpdaterEffect::DownloadAndStage(plan)) if plan.version == "0.11.0"
+        ));
+    }
+
     #[test]
     fn recovers_from_download_failure_and_supports_retry() {
         let state = direct_state(false);

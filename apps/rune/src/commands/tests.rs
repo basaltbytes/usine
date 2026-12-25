@@ -317,17 +317,9 @@ fn a_command_registered_later_gets_its_keys_and_palette_row_and_loses_them_again
 #[test]
 fn the_palette_offers_the_other_update_channel() {
     let (mut rt, mut sent) = open("overview", Value::Null);
-    for (active, title, other) in [
-        (
-            UpdateChannel::Stable,
-            "Get pre-release versions",
-            UpdateChannel::Next,
-        ),
-        (
-            UpdateChannel::Next,
-            "Stop getting pre-release versions",
-            UpdateChannel::Stable,
-        ),
+    for (active, title) in [
+        (UpdateChannel::Stable, "Get pre-release versions"),
+        (UpdateChannel::Next, "Stop getting pre-release versions"),
     ] {
         rt.state.updater = UpdaterSnapshot {
             active_channel: active,
@@ -341,13 +333,10 @@ fn the_palette_offers_the_other_update_channel() {
         rt.invalidate();
         frame(&mut rt);
         press(&mut rt, KeyEvent::from(Key::Enter));
-        let switches = sent_commands(&mut sent)
+        let toggles = sent_commands(&mut sent)
             .into_iter()
-            .filter_map(|command| match command {
-                AppCommand::SwitchUpdateChannel(channel) => Some(channel),
-                _ => None,
-            });
-        assert_eq!(switches.collect::<Vec<_>>(), [other], "{title}");
+            .filter(|command| matches!(command, AppCommand::ToggleUpdateChannel));
+        assert_eq!(toggles.count(), 1, "{title}");
     }
 }
 

@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::config::atomic_write;
 use crate::updater::platform::{
     PlatformError, StageRequest, StagedUpdate, clear_staged_receipt, is_cargo_target_exe,
-    is_dir_writable, load_staged_receipt, save_staged_receipt,
+    is_dir_writable, load_staged_receipt,
 };
 use crate::updater::policy::InstallSource;
 use crate::updater::protocol::is_version_name;
@@ -96,8 +96,7 @@ fn has_source_build_marker(exe: &Path, data_dir: &Path) -> bool {
         || data_dir.join(SOURCE_BUILD_MARKER_FILE).exists()
 }
 
-/// Stages a verified Windows update artifact into `<data_dir>\versions\<version>\` and writes
-/// `staged-update.json`.
+/// Stages a verified Windows update artifact into `<data_dir>\versions\<version>\`.
 pub fn stage_windows_update_in(
     data_dir: &Path,
     req: &StageRequest,
@@ -141,7 +140,6 @@ pub fn stage_windows_update_in(
         staged_at: Utc::now().to_rfc3339(),
         notes_url: req.notes_url.clone(),
     };
-    save_staged_receipt(&req.updates_dir, &receipt)?;
 
     info!(
         version = %req.version,
@@ -386,6 +384,8 @@ fn remove_dir_best_effort(path: &Path) {
 mod tests {
     use tempfile::TempDir;
 
+    use crate::updater::platform::publish_staged_update;
+
     use super::*;
 
     #[test]
@@ -460,7 +460,6 @@ mod tests {
             channel: "stable".to_owned(),
             sha256: "b".repeat(64),
             notes_url: None,
-            updates_dir: tmp.path().join("updates"),
             signing_team_id: None,
             linux_signing_key_hex: None,
             windows_publisher: None,
@@ -491,7 +490,6 @@ mod tests {
                 fs::read_dir(tmp.path().join("versions")).unwrap().count(),
                 0
             );
-            assert!(load_staged_receipt(&req.updates_dir).is_none());
         }
     }
 
@@ -514,7 +512,6 @@ mod tests {
             b"previous"
         );
         assert_eq!(fs::read_dir(versions).unwrap().count(), 1);
-        assert!(load_staged_receipt(&req.updates_dir).is_none());
     }
 
     #[test]
@@ -536,24 +533,23 @@ mod tests {
         .unwrap();
         let req = request(&tmp, &[WINDOWS_BINARY_NAME]);
         let staged = stage_windows_update_in(data_dir, &req).unwrap();
+        let updates_dir = tmp.path().join("updates");
+        publish_staged_update(&updates_dir, &staged).unwrap();
 
-        finish_on_launch_with(data_dir, "0.10.0", &req.updates_dir, |_, _| {
+        finish_on_launch_with(data_dir, "0.10.0", &updates_dir, |_, _| {
             panic!("a pending update must not trigger registration on launch")
         });
         assert!(!obsolete.exists());
         assert!(installed.is_dir());
         assert!(staged.staged_path.is_file());
-        assert_eq!(
-            load_staged_receipt(&req.updates_dir).as_ref(),
-            Some(&staged)
-        );
+        assert_eq!(load_staged_receipt(&updates_dir).as_ref(), Some(&staged));
 
-        finish_on_launch_with(data_dir, &staged.version, &req.updates_dir, |_, _| {
+        finish_on_launch_with(data_dir, &staged.version, &updates_dir, |_, _| {
             panic!("the staged version must not take over registration before handoff")
         });
         assert!(installed.is_dir());
         assert!(staged.staged_path.is_file());
-        assert!(load_staged_receipt(&req.updates_dir).is_none());
+        assert!(load_staged_receipt(&updates_dir).is_none());
     }
 
     #[test]
@@ -563,13 +559,15 @@ mod tests {
         fs::create_dir_all(&obsolete).unwrap();
         let req = request(&tmp, &[WINDOWS_BINARY_NAME]);
         let staged = stage_windows_update_in(tmp.path(), &req).unwrap();
+        let updates_dir = tmp.path().join("updates");
+        publish_staged_update(&updates_dir, &staged).unwrap();
 
-        finish_on_launch_with(tmp.path(), &staged.version, &req.updates_dir, |_, _| {
+        finish_on_launch_with(tmp.path(), &staged.version, &updates_dir, |_, _| {
             panic!("a download-only copy must not change registration")
         });
         assert!(!obsolete.exists());
         assert!(staged.staged_path.is_file());
-        assert!(load_staged_receipt(&req.updates_dir).is_none());
+        assert!(load_staged_receipt(&updates_dir).is_none());
     }
 
     #[test]
@@ -578,9 +576,10 @@ mod tests {
         let data_dir = tmp.path().join("data");
         let server = "resources/server/dist/main.js";
         let req = request(&tmp, &[WINDOWS_BINARY_NAME, server]);
-        let updates_dir = req.updates_dir.clone();
+        let updates_dir = tmp.path().join("updates");
         fs::create_dir_all(data_dir.join("versions/0.9.0")).expect("old version");
         let staged = stage_windows_update_in(&data_dir, &req).expect("stage windows");
+        publish_staged_update(&updates_dir, &staged).expect("publish");
 
         let version = data_dir.join("versions/0.11.0");
         assert_eq!(staged.staged_path, version.join(WINDOWS_BINARY_NAME));

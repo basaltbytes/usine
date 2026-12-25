@@ -22,8 +22,7 @@ pub(crate) const PRE_RELEASE_LABEL: &str = "Get pre-release versions";
 /// Follows the other release channel, without a confirmation: an update installs only when the
 /// operator restarts the app.
 pub(crate) fn toggle_channel(state: &AppState) {
-    let channel = state.updater.active_channel.other();
-    state.send(AppCommand::SwitchUpdateChannel(channel));
+    state.send(AppCommand::ToggleUpdateChannel);
 }
 
 /// Opens the Desktop updates dialog and closes mutually-exclusive overlays.
@@ -923,14 +922,14 @@ mod tests {
         }
     }
 
-    /// Catches a switch that shows the other channel than the one in use, and one that sends the
-    /// channel in use.
+    /// Catches a switch that shows the other channel than the one in use, and a press that toggles
+    /// twice.
     #[test]
-    fn the_pre_release_switch_shows_the_channel_and_switches_to_the_other_one() {
+    fn the_pre_release_switch_shows_the_channel_and_each_press_toggles_it_once() {
         let (mut rt, mut rx) = overview_runtime();
-        for (channel, state, other) in [
-            (UpdateChannel::Stable, "unchecked", UpdateChannel::Next),
-            (UpdateChannel::Next, "checked", UpdateChannel::Stable),
+        for (channel, state) in [
+            (UpdateChannel::Stable, "unchecked"),
+            (UpdateChannel::Next, "checked"),
         ] {
             show(&mut rt, snapshot_on(channel));
             let row = accessibility_node(&rt, "updates-channel-switch").to_string();
@@ -941,7 +940,7 @@ mod tests {
             while rx.try_recv().is_ok() {}
             rt.click("updates-channel-switch");
             assert!(
-                matches!(rx.try_recv(), Ok(AppCommand::SwitchUpdateChannel(sent)) if sent == other),
+                matches!(rx.try_recv(), Ok(AppCommand::ToggleUpdateChannel)),
                 "{channel}"
             );
             assert!(rx.try_recv().is_err(), "{channel}: one press, one switch");

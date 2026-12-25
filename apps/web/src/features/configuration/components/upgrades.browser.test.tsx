@@ -37,20 +37,28 @@ const available = UpgradeView.make({
 });
 const json = Schema.encodeSync(Schema.fromJsonString(UpgradeView));
 
-it.each(["idle", "now"] satisfies ReadonlyArray<UpgradeTiming>)(
-  "requests the %s upgrade and shows progress on desktop and mobile",
-  async (timing) => {
+it.each([
+  { timing: "idle", channel: "next", name: "Pre-release" },
+  { timing: "now", channel: "latest", name: "Stable" },
+] satisfies ReadonlyArray<{
+  timing: UpgradeTiming;
+  channel: UpgradeView["channel"];
+  name: string;
+}>)(
+  "requests the $timing upgrade and shows the $name channel and progress on desktop and mobile",
+  async ({ timing, channel, name }) => {
+    const view = UpgradeView.make({ ...available, channel });
     const progress = UpgradeView.make({
-      ...available,
+      ...view,
       phase: timing === "idle" ? "waiting" : "installing",
     });
-    await commands.upgradeResponses(json(available), json(progress), timing, "");
+    await commands.upgradeResponses(json(view), json(progress), timing, "");
     const host = document.createElement("div");
     host.className = "dark bg-background text-foreground p-6";
     document.body.append(host);
     const root = createRoot(host);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(upgradeQuery().queryKey, available);
+    client.setQueryData(upgradeQuery().queryKey, view);
     try {
       flushSync(() =>
         root.render(
@@ -71,7 +79,7 @@ it.each(["idle", "now"] satisfies ReadonlyArray<UpgradeTiming>)(
       await expect
         .element(page.getByRole("link", { name: "View changes" }))
         .toHaveAttribute("href", "https://github.com/basaltbytes/usine/compare/abcdef0...1234567");
-      await expect.element(page.getByText("Pre-release", { exact: true })).toBeVisible();
+      await expect.element(page.getByText(name, { exact: true })).toBeVisible();
       await page
         .getByRole("button", {
           name: timing === "idle" ? "Upgrade when idle" : "Upgrade now",
