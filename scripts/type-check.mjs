@@ -7,7 +7,8 @@ import getExePath from "@effect/tsgo/lib/getExePath";
 // tsc starts four checkers by default, whatever the number of processors, and each one adds memory.
 const checkers = "2";
 
-const result = spawnSync(getExePath(), ["--checkers", checkers, ...process.argv.slice(2)], {
+// The last value of a repeated option applies, so a caller can't override the number.
+const result = spawnSync(getExePath(), [...process.argv.slice(2), "--checkers", checkers], {
   stdio: "inherit",
 });
 if (result.error !== undefined) throw result.error;
