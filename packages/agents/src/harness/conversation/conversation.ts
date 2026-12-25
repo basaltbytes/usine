@@ -42,14 +42,8 @@ import {
   type Unread,
 } from "../receipts.ts";
 import type { SessionChannel } from "../session.ts";
-import {
-  Answer,
-  backgroundWait,
-  turnRequested,
-  type WaitState,
-  type WaitTimer,
-  waitEnded,
-} from "./background.ts";
+import { Answer, backgroundWait, turnRequested, waitEnded } from "./background.ts";
+import type { WaitState, WaitTimer } from "./background.ts";
 import { operatorTurn, type UserTurnText } from "../user-turn.ts";
 
 /**
@@ -461,6 +455,39 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     });
 
   /**
+   * Applies `f` to the state for input that the harness accepted, which requests a turn: the turn
+   * replaces an answer that a reported turn dropped. An answer that waits or is kept stays until
+   * the turn starts, and neither the end of its grace period nor a Release returns it. Returns the
+   * state before. The caller holds the mutex.
+   */
+  const requestTurn = (f: (current: ConversationState) => ConversationState) =>
+    Effect.gen(function* () {
+      const previous = yield* transition((current) => {
+        const next = f(current);
+        return {
+          ...next,
+          answer: Option.map(next.answer, (answer) =>
+            Answer.$is("Idle")(answer) ? answer : { ...answer, turnRequested: true },
+          ),
+          dropped: Option.none(),
+        };
+      });
+      const kept = Option.filter(previous.answer, Answer.$is("Kept"));
+      const stays = Option.isSome((yield* Ref.get(state)).answer);
+      if (Option.isSome(kept))
+        yield* Effect.logInfo(
+          `The operator's input starts a turn; ${stays ? "holding back" : "dropping"} ${waitEnded(kept.value.limitPassed).kept}`,
+          { sessionId: session.id },
+        );
+      if (Option.isSome(previous.dropped))
+        yield* Effect.logInfo(
+          "The operator's input starts a turn; the session can no longer restore the answer that a reported turn dropped",
+          { sessionId: session.id, answer: previous.dropped.value._tag },
+        );
+      return previous;
+    });
+
+  /**
    * Returns `message`, or keeps it as the idle report under operator supervision.
    * `limitPassed` marks an answer whose wait limit passed.
    */
@@ -511,13 +538,8 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
   const release = Effect.gen(function* () {
     const current = yield* Ref.updateAndGet(state, (latest) => ({ ...latest, held: false }));
     if (current.paused || Option.isNone(current.answer)) return "read" as const;
-    if (turnRequested(current.answer.value)) {
-      yield* Effect.logInfo(
-        "The operator released the session; it returns the answer of the turn that operator input requested",
-        { sessionId: session.id },
-      );
-      return "read" as const;
-    }
+    // The answer of the requested turn replaces this one.
+    if (turnRequested(current.answer.value)) return "read" as const;
     yield* Answer.$match(current.answer.value, {
       Waiting: () => Effect.void,
       Idle: ({ message, limitPassed }) => finish(message, limitPassed),
@@ -570,8 +592,8 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     const before = yield* Ref.get(state);
     const text = operatorTurn(action);
     const stopped = Option.exists(before.answer, Answer.$is("Idle")) || before.paused;
-    // No turn runs after an answer, even one that waits for background work or is kept for a
-    // Release, until operator input asks for a turn.
+    // No turn runs after an answer, even one that waits for background work, until operator input
+    // during that wait asks for a turn.
     const answered = Option.exists(before.answer, Predicate.not(turnRequested));
     const sendNow = Effect.gen(function* () {
       const replayed = stopped
@@ -604,12 +626,12 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
       : yield* sendNow;
     if (taken === "read") yield* readOperatorInput;
     const next = yield* Deferred.make<void>();
-    const previous = yield* wait.requestTurn((current) => ({
+    const previous = yield* requestTurn((current) => ({
       ...current,
       held: action._tag === "OperatorMessage" || current.held,
       paused: false,
-      // The turn replaces an idle report.
-      answer: Option.filter(current.answer, Predicate.not(Answer.$is("Idle"))),
+      // The turn replaces an idle report and a kept answer.
+      answer: Option.filter(current.answer, Answer.$is("Waiting")),
       idleReported: false,
       resume: next,
       recovery: Option.map(current.recovery, () => ({ guided: true })),
@@ -839,9 +861,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
       send: (message: UserTurnText) => Effect.Effect<A, E>,
     ) =>
       mutex.withPermits(1)(
-        sendOwn(message, send, "forget").pipe(
-          Effect.tap(() => wait.requestTurn((current) => current)),
-        ),
+        sendOwn(message, send, "forget").pipe(Effect.tap(() => requestTurn((current) => current))),
       ),
     recover: Effect.fn("SessionConversation.recover")(function* (
       tools: ReadonlyArray<InterruptedTool>,

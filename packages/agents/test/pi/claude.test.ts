@@ -2489,7 +2489,7 @@ describe("Claude child backend", () => {
       }),
     );
 
-    it.effect("replaces the kept answer when an operator message starts a turn", () =>
+    it.effect("drops the kept answer when an operator message starts a turn", () =>
       Effect.gen(function* () {
         const { output, sdk } = yield* openOutput([
           { type: "system", subtype: "session_state_changed", state: "running" },
@@ -2516,14 +2516,14 @@ describe("Claude child backend", () => {
           assert.isTrue(
             logs.lines.some((line) =>
               line.includes(
-                "The operator's input requests a turn that replaces the answer whose wait limit passed",
+                "The operator's input starts a turn; dropping the answer whose wait limit passed",
               ),
             ),
           );
           // The Release lands before Claude's first frame of the message's turn.
           yield* running.intervene(Release.make(), noDelivery);
           yield* TestClock.adjust("5 minutes");
-          assert.isUndefined(result.pollUnsafe(), "a Release does not return the replaced answer");
+          assert.isUndefined(result.pollUnsafe(), "a Release does not return the dropped answer");
           assert.notInclude(events, "SessionFinished");
           yield* Queue.offerAll(output, [
             { type: "system", subtype: "background_tasks_changed", tasks: [] },

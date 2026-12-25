@@ -11,6 +11,7 @@ import { Clock, Deferred, Duration, Effect, Fiber, Option, Predicate } from "eff
 import { TestClock } from "effect/testing";
 import { RestartState, SessionOperationError } from "../../../src/runtime.ts";
 import { sessionChannel } from "../../../src/harness/session.ts";
+import { taskTurn } from "../../../src/harness/user-turn.ts";
 import { BACKGROUND_TURN_GRACE } from "../../../src/harness/conversation/background.ts";
 import { sessionConversation } from "../../../src/harness/conversation/conversation.ts";
 import {
@@ -496,7 +497,7 @@ describe("background work", () => {
       }),
   );
 
-  it.effect("keeps the passed limit of a kept answer when the steer that replaces it ends", () =>
+  it.effect("keeps the passed limit of a kept answer when the bare steer ends without a turn", () =>
     Effect.gen(function* () {
       const session = yield* conversation(
         child("kept-steer-withdrawn"),
@@ -506,15 +507,7 @@ describe("background work", () => {
       yield* session.reportBackground(Option.some([ciWatch]));
       yield* session.finish("Watching CI");
       yield* TestClock.adjust("10 minutes");
-      yield* session.intervene(Steer.make({ message: "One" }), noDelivery);
-      yield* session.withdrawUnlessUnread(Effect.succeed(0));
-      yield* session.intervene(Steer.make({ message: "Two" }), noDelivery);
-      yield* session.intervene(Steer.make({ message: "Three" }), noDelivery);
-      assert.deepStrictEqual(
-        session.turns.map(({ activity }) => activity),
-        ["idle", "idle", "running"],
-        "only a steer that is pending has a turn that the next one joins",
-      );
+      yield* session.steer(taskTurn("Check the logs."), () => Effect.succeed("next-turn" as const));
       yield* session.intervene(Release.make(), noDelivery);
       yield* session.withdrawUnlessUnread(Effect.succeed(1));
       assert.isUndefined(session.result.pollUnsafe(), "a pending steer starts a turn");
