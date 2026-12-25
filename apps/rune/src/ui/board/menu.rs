@@ -522,6 +522,29 @@ fn move_to_section(
     writable_targets: &[&BoardLaneView],
     theme: &UsineTheme,
 ) -> El {
+    if let Some(can) = item.can.as_ref().filter(|can| !can.move_lane.allowed) {
+        let row = row()
+            .key("card-menu-move-to")
+            .w_full()
+            .h(28.0)
+            .px(8.0)
+            .center_y()
+            .justify_between()
+            .role("button")
+            .label("Move to")
+            .disabled(true)
+            .child(
+                text("Move to")
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.text_faint),
+            )
+            .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(theme.colors.text_faint));
+        return match can.move_lane.reason_plain() {
+            Some(reason) => row.help(reason),
+            None => row,
+        };
+    }
+
     let expanded = state.board_ui.open_menu_sub == Some(BoardMenuSub::MoveTo);
 
     let trigger = row()
