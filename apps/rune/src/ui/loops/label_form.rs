@@ -208,7 +208,7 @@ fn label_edit_form_body(state: &AppState, scene: &FlowSceneData, theme: &UsineTh
         name_col = name_col.child(
             text("Renaming updates referencing loops.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .wrap(),
         );
     }

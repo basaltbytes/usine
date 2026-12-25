@@ -111,7 +111,7 @@ fn ci_wait_line_el(run: &RunView, theme: &UsineTheme) -> El {
         .radius(theme.kit.radius.xs)
         .px(4.0)
         .py(2.0)
-        .hover(theme.colors.surface.alpha(0.65))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &checks_url, tx))
         .child(
@@ -150,7 +150,7 @@ fn ci_handoff_line_el(run: &RunView, theme: &UsineTheme) -> El {
                 .px(4.0)
                 .py(2.0)
                 .radius(theme.kit.radius.xs)
-                .hover(theme.colors.surface.alpha(0.65))
+                .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .prefetch_run(&fix_run_id)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -245,7 +245,7 @@ fn live_summary_el(detail: &RunDetailView, state: &AppState, theme: &UsineTheme)
                 .child(
                     text(relative_time(&since))
                         .font(theme.mono_sm())
-                        .color(theme.colors.text_faint)
+                        .color(theme.detail_ink)
                         .help(format!("Started {}", full_time_label(&since))),
                 ),
         );
@@ -284,7 +284,7 @@ fn live_summary_el(detail: &RunDetailView, state: &AppState, theme: &UsineTheme)
         activity = activity.child(
             text(format!("Last activity {}", relative_time(at)))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .help(full_time_label(at)),
         );
     }
@@ -376,7 +376,7 @@ pub(crate) fn latest_run_message_el(
                     .child(
                         text(day_time_label(&received_at))
                             .font(theme.mono_sm())
-                            .color(theme.colors.text_faint)
+                            .color(theme.detail_ink)
                             .help(full_time_label(&received_at)),
                     ),
             )

@@ -557,7 +557,7 @@ fn live_or_static_step_duration_el(
                 .el()
                 .align(Align::End)
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .help("Total attempt time"),
         );
     }
@@ -565,7 +565,7 @@ fn live_or_static_step_duration_el(
     Some(
         text(duration_label_web(ended_ms))
             .font(theme.mono_sm())
-            .color(theme.colors.text_faint)
+            .color(theme.detail_ink)
             .help("Total attempt time"),
     )
 }

@@ -1,4 +1,7 @@
-use rune::{Color, ElementInfo, Runtime};
+use std::collections::HashSet;
+
+use rune::color::srgb_decode;
+use rune::{Color, ElementInfo, Key, KeyEvent, Runtime};
 
 use super::{SIZES, ancestors, keyed, mount_scene};
 use crate::state::{AppState, Route, scenes};
@@ -71,35 +74,66 @@ pub(super) fn check_surfaces(
     }
 }
 
-/// The tests of the palettes check the other inks, on the grounds that they are made for.
-fn check_inks(elements: &[ElementInfo], context: &str, theme: &UsineTheme) {
-    let c = &theme.colors;
-    for el in elements {
-        let (Some(ink), Some(words)) = (el.text_color, el.text.as_deref()) else {
-            continue;
-        };
-        let mut fills = vec![el.fill];
-        fills.extend(ancestors(elements, el).map(|i| elements[i].fill));
-        let ground = fills
-            .into_iter()
-            .rfold(c.canvas, |ground, fill| painted(fill, ground));
-        let made_for_muted = || {
-            ![c.surface, c.sunken]
-                .map(Color::hex)
-                .contains(&ground.hex())
-        };
-        let neutral = [c.text, c.text_secondary, c.text_faint].contains(&ink)
-            || (ink == c.text_muted && made_for_muted());
-        if neutral || words.trim().is_empty() || el.opacity < 1.0 {
+/// The words that an element shows at full strength. A separator, such as a dot between two facts,
+/// has none.
+fn words(el: &ElementInfo) -> Option<&str> {
+    let words = el.text.as_deref().filter(|_| el.opacity == 1.0)?;
+    words.contains(char::is_alphanumeric).then_some(words)
+}
+
+/// The fill of `el` with the light of the pointer on it.
+fn lit_fill(rt: &Runtime<AppState>, el: &ElementInfo) -> Color {
+    if el.hover == 0.0 {
+        return el.fill;
+    }
+    let same_box = |rect: [f32; 4]| rect.iter().zip(el.rect).all(|(a, b)| (a - b).abs() <= 0.5);
+    let drawn = rt.instances.iter().find(|inst| {
+        inst.params[1] == rune::render::KIND_RECT && inst.fill[3] > 0.0 && same_box(inst.rect)
+    });
+    drawn.map_or(el.fill, |inst| {
+        let [r, g, b, a] = inst.fill;
+        let [r, g, b] = [r, g, b].map(|channel| srgb_decode(channel / a));
+        Color { r, g, b, a }
+    })
+}
+
+fn check_ink(rt: &Runtime<AppState>, elements: &[ElementInfo], el: &ElementInfo, context: &str) {
+    let (Some(ink), Some(words)) = (el.text_color, words(el)) else {
+        return;
+    };
+    let mut fills = vec![lit_fill(rt, el)];
+    fills.extend(ancestors(elements, el).map(|i| lit_fill(rt, &elements[i])));
+    let ground = fills
+        .into_iter()
+        .rfold(rt.state.theme.colors.canvas, |ground, fill| {
+            painted(fill, ground)
+        });
+    let ratio = contrast(ink, ground);
+    assert!(
+        ratio >= TEXT_CONTRAST,
+        "{context}: {words:?} reads at {ratio:.2} in {}",
+        el.path
+    );
+}
+
+/// Checks each text with the pointer on it, except in a place that `seen` holds from another scene.
+fn check_lit_inks(rt: &mut Runtime<AppState>, context: &str, seen: &mut HashSet<String>) {
+    let elements = rt.elements();
+    for el in elements.iter().filter(|el| words(el).is_some()) {
+        let [x, y, w, h] = el.visible;
+        let place = el.path.rsplit('/').take(3).collect::<String>();
+        let place = place.replace(|c: char| c.is_ascii_digit(), "");
+        if w <= 2.0 || h <= 2.0 || !seen.insert(place) {
             continue;
         }
-        let ratio = contrast(ink, ground);
-        assert!(
-            ratio >= TEXT_CONTRAST,
-            "{context}: {words:?} reads at {ratio:.2} in {}",
-            el.path
-        );
+        rt.pointer_move(x + w / 2.0, y + h / 2.0);
+        rt.frame(1.0 / 60.0);
+        let elements = rt.elements();
+        if let Some(el) = elements.iter().find(|now| now.path == el.path) {
+            check_ink(rt, &elements, el, &format!("{context}, under the pointer"));
+        }
     }
+    rt.pointer_leave();
 }
 
 #[test]
@@ -154,10 +188,12 @@ fn conversation_panel_uses_the_floating_surface() {
 
 /// Catches a surface that keeps the colors of another theme, because they are literals, depend only
 /// on light or dark, or are in content that isn't built again when the operator chooses a theme.
-/// Also catches a state, count, or link that is hard to read on its pill or page, because its text
-/// has the color of a dot or a border instead of the ink of it.
+/// Also catches text that is hard to read on its page, pill, or row, also under the pointer: a state
+/// in the color of its dot, a time in the color of a separator, or a row whose light is too strong.
 #[test]
 fn all_scenes_take_every_theme() {
+    // The dark and the light theme with the least room between text and page.
+    let mut lit = ["gruvbox-dark", "catppuccin-latte"].map(|id| (id, HashSet::new()));
     for &(scene, _) in scenes() {
         let (mut rt, _rx) = mount_scene(scene, SIZES[0], |_| {});
         let themes = rt.state.themes.iter().map(|theme| theme.id().to_owned());
@@ -170,7 +206,12 @@ fn all_scenes_take_every_theme() {
             let elements = rt.elements();
             assert!(!elements.is_empty(), "{context}");
             check_surfaces(&rt, &elements, &context, SIZES[0], &rt.state.theme);
-            check_inks(&elements, &context, &rt.state.theme);
+            for el in &elements {
+                check_ink(&rt, &elements, el, &context);
+            }
+            if let Some((_, seen)) = lit.iter_mut().find(|(lit, _)| lit == id) {
+                check_lit_inks(&mut rt, &context, seen);
+            }
         }
     }
 }
@@ -194,4 +235,29 @@ fn memoized_rows_follow_a_change_of_theme() {
     });
     assert!(!log(&light).is_empty());
     assert_eq!(log(&rt), log(&light));
+}
+
+/// Catches a focus ring in the accent color of the system, or of the former theme.
+#[test]
+fn a_focus_ring_takes_the_accent_of_the_theme() {
+    // A row that sets no ring of its own.
+    let row = "invalid-agent-row-legacy-agent-0";
+    let (mut rt, _rx) = mount_scene("agents", SIZES[0], |_| {});
+    for _ in 0..40 {
+        if rt.presented_focus_key() != Some(row) {
+            rt.key(KeyEvent::from(Key::Tab));
+            rt.frame(1.0 / 60.0);
+        }
+    }
+    for theme in first_party() {
+        rt.update(|state, tx| assert!(state.choose_theme(theme.id(), tx)));
+        rt.frame(1.0 / 60.0);
+        let accent = rt.state.theme.colors.accent.premul_srgb(1.0);
+        let [x, y, ..] = keyed(&rt.elements(), row).rect;
+        let ring = rt.instances.iter().find(|inst| {
+            let [left, top, ..] = inst.rect;
+            inst.params[0] == 2.0 && [x - left, y - top] == [4.0; 2]
+        });
+        assert_eq!(ring.expect("a ring").border, accent, "{}", theme.id());
+    }
 }

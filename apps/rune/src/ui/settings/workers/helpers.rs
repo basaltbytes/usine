@@ -375,7 +375,7 @@ pub(super) fn run_preflight_button(
         wrap = wrap.child(
             text(reason)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         );
     }
     if let Some(err) = state.workers_ui.preflight_errors.get(&worker.name) {

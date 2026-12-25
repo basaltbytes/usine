@@ -1043,6 +1043,32 @@ mod tests {
         assert_eq!(width(&rt), before);
     }
 
+    /// Catches a memoized row that keeps the width of a clock that outgrew it, and cuts the clock.
+    #[test]
+    fn a_kept_row_makes_room_for_a_longer_clock() {
+        use rune::Runtime;
+
+        use crate::ui::tests_layout::mount_scene;
+
+        const HOUR: i64 = 3_600_000;
+        let hours = |state: &mut AppState, hours: i64| {
+            let since = DateTime::parse_from_rfc3339("2026-12-08T21:36:00Z").unwrap();
+            state.deterministic_now_ms = Some(since.timestamp_millis() + hours * HOUR + HOUR / 2);
+        };
+        let (mut rt, _rx) = mount_scene("run", (1360.0, 860.0), |state| hours(state, 9));
+        let clock = |rt: &Runtime<AppState>, text: &str| {
+            let mut elements = rt.elements().into_iter();
+            let clock = elements.find(|el| {
+                el.path.contains("/chapter-header-att-142-2/") && el.text.as_deref() == Some(text)
+            });
+            clock.unwrap_or_else(|| panic!("no {text}")).rect[2]
+        };
+        let narrow = clock(&rt, "9h 30m");
+        rt.update(|state, _| hours(state, 1_000));
+        rt.frame(1.0 / 60.0);
+        assert!(clock(&rt, "1000h 30m") > narrow);
+    }
+
     #[test]
     fn expected_live_clock_cadence_covers_overview_and_folded_lanes() {
         use usine_rune_core::api::types::{

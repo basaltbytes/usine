@@ -1,9 +1,11 @@
 //! Shared form layouts: vertical field blocks, horizontal setting rows, read-only fact rows,
 //! and right-aligned dialog footers.
 
-use rune::{El, col, el, row, text};
+use rune::{El, TextEdit, col, el, row, text};
+use rune_kit::TextInput;
 
-use crate::theme::UsineTheme;
+use crate::state::AppState;
+use crate::theme::{UsineTheme, icons};
 
 fn field_label(label: &str, theme: &UsineTheme) -> El {
     text(label.to_owned())
@@ -102,6 +104,29 @@ pub fn fact_row(label: &str, value: El, theme: &UsineTheme) -> El {
                 .center_y()
                 .child(value.shrink().min_w(0.0)),
         )
+}
+
+/// A field that filters a list, `width` points wide or as wide as its parent. It has a button to
+/// clear it while there is something to clear.
+pub fn filter_field(
+    edit: &TextEdit,
+    placeholder: &str,
+    width: Option<f32>,
+    of: fn(&mut AppState) -> &mut TextEdit,
+    theme: &UsineTheme,
+) -> El {
+    let mut field = TextInput::new(edit)
+        .placeholder(placeholder)
+        .leading_icon(&icons::SEARCH)
+        .width(width)
+        .on_edit(of);
+    if !edit.text.is_empty() {
+        field = field
+            .clear_button()
+            .clear_button_label("Clear filter")
+            .on_action(move |s: &mut AppState, _| *of(s) = TextEdit::default());
+    }
+    field.build(&theme.kit)
 }
 
 /// Standard right-aligned wrapping footer bar for modal dialogs.

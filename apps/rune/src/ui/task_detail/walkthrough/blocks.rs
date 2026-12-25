@@ -281,7 +281,7 @@ fn render_fence(lang: &str, source: &str, block_key: &str, theme: &UsineTheme) -
                     row().w(44.0).justify_end().child(
                         text((idx + 1).to_string())
                             .font(theme.mono_sm())
-                            .color(theme.colors.text_faint),
+                            .color(theme.detail_ink),
                     ),
                 )
                 .child(

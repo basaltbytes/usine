@@ -125,7 +125,7 @@ fn provider_target_group(
                 .child(
                     text(target.target.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 ),
         );
 

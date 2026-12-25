@@ -242,7 +242,7 @@ fn moment_label_section(
         chips = chips.child(
             text("None")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         );
     } else {
         for name in current {

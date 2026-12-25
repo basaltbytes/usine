@@ -133,7 +133,7 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
                 .el()
                 .align(Align::End)
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .help(format!("Since {}", full_time_label(since))),
         );
     }
@@ -162,7 +162,7 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
                 .el()
                 .pl(20.0)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .help(full_time_label(at)),
         );
     }
@@ -287,7 +287,7 @@ pub(super) fn connectivity_signal_el(
                     .el()
                     .align(Align::End)
                     .font(theme.mono_sm())
-                    .color(theme.colors.text_faint)
+                    .color(theme.detail_ink)
                     .help(format!("Since {}", full_time_label(since))),
             ),
     );

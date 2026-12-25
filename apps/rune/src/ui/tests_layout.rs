@@ -3,6 +3,7 @@
 //! (`-next.*` versions, long repo/branch/loop names, long file paths, armed confirmations, and
 //! minimum sidebar widths) (`#1769`).
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use rune::render::KIND_GLYPH;
@@ -207,8 +208,54 @@ fn is_visible_element(el: &ElementInfo) -> bool {
     !el.exiting && !el.virtual_extent && el.opacity > 0.01 && el.rect[2] > 0.5 && el.rect[3] > 0.5
 }
 
+/// Cards side by side with different heights.
+fn uneven_cards(elements: &[ElementInfo]) -> Vec<String> {
+    let is_card = |el: &&ElementInfo| {
+        let framed = el.border_color.is_some() && el.fill.a > 0.0 && el.radius == 8.0;
+        framed && is_visible_element(el) && el.parent.is_some()
+    };
+    let mut cards = HashMap::<_, &ElementInfo>::new();
+    let mut uneven = Vec::new();
+    for card in elements.iter().filter(is_card) {
+        let [_, top, _, height] = card.rect;
+        let first = cards.entry((card.parent, top.round() as i32));
+        let first = first.or_insert(card);
+        if (first.rect[3] - height).abs() > 0.5 {
+            let (path, other) = (&card.path, first.rect[3]);
+            uneven.push(format!("uneven cards: {height} beside {other}, {path}"));
+        }
+    }
+    uneven
+}
+
+/// Rows of a list whose labels start at different places, because some have no mark.
+fn ragged_rows(elements: &[ElementInfo]) -> Vec<String> {
+    let mut lists = HashMap::<_, f32>::new();
+    let mut ragged = Vec::new();
+    for (index, row) in elements.iter().enumerate() {
+        if row.role != "listitem" || !is_visible_element(row) {
+            continue;
+        }
+        let inside = |el: &&ElementInfo| el.path.starts_with(&row.path);
+        let text = |el: &&ElementInfo| el.text.is_some() && el.text == row.label;
+        let after = elements[index + 1..].iter().take_while(inside);
+        let content = after.clone().find(|el| el.rect[2] > row.rect[2] / 2.0);
+        let (Some(content), Some(label)) = (content, after.clone().find(text)) else {
+            continue;
+        };
+        let left = label.rect[0];
+        let list = lists.entry((row.parent, content.rect[0].round() as i32));
+        let first = *list.or_insert(left);
+        if (first - left).abs() > 0.5 {
+            ragged.push(format!("ragged list: {left} after {first}, {}", row.path));
+        }
+    }
+    ragged
+}
+
 fn collect_layout_violations(elements: &[ElementInfo], vw: f32, vh: f32) -> Vec<String> {
-    let mut violations: Vec<String> = Vec::new();
+    let mut violations = uneven_cards(elements);
+    violations.extend(ragged_rows(elements));
     let eps = 2.0_f32;
 
     for (idx, el) in elements.iter().enumerate() {

@@ -30,7 +30,7 @@ pub fn bell_button(state: &AppState, theme: &UsineTheme) -> El {
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.surface.alpha(0.75))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
             s.run_command(ids::TRAY_TOGGLE, tx);
@@ -147,7 +147,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                 .px(4.0)
                 .py(2.0)
                 .radius(theme.kit.radius.xs)
-                .hover(theme.colors.surface.alpha(0.65))
+                .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
                     s.notification_tray_open = false;

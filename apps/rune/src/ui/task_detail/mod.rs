@@ -730,7 +730,7 @@ fn entry_card(entry: &ItemEntryView, theme: &UsineTheme) -> El {
         .child(
             text(when)
                 .font(theme.tabular_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .shrink_by(0.0),
         );
 

@@ -99,7 +99,7 @@ pub(super) fn build_task_chip(
             st_row = st_row.child(
                 text(words)
                     .font(status_font)
-                    .color(theme.ink(theme.colors.text_muted))
+                    .color(theme.control_ink(theme.colors.text_muted))
                     .max_w(MAX_STATUS_TEXT_WIDTH)
                     .truncate()
                     .shrink()
@@ -133,7 +133,7 @@ pub(super) fn build_task_chip(
             st_row = st_row.child(
                 text(words.to_owned())
                     .font(status_font)
-                    .color(theme.ink(theme.colors.text_muted))
+                    .color(theme.control_ink(theme.colors.text_muted))
                     .max_w(MAX_STATUS_TEXT_WIDTH)
                     .truncate()
                     .shrink()
@@ -177,7 +177,12 @@ pub(super) fn build_task_chip(
                 .center_y()
                 .shrink_by(0.0)
                 .child(mark)
-                .child(text(num_text).font(font).color(theme.ink(tone)).nowrap()),
+                .child(
+                    text(num_text)
+                        .font(font)
+                        .color(theme.control_ink(tone))
+                        .nowrap(),
+                ),
         ),
         None => Pill::new(num_text).ink(tone).lead(mark),
     }

@@ -1,5 +1,7 @@
 //! Rosé Pine Dawn.
 
+use rune::Color;
+
 use super::ThemePreset;
 use crate::theme::{UsineColors, rgb};
 
@@ -47,7 +49,7 @@ pub(super) fn preset() -> ThemePreset {
         overlay_scrim: text.alpha(0.42),
         shadow: text,
         note_fill: rgb(0xea, 0x9d, 0x34).alpha(0.14),
-        brand_tile_bg: ink_on_accent,
+        brand_tile_bg: Color::WHITE,
         chart_series: [
             run_active,
             accent,

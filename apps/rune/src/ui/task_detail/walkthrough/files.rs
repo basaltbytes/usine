@@ -106,7 +106,7 @@ pub fn render_files_block(
             .justify_between()
             .fill(theme.colors.panel.alpha(0.75))
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-            .hover(theme.colors.surface.alpha(0.55))
+            .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut AppState| {
                 if let Some(active) = s.active_task.as_mut()
@@ -367,7 +367,7 @@ fn render_entry_row(
         path_row = path_row.child(
             text(ctx.strings.renamed_from(old_path))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         );
     }
 

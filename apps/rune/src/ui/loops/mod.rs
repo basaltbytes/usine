@@ -551,7 +551,7 @@ fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
                 .gap(6.0)
                 .center_y()
                 .radius(theme.kit.radius.sm)
-                .hover(theme.colors.surface)
+                .hover(theme.colors.hover_subtle)
                 .cursor(rune::Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
                     state::open_loop_drawer(s, &name_click);
@@ -565,7 +565,7 @@ fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
                 .child(
                     text(cron.to_owned())
                         .font(theme.mono_sm())
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 )
                 .children(lp.paused.then(|| {
                     text("paused")
@@ -593,7 +593,7 @@ fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
                 .child(
                     text("They start on a clock and change no labels.")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 ),
         )
         .child(chips)
@@ -655,7 +655,7 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
                 .child(
                     text("No runs until the file loads.")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 ),
         )
         .child(cards)

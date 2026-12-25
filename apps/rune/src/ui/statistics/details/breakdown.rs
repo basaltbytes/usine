@@ -179,7 +179,7 @@ pub(super) fn render_breakdown_card(
                         if entry.outcomes.failed > 0 {
                             theme.ink(theme.colors.run_failed)
                         } else {
-                            theme.colors.text_faint
+                            theme.detail_ink
                         },
                         theme,
                     ),
@@ -190,7 +190,7 @@ pub(super) fn render_breakdown_card(
                         if entry.usage.cost.is_some() {
                             theme.colors.text
                         } else {
-                            theme.colors.text_faint
+                            theme.detail_ink
                         },
                         theme,
                     ),

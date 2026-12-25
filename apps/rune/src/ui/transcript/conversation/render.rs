@@ -50,7 +50,19 @@ pub(super) fn render_virtual_item(
             chapter.span_ms.hash(&mut hasher);
             chapter.started_at.hash(&mut hasher);
             chapter.ended_at.hash(&mut hasher);
-            chapter.sessions.len().hash(&mut hasher);
+            hash_sessions(chapter, &mut hasher);
+            if let ChapterParent::Model(model) = &chapter.parent_info {
+                model.hash(&mut hasher);
+            }
+            if let Some(attempt) = &chapter.attempt {
+                let brain = &attempt.brain;
+                (&attempt.worker, &attempt.agent).hash(&mut hasher);
+                (&brain.harness, &brain.model, &brain.effort).hash(&mut hasher);
+                attempt.start.as_ref().map(|s| s.label()).hash(&mut hasher);
+                attempt.reattached_at.hash(&mut hasher);
+                attempt.operator_intervened.hash(&mut hasher);
+                (attempt.task != detail.run.task).hash(&mut hasher);
+            }
             state.capabilities_revision.hash(&mut hasher);
             state.live_clocks.width_revision().hash(&mut hasher);
             if !compact {

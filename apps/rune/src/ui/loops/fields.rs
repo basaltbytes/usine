@@ -6,7 +6,7 @@ use rune::{
     Chord, ChordKey, ChordMod, Cursor, El, GrowthSpec, KeyEvent, ScrollSpec, TextEdit, Tx, col,
     row, text,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use serde_json::Value;
 use usine_rune_core::api::types::StreamCapabilityView;
 use usine_rune_core::flow::{FlowLoop, insert_payload_field, payload_groups};
@@ -14,7 +14,9 @@ use usine_rune_core::flow::{FlowLoop, insert_payload_field, payload_groups};
 use super::state::{PayloadPickerTarget, edit_loop_field_and_check};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{compact_empty_state, loading_skeleton_row, surface_card};
+use crate::ui::components::{
+    compact_empty_state, filter_field, loading_skeleton_row, surface_card,
+};
 
 fn open_picker(state: &mut AppState, target: PayloadPickerTarget) {
     let ui = &mut state.loops_ui;
@@ -155,13 +157,14 @@ pub(super) fn picker(
         }
     }
 
-    let search = TextInput::new(filter)
-        .placeholder("Search payload fields…")
-        .leading_icon(&icons::SEARCH)
-        .width(None)
-        .on_edit(|s: &mut AppState| &mut s.loops_ui.payload_filter_edit)
-        .build(&theme.kit)
-        .key("payload-field-search");
+    let search = filter_field(
+        filter,
+        "Search payload fields…",
+        None,
+        |s| &mut s.loops_ui.payload_filter_edit,
+        theme,
+    )
+    .key("payload-field-search");
 
     let panel = surface_card(col(), theme)
         .key("payload-field-picker")

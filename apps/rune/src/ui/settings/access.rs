@@ -429,7 +429,7 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
                     .center_y()
                     .cursor(Cursor::Pointer)
                     .focusable(true)
-                    .hover_fill(theme.colors.surface.alpha(0.45))
+                    .hover_fill(theme.colors.hover_subtle)
                     .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                         s.follow_link(command.clone(), tx);
                     }),

@@ -226,7 +226,7 @@ pub fn settings_section(
                 edit_loop_full_and_check(s, &loop_id_ci, lp);
             }
         })
-        .build(&theme.kit)
+        .build(&theme.detail_kit())
         .key("drawer-ci-switch");
 
     let mut ci_block = col().w_full().gap(8.0).child(ci_switch);
@@ -551,7 +551,7 @@ pub fn settings_section(
             .child(
                 text("Unchecked = all project repositories.")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.text_faint)
+                    .color(theme.detail_ink)
                     .wrap(),
             );
         if state.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Selector) {

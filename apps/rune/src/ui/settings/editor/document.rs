@@ -376,7 +376,7 @@ fn source_editor(state: &AppState, config: &EntityEditorConfig, theme: &UsineThe
         .read_only(ed.is_writing())
         .on_edit(move |s: &mut AppState| &mut s.editor_mut(slot).source_input)
         .on_change(move |s: &mut AppState, _| s.editor_mut(slot).changed())
-        .build(&theme.kit)
+        .build(&theme.detail_kit())
         .key(format!("entity-source-textarea-{}", config.safe_id()))
 }
 

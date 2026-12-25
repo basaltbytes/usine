@@ -99,7 +99,7 @@ pub(super) fn recent_runs_section(state: &AppState, theme: &UsineTheme) -> El {
                 .key(format!("outcome-{}", run.id))
                 .py(8.0)
                 .center_y()
-                .hover(theme.colors.surface.alpha(0.65))
+                .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .prefetch_run(&rid)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {

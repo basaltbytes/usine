@@ -4,7 +4,7 @@ mod header;
 pub(super) mod review;
 
 use crate::state::{AppState, TaskState};
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons, painted, tone_border};
 use crate::ui::components::code_lines::syntax_theme;
 use crate::ui::components::compact_empty_state;
 use header::render_file_header;
@@ -197,10 +197,11 @@ fn extract_hunks(raw: &str) -> Option<&str> {
 /// Builds the themed [`DiffLook`] palette for [`DiffView`].
 pub fn diff_look(theme: &UsineTheme) -> DiffLook {
     let c = &theme.colors;
-    DiffLook::from_kit(&theme.kit)
+    DiffLook::from_kit(&theme.detail_kit())
         .added_number(theme.ink(c.run_succeeded))
         .removed_number(theme.ink(c.run_failed))
         .bg(c.canvas)
+        .gap(painted(c.info.alpha(0.07), c.canvas))
         .header(c.panel)
         .border(c.border_subtle)
         .accent(c.accent, c.ink_on_accent)
@@ -518,10 +519,10 @@ fn render_wrap_toggle(pull_number: u64, wrap: bool, theme: &UsineTheme) -> El {
                 theme.colors.border_subtle
             },
         )
-        .hover(if wrap {
-            theme.colors.accent.alpha(0.22)
+        .hover_fill(if wrap {
+            theme.colors.accent.alpha(0.20)
         } else {
-            theme.colors.surface.alpha(0.65)
+            theme.colors.hover_subtle
         })
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {

@@ -100,7 +100,7 @@ pub fn markdown_style(theme: &UsineTheme, muted: bool) -> MarkdownStyle {
         .diagram_font(diagram.font)
         .diagram_max_width(diagram.max_width)
         .diagram_min_scale(0.65)
-        .diagram_hover(c.accent, false);
+        .diagram_hover(theme.ink(c.accent), false);
     if muted {
         style = style.text(c.text_muted);
     }
@@ -120,7 +120,7 @@ pub fn plain_markdown_el(
     let mono_sm = theme.mono_sm();
     let panel = theme.colors.panel;
     let sunken = theme.colors.sunken;
-    let text_faint = theme.colors.text_faint;
+    let text_faint = theme.detail_ink;
     let border_subtle = theme.colors.border_subtle;
     let radius_sm = theme.kit.radius.sm;
     let key_safe = sanitize_key_segment(key);

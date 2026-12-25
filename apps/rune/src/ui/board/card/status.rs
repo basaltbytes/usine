@@ -143,7 +143,7 @@ pub(super) fn run_line(
         if !is_drag_overlay {
             wait_el = wait_el
                 .radius(theme.kit.radius.xs)
-                .hover(theme.colors.surface.alpha(0.60))
+                .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     open_external_url(s, &checks_url, tx);
@@ -185,7 +185,7 @@ pub(super) fn ci_handoff_line(
     if !is_drag_overlay {
         link = link
             .radius(theme.kit.radius.xs)
-            .hover(theme.colors.surface.alpha(0.60))
+            .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .prefetch_run(&fix_run_id)
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {

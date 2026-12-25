@@ -26,6 +26,8 @@ pub const RADIUS_XXS: f32 = 2.0;
 pub const SEGMENT_PADDING: f32 = 6.0;
 /// What WCAG 2.2 asks of text.
 pub(crate) const TEXT_CONTRAST: f32 = 4.5;
+/// What WCAG 2.2 asks of icons and large text.
+pub(crate) const MARK_CONTRAST: f32 = 3.0;
 
 /// The fill of a pill or mark in a status color.
 pub fn tone_fill(color: Color) -> Color {
@@ -51,6 +53,8 @@ pub struct UsineColors {
     pub text: Color,
     pub text_secondary: Color,
     pub text_muted: Color,
+    /// For placeholders, disabled text, separators, and icons. It is too weak for text that the
+    /// operator reads: see [`UsineTheme::detail_ink`].
     pub text_faint: Color,
     /// High-contrast ink rendered on top of `accent` fills (buttons, pills, badges).
     pub ink_on_accent: Color,
@@ -78,6 +82,7 @@ pub struct UsineColors {
 
     // Specialized semantic fills.
     pub note_fill: Color,
+    /// The tile behind a logo that is hard to see on the page.
     pub brand_tile_bg: Color,
     /// Six-color categorical palette for multi-series charts and sparklines.
     pub chart_series: [Color; 6],
@@ -93,14 +98,39 @@ impl UsineColors {
         self.text.luminance() > self.canvas.luminance()
     }
 
+    /// The pages, under a row that the pointer is on. A page is farther from any ink without it.
+    fn pages(&self) -> [Color; 3] {
+        let hovered = |page| painted(self.hover_subtle, page);
+        [hovered(self.canvas), hovered(self.panel), self.sunken]
+    }
+
+    /// The fill of a control under the pointer.
+    fn lit_control(&self) -> Color {
+        painted(self.hover_subtle, self.surface)
+    }
+
+    /// The same colors with text that reads where the app draws it, in the nearest shades of the
+    /// palette's own: `text_secondary` also on controls, `text_muted` on pages.
+    fn with_readable_text(self) -> Self {
+        let on = |grounds: &[Color], ink| legible_on_all(ink, grounds, TEXT_CONTRAST);
+        Self {
+            text_secondary: on(&[self.surface], self.text_secondary),
+            text_muted: on(&self.pages(), self.text_muted),
+            ..self
+        }
+    }
+
     /// See [`UsineTheme::ink`].
     fn ink(&self, color: Color) -> Color {
-        let hovered = |page| painted(self.hover_subtle, page);
-        let pages = [hovered(self.canvas), hovered(self.panel), self.sunken];
-        let [canvas, panel, sunken] = pages.map(|page| painted(tone_fill(color), page));
+        let [canvas, panel, sunken] = self.pages().map(|page| painted(tone_fill(color), page));
         // The other grounds are farther from any ink than these.
         let grounds = [self.surface, canvas, panel, sunken];
         legible_on_all(color, &grounds, TEXT_CONTRAST)
+    }
+
+    /// See [`UsineTheme::control_ink`].
+    fn control_ink(&self, color: Color) -> Color {
+        ink_over(self.ink(color), self.lit_control())
     }
 
     /// Maps a Run, Attempt, Project, Loop, or GitHub item state key to its semantic tone.
@@ -174,13 +204,17 @@ pub struct FieldLabel {
 pub struct UsineTheme {
     pub kit: Kit,
     pub colors: UsineColors,
+    /// The ink of a detail on a page, such as a time, a count, or a slot number: the weakest shade
+    /// of `text_faint` that reads.
+    pub detail_ink: Color,
     pub field_label: FieldLabel,
     pub layout: ThemeLayout,
 }
 
 impl UsineTheme {
     pub fn new(preset: &ThemePreset) -> Self {
-        let colors = *preset.colors();
+        let colors = preset.colors().with_readable_text();
+        let detail_ink = legible_on_all(colors.text_faint, &colors.pages(), TEXT_CONTRAST);
         let dark = colors.is_dark();
         let mut kit = Kit::from_palette_focus(
             PaletteSeed {
@@ -193,7 +227,8 @@ impl UsineTheme {
 
         let make_state = |tone: Color| StateColors {
             bg: tone.alpha(if dark { 0.13 } else { 0.12 }),
-            fg: colors.ink(tone),
+            // Also the label of a button.
+            fg: colors.control_ink(tone),
             border: tone.alpha(if dark { 0.34 } else { 0.38 }),
             icon: tone,
         };
@@ -223,8 +258,9 @@ impl UsineTheme {
         kit.c.text_base = colors.text;
         kit.c.text_strong = colors.text;
         kit.c.std_text = colors.text;
-        kit.c.text_muted = colors.text_muted;
-        kit.c.text_weak = colors.text_muted;
+        let muted_ink = colors.ink(colors.text_muted);
+        kit.c.text_muted = muted_ink;
+        kit.c.text_weak = muted_ink;
         kit.c.text_faint = colors.text_faint;
         kit.c.text_contrast = colors.ink_on_accent;
         kit.c.text_inverse = colors.ink_on_accent;
@@ -320,6 +356,7 @@ impl UsineTheme {
             },
             kit,
             colors,
+            detail_ink,
             layout: ThemeLayout::default(),
         }
     }
@@ -333,14 +370,31 @@ impl UsineTheme {
     /// on [`tone_fill`] of the color, or else the nearest shade of it that does.
     ///
     /// The tokens for states and accents are made for dots, bars, borders, and icons. Take the ink
-    /// of one for a word or a number, and the ink of `text_muted` for text on `surface` or `sunken`.
+    /// of one for a word or a number, and the ink of `text_muted` for text on `surface`.
     pub fn ink(&self, color: Color) -> Color {
         self.colors.ink(color)
     }
 
+    /// [`Self::ink`] for text on a control, or in a box with the fill of one, that the pointer
+    /// lights.
+    pub fn control_ink(&self, color: Color) -> Color {
+        self.colors.control_ink(color)
+    }
+
+    /// The fill of a control under the pointer.
+    pub fn lit_control(&self) -> Color {
+        self.colors.lit_control()
+    }
+
+    /// The color of a median in a chart, over the points or bars that it sums up. Those have the
+    /// color `info` or `run_active`, which `accent` can come close to.
+    pub fn median_color(&self) -> Color {
+        self.colors.chart_series[1]
+    }
+
     /// The ink of text on an opaque `fill` in a status color.
     pub fn ink_on(&self, fill: Color) -> Color {
-        legible(self.colors.ink_on_accent, fill, TEXT_CONTRAST)
+        ink_over(self.colors.ink_on_accent, fill)
     }
 
     /// The color of a GitHub label for text and lines, made light or dark enough to read. `hex` is
@@ -381,6 +435,24 @@ impl UsineTheme {
         kit
     }
 
+    /// [`Self::detail_ink`] in a row. The fill of a selected row or of a changed line of code asks
+    /// for a stronger shade.
+    pub fn row_detail_ink(&self, filled: bool) -> Color {
+        if filled {
+            self.ink(self.colors.text_faint)
+        } else {
+            self.detail_ink
+        }
+    }
+
+    /// The kit for a control that draws details in `text_faint`, such as the line numbers of a code
+    /// editor or the label beside a switch.
+    pub fn detail_kit(&self) -> Kit {
+        let mut kit = self.kit.clone();
+        kit.c.text_faint = self.detail_ink;
+        kit
+    }
+
     pub fn segmented_kit(&self) -> Kit {
         // SegmentedControl sets the line height to 13 scaled points independently of ty.ui.
         let label = self.kit.ty.ui_compact;
@@ -395,6 +467,11 @@ impl UsineTheme {
     }
 }
 
+/// `color` as text on one opaque `ground`: the color itself, or else the nearest shade that reads.
+pub(crate) fn ink_over(color: Color, ground: Color) -> Color {
+    legible(color, ground, TEXT_CONTRAST)
+}
+
 /// `top` over an opaque `ground`, blended in sRGB as Rune paints it.
 pub(crate) fn painted(top: Color, ground: Color) -> Color {
     let [r, g, b, a] = over(top.premul_srgb(1.0), ground.premul_srgb(1.0));
@@ -407,7 +484,6 @@ pub(crate) fn painted(top: Color, ground: Color) -> Color {
 }
 
 /// The WCAG contrast ratio of two opaque colors.
-#[cfg(test)]
 pub(crate) fn contrast(a: Color, b: Color) -> f32 {
     let [a, b] = [a.luminance() + 0.05, b.luminance() + 0.05];
     a.max(b) / a.min(b)

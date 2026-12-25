@@ -325,7 +325,7 @@ fn render_section(
                 );
             if ctx.review_ready {
                 pill = pill
-                    .hover(theme.colors.run_succeeded.alpha(0.20))
+                    .hover_fill(theme.colors.run_succeeded.alpha(0.20))
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
                         toggle_section_reviewed(s, rid.clone(), out_name.clone(), sec_id.clone());

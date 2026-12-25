@@ -354,7 +354,7 @@ pub fn run_who_el(agent: &str, brain: &AgentBrain, state: &AppState, theme: &Usi
         .children(spec.map(|s| {
             text(s)
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .truncate()
                 .shrink()
                 .min_w(0.0)

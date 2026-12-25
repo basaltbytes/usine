@@ -87,9 +87,7 @@ pub(super) fn turn_memo_version(
     state
         .shows_view(OperatorView::Configuration)
         .hash(&mut hasher);
-    state.projects.len().hash(&mut hasher);
-    state.projects_full.len().hash(&mut hasher);
-    state.configuration.is_some().hash(&mut hasher);
+    state.catalog_version().hash(&mut hasher);
 
     turn.turn_id.hash(&mut hasher);
     turn.message_sequence.hash(&mut hasher);
@@ -202,6 +200,9 @@ pub(super) fn turn_memo_version(
                 2u8.hash(&mut hasher);
                 req.id.hash(&mut hasher);
                 req.project.hash(&mut hasher);
+                scope_repository(state, req.project.as_deref())
+                    .is_some_and(|repo| state.owner_avatar_pixels(repo).is_some())
+                    .hash(&mut hasher);
                 req.summary.hash(&mut hasher);
                 req.target.hash(&mut hasher);
                 req.answerable.hash(&mut hasher);

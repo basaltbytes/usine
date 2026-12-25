@@ -65,7 +65,7 @@ const RUNNING: DataTable<4> = data_table(
     [
         Column::Flex("Item", 240.0),
         Column::Left("Loop", 136.0),
-        Column::Right("Elapsed", 72.0),
+        Column::Right("Elapsed", 80.0),
         Column::Right("Last activity", 92.0),
     ],
 );
@@ -187,13 +187,13 @@ fn render_running_row(
 
     let mut item_col = col()
         .gap(4.0)
-        .child(clickable_task_cell(
+        .child(row().w_full().child(clickable_task_cell(
             lookup,
             &run.repository,
             entry.item.as_ref(),
             Some(run),
             theme,
-        ))
+        )))
         .children(approval_reason(run.approval_reason.as_deref(), theme))
         .child(
             row()
@@ -210,7 +210,7 @@ fn render_running_row(
                 .child(
                     text(entry.attempt.worker.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 ),
         );
 
@@ -262,7 +262,7 @@ fn render_running_row(
             .key(format!("running-{}", run.id))
             .py(12.0)
             .items_start()
-            .hover(theme.colors.surface.alpha(0.65))
+            .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .prefetch_run(&rid)
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {

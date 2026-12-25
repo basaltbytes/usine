@@ -122,7 +122,7 @@ pub(super) fn diff_panel_el(
                 String::new(),
                 "",
                 t,
-                theme.colors.text_faint,
+                theme.detail_ink,
             ),
         };
 
@@ -138,7 +138,7 @@ pub(super) fn diff_panel_el(
                 text(gutter_txt)
                     .w(36.0)
                     .font(theme.mono_sm())
-                    .color(theme.colors.text_faint),
+                    .color(theme.row_detail_ink(bg != Color::TRANSPARENT)),
             );
         }
         line_row = line_row.child(
@@ -158,7 +158,7 @@ pub(super) fn diff_panel_el(
             row().w_full().px(8.0).py(4.0).child(
                 text(format!("… {} more diff lines", total - MAX_DIFF_LINES))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.text_faint),
+                    .color(theme.detail_ink),
             ),
         );
     }
@@ -184,7 +184,7 @@ fn ansi_color(fg: AnsiColor, default_ink: Color, theme: &UsineTheme) -> Color {
         AnsiColor::Magenta | AnsiColor::BrightMagenta => c.accent,
         AnsiColor::Cyan | AnsiColor::BrightCyan => c.info,
         AnsiColor::White => c.text_secondary,
-        AnsiColor::BrightBlack => c.text_faint,
+        AnsiColor::BrightBlack => theme.detail_ink,
         AnsiColor::BrightWhite => c.text,
         AnsiColor::Rgb(r, g, b) => rgb(r, g, b),
     }
@@ -388,7 +388,7 @@ pub fn code_panel_el(
             ]);
         }
         code_view
-            .build(&theme.kit)
+            .build(&theme.detail_kit())
             .key(format!("tool-code-view-{key_suffix}"))
     };
 

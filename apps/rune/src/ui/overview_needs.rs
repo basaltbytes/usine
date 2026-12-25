@@ -212,7 +212,7 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
             .px(12.0)
             .py(8.0)
             .gap(8.0)
-            .hover(theme.colors.surface.alpha(0.45))
+            .hover(theme.colors.hover_subtle)
             .child(body)
             .child(actions)
     } else {

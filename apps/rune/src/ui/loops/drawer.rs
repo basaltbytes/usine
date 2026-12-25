@@ -384,7 +384,7 @@ fn drawer_section(idx: usize, title: &str, open: bool, content: El, theme: &Usin
         .px(16.0)
         .center_y()
         .justify_between()
-        .hover(theme.colors.surface.alpha(0.55))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             s.loops_ui.drawer_sections_open[idx] = !s.loops_ui.drawer_sections_open[idx];
@@ -456,7 +456,7 @@ fn yaml_mode_panel(
                 .height(440.0)
                 .scroll_bar_styled(theme.scroll_bar())
                 .on_edit(|s: &mut AppState| &mut s.loops_ui.yaml_edit)
-                .build(&theme.kit)
+                .build(&theme.detail_kit())
                 .key("drawer-yaml-editor"),
         )
         .child(
@@ -527,7 +527,7 @@ pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme
                 .child(
                     text("Markdown")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 ),
         )
         .child(
@@ -582,7 +582,7 @@ pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme
                 let body = s.loops_ui.prompt_edit.text.clone();
                 edit_loop_field_and_check(s, &loop_id_edit, "body", Some(Value::String(body)));
             })
-            .build(&theme.kit)
+            .build(&theme.detail_kit())
             .on_key_preview(picker_shortcut(PayloadPickerTarget::Prompt))
             .key("writing-sheet-editor"),
     );

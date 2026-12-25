@@ -92,7 +92,7 @@ fn burst_el(
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.surface.alpha(0.65))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             scope.toggle_open(s, &toggle_key);
@@ -128,7 +128,7 @@ fn burst_el(
             .child(
                 text(duration_label_web(ms))
                     .font(theme.mono_sm())
-                    .color(theme.colors.text_faint)
+                    .color(theme.detail_ink)
                     .nowrap()
                     .shrink_by(0.0),
             );
@@ -180,7 +180,7 @@ fn burst_el(
                         .el()
                         .align(Align::End)
                         .font(theme.mono_sm())
-                        .color(theme.colors.text_faint)
+                        .color(theme.detail_ink)
                         .shrink_by(0.0),
                 );
             }
@@ -188,7 +188,7 @@ fn burst_el(
                 active_line = active_line.child(
                     text(format!("+{} more", running - 1))
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint)
+                        .color(theme.detail_ink)
                         .nowrap()
                         .shrink_by(0.0),
                 );

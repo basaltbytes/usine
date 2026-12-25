@@ -94,7 +94,7 @@ fn creation_pause_alert(worker: &WorkerConfigurationView, theme: &UsineTheme) ->
             day_time_label(&pause.retry_at)
         ))
         .font(theme.tabular_xs())
-        .color(theme.colors.text_muted),
+        .color(theme.ink(theme.colors.text_muted)),
     );
     Some(alert.build(&theme.kit).key(format!(
         "worker-prov-alert-{}",
@@ -123,7 +123,7 @@ fn machine_row(safe_worker: &str, idx: usize, machine: &MachineView, theme: &Usi
             .truncate(),
         _ => text("Pending ID")
             .font(theme.body_sm())
-            .color(theme.colors.text_faint),
+            .color(theme.detail_ink),
     };
 
     let run_cell = if let Some(run_id) = machine.run_id.as_deref() {
@@ -457,7 +457,7 @@ fn attempt_row(state: &AppState, entry: &RunningAttemptView, theme: &UsineTheme)
         .child(
             text(entry.attempt.agent.clone())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .shrink_by(0.0),
         )
         .child(

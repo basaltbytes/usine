@@ -206,7 +206,7 @@ pub(super) fn chapter_header_el(
         times = times.child(
             text(day_time_label(started))
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .help(format!("Started {}", full_time_label(started))),
         );
     }
@@ -236,7 +236,7 @@ pub(super) fn chapter_header_el(
         times = times.child(
             text(day_time_label(ended))
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .help(format!("Ended {}", full_time_label(ended))),
         );
     }
@@ -379,7 +379,7 @@ pub(super) fn collapsible_meta_text(
         .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
-        .hover(theme.colors.surface.alpha(0.60))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             if let Some(rs) = s.active_run.as_mut() {

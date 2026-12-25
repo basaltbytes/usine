@@ -52,7 +52,7 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
             .flex_wrap()
             .cursor(Cursor::Pointer)
             .focusable(true)
-            .hover_fill(theme.colors.run_failed.alpha(0.14))
+            .hover(theme.colors.hover_subtle)
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(ids::AGENT_OPEN.on(target_name.as_str()), tx);
             })
@@ -128,7 +128,7 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
             agent.loops.join(", ")
         };
         let loops_color = if agent.loops.is_empty() {
-            theme.colors.text_faint
+            theme.detail_ink
         } else {
             theme.colors.text_muted
         };

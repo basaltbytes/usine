@@ -238,7 +238,7 @@ fn render_code_lines(
                         .color(if is_marked {
                             theme.ink(theme.colors.accent)
                         } else {
-                            theme.colors.text_faint
+                            theme.row_detail_ink(is_changed)
                         }),
                 ),
             )
@@ -343,6 +343,7 @@ fn render_code_diff(
                 )
             };
 
+        let number_ink = theme.row_detail_ink(bg != Color::TRANSPARENT);
         rows = rows.child(
             row()
                 .w_full()
@@ -351,18 +352,16 @@ fn render_code_diff(
                 .gap(6.0)
                 .fill(bg)
                 .child(
-                    row().w(44.0).justify_end().child(
-                        text(old_str)
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text_faint),
-                    ),
+                    row()
+                        .w(44.0)
+                        .justify_end()
+                        .child(text(old_str).font(theme.mono_sm()).color(number_ink)),
                 )
                 .child(
-                    row().w(44.0).justify_end().child(
-                        text(new_str)
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text_faint),
-                    ),
+                    row()
+                        .w(44.0)
+                        .justify_end()
+                        .child(text(new_str).font(theme.mono_sm()).color(number_ink)),
                 )
                 .child(
                     row().w(14.0).center().child(

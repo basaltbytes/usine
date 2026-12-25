@@ -104,7 +104,7 @@ pub fn mount_new_loop_dialog(
                 .child(
                     text(format!("{project_id}/<name> (lowercase, digits, hyphens)"))
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint)
+                        .color(theme.detail_ink)
                         .wrap(),
                 ),
         )

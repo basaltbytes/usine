@@ -162,7 +162,7 @@ pub fn tool_row_el(
         ToolState::Stopped => Some(
             text("Stopped")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         ),
         // Hide the redundant green dot when completed (matching `apps/web`).
         ToolState::Finished { .. } => None,
@@ -178,7 +178,7 @@ pub fn tool_row_el(
         .justify_between()
         .radius(theme.kit.radius.sm)
         .fill(Color::TRANSPARENT)
-        .hover(theme.colors.surface.alpha(0.45))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             scope.toggle_open(s, &toggle_key);
@@ -222,9 +222,7 @@ pub fn tool_row_el(
             row()
                 .gap(8.0)
                 .center_y()
-                .children(
-                    duration.map(|d| text(d).font(theme.mono_sm()).color(theme.colors.text_faint)),
-                )
+                .children(duration.map(|d| text(d).font(theme.mono_sm()).color(theme.detail_ink)))
                 .children(status_el),
         );
 
@@ -340,11 +338,7 @@ pub fn tool_details_el(
                             theme.colors.text_muted
                         },
                     ))
-                    .child(
-                        text(msg)
-                            .font(theme.kit.ty.small)
-                            .color(theme.colors.text_faint),
-                    ),
+                    .child(text(msg).font(theme.kit.ty.small).color(theme.detail_ink)),
             );
         }
         block
@@ -366,7 +360,7 @@ pub fn tool_details_el(
         .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
-        .hover(theme.colors.surface.alpha(0.65))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             scope.toggle_raw(s, &raw_key);
@@ -533,7 +527,7 @@ fn field_row(label: &str, value: &Value, theme: &UsineTheme) -> El {
                     theme.kit.ty.small
                 })
                 .color(if is_muted {
-                    theme.colors.text_faint
+                    theme.detail_ink
                 } else {
                     theme.colors.text
                 })

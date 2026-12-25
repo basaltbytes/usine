@@ -102,7 +102,7 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
 
 ### Commands that open pages
 
-A control that opens a page runs a command, so a key and a script can do the same. The palette lists the commands of the pages in the navigation, and of the run or conversation that a drawer or panel shows. It leaves out commands on one item, such as `repository.open`, and those marked `unlisted`, such as `rule.new`. `page_call` in `src/commands/pages.rs` gives the command of each `Route`. In a page, run it with `AppState::follow_link`, which fades to the next page. The state methods that open a page take a `CommandScope`, which only `crate::commands` can create. `src/commands/tests/controls.rs` lists controls with the command that each one runs. Add a row there for a new control.
+A control that opens a page runs a command, so a key and a script can do the same. The palette lists the commands of the pages in the navigation, and of the run or conversation that a drawer or panel shows. It leaves out commands on one item, such as `repository.open`, and those marked `unlisted`, such as `rule.new`. `page_call` in `src/commands/pages.rs` gives the command of each `Route`. In a page, run it with `AppState::follow_link`, which fades to the next page. The state methods that open a page take a `CommandScope`, which only `crate::commands` can create. `src/commands/tests/controls.rs` lists controls with the command that each one runs. Add a row there for a new control. A control in memoized content or in a virtual row can't supply a command of the page, because it isn't built in every render.
 
 ### Themes
 
@@ -111,6 +111,8 @@ A theme is a set of `UsineColors` under a stable ID. To add one, copy the file o
 In a view, use the tokens of `theme.colors`. A color literal, or a branch on `theme.kit.dark`, looks wrong in other themes.
 
 The tokens for the accent and the states are for dots, bars, borders, and icons. Give text in one of these colors `theme.ink(color)`, the shade of the color that reads in the theme. `Pill` and `Callout` do so themselves.
+
+Give a detail that the operator reads, such as a time, a count, or a line number, `theme.detail_ink`. `text_faint` is too weak for text: use it for placeholders, disabled text, separators, and icons. Light a row under the pointer with `hover_subtle`, on which `text_muted` and `detail_ink` still read. On the fill of a selected row, use `theme.row_detail_ink(true)`, and in a box with the fill `surface`, `theme.control_ink(color)`.
 
 ### Page layout
 

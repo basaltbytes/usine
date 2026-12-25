@@ -176,7 +176,7 @@ fn arguments_section(
         .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
-        .hover(theme.colors.surface.alpha(0.65))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             DisclosureScope::Conversation.toggle_open(s, &toggle_key);
@@ -494,7 +494,7 @@ fn result_disclosure(result: &str, safe_id: &str, state: &AppState, theme: &Usin
         .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
-        .hover(theme.colors.surface.alpha(0.65))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             DisclosureScope::Conversation.toggle_open(s, &toggle_key);

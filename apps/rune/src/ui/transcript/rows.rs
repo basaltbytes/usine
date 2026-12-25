@@ -84,7 +84,7 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     let mut gutter = col().w(gutter_w).shrink_by(0.0).pt(2.0).gap(2.0).child(
         text(clock_seconds_label(p.received_at))
             .font(theme.mono_sm())
-            .color(theme.colors.text_faint)
+            .color(theme.detail_ink)
             .help(full_time_label(p.received_at)),
     );
     if p.show_speaker || is_operator || p.blocked || p.question {
@@ -289,7 +289,7 @@ pub fn note_row_el(
         .child(
             text(clock_label(received_at))
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .help(full_time_label(received_at)),
         )
 }

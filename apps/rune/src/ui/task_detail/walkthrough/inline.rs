@@ -233,7 +233,7 @@ pub fn render_md_nodes(nodes: &[MdNode], key_prefix: &str, theme: &UsineTheme) -
                                     .child(
                                         text(marker)
                                             .font(theme.tabular_sm())
-                                            .color(theme.colors.text_faint),
+                                            .color(theme.detail_ink),
                                     ),
                             )
                             .child(col().grow(1.0).shrink().min_w(0.0).child(

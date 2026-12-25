@@ -114,7 +114,7 @@ pub(super) fn render_file_header(
         .shrink()
         .min_w(0.0)
         .cursor(Cursor::Pointer)
-        .hover(theme.colors.surface.alpha(0.45))
+        .hover(theme.colors.hover_subtle)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             let next_collapsed = !collapsed;
             if let Some(active) = s.active_task.as_mut() {

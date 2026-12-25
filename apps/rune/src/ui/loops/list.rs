@@ -196,19 +196,19 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
         meta_row = meta_row.child(
             text(format!("{} · {}", agent.harness, agent.model))
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         );
     }
     meta_row = meta_row
         .child(
             text(format!("Max cycles: {}", lp.max_cycles))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         )
         .child(
             text(format!("Permissions: {}", lp.permissions))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         );
 
     standard_card(theme)

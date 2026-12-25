@@ -277,7 +277,7 @@ fn preview_item_row(
     .child(
         text(format!("P{}", item.priority))
             .font(theme.mono_sm())
-            .color(theme.colors.text_faint),
+            .color(theme.detail_ink),
     )
     .child(
         Button::new("Render prompt")

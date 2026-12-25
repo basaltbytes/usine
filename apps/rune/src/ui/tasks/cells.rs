@@ -207,7 +207,7 @@ pub(super) fn render_task_row(
             .prefetch_task(&t.repository, origin_number)
             .py(12.0)
             .items_start()
-            .hover(theme.colors.surface.alpha(0.45))
+            .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.follow_link(command.clone(), tx);
@@ -227,7 +227,7 @@ pub(super) fn render_task_row(
 fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> El {
     let disp = status_display(task_row, state);
     let (glyph, glyph_top_pad) = if disp.is_running {
-        (usine_mark_running_el(12.0, theme), 4.0)
+        (usine_mark_running_el(12.0, theme), 2.0)
     } else if disp.is_done {
         (
             icon(
@@ -236,10 +236,10 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
             )
             .color(theme.colors.item_state_tone(&task_row.task.state))
             .a11y_hidden(),
-            3.0,
+            1.0,
         )
     } else {
-        (state_dot(disp.state_key, theme), 4.0)
+        (state_dot(disp.state_key, theme), 2.0)
     };
 
     let status_font = theme.body_sm();
@@ -283,7 +283,8 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
             .min_w(0.0)
     };
 
-    let mut stack = col().gap(2.0).child(
+    // Puts the first of its lines on the line of the task's title, which is taller.
+    let mut stack = col().pt(2.0).gap(2.0).child(
         row()
             .w_full()
             .gap(6.0)
@@ -465,7 +466,7 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
                 loops_row = loops_row.child(
                     text(format!("+{}", entries.len() - 2))
                         .font(theme.body_sm())
-                        .color(theme.colors.text_faint)
+                        .color(theme.detail_ink)
                         .shrink_by(0.0),
                 );
             }
@@ -534,6 +535,11 @@ fn pull_request_marks_cell(task: &BoardTaskView, origin_number: u64, theme: &Usi
     cell
 }
 
+/// A cell on the line of the task's title.
+fn first_line() -> El {
+    row().h(20.0).center_y().justify_end()
+}
+
 fn elapsed_cell(
     task: &BoardTaskView,
     now_ms: i64,
@@ -551,7 +557,7 @@ fn elapsed_cell(
         "Total attempt time"
     };
     if let Some(clock) = live_elapsed {
-        return row().justify_end().child(
+        return first_line().child(
             clock
                 .el()
                 .align(Align::End)
@@ -566,7 +572,7 @@ fn elapsed_cell(
     } else {
         formatted
     };
-    row().justify_end().child(
+    first_line().child(
         text(label)
             .align(Align::End)
             .font(theme.body_sm())
@@ -624,7 +630,7 @@ fn tokens_cell(task: &BoardTaskView, state: &AppState, theme: &UsineTheme) -> El
     }
     let formatted = format_tokens(task.usage.tokens);
     if task.usage.pools.is_empty() {
-        return row().justify_end().child(
+        return first_line().child(
             text(formatted)
                 .align(Align::End)
                 .font(theme.body_sm())
@@ -640,17 +646,14 @@ fn tokens_cell(task: &BoardTaskView, state: &AppState, theme: &UsineTheme) -> El
         format_commas(task.usage.tokens)
     );
 
-    row()
-        .shrink_by(0.0)
-        .justify_end()
-        .child(breakdown_trigger_text(
-            trigger_key,
-            formatted,
-            tip,
-            open,
-            pop_id,
-            theme,
-        ))
+    first_line().shrink_by(0.0).child(breakdown_trigger_text(
+        trigger_key,
+        formatted,
+        tip,
+        open,
+        pop_id,
+        theme,
+    ))
 }
 
 fn cost_cell(task: &BoardTaskView, state: &AppState, theme: &UsineTheme) -> El {
@@ -674,7 +677,7 @@ fn cost_cell(task: &BoardTaskView, state: &AppState, theme: &UsineTheme) -> El {
         if unpriced {
             t = t.help(UNPRICED_NOTE);
         }
-        return row().justify_end().child(t);
+        return first_line().child(t);
     }
 
     let pop_id = format!("cost:{}", task.item_key);
@@ -686,15 +689,12 @@ fn cost_cell(task: &BoardTaskView, state: &AppState, theme: &UsineTheme) -> El {
         format!("Estimated cost: {formatted}. Show per pool")
     };
 
-    row()
-        .shrink_by(0.0)
-        .justify_end()
-        .child(breakdown_trigger_text(
-            trigger_key,
-            display,
-            tip,
-            open,
-            pop_id,
-            theme,
-        ))
+    first_line().shrink_by(0.0).child(breakdown_trigger_text(
+        trigger_key,
+        display,
+        tip,
+        open,
+        pop_id,
+        theme,
+    ))
 }

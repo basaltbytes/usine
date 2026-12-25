@@ -85,18 +85,14 @@ pub(crate) fn first_party() -> Vec<ThemePreset> {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{ThemePreset, first_party};
-    use crate::theme::{TEXT_CONTRAST as TEXT, contrast};
+    use rune::Color;
 
-    /// What WCAG 2.2 asks of icons and large text.
-    const MARK: f32 = 3.0;
+    use super::{ThemePreset, first_party};
+    use crate::theme::{MARK_CONTRAST as MARK, TEXT_CONTRAST as TEXT, UsineTheme, contrast};
 
     /// Where the published colors of Catppuccin Latte are below the bar. Another theme takes a
     /// darker or lighter shade of its palette instead.
-    const LATTE: [&str; 10] = [
-        "text_secondary on surface",
-        "text_muted on canvas",
-        "text_muted on panel",
+    const LATTE: [&str; 7] = [
         "text_faint on canvas",
         "info on canvas",
         "run_waiting on canvas",
@@ -113,13 +109,6 @@ mod tests {
         let surface = ("surface", c.surface);
         let pairs = [
             ("text", c.text, TEXT, vec![canvas, panel, surface]),
-            (
-                "text_secondary",
-                c.text_secondary,
-                TEXT,
-                vec![canvas, panel, surface],
-            ),
-            ("text_muted", c.text_muted, TEXT, vec![canvas, panel]),
             (
                 "ink_on_accent",
                 c.ink_on_accent,
@@ -149,7 +138,8 @@ mod tests {
         low
     }
 
-    /// Catches a theme whose text, buttons, or states can't be read.
+    /// Catches a theme whose text, buttons, or states can't be read. The app moves the weaker text
+    /// colors to a shade that reads.
     #[test]
     fn every_theme_has_enough_contrast() {
         for preset in first_party() {
@@ -158,6 +148,23 @@ mod tests {
                 low.retain(|(pair, _)| !LATTE.contains(&pair.as_str()));
             }
             assert!(low.is_empty(), "{}: {low:.2?}", preset.id());
+        }
+    }
+
+    /// Catches a theme whose charts draw a median in nearly the color of the points or bars under it.
+    #[test]
+    fn a_median_stands_out_from_what_it_sums_up() {
+        let distance = |a: Color, b: Color| {
+            let [a, b] = [a, b].map(Color::to_oklab);
+            let squares = a.iter().zip(b).map(|(a, b)| (a - b).powi(2));
+            squares.sum::<f32>().sqrt()
+        };
+        for preset in first_party() {
+            let theme = UsineTheme::new(&preset);
+            for marks in [theme.colors.info, theme.colors.run_active] {
+                let apart = distance(theme.median_color(), marks);
+                assert!(apart > 0.08, "{}: {apart:.3}", preset.id());
+            }
         }
     }
 

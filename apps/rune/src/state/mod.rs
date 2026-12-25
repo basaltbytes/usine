@@ -197,6 +197,8 @@ pub struct AppState {
     pub configuration: Option<ConfigurationView>,
     pub capabilities: ConfigurationCapabilitiesView,
     pub capabilities_revision: u64,
+    /// Changes with what [`Self::reference_catalog`] reads.
+    pub(super) catalog_revision: u64,
     pub server_versions: Option<ApiVersions>,
     pub plugins: Option<PluginsView>,
     pub plugins_loading: bool,

@@ -35,12 +35,12 @@ pub use cards::{
     surface_card, titled_card, with_raised_shadow,
 };
 pub use controls::{choice_pills, reveal_current_option, toggle_switch, two_step_danger_button};
-pub use forms::{dialog_footer, fact_row, field_block, field_divider, field_row};
+pub use forms::{dialog_footer, fact_row, field_block, field_divider, field_row, filter_field};
 pub use gate::{gate_card, gate_header, gate_screen, gate_target_row};
 pub use header::page_heading;
 pub use keycap::{
-    MENU_MAX_WIDTH, key_legend, keycaps, keycaps_on_accent, keycaps_width, tooltip_look,
-    with_menu_shortcut, with_shortcut_help,
+    MENU_MAX_WIDTH, key_legend, keycaps, keycaps_on, keycaps_on_accent, keycaps_width,
+    tooltip_look, with_menu_shortcut, with_shortcut_help,
 };
 pub use labels::{described_label_chip, github_label_chip, label_pill, project_label_chip};
 pub use page::{page_frame, page_header, page_scroll, section_heading};

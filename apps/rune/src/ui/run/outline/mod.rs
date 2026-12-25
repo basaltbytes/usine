@@ -114,7 +114,7 @@ pub fn view(
                 .px(8.0)
                 .pb(2.0)
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         )
         .child(task_btn)
         .child(event_btn);
@@ -130,7 +130,7 @@ pub fn view(
                 .child(
                     text("Attempts")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 ),
         );
     }
@@ -218,7 +218,7 @@ fn doc_entry_button(
         .hover(if selected {
             theme.colors.surface
         } else {
-            theme.colors.surface.alpha(0.55)
+            theme.colors.hover_subtle
         })
         .cursor(Cursor::Pointer)
         .on_press(on_press)
@@ -236,7 +236,7 @@ fn doc_entry_button(
         btn = btn.child(
             text(subtitle.to_owned())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint)
+                .color(theme.row_detail_ink(selected))
                 .truncate()
                 .w_full(),
         );
@@ -279,7 +279,7 @@ fn chapter_entry_el(
         .hover(if expanded {
             theme.colors.surface
         } else {
-            theme.colors.surface.alpha(0.55)
+            theme.colors.hover_subtle
         })
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
@@ -367,7 +367,7 @@ fn chapter_entry_el(
             chapter.span_ms.map(|ms| {
                 text(duration_label_web(ms))
                     .font(theme.mono_sm())
-                    .color(theme.colors.text_faint)
+                    .color(theme.row_detail_ink(expanded))
             })
         };
         header = header.child(
@@ -380,7 +380,7 @@ fn chapter_entry_el(
                 .child(
                     text(day_time_label(&attempt.started_at))
                         .font(theme.mono_sm())
-                        .color(theme.colors.text_faint)
+                        .color(theme.row_detail_ink(expanded))
                         .help(full_time_label(&attempt.started_at)),
                 )
                 .children(span_el),

@@ -71,7 +71,7 @@ pub(super) fn render_quarantine_banner(error: &ConfigFileError, theme: &UsineThe
         inner = inner.child(
             text(expression.clone())
                 .font(theme.mono_sm())
-                .color(theme.colors.text_muted)
+                .color(theme.ink(theme.colors.text_muted))
                 .wrap_anywhere(),
         );
     }

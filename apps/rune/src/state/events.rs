@@ -23,6 +23,7 @@ impl AppState {
     pub fn apply_backend_event(&mut self, event: BackendEvent, tx: &mut Tx) {
         self.last_clock = tx.clock();
         self.observe_refresh(&event, tx);
+        self.observe_catalog(&event);
         match event {
             BackendEvent::DetailsReset => self.clear_details(),
             BackendEvent::DeskLoadFailed(_)

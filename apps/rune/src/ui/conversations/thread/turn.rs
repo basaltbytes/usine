@@ -120,7 +120,7 @@ pub(super) fn render_prompt(
                 .children((!created_at.is_empty() && !optimistic).then(|| {
                     text(day_time_label(created_at))
                         .font(theme.mono_sm())
-                        .color(theme.colors.text_faint)
+                        .color(theme.detail_ink)
                         .help(full_time_label(created_at))
                 }));
 
@@ -156,7 +156,7 @@ pub(super) fn render_prompt(
                 bubble_col = bubble_col.opacity(0.60).child(
                     text("Not sent")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 );
             }
 
@@ -208,7 +208,7 @@ pub(super) fn render_prompt(
                         .children((!created_at.is_empty()).then(|| {
                             text(day_time_label(created_at))
                                 .font(theme.mono_sm())
-                                .color(theme.colors.text_faint)
+                                .color(theme.detail_ink)
                                 .help(full_time_label(created_at))
                         })),
                 )
@@ -246,7 +246,7 @@ pub(super) fn render_supervisor_section(
         .children((!timestamp.is_empty()).then(|| {
             text(day_time_label(timestamp))
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .help(full_time_label(timestamp))
         }));
 

@@ -37,7 +37,7 @@ pub(super) fn kpi_tasks_done_card(
                     .child(
                         text("Median time")
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.text_faint),
+                            .color(theme.detail_ink),
                     )
                     .child(
                         text(span_label(median_ms))
@@ -53,7 +53,7 @@ pub(super) fn kpi_tasks_done_card(
                     .child(
                         text("Median cost")
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.text_faint),
+                            .color(theme.detail_ink),
                     )
                     .child(
                         text(format_cost(c.median_usd, c.estimate))
@@ -87,7 +87,7 @@ pub(super) fn kpi_tasks_done_card(
                         text(if task_count == 1 { "task" } else { "tasks" })
                             .font(theme.kit.ty.small)
                             .color(theme.colors.text_muted)
-                            .pb(2.0),
+                            .pb(3.0),
                     ),
             )
             .child(sub_row)
@@ -186,7 +186,7 @@ pub(super) fn kpi_first_time_right_card(
                 row()
                     .w_full()
                     .justify_between()
-                    .center_y()
+                    .items_start()
                     .gap(12.0)
                     .child(
                         row()
@@ -201,7 +201,7 @@ pub(super) fn kpi_first_time_right_card(
                                 text("of tasks")
                                     .font(theme.kit.ty.small)
                                     .color(theme.colors.text_muted)
-                                    .pb(2.0),
+                                    .pb(3.0),
                             ),
                     )
                     .child(sparkline_canvas(
@@ -235,7 +235,8 @@ pub(super) fn kpi_first_time_right_card(
                             .child(
                                 text("operator actions / task")
                                     .font(theme.kit.ty.small)
-                                    .color(theme.colors.text_muted),
+                                    .color(theme.colors.text_muted)
+                                    .pb(2.5),
                             ),
                     )
                     .child(sparkline_canvas(
@@ -360,7 +361,7 @@ pub(super) fn kpi_tokens_per_task_card(
                             text("median")
                                 .font(theme.kit.ty.small)
                                 .color(theme.colors.text_muted)
-                                .pb(2.0),
+                                .pb(3.0),
                         ),
                 )
                 .child(share_bar("stats-tokens-share", &parts, hover, theme));

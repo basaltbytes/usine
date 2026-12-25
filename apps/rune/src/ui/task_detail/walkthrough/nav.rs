@@ -181,7 +181,7 @@ fn render_nav_node(
                 .child(
                     text(label.to_ascii_uppercase())
                         .font(theme.mono_sm())
-                        .color(theme.colors.text_faint)
+                        .color(theme.detail_ink)
                         .px(8.0)
                         .pb(2.0),
                 );
@@ -321,7 +321,7 @@ fn render_nav_leaf(
                 .color(if f_done == f_total {
                     theme.ink(theme.colors.run_succeeded)
                 } else {
-                    theme.colors.text_faint
+                    theme.detail_ink
                 }),
         );
     }
@@ -338,10 +338,10 @@ fn render_nav_leaf(
         } else {
             Color::TRANSPARENT
         })
-        .hover(if is_active {
+        .hover_fill(if is_active {
             theme.colors.accent.alpha(0.18)
         } else {
-            theme.colors.surface.alpha(0.65)
+            theme.colors.hover_subtle
         })
         .child(toggle)
         .child(label_row);

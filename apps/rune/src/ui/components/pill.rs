@@ -6,7 +6,9 @@ use super::brand::usine_mark_running_el;
 use super::cards::with_raised_shadow;
 use super::link_routing::open_external_url;
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, painted, parse_github_hex, tone_border, tone_fill};
+use crate::theme::{
+    UsineTheme, icons, ink_over, painted, parse_github_hex, tone_border, tone_fill,
+};
 
 /// Space between the parts of a pill.
 pub const PILL_GAP: f32 = 6.0;
@@ -233,9 +235,15 @@ impl Pill {
             (Fill::Tinted, _, None) => (
                 c.surface,
                 Some(c.border_subtle),
-                c.surface_hover,
+                theme.lit_control(),
                 theme.ink(c.text_secondary),
             ),
+        };
+        let ink = self.ink.map_or(ink, |ink| theme.ink(ink));
+        let ink = if self.pressable {
+            ink_over(ink, painted(hover, c.canvas))
+        } else {
+            ink
         };
         let font = if self.code {
             theme.mono_sm()
@@ -247,9 +255,7 @@ impl Pill {
         };
         let padding = self.size.padding();
         let height = self.size.height();
-        let mut label = text(self.label.clone())
-            .font(font)
-            .color(self.ink.map_or(ink, |ink| theme.ink(ink)));
+        let mut label = text(self.label.clone()).font(font).color(ink);
         let mut pill = row()
             .h(height)
             .pl(padding)

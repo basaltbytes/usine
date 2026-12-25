@@ -35,7 +35,7 @@ pub(super) fn annotation(state: &AppState, id: &str, theme: &UsineTheme) -> El {
         .gap(8.0)
         .px(12.0)
         .fill(theme.colors.panel)
-        .hover(theme.colors.surface_hover)
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(note.question.clone())

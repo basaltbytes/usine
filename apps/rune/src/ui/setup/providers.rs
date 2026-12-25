@@ -64,7 +64,7 @@ fn target_card(state: &AppState, target: &ProviderTargetView, theme: &UsineTheme
                 .child(
                     text(target.target.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 ),
         );
     if let Some(err) = &target.error {

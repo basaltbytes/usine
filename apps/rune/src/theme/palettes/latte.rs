@@ -1,5 +1,7 @@
 //! Catppuccin Latte.
 
+use rune::Color;
+
 use super::ThemePreset;
 use crate::theme::{UsineColors, rgb};
 
@@ -43,7 +45,7 @@ pub(super) fn preset() -> ThemePreset {
         overlay_scrim: text.alpha(0.42),
         shadow: text,
         note_fill: rgb(0xdf, 0x8e, 0x1d).alpha(0.14),
-        brand_tile_bg: canvas,
+        brand_tile_bg: Color::WHITE,
         chart_series: [
             run_active,
             accent,

@@ -284,7 +284,7 @@ fn persona_preview(state: &AppState, safe_agent: &str, theme: &UsineTheme) -> El
     let rendered = if draft.text.trim().is_empty() {
         text("Persona prompt is empty.")
             .font(theme.kit.ty.small)
-            .color(theme.colors.text_faint)
+            .color(theme.detail_ink)
     } else {
         plain_markdown_el(
             &draft.text,

@@ -55,7 +55,7 @@ pub(super) fn preset() -> ThemePreset {
         overlay_scrim: Color::BLACK.alpha(0.30),
         shadow: base02,
         note_fill: yellow.alpha(0.14),
-        brand_tile_bg: base3,
+        brand_tile_bg: Color::WHITE,
         chart_series: [blue, yellow, magenta, cyan, orange, green],
     };
     ThemePreset::new("solarized-light", "Solarized Light", colors)

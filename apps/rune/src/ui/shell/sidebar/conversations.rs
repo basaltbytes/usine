@@ -96,7 +96,7 @@ fn conversation_row(
             .el()
             .align(Align::End)
             .font(theme.tabular_xs())
-            .color(theme.colors.text_faint)
+            .color(theme.row_detail_ink(selected))
             .shrink_by(0.0)
             .a11y_hidden();
         (label, age.label())
