@@ -642,20 +642,21 @@ export const conversationsLayer = Layer.effect(
         const pending = next.value;
         const place = yield* Effect.result(places.resolve(pending));
         if (place._tag === "Failure") {
-          if (isWaiting(pending)) {
+          const { computer, computerName: name, full } = place.failure;
+          if (isWaiting(pending) && (pending.state.full ?? false) === full) {
             if (yield* rest(id)) return;
             continue;
           }
-          const { computer, computerName: name } = place.failure;
           const at = yield* now;
           // The computer can connect before this is stored, so the loop looks once more.
-          if (yield* transitioned(pending, awaitComputer(pending, { computer, name }, at))) {
+          if (yield* transitioned(pending, awaitComputer(pending, { computer, name, full }, at))) {
             yield* notify(record.value.conversation);
             yield* Effect.logInfo("Supervisor turn waits for its member's computer", {
               conversation: id,
               turn: pending.id,
               member: pending.member.login,
               computer,
+              full,
             });
           }
           continue;
@@ -724,7 +725,7 @@ export const conversationsLayer = Layer.effect(
         );
       });
 
-    /** Runs the turns that wait for a computer that connected, or that has a place again. */
+    /** Has the turns that wait for a computer look again whether it can take them. */
     const resumeWaiting = Effect.fn("Conversations.resumeWaiting")(
       function* ({ member, computer }: Vacancy) {
         yield* Effect.annotateCurrentSpan({ member, computer });
@@ -734,10 +735,13 @@ export const conversationsLayer = Layer.effect(
         );
         for (const conversation of new Set(waiting.map((turn) => turn.conversation)))
           yield* wake(conversation);
-        yield* Effect.logInfo("A computer takes turns again; those that wait for it start", {
-          computer,
-          turns: waiting.length,
-        });
+        yield* Effect.logInfo(
+          "A computer connected, disconnected, or has a place again; its waiting turns look again",
+          {
+            computer,
+            turns: waiting.length,
+          },
+        );
       },
       Effect.retry({ times: 3, schedule: Schedule.spaced("1 second") }),
       Effect.catchTag("ConversationStoreError", ({ operation }) =>

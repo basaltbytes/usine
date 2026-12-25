@@ -37,6 +37,7 @@ export {
   readMarkerView,
   requestView,
   summaryView,
+  eventView,
   turnView,
 } from "../conversation/projection.ts";
 export { computerView } from "../computers/projection.ts";

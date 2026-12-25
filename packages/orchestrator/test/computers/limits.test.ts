@@ -189,7 +189,12 @@ describe("the limits of a turn on a computer", () => {
         const beyond = yield* start;
         const last = yield* start;
         yield* lastState(beyond.conversation, "Waiting");
-        yield* lastState(last.conversation, "Waiting");
+        const full = yield* lastState(last.conversation, "Waiting");
+        const isFull = (record: typeof full) => {
+          const state = record.turns.at(-1)?.state;
+          return state?._tag === "Waiting" && state.full === true;
+        };
+        assert.isTrue(isFull(full), "the turn waits for a place, and not for a connection");
         const seats = () => computer.sent.filter((tag) => tag === "OpenSeat").length;
         assert.strictEqual(seats(), LINK_MAX_TURNS, "the computer hears of no turn that waits");
 

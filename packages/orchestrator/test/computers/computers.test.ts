@@ -31,7 +31,7 @@ describe("a member's computers", () => {
       assert.deepStrictEqual(listed, expected);
     });
 
-  it.live("shows whether each is connected, and stays removed after its link closes", () =>
+  it.live("shows whether each is connected, and never takes a removed one back", () =>
     Effect.gen(function* () {
       const store = yield* memoryStore;
       const { layer } = yield* conversations(store, { scripts: [] });
@@ -48,7 +48,10 @@ describe("a member's computers", () => {
         yield* expectComputers(ada.id, []);
         yield* computer.say({ _tag: "HarnessesChecked", harnesses: [reportOf("Claude Max")] });
         yield* expectComputers(ada.id, []);
-        const back = yield* connect(ada);
+        const refused = yield* connect(ada).pipe(Effect.flip);
+        assert.strictEqual(refused._tag, "ComputerRemoved");
+        yield* expectComputers(ada.id, []);
+        const back = yield* connect(ada, Effect.succeed(true), { id: ComputerId.make("laptop-2") });
         yield* back.disconnect;
         yield* expectComputers(ada.id, [["ada-laptop", false]]);
       }).pipe(asOperator, Effect.provide(layer));

@@ -33,7 +33,7 @@ const LAST_RETRY_MILLIS = 30_000;
 const endedMessage = {
   replaced: "Another usine process connected as this computer, so this one stopped.",
   removed:
-    "A member removed this computer from the instance. Start usine computer again to add it back.",
+    "A member removed this computer from the instance. To add it back, start usine computer with a new --id.",
   limit: `You already have ${MAX_COMPUTERS} computers on this instance. Remove one, then start usine computer again.`,
 } as const;
 

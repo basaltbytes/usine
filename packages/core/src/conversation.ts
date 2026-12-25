@@ -308,8 +308,9 @@ export class Queued extends Schema.TaggedClass<
 >("TurnState/Queued")("Queued", {}) {}
 
 /**
- * A turn for a computer that isn't connected. It holds the conversation's queue until the computer
- * connects, a member moves the turn to the instance, or a member cancels it.
+ * A turn for a computer that isn't connected, or that already runs as many turns as it can. It holds
+ * the conversation's queue until the computer takes it, a member moves the turn to the instance, or a
+ * member cancels it.
  */
 export class Waiting extends Schema.TaggedClass<
   Waiting,
@@ -322,6 +323,11 @@ export class Waiting extends Schema.TaggedClass<
   /** The computer's name, for members. */
   name: ComputerName,
   since: Schema.DateTimeUtc,
+  /**
+   * Whether the computer is connected and already runs as many turns as it can. Absent in records
+   * from before usine told the two waits apart.
+   */
+  full: Schema.optionalKey(Schema.Boolean),
 }) {}
 
 /** A turn whose supervisor session is running. */
@@ -409,6 +415,7 @@ export class Canceled extends Schema.TaggedClass<
  *
  *   queued ──► running ──► succeeded | failed | canceled
  *   queued ──► waiting ──► running
+ *   waiting ──► waiting, for another reason
  *   waiting ──► queued, on the instance
  *   queued | waiting ──► canceled
  *
@@ -493,12 +500,16 @@ const withState = <S extends TurnState>(turn: TurnFields, state: S) =>
 export const startTurn = (turn: PendingTurn, at: DateTime.Utc, ranOn: RanOn): RunningTurn =>
   withState({ ...turn, ranOn: Option.some(ranOn) }, Running.make({ startedAt: at }));
 
-/** Returns `turn` waiting for its `computer` to connect. */
+/** Returns `turn` waiting for its `computer` to connect, or to have a place when it is `full`. */
 export const awaitComputer = (
-  turn: QueuedTurn,
-  { computer, name }: Pick<Waiting, "computer" | "name">,
+  turn: PendingTurn,
+  { computer, name, full }: Pick<WaitingTurn["state"], "computer" | "name"> & { full: boolean },
   at: DateTime.Utc,
-): WaitingTurn => withState(turn, Waiting.make({ computer, name, since: at }));
+): WaitingTurn =>
+  withState(
+    turn,
+    Waiting.make({ computer, name, since: isWaiting(turn) ? turn.state.since : at, full }),
+  );
 
 /** Returns `turn` queued to run on the instance, as a member asked. */
 export const moveToInstance = (turn: WaitingTurn): QueuedTurn =>

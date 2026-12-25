@@ -15,7 +15,15 @@ import {
   TextOutput,
   TokenCount,
 } from "@usine/core/agent/session";
-import { ComputerId, ComputerName, HarnessReport, RanOn, SignInLabel } from "@usine/core/computer";
+import { ModelId } from "@usine/core/agent/brain";
+import {
+  ComputerId,
+  ComputerName,
+  HarnessReport,
+  OfferedModel,
+  RanOn,
+  SignInLabel,
+} from "@usine/core/computer";
 import type { ConversationId, TurnMember } from "@usine/core/conversation";
 import { Effect, Exit, Option, Queue, Scope } from "effect";
 import { Computers } from "../../src/computers/computers.ts";
@@ -37,7 +45,7 @@ export const reportOf = (signIn: string) =>
     signedIn: true,
     signIn: Option.some(SignInLabel.make(signIn)),
     problem: Option.none(),
-    models: [],
+    models: [OfferedModel.make({ id: ModelId.make("claude-opus-5-6"), label: "Opus 5.6" })],
   });
 
 type Requests = {

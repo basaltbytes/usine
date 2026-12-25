@@ -384,20 +384,28 @@ export const computer = Effect.gen(function* () {
       ended: Effect.all([handle.exitCode, Deferred.await(errors)]),
     };
   });
-  /** Runs `usine computer <args>` with a Codex of `script`, and returns its exit code and output. */
-  const run = Effect.fn(function* (args: ReadonlyArray<string>, script?: string) {
+  /**
+   * Runs `usine computer <args>` with the agents of `scripts`, or the scripted Codex, and returns its
+   * exit code and output.
+   */
+  const run = Effect.fn(function* (
+    args: ReadonlyArray<string>,
+    scripts: Partial<Record<"claude" | "codex", string>> = {},
+  ) {
     const path = yield* Config.String("PATH");
-    const binary = script === undefined ? codex : `${home}/other-codex`;
-    if (script !== undefined) {
+    const flags = ["--codex", codex];
+    for (const [harness, script] of Object.entries(scripts)) {
+      const binary = `${home}/other-${harness}`;
       yield* fs.writeFileString(binary, `#!/bin/sh\n${script}\n`);
       yield* fs.chmod(binary, 0o755);
+      if (harness === "codex") flags[1] = binary;
+      else flags.push(`--${harness}`, binary);
     }
     const handle = yield* spawner.spawn(
       ChildProcess.make(
         process.execPath,
         ["--experimental-strip-types", "--no-warnings", CLI, "computer", ...args].concat([
-          "--codex",
-          binary,
+          ...flags,
           "--data",
           `${home}/data`,
         ]),

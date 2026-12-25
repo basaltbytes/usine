@@ -2,12 +2,12 @@
 import { NodeServices, NodeWS } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { LINK_PATH } from "@usine/api/computer/link";
-import { ComputerName, HarnessReports } from "@usine/core/computer";
+import { ComputerName } from "@usine/core/computer";
 import { Effect, Queue, Redacted, Schema, Stream } from "effect";
 import { FetchHttpClient, HttpServerResponse } from "effect/http";
-import { ComputerReport } from "../../src/computer/report.ts";
+import { CheckedAgents, ComputerReport } from "../../src/computer/report.ts";
 import { alice } from "../auth/fixture.ts";
-import { alpha, computer, localServer, onLaptop, serve, text } from "./fixture.ts";
+import { alpha, computer, connected, localServer, onLaptop, serve, text } from "./fixture.ts";
 
 const TIMEOUT = 60_000;
 const platform = Effect.provide([
@@ -18,8 +18,8 @@ const platform = Effect.provide([
 const decodeReport = Schema.decodeEffect(
   ComputerReport.pipe(Schema.toCodecJson, Schema.fromJsonString),
 );
-const decodeHarnesses = Schema.decodeEffect(
-  HarnessReports.pipe(Schema.toCodecJson, Schema.fromJsonString),
+const decodeAgents = Schema.decodeEffect(
+  CheckedAgents.pipe(Schema.toCodecJson, Schema.fromJsonString),
 );
 
 /** Takes the reports in the order that the process writes them. */
@@ -43,8 +43,8 @@ describe("usine computer for the app that starts it", () => {
         const { client, token } = yield* instance.signIn(alice);
         const started = yield* laptop.start(instance.origin, token, ["--report"]);
         const { next } = yield* reportsOf(started.lines);
-        const connected = yield* next;
-        assert.deepStrictEqual(connected, {
+        const linked = yield* next;
+        assert.deepStrictEqual(linked, {
           _tag: "Connected",
           name: ComputerName.make("Ada's laptop"),
         });
@@ -59,6 +59,37 @@ describe("usine computer for the app that starts it", () => {
         const ended = yield* next;
         assert(ended._tag === "Ended");
         assert.strictEqual(ended.reason, "removed");
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  it.live(
+    "has the name that its member gave it, and doesn't come back once it is removed",
+    () =>
+      Effect.gen(function* () {
+        const instance = yield* serve;
+        const laptop = yield* computer;
+        const { client, token } = yield* instance.signIn(alice);
+        const params = { computer: onLaptop.computer };
+        const first = yield* laptop.start(instance.origin, token);
+        yield* connected(client);
+        const name = ComputerName.make("Studio");
+        yield* client.computer.renameComputer({ params, payload: { name } });
+        yield* first.kill;
+
+        const second = yield* laptop.start(instance.origin, token, ["--report"]);
+        const linked = yield* (yield* reportsOf(second.lines)).next;
+        assert.deepStrictEqual(linked, { _tag: "Connected", name });
+        yield* second.kill;
+
+        yield* client.computer.removeComputer({ params });
+        const third = yield* laptop.start(instance.origin, token, ["--report"]);
+        const ended = yield* (yield* reportsOf(third.lines)).next;
+        assert(ended._tag === "Ended");
+        assert.strictEqual(ended.reason, "removed");
+        assert.include(ended.message, "start usine computer with a new --id");
+        const { computers } = yield* client.computer.computers();
+        assert.isEmpty(computers);
       }).pipe(Effect.scoped, platform),
     TIMEOUT,
   );
@@ -97,8 +128,8 @@ describe("usine computer for the app that starts it", () => {
         const { token } = yield* instance.signIn(alice);
         const started = yield* laptop.start(instance.origin, token, ["--report"]);
         const { next } = yield* reportsOf(started.lines);
-        const connected = yield* next;
-        assert.strictEqual(connected._tag, "Connected");
+        const linked = yield* next;
+        assert.strictEqual(linked._tag, "Connected");
         yield* started.closeInput;
         const [code] = yield* started.ended.pipe(Effect.timeout("30 seconds"));
         assert.strictEqual(code, 0);
@@ -107,15 +138,68 @@ describe("usine computer for the app that starts it", () => {
   );
 
   it.live(
-    "checks the agents without an instance",
+    "goes on after a pipe that has only the token, when no app started it",
+    () =>
+      Effect.gen(function* () {
+        const instance = yield* serve;
+        const laptop = yield* computer;
+        const { client, token } = yield* instance.signIn(alice);
+        const started = yield* laptop.start(instance.origin, token);
+        yield* started.closeInput;
+        const { id } = yield* connected(client);
+        yield* client.computer.checkComputer({ params: { computer: id } });
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  it.live(
+    "checks both agents without an instance, and says which programs they are",
     () =>
       Effect.gen(function* () {
         const laptop = yield* computer;
-        const { code, stdout } = yield* laptop.run(["check"]);
+        const claude = `case "$1" in
+  --version) echo "2.1.354 (Claude Code)" ;;
+  *) echo '{"loggedIn":false}' ;;
+esac`;
+        const { code, stdout } = yield* laptop.run(["check"], { claude });
         assert.strictEqual(code, 0);
-        const reports = yield* decodeHarnesses(stdout);
-        const codex = reports.find(({ harness }) => harness === "codex");
-        assert.isTrue(codex?.signedIn);
+        const agents = yield* decodeAgents(stdout);
+        assert.deepStrictEqual(
+          agents
+            .map(({ harness, available, line, path }) => [
+              String(harness),
+              available,
+              line,
+              path?.split("/").at(-1),
+            ])
+            .sort(),
+          [
+            ["claude", false, "Not signed in", "other-claude"],
+            ["codex", true, "Codex · ChatGPT Plus", "codex"],
+          ],
+        );
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  it.live(
+    "refuses a path without a program, before it runs another one",
+    () =>
+      Effect.gen(function* () {
+        const laptop = yield* computer;
+        for (const args of [["check"], ["sign-in", "claude"]]) {
+          const refused = yield* laptop.run([...args, "--claude", "/missing/claude"]);
+          assert.strictEqual(refused.code, 1);
+          assert.include(refused.stderr, "/missing/claude isn't a program");
+        }
+        const { origin } = yield* localServer;
+        const started = yield* laptop.start(origin, Redacted.make("token"), [
+          "--claude",
+          "/missing/claude",
+        ]);
+        const [code, output] = yield* started.ended;
+        assert.strictEqual(code, 1);
+        assert.include(output, "/missing/claude isn't a program");
       }).pipe(Effect.scoped, platform),
     TIMEOUT,
   );
@@ -125,10 +209,14 @@ describe("usine computer for the app that starts it", () => {
     () =>
       Effect.gen(function* () {
         const laptop = yield* computer;
-        const signedIn = yield* laptop.run(["sign-in", "codex"], 'echo "$1 on $DISPLAY"');
+        const signedIn = yield* laptop.run(["sign-in", "codex"], {
+          codex: 'echo "$1 on $DISPLAY"',
+        });
         assert.strictEqual(signedIn.code, 0);
         assert.include(signedIn.stdout, "login on :7");
-        const failed = yield* laptop.run(["sign-in", "codex"], "exit 3");
+        const claude = yield* laptop.run(["sign-in", "claude"], { claude: 'echo "$*"' });
+        assert.include(claude.stdout, "auth login");
+        const failed = yield* laptop.run(["sign-in", "codex"], { codex: "exit 3" });
         assert.strictEqual(failed.code, 1);
         assert.include(failed.stderr, "Can't sign in to codex: codex exited with code 3");
       }).pipe(Effect.scoped, platform),

@@ -1,6 +1,8 @@
 import { NodeStdio, NodeWS } from "@effect/platform-node";
+import { agentView } from "@usine/api/computer/agents";
 import { LINK_MAX_DOWNLOADS, LINK_MAX_FRAME_BYTES } from "@usine/api/computer/link";
 import { harnessesLive } from "@usine/agents/harness/node";
+import { Harness } from "@usine/core/agent/brain";
 import { ComputerId, ComputerName } from "@usine/core/computer";
 import { hostLoginLockLayer } from "@usine/executor/host-login-lock";
 import {
@@ -34,7 +36,7 @@ import type { ComputerCheckCommand, ComputerCommand, ComputerSignInCommand } fro
 import { ComputerStartError } from "./errors.ts";
 import { instanceAt } from "./instance.ts";
 import { keepLinked } from "./link.ts";
-import { writeHarnesses, type WriteReport, writeReport } from "./report.ts";
+import { writeAgents, type WriteReport, writeReport } from "./report.ts";
 
 /** Reads the token from the first line of standard input, so it never shows in a process list. */
 const readToken = Effect.gen(function* () {
@@ -63,7 +65,15 @@ const readToken = Effect.gen(function* () {
 /** Ends when standard input closes, as it does when the app that started the command is gone. */
 const inputClosed = Effect.gen(function* () {
   const stdio = yield* Stdio.Stdio;
-  yield* stdio.stdin.pipe(Stream.runDrain, Effect.ignore);
+  yield* stdio.stdin.pipe(
+    Stream.runDrain,
+    Effect.catch((error) =>
+      Effect.logWarning("Standard input failed, which counts as closed", {
+        errorTag: error._tag,
+        reason: error.message,
+      }),
+    ),
+  );
   yield* Effect.logInfo("Standard input closed. Stopping usine computer");
 });
 
@@ -194,16 +204,26 @@ const localFolder = Effect.fnUntraced(function* (data: Option.Option<string>) {
  * Runs `usine computer check`: writes what the checks of a link find about each harness here to
  * standard output, as one line of JSON. It calls no model and needs no instance.
  */
-export const computerCheckCommand = Effect.fnUntraced(
+export const computerCheckCommand = Effect.fn("Computer.check")(
   function* ({ data, binaries }: ComputerCheckCommand) {
+    yield* Effect.annotateCurrentSpan({ ownBinaries: [...binaries.keys()].join(", ") });
     const root = yield* localFolder(data);
     const seats = yield* makeComputerSeats({ root, binaries }).pipe(
       Effect.mapError(({ message }) =>
         ComputerStartError.make({ message: `Can't check the harnesses: ${message}` }),
       ),
     );
-    const harnesses = yield* seats.inspect;
-    yield* writeHarnesses(harnesses);
+    const reports = yield* seats.inspect;
+    const agents = yield* Effect.forEach(reports, (report) =>
+      Effect.map(seats.binaryOf(report.harness), (path) => ({
+        ...agentView(report),
+        path: Option.getOrNull(path),
+      })),
+    );
+    yield* Effect.logInfo("Checked the agents on this computer", {
+      agents: agents.map(({ harness, line }) => `${harness}: ${line}`).join(", "),
+    });
+    yield* writeAgents(agents);
   },
   Effect.scoped,
   Effect.provide([harnessesLive.pipe(Layer.provideMerge(hostLoginLockLayer))]),
@@ -216,11 +236,12 @@ const SIGN_IN_ARGUMENTS = { claude: ["auth", "login"], codex: ["login"] } as con
  * in this terminal. The harness opens the browser and stores the sign-in. Ending the command ends
  * the sign-in.
  */
-export const computerSignInCommand = Effect.fnUntraced(function* ({
+export const computerSignInCommand = Effect.fn("Computer.signIn")(function* ({
   harness,
   data,
   binaries,
 }: ComputerSignInCommand) {
+  yield* Effect.annotateCurrentSpan({ harness, ownBinary: binaries.has(Harness.make(harness)) });
   const failed = (reason: string) =>
     ComputerStartError.make({ message: `Can't sign in to ${harness}: ${reason}` });
   const root = yield* localFolder(data);

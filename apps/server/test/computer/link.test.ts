@@ -16,13 +16,14 @@ import {
 import { StoreFailed } from "@usine/api/errors";
 import { apiError } from "@usine/api/messages";
 import { administratorPermissions, PermissionGrant } from "@usine/core/access";
-import { Harness } from "@usine/core/agent/brain";
+import { Harness, ModelId } from "@usine/core/agent/brain";
 import {
   ComputerId,
   ComputerName,
   HarnessReport,
   instancePlace,
   MAX_COMPUTERS,
+  OfferedModel,
   SignInLabel,
 } from "@usine/core/computer";
 import { MessageCode } from "@usine/core/message";
@@ -86,7 +87,7 @@ const ready = HarnessReport.make({
   signedIn: true,
   signIn: Option.some(SignInLabel.make("ChatGPT Plus")),
   problem: Option.none(),
-  models: [],
+  models: [OfferedModel.make({ id: ModelId.make("gpt-6-astra"), label: "GPT-6 Astra" })],
 });
 
 /** The link of a computer that a test speaks for, without a harness. */
@@ -427,7 +428,10 @@ it.live(
       const report = HarnessReport.make({ ...ready, signedIn: false, signIn: Option.none() });
       yield* link.send({ _tag: "HarnessesChecked", harnesses: [report] });
       const checked = yield* Fiber.join(checking);
-      assert.deepStrictEqual(checked.harnesses, [report]);
+      assert.deepStrictEqual(checked.harnesses, [
+        { ...report, available: false, line: "Not signed in" },
+      ]);
+      assert.deepStrictEqual([checked.available, checked.line], [false, "Not signed in"]);
     }).pipe(Effect.scoped, platform),
   TIMEOUT,
 );

@@ -224,6 +224,7 @@ describe("the supervisor on a member's computer", () => {
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "computer-" });
       const chosen = `${root}/claude-next`;
       yield* fs.writeFileString(chosen, "#!/bin/sh\n");
+      yield* fs.chmod(chosen, 0o755);
       yield* fs.makeDirectory(`${root}/bin`);
       yield* fs.writeFileString(`${root}/bin/unrelated`, "#!/bin/sh\n");
       const process = yield* Scope.make();
@@ -238,11 +239,36 @@ describe("the supervisor on a member's computer", () => {
       assert.deepStrictEqual(inherited, ["/usr/bin", "/bin"]);
       const linked = yield* fs.readLink(`${directory}/claude`);
       assert.strictEqual(linked, chosen);
+      const shown = yield* seats.binaryOf(claude);
+      assert.deepStrictEqual(shown, Option.some(chosen));
       yield* Scope.close(process, Exit.void);
       const left = yield* fs.readDirectory(root);
       assert.sameMembers(left, ["bin", "claude-next", "conversations"]);
       const program = yield* fs.exists(`${root}/bin/unrelated`);
       assert.isTrue(program, "the member's own programs stay");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("refuses a path without a program, instead of running the one on PATH", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "computer-" });
+      const onPath = `${root}/bin`;
+      yield* fs.makeDirectory(onPath);
+      yield* fs.writeFileString(`${onPath}/claude`, "#!/bin/sh\n");
+      const env = { HOME: "/home/ada", SHELL: `${root}/missing-shell`, PATH: `/missing:${onPath}` };
+      const plain = yield* seatsWith(root, env, []);
+      const unusable = yield* plain.binaryOf(claude);
+      assert.isTrue(Option.isNone(unusable), "a file that can't run is no program");
+      yield* fs.chmod(`${onPath}/claude`, 0o755);
+      const found = yield* plain.binaryOf(claude);
+      assert.deepStrictEqual(found, Option.some(`${onPath}/claude`));
+
+      const missing = `${root}/gone/claude`;
+      const refused = yield* seatsWith(root, env, [], new Map([[claude, missing]])).pipe(
+        Effect.flip,
+      );
+      assert.include(refused.message, `${missing} isn't a program`);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

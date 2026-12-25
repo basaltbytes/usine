@@ -97,6 +97,14 @@
       "types": "./dist/computer/computer.d.ts",
       "default": "./dist/computer/computer.js"
     },
+    "./computer/agents": {
+      "types": "./dist/computer/agents.d.ts",
+      "default": "./dist/computer/agents.js"
+    },
+    "./computer/efforts": {
+      "types": "./dist/computer/efforts.d.ts",
+      "default": "./dist/computer/efforts.js"
+    },
     "./computer/sentences": {
       "types": "./dist/computer/sentences.d.ts",
       "default": "./dist/computer/sentences.js"

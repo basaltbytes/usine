@@ -391,11 +391,11 @@ export const errorEntries = {
   ),
   "conversation.computer_not_found": error(
     ComputerNotFound,
-    "You have no computer {computer} on this instance.",
+    "This computer isn't on the instance anymore. Choose another place to run the conversation.",
   ),
   "conversation.computer_not_connected": error(
     ComputerNotConnected,
-    "{computer} isn't connected. Open usine on it, then try again.",
+    "The computer isn't connected. Open usine on it, then try again.",
   ),
   "conversation.supervisor_not_ready": error(
     SupervisorNotReady,

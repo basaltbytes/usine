@@ -60,10 +60,16 @@ const REPORT = "--report";
 /** Reads the values of `flags`, and refuses a flag that isn't in `accepted`. */
 const readFlags = Effect.fnUntraced(function* (
   flags: ReadonlyArray<string>,
-  accepted: ReadonlyArray<Flag>,
+  accepted: ReadonlyArray<Flag | typeof REPORT>,
 ) {
   const values = new Map<Flag, string>();
+  let report = false;
   for (let index = 0; index < flags.length; index += 1) {
+    if (flags[index] === REPORT && accepted.includes(REPORT)) {
+      if (report) return yield* invalid(`Pass ${REPORT} once`);
+      report = true;
+      continue;
+    }
     const [flag = "", joined] = (flags[index] ?? "").split(/=(.*)/su, 2);
     const value = joined ?? flags[(index += 1)];
     if (!isFlag(flag) || !accepted.includes(flag))
@@ -72,7 +78,7 @@ const readFlags = Effect.fnUntraced(function* (
     if (values.has(flag)) return yield* invalid(`Pass ${flag} once`);
     values.set(flag, value);
   }
-  return values;
+  return { values, report };
 });
 
 const binariesOf = (values: ReadonlyMap<Flag, string>) => {
@@ -85,7 +91,7 @@ const binariesOf = (values: ReadonlyMap<Flag, string>) => {
 };
 
 const parseLocal = Effect.fnUntraced(function* (flags: ReadonlyArray<string>) {
-  const values = yield* readFlags(flags, ["--data", "--claude", "--codex"]);
+  const { values } = yield* readFlags(flags, ["--data", "--claude", "--codex"]);
   return { data: Option.fromUndefinedOr(values.get("--data")), binaries: binariesOf(values) };
 });
 
@@ -113,10 +119,7 @@ export const parseComputerCommand = Effect.fn("ComputerCommand.parse")(function*
   origin: ServerOrigin,
   flags: ReadonlyArray<string>,
 ) {
-  const values = yield* readFlags(
-    flags.filter((flag) => flag !== REPORT),
-    Flag.literals,
-  );
+  const { values, report } = yield* readFlags(flags, [...Flag.literals, REPORT]);
   const decoded = <A>(
     flag: Flag,
     decode: (value: string) => Effect.Effect<A, Schema.SchemaError>,
@@ -135,6 +138,6 @@ export const parseComputerCommand = Effect.fn("ComputerCommand.parse")(function*
     name,
     data,
     binaries: binariesOf(values),
-    report: flags.includes(REPORT),
+    report,
   });
 });

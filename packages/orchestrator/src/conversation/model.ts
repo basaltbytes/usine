@@ -205,4 +205,6 @@ export class AwaitsComputer extends Schema.TaggedError<
 >("@usine/orchestrator/AwaitsComputer")("AwaitsComputer", {
   computer: ComputerId,
   computerName: ComputerName,
+  /** Whether the computer is connected, and already runs as many turns as it can. */
+  full: Schema.Boolean,
 }) {}

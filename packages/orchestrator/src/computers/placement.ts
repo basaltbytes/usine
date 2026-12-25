@@ -26,6 +26,7 @@ import {
   type TurnMessage,
   type TurnRequest,
 } from "@usine/api/computer/link";
+import { agentRefusal } from "@usine/api/computer/agents";
 import { sentence } from "@usine/api/computer/sentences";
 import { WorkerName } from "@usine/core/worker";
 import { type Cause, Duration, Effect, Option, Queue, Ref, type Schema, Semaphore } from "effect";
@@ -52,12 +53,19 @@ export const harnessRefusal = (
   report: Option.Option<HarnessReport>,
 ): Option.Option<string> => {
   if (Option.isNone(report)) return Option.some(`${name} can't run ${label}.`);
-  const { found, meetsMinimum, minimumVersion, problem, signedIn } = report.value;
-  if (!found) return Option.some(`${label} isn't installed on ${name}.`);
-  if (!meetsMinimum)
-    return Option.some(`${label} on ${name} is older than ${minimumVersion}. Update it there.`);
-  if (signedIn) return Option.none();
-  return Option.orElse(problem, () => Option.some(`${label} isn't signed in on ${name}.`));
+  const { minimumVersion, problem } = report.value;
+  return Option.map(agentRefusal(report.value), (reason) => {
+    switch (reason) {
+      case "notInstalled":
+        return `${label} isn't installed on ${name}.`;
+      case "updateRequired":
+        return `${label} on ${name} is older than ${minimumVersion}. Update it there.`;
+      case "notSignedIn":
+        return Option.getOrElse(problem, () => `${label} isn't signed in on ${name}.`);
+      case "noModels":
+        return `${label} on ${name} offers no models. Check its account there.`;
+    }
+  });
 };
 
 /** The last report of `harness` on the computer of `link`. */

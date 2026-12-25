@@ -14,6 +14,19 @@
       "actions": ["runOnInstance", "cancel"]
     },
     {
+      "name": "waits for a place on its computer",
+      "place": "computer",
+      "state": {
+        "_tag": "Waiting",
+        "computer": "laptop",
+        "name": "MacBook Pro",
+        "since": "2026-10-22T08:59:00.000Z",
+        "full": true
+      },
+      "line": "Waiting for MacBook Pro to finish another conversation.",
+      "actions": ["runOnInstance", "cancel"]
+    },
+    {
       "name": "lost its computer",
       "place": "computer",
       "state": {
@@ -71,7 +84,11 @@
         "usage": null,
         "startedAt": "2026-10-22T08:58:00.000Z",
         "endedAt": "2026-10-22T08:59:00.000Z",
-        "failure": { "_tag": "LimitReached", "message": "You've hit your limit.", "resetsAt": null }
+        "failure": {
+          "_tag": "LimitReached",
+          "message": "You've hit your limit.",
+          "resetsAt": null
+        }
       },
       "line": "You've hit your limit.",
       "actions": ["tryAgain", "runOnInstance"]
@@ -79,7 +96,12 @@
   ],
   "ranOn": [
     {
-      "ranOn": { "place": "instance", "computer": null, "member": "ada", "signIn": null },
+      "ranOn": {
+        "place": "instance",
+        "computer": null,
+        "member": "ada",
+        "signIn": null
+      },
       "line": "Ran on the instance"
     },
     {
@@ -92,7 +114,12 @@
       "line": "Ran on MacBook Pro · Claude Max"
     },
     {
-      "ranOn": { "place": "computer", "computer": "MacBook Pro", "member": "ada", "signIn": null },
+      "ranOn": {
+        "place": "computer",
+        "computer": "MacBook Pro",
+        "member": "ada",
+        "signIn": null
+      },
       "line": "Ran on MacBook Pro"
     }
   ],
@@ -109,7 +136,12 @@
           "signedIn": true,
           "signIn": "Claude Max",
           "problem": null,
-          "models": [{ "id": "claude-opus-5-6", "label": "Opus 5.6" }]
+          "models": [
+            {
+              "id": "claude-opus-5-6",
+              "label": "Opus 5.6"
+            }
+          ]
         },
         {
           "harness": "codex",
@@ -138,7 +170,12 @@
           "signedIn": true,
           "signIn": "Claude Max",
           "problem": null,
-          "models": [{ "id": "claude-opus-5-6", "label": "Opus 5.6" }]
+          "models": [
+            {
+              "id": "claude-opus-5-6",
+              "label": "Opus 5.6"
+            }
+          ]
         }
       ],
       "line": "Not connected",
@@ -179,6 +216,24 @@
         {
           "harness": "claude",
           "found": true,
+          "version": "2.1.354",
+          "minimumVersion": "2.1.300",
+          "meetsMinimum": true,
+          "signedIn": true,
+          "signIn": "Claude Max",
+          "problem": null,
+          "models": []
+        }
+      ],
+      "line": "No models available",
+      "available": false
+    },
+    {
+      "connected": true,
+      "harnesses": [
+        {
+          "harness": "claude",
+          "found": true,
           "version": "2.0.0",
           "minimumVersion": "2.1.300",
           "meetsMinimum": false,
@@ -202,10 +257,20 @@
       "line": "Update required",
       "available": false
     },
-    { "connected": true, "harnesses": [], "line": "Not installed", "available": false }
+    {
+      "connected": true,
+      "harnesses": [],
+      "line": "Not installed",
+      "available": false
+    }
   ],
   "instance": [
-    { "state": "ready", "refusal": null, "line": "", "available": true },
+    {
+      "state": "ready",
+      "refusal": null,
+      "line": "",
+      "available": true
+    },
     {
       "state": "setup-required",
       "refusal": null,
@@ -217,6 +282,36 @@
       "refusal": "Only instance admins can ask it.",
       "line": "Only instance admins can ask it.",
       "available": false
+    }
+  ],
+  "listed": [
+    {
+      "connected": true,
+      "available": true,
+      "line": "Claude Code · Claude Max",
+      "lastSeen": "2026-10-22T09:00:00.000Z",
+      "shows": "Connected · Claude Code · Claude Max"
+    },
+    {
+      "connected": true,
+      "available": false,
+      "line": "Not signed in",
+      "lastSeen": "2026-10-22T09:00:00.000Z",
+      "shows": "Connected · Not signed in"
+    },
+    {
+      "connected": false,
+      "available": false,
+      "line": "Not connected",
+      "lastSeen": "2026-09-15T08:00:00.000Z",
+      "shows": "Last seen 37d ago"
+    },
+    {
+      "connected": false,
+      "available": false,
+      "line": "Not connected",
+      "lastSeen": "2026-10-22T08:59:50.000Z",
+      "shows": "Last seen just now"
     }
   ]
 }

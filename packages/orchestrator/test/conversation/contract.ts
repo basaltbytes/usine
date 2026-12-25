@@ -499,7 +499,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           const queued = yield* queuedOf(placed.turn);
           const waiting = awaitComputer(
             queued,
-            { computer: place.computer, name: place.name },
+            { computer: place.computer, name: place.name, full: false },
             at(3),
           );
           yield* store.transition(queued, waiting);

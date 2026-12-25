@@ -2,8 +2,14 @@ import { NodeServices } from "@effect/platform-node";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { assert, describe, it } from "@effect/vitest";
 import { GitHubUserId } from "@usine/core/access";
-import { Harness } from "@usine/core/agent/brain";
-import { ComputerId, ComputerName, HarnessReport, SignInLabel } from "@usine/core/computer";
+import { Harness, ModelId } from "@usine/core/agent/brain";
+import {
+  ComputerId,
+  ComputerName,
+  HarnessReport,
+  OfferedModel,
+  SignInLabel,
+} from "@usine/core/computer";
 import { DateTime, Effect, FileSystem, Layer, Option, type Scope } from "effect";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { memoryComputerStoreLayer } from "../../src/computers/memory.ts";
@@ -24,7 +30,7 @@ const report = (signIn: string) =>
     signedIn: true,
     signIn: Option.some(SignInLabel.make(signIn)),
     problem: Option.none(),
-    models: [],
+    models: [OfferedModel.make({ id: ModelId.make("claude-opus-5-6"), label: "Opus 5.6" })],
   });
 const sighting = (member: GitHubUserId, name: string, minute: number, signIn = "Claude Max") => ({
   member,
@@ -81,6 +87,14 @@ const contract = (
             graces.map((computer) => computer.name),
             ["grace-laptop"],
           );
+        }).pipe(Effect.provide(open));
+        yield* Effect.gen(function* () {
+          const store = yield* ComputerStore;
+          const removed = yield* Effect.all([
+            store.isRemoved(ada, laptop),
+            store.isRemoved(grace, laptop),
+          ]);
+          assert.deepStrictEqual(removed, [true, false], "the store remembers the removal");
         }).pipe(Effect.provide(open));
       }).pipe(Effect.scoped),
     );

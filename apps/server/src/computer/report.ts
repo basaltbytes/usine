@@ -1,4 +1,5 @@
-import { ComputerName, HarnessReports } from "@usine/core/computer";
+import { AgentView } from "@usine/api/computer/agents";
+import { ComputerName } from "@usine/core/computer";
 import { Console, Effect, Schema } from "effect";
 import { LinkEndReason } from "./errors.ts";
 
@@ -29,5 +30,14 @@ const line = <A, E>(schema: Schema.Codec<A, E>) => {
 /** Writes a report as a line of standard output. */
 export const writeReport: WriteReport = line(ComputerReport);
 
+/** What a check found about the agents here. Only this computer reads the paths. */
+export const CheckedAgents = Schema.Array(
+  Schema.Struct({
+    ...AgentView.fields,
+    /** The program that a turn runs, or null when there is none. */
+    path: Schema.NullOr(Schema.String),
+  }),
+);
+
 /** Writes what a check found as a line of standard output. */
-export const writeHarnesses = line(HarnessReports);
+export const writeAgents = line(CheckedAgents);
