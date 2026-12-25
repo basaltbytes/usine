@@ -418,6 +418,24 @@ describe("Pi child backend", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("answers a bare steer of an idle session after a Release", () => {
+    const sdk = scriptedPi({
+      messages: [fauxAssistantMessage("Lint passed.")],
+      dispose: () => {},
+      abort: () => Promise.resolve(),
+      subscribe: () => () => {},
+      steer: () => Promise.resolve("queued" as const),
+      prompt: () => Promise.resolve(),
+    });
+    const held = { ...childRequest, held: true, idle: Option.some("Old.") };
+    return Effect.gen(function* () {
+      const running = yield* (yield* ChildBackend).launch(ChildRequest.make(held));
+      yield* running.steer(taskTurn("Run the linter."));
+      yield* running.intervene(AttemptChannel.Release.make(), noDelivery);
+      assert.strictEqual((yield* running.result).message, "Lint passed.");
+    }).pipe(Effect.scoped, Effect.provide(piChild.pipe(Layer.provideMerge(sdk))));
+  });
+
   it.effect("records the prompt receipt once, after Pi saves a user message", () =>
     Effect.gen(function* () {
       const listeners: Array<(event: PiSessionEvent) => void> = [];

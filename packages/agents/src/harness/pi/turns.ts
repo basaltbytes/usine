@@ -208,7 +208,13 @@ export const piTurns = Effect.fn("PiTurns.start")(function* (options: {
     Effect.flatMap(Ref.get(launched), (started) =>
       started ? queueSteer(message) : startTurn(message).pipe(Effect.as("read" as const)),
     );
-  const steer = (message: UserTurnText) => conversation.steer(message, send).pipe(Effect.asVoid);
+  // Pi keeps a steer that it gets between turns until something else starts a turn.
+  const steer = (message: UserTurnText) =>
+    conversation
+      .steer(message, (text, activity) =>
+        activity === "idle" ? startTurn(text).pipe(Effect.as("read" as const)) : send(text),
+      )
+      .pipe(Effect.asVoid);
   return {
     recover: (tools: ReadonlyArray<InterruptedTool>) => conversation.recover(tools, send),
     intervene: conversation.intervene,

@@ -7,41 +7,19 @@ import { ConversationFactory } from "../../../src/harness/conversation/conversat
 import { ChildBackend, ChildRequest } from "../../../src/runtime.ts";
 import { taskTurn } from "../../../src/harness/user-turn.ts";
 import { noDelivery } from "../conversation/fixture.ts";
-import { claudeChild, infoLines, openOutput, request } from "./fixture.ts";
-
-const state = (state: "running" | "idle") => ({
-  type: "system",
-  subtype: "session_state_changed",
+import {
+  answered,
+  answeredWithWork,
+  assistant,
+  claudeChild,
+  infoLines,
+  openOutput,
+  request,
+  snapshots,
   state,
-});
-const tasks = (...ids: ReadonlyArray<string>) => ({
-  type: "system",
-  subtype: "background_tasks_changed",
-  tasks: ids.map((id) => ({ task_id: id, task_type: "local_bash", description: id })),
-});
-const answered = (result: string) => ({
-  type: "result",
-  subtype: "success",
-  result,
-  queued_turn_count: 0,
-});
-const assistant = (text: string) => ({
-  type: "assistant",
-  message: { model: "claude-sonnet-4-6", content: [{ type: "text", text }] },
-});
-const answeredWithWork = [
-  state("running"),
-  tasks("ci-watch"),
-  assistant("Waiting for CI"),
-  answered("Waiting for CI"),
-  state("idle"),
-];
-
-const waiting = (lines: ReadonlyArray<string>) =>
-  lines.some((line) => line.includes("Session is waiting for its background work"));
-/** The number of background task snapshots that the child logged. */
-const snapshots = (lines: ReadonlyArray<string>) =>
-  lines.filter((line) => line.includes("Session reported its background work")).length;
+  tasks,
+  waiting,
+} from "./fixture.ts";
 
 /** An assistant message that Claude Code writes itself, without a model turn. */
 const synthetic = {

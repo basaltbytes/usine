@@ -52,8 +52,20 @@ const decodeAssistantError = Schema.decodeUnknownOption(
   }),
 );
 
-const decodeMessageAcknowledgement = Schema.decodeUnknownOption(
+export const decodeMessageAcknowledgement = Schema.decodeUnknownOption(
   Schema.Struct({ user_message_uuids: Schema.Array(OperatorMessageId) }),
+);
+
+/**
+ * Claude Code's report of a message with a client UUID: `queued` when Claude reads it from its
+ * input, `started` when a turn takes it, and `completed` or `cancelled` at its end.
+ */
+export const decodeLifecycle = Schema.decodeUnknownOption(
+  Schema.Struct({
+    type: Schema.Literal("command_lifecycle"),
+    command_uuid: OperatorMessageId,
+    state: Schema.Literals(["queued", "started", "completed", "cancelled"]),
+  }),
 );
 
 export const ClaudeResultMessage = Schema.Struct({
@@ -158,7 +170,10 @@ export const isAssistantMessage = Schema.is(Schema.Struct({ type: Schema.Literal
 /** A Claude Code message, and what the session knew when it arrived. */
 export interface ClaudeSignal {
   readonly message: Schema.Json;
-  /** The IDs of the messages that the session had sent to the process when `message` arrived. */
+  /**
+   * The IDs of the messages that the session had sent to the process when `message` arrived,
+   * without the restored ones that Claude hasn't reported.
+   */
   readonly sent: ReadonlyArray<string>;
   /** Whether no turn ran before the message: after a result, until the next assistant message. */
   readonly betweenTurns: boolean;
@@ -170,13 +185,19 @@ export interface ClaudeSignal {
  * frame of a turn names the messages that started it, and a result names every message that the
  * turn folded in. A successful result without names counts the messages still queued in
  * `queued_turn_count`, each of which starts a turn of its own. That count covers only the messages
- * sent before the result arrived. A result without a turn read none.
+ * sent before the result arrived. A result without a turn read none. A message whose lifecycle
+ * completed was read in the turn, even if no result names it.
  */
 export const claudeReceipts = ({
   message,
   sent,
   betweenTurns,
 }: ClaudeSignal): ReadonlyArray<Receipt> => {
+  const lifecycle = decodeLifecycle(message);
+  if (Option.isSome(lifecycle))
+    return lifecycle.value.state === "completed"
+      ? [Receipt.ById({ ids: [lifecycle.value.command_uuid], at: "turn", opensTurn: false })]
+      : [];
   const named = Option.map(
     decodeMessageAcknowledgement(message),
     ({ user_message_uuids }) => user_message_uuids,
