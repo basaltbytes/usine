@@ -175,3 +175,40 @@ it.effect("refuses a need of a known kind whose fields don't decode", () =>
     expect(error).toBeInstanceOf(Schema.SchemaError);
   }),
 );
+
+it.effect("decodes an activity entry of a type that it has never seen to its summary", () =>
+  Effect.gen(function* () {
+    const fields = {
+      at: "2026-12-20T10:00:00.000Z",
+      category: "runs",
+      failed: false,
+      actor: null,
+      project: "shop",
+      repository: "acme/shop",
+      item: null,
+      run: { id: "run-1", loop: "shop/review" },
+      loop: "shop/review",
+    };
+    const known = {
+      ...fields,
+      sequence: 2,
+      type: "attempt.started",
+      details: { number: 1, worker: "local", harness: "codex" },
+      summary: "Attempt 1 of shop/review started",
+    };
+    const parked = {
+      ...fields,
+      sequence: 3,
+      type: "run.parked",
+      details: { until: "Monday" },
+      category: "parking",
+      summary: "shop/review is parked until Monday",
+    };
+    const api = yield* client({ "/api/activity": { entries: [parked, known], next: 2 } });
+    const page = yield* api.operator.activity({ query: {} });
+    expect(page.entries).toMatchObject([
+      { type: "Unknown", tag: "run.parked", category: "parking", summary: parked.summary },
+      { type: "attempt.started", details: { worker: "local" }, sequence: 2 },
+    ]);
+  }),
+);

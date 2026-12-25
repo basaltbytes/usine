@@ -1,5 +1,6 @@
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { noStepOutputs } from "./step-outputs.ts";
+import { memoryActivityLog } from "./activity.ts";
 import { noMergeRecords } from "./merges.ts";
 import { memoryWalkthroughReviewStoreLayer } from "../../src/walkthrough-review/memory.ts";
 import { noEffectApplications } from "./loop-labels.ts";
@@ -691,6 +692,7 @@ export const deskLayer = (
         noEffectApplications,
         noStepOutputs,
         noMergeRecords,
+        memoryActivityLog(),
         Layer.succeed(ItemProjectionReader)({
           get: () => Effect.die("the desk reads no single Item"),
           list: () => Effect.succeed(items),

@@ -63,6 +63,8 @@ export const operatorPermissions = {
   boardLaneItems: "read",
   pullRequestFiles: "read",
   projectBlob: "read",
+  commitChecks: "read",
+  activity: "read",
   projectTask: "read",
   createIssue: "operate",
   moveProjectItem: "operate",

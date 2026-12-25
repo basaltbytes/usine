@@ -11,16 +11,19 @@ import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
 import { Trigger } from "@usine/config/stream";
+import type { ActivityActor } from "@usine/core/activity";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceDirectory } from "@usine/core/instance";
 import { LoopName } from "@usine/core/loop";
+import { ActingMember, OperatorLogin } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
 import { WorkerName } from "@usine/core/worker";
-import { BoardMoves } from "@usine/engine/board-moves";
+import { ActivityLog } from "@usine/engine/activity";
+import { type BoardMoveId, BoardMoves } from "@usine/engine/board-moves";
 import { LoopEffects } from "@usine/engine/effects";
 import { EnginePersistenceError } from "@usine/engine/engine";
 import { ItemProjectionWriter } from "@usine/engine/item-projection";
@@ -32,7 +35,8 @@ import { GitHubIssueWriter } from "@usine/github/issue-writer";
 import { GitHubItemHistory } from "@usine/github/item-history";
 import { GitHubItemWriter } from "@usine/github/item-writer";
 import { noGitHubMerges } from "./support/merges.ts";
-import { GitHubRateLimitError } from "@usine/github/github-app";
+import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
+import { GitHubIdentity } from "@usine/github/identity";
 import {
   ChangedIssue,
   ContentHash,
@@ -46,7 +50,9 @@ import {
   Clock,
   Context,
   DateTime,
+  Deferred,
   Effect,
+  Exit,
   Fiber,
   FileSystem,
   Layer,
@@ -55,6 +61,7 @@ import {
   Schema,
 } from "effect";
 import { BoardLaneId, BoardMove, CreateIssue } from "@usine/api/board";
+import { gitHubItemActivityLayer } from "../src/activity/item-activity.ts";
 import { GitHubBackoff } from "../src/github-client/backoff.ts";
 import { Operator } from "../src/operator/operator.ts";
 import { gitHubPluginName } from "@usine/github/items";
@@ -148,12 +155,47 @@ const awaitCondition = <A, E>(effect: Effect.Effect<A, E>, until: (value: A) => 
     Effect.timeout("24 seconds"),
   );
 
-const fakeGitHub = (move?: "success" | "rate limit") =>
+/** How GitHub answers a label swap. A rate limit comes after it added the label. */
+type SwapAnswer = "success" | "rate limit";
+
+/** `moves` answers the label swaps in order, and its last answer repeats. */
+const fakeGitHub = (...moves: ReadonlyArray<SwapAnswer>) =>
   Effect.gen(function* () {
-    let labels: ReadonlyArray<string> | undefined = move === undefined ? undefined : ["backlog"];
+    let labels: ReadonlyArray<string> | undefined = moves.length === 0 ? undefined : ["backlog"];
+    let swaps = 0;
+    let beforeAnswer: Effect.Effect<void> = Effect.void;
     let writeFailure: GitHubRateLimitError | undefined;
+    // GitHub's times have whole seconds, so a change can look older than the move that made it.
+    let changedAt = "2026-09-06T12:00:00Z";
+    let labelEvents: IssuePayload["labelEvents"] = {};
+    let changes = 0;
     const posts: Array<ReadonlyArray<string>> = [];
     let changeRequests = 0;
+    /** Changes the labels at `at`. GitHub names who added a label, and not who removed one. */
+    const change = (
+      at: DateTime.Utc,
+      {
+        add = [],
+        remove = [],
+        by = { login: "bob", type: "User" },
+      }: {
+        readonly add?: ReadonlyArray<string>;
+        readonly remove?: ReadonlyArray<string>;
+        readonly by?: { readonly login: string; readonly type: string };
+      },
+    ) => {
+      const current = labels ?? [];
+      const added = add.filter((name) => !current.includes(name));
+      // GitHub ignores a label that the item already has, or already lacks.
+      if (added.length === 0 && !remove.some((name) => current.includes(name))) return;
+      changes += 1;
+      changedAt = DateTime.formatIso(at).replace(/\.\d+Z$/u, "Z");
+      labels = [...current, ...added].filter((name) => !remove.includes(name));
+      labelEvents = Object.fromEntries([
+        ...Object.entries(labelEvents).filter(([name]) => !remove.includes(name)),
+        ...added.map((name) => [name, { actor: by, createdAt: changedAt }] as const),
+      ]);
+    };
     const catalog = yield* Schema.decodeEffect(RepositoryLabelCatalog)({
       entityTag: null,
       labels: ["ready", "backlog"].map((name) => ({
@@ -191,8 +233,8 @@ const fakeGitHub = (move?: "success" | "rate limit") =>
           }
           assert.isDefined(labels);
           return IssueSnapshot.make({
-            payload: payload(labels),
-            contentHash: ContentHash.make((labels.includes("ready") ? "b" : "a").repeat(64)),
+            payload: { ...payload(labels), updatedAt: changedAt, labelEvents },
+            contentHash: ContentHash.make(String(changes).padStart(64, "0")),
           });
         }),
     };
@@ -200,8 +242,12 @@ const fakeGitHub = (move?: "success" | "rate limit") =>
       updateLabels: (_repository, _item, mutation) =>
         Effect.gen(function* () {
           assert.isDefined(labels);
-          labels = [...new Set([...labels, ...mutation.add])];
-          if (move === "rate limit") {
+          const now = yield* DateTime.now;
+          const answer = moves[Math.min(swaps, moves.length - 1)];
+          swaps += 1;
+          change(now, { add: mutation.add, by: { login: "usine-test", type: "Bot" } });
+          if (answer === "rate limit") {
+            yield* beforeAnswer;
             const error = GitHubRateLimitError.make({
               operation: "update-item-labels",
               retryAt: DateTime.makeUnsafe((yield* Clock.currentTimeMillis) + 300),
@@ -210,8 +256,10 @@ const fakeGitHub = (move?: "success" | "rate limit") =>
             writeFailure = error;
             return yield* error;
           }
-          labels = labels.filter((label) => !mutation.remove.includes(label));
-          return labels;
+          change(now, { remove: mutation.remove });
+          const swapped = labels;
+          yield* beforeAnswer;
+          return swapped;
         }),
     });
 
@@ -227,6 +275,19 @@ const fakeGitHub = (move?: "success" | "rate limit") =>
     return {
       layer: Layer.mergeAll(writer, issues, Layer.succeed(GitHubPolling, github)),
       posts,
+      change,
+      /** Changes the labels of the next swaps, and then holds GitHub's answer until `release`. */
+      holdAnswers: Effect.gen(function* () {
+        const changed = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        beforeAnswer = Deferred.succeed(changed, undefined).pipe(
+          Effect.andThen(Deferred.await(release)),
+        );
+        return {
+          changed: Deferred.await(changed).pipe(Effect.timeout("20 seconds")),
+          release: Deferred.succeed(release, undefined),
+        };
+      }),
       changeRequests: () => changeRequests,
       writeFailure: () => writeFailure,
     };
@@ -241,7 +302,66 @@ const draft = CreateIssue.make({
 });
 const readyIssue = CreateIssue.make({ ...draft, toLane: ready });
 
-const boardFixture = (gitHubFixture = fakeGitHub(), operatorLayer = Operator.layer) =>
+const moveToReady = BoardMove.make({
+  repository,
+  item: GitHubItemNumber.make(74),
+  toLane: ready,
+});
+
+/** Returns the log's entries of items and labels, with their actors. */
+const itemEntries = (activity: ActivityLog["Service"]) =>
+  activity
+    .page({
+      cursor: { _tag: "Latest" },
+      limit: 10,
+      scope: { _tag: "Instance" },
+      categories: Option.some(["labels", "items"]),
+      project: Option.none(),
+      itemKey: Option.none(),
+      run: Option.none(),
+      failed: Option.none(),
+    })
+    .pipe(
+      Effect.map(({ entries }) =>
+        entries.map(({ event, actor }) => ({ event, actor: Option.getOrNull(actor) })),
+      ),
+    );
+/** Returns the entries once there are `count`, for one that usine stores in the background. */
+const awaitEntries = (activity: ActivityLog["Service"], count: number) =>
+  awaitCondition(itemEntries(activity), ({ length }) => length >= count);
+/** The entry of `ada`'s move of the item to Ready. */
+const movedByAda = {
+  event: { type: "item.moved", details: { fromLane: "Backlog", toLane: "Ready" } },
+  actor: { kind: "member", name: "ada" },
+} as const;
+const labelsChanged = (
+  added: ReadonlyArray<string>,
+  removed: ReadonlyArray<string>,
+  actor: ActivityActor | null,
+) => ({ event: { type: "labels.changed" as const, details: { added, removed } }, actor });
+/** The labels that `ada`'s move to Ready changed, when GitHub accepted all of it. */
+const labelsMovedByAda = labelsChanged(["ready"], ["backlog"], movedByAda.actor);
+/** The label that `ada`'s move to Ready added before GitHub refused the rest. */
+const labelAddedByAda = labelsChanged(["ready"], [], movedByAda.actor);
+const asAda = Effect.provideService(ActingMember, Option.some(OperatorLogin.make("ada")));
+
+/** GitHub's answer when usine asks for its own account during an outage. */
+const unknownAccount = Layer.mock(GitHubIdentity)({
+  kind: "app",
+  writer: Effect.fail(
+    GitHubApiError.make({
+      operation: "discover-installation",
+      status: Option.some(503),
+      message: "GitHub is unavailable",
+    }),
+  ),
+});
+
+const boardFixture = (
+  gitHubFixture = fakeGitHub(),
+  operatorLayer = Operator.layer,
+  logIdentity: Layer.Layer<GitHubIdentity> = testAppLayer,
+) =>
   Effect.gen(function* () {
     const github = yield* gitHubFixture;
     const fixtureInstance = yield* instance;
@@ -269,6 +389,7 @@ const boardFixture = (gitHubFixture = fakeGitHub(), operatorLayer = Operator.lay
       Layer.provide(executor),
       Layer.provide(alwaysHoldsLayer),
       Layer.provide(LoopEffects.none),
+      Layer.provide(gitHubItemActivityLayer.pipe(Layer.provide(logIdentity))),
     );
     const dependencies = Layer.mergeAll(
       testAppLayer,
@@ -343,10 +464,13 @@ const boardFixture = (gitHubFixture = fakeGitHub(), operatorLayer = Operator.lay
       operator,
       github,
       moves: Context.get(services, BoardMoves),
+      activity: Context.get(services, ActivityLog),
       backoff: Context.get(services, GitHubBackoff),
       startPolling,
       waitForApproval,
       checkNextPoll,
+      /** Reads GitHub once, without a running source that would serve a refresh. */
+      pollOnce: polling.poll(fixtureInstance),
     };
   }).pipe(Effect.provide(NodeServices.layer));
 
@@ -356,18 +480,21 @@ describe("Board self-writes", () => {
       `reconciles a board move after ${outcome} and opens one approval before the next poll`,
       () =>
         Effect.gen(function* () {
-          const { operator, github, moves, startPolling, waitForApproval, checkNextPoll } =
-            yield* boardFixture(fakeGitHub(outcome));
+          const {
+            operator,
+            github,
+            moves,
+            activity,
+            startPolling,
+            waitForApproval,
+            checkNextPoll,
+          } = yield* boardFixture(fakeGitHub(outcome));
           yield* startPolling;
-          const move = BoardMove.make({
-            repository,
-            item: GitHubItemNumber.make(74),
-            toLane: ready,
-          });
           const applyMove = Effect.gen(function* () {
-            if (outcome === "success") return yield* operator.moveBoardItem(move);
+            if (outcome === "success")
+              return yield* operator.moveBoardItem(moveToReady).pipe(asAda);
 
-            const error = yield* operator.moveBoardItem(move).pipe(Effect.flip);
+            const error = yield* operator.moveBoardItem(moveToReady).pipe(asAda, Effect.flip);
             assert.strictEqual(
               error,
               github.writeFailure(),
@@ -392,11 +519,175 @@ describe("Board self-writes", () => {
           );
 
           const waiting = yield* waitForApproval;
+          const logged = yield* itemEntries(activity);
+          assert.deepStrictEqual(
+            logged,
+            outcome === "success" ? [labelsMovedByAda, movedByAda] : [labelAddedByAda],
+            "the log has the move only if GitHub accepted it, and in both cases the labels that changed",
+          );
           yield* applyMove;
           yield* checkNextPoll(waiting);
         }),
     );
   }
+
+  it.live("logs a move that GitHub accepted when its request is interrupted after that", () =>
+    Effect.gen(function* () {
+      const accepted = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const held = Operator.layer.pipe(
+        Layer.updateService(GitHubBackoff, (backoff) => ({
+          ...backoff,
+          defer: (until) =>
+            Deferred.succeed(accepted, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.andThen(backoff.defer(until)),
+            ),
+        })),
+      );
+      const { operator, activity, pollOnce } = yield* boardFixture(fakeGitHub("success"), held);
+      yield* pollOnce;
+      const moving = yield* operator.moveBoardItem(moveToReady).pipe(asAda, Effect.forkScoped);
+      yield* Deferred.await(accepted).pipe(Effect.timeout("20 seconds"));
+      yield* Fiber.interrupt(moving).pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* Deferred.succeed(release, undefined);
+      const exit = yield* Fiber.await(moving);
+      assert.isTrue(Exit.hasInterrupts(exit));
+      const logged = yield* itemEntries(activity);
+      assert.deepStrictEqual(logged, [movedByAda]);
+    }),
+  );
+
+  /**
+   * The store refuses GitHub's first answer to the first move, and takes it when usine tries again
+   * after `release`. It takes the answers to later moves.
+   */
+  const refusingAnswerOnce = (release: Effect.Effect<void> = Effect.void) =>
+    Operator.layer.pipe(
+      Layer.updateService(BoardMoves, (moves) => {
+        let refused: BoardMoveId | undefined;
+        return {
+          ...moves,
+          answer: (moveId, answer) =>
+            Effect.suspend(() => {
+              if (refused === moveId)
+                return release.pipe(Effect.andThen(moves.answer(moveId, answer)));
+              if (refused !== undefined) return moves.answer(moveId, answer);
+              refused = moveId;
+              return Effect.fail(
+                EnginePersistenceError.make({ operation: "answer a move", cause: "full" }),
+              );
+            }),
+        };
+      }),
+    );
+
+  it.live.each([
+    ["the store refused GitHub's answer once", refusingAnswerOnce(), testAppLayer],
+    ["the log can't read usine's account", Operator.layer, unknownAccount],
+    [
+      "neither the log nor the move can read usine's account",
+      Operator.layer.pipe(Layer.provide(unknownAccount)),
+      unknownAccount,
+    ],
+  ] as const)(
+    "logs an accepted move and its labels once each, with the member, when %s",
+    ([, operating, identity]) =>
+      Effect.gen(function* () {
+        const { operator, activity, pollOnce } = yield* boardFixture(
+          fakeGitHub("success"),
+          operating,
+          identity,
+        );
+        yield* pollOnce;
+        yield* operator.moveBoardItem(moveToReady).pipe(asAda);
+        yield* pollOnce;
+        const logged = yield* awaitEntries(activity, 2);
+        assert.sameDeepMembers(logged, [movedByAda, labelsMovedByAda]);
+      }),
+  );
+
+  it.live("logs no move that GitHub refused, also when somebody else completes it", () =>
+    Effect.gen(function* () {
+      const { operator, github, activity, backoff, pollOnce } = yield* boardFixture(
+        fakeGitHub("rate limit"),
+      );
+      yield* pollOnce;
+      yield* operator.moveBoardItem(moveToReady).pipe(asAda, Effect.flip);
+      const until = yield* backoff.until;
+      yield* Effect.sleep(until - (yield* Clock.currentTimeMillis) + 10);
+      yield* pollOnce;
+      const afterRefusal = yield* itemEntries(activity);
+      assert.deepStrictEqual(afterRefusal, [labelAddedByAda]);
+      const now = yield* DateTime.now;
+      github.change(DateTime.add(now, { minutes: 1 }), { remove: ["backlog"] });
+      yield* pollOnce;
+      const completed = yield* itemEntries(activity);
+      assert.deepStrictEqual(completed, [labelsChanged([], ["backlog"], null), labelAddedByAda]);
+    }),
+  );
+
+  it.live(
+    "logs the labels of a move that a read sees before GitHub's answer, and then the move",
+    () =>
+      Effect.gen(function* () {
+        const { operator, github, activity, pollOnce } = yield* boardFixture(
+          fakeGitHub("success"),
+          refusingAnswerOnce(),
+        );
+        yield* pollOnce;
+        const { changed, release } = yield* github.holdAnswers;
+        const moving = yield* operator.moveBoardItem(moveToReady).pipe(asAda, Effect.forkScoped);
+        yield* changed;
+        yield* pollOnce;
+        const beforeAnswer = yield* itemEntries(activity);
+        assert.deepStrictEqual(beforeAnswer, [labelsMovedByAda]);
+        yield* release;
+        yield* Fiber.join(moving);
+        yield* pollOnce;
+        const logged = yield* awaitEntries(activity, 2);
+        assert.deepStrictEqual(logged, [movedByAda, labelsMovedByAda]);
+      }),
+  );
+
+  it.live("logs a move whose labels somebody changed back before the first read", () =>
+    Effect.gen(function* () {
+      const { operator, github, activity, pollOnce } = yield* boardFixture(
+        fakeGitHub("success"),
+        refusingAnswerOnce(),
+      );
+      yield* pollOnce;
+      yield* operator.moveBoardItem(moveToReady).pipe(asAda);
+      const undone = yield* DateTime.now;
+      github.change(undone, { add: ["backlog"], remove: ["ready"] });
+      yield* pollOnce;
+      const logged = yield* awaitEntries(activity, 1);
+      assert.deepStrictEqual(logged, [movedByAda]);
+    }),
+  );
+
+  it.live("logs an accepted move answered late and the label of the refused move after it", () =>
+    Effect.gen(function* () {
+      const stored = yield* Deferred.make<void>();
+      const { operator, github, activity, backoff, pollOnce } = yield* boardFixture(
+        fakeGitHub("success", "rate limit"),
+        refusingAnswerOnce(stored.pipe(Deferred.await)),
+      );
+      yield* pollOnce;
+      yield* operator.moveBoardItem(moveToReady).pipe(asAda);
+      const undone = yield* DateTime.now;
+      github.change(undone, { add: ["backlog"], remove: ["ready"] });
+      yield* operator.moveBoardItem(moveToReady).pipe(asAda, Effect.flip);
+      const until = yield* backoff.until;
+      yield* Effect.sleep(until - (yield* Clock.currentTimeMillis) + 10);
+      yield* pollOnce;
+      const beforeAnswer = yield* itemEntries(activity);
+      assert.deepStrictEqual(beforeAnswer, [labelAddedByAda]);
+      yield* Deferred.succeed(stored, undefined);
+      const logged = yield* awaitEntries(activity, 2);
+      assert.deepStrictEqual(logged, [movedByAda, labelAddedByAda]);
+    }),
+  );
 
   it.live("creates an issue in a lane and opens one approval before the next poll", () =>
     Effect.gen(function* () {

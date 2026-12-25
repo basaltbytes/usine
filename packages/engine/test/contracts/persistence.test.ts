@@ -1,4 +1,5 @@
 // @module-tag timing
+import { activityContract } from "./activity.ts";
 import { attemptRecordsContract } from "./attempt-records.ts";
 import { attentionContract } from "./attention.ts";
 import { boardMovesContract } from "./board-moves.ts";
@@ -16,6 +17,7 @@ import { sqliteAdapter } from "./sqlite.ts";
 import { transcriptContract } from "./transcript.ts";
 
 for (const adapter of [sqliteAdapter]) {
+  activityContract(adapter);
   attentionContract(adapter);
   attemptRecordsContract(adapter);
   boardMovesContract(adapter);

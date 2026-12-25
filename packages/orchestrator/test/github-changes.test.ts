@@ -246,6 +246,7 @@ const loopLabelRecord = (
     at: time(at),
     added: added.map((name) => GitHubLabelName.make(name)),
     removed: removed.map((name) => GitHubLabelName.make(name)),
+    state: "applied",
     failure: Option.none(),
   });
 
@@ -306,6 +307,7 @@ const testLayer = (
   });
   const boardMoves = Layer.succeed(BoardMoves)({
     record: () => Effect.die("unused"),
+    answer: () => Effect.die("unused"),
     onItem: (key, since) =>
       Effect.succeed(
         [boardMove].filter(
