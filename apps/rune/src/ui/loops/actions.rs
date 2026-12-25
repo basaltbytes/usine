@@ -39,10 +39,20 @@ impl LoopsUiState {
             .is_some_and(|(_, text)| self.yaml_edit.text != text)
     }
 
+    /// Returns whether the loop's YAML is the text of the drawer's pending save. Another text in the
+    /// drawer is then a later edit, also when it equals the text from before the save.
+    pub(super) fn stores_sent_yaml(&self, loop_id: &str) -> bool {
+        self.yaml_base(loop_id)
+            .is_some_and(|(_, text)| self.sent_yaml.as_deref() == Some(text))
+    }
+
     /// Replaces the drawer's YAML with the loop's, and leaves the form as it is.
     pub(super) fn sync_yaml_buffer(&mut self, loop_id: &str) {
-        if let Some((_, text)) = self.yaml_base(loop_id) {
+        if let Some((_, text)) = self.yaml_base(loop_id)
+            && self.yaml_edit.text != text
+        {
             self.yaml_edit = TextEdit::new(text.to_owned());
+            self.sent_yaml = None;
         }
     }
 
@@ -60,6 +70,9 @@ impl LoopsUiState {
                 .is_some_and(|(saved, _)| *saved > revision)
         {
             return;
+        }
+        if self.sent_yaml.as_ref() == Some(&text) {
+            self.sent_yaml = None;
         }
         self.head_number = self.head_number.max(revision);
         self.save_errors.remove(&format!("loop:{name}"));
@@ -472,11 +485,13 @@ pub fn save_flow_changes(state: &mut AppState) {
         && let Some((expected, original_text)) = state.loops_ui.yaml_base(&loop_id)
     {
         let raw = state.loops_ui.yaml_edit.text.clone();
+        let original_text = original_text.to_owned();
+        state.loops_ui.sent_yaml = Some(raw.clone());
         state.send(AppCommand::SaveLoopText {
             project,
             name: loop_id,
             expected,
-            original_text: original_text.to_owned(),
+            original_text,
             text: raw,
             message: None,
         });

@@ -335,14 +335,15 @@ fn next_revision(rt: &Runtime<AppState>, prompt: &str) -> ConfigurationEntityVie
     entity
 }
 
-/// Catches a new revision that a viewer has to discard as an edit of their own, also when the read
-/// that delivers it changes what the member can do.
+/// Catches a new revision that a member who only read the YAML has to discard as an edit of their
+/// own, also when the read that delivers it changes what the member can do.
 #[test]
-fn a_new_revision_of_the_yaml_is_no_edit_of_a_viewer() {
+fn a_new_revision_of_the_yaml_is_no_edit_of_a_reader() {
     for (scene, replaces) in [
         ("loops-drawer-read-only", false),
         ("loops-drawer-read-only", true),
         ("loops-drawer", false),
+        ("loops-drawer", true),
     ] {
         let (mut rt, _rx) = build_loops_runtime(scene);
         click_key(&mut rt, "drawer-mode-seg/segment1");
@@ -362,37 +363,70 @@ fn a_new_revision_of_the_yaml_is_no_edit_of_a_viewer() {
 }
 
 /// Catches a save that restores the YAML of an old revision, which the member only read, because the
-/// form has a draft.
+/// form has a draft. The first new revision arrives before or after the member loses access.
 #[test]
 fn a_form_draft_is_saved_without_the_yaml_that_a_viewer_read() {
-    let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
-    click_key(&mut rt, "drawer-trig-without-rm-blocked");
-    let allowed = project_entity(&rt.state);
-    let mut denied = allowed.clone();
-    denied.can = Some(can(false, true));
-    let entity = implement(&rt);
-    read(&mut rt, Some(denied.clone()), entity);
+    for revision_before_denial in [false, true] {
+        let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+        click_key(&mut rt, "drawer-trig-without-rm-blocked");
+        let allowed = project_entity(&rt.state);
+        let mut denied = allowed.clone();
+        denied.can = Some(can(false, true));
+        if revision_before_denial {
+            let entity = next_revision(&rt, "Add a changelog.");
+            read(&mut rt, Some(allowed.clone()), entity);
+        }
+        let entity = implement(&rt);
+        read(&mut rt, Some(denied.clone()), entity);
+        click_key(&mut rt, "drawer-mode-seg/segment1");
+        refresh(&mut rt);
+
+        let entity = next_revision(&rt, "Add tests.");
+        read(&mut rt, Some(denied), entity.clone());
+        assert_eq!(rt.state.loops_ui.yaml_edit.text, entity.text);
+        assert!(rt.state.loops_ui.drafts.loops.contains_key(ID));
+
+        read(&mut rt, Some(allowed), entity);
+        click_key(&mut rt, "loops-save-btn");
+        let sent: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        let saves = |command: &AppCommand| match command {
+            AppCommand::SaveFlowBatch { saves, .. } => saves.len(),
+            _ => 0,
+        };
+        assert_eq!(sent.iter().map(saves).sum::<usize>(), 1);
+        assert!(
+            !sent
+                .iter()
+                .any(|command| matches!(command, AppCommand::SaveLoopText { .. }))
+        );
+    }
+}
+
+/// Catches a read of the saved revision that drops the member's reversal, because the text is again
+/// the one that the edit started from.
+#[test]
+fn an_edit_undone_during_its_save_outlasts_the_read_of_the_save() {
+    let (mut rt, _rx) = build_loops_runtime("loops-drawer");
     click_key(&mut rt, "drawer-mode-seg/segment1");
     refresh(&mut rt);
+    let original = rt.state.loops_ui.yaml_edit.text.clone();
+    click_key(&mut rt, "drawer-yaml-editor");
+    rt.key(KeyEvent::from(Key::Text("x".into())));
+    refresh(&mut rt);
+    let mut saved = implement(&rt);
+    saved.number += 1;
+    saved.text = rt.state.loops_ui.yaml_edit.text.clone();
+    assert_ne!(saved.text, original);
+    click_key(&mut rt, "drawer-yaml-save-btn");
+    click_key(&mut rt, "drawer-yaml-editor");
+    rt.key(KeyEvent::from(Key::Backspace));
+    refresh(&mut rt);
+    assert_eq!(rt.state.loops_ui.yaml_edit.text, original);
 
-    let entity = next_revision(&rt, "Add tests.");
-    read(&mut rt, Some(denied), entity.clone());
-    assert_eq!(rt.state.loops_ui.yaml_edit.text, entity.text);
-    assert!(rt.state.loops_ui.drafts.loops.contains_key(ID));
-
-    read(&mut rt, Some(allowed), entity);
-    click_key(&mut rt, "loops-save-btn");
-    let sent: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
-    let saves = |command: &AppCommand| match command {
-        AppCommand::SaveFlowBatch { saves, .. } => saves.len(),
-        _ => 0,
-    };
-    assert_eq!(sent.iter().map(saves).sum::<usize>(), 1);
-    assert!(
-        !sent
-            .iter()
-            .any(|command| matches!(command, AppCommand::SaveLoopText { .. }))
-    );
+    let project = project_entity(&rt.state);
+    read(&mut rt, Some(project), saved);
+    assert_eq!(rt.state.loops_ui.yaml_edit.text, original);
+    assert!(rt.state.loops_ui.has_unsaved_changes());
 }
 
 /// Catches unsaved YAML that a later read drops because the member lost access in between, also when

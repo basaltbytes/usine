@@ -181,6 +181,8 @@ pub struct LoopsUiState {
     pub yaml_edit: TextEdit,
     // The PUT returns only the revision. The project refresh supplies the parsed form.
     pub(super) saved_yaml: HashMap<String, (u64, String)>,
+    /// The YAML of the last save, until its reply or until the drawer loads another text.
+    pub(super) sent_yaml: Option<String>,
     pub approval_cel_edit: TextEdit,
     pub check_edit: TextEdit,
     pub priority_edit: TextEdit,
@@ -255,6 +257,7 @@ impl Default for LoopsUiState {
             prompt_edit: TextEdit::default(),
             yaml_edit: TextEdit::default(),
             saved_yaml: HashMap::new(),
+            sent_yaml: None,
             approval_cel_edit: TextEdit::default(),
             check_edit: TextEdit::default(),
             priority_edit: TextEdit::default(),
@@ -315,6 +318,7 @@ impl LoopsUiState {
         self.stored_labels.clear();
         self.stored_loops.clear();
         self.saved_yaml.clear();
+        self.sent_yaml = None;
         self.entities_hydrated = false;
         self.loading_entities = true;
         self.saving = false;
@@ -364,10 +368,7 @@ impl LoopsUiState {
         self.entities_hydrated = true;
         self.sync_from_configuration(config);
 
-        let was_viewed = self.shows_viewed_yaml();
         self.access = LoopsAccess::of(project_entity.as_ref());
-        // YAML that the member only read follows the new revision, and isn't an unsaved edit.
-        let viewed_yaml = was_viewed || self.shows_viewed_yaml();
         if let Some(proj_ent) = project_entity {
             if let Some(lanes) = read_lanes(&proj_ent.value) {
                 self.stored_lanes = lanes;
@@ -375,6 +376,7 @@ impl LoopsUiState {
             self.stored_project = Some(StoredEntity::from(proj_ent));
         }
 
+        let had_yaml_edits = self.has_yaml_edits();
         let mut next_loops = BTreeMap::new();
         for ent in loop_entities {
             let id = ent.key.identifier.clone();
@@ -399,6 +401,7 @@ impl LoopsUiState {
         self.stored_loops = next_loops;
 
         if let Some(open_id) = self.drawer_loop.clone() {
+            let unedited_yaml = !had_yaml_edits && !self.stores_sent_yaml(&open_id);
             if !self.stored_loops.contains_key(&open_id) {
                 self.drawer_loop = None;
                 self.writing_sheet_open = false;
@@ -409,10 +412,10 @@ impl LoopsUiState {
                     self.selected = None;
                 }
             } else if self.drafts.loops.contains_key(&open_id) {
-                if viewed_yaml {
+                if unedited_yaml {
                     self.sync_yaml_buffer(&open_id);
                 }
-            } else if viewed_yaml || !self.is_yaml_dirty() {
+            } else if unedited_yaml || !self.is_yaml_dirty() {
                 self.sync_drawer_buffers(&open_id);
             }
         }
