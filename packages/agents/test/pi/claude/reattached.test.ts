@@ -272,7 +272,8 @@ it.effect("waits for a restored steer that a result counts as queued", () =>
       const old = { ...answered("Old answer"), queued_turn_count: 1 };
       yield* Queue.offerAll(output, [state("running"), old, state("idle"), tasks()]);
       yield* untilLogged(logs, "Session reported its background work");
-      yield* TestClock.adjust("1 day");
+      // usine sends a retained process a heartbeat every second, so a longer wait runs slowly.
+      yield* TestClock.adjust(BACKGROUND_TURN_GRACE);
       assert.isUndefined(result.pollUnsafe(), "the queued steer starts a turn");
       yield* Queue.offerAll(output, [
         assistant("Checking"),
