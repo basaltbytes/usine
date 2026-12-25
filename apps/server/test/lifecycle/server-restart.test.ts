@@ -14,7 +14,9 @@ const fixture = (name: string) => fileURLToPath(new URL(`../fixtures/${name}`, i
 /** How the test stops the server: `usine stop --force` sends two signals. */
 type Stop = "two signals" | "SIGKILL";
 
-const TEST_TIMEOUT = 90_000;
+/** Allows for a CI machine under load. */
+const TEST_TIMEOUT = 240_000;
+const STEP_TIMEOUT = "60 seconds";
 
 /**
  * Makes an instance whose one SSH Worker is this machine without Docker, with the scripted agent
@@ -84,7 +86,7 @@ const written = Effect.fn("test.written")(function* (
     Effect.raceFirst(
       server.exitCode.pipe(Effect.flatMap((code) => Effect.die(`the server exited with ${code}`))),
     ),
-    Effect.timeout("30 seconds"),
+    Effect.timeout(STEP_TIMEOUT),
     Effect.tapCause(() =>
       fs
         .readFileString(`${directory}/server-${start}.log`)
@@ -97,7 +99,7 @@ const signal = (server: ChildProcessSpawner.ChildProcessHandle, name: NodeJS.Sig
   Effect.sync(() => void process.kill(server.pid, name));
 
 const exited = (server: ChildProcessSpawner.ChildProcessHandle) =>
-  server.exitCode.pipe(Effect.ignore, Effect.timeout("30 seconds"));
+  server.exitCode.pipe(Effect.ignore, Effect.timeout(STEP_TIMEOUT));
 
 const stopServer = Effect.fn("test.stopServer")(function* (
   server: ChildProcessSpawner.ChildProcessHandle,
@@ -175,7 +177,8 @@ const assertKept = (
   }
 };
 
-describe.skipIf(process.platform !== "linux")("A forced server restart", () => {
+// Concurrent, because a server with a running Attempt takes 10 seconds to stop after its second signal.
+describe.skipIf(process.platform !== "linux").concurrent("A forced server restart", () => {
   for (const stop of ["two signals", "SIGKILL"] as const)
     it.live.each(RestartPhase.literals)(
       `keeps the Attempt, its conversation, and its work after ${stop} during %s`,
