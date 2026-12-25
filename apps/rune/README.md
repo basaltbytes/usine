@@ -86,7 +86,7 @@ The board supports GitHub issue creation in a project repository, with optional 
 
 ## Live updates
 
-The runtime combines change notices and limits how often each read starts. Run transcripts and active conversations update at most every 250 ms, board and task views every second, and statistics every 10 seconds. While the window is hidden, the runtime keeps attention and unread counts up to date, reads the desk at most every 10 seconds for the menu of the icon, and queues one refresh per affected view. See [Live updates](../docs/src/content/docs/guides/use-the-desktop-app.md#live-updates).
+The runtime combines change notices and limits how often each read starts. Run transcripts and active conversations update at most every 250 ms, board and task views every second, and statistics every 10 seconds. While the window is hidden, the runtime keeps attention and unread counts up to date, reads the desk for the menu of the icon, and queues one refresh per affected view. Change notices start a read of the desk at most every 10 seconds; a write, such as an approval, reads it at once. See [Live updates](../docs/src/content/docs/guides/use-the-desktop-app.md#live-updates).
 
 ## Architecture
 
