@@ -5,6 +5,10 @@ use std::path::Path;
 
 use usine_rune::trial::try_files;
 
+/// Too deep for the stack of a trial in every build. In an optimized one, a level of the cheapest
+/// form here takes about 80 bytes.
+const LEVELS: usize = 50_000;
+
 fn try_code(files: &[(&str, &str)]) -> Result<(), String> {
     let files = files.iter().map(|(path, text)| (*path, *text));
     let files: BTreeMap<String, String> =
@@ -17,7 +21,6 @@ fn try_code(files: &[(&str, &str)]) -> Result<(), String> {
 /// a line feed, and two have none.
 #[test]
 fn code_that_nests_too_deeply_only_ends_its_trial() {
-    const LEVELS: usize = 5_000;
     let nested = format!("{}1{}", "(".repeat(LEVELS), ")".repeat(LEVELS));
     let regex = format!("const p = /[']/; const a = {nested}; const b = 'ok';");
     let carriage_return = format!("// generated\rconst a = {nested};");
@@ -34,7 +37,9 @@ fn code_that_nests_too_deeply_only_ends_its_trial() {
         ("init.jsx", tags),
     ] {
         let tried = try_code(&[(file, &code)]);
-        assert_eq!(tried, Err(format!("{file} nests its code too deeply")));
+        let start: String = code.chars().take(40).collect();
+        let refused = Err(format!("{file} nests its code too deeply"));
+        assert_eq!(tried, refused, "{start}");
     }
 }
 
@@ -51,7 +56,7 @@ fn a_trial_refuses_only_the_file_that_nests_too_deeply() {
     );
     assert_eq!(try_code(&[("init.ts", wrong)]), Ok(()));
 
-    let deep = format!("export const a = {};", "[".repeat(5_000));
+    let deep = format!("export const a = {};", "[".repeat(LEVELS));
     let files = [
         ("init.ts", runs),
         ("lib/deep.ts", &deep),

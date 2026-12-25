@@ -20,7 +20,7 @@ use usine_rune_core::plugins::ScriptCode;
 const TRIAL_FLAG: &str = "--try-script";
 
 /// The stack for one file. The app compiles on threads with 2 MiB or more, so what fits here fits
-/// there. A level needs up to 2.5 KiB.
+/// there. A level needs up to 3 KiB, and less than 1 KiB in an optimized build.
 const STACK: usize = 1 << 20;
 /// How long all files together can take.
 const LONGEST: Duration = Duration::from_secs(10);
