@@ -117,6 +117,8 @@ pub struct AppState {
     pub theme: UsineTheme,
     pub cmd_tx: Option<UnboundedSender<AppCommand>>,
     pub avatar_cache: Option<ImageCache>,
+    /// Images whose decode [`AppState::poll_decodes`] hasn't reported yet.
+    pub(super) decoding: Vec<Image>,
     pub owner_avatars: HashMap<String, OwnerAvatarEntry>,
     pub server: ServerSnapshot,
     pub logs: Vec<LogLine>,

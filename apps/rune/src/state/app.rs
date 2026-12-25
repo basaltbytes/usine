@@ -1,5 +1,5 @@
 use crate::ui::shell::inspector::Inspector;
-use rune::{ImageCache, Pixels, TextEdit, Tx};
+use rune::{Image, ImageCache, Pixels, TextEdit, Tx};
 use rune_kit::ToastStack;
 use rune_kit::diff::DiffState;
 use rune_kit::shell::PaneState;
@@ -33,6 +33,7 @@ impl AppState {
             theme: UsineTheme::mocha(),
             cmd_tx,
             avatar_cache: None,
+            decoding: Vec::new(),
             owner_avatars: HashMap::new(),
             server: ServerSnapshot::idle(instance_dir),
             logs: Vec::new(),
@@ -601,20 +602,41 @@ impl AppState {
                 _ => None,
             })
             .collect();
-        for (key, bytes) in buffered {
-            let img = cache.load_scaled(bytes, 24.0, 2.0);
-            self.owner_avatars.insert(key, OwnerAvatarEntry::Ready(img));
-        }
         self.avatar_cache = Some(cache);
+        for (key, bytes) in buffered {
+            self.decode_owner_avatar(key, bytes);
+        }
+    }
+
+    /// Starts decoding `bytes` to fit `points` at 2x, or returns `None` before
+    /// `init_avatar_cache`.
+    pub(super) fn decode_image(&mut self, bytes: Vec<u8>, points: f32) -> Option<Image> {
+        let image = self.avatar_cache.as_ref()?.load_scaled(bytes, points, 2.0);
+        self.decoding.push(image.clone());
+        Some(image)
+    }
+
+    /// Returns whether an image finished decoding since the last call. Rune's waker runs only
+    /// `poll`, so the view draws a decoded image once `poll` reports it.
+    pub fn poll_decodes(&mut self) -> bool {
+        let pending = self.decoding.len();
+        self.decoding.retain(|image| !image.is_ready());
+        self.decoding.len() < pending
+    }
+
+    fn decode_owner_avatar(&mut self, key: String, bytes: Vec<u8>) {
+        if let Some(image) = self.decode_image(bytes, 24.0) {
+            self.owner_avatars
+                .insert(key, OwnerAvatarEntry::Ready(image));
+        }
     }
 
     pub(super) fn on_owner_avatar_loaded(&mut self, owner: &str, bytes: Vec<u8>) {
         let key = owner.to_ascii_lowercase();
         if bytes.is_empty() {
             self.owner_avatars.remove(&key);
-        } else if let Some(cache) = self.avatar_cache.as_ref() {
-            let img = cache.load_scaled(bytes, 24.0, 2.0);
-            self.owner_avatars.insert(key, OwnerAvatarEntry::Ready(img));
+        } else if self.avatar_cache.is_some() {
+            self.decode_owner_avatar(key, bytes);
         } else {
             // Buffer raw bytes until `init_avatar_cache` initializes `ImageCache` so the
             // entry never stays permanently stuck in `OwnerAvatarEntry::Pending`.
