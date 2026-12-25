@@ -1,7 +1,9 @@
 //! What the operator reviews now: the diff on screen, and who can receive comments on it.
 
 use rune_kit::diff::DiffState;
-use usine_rune_core::api::types::{FileChangesScope, FileChangesView, RunSummaryView};
+use usine_rune_core::api::types::{
+    FileChangesScope, FileChangesView, RunSummaryView, TaskItemView,
+};
 use usine_rune_core::config::{Destination, ReviewKey};
 
 use crate::state::{AppState, TaskTab};
@@ -10,7 +12,7 @@ use crate::ui::task_detail::{files, resolve_active_tab};
 
 /// The loaded diff in the **Files** tab.
 pub struct ShownDiff<'a> {
-    pub key: ReviewKey,
+    pub pull: u64,
     pub scope: FileChangesScope,
     pub changes: &'a FileChangesView,
     pub diff: &'a DiffState,
@@ -49,19 +51,23 @@ pub fn destination_target(destination: &Destination) -> &str {
 
 impl AppState {
     /// The pull request whose changes the **Files** tab shows, also while they load.
-    pub fn pull_on_screen(&self) -> Option<ReviewKey> {
+    pub(super) fn files_on_screen(&self) -> Option<&TaskItemView> {
         let state = self.active_task.as_ref()?;
         let task = state.task.as_ref()?;
         if resolve_active_tab(task, state.active_tab) != TaskTab::Files {
             return None;
         }
-        self.review_key(files::shown_pull(task, state)?.number)
+        files::shown_pull(task, state)
+    }
+
+    /// Where the comments on the pull request on screen are, once the app knows whose they are.
+    pub fn pull_on_screen(&self) -> Option<ReviewKey> {
+        self.review_key(self.files_on_screen()?.number)
     }
 
     pub fn diff_on_screen(&self) -> Option<ShownDiff<'_>> {
-        let key = self.pull_on_screen()?;
+        let pull = self.files_on_screen()?;
         let state = self.active_task.as_ref()?;
-        let pull = files::shown_pull(state.task.as_ref()?, state)?;
         let (scope, base, head) =
             files::resolve_pr_compare(state, pull.number, pull.pull_request.as_ref()?);
         let cache = state.pr_files.get(&(pull.number, scope, base, head))?;
@@ -69,7 +75,7 @@ impl AppState {
             return None;
         }
         Some(ShownDiff {
-            key,
+            pull: pull.number,
             scope,
             changes: cache.data.as_ref()?,
             diff: state.pr_diff_states.get(&pull.number)?,
@@ -86,6 +92,9 @@ impl AppState {
 
     /// Who can receive a comment now. Nothing else decides this.
     pub fn diff_destinations(&self) -> Vec<Destination> {
+        if self.diff_comments.author.is_none() {
+            return Vec::new();
+        }
         let supervisor = self
             .can_ask_about_lines()
             .then_some(Destination::Supervisor);
@@ -112,7 +121,10 @@ impl AppState {
             .comments_on_screen()
             .and_then(|review| review.draft.as_ref())
             .map(|draft| &draft.destination);
-        if let Some(destination) = open.or_else(|| self.last_destination(&key)).filter(usable) {
+        if let Some(destination) = open
+            .or_else(|| self.last_destination(&key.task))
+            .filter(usable)
+        {
             return Some(destination.clone());
         }
         let task = self.active_task.as_ref()?.task.as_ref()?;
@@ -131,7 +143,7 @@ impl AppState {
     }
 
     /// Why comments to a run can't go out, once it stopped or stopped taking messages.
-    pub fn destination_problem(&self, destination: &Destination) -> Option<String> {
+    pub(super) fn destination_problem(&self, destination: &Destination) -> Option<String> {
         let Destination::Run { id, name } = destination else {
             return None;
         };

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use url::{Origin, Url};
 use uuid::Uuid;
 
-use super::{PersistedConfig, display_origin_host, normalize_path};
+use super::{InstanceRef, PersistedConfig, display_origin_host, normalize_path};
 
 /// Connection target stored inside a [`SavedConnection`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,6 +114,14 @@ impl SavedConnection {
         match &self.kind {
             ConnectionKind::Local { instance_dir } => Some(instance_dir.as_path()),
             ConnectionKind::Remote { .. } => None,
+        }
+    }
+
+    /// Returns the instance that this entry targets, whatever its ID.
+    pub fn instance(&self) -> Option<InstanceRef> {
+        match &self.kind {
+            ConnectionKind::Local { instance_dir } => InstanceRef::local(instance_dir),
+            ConnectionKind::Remote { origin, .. } => InstanceRef::remote(origin),
         }
     }
 

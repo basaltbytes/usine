@@ -1,6 +1,6 @@
 use super::*;
 use crate::api::types::AttentionRef;
-use crate::commands::{AttentionTarget, ConversationCreateOrigin};
+use crate::commands::{AttentionTarget, ConversationCreateOrigin, ReviewOutcome};
 
 fn mutation_family(command: &AppCommand) -> &'static str {
     match command {
@@ -190,7 +190,7 @@ impl RuntimeActor {
                 } => {
                     self.sink.emit(BackendEvent::TaskReviewSent {
                         request,
-                        result: Err("Local server is not running".into()),
+                        outcome: ReviewOutcome::Refused("Local server is not running".into()),
                     });
                 }
                 AppCommand::Intervene {

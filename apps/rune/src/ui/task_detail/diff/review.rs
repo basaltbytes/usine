@@ -8,11 +8,11 @@ use usine_rune_core::conversations::waiting_for_computer_label;
 use uuid::Uuid;
 
 use super::comment_list;
-use super::comments::{self, Reviewing, destination_icon, destination_label};
+use super::comments::{self, destination_icon, destination_label};
 use crate::commands::diff::{COMMENT_INPUT, leave_box};
 use crate::commands::{CommandId, before_fields, ids};
 use crate::state::review::{
-    COMMENT_BOX, COMMENT_ROW, DELETED_ROW, Note, destination_name, destination_target,
+    COMMENT_BOX, COMMENT_ROW, DELETED_ROW, Note, ReviewPlan, destination_name, destination_target,
 };
 use crate::state::{AppState, TaskState, relative_time};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
@@ -25,14 +25,9 @@ pub(super) const BAND_H: f32 = 34.0;
 pub(super) const GUTTER: f32 = 12.0;
 
 /// What stands under a line for an annotation of the diff.
-pub(super) fn annotation(
-    state: &AppState,
-    id: &str,
-    reviewing: &Reviewing,
-    theme: &UsineTheme,
-) -> El {
+pub(super) fn annotation(state: &AppState, id: &str, plan: &ReviewPlan, theme: &UsineTheme) -> El {
     if id == COMMENT_BOX {
-        return comment_box(state, reviewing, theme);
+        return comment_box(state, plan, theme);
     }
     if id == DELETED_ROW {
         return comments::deleted_row(theme);
@@ -41,7 +36,7 @@ pub(super) fn annotation(
         let review = state.comments_on_screen();
         let comment = Uuid::parse_str(id).ok();
         return match review.zip(comment).and_then(|(review, id)| review.get(id)) {
-            Some(comment) => comments::comment_row(comment, reviewing, theme),
+            Some(comment) => comments::comment_row(comment, plan, theme),
             None => col(),
         };
     }
@@ -121,7 +116,7 @@ fn command_button(
 }
 
 /// The box in which the operator writes a comment.
-pub(super) fn comment_box(state: &AppState, reviewing: &Reviewing, theme: &UsineTheme) -> El {
+pub(super) fn comment_box(state: &AppState, plan: &ReviewPlan, theme: &UsineTheme) -> El {
     let review = state.comments_on_screen();
     let Some((review, draft)) = review.and_then(|r| Some((r, r.draft.as_ref()?))) else {
         return col();
@@ -174,12 +169,7 @@ pub(super) fn comment_box(state: &AppState, reviewing: &Reviewing, theme: &Usine
                 .w_full()
                 .center_y()
                 .gap(8.0)
-                .child(destination_button(
-                    state,
-                    &draft.destination,
-                    reviewing,
-                    theme,
-                ))
+                .child(destination_button(state, &draft.destination, plan, theme))
                 .child(el().grow(1.0))
                 .child(
                     command_button(
@@ -211,12 +201,12 @@ const DESTINATIONS: &str = "review-destination";
 fn destination_button(
     state: &AppState,
     current: &Destination,
-    reviewing: &Reviewing,
+    plan: &ReviewPlan,
     theme: &UsineTheme,
 ) -> El {
     let name = destination_name(current);
     let label = format!("Send to {name}");
-    let choice = reviewing.destinations.iter().any(|other| other != current);
+    let choice = plan.destinations.iter().any(|other| other != current);
     if !choice {
         return row()
             .key(DESTINATIONS)
@@ -242,7 +232,12 @@ fn destination_button(
         .shrink_by(0.0)
 }
 
-fn mount_destinations(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
+fn mount_destinations(
+    state: &AppState,
+    plan: &ReviewPlan,
+    theme: &UsineTheme,
+    overlays: &mut Vec<El>,
+) {
     if !state.diff_comments.destinations_open {
         return;
     }
@@ -253,16 +248,15 @@ fn mount_destinations(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<E
         .placement(Placement::TopStart)
         .open(true)
         .on_close_tx(|s: &mut AppState, _| s.diff_comments.destinations_open = false);
-    let destinations = state.diff_destinations();
-    destinations
-        .into_iter()
+    plan.destinations
+        .iter()
         .fold(menu, |menu, destination| {
-            let call = ids::DIFF_COMMENT.on(destination_target(&destination));
+            let call = ids::DIFF_COMMENT.on(destination_target(destination));
             menu.item(
-                MenuItem::new(destination_name(&destination))
-                    .key(destination_target(&destination))
-                    .icon(destination_icon(&destination))
-                    .checked(destination == draft.destination)
+                MenuItem::new(destination_name(destination))
+                    .key(destination_target(destination))
+                    .icon(destination_icon(destination))
+                    .checked(*destination == draft.destination)
                     .on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
                         s.diff_comments.destinations_open = false;
                         s.select_box_lines();
@@ -282,11 +276,12 @@ fn close(s: &mut AppState) {
 /// Mounts what is open over the diff: a note, the list of comments, or the menu of the box.
 pub(in crate::ui::task_detail) fn mount(
     state: &AppState,
+    plan: &ReviewPlan,
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) {
-    comment_list::mount(state, theme, overlays);
-    mount_destinations(state, theme, overlays);
+    comment_list::mount(state, plan, theme, overlays);
+    mount_destinations(state, plan, theme, overlays);
     let Some(TaskState { review, .. }) = &state.active_task else {
         return;
     };

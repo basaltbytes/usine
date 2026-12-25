@@ -39,7 +39,7 @@ On **Files**, select line numbers and choose **+** to [comment on a diff](../doc
 - `task-files-comments-failed` and `task-files-comments-sent`: what a send leaves in the diff
 - `task-files-note` and `task-files-note-popover`: the status and the answer of the supervisor
 
-The app saves unsent comments in `review-comments.json` in its data directory.
+The app saves unsent comments in `review-comments.json` in its data directory, for each instance and member. It renames a file that it can't load to `review-comments.json.bad` before it saves again.
 
 Use the `task-walkthrough`, `run-tools`, and `history` scenes to inspect syntax highlighting in code excerpts and diffs. The walkthrough caches syntax colors and word backgrounds for both **Unified** and **Split** views.
 

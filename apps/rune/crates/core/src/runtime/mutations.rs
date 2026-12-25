@@ -10,7 +10,8 @@ use crate::api::types::{
     EditAndRetryRequest, RunAgainResult, SetupIdentityOutcome, UpgradeRequest,
 };
 use crate::commands::{
-    AppCommand, AttentionTarget, BackendEvent, ConfigurationWriteError, RunActionKind,
+    AppCommand, AttentionTarget, BackendEvent, ConfigurationWriteError, ReviewOutcome,
+    RunActionKind,
 };
 use crate::flow::{execute_flow_saves, new_save_id, summarize_save_results};
 use crate::runtime::fetch::{ActiveView, FetchCtx, InternalEvent};
@@ -698,14 +699,20 @@ impl FetchCtx {
     /// Answers comments on diff lines. The rows of the comments show the outcome, so it has no
     /// `ActionFinished`, which would show a toast.
     fn finish_review(&self, request: u64, result: Result<(), ApiError>) {
-        if let Err(err) = &result {
-            self.observe_api_error(err);
-            warn!(request, error = %err, "Failed to send comments on diff lines");
-        }
-        self.emit(BackendEvent::TaskReviewSent {
-            request,
-            result: result.map_err(|err| err.to_string()),
-        });
+        let outcome = match result {
+            Ok(()) => ReviewOutcome::Accepted,
+            Err(err) => {
+                self.observe_api_error(&err);
+                let unconfirmed = err.leaves_request_in_doubt();
+                warn!(request, unconfirmed, error = %err, "Failed to send comments on diff lines");
+                if unconfirmed {
+                    ReviewOutcome::Unconfirmed(err.to_string())
+                } else {
+                    ReviewOutcome::Refused(err.to_string())
+                }
+            }
+        };
+        self.emit(BackendEvent::TaskReviewSent { request, outcome });
     }
 
     pub(super) fn finish_action(&self, label: &str, result: Result<(), ApiError>) {

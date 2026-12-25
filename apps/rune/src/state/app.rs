@@ -189,8 +189,7 @@ impl AppState {
     /// Clears all instance-scoped UI state when switching to a different instance directory or
     /// connection target.
     pub fn reset_instance_state(&mut self) {
-        self.interrupt_comments();
-        self.leave_comments();
+        self.identify_author(None);
         self.logs.clear();
         self.log_base_seq = 0;
         self.sse_live = false;

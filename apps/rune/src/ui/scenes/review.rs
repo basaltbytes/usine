@@ -11,6 +11,9 @@ use super::{AppState, detail::files_at, sample_run_summary};
 
 const HEAD: &str = "a91f4c82d1b20e31";
 
+/// The member who writes the comments.
+pub(crate) const MEMBER: u64 = 1;
+
 const TIME: &str = "2026-12-08T21:27:00Z";
 const QUESTION: &str = "Why do we sort the events before removing duplicates?";
 const ANSWER: &str = "The two batches can overlap. Sorting by **sequence and attempt ID** puts duplicates next to each other so that `dedup_by` can remove them.";
@@ -34,9 +37,11 @@ fn run_144() -> Destination {
     }
 }
 
-/// The loaded diff, a supervisor that is ready, and a run that works on the task.
+/// The loaded diff, a member who signed in, a supervisor that is ready, and a run that works on
+/// the task.
 pub(crate) fn files(state: &mut AppState) {
     files_at(state, HEAD);
+    state.identify_author(Some(MEMBER));
     state.conversation_status = Some(ConversationStatusView {
         state: "ready".into(),
         reason: None,
@@ -133,9 +138,7 @@ pub(super) fn comments_mixed(state: &mut AppState) {
 
 pub(super) fn comments_list(state: &mut AppState) {
     comments_mixed(state);
-    push(state, |patch| {
-        patch.replace("extend(incoming)", "extend(new)")
-    });
+    push(state, |patch| patch.replace("dedup_by(", "dedup_by_key("));
     comment(
         state,
         (REDUCER, 114, 114),
@@ -226,7 +229,7 @@ pub(crate) fn conversation(body: &str) -> ConversationView {
             id: "turn-1".into(),
             conversation: "review-142".into(),
             member: AuthMember {
-                id: 1,
+                id: MEMBER,
                 login: "operator".into(),
             },
             message: 1,

@@ -15,7 +15,9 @@ use crate::commands::{
     AppCommand, BackendEvent, ConfigSection, ConfigurationWriteError, EventSink, ServerPhase,
     ServerSnapshot, TaskKey, TaskValidator,
 };
-use crate::config::{ConfigFile, DesktopPaths, LaunchOptions, resolve_instance_dir};
+use crate::config::{
+    ConfigFile, DesktopPaths, LaunchOptions, ReviewCommentsFile, resolve_instance_dir,
+};
 use crate::keychain::SecretStore;
 use crate::runtime::ActorStartConfig;
 use crate::runtime::browser_auth::PendingBrowserAuth;
@@ -201,6 +203,7 @@ pub(super) struct RuntimeActor {
     pub(super) last_setup_tag: Option<String>,
     pub(super) pending_loop_checks: HashMap<String, JoinHandle<()>>,
     pub(super) review_saves: ReviewSaveQueue,
+    pub(super) review_comments: ReviewCommentsFile,
     pub(super) refreshes: RefreshCoordinator,
     pending_sse_plan: refresh::RefreshBatch,
     pub(super) sse_flush_deadline: Option<tokio::time::Instant>,
@@ -256,6 +259,7 @@ pub(crate) async fn run_actor(
 
     let setup_poll_interval = config.setup_poll_interval;
     let mut actor = RuntimeActor {
+        review_comments: ReviewCommentsFile::new(&paths.data_dir),
         options: config.options,
         paths,
         config: saved,

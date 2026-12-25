@@ -13,6 +13,8 @@ use crate::api::types::{
     ReloadPreflightCause,
 };
 
+use crate::config::InstanceRef;
+
 pub use app_command::AppCommand;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -140,6 +142,14 @@ pub struct ServerSnapshot {
 }
 
 impl ServerSnapshot {
+    /// The instance that it describes, whether or not a saved connection has it.
+    pub fn instance(&self) -> Option<InstanceRef> {
+        match &self.remote_origin {
+            Some(_) => InstanceRef::remote(self.url.as_deref()?),
+            None => InstanceRef::local(&self.instance_dir),
+        }
+    }
+
     pub fn idle(instance_dir: PathBuf) -> Self {
         Self {
             phase: ServerPhase::Idle,
@@ -155,6 +165,16 @@ impl ServerSnapshot {
             member_login: None,
         }
     }
+}
+
+/// What came of a message with comments on diff lines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReviewOutcome {
+    Accepted,
+    /// The server doesn't have it, for this reason.
+    Refused(String),
+    /// The server can have it: its answer didn't arrive, for this reason.
+    Unconfirmed(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

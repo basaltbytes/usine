@@ -9,10 +9,10 @@ use std::rc::Rc;
 
 use crate::commands::diff::viewport as viewport_key;
 use crate::commands::ids;
+use crate::state::review::ReviewPlan;
 use crate::state::{AppState, TaskState};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::compact_empty_state;
-use comments::Reviewing;
 use header::render_file_header;
 use rune::{Color, Cursor, El, KeyEvent, Tx, col, icon, row, text};
 use rune_kit::diff::{
@@ -220,6 +220,7 @@ pub fn file_changes_view(
     pull_number: u64,
     scope: FileChangesScope,
     task_state: &TaskState,
+    plan: Rc<ReviewPlan>,
     theme: &UsineTheme,
 ) -> El {
     let total_files = changes.files.len();
@@ -251,7 +252,6 @@ pub fn file_changes_view(
         .map(DiffState::wrap)
         .unwrap_or(task_state.diff_wrap);
 
-    let reviewing = Rc::new(Reviewing::new(state));
     let mode_segmented = render_mode_segmented(pull_number, active_mode, theme);
     let wrap_toggle = render_wrap_toggle(pull_number, active_wrap, theme);
 
@@ -348,7 +348,7 @@ pub fn file_changes_view(
                                 .key(format!("diff-collapse-all-{pull_number}")),
                         ),
                 )
-                .children(comment_list::buttons(state, &reviewing, theme)),
+                .children(comment_list::buttons(state, &plan, theme)),
         );
 
     let mut stack = col()
@@ -394,7 +394,7 @@ pub fn file_changes_view(
         changes.base.clone(),
         changes.head.clone(),
     );
-    let can_comment = !reviewing.destinations.is_empty();
+    let can_comment = !plan.destinations.is_empty();
     let repo_owned = repository.to_owned();
     let header_theme = theme.clone();
     let review_theme = theme.clone();
@@ -436,9 +436,7 @@ pub fn file_changes_view(
             &header_theme,
         )
     })
-    .annotation(move |s, annotation| {
-        review::annotation(s, &annotation.id, &reviewing, &review_theme)
-    })
+    .annotation(move |s, annotation| review::annotation(s, &annotation.id, &plan, &review_theme))
     .on_select(move |_, _, tx| tx.focus(viewport_key(pull_number), false));
     let diff_view = if can_comment {
         diff_view.on_comment(move |s: &mut AppState, range, tx| {

@@ -1,6 +1,8 @@
 //! `Files` tab: PR switcher (when a task has multiple PRs), compare range picker
 //! (`Whole pull request` vs individual attempt commit ranges), and virtualized `DiffView`.
 
+use std::rc::Rc;
+
 use rune::{Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{
@@ -8,6 +10,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::AppCommand;
 
+use crate::state::review::ReviewPlan;
 use crate::state::{AppState, PrCompareChoice, TaskState};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Callout, Pill, empty_state, item_mark_el, tone_pill};
@@ -121,6 +124,7 @@ pub fn view(
     task: &TaskView,
     task_state: &TaskState,
     project_id: &str,
+    plan: Rc<ReviewPlan>,
     theme: &UsineTheme,
 ) -> El {
     let prs: Vec<&TaskItemView> = task
@@ -307,6 +311,7 @@ pub fn view(
                             pr_num,
                             active_scope,
                             task_state,
+                            plan,
                             theme,
                         )
                     } else {

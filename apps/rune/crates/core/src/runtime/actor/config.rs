@@ -12,7 +12,7 @@ use crate::runtime::connections::ActiveTarget;
 impl RuntimeActor {
     /// Emits what the app starts from, with the comments that the operator hasn't sent.
     pub(super) fn emit_saved_state(&mut self) {
-        match ReviewComments::load(&self.paths.data_dir) {
+        match self.review_comments.load() {
             Ok(comments) => self.emit_preferences(Some(comments)),
             Err(error) => {
                 warn!(%error, "Can't read the comments on diff lines");
@@ -23,8 +23,8 @@ impl RuntimeActor {
         }
     }
 
-    pub(super) fn save_review_comments(&self, comments: &ReviewComments) {
-        let result = comments.save(&self.paths.data_dir);
+    pub(super) fn save_review_comments(&mut self, comments: &ReviewComments) {
+        let result = self.review_comments.save(comments);
         if let Err(error) = &result {
             warn!(%error, "Failed to save the comments on diff lines");
         }

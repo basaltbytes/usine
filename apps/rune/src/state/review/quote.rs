@@ -1,8 +1,6 @@
 use rune_kit::diff::{DiffState, LineRange, LineRef, Side};
 use rune_kit::syntax::lang_for_path;
-
-/// The characters of the commit that a message shows.
-const SHORT_COMMIT: usize = 12;
+use usine_rune_core::config::{LinesProblem, MAX_QUOTED_LINES, SHORT_COMMIT};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Selection {
@@ -70,10 +68,21 @@ impl Selection {
     }
 }
 
+/// Selected lines that can't have a comment.
 #[derive(Debug)]
 pub struct SelectionProblem {
     pub range: Selection,
-    pub message: &'static str,
+    pub problem: LinesProblem,
+}
+
+impl SelectionProblem {
+    pub fn message(&self) -> &'static str {
+        match self.problem {
+            LinesProblem::TooMany => "Select 200 lines or fewer.",
+            LinesProblem::Gap => "Select a range without gaps in the diff.",
+            LinesProblem::UnknownCommit => "The commit for these lines is unavailable.",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -97,26 +106,20 @@ impl Quote {
         range: Selection,
         head: &str,
     ) -> Result<Self, SelectionProblem> {
-        if range.to - range.from >= 200 {
-            return Err(SelectionProblem {
-                range,
-                message: "Select 200 lines or fewer.",
-            });
+        if range.to - range.from >= MAX_QUOTED_LINES {
+            let problem = LinesProblem::TooMany;
+            return Err(SelectionProblem { range, problem });
         }
         let Some(lines) = (range.from..=range.to)
             .map(|line| diff.line_text(file, LineRef::new(range.side, line)))
             .collect::<Option<Vec<_>>>()
         else {
-            return Err(SelectionProblem {
-                range,
-                message: "Select a range without gaps in the diff.",
-            });
+            let problem = LinesProblem::Gap;
+            return Err(SelectionProblem { range, problem });
         };
         if head.chars().count() < SHORT_COMMIT {
-            return Err(SelectionProblem {
-                range,
-                message: "The commit for these lines is unavailable.",
-            });
+            let problem = LinesProblem::UnknownCommit;
+            return Err(SelectionProblem { range, problem });
         }
         Ok(Self {
             range,
@@ -258,7 +261,7 @@ impl Quote {
         if path.is_empty()
             || from == 0
             || from > to
-            || to - from >= 200
+            || to - from >= MAX_QUOTED_LINES
             || commit.chars().count() != SHORT_COMMIT
         {
             return None;

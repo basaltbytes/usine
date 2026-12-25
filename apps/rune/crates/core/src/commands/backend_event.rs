@@ -24,7 +24,7 @@ use crate::walkthrough::WalkthroughReviewState;
 
 use super::{
     BrowserAuthState, ConfigurationEntityProbe, ConfigurationWriteError, ConversationCreateOrigin,
-    LogLine, ReadError, ServerSnapshot, SetupManifestState, TaskKey, TokenView,
+    LogLine, ReadError, ReviewOutcome, ServerSnapshot, SetupManifestState, TaskKey, TokenView,
 };
 
 /// Asynchronous updates pushed from the Tokio actor into Rune UI state via `AppHandle::update`.
@@ -272,7 +272,7 @@ pub enum BackendEvent {
     },
     TaskReviewSent {
         request: u64,
-        result: Result<(), String>,
+        outcome: ReviewOutcome,
     },
     ConversationCreated {
         conversation: ConversationView,

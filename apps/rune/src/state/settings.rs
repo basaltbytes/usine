@@ -568,7 +568,7 @@ impl AppState {
                 if self.renaming_connection_id.as_deref() == Some(id.as_str()) {
                     self.renaming_connection_id = None;
                 }
-                self.removing_connection(id.clone());
+                self.removing_connection(&id);
                 self.send(AppCommand::RemoveConnection { id });
             }
         }

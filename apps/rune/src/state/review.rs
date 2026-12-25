@@ -1,7 +1,9 @@
 //! Comments on the lines of a task's pull request diffs, and the answers to them.
 
 pub mod comments;
+mod plan;
 mod quote;
+mod saved;
 mod screen;
 mod send;
 
@@ -16,9 +18,9 @@ use uuid::Uuid;
 
 use super::{AppState, TaskState, TaskTab};
 use comments::PullComments;
+pub use plan::ReviewPlan;
 pub use quote::{Quote, SelectionProblem};
 pub use screen::{ShownDiff, destination_name, destination_target};
-pub use send::Outgoing;
 
 /// The keys of the rows under the lines of a diff.
 pub const COMMENT_BOX: &str = "review-comment-box";
@@ -44,6 +46,8 @@ pub struct Note {
     pub id: NoteId,
     pub quote: Quote,
     pub question: String,
+    /// The ID of the member who wrote it.
+    pub author: u64,
     pub time: String,
     pub turn: String,
     pub state: TurnStateView,
@@ -76,6 +80,7 @@ fn notes(view: &ConversationView) -> Vec<Note> {
                 id: NoteId { sequence, index },
                 quote,
                 question: question.into(),
+                author: turn.member.id,
                 time: m.created_at.clone(),
                 turn: m.turn.clone(),
                 state: turn.parsed_state(),
@@ -118,7 +123,7 @@ impl Draft {
     /// Why its lines can't have a comment.
     pub fn problem(&self) -> Option<&'static str> {
         match &self.target {
-            DraftTarget::Lines(Err(problem)) => Some(problem.message),
+            DraftTarget::Lines(Err(problem)) => Some(problem.message()),
             _ => None,
         }
     }
@@ -260,7 +265,7 @@ impl AppState {
     /// Closes one thing over or in the diff for a press on Escape: a note, the list of comments,
     /// or a box, unless that loses text.
     pub fn dismiss_review(&mut self) -> bool {
-        if self.pull_on_screen().is_none() {
+        if self.files_on_screen().is_none() {
             return false;
         }
         let note = self.active_task.as_mut().and_then(|t| t.review.open.take());

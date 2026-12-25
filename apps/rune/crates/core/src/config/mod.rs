@@ -26,8 +26,10 @@ pub use connections::{ConnectionKind, SavedConnection, normalize_origin};
 pub(crate) use connections::{new_connection_id, same_origin};
 pub(crate) use file::{ConfigFile, MovedConnection, SaveError};
 pub use reader::{DisclosureState, ReaderBookmark, ReaderMemory, ReadingAnchor};
+pub(crate) use review_comments::ReviewCommentsFile;
 pub use review_comments::{
-    CommentState, Destination, DiffSide, ReviewComments, ReviewKey, SavedComment, SavedDraft,
+    CommentState, Destination, DiffSide, InstanceRef, InvalidQuote, LinesProblem, MAX_QUOTED_LINES,
+    ReviewComments, ReviewKey, ReviewedTask, SHORT_COMMIT, SavedComment, SavedDraft, SavedLines,
     SavedQuote, SavedReview, SavedTarget,
 };
 pub(crate) use server_discovery::bundled_resource_dir_candidates;

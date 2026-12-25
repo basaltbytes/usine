@@ -1,16 +1,15 @@
 //! The comments that the operator writes on the lines of a diff. They wait here until the operator
-//! sends them, and outlive the task page, the instance on screen, and the app itself.
+//! sends them, and outlive the task page, the instance on screen, and the app itself. Each belongs
+//! to an instance and to the member who wrote it there.
 
 use std::collections::HashMap;
 
 use rune::Tx;
-use rune_kit::diff::{DiffState, Side};
+use rune_kit::diff::DiffState;
 use usine_rune_core::api::types::FileChangesScope;
-use usine_rune_core::commands::{AppCommand, TaskKey};
+use usine_rune_core::commands::AppCommand;
 pub use usine_rune_core::config::{CommentState, Destination, ReviewKey};
-use usine_rune_core::config::{
-    DiffSide, ReviewComments, SavedComment, SavedDraft, SavedQuote, SavedReview, SavedTarget,
-};
+use usine_rune_core::config::{InstanceRef, ReviewComments, ReviewedTask, SavedConnection};
 use uuid::Uuid;
 
 use super::quote::{Quote, Selection};
@@ -61,7 +60,7 @@ impl DiffComment {
 
     /// Whether the quote has to stay as the server got it, so that the comment can be found in the
     /// supervisor's conversation. `loaded` says that the conversation was read since.
-    fn in_doubt(&self, loaded: bool) -> bool {
+    pub(super) fn in_doubt(&self, loaded: bool) -> bool {
         match self.state {
             CommentState::Sending => true,
             CommentState::Unconfirmed => self.destination == Destination::Supervisor && !loaded,
@@ -79,16 +78,6 @@ pub struct PullComments {
     pub deleted: Option<(usize, DiffComment)>,
 }
 
-/// One row of the list of comments.
-#[derive(Clone, Copy, Debug)]
-pub struct Listed<'a> {
-    pub comment: &'a DiffComment,
-    /// Its lines aren't in the diff.
-    pub outdated: bool,
-    /// The operator deleted it, and can bring it back.
-    pub deleted: bool,
-}
-
 impl PullComments {
     pub fn get(&self, id: Uuid) -> Option<&DiffComment> {
         self.comments.iter().find(|comment| comment.id == id)
@@ -104,31 +93,6 @@ impl PullComments {
             DraftTarget::Comment(id) => self.get(id),
             DraftTarget::Lines(_) => None,
         }
-    }
-
-    /// The comments that aren't sent, and the deleted one: files in the order of the diff, then
-    /// lines by the last one. A comment whose lines are gone comes after those of its file, and
-    /// one whose file is gone at the end.
-    pub fn listed(&self, diff: &DiffState) -> Vec<Listed<'_>> {
-        let deleted = self.deleted.iter().map(|(_, comment)| (comment, true));
-        let mut listed: Vec<_> = self
-            .comments
-            .iter()
-            .filter(|comment| !comment.is_sent())
-            .map(|comment| (comment, false))
-            .chain(deleted)
-            .map(|(comment, deleted)| Listed {
-                comment,
-                outdated: comment.quote.file_in(diff).is_none(),
-                deleted,
-            })
-            .collect();
-        listed.sort_by_key(|row| {
-            let range = &row.comment.quote.range;
-            let file = diff.file_index(&range.path).unwrap_or(usize::MAX);
-            (file, row.outdated, range.to)
-        });
-        listed
     }
 
     /// Moves the comments to where their lines are in `diff`, whose head commit is `head`. A line
@@ -171,142 +135,47 @@ enum Typed {
     Due(f64),
 }
 
+/// The member who signed in to an instance.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Author {
+    pub(super) instance: InstanceRef,
+    pub(super) member: u64,
+}
+
+/// A connection that the operator asked to remove.
+#[derive(Debug)]
+struct Removal {
+    connection: String,
+    instance: InstanceRef,
+}
+
 #[derive(Debug, Default)]
 pub struct DiffComments {
+    /// Whose comments the app shows and sends: none until the session is known.
+    pub(super) author: Option<Author>,
     pub(super) reviews: HashMap<ReviewKey, PullComments>,
     pub(super) batches: Vec<Batch>,
     /// The destination last used on each task since the app opened.
-    pub(super) last_used: HashMap<(String, TaskKey), Destination>,
+    pub(super) last_used: HashMap<ReviewedTask, Destination>,
     pub list_open: bool,
     pub destinations_open: bool,
     typed: Typed,
     save_failed: bool,
-    /// The connection that the operator asked to remove.
-    removing: Option<String>,
-}
-
-fn on_task(key: &ReviewKey, connection: &str, task: &TaskKey) -> bool {
-    key.connection == connection && key.repository == task.repository && key.task == task.number
-}
-
-fn save_quote(quote: &Quote) -> SavedQuote {
-    let range = &quote.range;
-    SavedQuote {
-        path: range.path.clone(),
-        side: match range.side {
-            Side::Old => DiffSide::Old,
-            Side::New => DiffSide::New,
-        },
-        from: range.from,
-        to: range.to,
-        commit: quote.commit.clone(),
-        text: quote.text.clone(),
-    }
-}
-
-fn load_quote(saved: SavedQuote, pull: u64) -> Quote {
-    Quote {
-        range: Selection {
-            path: saved.path,
-            side: match saved.side {
-                DiffSide::Old => Side::Old,
-                DiffSide::New => Side::New,
-            },
-            from: saved.from,
-            to: saved.to,
-            pull,
-        },
-        commit: saved.commit,
-        text: saved.text,
-    }
+    removing: Option<Removal>,
 }
 
 impl DiffComments {
-    pub fn load(saved: ReviewComments) -> Self {
-        let review = |saved: SavedReview| {
-            let pull = saved.key.pull;
-            let comments = saved.comments.into_iter().map(|saved| DiffComment {
-                id: saved.id,
-                destination: saved.destination,
-                quote: load_quote(saved.quote, pull),
-                text: saved.text,
-                state: saved.state,
-            });
-            let draft = saved.draft.map(|saved| Draft {
-                target: match saved.target {
-                    SavedTarget::Comment(id) => DraftTarget::Comment(id),
-                    SavedTarget::Lines(quote) => DraftTarget::Lines(Ok(load_quote(quote, pull))),
-                },
-                input: rune::TextEdit::new(saved.text),
-                destination: saved.destination,
-            });
-            let review = PullComments {
-                comments: comments.collect(),
-                draft,
-                deleted: None,
-            };
-            (saved.key, review)
-        };
-        Self {
-            reviews: saved.0.into_iter().map(review).collect(),
-            ..Self::default()
-        }
-    }
-
-    pub fn saved(&self) -> ReviewComments {
-        let draft = |draft: &Draft| SavedDraft {
-            target: match &draft.target {
-                DraftTarget::Comment(id) => SavedTarget::Comment(*id),
-                DraftTarget::Lines(Ok(quote)) => SavedTarget::Lines(save_quote(quote)),
-                // The text comes back with the next box: no diff has these lines without a text.
-                DraftTarget::Lines(Err(problem)) => SavedTarget::Lines(save_quote(&Quote {
-                    range: problem.range.clone(),
-                    commit: String::new(),
-                    text: String::new(),
-                })),
-            },
-            text: draft.input.text.clone(),
-            destination: draft.destination.clone(),
-        };
-        let review = |(key, review): (&ReviewKey, &PullComments)| SavedReview {
-            key: key.clone(),
-            comments: review
-                .comments
-                .iter()
-                .map(|comment| SavedComment {
-                    id: comment.id,
-                    destination: comment.destination.clone(),
-                    quote: save_quote(&comment.quote),
-                    text: comment.text.clone(),
-                    state: comment.state.clone(),
-                })
-                .collect(),
-            draft: review
-                .draft
-                .as_ref()
-                .filter(|draft| !draft.input.text.trim().is_empty())
-                .map(draft),
-        };
-        let reviews = self.reviews.iter().map(review);
-        ReviewComments(
-            reviews
-                .filter(|review| !review.comments.is_empty() || review.draft.is_some())
-                .collect(),
-        )
-    }
-
     pub fn get(&self, key: &ReviewKey) -> Option<&PullComments> {
         self.reviews.get(key)
     }
 
     pub(super) fn of_task<'a>(
         &'a mut self,
-        connection: &'a str,
-        task: &'a TaskKey,
+        task: &'a ReviewedTask,
     ) -> impl Iterator<Item = &'a mut PullComments> {
         let reviews = self.reviews.iter_mut();
         reviews
-            .filter(move |(key, _)| on_task(key, connection, task))
+            .filter(move |(key, _)| key.task == *task)
             .map(|(_, review)| review)
     }
 
@@ -317,37 +186,49 @@ impl DiffComments {
             review.deleted = None;
         }
     }
-
-    /// Takes the open box of the task, whichever of its pull requests has it.
-    fn take_draft(&mut self, key: &ReviewKey) -> Option<Draft> {
-        let task = TaskKey {
-            repository: key.repository.clone(),
-            number: key.task,
-        };
-        self.of_task(&key.connection, &task)
-            .find_map(|review| review.draft.take())
-    }
 }
 
 impl AppState {
-    fn connection_key(&self) -> String {
-        self.effective_connection_id().unwrap_or_default().into()
+    /// The task on screen, once the app knows who reviews it and where.
+    pub(super) fn reviewed_task(&self) -> Option<ReviewedTask> {
+        let Author { instance, member } = self.diff_comments.author.clone()?;
+        let task = &self.active_task.as_ref()?.key;
+        Some(ReviewedTask {
+            instance,
+            member,
+            project: self.route.active_project()?.to_owned(),
+            repository: task.repository.clone(),
+            number: task.number,
+        })
     }
 
     pub(super) fn review_key(&self, pull: u64) -> Option<ReviewKey> {
-        Some(ReviewKey {
-            connection: self.connection_key(),
-            project: self.route.active_project()?.to_owned(),
-            repository: self.active_task.as_ref()?.key.repository.clone(),
-            task: self.active_task.as_ref()?.key.number,
-            pull,
-        })
+        let task = self.reviewed_task()?;
+        Some(ReviewKey { task, pull })
+    }
+
+    /// Shows the comments of the member who signed in, and hides those of anybody else.
+    pub(crate) fn identify_author(&mut self, member: Option<u64>) {
+        let instance = self.server.instance();
+        let author = instance
+            .zip(member)
+            .map(|(instance, member)| Author { instance, member });
+        if self.diff_comments.author == author {
+            return;
+        }
+        if self.diff_comments.author.is_some() {
+            self.interrupt_comments();
+            self.leave_comments();
+        }
+        self.diff_comments.author = author;
+        self.confirm_comments();
+        self.place_comments();
     }
 
     /// Takes the comments that were saved, at the start of the app.
     pub(in crate::state) fn load_comments(&mut self, saved: Option<ReviewComments>) {
         if let Some(saved) = saved {
-            self.diff_comments = DiffComments::load(saved);
+            self.diff_comments.load(saved);
             self.place_comments();
         }
     }
@@ -396,24 +277,39 @@ impl AppState {
         }
     }
 
-    pub(in crate::state) fn removing_connection(&mut self, id: String) {
-        self.diff_comments.removing = Some(id);
+    pub(in crate::state) fn removing_connection(&mut self, id: &str) {
+        let mut connections = self.connections.iter();
+        let instance = connections
+            .find(|connection| connection.id == id)
+            .and_then(SavedConnection::instance);
+        self.diff_comments.removing = instance.map(|instance| Removal {
+            connection: id.to_owned(),
+            instance,
+        });
     }
 
-    /// Drops the comments of a connection once the list of connections shows that it's gone.
+    /// Drops the comments on the instance of a removed connection, once the list of connections
+    /// shows that none leads there.
     pub(in crate::state) fn forget_removed_connection(&mut self) {
-        let Some(id) = self.diff_comments.removing.take() else {
+        let Some(Removal {
+            connection,
+            instance,
+        }) = self.diff_comments.removing.take()
+        else {
             return;
         };
-        if self
-            .connections
-            .iter()
-            .all(|connection| connection.id != id)
-        {
-            let reviews = &mut self.diff_comments.reviews;
-            reviews.retain(|key, _| key.connection != id);
-            self.save_comments();
+        let leads_there = |saved: &SavedConnection| {
+            saved.id == connection || saved.instance().as_ref() == Some(&instance)
+        };
+        if self.connections.iter().any(leads_there) {
+            return;
         }
+        let reviews = &mut self.diff_comments.reviews;
+        let before = reviews.len();
+        reviews.retain(|key, _| key.task.instance != instance);
+        let reviews = before - reviews.len();
+        tracing::info!(%connection, reviews, "Dropped the comments of a removed connection");
+        self.save_comments();
     }
 
     /// Finds the lines of the comments in the diff on screen again, and shows the notes, the
@@ -422,20 +318,22 @@ impl AppState {
         let Some(shown) = self.diff_on_screen() else {
             return;
         };
-        let key = shown.key.clone();
+        let pull = shown.pull;
         let head = shown.changes.head.clone();
         let whole = shown.scope == FileChangesScope::PullRequestFiles;
+        let key = self.review_key(pull);
         let Some(task) = &mut self.active_task else {
             return;
         };
-        let Some(diff) = task.pr_diff_states.get_mut(&key.pull) else {
+        let Some(diff) = task.pr_diff_states.get_mut(&pull) else {
             return;
         };
-        let review = self.diff_comments.reviews.get_mut(&key);
-        let changed =
-            review.is_some_and(|review| review.follow(diff, &head, whole, task.review.is_ready()));
-        let review = self.diff_comments.reviews.get(&key);
-        task.review.annotate(key.pull, review, diff);
+        let mut review = key.and_then(|key| self.diff_comments.reviews.get_mut(&key));
+        let loaded = task.review.is_ready();
+        let changed = review
+            .as_mut()
+            .is_some_and(|review| review.follow(diff, &head, whole, loaded));
+        task.review.annotate(pull, review.as_deref(), diff);
         if changed {
             self.save_comments();
         }
@@ -446,13 +344,8 @@ impl AppState {
         self.diff_comments.get(&self.pull_on_screen()?)
     }
 
-    pub(super) fn last_destination(&self, key: &ReviewKey) -> Option<&Destination> {
-        let task = TaskKey {
-            repository: key.repository.clone(),
-            number: key.task,
-        };
-        let used = &self.diff_comments.last_used;
-        used.get(&(key.connection.clone(), task))
+    pub(super) fn last_destination(&self, task: &ReviewedTask) -> Option<&Destination> {
+        self.diff_comments.last_used.get(task)
     }
 
     pub(crate) fn review_mut(&mut self) -> Option<&mut PullComments> {
@@ -469,16 +362,15 @@ impl AppState {
     /// one there with its text. Without other lines selected, the open box stays where it is and
     /// only gets the destination.
     pub fn open_comment_box(&mut self, destination: Destination) -> bool {
-        let Some(shown) = self.diff_on_screen() else {
+        let Some((key, shown)) = self.pull_on_screen().zip(self.diff_on_screen()) else {
             return false;
         };
-        let key = shown.key.clone();
         let selected = shown.diff.selection().and_then(|range| {
             let lines = Selection::from_diff(shown.diff, range, key.pull)?;
             let head = &shown.changes.head;
             Some(Quote::selected(shown.diff, range.file, lines, head))
         });
-        let review = self.diff_comments.reviews.entry(key.clone()).or_default();
+        let review = self.diff_comments.reviews.entry(key).or_default();
         let there = review.box_range().cloned();
         let elsewhere = selected.filter(|lines| {
             let range = match lines {
@@ -493,9 +385,8 @@ impl AppState {
             (Some(lines), _) => {
                 // The text of an edit that changed nothing belongs to the comment.
                 let unchanged = review.box_is_unchanged();
-                let draft = self.diff_comments.take_draft(&key);
+                let draft = review.draft.take();
                 let input = draft.filter(|_| !unchanged).map(|draft| draft.input);
-                let review = self.diff_comments.reviews.entry(key).or_default();
                 review.draft = Some(Draft {
                     target: DraftTarget::Lines(lines),
                     input: input.unwrap_or_default(),
@@ -552,7 +443,6 @@ impl AppState {
         self.diff_comments.list_open &= self
             .diff_on_screen()
             .is_some_and(|shown| quote.file_in(shown.diff).is_none());
-        self.diff_comments.take_draft(&key);
         let pull = key.pull;
         self.diff_comments.reviews.entry(key).or_default().draft = Some(draft);
         if let Some(task) = &mut self.active_task
@@ -595,8 +485,7 @@ impl AppState {
                 }
             }
         }
-        if let Some(task) = &self.active_task {
-            let task = (self.connection_key(), task.key.clone());
+        if let Some(task) = self.reviewed_task() {
             self.diff_comments.last_used.insert(task, destination);
         }
         self.comments_changed();
@@ -678,7 +567,7 @@ impl AppState {
         else {
             return false;
         };
-        let (pull, quote) = (shown.key.pull, quote.clone());
+        let (pull, quote) = (shown.pull, quote.clone());
         self.open_file_of(&quote);
         let Some(task) = &mut self.active_task else {
             return false;
@@ -693,18 +582,23 @@ impl AppState {
 
     /// Expands the file of a comment. The diff keeps it open when it loads again.
     fn open_file_of(&mut self, quote: &Quote) {
+        let shown = self.diff_on_screen();
+        if shown.is_some_and(|shown| quote.file_in(shown.diff).is_some()) {
+            self.open_file(&quote.range.path);
+        }
+    }
+
+    fn open_file(&mut self, path: &str) {
         let Some(shown) = self.diff_on_screen() else {
             return;
         };
-        let pull = shown.key.pull;
-        let Some(file) = quote
-            .file_in(shown.diff)
-            .filter(|file| shown.diff.collapsed(*file))
-        else {
+        let pull = shown.pull;
+        let file = shown.diff.file_index(path);
+        let Some(file) = file.filter(|file| shown.diff.collapsed(*file)) else {
             return;
         };
         let changes = shown.changes;
-        let toggle = diff_file_key(pull, &changes.base, &changes.head, &quote.range.path);
+        let toggle = diff_file_key(pull, &changes.base, &changes.head, path);
         let Some(task) = &mut self.active_task else {
             return;
         };
@@ -716,12 +610,45 @@ impl AppState {
         }
     }
 
+    /// Whether the list has something to show.
+    pub fn has_listed(&self) -> bool {
+        let shown = self.comments_on_screen().zip(self.diff_on_screen());
+        shown.is_some_and(|(review, shown)| {
+            review.deleted.is_some()
+                || review.comments.iter().any(|comment| !comment.is_sent())
+                || review.draft.is_some() && review.box_is_displaced(shown.diff)
+        })
+    }
+
+    /// Brings the open box on screen: in the list if the diff doesn't have its lines, else under
+    /// them, in an open file.
+    pub fn reveal_box(&mut self, tx: &mut Tx) -> bool {
+        let shown = self.comments_on_screen().zip(self.diff_on_screen());
+        let Some((review, shown)) = shown.filter(|(review, _)| review.draft.is_some()) else {
+            return false;
+        };
+        if review.box_is_displaced(shown.diff) {
+            self.show_comment_list(true);
+            return true;
+        }
+        let pull = shown.pull;
+        let Some(range) = review.box_range().cloned() else {
+            return false;
+        };
+        self.open_file(&range.path);
+        let task = self.active_task.as_mut();
+        if let Some(diff) = task.and_then(|task| task.pr_diff_states.get_mut(&pull))
+            && let Some(file) = diff.file_index(&range.path)
+        {
+            diff.scroll_to_line(file, range.last_line(), tx);
+        }
+        true
+    }
+
     /// Shows a change of the comments, and saves it.
     pub(super) fn comments_changed(&mut self) {
         self.diff_comments.destinations_open = false;
-        self.diff_comments.list_open &= self.comments_on_screen().is_some_and(|review| {
-            review.deleted.is_some() || review.comments.iter().any(|c| !c.is_sent())
-        });
+        self.diff_comments.list_open &= self.has_listed();
         self.place_comments();
         self.save_comments();
     }
@@ -735,6 +662,39 @@ impl PullComments {
             DraftTarget::Lines(Err(problem)) => &problem.range,
             DraftTarget::Comment(id) => &self.get(*id)?.quote.range,
         })
+    }
+
+    /// Whether the diff has no line to show the open box under. The list shows it then.
+    pub fn box_is_displaced(&self, diff: &DiffState) -> bool {
+        let quote = match self.draft.as_ref().map(|draft| &draft.target) {
+            None => return false,
+            Some(DraftTarget::Lines(Err(refused))) => {
+                let range = &refused.range;
+                let file = diff.file_index(&range.path);
+                return file
+                    .and_then(|file| diff.line_text(file, range.last_line()))
+                    .is_none();
+            }
+            Some(DraftTarget::Lines(Ok(quote))) => Some(quote),
+            Some(DraftTarget::Comment(id)) => self.get(*id).map(|comment| &comment.quote),
+        };
+        quote.and_then(|quote| quote.file_in(diff)).is_none()
+    }
+
+    /// Drops the comments that `arrived`. A box that edits one of them keeps text that isn't in it
+    /// for a new comment on the same lines.
+    pub(super) fn drop_arrived(&mut self, arrived: impl Fn(&DiffComment) -> bool) -> bool {
+        let edited = self.edited().filter(|comment| arrived(comment));
+        if let Some(quote) = edited.map(|comment| comment.quote.clone()) {
+            if self.box_is_unchanged() {
+                self.draft = None;
+            } else if let Some(draft) = &mut self.draft {
+                draft.target = DraftTarget::Lines(Ok(quote));
+            }
+        }
+        let before = self.comments.len();
+        self.comments.retain(|comment| !arrived(comment));
+        self.comments.len() != before
     }
 
     /// Whether a box is open that loses no text when it closes.

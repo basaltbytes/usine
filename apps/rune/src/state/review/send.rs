@@ -1,13 +1,15 @@
 //! Sends comments: one message for each destination, and one message at a time to each.
 
 use usine_rune_core::api::types::{ConversationView, InterventionTarget};
-use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin, InterveneKind, TaskKey};
+use usine_rune_core::commands::{
+    AppCommand, ConversationCreateOrigin, InterveneKind, ReviewOutcome, TaskKey,
+};
 use usine_rune_core::config::{CommentState, Destination, ReviewKey};
 use uuid::Uuid;
 
-use super::comments::{DiffComment, PullComments};
-use super::{Lookup, Note};
-use crate::state::{AppState, TaskState, TaskTab};
+use super::Lookup;
+use super::comments::DiffComment;
+use crate::state::{AppState, TaskTab};
 
 const DISCONNECTED: &str = "The desktop app is disconnected.";
 
@@ -33,119 +35,51 @@ pub(super) struct Batch {
 impl Batch {
     fn task(&self) -> TaskKey {
         TaskKey {
-            repository: self.key.repository.clone(),
-            number: self.key.task,
+            repository: self.key.task.repository.clone(),
+            number: self.key.task.number,
         }
     }
 
     /// Whether `destination` is busy for the task of `key`, whose pull requests share the
     /// supervisor's conversation.
-    fn occupies(&self, key: &ReviewKey, destination: &Destination) -> bool {
-        self.destination == *destination
-            && self.key.connection == key.connection
-            && self.key.repository == key.repository
-            && self.key.task == key.task
+    pub(super) fn occupies(&self, key: &ReviewKey, destination: &Destination) -> bool {
+        self.destination == *destination && self.key.task == key.task
     }
-}
 
-/// The comments that a send would put in one message.
-#[derive(Debug)]
-pub struct Outgoing {
-    pub destination: Destination,
-    pub comments: Vec<Uuid>,
+    pub(super) fn is_from(&self, key: &ReviewKey) -> bool {
+        self.key == *key
+    }
 }
 
 impl AppState {
-    /// The messages that a send of all comments on screen would make, in the order of the diff.
-    pub fn outgoing(&self) -> Vec<Outgoing> {
-        let Some(shown) = self.diff_on_screen() else {
-            return Vec::new();
-        };
-        let Some(review) = self.diff_comments.get(&shown.key) else {
-            return Vec::new();
-        };
-        let available = self.diff_destinations();
-        let edited = review.edited().map(|comment| comment.id);
-        let mut messages: Vec<Outgoing> = Vec::new();
-        for row in review.listed(shown.diff) {
-            let DiffComment {
-                id, destination, ..
-            } = row.comment;
-            // A comment under edit would go out with its old text.
-            if row.deleted
-                || !row.comment.waits()
-                || edited == Some(*id)
-                || !available.contains(destination)
-            {
-                continue;
-            }
-            match messages.iter_mut().find(|m| m.destination == *destination) {
-                Some(message) => message.comments.push(*id),
-                None => messages.push(Outgoing {
-                    destination: destination.clone(),
-                    comments: vec![*id],
-                }),
-            }
-        }
-        messages
-    }
-
-    /// Whether comments on the pull request on screen are on their way.
-    pub fn sends_comments(&self) -> bool {
-        self.pull_on_screen()
-            .is_some_and(|key| self.diff_comments.batches.iter().any(|b| b.key == key))
-    }
-
-    pub fn takes_message(&self, destination: &Destination) -> bool {
-        let Some(key) = self.pull_on_screen() else {
-            return false;
-        };
-        let mut batches = self.diff_comments.batches.iter();
-        self.diff_destinations().contains(destination)
-            && !batches.any(|batch| batch.occupies(&key, destination))
-    }
-
-    pub fn can_send_comments(&self) -> bool {
-        !self.sends_comments()
-            && self
-                .outgoing()
-                .iter()
-                .any(|message| self.takes_message(&message.destination))
-    }
-
-    pub fn can_send_comment(&self, id: Uuid) -> bool {
-        self.comments_on_screen()
-            .and_then(|review| review.get(id))
-            .is_some_and(|comment| comment.is_open() && self.takes_message(&comment.destination))
-    }
-
     pub fn send_comments(&mut self) -> bool {
-        if !self.can_send_comments() {
-            return false;
-        }
-        let mut messages = self.outgoing();
-        messages.retain(|message| self.takes_message(&message.destination));
+        let messages = self.review_plan().into_messages();
+        let messages: Vec<_> = messages
+            .into_iter()
+            .map(|message| (message.destination, message.comments))
+            .collect();
+        let sends = !messages.is_empty();
         self.send_messages(messages);
-        true
+        sends
     }
 
     /// Sends one comment, also one that failed or that the server didn't confirm.
     pub fn send_comment(&mut self, id: Uuid) -> bool {
-        if !self.can_send_comment(id) {
+        if !self.review_plan().can_send(id) {
             return false;
         }
         let comment = self.comments_on_screen().and_then(|review| review.get(id));
         let Some(destination) = comment.map(|comment| comment.destination.clone()) else {
             return false;
         };
-        self.send_messages(vec![Outgoing {
-            destination,
-            comments: vec![id],
-        }]);
+        self.send_messages(vec![(destination, vec![id])]);
         true
     }
 
-    fn send_messages(&mut self, messages: Vec<Outgoing>) {
+    fn send_messages(&mut self, messages: Vec<(Destination, Vec<Uuid>)>) {
+        if messages.is_empty() {
+            return;
+        }
         let Some(key) = self.pull_on_screen() else {
             return;
         };
@@ -153,7 +87,7 @@ impl AppState {
             return;
         };
         review.deleted = None;
-        for id in messages.iter().flat_map(|message| &message.comments) {
+        for id in messages.iter().flat_map(|(_, comments)| comments) {
             if let Some(comment) = review.get_mut(*id) {
                 comment.state = CommentState::Sending;
             }
@@ -163,11 +97,7 @@ impl AppState {
         let has_conversation = self.active_task.as_ref().is_some_and(|task| {
             task.review.conversation.is_some() || matches!(task.review.lookup, Lookup::Ready(_))
         });
-        for Outgoing {
-            destination,
-            comments,
-        } in messages
-        {
+        for (destination, comments) in messages {
             let request = u64::from(self.review_requests.next().0);
             let known = has_conversation || destination != Destination::Supervisor;
             self.diff_comments.batches.push(Batch {
@@ -196,7 +126,7 @@ impl AppState {
                 .is_some_and(|tx| tx.send(command).is_ok())
         });
         if !sent {
-            self.review_sent(request, Err(DISCONNECTED.into()));
+            self.review_sent(request, ReviewOutcome::Refused(DISCONNECTED.into()));
         }
     }
 
@@ -231,7 +161,7 @@ impl AppState {
                     review_request: Some(request),
                 },
                 None => AppCommand::CreateConversation {
-                    project: Some(batch.key.project.clone()),
+                    project: Some(batch.key.task.project.clone()),
                     title: Some(
                         format!("Review: {}", task.task.as_ref()?.title)
                             .chars()
@@ -247,45 +177,59 @@ impl AppState {
         })
     }
 
-    pub(in crate::state) fn review_sent(
-        &mut self,
-        request: u64,
-        result: Result<Option<ConversationView>, String>,
-    ) {
+    fn take_batch(&mut self, request: u64) -> Option<Batch> {
         let batches = &mut self.diff_comments.batches;
-        let Some(index) = batches.iter().position(|b| b.request == request) else {
+        let index = batches.iter().position(|b| b.request == request)?;
+        Some(batches.remove(index))
+    }
+
+    pub(in crate::state) fn review_sent(&mut self, request: u64, outcome: ReviewOutcome) {
+        let Some(batch) = self.take_batch(request) else {
             return;
         };
-        let batch = batches.remove(index);
-        match result {
-            Err(error) => {
-                let on_page = self.pull_on_screen().as_ref() == Some(&batch.key);
-                self.fail_batch(&batch, &error, on_page);
+        let on_page = self.pull_on_screen().as_ref() == Some(&batch.key);
+        let to_supervisor = batch.destination == Destination::Supervisor;
+        let shown = self.shows_files_of(&batch.task());
+        match outcome {
+            ReviewOutcome::Refused(error) => self.fail_batch(&batch, &error, on_page),
+            ReviewOutcome::Unconfirmed(error) => {
+                if !on_page {
+                    let text = format!("Couldn't confirm that your comments were sent: {error}");
+                    self.push_toast(text, true);
+                }
+                if to_supervisor && shown {
+                    self.load_task_review();
+                }
+                self.finish_batch(&batch, Some(&CommentState::Unconfirmed));
             }
-            Ok(_) if batch.destination != Destination::Supervisor => {
+            ReviewOutcome::Accepted if !to_supervisor => {
                 let sent = CommentState::Sent(rune::time::system_now());
                 self.finish_batch(&batch, Some(&sent));
             }
-            Ok(created) => {
-                let shown = self.shows_files_of(&batch.task());
-                if let Some(view) = created {
-                    if let Some(task) = self.task_for_update(&batch.task()) {
-                        task.set_review(request, Some(&view));
-                        if !shown {
-                            task.review.leave();
-                        }
-                    }
-                    self.finish_batch(&batch, None);
-                } else if shown {
-                    let phase = Phase::Accepted;
-                    self.diff_comments.batches.push(Batch { phase, ..batch });
-                } else {
-                    self.finish_batch(&batch, None);
-                }
-                if shown {
-                    self.load_task_review();
-                }
+            ReviewOutcome::Accepted if shown => {
+                let phase = Phase::Accepted;
+                self.diff_comments.batches.push(Batch { phase, ..batch });
+                self.load_task_review();
             }
+            ReviewOutcome::Accepted => self.finish_batch(&batch, None),
+        }
+    }
+
+    /// The supervisor has the comments, in a conversation that they started.
+    pub(in crate::state) fn review_started(&mut self, request: u64, view: &ConversationView) {
+        let Some(batch) = self.take_batch(request) else {
+            return;
+        };
+        let shown = self.shows_files_of(&batch.task());
+        if let Some(task) = self.task_for_update(&batch.task()) {
+            task.set_review(request, Some(view));
+            if !shown {
+                task.review.leave();
+            }
+        }
+        self.finish_batch(&batch, None);
+        if shown {
+            self.load_task_review();
         }
     }
 
@@ -314,7 +258,9 @@ impl AppState {
                         }
                     }
                 }
-                None => review.comments.retain(|c| !batch.comments.contains(&c.id)),
+                None => {
+                    review.drop_arrived(|comment| batch.comments.contains(&comment.id));
+                }
             }
         }
         self.place_comments();
@@ -345,32 +291,29 @@ impl AppState {
         for request in waiting {
             match result {
                 Ok(()) => self.send_batch(request),
-                Err(error) => self.review_sent(request, Err(error.to_owned())),
+                Err(error) => self.review_sent(request, ReviewOutcome::Refused(error.to_owned())),
             }
         }
     }
 
     /// Turns the unconfirmed comments that the conversation holds into its notes.
     pub(super) fn confirm_comments(&mut self) {
-        let connection = self
-            .effective_connection_id()
-            .unwrap_or_default()
-            .to_owned();
-        let Some(TaskState { key, review, .. }) = &self.active_task else {
+        let Some((task, state)) = self.reviewed_task().zip(self.active_task.as_ref()) else {
             return;
         };
+        let notes = &state.review.notes;
         let arrived = |comment: &DiffComment| {
             comment.state == CommentState::Unconfirmed
                 && comment.destination == Destination::Supervisor
-                && review.notes.iter().any(|note: &Note| {
-                    note.quote.same_as(&comment.quote) && note.question == comment.text
+                && notes.iter().any(|note| {
+                    note.author == task.member
+                        && note.quote.same_as(&comment.quote)
+                        && note.question == comment.text
                 })
         };
         let mut confirmed = false;
-        for PullComments { comments, .. } in self.diff_comments.of_task(&connection, key) {
-            let before = comments.len();
-            comments.retain(|comment| !arrived(comment));
-            confirmed |= comments.len() != before;
+        for review in self.diff_comments.of_task(&task) {
+            confirmed |= review.drop_arrived(arrived);
         }
         if confirmed {
             self.save_comments();

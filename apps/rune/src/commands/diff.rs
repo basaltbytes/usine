@@ -39,7 +39,8 @@ pub(super) fn commands() -> Vec<Command> {
         page_command(ids::DIFF_SEND, "Send comments", send)
             .chord(Chord::new(ChordKey::Enter).with(ChordMod::Primary))
             .available(|s| {
-                s.diff_on_screen().is_some() && (s.can_send_comments() || s.can_add_comment())
+                s.diff_on_screen().is_some()
+                    && (s.can_add_comment() || s.review_plan().can_send_all())
             })
             .when(|s, tx| {
                 diff_has_keys(s, tx) || no_surface_over_page(s, tx) && tx.focus_within(COMMENT_BOX)
@@ -48,7 +49,9 @@ pub(super) fn commands() -> Vec<Command> {
             s.send_comment(id) && focus_diff(s, tx)
         }),
         on_comment(ids::DIFF_EDIT_COMMENT, |s, id, tx| {
-            s.edit_comment(id) && focus_box(s, tx)
+            // A row of the list can be about lines far from those on screen.
+            let listed = s.diff_comments.list_open;
+            s.edit_comment(id) && (!listed || s.reveal_box(tx)) && focus_box(s, tx)
         }),
         on_comment(ids::DIFF_DELETE_COMMENT, |s, id, tx| {
             s.delete_comment(id) && leave_box(s, tx)
@@ -65,7 +68,7 @@ pub(super) fn commands() -> Vec<Command> {
                 focus_list(s, tx);
             }
         })
-        .available(|s| shown(s, |review| review.comments.iter().any(|c| !c.is_sent()))),
+        .available(AppState::has_listed),
         on_comment(ids::DIFF_SHOW_COMMENT, |s, id, tx| {
             s.show_comment(id, tx) && focus_diff(s, tx)
         }),
@@ -149,15 +152,13 @@ pub fn row_button_key(call: &CommandCall) -> String {
 
 /// Focuses the first control of the open list.
 fn focus_list(state: &AppState, tx: &mut Tx) {
-    let Some(shown) = state.diff_on_screen() else {
-        return;
-    };
-    let review = state.comments_on_screen();
-    let Some(first) = review.and_then(|review| review.listed(shown.diff).into_iter().next()) else {
-        return;
-    };
+    let plan = state.review_plan();
     let ring = tx.focus_visible();
-    tx.focus_when_shown(listed_row(first.comment.id), ring);
+    if plan.box_in_list {
+        tx.focus_when_shown(COMMENT_INPUT, ring);
+    } else if let Some(first) = plan.rows.first() {
+        tx.focus_when_shown(listed_row(first.id), ring);
+    }
 }
 
 fn focus_box(_: &AppState, tx: &mut Tx) -> bool {
@@ -173,11 +174,12 @@ fn comment(state: &mut AppState, target: &str, tx: &mut Tx) -> bool {
         && focus_box(state, tx)
 }
 
-/// Sends all pending comments. From the box, its comment goes out with them. Elsewhere it goes out
-/// only when there is no other, because the operator can still be writing it.
+/// Sends all pending comments. From the box, its comment goes out with them. Elsewhere it stays,
+/// because the operator can still be writing it: without any other comment, the box gets the focus.
 fn send(state: &mut AppState, tx: &mut Tx) -> bool {
-    let from_box = tx.focus_within(COMMENT_BOX) || !state.can_send_comments();
-    let added = from_box && state.add_comment();
-    let sent = state.send_comments();
-    (added || sent) && focus_diff(state, tx)
+    let added = tx.focus_within(COMMENT_BOX) && state.add_comment();
+    if state.send_comments() || added {
+        return focus_diff(state, tx);
+    }
+    state.reveal_box(tx) && focus_box(state, tx)
 }
