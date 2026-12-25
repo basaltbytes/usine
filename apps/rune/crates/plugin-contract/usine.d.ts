@@ -91,6 +91,48 @@ declare module "@usine/desktop" {
     | "canceled"
     | "unknown";
 
+  export type NeedKind =
+    | "approval"
+    | "background_wait"
+    | "board_projection"
+    | "check_runs_withheld"
+    | "config_file"
+    | "cycle_budget"
+    | "effect_expansion_failure"
+    | "effect_failure"
+    | "github_access"
+    | "github_access_check_failed"
+    | "github_token"
+    | "permission_request"
+    | "pool_limit"
+    | "provider_capacity"
+    | "run_failure"
+    | "source_failure"
+    | "unconfigured_worker"
+    | "unconfirmed_stop"
+    | "unresponsive_worker"
+    | "upgrade_drain"
+    | "worker_gateway"
+    | "worker_paused"
+    | "worker_preflight"
+    | "worker_quota"
+    | "unknown";
+
+  export type StallReason =
+    | "awaiting_approval"
+    | "awaiting_poll"
+    | "behind_run"
+    | "closed_unchanged"
+    | "configuration_held"
+    | "cycle_budget_used_up"
+    | "held_for_operator"
+    | "loop_paused"
+    | "queued_for_worker"
+    | "run_failed"
+    | "waiting_for_stop"
+    | "waiting_for_upgrade"
+    | "unknown";
+
   export interface RunResult {
     ran: boolean;
     /** Why the command didn't run. */
@@ -107,7 +149,7 @@ declare module "@usine/desktop" {
   /** Something that waits for the operator. */
   export interface Need {
     id: string;
-    kind: string;
+    kind: NeedKind;
     title: string;
     summary: string;
     projects: string[];
@@ -130,7 +172,7 @@ declare module "@usine/desktop" {
   export interface Stalled {
     loop: string;
     repository: string;
-    reason: string;
+    reason: StallReason;
     item: Item | null;
   }
 
@@ -216,7 +258,7 @@ declare module "@usine/desktop" {
   /** Supplies the handlers of a plugin, one for each ID in its `plugin.json`. Export the result as the default export. */
   export function definePlugin(plugin: Plugin): Plugin;
   export const commands: {
-    /** Runs a command of the app. A plugin can run its own commands, and those that only open or arrange something. */
+    /** Runs a command of the app. A plugin can run its own commands, and those that only open or arrange something. A script runs at most 32 commands in one frame. The `show` function of an entry can't call this. */
     run(id: string, target?: string | null): Promise<RunResult>;
   };
   export const data: {
@@ -251,7 +293,7 @@ declare module "@usine/desktop" {
 declare module "@usine/desktop/init" {
   import type { Remove, SlotName, InitCommand, InitEntry } from "@usine/desktop";
 
-  /** Adds a command to the palette. The app puts `user.` before its ID. */
+  /** Adds a command to the palette. The app puts `user.` before its ID. A script has at most 100 commands. */
   export function addCommand(command: InitCommand): Remove;
   /** Adds an entry to a place of the window. The app puts `user.` before its ID. */
   export function addEntry(slot: SlotName, entry: InitEntry): Remove;

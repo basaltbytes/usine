@@ -280,11 +280,9 @@ fn budget_reset_keeps_the_stall_on_failure_and_removes_it_on_success() {
         assert_eq!(rt.state.desk.not_moving.is_empty(), success);
         if !success {
             assert!(
-                rt.state
-                    .toast_stack
-                    .entries()
-                    .iter()
-                    .any(|toast| toast.options.is_error && toast.options.title.contains("Refused"))
+                rt.state.toast_stack.entries().iter().any(
+                    |toast| toast.options.is_error() && toast.options.title.contains("Refused")
+                )
             );
         }
     }

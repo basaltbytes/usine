@@ -2,7 +2,7 @@
 
 use rune::Icon;
 use rune_psychoscript::Data;
-use usine_rune_core::plugins::contract;
+use usine_rune_core::plugins::{contract, one_line};
 
 use super::snapshots::{Snapshots, View};
 use crate::commands::{CommandCall, ids};
@@ -143,16 +143,6 @@ fn meter(data: &Data) -> Result<Mark, String> {
         used: units("used")?,
         capacity: units("capacity")?,
     })
-}
-
-/// The bar has one line, and its other items need room too.
-fn one_line(text: &str, longest: usize) -> String {
-    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if words.chars().count() <= longest {
-        return words;
-    }
-    let kept: String = words.chars().take(longest - 1).collect();
-    format!("{}…", kept.trim_end())
 }
 
 pub(super) fn tone(name: &str) -> Option<Tone> {

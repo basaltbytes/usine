@@ -99,6 +99,8 @@ A plugin is a folder that you can copy to another computer. It declares its comm
 
 5. Save the files. The full IDs are `builds.open` and `builds.failed`.
 
+The app leaves out a new folder that lacks `plugin.json` or `init.js`, so you can create one after the other. If your plugin isn't in **Desktop plugins**, run **Reload plugins** in the command palette to see what's missing.
+
 A plugin can run its own commands and the commands of the app that open or arrange something, such as `nav.overview` or `sidebar.toggle`. It can't run a command that changes something on the instance, such as `run.retry`. `init.js` can run every command.
 
 To try a plugin from another folder, start the app with `--plugin-dir <folder>`. In such a plugin, an unknown field of a status bar entry is an error.
@@ -112,11 +114,11 @@ Scripts import these from `@usine/desktop`:
 | Function | Result |
 | --- | --- |
 | `definePlugin(plugin)` | The functions of a plugin. Export the result as the default export. |
-| `commands.run(id, target?)` | Runs a [command](/guides/use-the-desktop-app/#change-keyboard-shortcuts), and returns a promise of `{ ran, reason }`. `reason` says why the command didn't run. |
+| `commands.run(id, target?)` | Runs a [command](/guides/use-the-desktop-app/#change-keyboard-shortcuts), and returns a promise of `{ ran, reason }`. `reason` says why the command didn't run. A script runs at most 32 commands in one frame. |
 | `data.overview()` | What **Overview** shows: `needs`, `running`, `recentRuns`, `stalled`, and `workers`. Returns `null` until the app has read it. |
 | `data.projects()` | The projects that you can see, each with `id`, `name`, and `repositories` |
 | `data.onChange(view, fn)` | Calls `fn` after `"overview"` or `"projects"` changes. Returns a function that stops this. |
-| `toast(text, { tone })` | Shows a notice that starts with the script's name. A script shows at most three in ten seconds. |
+| `toast(text, { tone })` | Shows a notice that starts with the script's name. The app cuts it after 200 characters. `tone` sets its icon and color, and takes the same values as for a status bar entry. A script shows at most three in ten seconds. |
 | `app.route()` | The open page, as `{ page, project }` |
 | `app.onRoute(fn)` | Calls `fn` after another page opens. Returns a function that stops this. |
 | `app.connection()` | The connected instance, as `{ name, url }` |
@@ -125,6 +127,8 @@ Scripts import these from `@usine/desktop`:
 | `format.number(value)` | A number such as `12,500` |
 
 `init.js` also imports `addCommand(command)`, `addEntry("status_bar", entry)`, and `bindKey(chord, command)` from `@usine/desktop/init`.
+
+`init.js` can have at most 100 commands, 100 entries, and 100 keyboard shortcuts at the same time. A plugin can declare at most 100 commands and 100 entries.
 
 The function of a status bar entry returns `null` to show nothing, or an object with these fields. Only `text` is required:
 
@@ -135,6 +139,8 @@ The function of a status bar entry returns `null` to show nothing, or an object 
 | `tone` | The color: `neutral`, `good`, `waiting`, `attention`, or `bad` |
 | `label`, `tooltip` | The text for screen readers, and the text that shows on hover |
 | `command`, `target` | The command that a press runs, and what it acts on |
+
+This function can't call `commands.run`. To run a command from an entry, use `command`.
 
 `setTimeout`, `setInterval`, and `console` work as in a browser. A delay of less than 50 ms counts as 50 ms, and a script has at most 100 timers. Scripts can't read files or make requests.
 
@@ -148,7 +154,7 @@ To see what a script does, open **Desktop plugins…** from the account menu at 
 
 - If a script fails at its first start, the app applies nothing of it.
 - If the function of a status bar entry fails, the entry shows the script's name in red. Select it to open the details.
-- If a script uses more than 100 ms of processor time in one go, or more than 32 MiB of memory, the app stops it and starts it again after two seconds. If this happens twice within five minutes, the script stays stopped until you save it or select **Reload**.
+- If a script uses more than 100 ms of processor time in one go, if the commands that it runs from code take that long in one frame, or if it uses more than 32 MiB of memory, the app stops it and starts it again after two seconds. If this happens twice within five minutes, the script stays stopped until you save it or select **Reload**.
 - If a script blocks the window for more than five seconds, the app turns it off at the next launch. Correct the script, then turn it on in **Desktop plugins**.
 
 If the app doesn't start as expected, start it with `--no-plugins`. It then runs neither `init.js` nor any plugin.

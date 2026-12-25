@@ -6,10 +6,10 @@ use rune::Tx;
 use rune_psychoscript::{LogLevel, ScriptError};
 use tracing::{info, warn};
 use usine_rune_core::commands::AppCommand;
-use usine_rune_core::plugins::PluginFiles;
+use usine_rune_core::plugins::{PluginFiles, USER, USER_NAME};
 
 use super::engine::{Built, Cause, Compiler, Engine, Job, Kit, Running};
-use super::faults::{Limit, describe};
+use super::faults::{Limit, describe, notice};
 use super::snapshots::View;
 use super::version::Accepted;
 use super::watchdog::Watchdog;
@@ -82,9 +82,14 @@ impl AppState {
         let Some(id) = host.blocked.take() else {
             return;
         };
-        let name = host.get(&id).map_or(id.as_str(), HostedScript::name);
-        let notice = format!("{name} is off because usine stopped responding while it ran");
-        self.push_toast(notice, true);
+        // With `--no-plugins`, the host has no scripts.
+        let name = match host.get(&id) {
+            Some(script) => script.name(),
+            None if id == USER => USER_NAME,
+            None => &id,
+        };
+        let words = format!("{name} is off because usine stopped responding while it ran");
+        self.push_toast(notice(&words), true);
     }
 
     /// Turns a script off or on at once, and saves it.
@@ -160,7 +165,7 @@ impl AppState {
             script.state = ScriptState::Refused(refusal);
         }
         if cause == Cause::Saved {
-            self.push_toast(format!("Couldn't reload {name}: {problem}"), true);
+            self.push_toast(notice(&format!("Couldn't reload {name}: {problem}")), true);
         }
     }
 
@@ -230,9 +235,12 @@ impl AppState {
         let wanted = std::mem::take(&mut script.wanted);
         self.register_scripts();
         self.serve_script(id, tx);
+        // They all run in this frame, so they share one time limit.
+        self.desktop_plugins.depth += 1;
         for command in wanted {
             self.run_script_command(id, &command, tx);
         }
+        self.desktop_plugins.depth -= 1;
     }
 
     /// Says why a version of `id` didn't start. The one that ran before goes on.
@@ -270,10 +278,12 @@ impl AppState {
             self.register_scripts();
         }
         if job.cause == Cause::Saved {
-            self.push_toast_tx(format!("Couldn't reload {name}: {problem}"), true, tx);
+            let words = format!("Couldn't reload {name}: {problem}");
+            self.push_toast_tx(notice(&words), true, tx);
         } else if let Some(command) = wanted.first() {
             let title = self.desktop_plugins.command_title(id, command);
-            self.push_toast_tx(format!("{title} failed: {problem}"), true, tx);
+            let words = format!("{title} failed: {problem}");
+            self.push_toast_tx(notice(&words), true, tx);
         }
     }
 
@@ -308,8 +318,8 @@ impl AppState {
             error: format!("Stopped: {reason}"),
             again,
         });
-        let notice = format!("{} stopped: {reason}", script.name());
-        self.push_toast_tx(notice, true, tx);
+        let words = format!("{} stopped: {reason}", script.name());
+        self.push_toast_tx(notice(&words), true, tx);
         self.register_scripts();
         tx.wake_after(std::time::Duration::ZERO);
     }

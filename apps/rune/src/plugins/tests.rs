@@ -555,6 +555,14 @@ fn a_script_that_blocked_the_window_is_named_and_off() {
     let words = "Builds is off because usine stopped responding while it ran";
     assert!(rt.state.has_toast(words));
     assert_eq!(status(&rt, "builds"), Status::Off);
+
+    // `--no-plugins` reads no scripts, so only the ID is known.
+    let (mut rt, _sent) = mount(Vec::new(), &[]);
+    let mut files = all(Vec::new(), &["user"]);
+    files.blocked = Some("user".to_owned());
+    apply(&mut rt, BackendEvent::PluginFilesLoaded(files));
+    let words = "init.js is off because usine stopped responding while it ran";
+    assert!(rt.state.has_toast(words));
 }
 
 /// Catches a slot that scripts can't use and that no row of the contract explains.

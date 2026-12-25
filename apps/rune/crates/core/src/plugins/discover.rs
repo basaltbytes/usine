@@ -8,6 +8,7 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use super::nesting::is_too_deep;
 use super::script::{MANIFEST, PLUGIN_ENTRIES, Place, PluginSource, RawScript, USER_ENTRIES};
 use super::{ScriptFiles, USER};
 
@@ -116,6 +117,11 @@ fn is_hidden(name: &str) -> bool {
     name.starts_with('.')
 }
 
+/// Whether the app reads nothing under this name, whatever it holds.
+pub(super) fn is_left_out(name: &str) -> bool {
+    is_hidden(name) || name == "node_modules"
+}
+
 /// Whether the app reads a file with this name. Type declarations are for editors.
 fn is_script_file(name: &str) -> bool {
     let kind = Path::new(name).extension().and_then(|kind| kind.to_str());
@@ -153,7 +159,7 @@ impl FolderReader {
         entries.sort_by_key(fs::DirEntry::file_name);
         for entry in entries {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if is_hidden(&name) || name == "node_modules" {
+            if is_left_out(&name) {
                 continue;
             }
             let path = match prefix {
@@ -194,6 +200,9 @@ impl FolderReader {
             return Err("The script files are larger than 4 MiB together".to_owned());
         }
         let text = String::from_utf8(text).map_err(|_| format!("{path} isn't UTF-8 text"))?;
+        if !path.ends_with(".json") && is_too_deep(&text) {
+            return Err(format!("{path} nests its code too deeply"));
+        }
         self.files.insert(path, text);
         Ok(())
     }

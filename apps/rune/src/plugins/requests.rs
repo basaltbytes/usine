@@ -3,18 +3,22 @@
 use std::rc::Rc;
 
 use rune::Tx;
-use rune_psychoscript::{Data, LogLevel};
+use rune_psychoscript::LogLevel;
 use tracing::warn;
 
-use super::api::Request;
-use super::engine::{Cause, Engine};
-use super::faults::{describe, log_line};
+use super::api::{Request, TOO_MANY_REQUESTS, answer};
+use super::draw;
+use super::engine::{Cause, Engine, TIME_LIMIT};
+use super::faults::{Limit, describe, log_line, notice};
 use super::{HostedScript, ScriptState};
 use crate::commands::CommandCall;
 use crate::state::AppState;
 
 /// How many commands of scripts can run inside one another.
 const MAX_DEPTH: usize = 8;
+/// How many commands a script can ask for in one frame. The depth alone doesn't limit commands that
+/// each run several others.
+const MAX_RUNS: usize = 32;
 const MAX_TOASTS: usize = 3;
 const TOASTS_WITHIN_SECS: f64 = 10.0;
 
@@ -30,6 +34,9 @@ impl AppState {
         let engine = match &script.state {
             ScriptState::Running(running) => running.engine.clone(),
             ScriptState::Waiting(_) | ScriptState::Starting => {
+                if script.wanted.len() >= MAX_RUNS {
+                    return false;
+                }
                 script.wanted.push(command.to_owned());
                 if let ScriptState::Waiting(version) = &script.state {
                     let version = Rc::clone(version);
@@ -40,14 +47,23 @@ impl AppState {
             }
             ScriptState::Off | ScriptState::Refused(_) | ScriptState::Stopped(_) => return false,
         };
-        host.depth += 1;
-        match engine.run(command, tx) {
+        let before = engine.time_used();
+        let mut ran = engine.run(command, tx);
+        if host.depth > 0
+            && let Some(script) = host.get_mut(id)
+        {
+            // Each of these commands is within the limit, but together they hold the frame.
+            script.spent.time += engine.time_used().saturating_sub(before);
+            if script.spent.time > TIME_LIMIT {
+                ran = ran.and(Err(Limit::Time));
+            }
+        }
+        match ran {
             Ok(()) => {
                 self.serve_script(id, tx);
             }
             Err(limit) => self.stop_script(id, limit, tx),
         }
-        self.desktop_plugins.depth -= 1;
         true
     }
 
@@ -63,7 +79,10 @@ impl AppState {
                 served = true;
                 self.list_script(id, &engine, tx);
             }
-            let requests = engine.shared().requests.take();
+            if engine.shared().asked_too_much.take() {
+                self.note_refusal(id, TOO_MANY_REQUESTS);
+            }
+            let requests = engine.shared().take_requests();
             if requests.is_empty() {
                 return served;
             }
@@ -75,13 +94,7 @@ impl AppState {
                 match request {
                     Request::Run { call, done } => {
                         let refusal = self.run_for_script(id, &call, tx).err();
-                        done.complete(Data::Map(
-                            [
-                                ("ran".to_owned(), Data::Bool(refusal.is_none())),
-                                ("reason".to_owned(), refusal.map_or(Data::Nil, Data::String)),
-                            ]
-                            .into(),
-                        ));
+                        done.complete(answer(refusal));
                     }
                     Request::Toast { text, tone } => self.toast_for_script(id, &text, &tone, tx),
                     Request::Failed {
@@ -124,6 +137,17 @@ impl AppState {
 
     /// Runs a command that a script asked for. The error says why it didn't run.
     fn run_for_script(&mut self, id: &str, call: &CommandCall, tx: &mut Tx) -> Result<(), String> {
+        if let Some(script) = self.desktop_plugins.get_mut(id) {
+            script.spent.runs += 1;
+            if script.spent.runs > MAX_RUNS {
+                let reason = format!("A script runs at most {MAX_RUNS} commands in one frame");
+                // One line says as much as one for each.
+                if script.spent.runs == MAX_RUNS + 1 {
+                    self.note_refusal(id, &reason);
+                }
+                return Err(reason);
+            }
+        }
         let host = &self.desktop_plugins;
         let refusal = if let Some(refusal) = self.refuses_script(id, call) {
             Some(refusal)
@@ -133,10 +157,11 @@ impl AppState {
             Some(format!(
                 "{call} can't run: too many commands run inside one another"
             ))
-        } else if self.run_command(call.clone(), tx) {
-            None
         } else {
-            Some(format!("{call} did nothing"))
+            self.desktop_plugins.depth += 1;
+            let ran = self.run_command(call.clone(), tx);
+            self.desktop_plugins.depth -= 1;
+            (!ran).then(|| format!("{call} did nothing"))
         };
         match refusal {
             Some(reason) => {
@@ -181,8 +206,10 @@ impl AppState {
             return self.note_refusal(id, reason);
         }
         script.toasts.push(now);
-        let text = format!("{}: {}", script.name(), text.trim());
-        self.push_toast_tx(text, tone == "bad", tx);
+        let words = format!("{}: {text}", script.name());
+        // `host.js` has checked the tone.
+        let tone = draw::tone(tone).unwrap_or_default();
+        self.push_toned_toast_tx(notice(&words), tone, tx);
     }
 
     fn script_command_failed(&mut self, id: &str, command: &str, message: String, tx: &mut Tx) {
@@ -201,6 +228,6 @@ impl AppState {
         let problem = describe(&error, running.version.code());
         let title = host.command_title(id, command);
         warn!(plugin = %id, command, %problem, "Command of a script failed");
-        self.push_toast_tx(format!("{title} failed: {problem}"), true, tx);
+        self.push_toast_tx(notice(&format!("{title} failed: {problem}")), true, tx);
     }
 }

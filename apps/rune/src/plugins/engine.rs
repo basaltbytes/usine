@@ -21,7 +21,7 @@ use super::version::{Accepted, UnknownFields};
 use super::watchdog::{Entered, Watchdog};
 
 /// The processor time that a script can use in one go.
-const TIME_LIMIT: Duration = Duration::from_millis(100);
+pub(super) const TIME_LIMIT: Duration = Duration::from_millis(100);
 const MEMORY_LIMIT: usize = 32 << 20;
 
 /// A version of a script on its way to start.
@@ -249,6 +249,11 @@ impl Engine {
         self.script.version()
     }
 
+    /// How long the script ran since it started.
+    pub fn time_used(&self) -> Duration {
+        self.script.metrics().vm_time
+    }
+
     #[cfg(test)]
     pub fn calls_made(&self) -> u64 {
         self.script.metrics().vm_calls
@@ -286,13 +291,13 @@ impl Engine {
 
     /// Runs the timers and promises that are due. Returns whether there were any.
     pub fn poll(&self, now: f64, tx: &mut Tx) -> Result<bool, Limit> {
-        let before = self.script.metrics().vm_time;
+        let before = self.time_used();
         let entered = enter(self.watchdog.as_deref(), self.version.id().as_str());
         let ran = self.script.poll(now, tx);
         drop(entered);
         self.check()?;
         // RUNE-PIN: the engine limits each callback, and not the whole poll.
-        if self.script.metrics().vm_time.saturating_sub(before) > TIME_LIMIT {
+        if self.time_used().saturating_sub(before) > TIME_LIMIT {
             return Err(Limit::Time);
         }
         Ok(ran)

@@ -24,6 +24,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc;
+use std::time::Duration;
 
 use rune::Waker;
 pub(crate) use rune_psychoscript::LogLevel;
@@ -70,7 +71,7 @@ pub struct PluginHost {
     shown: bool,
     /// The clock of the frame that started a script.
     started_at: Option<f64>,
-    /// How many commands of scripts run inside one another now.
+    /// How many commands run inside one another now, besides the first when the user ran it.
     depth: usize,
     /// Whether the scripts were left out on purpose, with `--no-plugins`.
     left_out: bool,
@@ -128,6 +129,16 @@ pub(crate) struct HostedScript {
     wanted: Vec<String>,
     /// When the script showed its latest toasts.
     toasts: Vec<f64>,
+    spent: Spent,
+}
+
+/// What a script used of the current frame through the commands that scripts run.
+#[derive(Default)]
+struct Spent {
+    /// How many commands it asked for.
+    runs: usize,
+    /// How long its own commands ran, except those that the user ran.
+    time: Duration,
 }
 
 pub(crate) enum ScriptState {
@@ -216,6 +227,7 @@ impl HostedScript {
             stops: Vec::new(),
             wanted: Vec::new(),
             toasts: Vec::new(),
+            spent: Spent::default(),
         }
     }
 

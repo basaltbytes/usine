@@ -34,7 +34,10 @@ return (host) => {
     timers.set(lastTimer, Date.now() + milliseconds);
     return lastTimer;
   };
-  const atLeast = (milliseconds) => (milliseconds > SHORTEST ? Number(milliseconds) : SHORTEST);
+  // The engine takes a delay over this one as zero.
+  const LONGEST = 2_147_483_647;
+  const delayFor = (milliseconds) =>
+    Math.min(milliseconds > SHORTEST ? Number(milliseconds) : SHORTEST, LONGEST);
   const engine = { setTimeout, clearTimeout, setInterval, clearInterval, task };
   const engineTimeout = AbortSignal.timeout;
   const counted = new Map();
@@ -45,7 +48,7 @@ return (host) => {
   const globals = {
     setTimeout(fn, milliseconds, ...args) {
       callable(fn, "setTimeout");
-      const delay = atLeast(milliseconds);
+      const delay = delayFor(milliseconds);
       const timer = track(delay);
       const id = engine.setTimeout(() => {
         forget(id);
@@ -57,7 +60,7 @@ return (host) => {
     setInterval(fn, milliseconds, ...args) {
       callable(fn, "setInterval");
       const timer = track(Infinity);
-      const id = engine.setInterval(fn, atLeast(milliseconds), ...args);
+      const id = engine.setInterval(fn, delayFor(milliseconds), ...args);
       counted.set(id, timer);
       return id;
     },
@@ -78,7 +81,7 @@ return (host) => {
       defer: (fn, ...args) => globals.task.delay(0, fn, ...args),
       delay(seconds, fn, ...args) {
         callable(fn, "task.delay");
-        const delay = atLeast(seconds * 1000);
+        const delay = delayFor(seconds * 1000);
         const timer = track(delay);
         const handle = engine.task.delay(delay / 1000, () => {
           timers.delete(timer);
@@ -92,7 +95,7 @@ return (host) => {
         return handle;
       },
       wait(seconds) {
-        const delay = atLeast(seconds * 1000);
+        const delay = delayFor(seconds * 1000);
         const timer = track(delay);
         return engine.task.wait(delay / 1000).then((waited) => {
           timers.delete(timer);
@@ -102,7 +105,7 @@ return (host) => {
     }),
   };
   AbortSignal.timeout = (milliseconds) => {
-    const delay = atLeast(milliseconds);
+    const delay = delayFor(milliseconds);
     track(delay);
     return engineTimeout(delay);
   };
@@ -112,6 +115,10 @@ return (host) => {
   const entries = new Map();
   // The chords in the order of the calls. A later one goes before an earlier one.
   const keys = [];
+  // The window waits while the app registers these.
+  const roomFor = (count, what) => {
+    if (count >= MOST) throw new Error(`A script has at most ${MOST} ${what}`);
+  };
   const listeners = { overview: new Map(), projects: new Map(), route: new Map() };
   let lastListener = 0;
 
@@ -134,6 +141,8 @@ return (host) => {
     commands: Object.freeze({
       run(id, target) {
         if (typeof id !== "string") throw new TypeError("commands.run needs the ID of a command");
+        // Its answer would have the entry draw again, and so run the command in every frame.
+        if (host.draws()) throw new Error("show can't run a command. Give the item a command.");
         return host.run(id, target === undefined || target === null ? null : String(target));
       },
     }),
@@ -171,6 +180,7 @@ return (host) => {
       callable(run, `run of the command ${id}`);
       const chord = key === undefined || key === null ? null : check("chord", key);
       const old = commands.get(id);
+      if (!old) roomFor(commands.size, "commands");
       if (old) without(keys, old.binding);
       const added = { id, title, run: () => command.run(), binding: null };
       if (chord !== null) {
@@ -192,6 +202,7 @@ return (host) => {
       check("id", id);
       callable(show, `show of the entry ${id}`);
       if (position !== undefined && position !== null) check("position", position);
+      if (!entries.has(id)) roomFor(entries.size, "entries");
       const added = { id, position: position ?? null, show: () => entry.show() };
       entries.set(id, added);
       host.changed();
@@ -204,6 +215,7 @@ return (host) => {
     bindKey(chord, command) {
       check("chord", chord);
       if (command !== null) check("command", command);
+      roomFor(keys.length, "keys");
       const binding = { chord, command };
       keys.push(binding);
       host.changed();

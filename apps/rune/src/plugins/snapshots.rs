@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use serde_json::{Value, json};
-use usine_rune_core::api::types::{BoardItemLink, NeedView, RunSummaryView};
+use usine_rune_core::api::types::{BoardItemLink, NeedView, RunSummaryView, StallReasonView};
 
 use crate::commands::page_call;
 use crate::state::AppState;
@@ -119,7 +119,7 @@ fn overview(state: &AppState) -> Value {
         json!({
             "loop": stalled.loop_name,
             "repository": stalled.repository,
-            "reason": stalled.reason_label(),
+            "reason": stall_reason(&stalled.reason),
             "item": item(Some(&stalled.item)),
         })
     });
@@ -147,7 +147,7 @@ fn overview(state: &AppState) -> Value {
 fn need(need: &NeedView) -> Value {
     json!({
         "id": need.id(),
-        "kind": snake_case(need.tag()),
+        "kind": need_kind(need.tag()),
         "title": need.title(),
         "summary": need.summary(),
         "projects": need.projects(),
@@ -189,15 +189,54 @@ fn run_state(tag: &str) -> &'static str {
     }
 }
 
-fn snake_case(tag: &str) -> String {
-    let mut words = String::new();
-    for letter in tag.chars() {
-        if letter.is_uppercase() && !words.is_empty() {
-            words.push('_');
-        }
-        words.extend(letter.to_lowercase());
+/// The contract's word for what waits for the operator.
+fn need_kind(tag: &str) -> &'static str {
+    match tag {
+        "ApprovalNeed" => "approval",
+        "BackgroundWaitNeed" => "background_wait",
+        "BoardProjectionNeed" => "board_projection",
+        "CheckRunsWithheldNeed" => "check_runs_withheld",
+        "ConfigFileNeed" => "config_file",
+        "CycleBudgetNeed" => "cycle_budget",
+        "EffectExpansionFailureNeed" => "effect_expansion_failure",
+        "EffectFailureNeed" => "effect_failure",
+        "GitHubAccessNeed" => "github_access",
+        "GitHubAccessCheckFailedNeed" => "github_access_check_failed",
+        "GitHubTokenNeed" => "github_token",
+        "PermissionRequestNeed" => "permission_request",
+        "PoolLimitNeed" => "pool_limit",
+        "ProviderCapacityNeed" => "provider_capacity",
+        "RunFailureNeed" => "run_failure",
+        "SourceFailureNeed" => "source_failure",
+        "UnconfiguredWorkerNeed" => "unconfigured_worker",
+        "UnconfirmedStopNeed" => "unconfirmed_stop",
+        "UnresponsiveWorkerNeed" => "unresponsive_worker",
+        "UpgradeDrainNeed" => "upgrade_drain",
+        "WorkerGatewayNeed" => "worker_gateway",
+        "WorkerPausedNeed" => "worker_paused",
+        "WorkerPreflightNeed" => "worker_preflight",
+        "WorkerQuotaNeed" => "worker_quota",
+        _ => "unknown",
     }
-    words
+}
+
+/// The contract's word for why an item doesn't move.
+fn stall_reason(reason: &StallReasonView) -> &'static str {
+    match reason {
+        StallReasonView::AwaitingApproval { .. } => "awaiting_approval",
+        StallReasonView::AwaitingPoll => "awaiting_poll",
+        StallReasonView::BehindRun { .. } => "behind_run",
+        StallReasonView::ClosedUnchanged { .. } => "closed_unchanged",
+        StallReasonView::ConfigurationHeld { .. } => "configuration_held",
+        StallReasonView::CycleBudgetUsedUp { .. } => "cycle_budget_used_up",
+        StallReasonView::SuppressedForOperator { .. } => "held_for_operator",
+        StallReasonView::LoopPaused => "loop_paused",
+        StallReasonView::QueuedForWorker { .. } => "queued_for_worker",
+        StallReasonView::RunFailed { .. } => "run_failed",
+        StallReasonView::WaitingForStop { .. } => "waiting_for_stop",
+        StallReasonView::WaitingForUpgrade { .. } => "waiting_for_upgrade",
+        StallReasonView::Unknown => "unknown",
+    }
 }
 
 fn projects(state: &AppState) -> Value {
@@ -233,6 +272,15 @@ mod tests {
         }
         found.retain(|field| !fields.contains(field));
         assert!(found.is_empty(), "{shape} doesn't declare {found:?}");
+        for field in ["kind", "reason", "state"] {
+            if let Some(word) = object.get(field).and_then(Value::as_str) {
+                let declared = format!("| \"{word}\"");
+                assert!(
+                    contract::TYPES.contains(&declared),
+                    "{shape}.{field}: {word}"
+                );
+            }
+        }
         for (list, shape) in [
             ("needs", "Need"),
             ("running", "Run"),
@@ -251,6 +299,31 @@ mod tests {
         }
         if let Some(item) = object.get("item").filter(|item| !item.is_null()) {
             check(item, "Item");
+        }
+    }
+
+    /// Catches a need that the API adds or renames and that scripts then only see as `unknown`, and
+    /// a word that `usine.d.ts` doesn't have.
+    #[test]
+    fn every_need_has_a_word_of_the_contract() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../packages/api/src/needs/needs.ts"
+        );
+        let source = std::fs::read_to_string(path).expect("the needs of the API");
+        let tags = source.split('"').skip(1).step_by(2);
+        let is_tag =
+            |tag: &&str| tag.ends_with("Need") && tag.chars().all(|c| c.is_ascii_alphanumeric());
+        let tags: Vec<&str> = tags.filter(is_tag).collect();
+        assert!(tags.contains(&"RunFailureNeed"), "{tags:?}");
+        for tag in tags {
+            let kind = need_kind(tag);
+            assert_ne!(
+                kind, "unknown",
+                "add {tag} to `need_kind` and contract.json"
+            );
+            let declared = format!("| \"{kind}\"");
+            assert!(contract::TYPES.contains(&declared), "{kind}");
         }
     }
 

@@ -104,6 +104,42 @@ attempt("one more");
     assert_eq!(log(&rt, "user"), ["A script has at most 100 timers"]);
 }
 
+/// Catches a timer for next month that runs in every frame, because its delay doesn't fit.
+#[test]
+fn a_very_long_delay_does_not_become_none() {
+    let init = r#"setInterval(() => console.log("interval"), 30 * 24 * 3600 * 1000);
+setTimeout(() => console.log("timeout"), Infinity);
+task.delay(30 * 24 * 3600, () => console.log("task"));"#;
+    let (mut rt, _sent) = mount(vec![user_script(init)], &[]);
+    wait(&mut rt, 1.0);
+    assert_eq!(log(&rt, "user"), Vec::<String>::new());
+}
+
+/// Catches a loop that registers more than the window can hold.
+#[test]
+fn a_script_adds_at_most_a_hundred_of_each() {
+    for (adds, what) in [
+        (
+            "addCommand({ id: `a${at}`, title: 'A', run: () => {} })",
+            "commands",
+        ),
+        (
+            "addEntry('status_bar', { id: `a${at}`, show: () => null })",
+            "entries",
+        ),
+        ("bindKey('mod+u', null)", "keys"),
+    ] {
+        let init = format!(
+            r#"import {{ addCommand, addEntry, bindKey }} from "@usine/desktop/init";
+let at = 0;
+try {{ for (; at < 1000; at += 1) {adds}; }} catch (error) {{ console.log(at, error.message); }}"#
+        );
+        let (rt, _sent) = mount(vec![user_script(&init)], &[]);
+        let expected = format!("100 A script has at most 100 {what}");
+        assert_eq!(log(&rt, "user"), [expected]);
+    }
+}
+
 #[derive(Default)]
 struct Events(Mutex<Vec<BackendEvent>>);
 

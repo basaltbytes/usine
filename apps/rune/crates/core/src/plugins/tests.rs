@@ -87,10 +87,16 @@ fn a_folder_over_a_limit_is_refused() {
         "The script files are larger than 4 MiB together"
     );
     fs::remove_dir_all(root.join("plugins/builds")).expect("the folder goes");
+    write(root, "plugins/builds/plugin.json", MANIFEST);
+    write(root, "plugins/builds/init.js", &"[".repeat(1_000));
+    assert_eq!(
+        problem(&read(root)["builds"]),
+        "init.js nests its code too deeply"
+    );
     for index in 0..257 {
         write(root, &format!("plugins/builds/{index}.js"), "");
     }
-    write(root, "plugins/builds/plugin.json", MANIFEST);
+    write(root, "plugins/builds/init.js", "");
     assert_eq!(
         problem(&read(root)["builds"]),
         "The folder has more than 256 script files"
@@ -298,6 +304,34 @@ async fn a_reload_of_one_script_leaves_the_save_of_another_to_arrive() {
         let files = next_files(&mut events).await;
         assert!(files.restart && files.scripts[0].id() == "builds");
     }
+}
+
+/// Catches an error about a plugin whose second file the user is about to create, and a plugin that
+/// stays unknown when it never comes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_plugin_is_left_out_until_it_has_its_files() {
+    let config = tempfile::tempdir().expect("a folder");
+    let root = config.path();
+    fs::create_dir(root.join("plugins")).expect("the folder");
+    let (sent, mut events) = mpsc::unbounded_channel();
+    let folders = ScriptFolders::new(root.to_path_buf(), Vec::new());
+    let reader = PluginReader::start(folders, Arc::new(Sink(sent)));
+    assert!(next_files(&mut events).await.scripts.is_empty());
+
+    write(root, "plugins/builds/plugin.json", MANIFEST);
+    write(root, "init.js", "1");
+    let files = next_files(&mut events).await;
+    assert_eq!(files.scripts.len(), 1);
+    assert_eq!(files.scripts[0].id(), USER);
+
+    reader.reload(None);
+    let files = next_files(&mut events).await;
+    assert_eq!(files.scripts[0].id(), "builds");
+    assert_eq!(problem(&files.scripts[0]), "init.js is missing");
+
+    write(root, "plugins/builds/init.js", "1");
+    let files = next_files(&mut events).await;
+    assert_eq!(code(&files.scripts[0]).entry(), "init.js");
 }
 
 /// Catches a plugin under development whose saves need a restart of the app.

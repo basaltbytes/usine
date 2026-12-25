@@ -8,7 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rune::Chord;
-use rune_psychoscript::{Completer, Host, HostCtx, JsError, JsFn, JsResult, JsVal, Val};
+use rune_psychoscript::{Completer, Data, Host, HostCtx, JsError, JsFn, JsResult, JsVal, Val};
 use serde_json::Value;
 use usine_rune_core::config::is_id_like;
 use usine_rune_core::plugins::contract::{self, SlotUse};
@@ -18,6 +18,12 @@ use super::faults::HOST_FILE;
 use super::snapshots::{Snapshots, View};
 use crate::commands::CommandCall;
 use crate::state::{duration_label_web, group_digits, relative_time};
+
+/// How many requests of a script wait for the host at the most. A handler can ask for more in a
+/// loop, and no limit of the engine covers the work of the app.
+const MAX_REQUESTS: usize = 32;
+pub(super) const TOO_MANY_REQUESTS: &str =
+    "Requests left out: a script has at most 32 at the same time";
 
 /// What a script asks of the app. The host serves it once the script has returned.
 pub(super) enum Request {
@@ -34,6 +40,13 @@ pub(super) enum Request {
         id: String,
         message: String,
     },
+}
+
+/// What `commands.run` resolves to: whether the command ran, or why not.
+pub(super) fn answer(refusal: Option<String>) -> Data {
+    let ran = Data::Bool(refusal.is_none());
+    let reason = refusal.map_or(Data::Nil, Data::String);
+    Data::Map([("ran".to_owned(), ran), ("reason".to_owned(), reason)].into())
 }
 
 /// What a script read while it drew an entry.
@@ -53,7 +66,9 @@ struct Copy {
 /// What the functions of one script share with the host.
 pub(super) struct Shared {
     snapshots: Rc<Snapshots>,
-    pub requests: RefCell<Vec<Request>>,
+    requests: RefCell<Vec<Request>>,
+    /// Whether the script asked for more than [`MAX_REQUESTS`] since the host last looked.
+    pub asked_too_much: Cell<bool>,
     /// Whether `init.js` added or removed something since the host last looked.
     pub changed: Cell<bool>,
     /// The listeners for each view, in the order in which the script added them.
@@ -78,6 +93,7 @@ impl Shared {
         Self {
             snapshots,
             requests: RefCell::default(),
+            asked_too_much: Cell::default(),
             changed: Cell::default(),
             listeners: Default::default(),
             reading: RefCell::default(),
@@ -92,6 +108,21 @@ impl Shared {
 
     pub fn listeners(&self, view: View) -> Vec<u32> {
         self.listeners[view as usize].borrow().clone()
+    }
+
+    fn ask(&self, request: Request) {
+        let mut requests = self.requests.borrow_mut();
+        if requests.len() < MAX_REQUESTS {
+            return requests.push(request);
+        }
+        self.asked_too_much.set(true);
+        if let Request::Run { done, .. } = request {
+            done.complete(answer(Some(TOO_MANY_REQUESTS.to_owned())));
+        }
+    }
+
+    pub fn take_requests(&self) -> Vec<Request> {
+        self.requests.take()
     }
 
     /// Notes what the script reads until [`Self::end_reading`].
@@ -199,21 +230,18 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         if let Some(target) = argument(1) {
             call.target = Some(target);
         }
-        queue
-            .requests
-            .borrow_mut()
-            .push(Request::Run { call, done });
+        queue.ask(Request::Run { call, done });
         Ok(())
     })?;
 
     let ctx = host.ctx();
-    let object = ctx.new_object(12);
+    let object = ctx.new_object(13);
     ctx.obj_set_str(object, "run", run);
     ctx.obj_set_str(object, "isUsers", Val::bool(is_users));
 
     let queue = Rc::clone(shared);
     let toast = ctx.new_local_fn("toast", move |ctx, args| {
-        queue.requests.borrow_mut().push(Request::Toast {
+        queue.ask(Request::Toast {
             text: text(ctx, args.get(0)),
             tone: text(ctx, args.get(1)),
         });
@@ -221,11 +249,15 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
     });
     let queue = Rc::clone(shared);
     let failed = ctx.new_local_fn("failed", move |ctx, args| {
-        queue.requests.borrow_mut().push(Request::Failed {
+        queue.ask(Request::Failed {
             id: text(ctx, args.get(0)),
             message: ctx.format_val(args.get(1)),
         });
         Ok(Val::UNDEFINED)
+    });
+    let drawing = Rc::clone(shared);
+    let draws = ctx.new_local_fn("draws", move |_, _| {
+        Ok(Val::bool(drawing.reading.borrow().is_some()))
     });
     let marked = Rc::clone(shared);
     let changed = ctx.new_local_fn("changed", move |_, _| {
@@ -283,6 +315,7 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
     for (name, function) in [
         ("toast", toast),
         ("failed", failed),
+        ("draws", draws),
         ("changed", changed),
         ("listens", listens),
         ("ignores", ignores),

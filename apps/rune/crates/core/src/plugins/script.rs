@@ -7,7 +7,7 @@ use std::sync::Arc;
 use usine_rune_plugin_contract::{Contributes, VERSION};
 
 use super::manifest::{self, Checked};
-use super::{USER, is_app_area, is_script_id};
+use super::{USER, USER_NAME, is_app_area, is_script_id};
 
 pub(super) const USER_ENTRIES: [&str; 2] = ["init.js", "init.ts"];
 pub(super) const PLUGIN_ENTRIES: [&str; 4] = ["init.js", "init.ts", "init.jsx", "init.tsx"];
@@ -135,6 +135,8 @@ struct Refused {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
     Files(String),
+    /// This file isn't there. The plugin can be one that the user still writes.
+    Missing(String),
     /// The plugin is for this other version of the contract.
     Contract(String),
 }
@@ -148,11 +150,11 @@ pub struct ScriptCode {
 
 impl ScriptCode {
     /// Starts with the first of `entries` that `files` has.
-    pub fn new(entries: &[&str], files: BTreeMap<String, String>) -> Result<Self, String> {
+    pub fn new(entries: &[&str], files: BTreeMap<String, String>) -> Result<Self, Refusal> {
         let entry = entries.iter().find(|name| files.contains_key(**name));
         let entry = entry.ok_or_else(|| match entries.first() {
-            Some(first) => format!("{first} is missing"),
-            None => "The script has no file to start with".to_owned(),
+            Some(first) => Refusal::Missing((*first).to_owned()),
+            None => Refusal::Files("The script has no file to start with".to_owned()),
         })?;
         Ok(Self {
             entry: (*entry).to_owned(),
@@ -178,14 +180,14 @@ impl RawScript {
             mut notes,
         } = self;
         let version = match (&place, files) {
-            (_, Err(problem)) => Err(Refused::unnamed(problem)),
+            (_, Err(problem)) => Err(Refused::unnamed(Refusal::Files(problem))),
             (Place::User, Ok(files)) => match ScriptCode::new(&USER_ENTRIES, files) {
                 Ok(code) => Ok(ScriptVersion {
                     id: ScriptId::user(),
                     declares: Declares::InCode,
                     code,
                 }),
-                Err(problem) => Err(Refused::unnamed(problem)),
+                Err(reason) => Err(Refused::unnamed(reason)),
             },
             (Place::Plugin { folder, source }, Ok(files)) => {
                 check_plugin(folder, *source, files, &mut notes)
@@ -205,9 +207,10 @@ fn check_plugin(
     files: BTreeMap<String, String>,
     notes: &mut Vec<String>,
 ) -> Result<ScriptVersion, Refused> {
-    let missing = || Refused::unnamed(format!("{MANIFEST} is missing"));
+    let missing = || Refused::unnamed(Refusal::Missing(MANIFEST.to_owned()));
     let text = files.get(MANIFEST).ok_or_else(missing)?;
-    let checked = manifest::check(text, folder).map_err(Refused::unnamed)?;
+    let wrong = |problem| Refused::unnamed(Refusal::Files(problem));
+    let checked = manifest::check(text, folder).map_err(wrong)?;
     let (id, about, contributes) = match checked {
         Checked::Ours {
             id,
@@ -236,18 +239,18 @@ fn check_plugin(
             },
             code,
         }),
-        Err(problem) => Err(Refused {
+        Err(reason) => Err(Refused {
             about: Some(about),
-            reason: Refusal::Files(problem),
+            reason,
         }),
     }
 }
 
 impl Refused {
-    fn unnamed(problem: String) -> Self {
+    fn unnamed(reason: Refusal) -> Self {
         Self {
             about: None,
-            reason: Refusal::Files(problem),
+            reason,
         }
     }
 }
@@ -257,6 +260,7 @@ impl Refusal {
     pub fn words(&self, name: &str) -> String {
         match self {
             Self::Files(problem) => problem.clone(),
+            Self::Missing(file) => format!("{file} is missing"),
             Self::Contract(theirs) => {
                 format!("{name} requires contract {theirs}. This version of usine has {VERSION}.")
             }
@@ -279,6 +283,11 @@ impl ScriptFiles {
         self.version.as_ref().map_err(|refused| &refused.reason)
     }
 
+    /// Whether the folder lacks a file that every plugin has.
+    pub(super) fn is_incomplete(&self) -> bool {
+        matches!(self.version(), Err(Refusal::Missing(_)))
+    }
+
     /// What the app left out of the folder.
     pub fn notes(&self) -> &[String] {
         &self.notes
@@ -295,7 +304,7 @@ impl ScriptFiles {
     pub fn name(&self) -> &str {
         match self.about() {
             Some(about) => &about.name,
-            None if self.is_users() => "init.js",
+            None if self.is_users() => USER_NAME,
             None => self.id(),
         }
     }

@@ -7,7 +7,7 @@ use rune::{Chord, ChordKey, ChordMod, KeyEvent, KeyPlatform, Tx};
 use serde_json::Value;
 use usine_rune_core::config::is_id_like;
 
-use super::{Command, CommandCall, PageTarget, Run, names_page_item, page_target};
+use super::{Command, CommandCall, Commands, PageTarget, Run, names_page_item, page_target};
 use crate::registry::{Owner, Registry};
 
 /// A key binding that has no effect.
@@ -32,6 +32,25 @@ enum SkipReason {
         id: String,
         target: String,
     },
+}
+
+impl Commands {
+    /// Does what [`Self::register_for`] does for each of `commands`, and then [`Self::bind`] for
+    /// each of `keys`, or [`Self::free`] for a chord without a command. The keymap follows once.
+    pub(crate) fn register_all(
+        &mut self,
+        owner: &Owner,
+        commands: Vec<Command>,
+        keys: Vec<(Chord, Option<CommandCall>)>,
+    ) {
+        for command in commands {
+            self.registered.register(owner.clone(), command);
+        }
+        for (chord, call) in keys {
+            self.keymap.bind(owner.clone(), chord, call);
+        }
+        self.keymap.rebuild(&self.registered);
+    }
 }
 
 pub(crate) fn json_type(value: &Value) -> &'static str {

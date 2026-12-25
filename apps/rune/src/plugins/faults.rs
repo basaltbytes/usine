@@ -1,12 +1,17 @@
 //! What a user reads when a script fails.
 
 use rune_psychoscript::{ErrorKind, LogLevel, ScriptError};
-use usine_rune_core::plugins::ScriptCode;
+use usine_rune_core::plugins::{ScriptCode, one_line};
 
 /// The name of the host's own code in the engine's traces.
 pub(super) const HOST_FILE: &str = "usine:host";
 
 const TRACE: &str = "\n    at ";
+
+/// The longest text of a toast about a script, and of an error in **Desktop plugins**. The window
+/// lays out the whole of both.
+const MAX_NOTICE: usize = 200;
+const MAX_PROBLEM: usize = 500;
 
 /// A limit that ends a script's engine for good.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +44,11 @@ impl Limit {
     }
 }
 
+/// What a toast about a script says. A script can supply any part of it.
+pub(super) fn notice(text: &str) -> String {
+    one_line(text, MAX_NOTICE)
+}
+
 /// The error with its place in the script, such as `init.js:12: total is not defined`.
 pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
     if let Some(limit) = Limit::of(error.kind) {
@@ -63,7 +73,7 @@ pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
     let in_trace = frames
         .filter_map(frame)
         .find(|(file, _)| code.files().contains_key(*file));
-    let message = plain(message);
+    let message = one_line(&plain(message), MAX_PROBLEM);
     match in_trace.or(file.zip(line)) {
         Some((file, line)) => format!("{file}:{line}: {message}"),
         None => match file {

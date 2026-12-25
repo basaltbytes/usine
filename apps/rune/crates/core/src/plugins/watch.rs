@@ -8,15 +8,18 @@ use std::time::Duration;
 use notify::event::{EventKind, ModifyKind};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
 use tokio::sync::mpsc;
+use tokio::time::{Instant, timeout_at};
 use tracing::{debug, info, warn};
 
-use super::discover::{LIB, ScriptFolders};
+use super::discover::{LIB, ScriptFolders, is_left_out};
 use super::script::USER_ENTRIES;
 use super::{PluginFiles, ScriptFiles};
 use crate::commands::{BackendEvent, EventSink};
 
 /// How long the folders must stay as they are. An editor writes a file in several steps.
 const QUIET: Duration = Duration::from_millis(100);
+/// How long the app waits for that. A build in a plugin's folder can go on writing.
+const LONGEST_WAIT: Duration = Duration::from_millis(600);
 
 /// Reads the scripts in the background until it is dropped.
 pub(crate) struct PluginReader {
@@ -85,10 +88,15 @@ async fn run(
     }
 }
 
-/// Collects the changes until none came for [`QUIET`].
+/// Collects the changes until none came for [`QUIET`], or until [`LONGEST_WAIT`] is over.
 async fn until_quiet(changes: &mut mpsc::UnboundedReceiver<PathBuf>) -> Vec<PathBuf> {
     let mut paths = Vec::new();
-    while let Ok(Some(path)) = tokio::time::timeout(QUIET, changes.recv()).await {
+    let end = Instant::now() + LONGEST_WAIT;
+    while Instant::now() < end {
+        let quiet = end.min(Instant::now() + QUIET);
+        let Ok(Some(path)) = timeout_at(quiet, changes.recv()).await else {
+            break;
+        };
         paths.push(path);
     }
     paths
@@ -115,6 +123,11 @@ fn send(
         let wanted = match cause {
             Cause::Start | Cause::Reload(None) => true,
             Cause::Reload(Some(wanted)) => id == *wanted,
+            // The user creates the files of a new plugin one after the other.
+            Cause::Change if script.is_incomplete() && !known.contains_key(&id) => {
+                info!(plugin = %id, "New plugin left out until it has all its files");
+                false
+            }
             Cause::Change => known.get(&id) != Some(&script),
         };
         if wanted {
@@ -143,6 +156,11 @@ impl Watches {
     /// Sends the path of each change, except those of files that aren't scripts.
     fn new(folders: &ScriptFolders, changed: mpsc::UnboundedSender<PathBuf>) -> Self {
         let config = resolved(&folders.config);
+        let extra: Vec<_> = folders
+            .extra
+            .iter()
+            .map(|folder| resolved(folder))
+            .collect();
         let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
             let event = match event {
                 Ok(event) => event,
@@ -161,7 +179,7 @@ impl Watches {
             for path in event
                 .paths
                 .into_iter()
-                .filter(|path| concerns(&config, path))
+                .filter(|path| concerns(&config, &extra, path))
             {
                 // An empty path says that something changed, and no folder is gone.
                 if changed
@@ -222,14 +240,23 @@ fn resolved(folder: &Path) -> PathBuf {
     known.unwrap_or_else(|_| folder.to_path_buf())
 }
 
-/// Whether a change at `path` can be one of a script. The app writes `config.json` in the same
-/// folder, and often.
-fn concerns(config: &Path, path: &Path) -> bool {
-    if path.parent() != Some(config) {
-        return true;
+/// Whether a change at `path` can be one of a script. The app writes `config.json` in the folder
+/// `config`, and often. In the folder of a plugin, an install fills `node_modules`.
+fn concerns(config: &Path, extra: &[PathBuf], path: &Path) -> bool {
+    if path.parent() == Some(config) {
+        let name = path.file_name().and_then(|name| name.to_str());
+        return name
+            .is_some_and(|name| USER_ENTRIES.contains(&name) || name == LIB || name == "plugins");
     }
-    let name = path.file_name().and_then(|name| name.to_str());
-    name.is_some_and(|name| USER_ENTRIES.contains(&name) || name == LIB || name == "plugins")
+    let is_read = |inside: &Path| {
+        let mut names = inside.iter();
+        !names.any(|name| is_left_out(&name.to_string_lossy()))
+    };
+    let roots = extra.iter().map(PathBuf::as_path).chain([config]);
+    let mut inside = roots
+        .filter_map(|root| path.strip_prefix(root).ok())
+        .peekable();
+    inside.peek().is_none() || inside.any(is_read)
 }
 
 #[cfg(test)]
@@ -240,7 +267,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_burst_of_writes_is_one_change() {
         let (changed, mut changes) = mpsc::unbounded_channel();
-        let start = tokio::time::Instant::now();
+        let start = Instant::now();
         let writes = tokio::spawn(async move {
             for _ in 0..5 {
                 tokio::time::sleep(Duration::from_millis(80)).await;
@@ -253,5 +280,42 @@ mod tests {
         assert_eq!(until_quiet(&mut changes).await.len(), 5);
         assert!(start.elapsed() >= Duration::from_millis(5 * 80 + 100));
         writes.abort();
+    }
+
+    /// Catches a save that doesn't apply while a build goes on in the folder.
+    #[tokio::test(start_paused = true)]
+    async fn a_folder_that_is_never_quiet_is_read_too() {
+        let (changed, mut changes) = mpsc::unbounded_channel();
+        let start = Instant::now();
+        let writes = tokio::spawn(async move {
+            while changed.send(PathBuf::new()).is_ok() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        });
+        assert!(!until_quiet(&mut changes).await.is_empty());
+        assert!(start.elapsed() < Duration::from_millis(700));
+        writes.abort();
+    }
+
+    /// Catches a read for each file of an install, and a folder that isn't watched because it is
+    /// in a hidden one.
+    #[test]
+    fn only_a_file_that_the_app_reads_is_a_change() {
+        let config = Path::new("/home/me/.config/usine-rune");
+        let extra = [PathBuf::from("/work/.cache/node_modules/builds")];
+        for (path, expected) in [
+            ("init.js", true),
+            ("config.json", false),
+            ("lib/runs.js", true),
+            ("plugins/builds/init.js", true),
+            ("plugins/builds/node_modules/a/index.js", false),
+            ("plugins/builds/.git/index", false),
+            ("/work/.cache/node_modules/builds", true),
+            ("/work/.cache/node_modules/builds/init.js", true),
+            ("/work/.cache/node_modules/builds/node_modules/a.js", false),
+        ] {
+            let changed = concerns(config, &extra, &config.join(path));
+            assert_eq!(changed, expected, "{path}");
+        }
     }
 }

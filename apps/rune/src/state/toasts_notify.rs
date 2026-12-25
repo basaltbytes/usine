@@ -7,6 +7,7 @@ use rune_kit::{ToastEvent, ToastTimer};
 use usine_rune_core::api::types::NeedView;
 
 use super::{AppState, Route};
+use crate::slots::Tone;
 
 const MAX_STORED_TOASTS: usize = 8;
 pub(super) const MAX_NOTIFIED_ATTENTION_IDS: usize = 512;
@@ -21,34 +22,49 @@ pub const TOAST_ERROR_SECS: f64 = 8.0;
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToastPayload {
     pub title: String,
-    pub is_error: bool,
+    pub tone: Tone,
     pub duration_secs: f64,
     pub(crate) clock_anchored: bool,
+}
+
+impl ToastPayload {
+    pub fn is_error(&self) -> bool {
+        self.tone == Tone::Bad
+    }
+}
+
+fn outcome(is_error: bool) -> Tone {
+    if is_error { Tone::Bad } else { Tone::Good }
 }
 
 impl AppState {
     pub fn push_toast(&mut self, title: impl Into<String>, is_error: bool) {
         let now = self.last_clock;
-        self.push_toast_inner(title.into(), is_error, now, false);
+        self.push_toast_inner(title.into(), outcome(is_error), now, false);
     }
 
     pub fn push_toast_tx(&mut self, title: impl Into<String>, is_error: bool, tx: &mut Tx) {
+        self.push_toned_toast_tx(title, outcome(is_error), tx);
+    }
+
+    /// Shows a toast that says more than whether something worked.
+    pub fn push_toned_toast_tx(&mut self, title: impl Into<String>, tone: Tone, tx: &mut Tx) {
         let now = tx.clock();
         self.last_clock = now;
-        self.push_toast_inner(title.into(), is_error, now, true);
+        self.push_toast_inner(title.into(), tone, now, true);
         crate::ui::live_clock::sync_toast_wake(self, tx);
     }
 
-    fn push_toast_inner(&mut self, title: String, is_error: bool, now: f64, clock_anchored: bool) {
-        let secs = if is_error {
+    fn push_toast_inner(&mut self, title: String, tone: Tone, now: f64, clock_anchored: bool) {
+        let secs = if tone == Tone::Bad {
             TOAST_ERROR_SECS
         } else {
             TOAST_INFO_SECS
         };
-        let key = format!("{}:{title}", if is_error { "err" } else { "info" });
+        let key = format!("{tone:?}:{title}");
         let payload = ToastPayload {
             title,
-            is_error,
+            tone,
             duration_secs: secs,
             clock_anchored,
         };
@@ -177,7 +193,7 @@ impl AppState {
         self.toast_stack
             .entries()
             .iter()
-            .any(|e| e.options.is_error && e.options.title.contains(needle))
+            .any(|e| e.options.is_error() && e.options.title.contains(needle))
     }
 
     /// Collects native desktop notifications for newly arrived `NeedsYou` items.

@@ -18,6 +18,8 @@ use rune_kit::{
     SwitchMetrics, TextAreaMetrics,
 };
 
+use crate::slots::Tone;
+
 pub const RADIUS_XXS: f32 = 2.0;
 pub const SEGMENT_PADDING: f32 = 6.0;
 
@@ -189,6 +191,17 @@ impl UsineColors {
             "Canceled" | "Cancelled" | "paused" | "closed" | "CLOSED" | "issue-closed"
             | "pr-closed" | "Stopped" => self.run_canceled,
             _ => self.text_muted,
+        }
+    }
+
+    /// The color of a status bar item or a notice that says `tone`.
+    pub fn tone(&self, tone: Tone) -> Color {
+        match tone {
+            Tone::Neutral => self.text_muted,
+            Tone::Good => self.run_succeeded,
+            Tone::Waiting => self.run_waiting,
+            Tone::Attention => self.needs_you,
+            Tone::Bad => self.run_failed,
         }
     }
 

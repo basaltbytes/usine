@@ -12,7 +12,7 @@
         {
           "name": "commands.run",
           "signature": "(id: string, target?: string | null): Promise<RunResult>",
-          "doc": "Runs a command of the app. A plugin can run its own commands, and those that only open or arrange something."
+          "doc": "Runs a command of the app. A plugin can run its own commands, and those that only open or arrange something. A script runs at most 32 commands in one frame. The `show` function of an entry can't call this."
         },
         {
           "name": "data.overview",
@@ -73,7 +73,7 @@
         {
           "name": "addCommand",
           "signature": "(command: InitCommand): Remove",
-          "doc": "Adds a command to the palette. The app puts `user.` before its ID."
+          "doc": "Adds a command to the palette. The app puts `user.` before its ID. A script has at most 100 commands."
         },
         {
           "name": "addEntry",
@@ -152,6 +152,54 @@
       ]
     },
     {
+      "name": "NeedKind",
+      "values": [
+        "approval",
+        "background_wait",
+        "board_projection",
+        "check_runs_withheld",
+        "config_file",
+        "cycle_budget",
+        "effect_expansion_failure",
+        "effect_failure",
+        "github_access",
+        "github_access_check_failed",
+        "github_token",
+        "permission_request",
+        "pool_limit",
+        "provider_capacity",
+        "run_failure",
+        "source_failure",
+        "unconfigured_worker",
+        "unconfirmed_stop",
+        "unresponsive_worker",
+        "upgrade_drain",
+        "worker_gateway",
+        "worker_paused",
+        "worker_preflight",
+        "worker_quota",
+        "unknown"
+      ]
+    },
+    {
+      "name": "StallReason",
+      "values": [
+        "awaiting_approval",
+        "awaiting_poll",
+        "behind_run",
+        "closed_unchanged",
+        "configuration_held",
+        "cycle_budget_used_up",
+        "held_for_operator",
+        "loop_paused",
+        "queued_for_worker",
+        "run_failed",
+        "waiting_for_stop",
+        "waiting_for_upgrade",
+        "unknown"
+      ]
+    },
+    {
       "name": "RunResult",
       "fields": [
         { "name": "ran", "type": "boolean" },
@@ -172,7 +220,7 @@
       "doc": "Something that waits for the operator.",
       "fields": [
         { "name": "id", "type": "string" },
-        { "name": "kind", "type": "string" },
+        { "name": "kind", "type": "NeedKind" },
         { "name": "title", "type": "string" },
         { "name": "summary", "type": "string" },
         { "name": "projects", "type": "string[]" },
@@ -199,7 +247,7 @@
       "fields": [
         { "name": "loop", "type": "string" },
         { "name": "repository", "type": "string" },
-        { "name": "reason", "type": "string" },
+        { "name": "reason", "type": "StallReason" },
         { "name": "item", "type": "Item | null" }
       ]
     },

@@ -5,10 +5,12 @@
 pub mod blocked;
 mod discover;
 mod manifest;
+mod nesting;
 mod script;
 mod starter;
 #[cfg(test)]
 mod tests;
+mod text;
 mod watch;
 
 use std::collections::BTreeSet;
@@ -22,10 +24,13 @@ pub use script::{
 };
 pub use starter::Reveal;
 pub(crate) use starter::prepare;
+pub use text::one_line;
 pub(crate) use watch::PluginReader;
 
 /// The ID of `init.js`, which is the user's own.
 pub const USER: &str = "user";
+/// What the app calls it.
+pub const USER_NAME: &str = "init.js";
 
 /// What the app read about its scripts. A field that didn't change is empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

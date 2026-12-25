@@ -7,6 +7,7 @@ use serde_json::Value;
 use usine_rune_plugin_contract::{self as contract, Contributes, Declaration, Kind, Manifest};
 
 use super::script::{About, ScriptId};
+use super::text::one_line;
 use crate::config::is_id_like;
 
 /// The first words of the app's own command IDs. A plugin with such an ID would cover them.
@@ -49,6 +50,11 @@ const APP_AREAS: &[&str] = &[
     "worker",
 ];
 
+/// The most commands of a plugin, and the most entries in one slot.
+const MAX_ITEMS: usize = 100;
+/// The longest name or version that the app shows whole.
+const MAX_NAME: usize = 60;
+
 /// What `plugin.json` says.
 #[derive(Debug)]
 pub(super) enum Checked {
@@ -80,13 +86,13 @@ pub(super) fn check(text: &str, folder: &str) -> Result<Checked, String> {
     }
     let id = ScriptId::of_plugin(&manifest.id)?;
     let about = About {
-        name: manifest.name,
-        version: manifest.version,
+        name: one_line(&manifest.name, MAX_NAME),
+        version: one_line(&manifest.version, MAX_NAME),
     };
     if !ours {
         return Ok(Checked::OtherContract {
             about,
-            contract: manifest.contract,
+            contract: one_line(&manifest.contract, MAX_NAME),
         });
     }
     let contributes = manifest.contributes;
@@ -149,6 +155,9 @@ fn check_object(
                 let Some(items) = value.as_array() else {
                     return Err(format!("{path} must be a list"));
                 };
+                if items.len() > MAX_ITEMS {
+                    return Err(format!("{path} has more than {MAX_ITEMS} items"));
+                }
                 for (index, item) in items.iter().enumerate() {
                     check_object(item, declaration, &format!("{path}[{index}]"), unknown)?;
                 }
@@ -256,6 +265,31 @@ mod tests {
         };
         assert_eq!(contributes.commands[0].key, None);
         assert_eq!(unknown, ["contributes.commands[0].shortcut"]);
+    }
+
+    /// Catches a generated manifest that holds the window while the app registers it, and a name
+    /// that fills the window.
+    #[test]
+    fn a_manifest_has_limits() {
+        let commands = |count: usize| {
+            let command = |at| format!(r#"{{ "id": "c{at}", "title": "C" }}"#);
+            let commands: Vec<_> = (0..count).map(command).collect();
+            let one = r#"{ "id": "open", "title": "Show failed runs", "key": "mod+shift+u" }"#;
+            assert!(BUILDS.contains(one));
+            check(&BUILDS.replace(one, &commands.join(",")), "builds")
+        };
+        assert!(commands(100).is_ok());
+        assert_eq!(
+            commands(101).expect_err("too many"),
+            "contributes.commands has more than 100 items"
+        );
+
+        let named = BUILDS.replace("Builds", &"Builds ".repeat(1_000));
+        let checked = check(&named, "builds").expect("the name is text");
+        let Checked::Ours { about, .. } = checked else {
+            panic!("the contract is this one: {checked:?}");
+        };
+        assert_eq!(about.name.chars().count(), 60);
     }
 
     /// Catches an ID that covers the app's own commands, or that `config.json` can't tell from

@@ -2,14 +2,17 @@
 
 use rune::Chord;
 use tracing::warn;
-use usine_rune_core::plugins::ScriptId;
+use usine_rune_core::plugins::{ScriptId, one_line};
 
 use super::engine::ListedKey;
 use super::{HostedScript, PluginHost, ScriptState};
-use crate::commands::{Command, CommandId, no_surface_over_page};
+use crate::commands::{Command, CommandCall, CommandId, no_surface_over_page};
 use crate::registry::Owner;
 use crate::slots::Entry;
 use crate::state::AppState;
+
+/// The longest title of a command that the app shows whole.
+const MAX_TITLE: usize = 100;
 
 /// What one script adds, under its own IDs.
 struct Additions {
@@ -44,7 +47,7 @@ impl HostedScript {
         if let Some((commands, entries)) = version.declared() {
             let commands = commands.iter();
             added.commands = commands
-                .map(|c| (c.id.clone(), c.title.clone(), c.key))
+                .map(|c| (c.id.clone(), one_line(&c.title, MAX_TITLE), c.key))
                 .collect();
             let entries = entries.iter();
             added.entries = entries.map(|e| (e.id.clone(), e.position)).collect();
@@ -52,7 +55,7 @@ impl HostedScript {
             let listed = &self.running()?.listed;
             let commands = listed.commands.iter();
             added.commands = commands
-                .map(|c| (c.id.clone(), c.title.clone(), None))
+                .map(|c| (c.id.clone(), one_line(&c.title, MAX_TITLE), None))
                 .collect();
             let entries = listed.entries.iter();
             added.entries = entries.map(|e| (e.id.clone(), e.position)).collect();
@@ -128,6 +131,7 @@ impl AppState {
             keys,
         } = added;
         let owner = Owner::Script(script.as_str().to_owned());
+        let mut added = Vec::new();
         for (command, title, chord) in commands {
             let id = match CommandId::try_from(script.full(&command)) {
                 Ok(id) => id,
@@ -145,7 +149,7 @@ impl AppState {
             if let Some(chord) = chord {
                 entry = entry.chord(chord);
             }
-            self.commands.register_for(owner.clone(), entry);
+            added.push(entry);
         }
         for (entry, position) in entries {
             let of = script.clone();
@@ -159,14 +163,10 @@ impl AppState {
                 .status_bar
                 .register_for(owner.clone(), slot_entry);
         }
-        for ListedKey { chord, command } in keys {
-            let Ok(chord) = chord.parse::<Chord>() else {
-                continue;
-            };
-            match command {
-                Some(command) => self.commands.bind(owner.clone(), chord, command.as_str()),
-                None => self.commands.free(owner.clone(), chord),
-            }
-        }
+        let keys = keys.into_iter().filter_map(|ListedKey { chord, command }| {
+            let call = command.map(|command| CommandCall::from(command.as_str()));
+            Some((chord.parse::<Chord>().ok()?, call))
+        });
+        self.commands.register_all(&owner, added, keys.collect());
     }
 }

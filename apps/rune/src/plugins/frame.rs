@@ -12,7 +12,7 @@ use super::engine::Cause;
 use super::faults::describe;
 use super::snapshots::View;
 use super::version::UnknownFields;
-use super::{HostedScript, ScriptState};
+use super::{HostedScript, ScriptState, Spent};
 use crate::state::AppState;
 use crate::ui::shell;
 
@@ -51,6 +51,9 @@ impl AppState {
         if host.scripts.is_empty() {
             self.report_ids_once(tx);
             return false;
+        }
+        for script in &mut host.scripts {
+            script.spent = Spent::default();
         }
         let ids = host.scripts.iter().map(|script| script.id().to_owned());
         let ids: Vec<String> = ids.collect();
@@ -229,9 +232,9 @@ impl AppState {
         let shown = |entry: &String| entries.iter().any(|(shown, _)| shown == entry);
         running.drawn.retain(|(entry, _)| shown(entry));
         let mut changed = running.drawn.len() != before;
+        // A timer or a listener can have changed the data. An entry can't.
+        self.update_snapshots();
         for (entry, full) in &entries {
-            // What the entry before this one asked for can have changed the data.
-            self.update_snapshots();
             changed |= self.draw_entry(id, entry, full, tx);
             changed |= self.serve_script(id, tx);
         }
