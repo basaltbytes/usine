@@ -14,7 +14,7 @@ pub(super) fn check_surfaces(
     let context = format!("{scene} {size:?}");
     let overlay = match scene {
         "connections" => Some("connections-modal-dialog"),
-        "desktop-updates" => Some("updates-modal-dialog"),
+        "desktop-updates" | "desktop-updates-pre-release" => Some("updates-modal-dialog"),
         "need-details" => Some("need-details-dialog-dialog"),
         "notification-tray" => Some("notification-tray-content"),
         "loops-menu" => Some("drawer-actions-popover-content"),

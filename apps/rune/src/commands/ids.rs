@@ -37,6 +37,7 @@ ids! {
     CONVERSATION_FILTER_PROJECT = "conversation.filter-project";
     CONNECTIONS_OPEN = "connections.open";
     UPDATES_OPEN = "updates.open";
+    UPDATE_CHANNEL_TOGGLE = "update-channel.toggle";
     ACCOUNT_SIGN_OUT = "account.sign-out";
     SIDEBAR_FOLD = "sidebar.fold";
     SIDEBAR_UNFOLD = "sidebar.unfold";

@@ -6,8 +6,10 @@ use tokio::sync::mpsc;
 use usine_rune_core::api::types::{FactoryOverview, NeedView};
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 use usine_rune_core::config::OperatorConfig;
+use usine_rune_core::updater::InstallSource;
+use usine_rune_core::version_gate::UpdateChannel;
 
-use super::{Command, CommandCall, CommandId};
+use super::{Command, CommandCall, CommandId, ids};
 use crate::registry::Owner;
 use crate::state::{AppState, Route, scenes};
 use crate::ui::tests::{build_scene_runtime, open_page, shortcut};
@@ -302,6 +304,27 @@ fn a_command_registered_later_gets_its_keys_and_palette_row_and_loses_them_again
 
 /// Catches a chord that picks one of two controls it can't tell apart, and a palette row that runs
 /// the control of its neighbour.
+/// Catches a palette row that names the channel in use, and one that an install can't act on.
+#[test]
+fn the_palette_offers_the_other_update_channel_where_the_app_can_switch() {
+    let (mut rt, _sent) = open("desktop-updates", Value::Null);
+    let title = |rt: &Runtime<AppState>| {
+        let call = CommandCall::from(ids::UPDATE_CHANNEL_TOGGLE);
+        let mut entries = rt.state.commands.entries(&rt.state).into_iter();
+        entries
+            .find(|e| e.call.as_ref() == Some(&call))
+            .map(|e| e.title)
+    };
+    assert_eq!(title(&rt).as_deref(), Some("Get pre-release versions"));
+    rt.state.updater.active_channel = UpdateChannel::Next;
+    assert_eq!(
+        title(&rt).as_deref(),
+        Some("Stop getting pre-release versions")
+    );
+    rt.state.updater.install_source = InstallSource::SourceCheckout;
+    assert_eq!(title(&rt), None);
+}
+
 #[test]
 fn a_chord_for_two_identical_commands_runs_neither_and_each_palette_row_runs_its_own() {
     let (mut rt, mut sent) = open("overview", Value::Null);
