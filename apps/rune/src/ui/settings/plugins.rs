@@ -755,6 +755,7 @@ mod tests {
 
     use super::{detail_view, list_view};
     use crate::state::{AppState, CreateEntityStep, Route};
+    use crate::ui::markdown::sanitize_key_segment;
     use crate::ui::tests_layout::accessibility_node;
 
     fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
@@ -1036,23 +1037,29 @@ mod tests {
 
     /// Catches a switch without a name, or with a name that a screen reader mistakes for its state.
     #[test]
-    fn a_plugin_switch_takes_its_key_when_its_title_does_not_name_it() {
-        for (title, label) in [
-            (json!(" "), "sync_drafts"),
-            (json!("On"), "sync_drafts"),
-            (json!("Off"), "sync_drafts"),
-            (Value::Null, "sync_drafts"),
-            (json!("Sync drafts"), "Sync drafts"),
+    fn a_plugin_switch_is_named_after_its_setting() {
+        for (key, title, label) in [
+            ("sync_drafts", json!("Sync drafts"), "Sync drafts"),
+            ("sync_drafts", Value::Null, "sync_drafts"),
+            ("sync_drafts", json!(" "), "sync_drafts"),
+            ("sync_drafts", json!("On"), "sync_drafts"),
+            ("sync_drafts", json!("Off"), "sync_drafts"),
+            ("sync_drafts", json!("ON"), "sync_drafts"),
+            ("sync_drafts", json!(" oFF "), "sync_drafts"),
+            ("On", json!("Sync drafts"), "Sync drafts"),
+            ("On", Value::Null, "source-sync setting \"On\""),
+            ("oFF", json!("On"), "source-sync setting \"oFF\""),
+            (" ", Value::Null, "source-sync setting \" \""),
         ] {
             let mut plugins = sample_plugins_view();
             let manifest = plugins.plugins[0].manifest.as_mut().expect("manifest");
-            manifest.settings["properties"] =
-                json!({ "sync_drafts": { "type": "boolean", "title": title } });
+            manifest.settings["properties"] = json!({ key: { "type": "boolean", "title": title } });
             let (rt, _rx) = mount_plugin_form(plugins, json!({}));
-            let switch = accessibility_node(&rt, "plugin-setting-sync_drafts");
-            assert_eq!(switch["name"], label, "{title}");
+            let id = format!("plugin-setting-{}", sanitize_key_segment(key));
+            let switch = accessibility_node(&rt, &id);
+            assert_eq!(switch["name"], label, "{key:?} {title}");
             let mut texts = rt.elements().into_iter().filter_map(|e| e.text);
-            assert!(texts.any(|text| text == label), "{title}");
+            assert!(texts.any(|text| text == label), "{key:?} {title}");
         }
     }
 

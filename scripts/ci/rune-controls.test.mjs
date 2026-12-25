@@ -26,7 +26,7 @@ ${view}:6 builds its own tab. Use page_tab from ui::components.
   );
 });
 
-test("a continued string or a raw literal cannot hide a role", (t) => {
+test("a continued string, a raw literal or an escaped character cannot hide a role", (t) => {
   const { write, run } = repository(t, "rune-controls");
   write(
     view,
@@ -35,7 +35,9 @@ test("a continued string or a raw literal cannot hide a role", (t) => {
 el().role("switch");
 el().role(r#"tablist"#);
 let marks = ['\u{2713}','"'];
-el().role(r"tab");`,
+el().role(r"tab");
+let quotes = ['\x27','"'];
+el().role("switch");`,
   );
   const result = run();
   assert.equal(result.status, 1);
@@ -44,6 +46,7 @@ el().role(r"tab");`,
     `${view}:3 builds its own switch. Use Switch from ui::components.
 ${view}:4 builds its own tablist. Use page_tabs from ui::components.
 ${view}:6 builds its own tab. Use page_tab from ui::components.
+${view}:8 builds its own switch. Use Switch from ui::components.
 `,
   );
 });

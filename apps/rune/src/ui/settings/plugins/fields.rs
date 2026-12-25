@@ -33,22 +33,25 @@ fn field_type<'a>(schema: &'a Value, node: &'a Value) -> &'a Value {
         .unwrap_or(node)
 }
 
-/// The title of a field, or its key when the title is blank or only names a state of a switch.
-fn field_title<'a>(key: &'a str, node: &'a Value) -> &'a str {
-    let title = node["title"].as_str().unwrap_or_default().trim();
-    let names_state = ["on", "off"]
-        .iter()
-        .any(|state| title.eq_ignore_ascii_case(state));
-    if title.is_empty() || names_state {
-        key
-    } else {
-        title
-    }
+/// Whether `text` can name a setting: it isn't blank, and isn't only a state of a switch.
+fn names_setting(text: &str) -> bool {
+    !text.is_empty() && !["on", "off"].iter().any(|s| text.eq_ignore_ascii_case(s))
+}
+
+/// The title of a field, or its key when the title doesn't name the setting. When neither does, the
+/// name of the plugin and the quoted key.
+fn field_title(plugin: &str, key: &str, node: &Value) -> String {
+    [node["title"].as_str().unwrap_or_default(), key]
+        .into_iter()
+        .map(str::trim)
+        .find(|text| names_setting(text))
+        .map_or_else(|| format!("{plugin} setting \"{key}\""), ToOwned::to_owned)
 }
 
 pub(super) fn append(
     mut body: El,
     state: &AppState,
+    plugin: &str,
     manifest: &PluginManifestView,
     theme: &UsineTheme,
 ) -> El {
@@ -62,7 +65,7 @@ pub(super) fn append(
             }
             let node = resolve(schema, node);
             let shape = field_type(schema, node);
-            let mut label = field_title(key, node).to_owned();
+            let mut label = field_title(plugin, key, node);
             if root["required"]
                 .as_array()
                 .is_some_and(|keys| keys.iter().any(|k| k == key))
