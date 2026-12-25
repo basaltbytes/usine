@@ -14,6 +14,8 @@ use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{Pill, mono_chip, with_shortcut_help};
 use crate::ui::run::parts::short_prefix;
 
+const NO_HEAD: &str = "Head not recorded yet";
+const CHECK_FAILED: &str = "Could not check the pull request";
 const MERGE_BRANCH_DELETED_NOTE: &str =
     "Deletes the head branch when owned by this repo and unprotected.";
 
@@ -61,13 +63,49 @@ pub fn merge_controls(
         mount_merge_confirm_dialog(task, task_state, *pr_num, expected_head, theme, overlays);
     }
 
-    let mut controls = Vec::with_capacity(open_prs.len());
-    for pr in open_prs {
-        if let Some(ctrl) = pr_merge_control(state, task, task_state, pr, theme) {
-            controls.push(ctrl);
-        }
-    }
-    controls
+    open_prs
+        .into_iter()
+        .map(|pr| pr_merge_control(state, task, task_state, pr, theme))
+        .collect()
+}
+
+/// The disabled `Merge` button of a pull request, with `reason` as its tooltip.
+fn disabled_merge_button(pr_num: u64, reason: &str, theme: &UsineTheme) -> El {
+    Button::new(format!("Merge #{pr_num}"))
+        .variant(ButtonVariant::Outline)
+        .control_size(ControlSize::Regular)
+        .disabled(true)
+        .help(reason)
+        .build(&theme.kit)
+        .key(format!("task-merge-btn-{pr_num}"))
+}
+
+/// Why `Merge` is off, the disabled button, and the control that checks again. `detail` is the
+/// tooltip of `note`.
+fn unavailable_merge(
+    pr_num: u64,
+    note: &str,
+    detail: &str,
+    recheck_btn: El,
+    theme: &UsineTheme,
+) -> El {
+    row()
+        .key(format!("task-merge-ctrl-{pr_num}"))
+        .gap(6.0)
+        .center_y()
+        .child(
+            text(note)
+                .key(format!("task-merge-note-{pr_num}"))
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_muted)
+                .max_w(240.0)
+                .truncate()
+                .shrink()
+                .min_w(0.0)
+                .help(detail),
+        )
+        .child(disabled_merge_button(pr_num, note, theme))
+        .child(recheck_btn)
 }
 
 fn pr_merge_control(
@@ -76,24 +114,22 @@ fn pr_merge_control(
     task_state: &TaskState,
     pr: &TaskItemView,
     theme: &UsineTheme,
-) -> Option<El> {
+) -> El {
     let pr_num = pr.number;
     if task_state.merging_pr == Some(pr_num) {
         page::held(ids::TASK_MERGE.on(pr_num.to_string()));
-        return Some(
-            row()
-                .key(format!("task-merging-{pr_num}"))
-                .h(28.0)
-                .px(8.0)
-                .center_y()
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.surface)
-                .child(
-                    text(format!("Merging #{pr_num}…"))
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.text_secondary),
-                ),
-        );
+        return row()
+            .key(format!("task-merging-{pr_num}"))
+            .h(28.0)
+            .px(8.0)
+            .center_y()
+            .radius(theme.kit.radius.sm)
+            .fill(theme.colors.surface)
+            .child(
+                text(format!("Merging #{pr_num}…"))
+                    .font(theme.kit.ty.small_medium)
+                    .color(theme.colors.text_secondary),
+            );
     }
 
     let repo = task.repository.clone();
@@ -121,47 +157,28 @@ fn pr_merge_control(
         .key(format!("task-recheck-merge-{pr_num}"));
 
     if pr.pull_request.is_none() {
-        return Some(
-            row()
-                .key(format!("task-merge-ctrl-{pr_num}"))
-                .gap(6.0)
-                .center_y()
-                .child(
-                    text("Head not recorded yet")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text_muted),
-                )
-                .child(
-                    Button::new(format!("Merge #{pr_num}"))
-                        .variant(ButtonVariant::Outline)
-                        .control_size(ControlSize::Regular)
-                        .disabled(true)
-                        .help("Head not recorded yet")
-                        .build(&theme.kit)
-                        .key(format!("task-merge-btn-{pr_num}")),
-                )
-                .child(recheck_btn),
-        );
+        return unavailable_merge(pr_num, NO_HEAD, NO_HEAD, recheck_btn, theme);
+    }
+    if let Some(error) = task_state.merge_check_errors.get(&pr_num) {
+        return unavailable_merge(pr_num, CHECK_FAILED, error, recheck_btn, theme);
     }
 
     let check = find_merge_check(task_state, pr_num);
     match check {
-        None => Some(
-            row()
-                .key(format!("task-merge-ctrl-{pr_num}"))
-                .gap(6.0)
-                .center_y()
-                .child(
-                    Button::new("Checking…")
-                        .variant(ButtonVariant::Outline)
-                        .control_size(ControlSize::Regular)
-                        .disabled(true)
-                        .help("Checking pull request merge eligibility")
-                        .build(&theme.kit)
-                        .key(format!("task-merge-btn-{pr_num}")),
-                )
-                .child(recheck_btn),
-        ),
+        None => row()
+            .key(format!("task-merge-ctrl-{pr_num}"))
+            .gap(6.0)
+            .center_y()
+            .child(
+                Button::new("Checking…")
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Regular)
+                    .disabled(true)
+                    .help("Checking pull request merge eligibility")
+                    .build(&theme.kit)
+                    .key(format!("task-merge-btn-{pr_num}")),
+            )
+            .child(recheck_btn),
         Some(c) if c.can_merge() && c.method.is_some() => {
             let method = c.method.as_deref().unwrap_or("merge");
             let head = c.head.clone().unwrap_or_default();
@@ -191,66 +208,33 @@ fn pr_merge_control(
                 .label(a11y_label);
             let chord = state.chord_of_supplied(&merge);
 
-            Some(
-                row()
-                    .key(format!("task-merge-ctrl-{pr_num}"))
-                    .gap(4.0)
-                    .center_y()
-                    .child(with_shortcut_help(merge_btn, chord))
-                    .child(recheck_btn),
-            )
-        }
-        Some(c)
-            if !c.can.merge.allowed
-                && c.can
-                    .merge
-                    .reason
-                    .as_deref()
-                    .is_some_and(|r| r.code == "access.denied") =>
-        {
-            page::denied(
-                ids::TASK_MERGE.on(pr_num.to_string()),
-                format!("Merge #{pr_num}"),
-                &c.can.merge,
-            );
-            None
+            row()
+                .key(format!("task-merge-ctrl-{pr_num}"))
+                .gap(4.0)
+                .center_y()
+                .child(with_shortcut_help(merge_btn, chord))
+                .child(recheck_btn)
         }
         Some(c) => {
             let reason = c.refusal_message().unwrap_or_else(|| {
                 if c.head.is_none() {
-                    "Head not recorded yet".to_owned()
+                    NO_HEAD.to_owned()
                 } else if c.method.is_none() {
                     "No merge method allowed".to_owned()
                 } else {
                     "Pull request cannot be merged right now.".to_owned()
                 }
             });
-            Some(
-                row()
-                    .key(format!("task-merge-ctrl-{pr_num}"))
-                    .gap(6.0)
-                    .center_y()
-                    .child(
-                        text(reason.clone())
-                            .font(theme.kit.ty.small)
-                            .color(theme.colors.text_muted)
-                            .max_w(240.0)
-                            .truncate()
-                            .shrink()
-                            .min_w(0.0)
-                            .help(reason.clone()),
-                    )
-                    .child(
-                        Button::new(format!("Merge #{pr_num}"))
-                            .variant(ButtonVariant::Outline)
-                            .control_size(ControlSize::Regular)
-                            .disabled(true)
-                            .help(reason)
-                            .build(&theme.kit)
-                            .key(format!("task-merge-btn-{pr_num}")),
-                    )
-                    .child(recheck_btn),
-            )
+            let refusal = c.can.merge.reason.as_deref();
+            if refusal.is_some_and(|refusal| refusal.code == "access.denied") {
+                page::denied(
+                    ids::TASK_MERGE.on(pr_num.to_string()),
+                    format!("Merge #{pr_num}"),
+                    &c.can.merge,
+                );
+                return disabled_merge_button(pr_num, &reason, theme);
+            }
+            unavailable_merge(pr_num, &reason, &reason, recheck_btn, theme)
         }
     }
 }

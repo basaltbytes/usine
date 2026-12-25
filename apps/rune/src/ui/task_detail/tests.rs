@@ -19,6 +19,7 @@ use crate::state::{AppState, PrCompareChoice, TaskTab, scenes};
 use crate::ui::scenes::sample_run_summary;
 use crate::ui::task_detail::{available_tabs, history, resolve_active_tab};
 use crate::ui::tests::open_page;
+use crate::ui::tests_design::keyed;
 use crate::ui::{on_key, view as app_view};
 
 fn build_task_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
@@ -1368,7 +1369,7 @@ fn task_detail_renders_opened_by_and_verified_opened_issues() {
 }
 
 #[test]
-fn task_header_keeps_title_wide_aligns_mark_to_first_line_and_hides_unpermitted_actions() {
+fn task_header_keeps_title_wide_and_aligns_mark_to_first_line() {
     let (mut rt, _rx) = build_task_runtime();
 
     if let Some(task) = rt.state.active_task.as_mut().and_then(|a| a.task.as_mut()) {
@@ -1432,33 +1433,32 @@ fn task_header_keeps_title_wide_aligns_mark_to_first_line_and_hides_unpermitted_
         Some(0),
         "the gap after the issue mark must precede the first title character"
     );
+}
 
-    // `access.denied` merge refusal hides the Merge button altogether.
-    apply_event(
-        &mut rt,
-        BackendEvent::MergeCheckLoaded {
-            repository: "acme/core".to_owned(),
-            pull_number: 188,
-            merge: PullRequestMergeCheckView {
-                pull_request: 188,
-                head: Some("a91f4c82d1b20e31".to_owned()),
-                method: Some("squash".to_owned()),
-                can: MergeCan {
-                    merge: Can::refused(Message {
-                        code: "access.denied".to_owned(),
-                        data: json!({}),
-                        message: "You need the maintain permission on core to call operator.mergePullRequest.".to_owned(),
-                    }),
-                },
+fn refuses_merge(code: &str, message: &str) -> BackendEvent {
+    BackendEvent::MergeCheckLoaded {
+        repository: "acme/core".to_owned(),
+        pull_number: 188,
+        merge: PullRequestMergeCheckView {
+            pull_request: 188,
+            head: Some("a91f4c82d1b20e31".to_owned()),
+            method: Some("squash".to_owned()),
+            can: MergeCan {
+                merge: Can::refused(Message {
+                    code: code.to_owned(),
+                    data: json!({}),
+                    message: message.to_owned(),
+                }),
             },
         },
-    );
-    assert!(
-        rt.find("task-merge-btn-188").is_none(),
-        "access.denied merge refusal must hide Merge button"
-    );
+    }
+}
 
-    // Read-only session hides both Merge and Move to actions.
+/// Catches a **Merge** button that disappears for a member who can't maintain the project, or that
+/// gives no reason, and a header that offers this member a move.
+#[test]
+fn a_member_without_permission_sees_merge_disabled_with_the_reason() {
+    let (mut rt, mut rx) = build_task_runtime();
     rt.state.session_loaded = true;
     rt.state.session_permissions = vec![usine_rune_core::api::types::PermissionGrant {
         permission: "read".to_owned(),
@@ -1466,10 +1466,57 @@ fn task_header_keeps_title_wide_aligns_mark_to_first_line_and_hides_unpermitted_
             project: "core".to_owned(),
         },
     }];
-    rt.invalidate();
-    rt.frame(1.0 / 60.0);
-    rt.settle_all();
+    let reason = "You need the maintain permission on core to call operator.mergePullRequest.";
+    apply_event(&mut rt, refuses_merge("access.denied", reason));
 
-    assert!(rt.find("task-merge-btn-188").is_none());
+    let elements = rt.elements();
+    let button = keyed(&elements, "task-merge-btn-188");
+    assert_eq!(button.help.as_deref(), Some(reason));
+    assert!(!button.focusable);
     assert!(rt.find("task-move-to-btn").is_none());
+
+    click_key(&mut rt, "task-merge-btn-188");
+    assert!(rt.find("task-merge-confirm-body").is_none());
+    assert!(drain_commands(&mut rx).is_empty());
+}
+
+/// Catches a failed check that leaves the answer of an earlier one on the button, a retry that
+/// sends nothing, and an error that stays after a check succeeds.
+#[test]
+fn a_failed_merge_check_shows_the_error_and_a_retry() {
+    let (mut rt, mut rx) = build_task_runtime();
+    let failed = || BackendEvent::MergeCheckFailed {
+        repository: "acme/core".to_owned(),
+        pull_number: 188,
+        error: "HTTP 503: GitHub is unavailable".to_owned(),
+    };
+    let note = "Could not check the pull request";
+    click_key(&mut rt, "task-merge-btn-188");
+    assert!(rt.find("task-merge-confirm-body").is_some());
+    apply_event(&mut rt, failed());
+    assert!(rt.find("task-merge-confirm-body").is_none());
+
+    let elements = rt.elements();
+    let sentence = keyed(&elements, "task-merge-note-188");
+    assert_eq!(sentence.text.as_deref(), Some(note));
+    assert_eq!(
+        sentence.help.as_deref(),
+        Some("HTTP 503: GitHub is unavailable")
+    );
+    assert!(!keyed(&elements, "task-merge-btn-188").focusable);
+
+    drain_commands(&mut rx);
+    click_key(&mut rt, "task-recheck-merge-188");
+    let sent = drain_commands(&mut rx);
+    assert!(
+        matches!(sent.as_slice(), [AppCommand::CheckMerge { repository, pull_number: 188, head: Some(_) }]
+            if repository == "acme/core"),
+        "{sent:?}"
+    );
+
+    let refusal = "A check on the head failed.";
+    apply_event(&mut rt, refuses_merge("merge.checks_failed", refusal));
+    let elements = rt.elements();
+    let sentence = keyed(&elements, "task-merge-note-188");
+    assert_eq!(sentence.text.as_deref(), Some(refusal));
 }

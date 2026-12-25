@@ -123,6 +123,11 @@ pub enum BackendEvent {
         pull_number: u64,
         merge: PullRequestMergeCheckView,
     },
+    MergeCheckFailed {
+        repository: String,
+        pull_number: u64,
+        error: String,
+    },
     MergePullFinished {
         repository: String,
         pull_number: u64,

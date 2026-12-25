@@ -1,4 +1,5 @@
-//! Backend event reducers for Tasks, pull-request file diffs, walkthrough outputs, and merges.
+//! Backend event reducers for board moves, Tasks, pull-request file diffs, walkthrough outputs, and
+//! merges.
 
 use rune::TextEdit;
 use usine_rune_core::api::types::{
@@ -11,13 +12,44 @@ use usine_rune_core::walkthrough::{
     reconcile_review_state,
 };
 
-use crate::state::{AppState, Route, TaskState};
+use crate::state::{AppState, BoardMovePhase, Route, TaskState};
 
 fn merge_head_moved(head: &str) -> String {
     format!("Head moved to {head:.7} while you confirmed")
 }
 
 impl AppState {
+    pub(super) fn on_board_move_finished(
+        &mut self,
+        project: String,
+        item_key: String,
+        error: Option<String>,
+    ) {
+        if let Some(msg) = error {
+            if let Some(list) = self.board_ui.moves.get_mut(&project) {
+                list.retain(|m| m.item_key != item_key);
+                if list.is_empty() {
+                    self.board_ui.moves.remove(&project);
+                }
+            }
+            self.board_ui
+                .move_errors
+                .insert(project.clone(), msg.clone());
+            self.push_toast(format!("Move item: {msg}"), true);
+            self.send(AppCommand::SelectProject(project));
+        } else {
+            self.board_ui.move_errors.remove(&project);
+            if let Some(list) = self.board_ui.moves.get_mut(&project)
+                && let Some(mv) = list.iter_mut().find(|m| m.item_key == item_key)
+            {
+                mv.phase = BoardMovePhase::Syncing;
+            }
+            if let Some(proj) = self.projects.get(&project).cloned() {
+                self.board_ui.reconcile_moves(&proj, &self.folded_lanes);
+            }
+        }
+    }
+
     pub(super) fn on_task_loaded(
         &mut self,
         key: TaskKey,
@@ -71,6 +103,7 @@ impl AppState {
                 _ => TaskState::loaded(canonical_key, task, item, merge.clone()),
             };
             if let Some(m) = merge {
+                next.merge_check_errors.remove(&m.pull_request);
                 next.merges.insert(m.pull_request, m);
             }
             if let Some((pr_num, expected_head)) = &next.confirm_merge_pr
@@ -522,8 +555,23 @@ impl AppState {
                         Some("Pull request cannot be merged right now.".to_owned());
                 }
             }
+            active.merge_check_errors.remove(&pull_number);
             active.merges.insert(pull_number, merge.clone());
             active.merge = Some(merge);
+        }
+    }
+
+    pub(super) fn on_merge_check_failed(
+        &mut self,
+        repository: &str,
+        pull_number: u64,
+        error: String,
+    ) {
+        if let Some(active) = self.task_for_pull(repository, pull_number) {
+            active
+                .confirm_merge_pr
+                .take_if(|(pull, _)| *pull == pull_number);
+            active.merge_check_errors.insert(pull_number, error);
         }
     }
 

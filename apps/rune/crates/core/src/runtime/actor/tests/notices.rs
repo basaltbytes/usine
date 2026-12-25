@@ -560,6 +560,45 @@ async fn operator_check_joining_a_queued_automatic_check_reports_its_error_once(
     );
 }
 
+/// Catches a check that fails on opening the task and never reaches the page, which then waits for
+/// its answer forever.
+#[tokio::test(start_paused = true)]
+async fn a_failed_automatic_check_reaches_the_task_page() {
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, mut rx) = test_actor(sink.clone());
+    let (url, _) = spawn_mock_http(|request| match request.target.as_str() {
+        "/api/views/tasks/acme/core/142" => {
+            MockResponse::json(200, &task_with_pull("first", "pr-open"))
+        }
+        target if target.contains("/merge?") => {
+            MockResponse::json(500, &json!({"message": "Merge check unavailable"}))
+        }
+        _ => MockResponse::json(200, &json!({})),
+    })
+    .await;
+    actor.client = Some(Arc::new(UsineClient::new(&url, "token").expect("client")));
+    let (_, mut cmd_rx) = mpsc::unbounded_channel();
+    let open = AppCommand::OpenTask {
+        validator: None,
+        repository: "acme/core".into(),
+        number: 142,
+    };
+    actor.handle_command(open, &mut cmd_rx).await;
+    finish_reads(&mut actor, &mut rx).await;
+
+    let events = sink.snapshot();
+    let failed = events.iter().filter(|event| {
+        matches!(event, BackendEvent::MergeCheckFailed { repository, pull_number: 188, error }
+            if repository == "acme/core" && error.contains("Merge check unavailable"))
+    });
+    assert_eq!(failed.count(), 1);
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, BackendEvent::ActionFinished { .. }))
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn task_notices_only_recheck_changed_open_pulls_and_manual_checks_skip_the_interval() {
     let sink = Arc::new(RecordingSink::new());

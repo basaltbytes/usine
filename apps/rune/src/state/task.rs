@@ -230,6 +230,8 @@ pub struct TaskState {
     pub pr_item: Option<ItemView>,
     pub merge: Option<PullRequestMergeCheckView>,
     pub merges: HashMap<u64, PullRequestMergeCheckView>,
+    /// Why the latest merge check of a pull request failed, by its number.
+    pub merge_check_errors: HashMap<u64, String>,
     pub loading: bool,
     pub load_error: Option<ReadError>,
     pub description_errors: HashMap<u64, String>,
@@ -272,6 +274,7 @@ impl TaskState {
             pr_item: None,
             merge: None,
             merges: HashMap::new(),
+            merge_check_errors: HashMap::new(),
             loading: true,
             load_error: None,
             description_errors: HashMap::new(),
