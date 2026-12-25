@@ -16,7 +16,13 @@ import {
   RunReader,
   summarizeRun,
 } from "@usine/engine/run-reader";
-import type { CapacityWait, RunEngine, RunStoreError, UpgradeDrain } from "@usine/engine/engine";
+import type {
+  AttemptPhase,
+  CapacityWait,
+  RunEngine,
+  RunStoreError,
+  UpgradeDrain,
+} from "@usine/engine/engine";
 import {
   type TranscriptEntry,
   TranscriptPageQuery,
@@ -58,7 +64,13 @@ import {
 import { TranscriptAttemptNotFoundError } from "./errors.ts";
 import { credentialHolderOf } from "../credential-holders.ts";
 import type { MachineQuotaWait } from "@usine/api/workers";
-import { ApprovalView, RunDurationView, RunSummaryView, RunView } from "@usine/api/run";
+import {
+  ApprovalView,
+  ReconnectionView,
+  RunDurationView,
+  RunSummaryView,
+  RunView,
+} from "@usine/api/run";
 
 /** The number of newest rows loaded per Attempt when a drawer opens. */
 const COLD_TRANSCRIPT_LIMIT = 500;
@@ -175,6 +187,10 @@ const attemptSummaryView = (
       onNone: () => null,
       onSome: DateTime.formatIso,
     }),
+    reattachedLine: Option.match(attempt.reattachedAt, {
+      onNone: () => null,
+      onSome: () => "Resumed; the command in progress was stopped",
+    }),
     outOfMemory: Option.getOrNull(attempt.outOfMemory),
   });
 
@@ -251,14 +267,19 @@ export const readRunningEvents = Effect.fn("Operator.readRunningEvents")(functio
   return new Map(read.map(({ runId, event }) => [runId, event] as const));
 });
 
-/** The Runs that the engine in this process holds: for an upgrade, and for capacity groups. */
+/** What the engine in this process knows about its Runs besides their stored state. */
 export interface EngineWaits {
   readonly upgrade: UpgradeDrain | null;
   readonly capacity: ReadonlyArray<CapacityWait>;
+  /** The engine's start, and what its Attempts do now, or null in a process that drives no Run. */
+  readonly engine: {
+    readonly startedAt: DateTime.Utc;
+    readonly phases: ReadonlyMap<RunId, AttemptPhase>;
+  } | null;
 }
 
 /** The waits of a process that drives no Run, as in setup mode. */
-const noEngineWaits: EngineWaits = { upgrade: null, capacity: [] };
+const noEngineWaits: EngineWaits = { upgrade: null, capacity: [], engine: null };
 
 /** Reads the waits of `engine`, or none without an engine. */
 export const readEngineWaits = (
@@ -270,6 +291,7 @@ export const readEngineWaits = (
       Effect.all({
         upgrade: Effect.map(runs.upgradeDrain, Option.getOrNull),
         capacity: runs.capacityWaits,
+        engine: Effect.map(runs.attemptPhases, (phases) => ({ startedAt: runs.startedAt, phases })),
       }),
   });
 
@@ -299,6 +321,25 @@ const providerRetryOf = (
 };
 
 /**
+ * Returns how to show a restart of the server on a Run with an open Attempt. An Attempt that an
+ * earlier process left open reconnects until this one has its checkout.
+ */
+const reconnectionOf = (
+  { run, attempts }: RunSummary,
+  engine: EngineWaits["engine"],
+): ReconnectionView | null => {
+  const last = attempts.at(-1);
+  if (run.state._tag !== "Running" || last === undefined || Option.isSome(last.outcome))
+    return null;
+  const left = engine !== null && DateTime.isLessThan(last.startedAt, engine.startedAt);
+  const phase = engine?.phases.get(run.id);
+  return ReconnectionView.make({
+    line: "Reconnecting",
+    active: left && (phase === undefined || phase === "reattaching"),
+  });
+};
+
+/**
  * Returns the operator's view of a saved Run. `pausedLoops` gives the paused Loops, and `workers`
  * how each Attempt's Worker is accessed and who holds the credential its harness used.
  */
@@ -307,7 +348,7 @@ export const runSummaryView = (
   pausedLoops: ReadonlySet<LoopName>,
   workers: DeclaredWorkers,
   waits: ReadonlyMap<RunId, MachineQuotaWait> = new Map(),
-  { upgrade, capacity }: EngineWaits = noEngineWaits,
+  { upgrade, capacity, engine }: EngineWaits = noEngineWaits,
 ): RunSummaryView => {
   const open = RunState.isOpen(snapshot.run.state);
   const providerRetry = providerRetryOf(snapshot, capacity, workers.holderOf);
@@ -327,6 +368,7 @@ export const runSummaryView = (
     ciWait: snapshot.run.state._tag === "AwaitingCi" ? snapshot.run.state.handoff : null,
     upgradeWait:
       open && upgrade !== null && upgrade.runIds.includes(snapshot.run.id) ? upgrade.wait : null,
+    reconnection: reconnectionOf(snapshot, engine),
     providerRetry: Option.getOrNull(providerRetry),
     loopPaused: pausedLoops.has(snapshot.run.loop),
     machineWait: open ? (waits.get(snapshot.run.id) ?? null) : null,

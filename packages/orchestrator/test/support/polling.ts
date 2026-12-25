@@ -640,6 +640,7 @@ export const pollingRunEngine: RunEngine["Service"] = {
   waitForUpgrade: () => Effect.void,
   deferForUpgrade: () => Effect.void,
   handover: Effect.void,
+  startedAt: DateTime.makeUnsafe("2026-08-24T12:00:00Z"),
   attemptPhases: Effect.succeed(new Map()),
   cancelUpgrade: Effect.void,
   upgradeDrain: Effect.succeedNone,

@@ -579,7 +579,7 @@ export class RunDriver extends Context.Service<
             checkoutAcquired: checkouts.acquired(execution.attempt.id).pipe(
               // The transcript of a reattached Attempt already has its `Started` envelope.
               Effect.andThen(
-                execution.reattach ? admission.enterPhase(runId, "running") : Effect.void,
+                execution.reattach ? admission.reattached(execution.run) : Effect.void,
               ),
             ),
           })

@@ -20,6 +20,7 @@ import {
   Array as EffectArray,
   Cause,
   Context,
+  DateTime,
   Duration,
   Effect,
   Layer,
@@ -84,6 +85,7 @@ export const HANDOVER_LIMIT = Duration.minutes(5);
 // Operations that commit a Run transition also hand it to the Run's fiber, uninterruptibly, so an
 // interrupted caller can't leave a committed transition undriven.
 const makeRunEngine = Effect.gen(function* () {
+  const startedAt = yield* DateTime.now;
   const store = yield* RunStore;
   const driver = yield* RunDriver;
   const admission = yield* AttemptAdmission;
@@ -447,6 +449,7 @@ const makeRunEngine = Effect.gen(function* () {
     discardLeftovers,
     drain: admission.drain,
     handover: admission.handover(HANDOVER_LIMIT),
+    startedAt,
     attemptPhases: admission.phases,
     deferForUpgrade: admission.deferForUpgrade,
     waitForUpgrade: admission.waitForUpgrade,
@@ -497,6 +500,8 @@ export class RunEngine extends Context.Service<
      * which stops them, and the next start resumes them.
      */
     readonly handover: Effect.Effect<void>;
+    /** When this engine started. An earlier process left the open Attempts that began before. */
+    readonly startedAt: DateTime.Utc;
     /** What each admitted Attempt does now, by its Run. */
     readonly attemptPhases: Effect.Effect<ReadonlyMap<RunId, AttemptPhase>>;
     /** Defers reservations and new attempts for an upgrade that doesn't wait for admitted ones. */

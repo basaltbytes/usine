@@ -31,7 +31,7 @@ import { PluginFailures } from "@usine/plugin/host";
 import { Sources } from "@usine/plugin/source";
 import { testHost } from "@usine/plugin/testing";
 import { schedulePlugin } from "@usine/plugin-schedule";
-import { Context, Effect, FileSystem, Layer, Option, Ref, Schema } from "effect";
+import { Context, DateTime, Effect, FileSystem, Layer, Option, Ref, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { fixedInstance } from "./support/current-instance.ts";
 import {
@@ -215,6 +215,7 @@ const fakeLayer = (
     waitForUpgrade: () => Effect.void,
     deferForUpgrade: () => Effect.void,
     handover: Effect.void,
+    startedAt: DateTime.makeUnsafe("2026-08-24T12:00:00Z"),
     attemptPhases: Effect.succeed(new Map()),
     cancelUpgrade: Effect.void,
     upgradeDrain: Effect.succeedNone,

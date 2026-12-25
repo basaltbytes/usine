@@ -1950,10 +1950,18 @@ describe("Operator", () => {
             { endedMillis: 300_000, runningSince: "2026-08-31T12:06:00.000Z", unmeasured: 0 },
           );
           assert.deepStrictEqual(
-            detail.run.attempts.map(({ start, reattachedAt }) => [start?._tag, reattachedAt]),
+            detail.run.attempts.map(({ start, reattachedAt, reattachedLine }) => [
+              start?._tag,
+              reattachedAt,
+              reattachedLine,
+            ]),
             [
-              ["Event", null],
-              ["InfraRetry", "2026-08-31T12:09:00.000Z"],
+              ["Event", null, null],
+              [
+                "InfraRetry",
+                "2026-08-31T12:09:00.000Z",
+                "Resumed; the command in progress was stopped",
+              ],
             ],
           );
           assert.strictEqual(detail.usage.tokens, 30_300);
@@ -3583,6 +3591,7 @@ it.effect(
         const { providerRetry, can } = runView(current, new Set(), declaredWorkers([]), new Map(), {
           upgrade: null,
           capacity: [wait],
+          engine: null,
         });
         return { tested: providerRetry?.testedByAnotherRun ?? null, retries: can.retry.allowed };
       };
