@@ -119,7 +119,10 @@ export class NoMethod extends Schema.TaggedClass<
 export class MethodChanged extends Schema.TaggedClass<
   MethodChanged,
   Brand.Brand<"@usine/core/merge/MethodChanged">
->("MergeRefusal/MethodChanged")("MethodChanged", {
+>(
+  // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
+  "MergeRefusal/MethodChanged",
+)("MethodChanged", {
   /** The method that the caller confirmed. */
   expected: MergeMethod,
   /** The method that usine would merge with now. */
