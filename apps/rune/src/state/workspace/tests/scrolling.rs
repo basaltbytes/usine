@@ -5,8 +5,8 @@ use usine_rune_core::api::types::{
 };
 
 use super::*;
-use crate::state::StepOutputCache;
 use crate::state::run::OutlineSelection;
+use crate::state::{StepOutputCache, WalkthroughDiffMode};
 
 const WINDOW: (f32, f32) = (1360.0, 480.0);
 const SMALL: (f32, f32) = (960.0, 620.0);
@@ -215,6 +215,91 @@ fn every_scrolling_area_of_a_page_comes_back_in_place() {
     }
 }
 
+/// Shows a walkthrough with one block of each kind that scrolls sideways, all of them too wide.
+fn on_wide_walkthrough(state: &mut AppState) {
+    const PATH: &str = "src/lib.rs";
+    let wide = "one more word ".repeat(30);
+    let code = |view: &str| {
+        json!({"b": "code", "file": PATH, "from": 1, "to": 1, "lang": "text", "view": view,
+            "lines": [wide], "changed": [1], "mark": []})
+    };
+    let node = |at: u64| {
+        json!({"id": format!("n{at}"), "model": "Model", "change": "new", "col": at, "row": 0,
+            "compartments": []})
+    };
+    let blocks = json!([
+        {"b": "fields", "rows": [{"name": "field", "kind": "u64", "badges": [], "tags": [],
+            "note": [wide]}]},
+        {"b": "matrix", "head": vec!["Case"; 12], "rows": [{"label": "row", "cells": vec![true; 12]}]},
+        {"b": "table", "head": vec![["Head"]; 12], "rows": [vec![["cell"]; 12]]},
+        {"b": "i18n", "rows": [{"path": PATH, "status": "M", "lang": "fr", "additions": 1,
+            "deletions": 1, "entries": {"new": 1, "updated": 1, "removed": 1}}]},
+        {"b": "fence", "lang": "text", "source": wide},
+        code("plain"),
+        code("diff"),
+        {"b": "diagram", "nodes": (0..8).map(node).collect::<Vec<_>>(), "edges": []},
+        {"b": "mermaid", "source": format!("kanban\n  todo[{}]", wide.trim())},
+        {"b": "files", "paths": [PATH]},
+        {"b": "files", "paths": [PATH]},
+    ]);
+    let diff = format!("@@ -1,2 +1,2 @@ {wide}\n-old {wide}\n+new {wide}\n\\ {wide}");
+    let payload = json!({
+        "format": 2, "walkthrough": 1, "title": "Wide", "commit": "a91f4c82d1b20e31",
+        "headDistance": 0, "lang": "en", "meta": {},
+        "files": [{"path": PATH, "status": "M", "additions": 1, "deletions": 1, "hash": "h",
+            "lang": "text", "diff": {"unified": diff, "newContent": wide}}],
+        "nav": [{"kind": "section", "label": "Wide", "ref": "wide"}],
+        "sections": [{"id": "wide", "title": "Wide", "hash": "s", "blocks": blocks}],
+        "errors": [], "sourcePath": "walkthroughs/wide.md"
+    });
+    let task = state.active_task.as_mut().expect("a task");
+    task.outputs_cache.insert(
+        ("run-142".to_owned(), "walkthrough".to_owned()),
+        StepOutputCache::from_walkthrough_json(payload),
+    );
+    let ui = &mut task.walkthrough;
+    ui.active_section = Some("wide".to_owned());
+    for block in [9, 10] {
+        ui.expanded_files
+            .insert(format!("wt-block-0-{block}:p0:{PATH}"));
+    }
+    let split = format!("wt-block-0-10:p0:{PATH}");
+    ui.file_diff_modes.insert(split, WalkthroughDiffMode::Split);
+    task.recompute_open_file_diffs(&state.theme);
+}
+
+/// Catches a block of a walkthrough that forgets how far it was scrolled sideways.
+#[test]
+fn the_wide_blocks_of_a_walkthrough_come_back_in_place() {
+    const SECTIONS: &str = "walkthrough-sections-scroll";
+    let (mut rt, _rx) = mount_scene("task-walkthrough", (760.0, 3200.0), |state| {
+        on_wide_walkthrough(state);
+        state.open_behind(Route::Overview.into());
+    });
+    let within = format!("/{SECTIONS}/");
+    let elements = rt.elements().into_iter();
+    let areas: Vec<String> = elements
+        .filter(|e| !e.exiting && e.scroll_axes[0] && e.path.contains(&within))
+        .map(|e| e.key.unwrap_or_else(|| panic!("no key at {}", e.path)))
+        .collect();
+    // Nine blocks, the unified diff, and the header, both sides, and the note of the split one.
+    assert_eq!(areas.len(), 14, "{areas:?}");
+    for area in &areas {
+        let start = texts(&rt, area);
+        wheel_both(&mut rt, area, [60.0, 0.0]);
+        // The next wheel event would still go to this area.
+        pass_time(&mut rt);
+        assert_ne!(texts(&rt, area), start, "{area} scrolls");
+    }
+    let left: Vec<_> = areas.iter().map(|area| texts(&rt, area)).collect();
+    press(&mut rt, shortcut('2'));
+    assert!(texts(&rt, SECTIONS).is_empty());
+    select_for_one_frame(&mut rt, '1');
+    for (area, left) in areas.iter().zip(left) {
+        assert_eq!(texts(&rt, area), left, "{area}");
+    }
+}
+
 /// The last text of the conversation on screen, and whether it is in sight.
 fn end_of_thread(rt: &Runtime<AppState>) -> (String, bool) {
     let ([_, top, _, height], _) = rt.presented(THREAD).expect("the thread");
@@ -243,7 +328,7 @@ fn first_in_sight(rt: &Runtime<AppState>, area: &str) -> (String, f32) {
 }
 
 /// Draws a second of frames. `settle_all` would send a thread to its end.
-fn pass_time(rt: &mut Runtime<AppState>) {
+pub(super) fn pass_time(rt: &mut Runtime<AppState>) {
     for _ in 0..60 {
         rt.frame(FRAME);
     }
@@ -317,6 +402,31 @@ fn a_thread_that_was_at_its_end_opens_at_its_end_after_a_restart() {
     assert!(end_of_thread(&rt).1);
 }
 
+/// Reads the run again, with a transcript of these messages.
+pub(super) fn read_messages(rt: &mut Runtime<AppState>, sequences: std::ops::RangeInclusive<u64>) {
+    let mut detail = rt.state.loaded_run("run-142").cloned().expect("the run");
+    let attempt = detail.run.attempts.last().expect("an attempt").id.clone();
+    let message = |sequence| TranscriptEventView {
+        sequence,
+        attempt_id: attempt.clone(),
+        received_at: "2026-12-08T21:36:00Z".to_owned(),
+        direction: "inbound".to_owned(),
+        target: None,
+        operator: None,
+        payload: json!({"_tag": "OperatorMessage", "message": format!("Message {sequence}")}),
+    };
+    detail.transcript = sequences.map(message).collect();
+    apply(
+        rt,
+        BackendEvent::RunLoaded {
+            detail,
+            append_tail: false,
+            prepend_earlier: false,
+            earlier_attempt_id: None,
+        },
+    );
+}
+
 /// Catches a transcript that returns to its old height, though the messages above the one being
 /// read have changed since then.
 #[test]
@@ -329,30 +439,7 @@ fn a_transcript_stays_at_its_message_while_the_run_goes_on() {
 /// `forget_bookmark` leaves the message of the run to its tab, as after 20 other runs.
 fn follow_a_message(forget_bookmark: bool) {
     let (mut rt, _rx) = open("run", 860.0, |_| {});
-    let read = |rt: &mut Runtime<AppState>, sequences: std::ops::RangeInclusive<u64>| {
-        let mut detail = rt.state.loaded_run("run-142").cloned().expect("the run");
-        let attempt = detail.run.attempts.last().expect("an attempt").id.clone();
-        let message = |sequence| TranscriptEventView {
-            sequence,
-            attempt_id: attempt.clone(),
-            received_at: "2026-12-08T21:36:00Z".to_owned(),
-            direction: "inbound".to_owned(),
-            target: None,
-            operator: None,
-            payload: json!({"_tag": "OperatorMessage", "message": format!("Message {sequence}")}),
-        };
-        detail.transcript = sequences.map(message).collect();
-        apply(
-            rt,
-            BackendEvent::RunLoaded {
-                detail,
-                append_tail: false,
-                prepend_earlier: false,
-                earlier_attempt_id: None,
-            },
-        );
-    };
-    read(&mut rt, 1..=60);
+    read_messages(&mut rt, 1..=60);
     rt.update(|_, tx| tx.scroll_key_to("vrow-event_20", -12.0));
     settle(&mut rt);
     let place = top(&rt, "row-msg-event:20");
@@ -366,7 +453,7 @@ fn follow_a_message(forget_bookmark: bool) {
         }
         assert!(memory.get("run-142", now).is_none());
     }
-    read(&mut rt, 10..=61);
+    read_messages(&mut rt, 10..=61);
     press(&mut rt, shortcut('1'));
     assert!((top(&rt, "row-msg-event:20") - place).abs() < 1.0);
 }

@@ -121,6 +121,17 @@ impl RunState {
         self.cached_document.get_mut().take();
     }
 
+    /// Goes back to the time before the first read, with the text and the choices of the operator.
+    /// An action that is sent still gets its answer.
+    pub(in crate::state) fn forget_read(&mut self) {
+        self.close_popovers();
+        self.detail = None;
+        self.github_changes = None;
+        self.github_changes_error = None;
+        self.loading = true;
+        self.changed();
+    }
+
     /// Adds new activity to a run that isn't on screen. The reader counts it once the run is back.
     fn append_unseen(&mut self, mut detail: RunDetailView) {
         if let Some(previous) = self.detail.take() {

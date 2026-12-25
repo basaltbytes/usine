@@ -15,6 +15,7 @@ mod tests;
 pub(crate) use sidebar::{can_sign_out, lists_tokens};
 pub(crate) use status_bar::HEIGHT as STATUS_BAR_HEIGHT;
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
 use crate::ui::components::Callout;
@@ -58,9 +59,9 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         0.0
     };
     mount_toasts(state, cx.window_size().0, bar_height + 20.0, &mut overlays);
-    // A text field takes ⌘⌥← and ⌘⌥→ to move its caret.
-    let body = before_fields(body, [ids::TAB_NEXT, ids::TAB_PREVIOUS]);
     let tree = root(body, overlays).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    // A text field takes ⌘⌥← and ⌘⌥→ to move its caret, also one of the drawer or a panel.
+    let tree = before_fields(tree, [ids::TAB_NEXT, ids::TAB_PREVIOUS]);
     state.live_clocks.end_frame();
     tree
 }
@@ -577,7 +578,23 @@ fn main_content(
         );
     }
 
-    container.child(page)
+    container.child(
+        col()
+            .key(page_key(state))
+            .w_full()
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0)
+            .child(page),
+    )
+}
+
+/// Names the page for Rune, which keeps the position of an area under the path of its keys. Two
+/// tabs that show the same kind of page would share the positions.
+fn page_key(state: &AppState) -> String {
+    let mut hasher = DefaultHasher::new();
+    state.route.tab_key().hash(&mut hasher);
+    format!("page-{}-{:x}", state.workspace.selected(), hasher.finish())
 }
 
 /// Stays for as long as the app can't save to `config.json`.

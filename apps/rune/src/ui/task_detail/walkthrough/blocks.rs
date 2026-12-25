@@ -33,17 +33,17 @@ pub fn render_block(
             body,
         } => render_method(sig, decorator.as_deref(), chips, body, &block_key, theme),
         Block::Tests { items } => render_tests(items, &block_key, theme),
-        Block::Matrix { head, rows } => render_matrix(head, rows, &block_key, theme),
+        Block::Matrix { head, rows } => render_matrix(ctx, head, rows, &block_key),
         Block::Table {
             head,
             rows,
             first_col_mono,
-        } => render_table(head, rows, *first_col_mono, &block_key, theme),
+        } => render_table(ctx, head, rows, *first_col_mono, &block_key),
         Block::I18n { rows, note } => render_i18n(ctx, rows, note.as_deref(), &block_key),
         Block::Cards { cols, items } => render_cards(*cols, items, &block_key, theme),
         Block::Patterns { items } => render_patterns(items, &block_key, theme),
         Block::Attrs { items } => render_attrs(items, &block_key, theme),
-        Block::Fence { lang, source } => render_fence(lang, source, &block_key, theme),
+        Block::Fence { lang, source } => render_fence(ctx, lang, source, &block_key),
         Block::Code(cb) => code::render_code_block(ctx, cb, &block_key),
         Block::Files { paths, groups } => {
             files::render_files_block(ctx, &section.id, paths, groups, &block_key)
@@ -220,7 +220,8 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
         );
     }
 
-    col().w_full().scroll_x().child(table)
+    let area = col().w_full().scroll_x().child(table);
+    ctx.keep_scroll(area, &format!("{block_key}-scroll"))
 }
 
 fn render_method(
@@ -268,7 +269,8 @@ fn render_attrs(items: &[String], block_key: &str, theme: &UsineTheme) -> El {
     wrap
 }
 
-fn render_fence(lang: &str, source: &str, block_key: &str, theme: &UsineTheme) -> El {
+fn render_fence(ctx: &WalkthroughCtx<'_>, lang: &str, source: &str, block_key: &str) -> El {
+    let theme = ctx.theme;
     let mut rows = col().w_full().py(8.0);
     for (idx, line) in source.lines().enumerate() {
         rows = rows.child(
@@ -315,7 +317,8 @@ fn render_fence(lang: &str, source: &str, block_key: &str, theme: &UsineTheme) -
         );
     }
 
-    card.child(col().w_full().scroll_x().child(rows))
+    let area = col().w_full().scroll_x().child(rows);
+    card.child(ctx.keep_scroll(area, &format!("{block_key}-scroll")))
 }
 
 fn render_preset_placeholder(ctx: &WalkthroughCtx<'_>, kind: &str, block_key: &str) -> El {

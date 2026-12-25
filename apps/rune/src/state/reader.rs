@@ -248,7 +248,20 @@ impl AppState {
                 .iter()
                 .any(|a| a.id == anchor.attempt_id)
         {
-            run.resume_in_workspace(anchor.clone());
+            // The document or the session that the operator chose in the outline stays.
+            let chose = matches!(
+                run.selection,
+                Some(
+                    OutlineSelection::Task
+                        | OutlineSelection::Event
+                        | OutlineSelection::Session { .. }
+                )
+            );
+            if chose {
+                run.reader.resume(anchor.clone());
+            } else {
+                run.resume_in_workspace(anchor.clone());
+            }
         }
         run.at_bottom = false;
         self.resume_restore(&id);

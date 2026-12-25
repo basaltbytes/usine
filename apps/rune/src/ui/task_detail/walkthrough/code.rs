@@ -263,13 +263,13 @@ fn render_code_lines(
         rows = rows.child(line_row);
     }
 
-    col()
-        .key(format!("{block_key}-lines-scroll"))
+    let area = col()
         .w_full()
         .max_h(520.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .scroll_xy()
-        .child(rows)
+        .child(rows);
+    ctx.keep_scroll(area, &format!("{block_key}-lines-scroll"))
         .scroll_bars_xy_styled(theme.scroll_bar(), theme.scroll_bar().horizontal())
 }
 
@@ -379,12 +379,12 @@ fn render_code_diff(
         );
     }
 
-    col()
-        .key(format!("{block_key}-diff-scroll"))
+    let area = col()
         .w_full()
         .max_h(520.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .scroll_xy()
-        .child(rows)
+        .child(rows);
+    ctx.keep_scroll(area, &format!("{block_key}-diff-scroll"))
         .scroll_bars_xy_styled(theme.scroll_bar(), theme.scroll_bar().horizontal())
 }

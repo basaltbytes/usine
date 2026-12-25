@@ -159,12 +159,7 @@ fn run_key(
     if picked.is_none() {
         debug!(chord = %chord.label(), "No command of the key can run");
     }
-    let tab = state.workspace.selected();
     let ran = picked.filter(|call| state.run_command(call.clone(), tx));
-    if state.workspace.selected() != tab {
-        // The control that had focus is on the page before.
-        tx.blur();
-    }
     let taken_by = ran.or(keeper);
     let taken = taken_by.is_some();
     if let Some(call) = taken_by {

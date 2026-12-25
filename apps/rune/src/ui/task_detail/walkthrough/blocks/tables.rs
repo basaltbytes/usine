@@ -1,15 +1,16 @@
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{icons, tone_border};
 use crate::ui::components::{inset_header_corners, panel_card};
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, file_status_tone, inline};
 use rune::{El, col, icon, row, text};
 use usine_rune_core::walkthrough::{I18nRow, Inline, MatrixRow};
 
 pub(super) fn render_matrix(
+    ctx: &WalkthroughCtx<'_>,
     head: &[String],
     rows: &[MatrixRow],
     block_key: &str,
-    theme: &UsineTheme,
 ) -> El {
+    let theme = ctx.theme;
     let mut header = row()
         .w_full()
         .px(12.0)
@@ -64,16 +65,18 @@ pub(super) fn render_matrix(
         table = table.child(r);
     }
 
-    col().w_full().scroll_x().child(table)
+    let area = col().w_full().scroll_x().child(table);
+    ctx.keep_scroll(area, &format!("{block_key}-scroll"))
 }
 
 pub(super) fn render_table(
+    ctx: &WalkthroughCtx<'_>,
     head: &[Vec<Inline>],
     rows: &[Vec<Vec<Inline>>],
     first_col_mono: bool,
     block_key: &str,
-    theme: &UsineTheme,
 ) -> El {
+    let theme = ctx.theme;
     let mut table = panel_card(col(), theme)
         .key(block_key)
         .w_full()
@@ -128,7 +131,8 @@ pub(super) fn render_table(
         table = table.child(r);
     }
 
-    col().w_full().scroll_x().child(table)
+    let area = col().w_full().scroll_x().child(table);
+    ctx.keep_scroll(area, &format!("{block_key}-scroll"))
 }
 
 pub(super) fn render_i18n(
@@ -287,7 +291,10 @@ pub(super) fn render_i18n(
         .key(block_key)
         .w_full()
         .gap(8.0)
-        .child(col().w_full().scroll_x().child(table));
+        .child(ctx.keep_scroll(
+            col().w_full().scroll_x().child(table),
+            &format!("{block_key}-scroll"),
+        ));
     if let Some(caption) = note
         && !caption.is_empty()
     {

@@ -1449,11 +1449,11 @@ fn pinned_split_layout_timeline_rail_split_diff_columns_and_diagram_hardening() 
     click_key(&mut rt, "wt-block-0-0_p0_src_wide.rs-mode/segment1");
 
     let left_rect = rt
-        .presented(&format!("{fk}-split-l-1"))
+        .presented("wt-block-0-0_p0_src_wide.rs-split-l-1")
         .expect("split left pane must be mounted")
         .0;
     let right_rect = rt
-        .presented(&format!("{fk}-split-r-1"))
+        .presented("wt-block-0-0_p0_src_wide.rs-split-r-1")
         .expect("split right pane must be mounted")
         .0;
     assert!(

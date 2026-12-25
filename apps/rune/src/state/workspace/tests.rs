@@ -14,6 +14,7 @@ use crate::ui::on_key;
 use crate::ui::tests::{shifted, shortcut};
 use crate::ui::tests_layout::mount_scene;
 
+mod details;
 mod reads;
 mod saving;
 mod scrolling;
@@ -67,7 +68,7 @@ fn wheel_over(rt: &mut Runtime<AppState>, key: &str, by: f32) {
 fn wheel_both(rt: &mut Runtime<AppState>, key: &str, by: [f32; 2]) {
     let (area, _) = rt.presented(key).unwrap_or_else(|| panic!("missing {key}"));
     // Near the edge, away from the areas inside this one.
-    let (x, y) = (area[0] + 40.0, area[1] + 24.0);
+    let (x, y) = (area[0] + 40.0, area[1] + area[3].min(48.0) / 2.0);
     rt.pointer_move(x, y);
     rt.wheel_xy(x, y, -by[0], -by[1]);
     // A thread counts as scrolled from the second frame on.

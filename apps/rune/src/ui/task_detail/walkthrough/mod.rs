@@ -20,6 +20,7 @@ use crate::ui::components::Callout;
 use crate::ui::components::{
     compact_empty_state, keep_scroll, loading_skeleton_panel, standard_card,
 };
+use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::task_detail::outputs;
 use controls::{reset_banner_view, stale_banner_view};
 use rune::{Color, El, Icon, ScrollSpec, Tx, col, row, text};
@@ -41,12 +42,22 @@ pub struct WalkthroughCtx<'a> {
     pub run_id: &'a str,
     pub output_name: &'a str,
     pub payload: &'a WalkthroughPayload,
+    pub state: &'a AppState,
     pub task_state: &'a TaskState,
     pub review: &'a WalkthroughReviewState,
     pub review_ready: bool,
     pub persist_failed: bool,
     pub strings: WalkthroughStrings,
     pub theme: &'a UsineTheme,
+}
+
+impl WalkthroughCtx<'_> {
+    /// Names a scrolling area, and keeps its position with the tab. Goes before a scroll bar.
+    /// `name` can hold the path of a file.
+    fn keep_scroll(&self, area: El, name: &str) -> El {
+        let key = sanitize_key_segment(name);
+        keep_scroll(area.key(key.clone()), &key, self.state)
+    }
 }
 
 /// Maps an Octicon icon name from `@balade/core` to our minimalist 16px stroke icon set.
@@ -340,6 +351,7 @@ pub fn view(
                     run_id: &selected.run_id,
                     output_name: &selected.name,
                     payload,
+                    state,
                     task_state,
                     review,
                     review_ready,

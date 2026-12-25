@@ -1,5 +1,6 @@
 use crate::state::{AppState, CachedFileDiff};
 use crate::theme::UsineTheme;
+use crate::ui::task_detail::walkthrough::WalkthroughCtx;
 use rune::{Color, Cursor, El, Span, col, rich, row, text};
 use usine_rune_core::walkthrough::{
     GapExpansion, GapPosition, HunkGap, SplitCell, SplitCellKind, SplitDiffRow, UnifiedDiffRow,
@@ -224,7 +225,12 @@ const SPLIT_ROW_H: f32 = 22.0;
 /// Renders Split diff rows in segments: full-width `HunkGap` / `HunkHeader` / `Meta` bands
 /// alternating with strictly 50/50 side-by-side scrollable columns of fixed-height paired lines,
 /// keeping the center divider dead-straight regardless of line length.
-pub(super) fn render_split_diff(file_key: &str, cached: &CachedFileDiff, theme: &UsineTheme) -> El {
+pub(super) fn render_split_diff(
+    ctx: &WalkthroughCtx<'_>,
+    file_key: &str,
+    cached: &CachedFileDiff,
+) -> El {
+    let theme = ctx.theme;
     let split_rows = &cached.split_rows;
     let mut container = col().key(format!("{file_key}-split")).w_full();
     let mut i = 0;
@@ -236,32 +242,31 @@ pub(super) fn render_split_diff(file_key: &str, cached: &CachedFileDiff, theme: 
                 i += 1;
             }
             SplitDiffRow::HunkHeader(hdr) => {
-                container = container.child(
-                    col()
-                        .key(format!("{file_key}-s-hdr-{i}"))
-                        .w_full()
-                        .fill(theme.colors.info.alpha(0.10))
-                        .scroll_x()
-                        .child(
-                            row().w_full().px(12.0).py(4.0).child(
-                                text(hdr.clone())
-                                    .font(theme.kit.ty.mono)
-                                    .color(theme.colors.info),
-                            ),
+                let area = col()
+                    .w_full()
+                    .fill(theme.colors.info.alpha(0.10))
+                    .scroll_x()
+                    .child(
+                        row().w_full().px(12.0).py(4.0).child(
+                            text(hdr.clone())
+                                .font(theme.kit.ty.mono)
+                                .color(theme.colors.info),
                         ),
-                );
+                    );
+                container =
+                    container.child(ctx.keep_scroll(area, &format!("{file_key}-s-hdr-{i}")));
                 i += 1;
             }
             SplitDiffRow::Meta(meta) => {
-                container = container.child(
-                    col().w_full().scroll_x().child(
-                        row().w_full().px(12.0).py(2.0).child(
-                            text(meta.clone())
-                                .font(theme.kit.ty.mono)
-                                .color(theme.colors.text_faint),
-                        ),
+                let area = col().w_full().scroll_x().child(
+                    row().w_full().px(12.0).py(2.0).child(
+                        text(meta.clone())
+                            .font(theme.kit.ty.mono)
+                            .color(theme.colors.text_faint),
                     ),
                 );
+                container =
+                    container.child(ctx.keep_scroll(area, &format!("{file_key}-s-meta-{i}")));
                 i += 1;
             }
             SplitDiffRow::Pair { .. } => {
@@ -276,14 +281,12 @@ pub(super) fn render_split_diff(file_key: &str, cached: &CachedFileDiff, theme: 
                     i += 1;
                 }
                 let left_pane = col()
-                    .key(format!("{file_key}-split-l-{start}"))
                     .w_frac(0.5)
                     .shrink()
                     .min_w(0.0)
                     .scroll_x()
                     .child(left_lines);
                 let right_pane = col()
-                    .key(format!("{file_key}-split-r-{start}"))
                     .w_frac(0.5)
                     .shrink()
                     .min_w(0.0)
@@ -295,8 +298,8 @@ pub(super) fn render_split_diff(file_key: &str, cached: &CachedFileDiff, theme: 
                         .key(format!("{file_key}-split-grp-{start}"))
                         .w_full()
                         .items_stretch()
-                        .child(left_pane)
-                        .child(right_pane),
+                        .child(ctx.keep_scroll(left_pane, &format!("{file_key}-split-l-{start}")))
+                        .child(ctx.keep_scroll(right_pane, &format!("{file_key}-split-r-{start}"))),
                 );
             }
         }

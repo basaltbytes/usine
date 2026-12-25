@@ -149,9 +149,10 @@ pub(super) fn render_expanded_diff(
             {
                 list = list.child(render_unified_row(file_key, idx, row_item, spans, theme));
             }
-            col().w_full().scroll_x().child(list)
+            let area = col().w_full().scroll_x().child(list);
+            ctx.keep_scroll(area, &format!("{file_key}-scroll"))
         }
-        WalkthroughDiffMode::Split => render_split_diff(file_key, cached, theme),
+        WalkthroughDiffMode::Split => render_split_diff(ctx, file_key, cached),
     };
 
     body.child(diff_content)

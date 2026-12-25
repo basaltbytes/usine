@@ -1,7 +1,7 @@
 //! The active detail occupies one reserved place. Inactive entries are ordered oldest first. An
 //! entry that has a tab stays as long as the tab.
 
-use super::{AppState, Route, RunState, TabKey, TaskState};
+use super::{AppState, RunState, TabKey, TaskState};
 use std::collections::VecDeque;
 use usine_rune_core::api::types::{RunDetailView, TaskView};
 use usine_rune_core::commands::{AppCommand, DetailKey, TaskKey};
@@ -30,24 +30,17 @@ fn trim<T>(entries: &mut VecDeque<T>, room: usize, has_tab: impl Fn(&T) -> bool)
 }
 
 impl AppState {
+    /// Forgets what the server sent, for a new read of each task and run. A page on screen or in a
+    /// tab keeps what the operator typed and chose on it.
     pub(super) fn clear_details(&mut self) {
         self.remember_run();
-        self.recent = Recent::default();
-        self.active_task = match &self.route {
-            Route::TaskDetail {
-                repository, number, ..
-            } => Some(TaskState::loading(TaskKey {
-                repository: repository.clone(),
-                number: *number,
-            })),
-            _ => None,
-        };
-        let drawer = self.run_drawer.as_ref().map(|drawer| &drawer.run_id);
-        let run = drawer.or(match &self.route {
-            Route::RunDetail { run_id, .. } => Some(run_id),
-            _ => None,
-        });
-        self.active_run = run.map(RunState::loading);
+        for run in self.active_run.iter_mut().chain(&mut self.recent.runs) {
+            run.forget_read();
+        }
+        for task in self.all_tasks() {
+            task.forget_read();
+        }
+        self.trim_recent();
     }
 
     /// The task on screen, and the tasks that are kept.
@@ -270,6 +263,7 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::Route;
     use rune::Tx;
     use serde_json::json;
     use tokio::sync::mpsc;

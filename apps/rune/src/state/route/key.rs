@@ -1,7 +1,7 @@
 use super::Route;
 
 /// What makes two routes the same page. A page has at most one tab.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum TabKey {
     Overview,
     Board(String),

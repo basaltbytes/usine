@@ -316,6 +316,32 @@ impl TaskState {
         self.walkthrough.picker_open = false;
     }
 
+    /// Goes back to the time before the first read, with the text and the choices of the operator.
+    pub(super) fn forget_read(&mut self) {
+        let old = std::mem::replace(self, Self::loading(self.key.clone()));
+        *self = Self {
+            active_tab: old.active_tab,
+            selected_walkthrough: old.selected_walkthrough,
+            walkthrough: WalkthroughUiState {
+                picker_open: false,
+                reviews: HashMap::new(),
+                ..old.walkthrough
+            },
+            body_expanded: old.body_expanded,
+            expanded_pr_changes: old.expanded_pr_changes,
+            selected_pr_files: old.selected_pr_files,
+            pr_compare: old.pr_compare,
+            review: old.review,
+            diff_mode: old.diff_mode,
+            diff_wrap: old.diff_wrap,
+            expanded_diff_files: old.expanded_diff_files,
+            expanded_step_details: old.expanded_step_details,
+            step_editing: old.step_editing,
+            ..Self::loading(old.key)
+        };
+        self.review.leave();
+    }
+
     pub fn loaded(
         key: TaskKey,
         task: TaskView,
