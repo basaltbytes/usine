@@ -131,7 +131,10 @@ type NeedEntryProps = {
 const NeedEntry = ({ need }: NeedEntryProps) => {
   const openRun = useOpenRun();
   const configuration = useShowsView("configuration");
-  const dismiss = <DismissNeed need={need} action="dismissNeed" />;
+  // `undefined` hides the menu of a row that has no other entry in it.
+  const dismiss = need.can.dismissNeed.allowed ? (
+    <DismissNeed need={need} action="dismissNeed" />
+  ) : undefined;
   switch (need._tag) {
     case "GitHubAccessNeed":
     case "GitHubAccessCheckFailedNeed":
@@ -144,6 +147,7 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
       return (
         <NeedItem
           need={need}
+          dismiss={dismiss}
           actions={
             <Button
               variant="ghost"
