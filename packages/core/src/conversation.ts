@@ -316,7 +316,10 @@ const cuts = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_TURN_C
 export class Queued extends Schema.TaggedClass<
   Queued,
   Brand.Brand<"@usine/core/conversation/Queued">
->("TurnState/Queued")("Queued", { cuts }) {}
+>(
+  // Stryker disable next-line StringLiteral: The identifier names the class in schema documents, not in its values.
+  "TurnState/Queued",
+)("Queued", { cuts }) {}
 
 /**
  * A turn for a computer that isn't connected. It holds the conversation's queue until the computer

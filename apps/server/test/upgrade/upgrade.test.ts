@@ -25,7 +25,16 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
-import { Console, DateTime, Duration, Effect, Layer, Option } from "effect";
+import {
+  Console,
+  DateTime,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  PlatformError,
+} from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
 import { LifecycleOptions, Port, UpgradeCommand } from "../../src/cli.ts";
@@ -269,9 +278,28 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
   it.live("backs up after the stop, and starts the instance again when the backup fails", () =>
     Effect.gen(function* () {
       const { directory, pid } = yield* pinnedInstance();
-      mkdirSync(join(directory, ".usine", "backups"), { mode: 0o500 });
+      // A read-only folder doesn't fail the backup when the tests run as root.
+      const fileSystem = yield* FileSystem.FileSystem;
+      const fullDisk = FileSystem.make({
+        ...fileSystem,
+        makeTempDirectoryScoped: (folder) =>
+          folder?.directory === join(directory, ".usine", "backups")
+            ? Effect.fail(
+                PlatformError.systemError({
+                  _tag: "Unknown",
+                  module: "FileSystem",
+                  method: "makeTempDirectoryScoped",
+                  pathOrDescriptor: folder.directory,
+                  description: "no space left on device",
+                }),
+              )
+            : fileSystem.makeTempDirectoryScoped(folder),
+      });
 
-      const error = yield* upgrade(directory, implicit).pipe(Effect.flip, Effect.provide(services));
+      const error = yield* upgrade(directory, implicit).pipe(
+        Effect.provideService(FileSystem.FileSystem, fullDisk),
+        Effect.flip,
+      );
 
       assert.strictEqual(error._tag, "RuntimeStoreBackupError");
 
@@ -279,12 +307,12 @@ describe("usine upgrade", { timeout: SCENARIO_TIMEOUT_MS }, () => {
         readFileSync(join(directory, "package.json"), "utf8"),
         '"@usine/server": "1.0.0"',
       );
-      const state = yield* probeInstance(directory).pipe(Effect.provide(services));
+      const state = yield* probeInstance(directory);
       assert(state._tag === "Running");
       pids.add(state.record.pid);
       assert.notStrictEqual(state.record.pid, pid);
-      yield* stop(directory, options).pipe(Effect.provide(services));
-    }),
+      yield* stop(directory, options);
+    }).pipe(Effect.provide(services)),
   );
 
   it.live("names the checkout that a running engine comes from instead of moving a pin", () =>
