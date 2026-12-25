@@ -14,12 +14,16 @@ export class PullRequestMerge extends Schema.Class<
   pullRequest: PullRequestNumber,
   /** The head that the member read; usine refuses the merge when the head moved. */
   head: CommitSha,
+  /** The method that the member confirmed; usine refuses the merge when it would use another. */
+  method: Schema.optionalKey(MergeMethod),
 }) {}
 
 /** The body of a merge request. */
 export const PullRequestMergePayload = Schema.Struct({
   /** The head commit that you read. usine refuses the merge when the pull request's head differs. */
   head: CommitSha,
+  /** The merge method that you confirmed. With it, usine refuses the merge when it would use another method. */
+  method: Schema.optionalKey(MergeMethod),
 });
 
 /** Whether usine would merge a pull request now, and how. */

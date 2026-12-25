@@ -91,6 +91,8 @@ pub struct LaneMoveRequest {
 #[derive(Clone, Debug, Serialize)]
 pub struct MergePullRequest {
     pub head: String,
+    /// The method that the operator confirmed. The server refuses to merge with another one.
+    pub method: String,
 }
 
 #[derive(Clone, Debug, Serialize)]

@@ -3,7 +3,7 @@ use usine_rune_core::api::types::{Can, ConversationListEntry, TranscriptEventVie
 use usine_rune_core::commands::{ConversationCreateOrigin, ReadError};
 
 use super::*;
-use crate::state::{BoardCancelConfirm, IssueDraft, OperationCall};
+use crate::state::{BoardCancelConfirm, IssueDraft, MergeConfirmation, OperationCall};
 use crate::ui::scenes::detail::sample_run_detail;
 use crate::ui::tests::{open_page, run};
 
@@ -413,7 +413,12 @@ fn page_shortcuts_wait_for_an_open_dialog() {
         ("loops-label-edit", "flow-label-editor", |_| {}),
         ("task", "task-merge-confirm-dialog", |state| {
             let task = state.active_task.as_mut().expect("task");
-            task.confirm_merge_pr = Some((1, "head".to_owned()));
+            task.confirm_merge_pr = Some(MergeConfirmation {
+                pull_number: 1,
+                title: "Title".to_owned(),
+                head: "head".to_owned(),
+                method: "squash".to_owned(),
+            });
         }),
     ];
     for (scene, dialog, open) in dialogs {

@@ -6,6 +6,7 @@
 mod issue;
 mod overview;
 mod paging;
+mod permissions;
 mod stalled;
 
 use std::path::PathBuf;

@@ -332,6 +332,7 @@ impl UsineClient {
         repository: &str,
         pull_number: u64,
         head: &str,
+        method: &str,
     ) -> Result<PullRequestMergedView, ApiError> {
         let (owner, repo) = split_repository(repository)?;
         let num = pull_number.to_string();
@@ -340,6 +341,7 @@ impl UsineClient {
             &["api", "projects", owner, repo, "pulls", &num, "merge"],
             &MergePullRequest {
                 head: head.to_owned(),
+                method: method.to_owned(),
             },
         )
         .await

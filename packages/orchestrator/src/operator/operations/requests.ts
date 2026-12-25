@@ -80,7 +80,7 @@ export const pullRequestMergeOf = ({
   readonly payload: typeof PullRequestMergePayload.Type;
 }) =>
   Effect.map(repositoryOf(params), (repository) =>
-    PullRequestMerge.make({ repository, pullRequest: params.item, head: payload.head }),
+    PullRequestMerge.make({ repository, pullRequest: params.item, ...payload }),
   );
 
 /** A tool call or HTTP request of a write operation: its path parameters and its JSON body. */

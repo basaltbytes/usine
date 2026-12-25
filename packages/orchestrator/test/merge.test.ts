@@ -8,6 +8,7 @@ import {
   BranchPattern,
   type MergeMethod,
   MergeMethodNotAllowed,
+  MethodChanged,
   NoMethod,
   ReleasePullRequest,
 } from "@usine/core/merge";
@@ -84,6 +85,7 @@ const settled = runs.filter(
 
 const context = {
   expected: Option.some(head),
+  confirmed: Option.none<MergeMethod>(),
   releaseBranches: [],
   active: [],
   configured: Option.none<MergeMethod>(),
@@ -578,6 +580,36 @@ describe("PullRequestMerger", () => {
       assert(merged.result._tag === "MergeRefusedError");
       assert.deepStrictEqual(merged.result.refusal, NoMethod.make({}));
       assert.deepStrictEqual(merged.merges, []);
+    }),
+  );
+
+  it.effect("refuses to merge with another method than the confirmed one, without writing", () =>
+    Effect.gen(function* () {
+      const checked = yield* withMerger({ candidate: candidate() }, (merger, loaded) =>
+        merger.check(loaded, repository, pullRequest, Option.some(head)),
+      );
+      const confirmed = checked.result.method;
+      assert(confirmed !== null);
+      const confirming = PullRequestMerge.make({ ...request, method: confirmed });
+      const same = yield* withMerger({ candidate: candidate() }, (merger, loaded) =>
+        merger.merge(loaded, confirming),
+      );
+      assert.deepStrictEqual(same.merges, [{ head, method: confirmed }]);
+
+      const { result, merges, records, deleted } = yield* withMerger(
+        { candidate: candidate({ methods: ["rebase"] }) },
+        (merger, loaded) => Effect.flip(merger.merge(loaded, confirming)),
+      );
+      assert(result._tag === "MergeRefusedError");
+      assert.deepStrictEqual(
+        result.refusal,
+        MethodChanged.make({ expected: "squash", actual: "rebase" }),
+      );
+      assert.strictEqual(mergeRefusalReason(result.refusal).code, "merge.method_changed");
+      assert.deepStrictEqual(
+        { merges, records, deleted },
+        { merges: [], records: [], deleted: [] },
+      );
     }),
   );
 
