@@ -207,6 +207,7 @@ describe("OpenCode bridge", () => {
     expect(mcpLines(bridge.lines)).toEqual([
       {
         mcp: "usine",
+        socket: 1,
         message: {
           jsonrpc: "2.0",
           id: 0,
@@ -215,7 +216,7 @@ describe("OpenCode bridge", () => {
         },
       },
     ]);
-    bridge.send({ mcp: "usine", message: { jsonrpc: "2.0", id: 0, result: {} } });
+    bridge.send({ mcp: "usine", socket: 1, message: { jsonrpc: "2.0", id: 0, result: {} } });
     await eventually(() => eventTypes(bridge.lines).includes("fake.mcp"));
     expect(bridge.lines).toContainEqual({
       event: {
@@ -239,7 +240,7 @@ describe("OpenCode bridge", () => {
       id: 5,
       error: "The request has no absolute MCP directory",
     });
-    bridge.send({ mcp: "other", message: { jsonrpc: "2.0", method: "ping" } });
+    bridge.send({ mcp: "other", socket: 1, message: { jsonrpc: "2.0", method: "ping" } });
     await eventually(() => bridge.stderr().includes("dropping a message for the MCP server other"));
     expect(mcpLines(bridge.lines)).toHaveLength(1);
   });
@@ -252,9 +253,10 @@ describe("OpenCode bridge", () => {
     bridge.send({ id: 2, method: "POST", path: "/api/mcp-close" });
     await eventually(() => mcpLines(bridge.lines).length >= 3);
     expect(mcpLines(bridge.lines).slice(1)).toEqual([
-      { mcp: "usine", closed: "code 1011: fake restart" },
+      { mcp: "usine", socket: 1, closed: "code 1011: fake restart" },
       {
         mcp: "usine",
+        socket: 2,
         message: {
           jsonrpc: "2.0",
           id: 0,
@@ -265,6 +267,32 @@ describe("OpenCode bridge", () => {
     ]);
     expect(bridge.stderr()).toContain(
       "OpenCode closed the MCP socket of usine (code 1011: fake restart); reconnecting in 500 ms",
+    );
+  });
+
+  it("drops an answer to a request of an earlier socket after a reconnection", async () => {
+    const bridge = start("ready");
+    await eventually(() => bridge.lines.length >= 2);
+    bridge.send({ id: 1, mcp: "usine", directory: "/work" });
+    await eventually(() => mcpLines(bridge.lines).length >= 1);
+    bridge.send({ id: 2, method: "POST", path: "/api/mcp-close" });
+    await eventually(() => mcpLines(bridge.lines).length >= 3);
+    // Both sockets have a request 0, so only the socket's number tells the two answers apart.
+    for (const socket of [1, 2])
+      bridge.send({ mcp: "usine", socket, message: { jsonrpc: "2.0", id: 0, result: { socket } } });
+    await eventually(() => eventTypes(bridge.lines).includes("fake.mcp"));
+    expect(
+      bridge.lines.filter((line) => "event" in line && line.event.type === "fake.mcp"),
+    ).toEqual([
+      {
+        event: {
+          type: "fake.mcp",
+          data: { name: "usine", message: { jsonrpc: "2.0", id: 0, result: { socket: 2 } } },
+        },
+      },
+    ]);
+    expect(bridge.stderr()).toContain(
+      "dropping a message for socket 1 of the MCP server usine, whose open socket is 2",
     );
   });
 
@@ -290,7 +318,7 @@ describe("OpenCode bridge", () => {
     ]);
     // A refused reconnection never opened, so it reports no other close.
     expect(mcpLines(bridge.lines).slice(1)).toEqual([
-      { mcp: "usine", closed: "code 1011: fake restart" },
+      { mcp: "usine", socket: 1, closed: "code 1011: fake restart" },
     ]);
   });
 
@@ -303,7 +331,7 @@ describe("OpenCode bridge", () => {
     await eventually(() =>
       bridge.stderr().includes("fake serve: holding the opening of an MCP socket"),
     );
-    bridge.send({ mcp: "usine", message: { jsonrpc: "2.0", id: 1, result: {} } });
+    bridge.send({ mcp: "usine", socket: 1, message: { jsonrpc: "2.0", id: 1, result: {} } });
     await eventually(() =>
       bridge
         .stderr()

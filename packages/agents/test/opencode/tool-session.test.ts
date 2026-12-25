@@ -88,14 +88,23 @@ const attachOn = (bridge: ScriptedBridge) =>
     assert(!isMessage(connect), "the runtime connects the tools' server first");
     assert.deepStrictEqual(connect, { id: connect.id, mcp: "usine", directory: childRequest.cwd });
     yield* bridge.reply(connect, 101, null);
-    yield* bridge.emit({ mcp: "usine", message: { jsonrpc: "2.0", id: 0, method: "initialize" } });
+    yield* bridge.emit({
+      mcp: "usine",
+      socket: 1,
+      message: { jsonrpc: "2.0", id: 0, method: "initialize" },
+    });
     yield* bridge.mcp;
-    yield* bridge.emit({ mcp: "usine", message: { jsonrpc: "2.0", id: 1, method: "tools/list" } });
+    yield* bridge.emit({
+      mcp: "usine",
+      socket: 1,
+      message: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    });
     yield* bridge.mcp;
     const ping = yield* bridge.mcp;
     assert(isMessage(ping));
     yield* bridge.emit({
       mcp: "usine",
+      socket: 1,
       message: { jsonrpc: "2.0", id: ping.message.id ?? null, result: {} },
     });
   });
@@ -176,6 +185,7 @@ describe("OpenCode session with usine tools", () => {
           event("session.tool.called", { id: "call_1", input: { name: "greeting" } }),
           {
             mcp: "usine",
+            socket: 1,
             message: {
               jsonrpc: "2.0",
               id: 2,
@@ -195,6 +205,7 @@ describe("OpenCode session with usine tools", () => {
         const line1 = yield* bridge.mcp;
         assert.deepStrictEqual(line1, {
           mcp: "usine",
+          socket: 1,
           message: {
             jsonrpc: "2.0",
             id: 2,
