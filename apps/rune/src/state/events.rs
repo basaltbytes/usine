@@ -377,16 +377,7 @@ impl AppState {
                 project,
                 name,
                 entity,
-            } => {
-                let short = usine_rune_core::flow::short_name(&name).to_owned();
-                self.loops_ui.handle_loop_created(
-                    &project,
-                    &name,
-                    entity,
-                    self.configuration.as_ref(),
-                );
-                self.push_toast(format!("Created loop {short}"), false);
-            }
+            } => self.on_loop_created(&project, &name, entity),
             BackendEvent::LoopCreateFailed { project, message } => {
                 self.loops_ui.handle_loop_create_failed(&project, &message);
                 self.push_toast(format!("Create loop: {message}"), true);

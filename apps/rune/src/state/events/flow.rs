@@ -1,7 +1,7 @@
 //! Backend event reducers for the Flow view of a project's loops.
 
-use usine_rune_core::api::types::ConfigurationEntityKey;
-use usine_rune_core::flow::EntitySaveResult;
+use usine_rune_core::api::types::{ConfigurationEntityKey, ConfigurationEntityView};
+use usine_rune_core::flow::{EntitySaveResult, short_name};
 
 use crate::state::AppState;
 
@@ -27,5 +27,16 @@ impl AppState {
             .loops_ui
             .handle_save_finished(project, results, &summary);
         self.push_toast(summary, had_error);
+    }
+
+    pub(super) fn on_loop_created(
+        &mut self,
+        project: &str,
+        name: &str,
+        entity: ConfigurationEntityView,
+    ) {
+        self.loops_ui
+            .handle_loop_created(project, name, entity, self.configuration.as_ref());
+        self.push_toast(format!("Created loop {}", short_name(name)), false);
     }
 }
