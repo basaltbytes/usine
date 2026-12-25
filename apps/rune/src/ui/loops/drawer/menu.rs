@@ -1,4 +1,4 @@
-use rune::{Cursor, El, Icon, col, icon, row, text};
+use rune::{Chord, Cursor, El, Icon, col, icon, row, text};
 use rune_kit::headless::{Menu, MenuItem};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Placement, Popover,
@@ -10,6 +10,7 @@ use usine_rune_core::flow::StoredEntity;
 use crate::commands::history_target;
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::{MENU_MAX_WIDTH, with_menu_shortcut};
 use crate::ui::loops::{source, state::DrawerOverlay};
 
 pub(super) fn actions(
@@ -54,12 +55,20 @@ pub(super) fn actions(
     let open_history = history_target(Some(project), "loop", name);
     let mut menu = menu
         .container(col().w_full().gap(2.0))
-        .item(item("edit", "Edit as text", &icons::CODE, true, theme))
+        .item(item(
+            "edit",
+            "Edit as text",
+            &icons::CODE,
+            true,
+            None,
+            theme,
+        ))
         .item(item(
             "history",
             "View history",
             &icons::HISTORY,
             can_view_history,
+            state.chord(open_history.clone()),
             theme,
         ))
         .on_choose_tx(move |s: &mut AppState, _, action, tx| {
@@ -74,13 +83,21 @@ pub(super) fn actions(
             }
         });
     if can_delete {
-        menu = menu.item(item("delete", "Delete loop", &icons::TRASH, true, theme));
+        menu = menu.item(item(
+            "delete",
+            "Delete loop",
+            &icons::TRASH,
+            true,
+            None,
+            theme,
+        ));
     }
     Popover::new("drawer-actions-popover")
         .anchor_key("drawer-actions-btn")
         .placement(Placement::BottomEnd)
         .gutter(4.0)
         .min_width(168.0)
+        .max_width(MENU_MAX_WIDTH)
         .padding(4.0)
         .open(true)
         .on_close(dismiss)
@@ -94,6 +111,7 @@ fn item(
     label: &str,
     glyph: &'static Icon,
     enabled: bool,
+    shortcut: Option<Chord>,
     theme: &UsineTheme,
 ) -> MenuItem {
     let ink = if !enabled {
@@ -111,11 +129,23 @@ fn item(
         .center_y()
         .radius(theme.kit.radius.sm)
         .child(icon(glyph, 14.0).color(ink))
-        .child(text(label.to_owned()).font(theme.kit.ty.ui).color(ink));
+        .child(
+            text(label.to_owned())
+                .font(theme.kit.ty.ui)
+                .color(ink)
+                .nowrap()
+                .shrink_by(0.0),
+        );
     if enabled {
         content = content.hover(theme.colors.surface).cursor(Cursor::Pointer);
     }
-    MenuItem::new(key, label).disabled(!enabled).visual(content)
+    let item = MenuItem::new(key, label)
+        .disabled(!enabled)
+        .visual(with_menu_shortcut(content, shortcut, theme));
+    match shortcut {
+        Some(chord) => item.shortcut(chord.label()),
+        None => item,
+    }
 }
 
 fn dismiss(state: &mut AppState) {

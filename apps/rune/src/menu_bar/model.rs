@@ -98,7 +98,7 @@ pub(super) fn menu(state: &AppState) -> Vec<MenuLine> {
 fn app_item(state: &AppState, label: &str, call: CommandCall) -> MenuLine {
     // Both types write a chord as text in the same way. A chord that only Rune's keymap can hold
     // has no hint.
-    let chord = state.commands.chord(call.clone());
+    let chord = state.chord(call.clone());
     MenuLine::Item {
         label: label.to_owned(),
         enabled: state.commands.can_run(&call, state),

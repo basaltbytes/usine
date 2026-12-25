@@ -6,6 +6,7 @@
 
 mod dispatch;
 mod first_party;
+mod hints;
 pub mod ids;
 mod keymap;
 pub(crate) mod page;
@@ -16,7 +17,7 @@ mod tests;
 
 pub(crate) use dispatch::{Press, before_fields, dispatch};
 pub use keymap::SkippedBinding;
-pub(crate) use keymap::json_type;
+pub(crate) use keymap::{is_plain, json_type};
 pub(crate) use pages::{
     binding_target, history_target, page_call, repository_target, rule_target, run_page_target,
     run_target, task_route, task_target,
@@ -436,8 +437,9 @@ pub struct Commands {
     registered: Registry<Command>,
     keymap: Keymap,
     page: RefCell<Vec<PageCommand>>,
-    /// The chord whose latest press ran a command. Its repeats belong to that press.
-    ran: Option<Chord>,
+    /// The chord whose latest press ran a command, and that command. Its repeats belong to that
+    /// press.
+    ran: Option<(Chord, CommandCall)>,
 }
 
 impl Default for Commands {
@@ -465,8 +467,8 @@ impl Commands {
     /// Adds a command of `owner`. It covers another owner's command with the same ID, along with
     /// that command's default chords, until its own owner removes it.
     ///
-    /// Of two commands with the same default chord, the one registered first keeps it.
-    /// [`Self::unresolved_in_code`] names the other.
+    /// Several commands can have the same default chord. A press runs the first one, in the order
+    /// of registration, whose [`Command::when`] holds and that can run now.
     pub fn register_for(&mut self, owner: Owner, command: Command) {
         self.registered.register(owner, command);
         self.keymap.rebuild(&self.registered);
@@ -519,18 +521,8 @@ impl Commands {
         self.keymap.unresolved_in_code(&self.registered)
     }
 
-    /// The chord to show for a command, or `None` when no key runs it. A chord bound without a
-    /// target shows on the item of the page that it acts on.
-    pub fn chord(&self, call: impl Into<CommandCall>) -> Option<Chord> {
-        let call = call.into();
-        self.keymap.chord(&call).or_else(|| {
-            let chord = self.keymap.chord(&call.id.clone().into())?;
-            page::is_first(&self.page.borrow(), &call).then_some(chord)
-        })
-    }
-
-    /// The command that `ev` runs, and the chord that matched.
-    fn resolve(&self, ev: &KeyEvent, tx: &Tx) -> Option<(Chord, &CommandCall)> {
+    /// The commands that `ev` can run, in the order to try them, and the chord that matched.
+    fn resolve(&self, ev: &KeyEvent, tx: &Tx) -> Option<(Chord, &[CommandCall])> {
         self.keymap.resolve(ev, tx)
     }
 
@@ -552,31 +544,9 @@ impl Commands {
     /// The handler of `call`, or `None` when it can't run now.
     fn handler(&self, call: &CommandCall, state: &AppState) -> Option<Handler> {
         let command = self.get(&call.id)?;
-        let on_default;
-        let call = match &command.run {
-            Run::On {
-                default: Some(find),
-                ..
-            } if call.target.is_none() => {
-                on_default = call.id.clone().on(find(state)?);
-                &on_default
-            }
-            _ => call,
-        };
         let page = self.page.borrow();
         let dialog = crate::ui::shell::dialog_open(state);
-        let on_first = call.target.is_none()
-            && !matches!(command.run, Run::App(_))
-            && page_target(&self.registered, &call.id) == Some(PageTarget::Optional);
-        let call = if on_first {
-            let on_need = call.id.area() == ids::NEED_APPROVE.area();
-            if on_need && crate::ui::overview_needs::asks_to_confirm(state) {
-                return None;
-            }
-            page::first(&page, &call.id, dialog)?
-        } else {
-            call
-        };
+        let call = &self.with_target(call, state, |id| page::first(&page, id, dialog).cloned())?;
         let accepts = command.accepts(names_page_item(&self.registered, call), state);
         if !accepts(call.target.as_deref()) {
             return None;
@@ -595,6 +565,36 @@ impl Commands {
                 }))
             }),
         }
+    }
+
+    /// Adds the target that a press on the key of `call` acts on now to a call that leaves it out.
+    /// Returns `None` when there is no such item. `first` finds the first item of the page that
+    /// allows a command.
+    fn with_target(
+        &self,
+        call: &CommandCall,
+        state: &AppState,
+        first: impl FnOnce(&CommandId) -> Option<CommandCall>,
+    ) -> Option<CommandCall> {
+        let command = self.get(&call.id)?;
+        if call.target.is_some() || matches!(command.run, Run::App(_)) {
+            return Some(call.clone());
+        }
+        if let Run::On {
+            default: Some(find),
+            ..
+        } = &command.run
+        {
+            return Some(call.id.clone().on(find(state)?));
+        }
+        if page_target(&self.registered, &call.id) != Some(PageTarget::Optional) {
+            return Some(call.clone());
+        }
+        let on_need = call.id.area() == ids::NEED_APPROVE.area();
+        if on_need && crate::ui::overview_needs::asks_to_confirm(state) {
+            return None;
+        }
+        first(&call.id)
     }
 
     /// The commands that cover one of a page, and what each accepts now.

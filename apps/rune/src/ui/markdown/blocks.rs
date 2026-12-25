@@ -204,9 +204,19 @@ fn estimate_cell_width(inl: &Inline, font: TextStyle, ctx: &RenderCtx<'_>) -> f3
         }
         content_w += match &rep.resolved {
             ResolvedReference::Task(task_ref) => {
-                build_task_chip(task_ref, ReferencePlace::Cell, "est", 0, ctx.theme).1
+                build_task_chip(
+                    task_ref,
+                    ReferencePlace::Cell,
+                    "est",
+                    0,
+                    ctx.state,
+                    ctx.theme,
+                )
+                .1
             }
-            ResolvedReference::Run(run_ref) => build_run_chip(run_ref, "est", 0, ctx.theme).1,
+            ResolvedReference::Run(run_ref) => {
+                build_run_chip(run_ref, "est", 0, ctx.state, ctx.theme).1
+            }
             ResolvedReference::Label(label_ref) => {
                 build_label_chip(label_ref, "est", 0, ctx.theme).1
             }

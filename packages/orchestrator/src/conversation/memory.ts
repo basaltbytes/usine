@@ -21,7 +21,12 @@ import { Clock, DateTime, Effect, Layer, Option, Ref, Semaphore } from "effect";
 import { logUnarchiveSkipped } from "./archive.ts";
 import { checkAttachmentBudget, missingUpload, pruneUnusedUploads } from "./attachments.ts";
 import { logRetained, supersedes } from "./markers.ts";
-import { ConversationNotFound, ConversationStore, TurnConflict } from "./store.ts";
+import {
+  ConversationNotFound,
+  ConversationStore,
+  ConversationStoreError,
+  TurnConflict,
+} from "./store.ts";
 import {
   ConversationArchive,
   ConversationRecord,
@@ -314,7 +319,10 @@ export const memoryConversationStoreLayer = Layer.effect(
         return yield* Effect.gen(function* () {
           const stored = yield* load(turn.conversation);
           if (Option.isNone(stored))
-            return yield* Effect.die(new Error(`Conversation ${turn.conversation} is not stored`));
+            return yield* ConversationStoreError.make({
+              operation: "append turn events",
+              cause: new Error(`Conversation ${turn.conversation} is not stored`),
+            });
           const added = numbered(turn, events, EventSequence.make(stored.value.events.length + 1));
           yield* save({ ...stored.value, events: [...stored.value.events, ...added] });
           return added;

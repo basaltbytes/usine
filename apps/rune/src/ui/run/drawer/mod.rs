@@ -11,7 +11,9 @@ use crate::state::{
     AppState, RunDrawerState, RunDrawerTab, RunState, day_time_label, full_time_label,
 };
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{item_mark_el, loading_skeleton_panel, overlay_surface};
+use crate::ui::components::{
+    item_mark_el, loading_skeleton_panel, overlay_surface, with_shortcut_help,
+};
 use crate::ui::run::parts::{
     ResolvedTaskHeading, RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
     event_document_el, latest_run_message_el, personal_token_badge_el, personal_token_warning_el,
@@ -46,7 +48,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         (Some(rs), Some(detail)) => {
             loaded_drawer_card(state, drawer, rs, detail, theme, &mut drawer_overlays)
         }
-        _ => loading_drawer_card(run_state.and_then(|r| r.preview.as_deref()), theme),
+        _ => loading_drawer_card(state, run_state.and_then(|r| r.preview.as_deref()), theme),
     };
 
     let positioned = overlay_surface(card, theme)
@@ -71,7 +73,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
     overlays.extend(drawer_overlays);
 }
 
-fn loading_drawer_card(preview: Option<&str>, theme: &UsineTheme) -> El {
+fn loading_drawer_card(state: &AppState, preview: Option<&str>, theme: &UsineTheme) -> El {
     col()
         .padding(16.0)
         .gap(12.0)
@@ -79,7 +81,7 @@ fn loading_drawer_card(preview: Option<&str>, theme: &UsineTheme) -> El {
             row()
                 .w_full()
                 .justify_end()
-                .child(drawer_window_controls(theme)),
+                .child(drawer_window_controls(state, theme)),
         )
         .child(loading_skeleton_panel(
             preview.unwrap_or("Loading run…"),
@@ -118,7 +120,7 @@ fn loaded_drawer_card(
                 .min_w(0.0)
                 .wrap(),
         )
-        .child(drawer_window_controls(theme));
+        .child(drawer_window_controls(state, theme));
 
     let mut header = col()
         .key("run-drawer-header")
@@ -268,22 +270,22 @@ fn loaded_drawer_card(
     card
 }
 
-fn drawer_window_controls(theme: &UsineTheme) -> El {
+fn drawer_window_controls(state: &AppState, theme: &UsineTheme) -> El {
+    let open_page = IconButton::new(&icons::EXPAND)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .label("Open run page")
+        .help("Open run page")
+        .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+            s.follow_link_at_once(ids::RUN_OPEN_PAGE, tx);
+        })
+        .build(&theme.kit)
+        .key("run-drawer-expand");
+    let chord = state.chord(ids::RUN_OPEN_PAGE);
     row()
         .gap(4.0)
         .center_y()
-        .child(
-            IconButton::new(&icons::EXPAND)
-                .variant(IconButtonVariant::GhostMuted)
-                .control_size(ControlSize::Small)
-                .label("Open run page")
-                .help("Open run page")
-                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
-                    s.follow_link_at_once(ids::RUN_OPEN_PAGE, tx);
-                })
-                .build(&theme.kit)
-                .key("run-drawer-expand"),
-        )
+        .child(with_shortcut_help(open_page, chord))
         .child(
             IconButton::new(&icons::CLOSE)
                 .variant(IconButtonVariant::GhostMuted)
@@ -466,7 +468,7 @@ fn transcript_tab_body(
         );
 
     let selection = super::detail::resolve_effective_selection(run_state, &document);
-    let composer = session_composer_view(run_state, &document, &selection, theme);
+    let composer = session_composer_view(state, run_state, &document, &selection, theme);
     let stream_col = conversation_view(ConversationParams {
         state,
         detail,

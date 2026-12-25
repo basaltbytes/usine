@@ -3,6 +3,7 @@ use crate::commands::ids;
 use crate::commands::page::{self, PageButton, Takes};
 use crate::state::permission;
 use crate::ui::components::read::DetailPrefetch;
+use crate::ui::components::with_shortcut_help;
 use crate::ui::stall::NoticeContext;
 use rune::Tx;
 use usine_rune_core::api::types::Action;
@@ -425,10 +426,11 @@ fn need_actions(
                     short_loop_name(&att.loop_name),
                     att.attempt_number
                 );
-                actions = actions.child(
+                let button =
                     open_run_button(Button::new(label).help(full_tip), &att.run_id, held, theme)
-                        .key(format!("{prefix}-attempt-{need_id}-{}", att.attempt_id)),
-                );
+                        .key(format!("{prefix}-attempt-{need_id}-{}", att.attempt_id));
+                let chord = state.chord(ids::RUN_OPEN.on(att.run_id.as_str()));
+                actions = actions.child(with_shortcut_help(button, chord));
             }
         }
         "UpgradeDrainNeed" => {
@@ -521,8 +523,12 @@ fn need_actions(
     let dismiss = ids::NEED_DISMISS.on(&need_id);
     let dismiss_title = format!("Dismiss · {title}");
     let takes = page::takes(dismiss.clone(), &dismiss_title, held, Some(&can_dismiss));
+    // `takes` still lists a permission refusal in the command palette.
+    if !can_dismiss.allowed {
+        return actions;
+    }
     let dismiss_run = need.run_id().map(str::to_owned);
-    let mut dismiss_btn = button(
+    let dismiss_btn = button(
         pending
             .filter(|action| matches!(action, NeedAction::Dismiss { .. }))
             .map_or("Dismiss", NeedAction::label),
@@ -536,9 +542,6 @@ fn need_actions(
             run_id: dismiss_run.clone(),
         });
     });
-    if let Some(reason) = can_dismiss.reason_plain() {
-        dismiss_btn = dismiss_btn.help(reason);
-    }
     actions.child(
         dismiss_btn
             .build(&theme.kit)

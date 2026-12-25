@@ -342,6 +342,48 @@ fn overview_and_tray_target_the_waiting_session_and_pending_thread() {
     }
 }
 
+/// Catches a Dismiss button, disabled or not, on an entry that the server refuses to dismiss.
+#[test]
+fn a_permission_request_has_no_dismiss_and_a_failed_run_has_one() {
+    for compact in [false, true] {
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-dismiss"), None);
+        let (_, setup) = crate::state::scenes()
+            .iter()
+            .find(|(name, _)| *name == "need-permission")
+            .unwrap();
+        setup(&mut state);
+        state.notification_tray_open = compact;
+        let mut rt = Runtime::new(
+            state,
+            |s, _| {
+                let mut rows = col().w(800.0);
+                for need in s.overview.as_ref().unwrap().needs_you() {
+                    rows = rows.child(super::render_need_row(
+                        need,
+                        s,
+                        s.notification_tray_open,
+                        &s.theme,
+                    ));
+                }
+                rows
+            },
+            (840.0, 720.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        let prefix = if compact { "tray-need" } else { "need" };
+        assert!(
+            rt.find(&format!("{prefix}-open-conversation-permission"))
+                .is_some()
+        );
+        assert!(rt.find(&format!("{prefix}-dismiss-permission")).is_none());
+        assert!(
+            rt.find(&format!("{prefix}-dismiss-need-failure-1"))
+                .is_some()
+        );
+    }
+}
+
 #[test]
 fn need_kind_labels_and_accent_colors_match_effect_and_source_needs() {
     assert_eq!(need_kind_label("EffectFailureNeed"), "Effect failed");

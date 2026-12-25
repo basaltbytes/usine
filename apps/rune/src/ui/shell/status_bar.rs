@@ -10,7 +10,7 @@ use rune::{Color, Cursor, El, Icon, Tx, col, el, icon, row, text};
 use crate::slots::{Mark, StatusItem, Tone};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::slot_bars;
+use crate::ui::components::{slot_bars, with_shortcut_help};
 
 pub(crate) const HEIGHT: f32 = 24.0;
 
@@ -45,10 +45,10 @@ fn view(state: &AppState, theme: &UsineTheme) -> El {
         .fill(theme.colors.sunken)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .border_layout()
-        .children(items.map(|(id, content)| item(id, content, theme)))
+        .children(items.map(|(id, content)| item(state, id, content, theme)))
 }
 
-fn item(id: &str, item: StatusItem, theme: &UsineTheme) -> El {
+fn item(state: &AppState, id: &str, item: StatusItem, theme: &UsineTheme) -> El {
     let StatusItem {
         text: words,
         detail,
@@ -80,18 +80,22 @@ fn item(id: &str, item: StatusItem, theme: &UsineTheme) -> El {
         line = line.help(tooltip);
     }
     line = match press {
-        Some(command) => line
-            .role("button")
-            .hover_group()
-            .hover(theme.colors.hover_strong)
-            .cursor(Cursor::Pointer)
-            .focusable(true)
-            .press_on_return()
-            // The bar is barely taller than the item, so a ring around it would be cut.
-            .focus_ring(2.0, -2.0, theme.kit.c.border_focus)
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                s.run_command(command.clone(), tx);
-            }),
+        Some(command) => {
+            let chord = state.chord(command.clone());
+            let button = line
+                .role("button")
+                .hover_group()
+                .hover(theme.colors.hover_strong)
+                .cursor(Cursor::Pointer)
+                .focusable(true)
+                .press_on_return()
+                // The bar is barely taller than the item, so a ring around it would be cut.
+                .focus_ring(2.0, -2.0, theme.kit.c.border_focus)
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    s.run_command(command.clone(), tx);
+                });
+            with_shortcut_help(button, chord)
+        }
         None => line.role("group"),
     };
 

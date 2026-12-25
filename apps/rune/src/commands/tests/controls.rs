@@ -5,12 +5,13 @@ use std::rc::Rc;
 
 use serde_json::from_value;
 use usine_rune_core::api::types::{
-    BoardLaneView, BoardTaskView, HandedOffView, PermissionScope, ProjectView, RunSummaryView,
-    SupervisorRuleView,
+    AuthInfoView, BoardLaneView, BoardTaskView, Can, HandedOffView, PermissionScope, ProjectView,
+    RunSummaryView, SupervisorRuleView,
 };
 
+use super::scripts::chord;
 use super::*;
-use crate::state::{BoardMenuSub, CreateEntityStep, TaskRunHistoryCache};
+use crate::state::{BoardMenuSub, ConversationPanelView, CreateEntityStep, TaskRunHistoryCache};
 use crate::ui::statistics::scatter_point_px;
 use crate::ui::tests_layout::mount_scene;
 
@@ -32,6 +33,17 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
             ("toolbar-conversations", "supervisor.toggle"),
             ("toolbar-notifications", "tray.toggle"),
             ("toolbar-open-browser", "browser.open"),
+            ("toolbar-refresh", "view.refresh"),
+            ("nav-start-conversation", "conversation.new-instance"),
+            ("nav-new-project", "project.new"),
+            (
+                "nav-filter-conversations-archive-conv-2",
+                "conversation.archive:conv-2",
+            ),
+            (
+                "nav-filter-conversations-archive-conv-3",
+                "conversation.archive:conv-3",
+            ),
         ],
     ),
     (
@@ -126,6 +138,11 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
             ("step-menu-open-run-142", "run.open:run-142"),
             ("step-menu-page-run-142", "run.open-page:core/run-142"),
         ],
+    ),
+    (
+        "task-refresh-failed",
+        as_is,
+        &[("task-merge-btn-188", "task.merge:188")],
     ),
     (
         "task-multi-repo",
@@ -232,7 +249,17 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
     (
         "inbox-hover",
         as_is,
-        &[("conv-panel-popout", "supervisor.open-page")],
+        &[
+            ("conv-panel-popout", "supervisor.open-page"),
+            (
+                "panel-conv-filter-archive-conv-2",
+                "conversation.archive:conv-2",
+            ),
+            (
+                "panel-conv-filter-archive-conv-3",
+                "conversation.archive:conv-3",
+            ),
+        ],
     ),
     // The drawer of a loop.
     (
@@ -456,6 +483,70 @@ const CONTROLS: &[(&str, Prepare, &[Control])] = &[
     ),
 ];
 
+/// Controls with a tooltip that run a command of the page, which [`replace`] can't stand in for, or
+/// that need more than a scene has.
+const MORE_TOOLTIPS: &[(&str, Prepare, &[Control])] = &[
+    (
+        "run",
+        |s| {
+            let run = &mut s.active_run.as_mut().expect("run").detail;
+            let run = &mut run.as_mut().expect("detail").run;
+            run.can.apply_ci_labels = Can::allowed();
+            run.can.pick_outcome = Can::allowed();
+            run.pickable_outcomes = Some(vec!["fixed".to_owned(), "stuck".to_owned()]);
+        },
+        &[
+            ("run-page-action-ci-labels", "run.apply-ci-labels"),
+            ("run-page-action-pick-0", "run.pick-outcome:fixed"),
+            ("run-page-action-pick-1", "run.pick-outcome:stuck"),
+            ("session-composer-interrupt", "session.pause"),
+        ],
+    ),
+    (
+        "overview",
+        |s| {
+            let Some(FactoryOverview::Ready { needs_you, .. }) = &mut s.overview else {
+                panic!("overview")
+            };
+            let attempt = |id: u8| {
+                json!({
+                    "attemptId": format!("attempt-{id}"), "runId": format!("run-{id}"),
+                    "loop": "core/review", "repository": "acme/core", "attemptNumber": 1,
+                })
+            };
+            needs_you.push(NeedView::from_raw(json!({
+                "_tag": "UnresponsiveWorkerNeed", "id": "lost", "worker": "local-worker",
+                "attempts": [attempt(1), attempt(2)],
+            })));
+        },
+        &[
+            ("need-attempt-lost-attempt-1", "run.open:run-1"),
+            ("need-attempt-lost-attempt-2", "run.open:run-2"),
+        ],
+    ),
+    // The panel keeps the turns that it drew before, where a page draws them again.
+    (
+        "conversations",
+        opens_the_panel,
+        &[
+            ("ref-loop-0", "loop.open:core/review"),
+            (
+                "ref-run-panel-reply-turn-1-b0-01234567-3",
+                "run.open:0123456789abcdef0123456789abcdef",
+            ),
+        ],
+    ),
+];
+
+/// Shows the conversation in the panel over another page.
+pub(super) fn opens_the_panel(state: &mut AppState) {
+    let view = state.active_conversation.as_ref().expect("conversation");
+    let id = view.conversation.id.clone();
+    state.route = Route::Overview;
+    state.conversation_panel.open = true;
+    state.conversation_panel.view = ConversationPanelView::Thread(id);
+}
+
 fn serves_the_web_app(state: &mut AppState) {
     state.server.url = Some("http://127.0.0.1:4000".to_owned());
 }
@@ -500,18 +591,20 @@ fn hands_off_and_runs_without_a_card(state: &mut AppState) {
     }
 }
 
-fn opens_a_card_menu(state: &mut AppState) {
+/// Opens **Run history** in the menu of a card, with two past runs.
+pub(super) fn opens_a_card_menu(state: &mut AppState) {
     let task = task(projects(state).next().expect("project"));
-    let run = RunSummaryView {
-        id: "run-older".to_owned(),
-        ..task.run.clone().expect("run")
-    };
+    let run = task.run.clone().expect("run");
+    let runs = ["run-older", "run-oldest"].map(|id| RunSummaryView {
+        id: id.to_owned(),
+        ..run.clone()
+    });
     let of = (task.repository.clone(), task.number);
     let menu = &mut state.board_ui;
     menu.open_menu_item = Some("acme/core#142".to_owned());
     menu.open_menu_sub = Some(BoardMenuSub::RunHistory);
     let history = TaskRunHistoryCache {
-        runs: Some(vec![run]),
+        runs: Some(runs.to_vec()),
         ..Default::default()
     };
     menu.run_history.insert(of, history);
@@ -537,7 +630,7 @@ fn opened_by_a_run(state: &mut AppState) {
 
 /// Replaces the supervisor's first answer. The agents and the workers have names in it, as on the
 /// pages of the settings.
-fn says(state: &mut AppState, text: &str) {
+pub(super) fn says(state: &mut AppState, text: &str) {
     let mut settings = AppState::new("/tmp/usine-test".into(), None);
     let (_, show) = scenes()
         .iter()
@@ -600,6 +693,141 @@ fn every_control_runs_the_command_that_a_key_would_run() {
         }
     }
     assert!(problems.is_empty(), "{problems:#?}");
+}
+
+/// Catches a control whose tooltip shows no key though its command has one, on screen or to a screen
+/// reader, that shows the key of the control beside it, or that keeps a key from before a change of
+/// the keymap.
+#[test]
+fn every_tooltip_of_a_control_shows_the_key_of_its_command() {
+    let mut problems = Vec::new();
+    let mut checked = HashSet::new();
+    for (scene, prepare, controls) in CONTROLS.iter().chain(MORE_TOOLTIPS) {
+        let (mut rt, _sent) = mount_scene(scene, (1360.0, 3600.0), prepare);
+        for (_, bound) in *controls {
+            let keymap = json!({ "mod+j": bound });
+            let config = OperatorConfig {
+                keymap,
+                ..Default::default()
+            };
+            load(&mut rt, Ok(config));
+            for element in rt.elements() {
+                let (Some(key), Some(help)) = (element.key, element.help) else {
+                    continue;
+                };
+                let Some((_, call)) = controls.iter().find(|(control, _)| *control == key) else {
+                    continue;
+                };
+                checked.insert(*call);
+                let shown = help.trim_end_matches(')').ends_with('J');
+                // A link in a text has no place for a shortcut but its tooltip.
+                let read = element.role == "link"
+                    || (shortcut_of(&rt, &key) == chord("mod+j").label()) == shown;
+                if shown != (call == bound) || !read {
+                    problems.push(format!("{scene}: {key} has {help:?} with ⌘J on {bound}"));
+                }
+            }
+        }
+    }
+    for (_, call) in MORE_TOOLTIPS.iter().flat_map(|(_, _, controls)| *controls) {
+        assert!(checked.contains(call), "no tooltip for {call}");
+    }
+    assert!(problems.is_empty(), "{problems:#?}");
+}
+
+/// Catches a link in a text that hides the key of its page, that shows it for another address, or
+/// that keeps its tooltip from before the address of the web app was known.
+#[test]
+fn a_link_in_a_text_shows_its_address_and_the_key_of_its_page() {
+    let (mut rt, _sent) = mount_scene("conversations", (1360.0, 3600.0), |state| {
+        let text = "See [loops](/projects/core/loops), [board](https://usine.acme.dev/projects/core), \
+                    and [docs](https://docs.acme.dev/projects/core) after `core/review`.";
+        says(state, text);
+        opens_the_panel(state);
+    });
+    let config = OperatorConfig {
+        keymap: json!({ "mod+j": "nav.board:core" }),
+        ..Default::default()
+    };
+    load(&mut rt, Ok(config));
+    let links = |rt: &Runtime<AppState>| -> Vec<String> {
+        let mut links = rt.elements();
+        links.retain(|e| e.key.as_deref().is_some_and(|k| k.starts_with("md-link")));
+        links.into_iter().filter_map(|link| link.help).collect()
+    };
+    let loops = "/projects/core/loops";
+    let board = "https://usine.acme.dev/projects/core";
+    let docs = "https://docs.acme.dev/projects/core";
+    assert_eq!(links(&rt), [loops, board, docs]);
+
+    let info = AuthInfoView {
+        github: true,
+        ui_url: Some("https://usine.acme.dev".to_owned()),
+    };
+    rt.update(|state, tx| state.apply_backend_event(BackendEvent::AuthInfoLoaded(info), tx));
+    frame(&mut rt);
+    let board = format!("{board} ({})", chord("mod+j").label());
+    assert_eq!(links(&rt), [loops, board.as_str(), docs]);
+}
+
+/// Adds #189 to the task page that offers to merge #188.
+pub(super) fn offers_two_merges(state: &mut AppState) {
+    let page = state.active_task.as_mut().expect("page");
+    let task = page.task.as_mut().expect("task");
+    let mut items = task.items.iter();
+    let mut second = items.find(|item| item.number == 188).expect("pull").clone();
+    second.number = 189;
+    second.item_key = "acme/core#189".to_owned();
+    task.items.push(second);
+    let mut check = page.merge.clone().expect("check");
+    page.merges.insert(188, check.clone());
+    check.pull_request = 189;
+    page.merges.insert(189, check);
+}
+
+/// Catches a **Merge** button that hides the key of `task.merge` though the key acts on its pull
+/// request, and one that shows the key though it acts on another pull request, or on none.
+#[test]
+fn the_key_of_merge_shows_on_the_pull_request_that_it_merges() {
+    let (mut rt, _sent) = mount_scene("task-refresh-failed", (1360.0, 860.0), offers_two_merges);
+    let config = OperatorConfig {
+        keymap: json!({ "mod+j": "task.merge" }),
+        ..Default::default()
+    };
+    load(&mut rt, Ok(config));
+    let shows = |rt: &Runtime<AppState>, pull: u64| {
+        let key = format!("task-merge-btn-{pull}");
+        let label = shortcut_of(rt, &key);
+        assert!(
+            label.is_null() || label == chord("mod+j").label(),
+            "{label}"
+        );
+        !label.is_null()
+    };
+    let merges = |rt: &mut Runtime<AppState>| {
+        press(rt, shortcut('j'));
+        let page = rt.state.active_task.as_mut().expect("page");
+        let confirms = page.confirm_merge_pr.take();
+        rt.invalidate();
+        frame(rt);
+        confirms.map(|(pull, _)| pull)
+    };
+    assert_eq!([188, 189].map(|pull| shows(&rt, pull)), [true, false]);
+    assert_eq!(merges(&mut rt), Some(188));
+
+    let page = rt.state.active_task.as_mut().expect("page");
+    page.merges.get_mut(&188).expect("check").can.merge.allowed = false;
+    rt.invalidate();
+    frame(&mut rt);
+    assert_eq!([188, 189].map(|pull| shows(&rt, pull)), [false, true]);
+    assert_eq!(merges(&mut rt), Some(189));
+
+    let page = rt.state.active_task.as_mut().expect("page");
+    page.merging_pr = Some(188);
+    rt.invalidate();
+    frame(&mut rt);
+    assert!(!shows(&rt, 189));
+    assert_eq!(merges(&mut rt), None);
 }
 
 /// Catches a point of the chart that opens its task by itself.

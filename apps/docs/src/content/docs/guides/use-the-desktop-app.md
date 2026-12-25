@@ -169,7 +169,7 @@ Select your account at the bottom of the sidebar to open **Tokens**, **Connectio
 
 To take a conversation out of your lists, hover over it in the sidebar or the supervisor inbox and select the archive button, or right-click it and select **Archive**. The conversation leaves the lists at once, and returns with an error if the server refuses. It is archived only for you and marked read. When someone posts a message or a later turn fails, it returns to your lists. To return it yourself, turn on the **Archived** filter, hover over the conversation, and select the unarchive button, or right-click it and select **Unarchive**.
 
-The same menu has **Open** and **Copy link**, which copies the conversation's address in the web UI. While the menu is open, press the letter beside an entry to select it.
+The same menu has **Open** and **Copy link**, which copies the conversation's address in the web UI. While the menu is open, press the letter beside an entry to select it. If you set a shortcut for an entry of that conversation, the menu shows it before the letter, for example `Ctrl+J or O`. On the open conversation, the menu also shows a shortcut that you set without a conversation ID. The menu doesn't show a shortcut that it uses for something else, such as the letter of another entry.
 
 To filter the conversations, select the filter button beside **Conversations** in the sidebar or in the supervisor inbox:
 
@@ -350,12 +350,13 @@ To choose your own shortcuts, edit `usine-rune/config.json` under your platform'
 }
 ```
 
-To apply your changes without restarting the app, open the command palette and run **Reload config.json**. Tooltips, buttons, and the palette show the new shortcuts.
+To apply your changes without restarting the app, open the command palette and run **Reload config.json**. Tooltips, buttons, and the palette show the new shortcuts, as do the account menu, the filter menu of the conversation lists, and the menus of conversations, loops, runs, and tasks.
 
 - Write a shortcut as modifiers and one key, joined by `+`. Uppercase and lowercase are the same.
 - The modifiers are `mod`, `ctrl`, `alt`, `shift`, and `cmd`. `mod` is **Command** on macOS and **Ctrl** on Windows and Linux.
 - The key is a letter, a digit, a punctuation character, or a name: `enter`, `escape`, `space`, `tab`, `backspace`, `up`, `down`, `left`, `right`, or `f1` to `f24`.
 - A shortcut you set stops running its default command. That command keeps its other shortcuts.
+- A default shortcut can do different things on different pages, but a shortcut that you set always runs the one command that you name.
 - To remove a shortcut, set it to `null`.
 - A shortcut without `mod`, `ctrl`, `alt`, or `cmd` does nothing while you type in a field.
 - Holding a shortcut runs its command once. Only the zoom commands repeat while you hold the key.
@@ -424,7 +425,7 @@ These commands work on any page where they apply:
 
 In the target of `binding.open`, `rule.open`, or `history.open`, write a `%` in the name as `%25`. If the name starts or ends with `/`, or contains `//`, write each `/` in it as `%2F`. For example, `binding.open:%2Fops%2Fadmin` opens the instance binding `/ops/admin`.
 
-These commands work while the page or run drawer offers the action. For a command in the form `command:<target>`, name the item to act on. Where the target is in brackets, you can leave it out to act on the first item on the page that allows the action. The palette shows such a shortcut on the row of that item. While an item on the page is still busy with one of these commands or asks you to confirm it, on the page or in the notification tray, the shortcut without a target does nothing, so a second press can't act on the next item.
+These commands work while the page or run drawer offers the action. For a command in the form `command:<target>`, name the item to act on. Where the target is in brackets, you can leave it out to act on the first item on the page that allows the action. The palette shows such a shortcut on the row of that item, and the tooltip of a **Merge** button shows it when the shortcut merges that pull request. While an item on the page is still busy with one of these commands or asks you to confirm it, on the page or in the notification tray, the shortcut without a target does nothing, so a second press can't act on the next item.
 
 | Command ID | Action | Default shortcut |
 | --- | --- | --- |
