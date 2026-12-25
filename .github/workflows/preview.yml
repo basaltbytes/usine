@@ -38,6 +38,8 @@ jobs:
             turbo-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      # `--pnpm` packs with pnpm, which resolves the `catalog:` and `workspace:` references.
       - name: Publish to pkg.pr.new
-        run: pnpm exec pkg-pr-new publish --pnpm --no-template --packageManager=pnpm './apps/server' './apps/web' './packages/*'
+        env:
+          # A preview of a pull request is stored under its head commit, not the merge commit.
+          PREVIEW_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/ci/preview-publish.mjs
