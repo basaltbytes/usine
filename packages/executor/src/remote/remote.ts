@@ -33,17 +33,17 @@ import { classifyDiskFull } from "../disk-full.ts";
 import { commitIdentity } from "../child-environment.ts";
 import { cacheDirectoryName, type CheckoutOps } from "../provision.ts";
 import {
+  type AttemptContainer,
   type AttemptIsolation,
   attemptContainerName,
-  attemptTemporaryDirectory,
   containerCheckoutMarker,
   type ContainerSettings,
-  containersFor,
 } from "./container.ts";
 import { workerLeftoversFor } from "./leftovers.ts";
 import { workerWatchesFor } from "./liveness.ts";
 import type { RemoteAccess, RemoteGrant, RemoteMachine, RemoteWorker } from "./machine.ts";
 import { abandonedWorktreeSweepFor } from "./sweep.ts";
+import { temporaryDirectoryOf } from "./temporary-directory.ts";
 
 /** A script that writes `$2` to the file `$1`, creating its directory, and makes it executable. */
 const WRITE_EXECUTABLE_SCRIPT = String.raw`
@@ -112,7 +112,7 @@ interface RemotePlaceOptions {
  */
 export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<M>) =>
   Effect.gen(function* () {
-    const { commands, label } = worker;
+    const { commands, containers, label } = worker;
     const span = (name: string) => `${worker.spanPrefix}.${name}`;
     const abandonedWorktrees = yield* abandonedWorktreeSweepFor(commands);
     const workerLeftovers = yield* workerLeftoversFor(commands, worker.machineFor, worker.reclaim);
@@ -123,7 +123,6 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
     });
     const runtime = yield* AttemptRuntime;
     const workerWatches = yield* workerWatchesFor(commands);
-    const containers = containersFor(commands);
     const attemptMachine =
       worker.attemptMachine ??
       ((name: WorkerName, _attemptId: AttemptId) => worker.machineFor(name));
@@ -228,15 +227,14 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
       worktree: string,
       access: RemoteAccess,
       logins: ReadonlyArray<Harness>,
-    ) => ({
+    ): AttemptContainer => ({
+      _tag: "Attempt",
       name: attemptContainerName(attempt.attemptId),
       settings,
       worker: attempt.worker,
-      attemptId: Option.some(attempt.attemptId),
-      checkout: Option.some({ path: worktree, parent: `${machine.workerDirectory}/attempts` }),
-      temporaryDirectory: Option.some(
-        attemptTemporaryDirectory(machine.workerDirectory, settings.instanceId, attempt.attemptId),
-      ),
+      attemptId: attempt.attemptId,
+      workerDirectory: machine.workerDirectory,
+      worktree,
       readOnly: [cachePath(machine, attempt.repository), ...access.readOnlyPaths],
       writable: access.writableMounts,
       logins,
@@ -658,7 +656,7 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
                     attemptContainerName(attemptId),
                     current.settings.runtime,
                     Option.some(
-                      attemptTemporaryDirectory(
+                      temporaryDirectoryOf(
                         machine.workerDirectory,
                         current.settings.instanceId,
                         attemptId,

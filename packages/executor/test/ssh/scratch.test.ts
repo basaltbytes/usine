@@ -25,7 +25,9 @@ const cases = [
     tmpfs: 768,
     expected: 512,
   },
-  { setting: "capped", memory: 256, shm: undefined, tmpfs: 8192, expected: 256 },
+  { setting: "capped tmpfs_size_mib", memory: 256, shm: undefined, tmpfs: 8192, expected: 256 },
+  { setting: "capped shm_size_mib", memory: 256, shm: 4096, tmpfs: undefined, expected: 256 },
+  { setting: "capped default", memory: 256, shm: undefined, tmpfs: undefined, expected: 256 },
 ];
 
 // The runtime doesn't change the limits, so the cases alternate between Docker and Podman.
@@ -34,6 +36,8 @@ it.effect.each([
   { runtime: "podman", ...cases[1]! },
   { runtime: "docker", ...cases[2]! },
   { runtime: "podman", ...cases[3]! },
+  { runtime: "docker", ...cases[4]! },
+  { runtime: "podman", ...cases[5]! },
 ])("creates $runtime containers with /tmp on disk and the $setting /dev/shm size", (entry) => {
   const machine = fakeMachine();
   if (entry.runtime === "docker") machine.state.docker = "running";
@@ -65,7 +69,7 @@ it.effect.each([
     assert(container !== undefined);
     const { args, environment } = container;
     assert.strictEqual(args[args.indexOf("--shm-size") + 1], `${entry.expected}m`);
-    const source = `${WORKER_ROOT}/container-tmp/${INSTANCE_ID}/remote-run_execute_1`;
+    const source = `${WORKER_ROOT}/container-tmp/${INSTANCE_ID}/remote-run_2f_execute_2f_1`;
     // Docker refuses these options on a bind mount.
     const options = entry.runtime === "podman" ? ",exec,nosuid,nodev" : "";
     assert.include(args, `type=bind,"source=${source}","destination=/tmp"${options}`);

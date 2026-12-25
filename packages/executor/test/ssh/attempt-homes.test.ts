@@ -285,16 +285,15 @@ describe.skipIf(process.platform !== "linux")("Claude container sessions (Linux 
           const held = yield* fs.exists(projects);
           assert.isTrue(held, "a preparing attempt retains its projects before checkout creation");
           yield* fs.makeDirectory(checkout, { recursive: true });
-          return yield* containersFor(commands).start("prepare", shell, {
+          const containers = yield* containersFor(commands);
+          return yield* containers.start("prepare", shell, {
+            _tag: "Attempt",
             name,
             settings,
             worker: ADDRESS.name,
-            attemptId: Option.some(attemptId),
-            checkout: Option.some({
-              path: checkout,
-              parent: `${machine.workerDirectory}/attempts`,
-            }),
-            temporaryDirectory: Option.none(),
+            attemptId,
+            workerDirectory: machine.workerDirectory,
+            worktree: checkout,
             readOnly: [],
             writable,
             logins: [harness],

@@ -70,7 +70,7 @@ container:
   tmpfs_size_mib: 2048
 ```
 
-`/tmp` in the container (`TMPDIR=/tmp`) is a directory on the worker's disk, under `<root>/workers/<name>/container-tmp`. It has no size limit of its own, and the kernel frees the memory that caches its files when the container needs it. It's empty when the container starts, and usine removes it with the container. With Podman, it's mounted with `exec,nosuid,nodev`. Docker doesn't accept these options for a bind mount, so there `/tmp` has the mount options of the filesystem that holds `root`; don't mount that filesystem with `noexec`.
+`/tmp` in the container (`TMPDIR=/tmp`) is a directory on the worker's disk, under `<root>/workers/<name>/container-tmp`. It has no size limit of its own, and the kernel frees the memory that caches its files when the container needs it. It's empty when the container starts, and usine removes it with the container. With Podman, it's mounted with `exec,nosuid,nodev`. Docker doesn't accept these options for a bind mount, so there `/tmp` has the mount options of the filesystem that holds `root`. To apply `nosuid` and `nodev` with Docker, mount that filesystem with them. If the filesystem is mounted with `noexec`, preflight reports a `container` error and the worker starts no attempts.
 
 **Instance > Workers** displays applied and derived limits. `/etc/usine/container-runtime` selects Podman or Docker (defaulting to Podman if both exist); without a container runtime, fixed SSH workers run in degraded shared-user mode.
 

@@ -224,7 +224,11 @@ Salvage inspection, staging, or snapshot failures keep the checkout, uncommitted
 
 Attempt containers mount `/dev/shm` in memory, with a default capacity of 2048 MiB. `SshWorkerContainer.tmpfsSizeMib` overrides the default, and `shmSizeMib` overrides both. The capacity is capped at the container memory limit, which `/dev/shm` and running processes share. The executor logs the applied capacity when it records and starts a container.
 
-`/tmp` in an attempt container (`TMPDIR=/tmp`) is on the machine's disk: the executor bind-mounts `workers/<name>/container-tmp/<instance ID>/<attempt>`, which only the SSH user can reach on the machine. It creates the directory empty with mode 1777 before the container starts, and removes it after each removal of the container. The first use of a worker by a process also removes the directories that an earlier process left. Podman mounts it with `exec,nosuid,nodev`; Docker refuses these options on a bind mount, so there the mount has the options of the root's filesystem. The `/tmp` of a preflight's container is in the container's own writable layer.
+`/tmp` in an attempt container (`TMPDIR=/tmp`) is on the machine's disk: the executor bind-mounts `workers/<name>/container-tmp/<instance ID>/<attempt>`, which only the SSH user can reach on the machine. The name encodes the attempt ID, so each ID has its own directory (`temporaryDirectoryOf`). The executor creates the directory empty with mode 1777 before the container starts, and removes it after each removal of the container. If an earlier container of the attempt can't be removed, the start fails and its files stay.
+
+The first use of a worker by a process also removes the directories that an earlier process left. The sweep derives each path from the worker and attempt labels of the removed container, and logs a warning and keeps the directory when the label with the path differs. It keeps the directories of running containers and of the attempts that this process is starting, also when the worker's SSH connection changed.
+
+Podman mounts `/tmp` with `exec,nosuid,nodev`. Docker refuses these options on a bind mount, so there the mount has the options of the root's filesystem. Preflight and each new attempt run a program from `container-tmp` and fail with a `container` capability error if it can't run; they also log which of `nosuid` and `nodev` a Docker mount lacks. The `/tmp` of a preflight's container is in the container's own writable layer.
 
 `@usine/executor/ssh` runs the same contract on any Linux machine that the orchestrator reaches over SSH; `infra/hetzner` creates one on Hetzner Cloud. Each worker has an SSH destination, an optional identity file and port, and a root under which it keeps `workers/<name>/repos`, `attempts`, and `credentials`. The machine needs Git, rootless Podman or Docker, and the roster's harness logins for the SSH user.
 
@@ -413,7 +417,7 @@ Removing a provisioned worker performs one final sweep before discarding its pro
 
 Add `// @module-tag git` to test files that run Git, including tests that use `withStand`. CI runs these tests with Git 2.39.
 
-The macOS job skips the container runtime tests because `USINE_SANDBOX_TEST_RUNTIME` is unset. The SSH tests in `test/ssh/attempt-homes.test.ts` and `test/ssh/codex-connection.test.ts` run only on Linux. All CI jobs skip the live boxd test.
+CI runs `test/ssh/temporary-directory/runtime.test.ts` on Docker and, in the `podman` job, on rootless Podman. The macOS job skips the container runtime tests because `USINE_SANDBOX_TEST_RUNTIME` is unset. The SSH tests in `test/ssh/attempt-homes.test.ts` and `test/ssh/codex-connection.test.ts` run only on Linux. All CI jobs skip the live boxd test.
 
 ## Test storage
 

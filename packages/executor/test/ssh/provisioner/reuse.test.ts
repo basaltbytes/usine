@@ -15,18 +15,24 @@ import {
 } from "@usine/core/worker";
 import { Effect, Fiber, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
-import { Executor, HarnessProgress, WorkerMachines } from "../../../src/executor.ts";
+import {
+  CheckoutRequest,
+  Executor,
+  HarnessProgress,
+  WorkerMachines,
+} from "../../../src/executor.ts";
 import type { SshWorkerAddress } from "../../../src/ssh/model.ts";
 import { SshWorkers } from "../../../src/ssh/ssh.ts";
 import { attemptTag } from "../../../src/ssh/provisioner/model.ts";
 import { sharedHarnesses } from "../harnesses.ts";
-import { fakeMachine, request, TEST_AGENT, WORKER } from "../support.ts";
+import { fakeMachine, INSTANCE, INSTANCE_ID, request, TEST_AGENT, WORKER } from "../support.ts";
 import {
   KEY,
   MACHINE_RUN,
   boxdAddress,
   boatAddress,
   hetznerAddress,
+  ROOT,
   runtimeOf,
   sink,
 } from "./fixtures.ts";
@@ -216,6 +222,109 @@ for (const [address, containerRuntime] of [
       });
   });
 }
+
+const WORKER_DIRECTORY = `${ROOT}/workers/${WORKER}`;
+
+/** Runs `request`'s Attempt on a new machine, applies `leave` to it, and releases the machine. */
+const releaseAfter = (
+  machine: ReturnType<typeof machineFixture>,
+  leave: { readonly whileRunning?: () => void; readonly afterEnd?: () => void },
+) =>
+  Effect.gen(function* () {
+    const machines = yield* WorkerMachines;
+    const executor = yield* Executor;
+    const first = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, [
+      TEST_AGENT.brain,
+    ]);
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const prepared = yield* executor.prepare(request);
+        leave.whileRunning?.();
+        yield* prepared.launch(sink);
+      }),
+    );
+    assert.strictEqual(machine.state.containers.size, 0);
+    leave.afterEnd?.();
+    yield* machines.release(first.hold);
+    return first;
+  });
+
+it.live("retires a machine whose container is gone but whose /tmp directory stayed", () => {
+  const machine = machineFixture();
+  const providers = fakeProviders();
+  return Effect.gen(function* () {
+    yield* releaseAfter(machine, {
+      whileRunning: () => (machine.state.temporaryRemovalFails = true),
+      afterEnd: () => {
+        assert.strictEqual(machine.state.temporaryDirectories.size, 1);
+        machine.state.temporaryRemovalFails = false;
+      },
+    });
+    assert.strictEqual(providers.hetzner.servers.size, 0);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(runtimeOf(machine, providers, reuseAddress(hetznerAddress))),
+  );
+});
+
+it.live("retires a machine with a leftover container that no cleanup reported", () => {
+  const machine = machineFixture();
+  const providers = fakeProviders();
+  return Effect.gen(function* () {
+    yield* releaseAfter(machine, {
+      afterEnd: () =>
+        machine.state.containers.set("usine-leftover", {
+          id: "leftover",
+          args: [],
+          labels: new Map([
+            ["dev.usine.instance", INSTANCE],
+            ["dev.usine.instance-id", INSTANCE_ID],
+            ["dev.usine.worker", WORKER],
+            ["dev.usine.attempt", "leftover/execute/1"],
+          ]),
+          environment: "",
+          running: true,
+          initKilledForMemory: false,
+          oomKills: 0,
+        }),
+    });
+    assert.strictEqual(providers.hetzner.servers.size, 0);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(runtimeOf(machine, providers, reuseAddress(hetznerAddress))),
+  );
+});
+
+it.live("gives the next attempt of a reused machine no /tmp directory of an earlier one", () => {
+  const machine = machineFixture();
+  const providers = fakeProviders();
+  return Effect.gen(function* () {
+    const machines = yield* WorkerMachines;
+    const executor = yield* Executor;
+    const first = yield* releaseAfter(machine, {
+      // The sweep sees only the directories of its own instance; the reset removes the others.
+      afterEnd: () =>
+        machine.state.temporaryDirectories
+          .add(`${WORKER_DIRECTORY}/container-tmp/${INSTANCE_ID}/residual`)
+          .add(`${WORKER_DIRECTORY}/container-tmp/other-instance/residual`),
+    });
+    const next = yield* machines.create(WORKER, MACHINE_RUN, second, [TEST_AGENT.brain]);
+    assert.strictEqual(next.id, first.id, "the machine is reused");
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* executor.prepare(CheckoutRequest.make({ ...request, attemptId: second }));
+        assert.deepStrictEqual(
+          [...machine.state.temporaryDirectories],
+          [`${WORKER_DIRECTORY}/container-tmp/${INSTANCE_ID}/second_2f_execute_2f_1`],
+        );
+      }),
+    );
+    yield* machines.release(next.hold);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(runtimeOf(machine, providers, reuseAddress(hetznerAddress))),
+  );
+});
 
 // A boxd worker stored before reuse was ignored still carries the setting, which must not apply.
 const ignoredReuseAddress: SshWorkerAddress = (() => {

@@ -5,17 +5,18 @@ import type { InstanceId } from "@usine/core/instance";
 import { Effect, Option } from "effect";
 import { ExecutorOperationError } from "../../executor.ts";
 import type { RemoteCommands } from "../../remote/commands.ts";
-import { containersFor, TEMPORARY_DIRECTORIES } from "../../remote/container.ts";
+import { containersFor } from "../../remote/container.ts";
+import { TEMPORARY_DIRECTORIES } from "../../remote/temporary-directory.ts";
 import type { SshMachine } from "../model.ts";
 import { detectRuntime } from "../runtime.ts";
 
 /** Records cleanup errors before finalizers suppress them, and resets an unused machine. */
-export const machineResetFor = (
+export const machineResetFor = Effect.fnUntraced(function* (
   catalog: HarnessCatalog,
   raw: RemoteCommands,
   instance: string,
   instanceId: InstanceId,
-) => {
+) {
   const failures = new WeakSet<RemoteHost>();
   const failed = (shell: RemoteHost) => Effect.sync(() => void failures.add(shell));
   const commands: RemoteCommands = {
@@ -29,7 +30,7 @@ export const machineResetFor = (
         .runWithInput(operation, shell, command, args, input)
         .pipe(Effect.tapError(() => (operation === "cleanup" ? failed(shell) : Effect.void))),
   };
-  const containers = containersFor(commands);
+  const containers = yield* containersFor(commands);
   const reset = Effect.fn("SshExecutor.resetMachine")(function* (machine: SshMachine) {
     const worker = machine.address.name;
     const host = machine.shell.destination;
@@ -90,4 +91,4 @@ export const machineResetFor = (
     reset,
     cleanupSucceeded: (shell: RemoteHost) => !failures.has(shell),
   };
-};
+});

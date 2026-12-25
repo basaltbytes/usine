@@ -97,7 +97,7 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
   instance: string,
   instanceId: InstanceId,
 ) {
-  const containers = containersFor(commands);
+  const containers = yield* containersFor(commands);
   const preparedCaches = new WeakSet<SshMachine>();
   const cacheLocks = yield* keyedLockFor<WorkerName>();
   const prepareCaches = Effect.fn("SshExecutor.prepareSharedCaches")(
@@ -417,17 +417,12 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
   ) {
     const suffix = yield* Random.nextIntBetween(0, 1_000_000_000);
     const shell = yield* containers.start("preflight", machine.shell, {
+      _tag: "Preflight",
       name: `usine-preflight-${safeSegment(machine.address.name)}-${suffix}`,
       settings,
       worker: machine.address.name,
-      attemptId: Option.none(),
-      checkout: Option.none(),
-      temporaryDirectory: Option.none(),
-      readOnly: [],
-      writable: [],
       logins,
       environment,
-      secrets: {},
     });
     if (settings.runtime === "podman")
       yield* verifyPodmanLimits(commands, shell, machine.address.name, settings.limits);
@@ -465,6 +460,7 @@ export const sshContainersFor = Effect.fn("SshExecutor.containersFor")(function*
   );
 
   return {
+    operations: containers,
     verify,
     isolation: isolationOf,
     preflightShell,
