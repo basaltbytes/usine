@@ -211,7 +211,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
     let dirty = state.loops_ui.has_unsaved_changes();
     let dirty_total =
         state.loops_ui.drafts.dirty_counts().total() + usize::from(state.loops_ui.is_yaml_dirty());
-    let saving = state.loops_ui.is_saving();
+    let saving = state.loops_ui.saving;
 
     let mut right = row()
         .key("loops-header-actions")
@@ -293,7 +293,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
 
 fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme) -> Option<El> {
     let mut rows: Vec<El> = Vec::new();
-    let saving = state.loops_ui.is_saving();
+    let saving = state.loops_ui.saving;
 
     for (key, draft) in &state.loops_ui.drafts.labels {
         let Some(failure) = &draft.failure else {

@@ -17,7 +17,7 @@ use crate::ui::loops::state::LoopsAccess;
 use crate::ui::loops::{LoopsViewMode, open_loop_drawer};
 use crate::ui::tests::open_page;
 
-pub(super) const ID: &str = "core/implement";
+const ID: &str = "core/implement";
 const REVIEW: &str = "core/review";
 
 /// The controls that change a loop in the drawer of `core/implement`.
@@ -36,7 +36,7 @@ const DRAWER_CONTROLS: [&str; 12] = [
     "drawer-step-input",
 ];
 
-pub(super) fn refresh(rt: &mut Runtime<AppState>) {
+fn refresh(rt: &mut Runtime<AppState>) {
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     rt.settle_all();
@@ -49,17 +49,17 @@ fn shows_text(rt: &Runtime<AppState>, expected: &str) -> bool {
         .any(|element| element.text.as_deref() == Some(expected))
 }
 
-pub(super) fn apply(rt: &mut Runtime<AppState>, event: BackendEvent) {
+fn apply(rt: &mut Runtime<AppState>, event: BackendEvent) {
     rt.update(|s, tx| s.apply_backend_event(event, tx));
     refresh(rt);
 }
 
-pub(super) fn implement(rt: &Runtime<AppState>) -> ConfigurationEntityView {
+fn implement(rt: &Runtime<AppState>) -> ConfigurationEntityView {
     stored_entity("loop", ID, &rt.state.loops_ui.stored_loops[ID].0)
 }
 
 /// Delivers a read of the page. The read of the project's entity failed when `project` is `None`.
-pub(super) fn read(
+fn read(
     rt: &mut Runtime<AppState>,
     project: Option<ConfigurationEntityView>,
     entity: ConfigurationEntityView,
@@ -327,7 +327,7 @@ fn keys_in_the_source_of_a_loop_change_nothing_for_a_viewer() {
 }
 
 /// Returns the next revision of the open loop, as another member saves it.
-pub(super) fn next_revision(rt: &Runtime<AppState>, prompt: &str) -> ConfigurationEntityView {
+fn next_revision(rt: &Runtime<AppState>, prompt: &str) -> ConfigurationEntityView {
     let mut entity = implement(rt);
     entity.number += 1;
     entity.text.push_str(prompt);
@@ -335,15 +335,14 @@ pub(super) fn next_revision(rt: &Runtime<AppState>, prompt: &str) -> Configurati
     entity
 }
 
-/// Catches a new revision that a member who only read the YAML has to discard as an edit of their
-/// own, also when the read that delivers it changes what the member can do.
+/// Catches a new revision that a viewer has to discard as an edit of their own, also when the read
+/// that delivers it changes what the member can do.
 #[test]
-fn a_new_revision_of_the_yaml_is_no_edit_of_a_reader() {
+fn a_new_revision_of_the_yaml_is_no_edit_of_a_viewer() {
     for (scene, replaces) in [
         ("loops-drawer-read-only", false),
         ("loops-drawer-read-only", true),
         ("loops-drawer", false),
-        ("loops-drawer", true),
     ] {
         let (mut rt, _rx) = build_loops_runtime(scene);
         click_key(&mut rt, "drawer-mode-seg/segment1");
@@ -363,43 +362,37 @@ fn a_new_revision_of_the_yaml_is_no_edit_of_a_reader() {
 }
 
 /// Catches a save that restores the YAML of an old revision, which the member only read, because the
-/// form has a draft. The first new revision arrives before or after the member loses access.
+/// form has a draft.
 #[test]
 fn a_form_draft_is_saved_without_the_yaml_that_a_viewer_read() {
-    for revision_before_denial in [false, true] {
-        let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
-        click_key(&mut rt, "drawer-trig-without-rm-blocked");
-        let allowed = project_entity(&rt.state);
-        let mut denied = allowed.clone();
-        denied.can = Some(can(false, true));
-        if revision_before_denial {
-            let entity = next_revision(&rt, "Add a changelog.");
-            read(&mut rt, Some(allowed.clone()), entity);
-        }
-        let entity = implement(&rt);
-        read(&mut rt, Some(denied.clone()), entity);
-        click_key(&mut rt, "drawer-mode-seg/segment1");
-        refresh(&mut rt);
+    let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+    click_key(&mut rt, "drawer-trig-without-rm-blocked");
+    let allowed = project_entity(&rt.state);
+    let mut denied = allowed.clone();
+    denied.can = Some(can(false, true));
+    let entity = implement(&rt);
+    read(&mut rt, Some(denied.clone()), entity);
+    click_key(&mut rt, "drawer-mode-seg/segment1");
+    refresh(&mut rt);
 
-        let entity = next_revision(&rt, "Add tests.");
-        read(&mut rt, Some(denied), entity.clone());
-        assert_eq!(rt.state.loops_ui.yaml_edit.text, entity.text);
-        assert!(rt.state.loops_ui.drafts.loops.contains_key(ID));
+    let entity = next_revision(&rt, "Add tests.");
+    read(&mut rt, Some(denied), entity.clone());
+    assert_eq!(rt.state.loops_ui.yaml_edit.text, entity.text);
+    assert!(rt.state.loops_ui.drafts.loops.contains_key(ID));
 
-        read(&mut rt, Some(allowed), entity);
-        click_key(&mut rt, "loops-save-btn");
-        let sent: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
-        let saves = |command: &AppCommand| match command {
-            AppCommand::SaveFlowBatch { saves, .. } => saves.len(),
-            _ => 0,
-        };
-        assert_eq!(sent.iter().map(saves).sum::<usize>(), 1);
-        assert!(
-            !sent
-                .iter()
-                .any(|command| matches!(command, AppCommand::SaveLoopText { .. }))
-        );
-    }
+    read(&mut rt, Some(allowed), entity);
+    click_key(&mut rt, "loops-save-btn");
+    let sent: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    let saves = |command: &AppCommand| match command {
+        AppCommand::SaveFlowBatch { saves, .. } => saves.len(),
+        _ => 0,
+    };
+    assert_eq!(sent.iter().map(saves).sum::<usize>(), 1);
+    assert!(
+        !sent
+            .iter()
+            .any(|command| matches!(command, AppCommand::SaveLoopText { .. }))
+    );
 }
 
 /// Catches unsaved YAML that a later read drops because the member lost access in between, also when

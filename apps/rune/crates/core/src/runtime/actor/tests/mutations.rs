@@ -207,49 +207,6 @@ async fn refused_and_offline_dismissals_release_the_entry_and_report_the_error()
     }
 }
 
-/// Catches a refused or offline YAML save without an answer, which holds back each later save.
-#[tokio::test]
-async fn refused_and_offline_yaml_saves_answer_the_save_that_was_sent() {
-    let (url, _) =
-        spawn_mock_http(|_| MockResponse::json(403, &json!({"message":"Save refused"}))).await;
-    let save = AppCommand::SaveLoopText {
-        save: "save-1".into(),
-        project: "main".into(),
-        name: "main/triage".into(),
-        expected: 17,
-        original_text: "agent: old".into(),
-        text: "agent: reviewer".into(),
-        message: None,
-    };
-    let refused = Arc::new(RecordingSink::new());
-    let plan = mutation_context(&url, refused.clone())
-        .execute_mutation(save.clone(), ActiveView::default())
-        .await;
-    assert!(plan.is_empty());
-
-    let offline = Arc::new(RecordingSink::new());
-    let (mut actor, _) = test_actor(offline.clone());
-    actor.dispatch_mutation(save);
-    for (sink, reason) in [
-        (refused, "Save refused"),
-        (offline, "server is not running"),
-    ] {
-        let events = sink.snapshot();
-        assert!(
-            events.iter().any(|event| matches!(event,
-                BackendEvent::LoopTextSaveFailed { save } if save == "save-1"
-            )),
-            "{events:?}"
-        );
-        assert!(
-            events.iter().any(|event| matches!(event,
-                BackendEvent::ActionFinished { error: Some(error), .. } if error.contains(reason)
-            )),
-            "{events:?}"
-        );
-    }
-}
-
 /// Keeps each GET connection open until the test drops the server.
 async fn hold_reads() -> (String, mpsc::UnboundedReceiver<String>) {
     use crate::api::client::tests::read_http_request;
@@ -356,7 +313,6 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
             },
         },
         AppCommand::SaveLoopText {
-            save: "save-3".into(),
             project: "main".into(),
             name: "main/triage".into(),
             expected: 17,
@@ -459,8 +415,8 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
             if yaml {
                 assert!(
                     events.iter().any(|event| matches!(event,
-                        BackendEvent::LoopTextSaved { save, project, name, revision: 18, text }
-                        if save == "save-3" && project == "main" && name == "main/triage" && text == "agent: reviewer"
+                        BackendEvent::LoopTextSaved { project, name, revision: 18, text }
+                        if project == "main" && name == "main/triage" && text == "agent: reviewer"
                     )),
                     "{events:?}"
                 );

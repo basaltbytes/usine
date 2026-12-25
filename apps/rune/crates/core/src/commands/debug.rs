@@ -207,14 +207,12 @@ impl std::fmt::Debug for AppCommand {
                 .field("short_name", short_name)
                 .finish(),
             Self::SaveLoopText {
-                save,
                 project,
                 name,
                 expected,
                 ..
             } => f
                 .debug_struct("SaveLoopText")
-                .field("save", save)
                 .field("project", project)
                 .field("name", name)
                 .field("expected", expected)

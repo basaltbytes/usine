@@ -166,8 +166,6 @@ pub enum AppCommand {
         message: Option<String>,
     },
     SaveLoopText {
-        /// Identifies the save in its answer and on the server.
-        save: String,
         project: String,
         name: String,
         expected: u64,

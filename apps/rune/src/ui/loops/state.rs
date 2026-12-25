@@ -13,9 +13,10 @@ use usine_rune_core::api::types::{
     ConfigProblem, ConfigurationEntityView, ConfigurationView, LoopPreviewResponse,
 };
 use usine_rune_core::flow::{
-    EntitySaveStatus, FlowDrafts, FlowLabel, FlowLane, FlowLayout, FlowLoop, Focus, LabelFields,
-    LayoutEdge, LinkedSet, MomentRef, StoredEntity, TriggerLabelKey, canonical_label_name,
-    label_row, label_slot, layout_flow, linked, read_flow_loop, read_lanes, same_label,
+    EntitySaveResult, EntitySaveStatus, FlowDrafts, FlowLabel, FlowLane, FlowLayout, FlowLoop,
+    Focus, LabelFields, LayoutEdge, LinkedSet, MomentRef, StoredEntity, TriggerLabelKey,
+    canonical_label_name, label_row, label_slot, lanes_json, layout_flow, linked, read_flow_loop,
+    read_lanes, same_label,
 };
 
 use crate::state::{Destination, EntityEditorState};
@@ -126,9 +127,7 @@ pub struct FlowSceneData {
 
 mod access;
 mod approval;
-mod batch;
 mod hover;
-mod yaml;
 pub use access::LoopsAccess;
 pub use approval::ApprovalMode;
 pub use hover::LoopsLiveHover;
@@ -182,7 +181,6 @@ pub struct LoopsUiState {
     pub yaml_edit: TextEdit,
     // The PUT returns only the revision. The project refresh supplies the parsed form.
     pub(super) saved_yaml: HashMap<String, (u64, String)>,
-    yaml_save: Option<yaml::YamlSave>,
     pub approval_cel_edit: TextEdit,
     pub check_edit: TextEdit,
     pub priority_edit: TextEdit,
@@ -257,7 +255,6 @@ impl Default for LoopsUiState {
             prompt_edit: TextEdit::default(),
             yaml_edit: TextEdit::default(),
             saved_yaml: HashMap::new(),
-            yaml_save: None,
             approval_cel_edit: TextEdit::default(),
             check_edit: TextEdit::default(),
             priority_edit: TextEdit::default(),
@@ -318,7 +315,6 @@ impl LoopsUiState {
         self.stored_labels.clear();
         self.stored_loops.clear();
         self.saved_yaml.clear();
-        self.yaml_save = None;
         self.entities_hydrated = false;
         self.loading_entities = true;
         self.saving = false;
@@ -368,7 +364,10 @@ impl LoopsUiState {
         self.entities_hydrated = true;
         self.sync_from_configuration(config);
 
+        let was_viewed = self.shows_viewed_yaml();
         self.access = LoopsAccess::of(project_entity.as_ref());
+        // YAML that the member only read follows the new revision, and isn't an unsaved edit.
+        let viewed_yaml = was_viewed || self.shows_viewed_yaml();
         if let Some(proj_ent) = project_entity {
             if let Some(lanes) = read_lanes(&proj_ent.value) {
                 self.stored_lanes = lanes;
@@ -376,7 +375,6 @@ impl LoopsUiState {
             self.stored_project = Some(StoredEntity::from(proj_ent));
         }
 
-        let follows_yaml = self.follows_yaml();
         let mut next_loops = BTreeMap::new();
         for ent in loop_entities {
             let id = ent.key.identifier.clone();
@@ -410,8 +408,12 @@ impl LoopsUiState {
                 if matches!(&self.selected, Some(Focus::Loop(sel)) if sel == &open_id) {
                     self.selected = None;
                 }
-            } else {
-                self.refresh_drawer_buffers(&open_id, follows_yaml);
+            } else if self.drafts.loops.contains_key(&open_id) {
+                if viewed_yaml {
+                    self.sync_yaml_buffer(&open_id);
+                }
+            } else if viewed_yaml || !self.is_yaml_dirty() {
+                self.sync_drawer_buffers(&open_id);
             }
         }
 
@@ -450,7 +452,7 @@ impl LoopsUiState {
                 self.save_errors.remove(&format!("loop:{id}"));
                 self.loop_problems.remove(&id);
                 if self.drawer_loop.as_deref() == Some(id.as_str()) {
-                    self.load_drawer_buffers(&id);
+                    self.sync_drawer_buffers(&id);
                 }
             }
             "project" => {
@@ -560,6 +562,76 @@ impl LoopsUiState {
         }
     }
 
+    /// Reconciles batch save results and returns `true` when any entity failed or conflicted.
+    pub fn handle_save_finished(
+        &mut self,
+        project: &str,
+        results: &[EntitySaveResult],
+        summary: &str,
+    ) -> bool {
+        if self.project.as_deref() != Some(project) {
+            return false;
+        }
+        self.saving = false;
+        self.save_summary = Some(summary.to_owned());
+
+        for res in results {
+            if let EntitySaveStatus::Saved { revision } = res.status {
+                self.head_number = self.head_number.max(revision);
+                if let Some(loop_id) = res.id.strip_prefix("loop:")
+                    && let Some(draft) = self.drafts.loops.get(loop_id)
+                {
+                    let mut updated_stored = draft.stored.clone();
+                    updated_stored.value = draft.value.clone();
+                    updated_stored.number = revision;
+                    self.stored_loops
+                        .insert(loop_id.to_owned(), (updated_stored, draft.flow.clone()));
+                } else if res.id == "lanes"
+                    && let Some(lanes_draft) = &self.drafts.lanes
+                {
+                    self.stored_lanes = lanes_draft.lanes.clone();
+                    let mut proj_stored = lanes_draft.stored.clone();
+                    proj_stored.value = lanes_json(&proj_stored.value, &lanes_draft.lanes);
+                    proj_stored.number = revision;
+                    self.stored_project = Some(proj_stored);
+                }
+            }
+        }
+
+        let effective_declared_before = self.drafts.declared_labels_after(&self.stored_labels);
+        let save_summary = self.drafts.apply_save_results(results);
+        if save_summary.remaining.labels == 0 && save_summary.saved.labels > 0 {
+            self.stored_labels = effective_declared_before;
+        }
+
+        self.save_errors.clear();
+        let mut had_error = false;
+        for res in results {
+            match &res.status {
+                EntitySaveStatus::Saved { .. } => {
+                    if let Some(loop_id) = res.id.strip_prefix("loop:") {
+                        self.loop_problems.remove(loop_id);
+                    }
+                }
+                EntitySaveStatus::Skipped { .. } => {
+                    had_error = true;
+                }
+                other => {
+                    had_error = true;
+                    self.save_errors.insert(res.id.clone(), other.clone());
+                    if let EntitySaveStatus::Invalid { problems, .. } = other
+                        && let Some(loop_id) = res.id.strip_prefix("loop:")
+                    {
+                        let mapped: Vec<ConfigProblem> =
+                            problems.iter().map(|p| p.to_config_problem()).collect();
+                        self.loop_problems.insert(loop_id.to_owned(), mapped);
+                    }
+                }
+            }
+        }
+        had_error
+    }
+
     pub fn handle_loop_created(
         &mut self,
         project: &str,
@@ -584,7 +656,7 @@ impl LoopsUiState {
                 self.drawer_mode = DrawerEditorMode::Form;
                 self.open_moment = None;
                 self.open_label = None;
-                self.load_drawer_buffers(name);
+                self.sync_drawer_buffers(name);
             }
             Err(err) => {
                 warn!(loop_id = %name, error = %err, "Failed to parse newly created loop entity for flow view");

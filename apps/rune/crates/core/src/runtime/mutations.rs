@@ -371,7 +371,6 @@ impl FetchCtx {
                 }
             }
             AppCommand::SaveLoopText {
-                save,
                 project,
                 name,
                 expected,
@@ -380,6 +379,7 @@ impl FetchCtx {
                 message,
             } => {
                 let _ = self.ensure_member_session().await;
+                let save_id = new_save_id();
                 let mut res = self
                     .client
                     .replace_configuration_entity(
@@ -390,7 +390,7 @@ impl FetchCtx {
                             value: None,
                             text: Some(text.clone()),
                             message: message.clone(),
-                            save: Some(save.clone()),
+                            save: Some(save_id.clone()),
                             position: None,
                         },
                     )
@@ -409,7 +409,7 @@ impl FetchCtx {
                                 value: None,
                                 text: Some(text.clone()),
                                 message,
-                                save: Some(save.clone()),
+                                save: Some(save_id),
                                 position: None,
                             },
                         )
@@ -417,15 +417,12 @@ impl FetchCtx {
                 }
                 if let Ok(revision) = &res {
                     self.emit(BackendEvent::LoopTextSaved {
-                        save,
                         project,
                         name,
                         revision: revision.number,
                         text,
                     });
                     plan = RefreshPlan::flow();
-                } else {
-                    self.emit(BackendEvent::LoopTextSaveFailed { save });
                 }
                 self.finish_action("Save loop", res.map(|_| ()));
             }

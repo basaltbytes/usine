@@ -131,7 +131,6 @@ fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::LoopTextSaved {
-                save: "save".into(),
                 project: "core".into(),
                 name: id.into(),
                 revision: 13,
@@ -201,7 +200,6 @@ fn second_yaml_save_uses_the_acknowledged_revision_before_the_refresh() {
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::LoopTextSaved {
-                save: "save".into(),
                 project: "core".into(),
                 name: "core/implement".into(),
                 revision: 13,

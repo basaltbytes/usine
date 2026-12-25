@@ -180,7 +180,6 @@ impl AppState {
                     {
                         let text = self.loops_ui.source.source_input.text.clone();
                         self.loops_ui.handle_loop_text_saved(
-                            None,
                             project,
                             identifier.clone(),
                             rev.number,

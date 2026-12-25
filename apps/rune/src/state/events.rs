@@ -348,17 +348,13 @@ impl AppState {
                 error,
             } => self.on_flow_entity_reload_failed(&project, &key, &error),
             BackendEvent::LoopTextSaved {
-                save,
                 project,
                 name,
                 revision,
                 text,
             } => {
                 self.loops_ui
-                    .handle_loop_text_saved(Some(&save), &project, name, revision, text);
-            }
-            BackendEvent::LoopTextSaveFailed { save } => {
-                self.loops_ui.handle_loop_text_save_failed(&save);
+                    .handle_loop_text_saved(&project, name, revision, text);
             }
             BackendEvent::LoopCheckLoaded {
                 request_id,

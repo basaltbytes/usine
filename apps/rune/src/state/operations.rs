@@ -191,7 +191,6 @@ impl AppState {
         self.operations.pending.clear();
         self.pending_needs.clear();
         self.board_ui.pending_run_actions.clear();
-        self.loops_ui.abandon_yaml_save();
     }
 
     pub(crate) fn call_operation(&mut self, call: OperationCall) {
