@@ -13,10 +13,10 @@ use super::serialize::{
 };
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::surface_card;
+use crate::ui::components::{Switch, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    choice_pills, field_block, field_divider, field_problem, field_row, toggle_switch,
+    choice_pills, field_block, field_divider, field_problem, field_row,
 };
 
 pub(super) fn ssh_provisioner_fields_section(
@@ -283,11 +283,7 @@ pub(super) fn ssh_provisioner_fields_section(
                 .child(field_row(
                     "Isolated",
                     None,
-                    toggle_switch(
-                        &format!("worker-boxd-isolated-{safe_w}"),
-                        isolated,
-                        busy,
-                        move |s: &mut AppState| {
+                    Switch::new("Isolated", isolated).disabled(busy).on_toggle(move |s: &mut AppState| {
                             let cur =
                                 get_path(&s.entity_editor.form_value, &["provisioner", "isolated"])
                                     .and_then(Value::as_bool)
@@ -299,9 +295,7 @@ pub(super) fn ssh_provisioner_fields_section(
                                 Some(Value::Bool(!cur)),
                             );
                             s.entity_editor.changed();
-                        },
-                        theme,
-                    ),
+                        }).build(theme).key(format!("worker-boxd-isolated-{safe_w}")),
                     theme,
                 ))
                 .child(field_block(
@@ -322,11 +316,9 @@ pub(super) fn ssh_provisioner_fields_section(
         sec = sec.child(field_divider(theme)).child(field_row(
             "Join a tailnet",
             None,
-            toggle_switch(
-                &format!("worker-prov-tailnet-{safe_w}"),
-                tailnet_enabled,
-                busy,
-                move |s: &mut AppState| {
+            Switch::new("Join a tailnet", tailnet_enabled)
+                .disabled(busy)
+                .on_toggle(move |s: &mut AppState| {
                     let cur = get_path(&s.entity_editor.form_value, &["provisioner", "tailnet"])
                         .is_some_and(Value::is_object);
                     let obj = ensure_worker_object(s, &w_tn);
@@ -339,9 +331,9 @@ pub(super) fn ssh_provisioner_fields_section(
                         .form_inputs
                         .retain(|k, _| !k.starts_with("worker.provisioner.tailnet."));
                     s.entity_editor.changed();
-                },
-                theme,
-            ),
+                })
+                .build(theme)
+                .key(format!("worker-prov-tailnet-{safe_w}")),
             theme,
         ));
         if tailnet_enabled {
