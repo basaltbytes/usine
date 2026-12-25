@@ -187,6 +187,7 @@ impl AppState {
                 merge,
                 etag,
             } => self.on_task_loaded(key, task, item, merge, etag),
+            BackendEvent::TaskRenamed { key, canonical } => self.on_task_renamed(&key, &canonical),
             BackendEvent::TaskItemLoaded { key, item } => self.on_task_item_loaded(key, item),
             BackendEvent::TaskDescriptionFailed { key, number, error } => {
                 if let Some(active) = self.task_for_update(&key) {

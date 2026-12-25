@@ -500,6 +500,8 @@ If a list has an unknown entry ID, the app skips it, names it in an error messag
 
 Check the line below the heading on the run page or in the drawer. It shows the current attempt, the result, or why the run is waiting. For example, it identifies the worker where an earlier attempt still needs to stop. Pausing a loop holds new attempts and retries. An attempt already in progress keeps running.
 
+In a small window, the details below the run's heading scroll, so that the transcript keeps its space.
+
 The run page shows one attempt at a time. As you scroll, the outline highlights the checkpoint for the first visible entry. Select a checkpoint to jump to it.
 
 If the run is waiting for CI, select **Waiting for CI** in the task summary to open the pull request's checks on GitHub. The link stays available while an earlier attempt stops.

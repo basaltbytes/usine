@@ -130,10 +130,11 @@ impl RuntimeActor {
             InternalEvent::TaskFetched {
                 generation,
                 requested,
+                read,
                 task,
                 source,
             } if generation.is_current(current) => {
-                self.on_task_fetched(requested, task, source);
+                self.on_task_fetched(requested, read, task, source);
             }
             InternalEvent::SetupActivated { generation } if generation == current => {
                 self.bootstrap_member_absent = false;

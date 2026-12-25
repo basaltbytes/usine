@@ -347,6 +347,7 @@ impl RuntimeActor {
             }
             _ => None,
         };
+        let task_read = self.refreshes.task_order.start();
         let run_tail_after = match &slot {
             RefreshSlot::Run(run_id)
                 if !options.full_reload && self.active_view.run_id.as_ref() == Some(run_id) =>
@@ -422,7 +423,7 @@ impl RuntimeActor {
                 }
                 RefreshSlot::Task(key) => {
                     success = ctx
-                        .fetch_task(key.clone(), task_validator, options.source)
+                        .fetch_task(key.clone(), task_read, task_validator, options.source)
                         .await;
                 }
                 RefreshSlot::TaskItem(key) => {

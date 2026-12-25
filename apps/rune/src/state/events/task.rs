@@ -63,6 +63,22 @@ impl AppState {
         }
     }
 
+    /// Moves the page of `key` to the task `canonical`, which keeps what a later read showed. A
+    /// page that has no read of it yet goes on loading.
+    pub(super) fn on_task_renamed(&mut self, key: &TaskKey, canonical: &TaskKey) {
+        self.rename_task(key, canonical);
+        if self.task_for_update(canonical).is_none() {
+            if let Some(task) = self.task_for_update(key) {
+                task.key.clone_from(canonical);
+            }
+            return;
+        }
+        if self.active_task.as_ref().is_some_and(|t| t.key == *key) {
+            self.select_task(canonical);
+        }
+        self.take_kept_task(key);
+    }
+
     /// Gives the tab of the task `old` the name that the server uses. A task that has a tab under
     /// that name keeps it, and the renamed one closes.
     fn rename_task(&mut self, old: &TaskKey, new: &TaskKey) {

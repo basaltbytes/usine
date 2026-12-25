@@ -315,7 +315,7 @@ fn item(number: u64, kind: &str, state: &str) -> serde_json::Value {
     })
 }
 
-fn task_with_pull(head: &str, state: &str) -> serde_json::Value {
+pub(super) fn task_with_pull(head: &str, state: &str) -> serde_json::Value {
     let mut pull = item(188, "pr", state);
     pull["pullRequest"] = json!({"base": "main", "head": head});
     json!({
@@ -514,8 +514,10 @@ async fn operator_check_joining_a_queued_automatic_check_reports_its_error_once(
     actor.active_view.enter_task(key.clone());
     for head in ["first", "second"] {
         let task = serde_json::from_value(task_with_pull(head, "pr-open")).expect("task");
+        let read = actor.refreshes.task_order.start();
         actor.on_task_fetched(
             key.clone(),
+            read,
             crate::runtime::fetch::TaskRead::Modified(Box::new(crate::api::client::Tagged {
                 value: task,
                 etag: None,

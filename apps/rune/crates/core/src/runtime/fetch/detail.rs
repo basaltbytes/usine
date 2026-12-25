@@ -148,6 +148,7 @@ impl FetchCtx {
     pub async fn fetch_task(
         &self,
         key: TaskKey,
+        read: u64,
         validator: Option<TaskValidator>,
         source: RefreshSource,
     ) -> bool {
@@ -186,6 +187,7 @@ impl FetchCtx {
                 current: self.generation.clone(),
             },
             requested: key,
+            read,
             task,
             source,
         });

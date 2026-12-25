@@ -60,55 +60,85 @@ impl RuntimeActor {
         );
     }
 
+    /// Takes the reply to a read of `requested`. The page of a task and the validator of its next
+    /// read stay together: both come from the read that started last.
     pub(super) fn on_task_fetched(
         &mut self,
         requested: TaskKey,
+        read: u64,
         task: TaskRead,
         source: RefreshSource,
     ) {
-        let active = self.active_view.task.as_ref() == Some(&requested);
+        let canonical = match &task {
+            TaskRead::Modified(body) => TaskKey {
+                repository: body.value.repository.clone(),
+                number: body.value.number,
+            },
+            TaskRead::Unchanged(_) => requested.clone(),
+        };
+        let open = self.active_view.task.as_ref();
+        let requested_open = open == Some(&requested);
+        let active = requested_open || open == Some(&canonical);
         if !active {
             info!(
                 ?requested,
                 ?source,
                 "Skipped the linked reads of a task that is not open"
             );
+        }
+        if !active || canonical != requested {
             // Its page needs them when it opens, also if this read hasn't ended by then.
             self.refreshes
                 .freshness
                 .forget(&RefreshSlot::Task(requested.clone()));
         }
-        let (canonical, links, etag) = match task {
+        if !self.refreshes.task_order.accept(&canonical, read) {
+            info!(
+                ?requested,
+                ?canonical,
+                read,
+                "Dropped a task reply that a later read overtook"
+            );
+            if canonical != requested {
+                self.sink.emit(BackendEvent::TaskRenamed {
+                    key: requested,
+                    canonical: canonical.clone(),
+                });
+            }
+            if requested_open {
+                self.read_open_task_again(canonical);
+            }
+            return;
+        }
+        let (links, etag) = match task {
             TaskRead::Modified(body) => {
-                let task = body.value;
-                let canonical = TaskKey {
-                    repository: task.repository.clone(),
-                    number: task.number,
-                };
-                if canonical != requested {
-                    self.refreshes
-                        .freshness
-                        .forget(&RefreshSlot::Task(requested.clone()));
-                }
-                let links = TaskLinks::from(&task);
+                let links = TaskLinks::from(&body.value);
                 self.sink.emit(BackendEvent::TaskLoaded {
                     key: requested,
-                    task,
+                    task: body.value,
                     etag: body.etag.clone(),
                     item: None,
                     merge: None,
                 });
-                (canonical, links, body.etag)
+                (links, body.etag)
             }
-            TaskRead::Unchanged(validator) => (requested, validator.links, Some(validator.etag)),
+            TaskRead::Unchanged(validator) => {
+                let held = self.active_view.task_validator.as_ref();
+                if active && held.map(|held| &held.etag) != Some(&validator.etag) {
+                    info!(
+                        ?requested,
+                        read, "The open task changed during a read that found it unchanged"
+                    );
+                    self.read_open_task_again(canonical);
+                    return;
+                }
+                (validator.links, Some(validator.etag))
+            }
         };
         if !active {
             return;
         }
-        if self.active_view.task.as_ref() != Some(&canonical) {
-            self.active_view.clear_task_pulls();
-            self.active_view.task = Some(canonical.clone());
-        }
+        self.name_open_task(&canonical);
         self.active_view.task_validator = etag.map(|etag| TaskValidator {
             etag,
             links: links.clone(),
@@ -155,6 +185,21 @@ impl RuntimeActor {
                     ..SlotOptions::default()
                 },
             );
+        }
+    }
+
+    /// Reads the open task under the name that the server uses, after a reply that can't tell what
+    /// its page shows.
+    fn read_open_task_again(&mut self, canonical: TaskKey) {
+        self.name_open_task(&canonical);
+        self.dispatch_refresh_slot(RefreshSlot::Task(canonical), SlotOptions::default());
+    }
+
+    fn name_open_task(&mut self, canonical: &TaskKey) {
+        if self.active_view.task.as_ref() != Some(canonical) {
+            self.active_view.clear_task_pulls();
+            self.active_view.task = Some(canonical.clone());
+            self.active_view.task_validator = None;
         }
     }
 }

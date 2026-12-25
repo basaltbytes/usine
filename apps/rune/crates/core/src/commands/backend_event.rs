@@ -81,6 +81,12 @@ pub enum BackendEvent {
         item: Option<ItemView>,
         merge: Option<PullRequestMergeCheckView>,
     },
+    /// The server names the task `key` `canonical`, and a later read of that task has replied
+    /// already. Carries no snapshot, because the one of this reply is older.
+    TaskRenamed {
+        key: TaskKey,
+        canonical: TaskKey,
+    },
     TaskItemLoaded {
         key: TaskKey,
         item: ItemView,

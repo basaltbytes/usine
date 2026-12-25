@@ -50,8 +50,13 @@ fn on_task_of_run(state: &mut AppState) {
     state.active_run.as_mut().expect("a run").selection = Some(OutlineSelection::Task);
 }
 
+/// Opens the raw details of an event that is longer than the page.
 fn on_event_of_run(state: &mut AppState) {
-    state.active_run.as_mut().expect("a run").selection = Some(OutlineSelection::Event);
+    let run = state.active_run.as_mut().expect("a run");
+    run.selection = Some(OutlineSelection::Event);
+    run.raw_trigger_open = true;
+    let lines: Vec<_> = (0..40).collect();
+    run.detail.as_mut().expect("a loaded run").event_payload = json!({"lines": lines});
 }
 
 /// Shows a board with a run that no card has.
@@ -83,7 +88,7 @@ fn every_scrolling_area_of_a_page_comes_back_in_place() {
         (f32, f32),
         fn(&mut AppState),
     );
-    let cases: [Case; 20] = [
+    let cases: [Case; 21] = [
         (
             "overview",
             "overview-scroll",
@@ -127,14 +132,14 @@ fn every_scrolling_area_of_a_page_comes_back_in_place() {
             "run",
             "run-workspace-task-scroll",
             [0.0, 40.0],
-            (1360.0, 300.0),
+            (960.0, 620.0),
             on_task_of_run,
         ),
         (
             "run",
             "run-workspace-event-scroll",
             [0.0, 40.0],
-            (1360.0, 300.0),
+            (960.0, 620.0),
             on_event_of_run,
         ),
         (
@@ -142,6 +147,13 @@ fn every_scrolling_area_of_a_page_comes_back_in_place() {
             "run-detail-scroll",
             [0.0, 40.0],
             WINDOW,
+            as_seeded,
+        ),
+        (
+            "run-token-read",
+            "run-header-scroll",
+            [0.0, 40.0],
+            (960.0, 620.0),
             as_seeded,
         ),
         (

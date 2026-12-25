@@ -89,6 +89,8 @@ pub(crate) enum InternalEvent {
     TaskFetched {
         generation: ReadGeneration,
         requested: TaskKey,
+        /// The place of this read in the order that the task reads started in.
+        read: u64,
         task: TaskRead,
         source: RefreshSource,
     },

@@ -197,6 +197,7 @@ pub(crate) struct RefreshCoordinator {
     pub(super) hidden: bool,
     pub(super) detail_generation: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
     pub(super) freshness: super::freshness::Freshness,
+    pub(super) task_order: super::task_order::TaskOrder,
     slots: HashMap<RefreshSlot, SlotState>,
 }
 
@@ -269,6 +270,7 @@ impl RefreshCoordinator {
         self.slots.clear();
         self.reads = Default::default();
         self.freshness = Default::default();
+        self.task_order = Default::default();
     }
 
     #[cfg(test)]
