@@ -187,10 +187,7 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                                 .w_full()
                         })),
                 );
-            let chord = item
-                .call
-                .clone()
-                .and_then(|call| state.commands.chord(call));
+            let chord = item.call.clone().and_then(|call| state.chord(call));
             if let Some(chord) = chord {
                 row_el = row_el
                     .shortcut_hint(chord.label())

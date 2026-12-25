@@ -25,6 +25,7 @@ use crate::state::{AppState, DisclosureState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     Pill, compact_empty_state, floating_pill, jump_pill, loading_skeleton_panel, state_dot,
+    with_shortcut_help,
 };
 use crate::ui::conversations::{
     composer, permission, scope_display_name, scope_mark_el, scope_repository,
@@ -366,6 +367,7 @@ fn thread_header(
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     s.follow_link(ids::RUN_OPEN.on(run_id.as_str()), tx);
                 });
+            badge = with_shortcut_help(badge, state.chord(ids::RUN_OPEN.on(reference)));
         }
         facts = facts.child(badge);
     }

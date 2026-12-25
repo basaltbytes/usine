@@ -61,6 +61,9 @@ const McpServerName = Schema.String.check(
   }),
 );
 
+/** The number of an MCP server's socket: 1 for the first one, and 1 more for each reconnection. */
+const McpSocketNumber = Schema.Int;
+
 /** A JSON-RPC message of the MCP protocol: a JSON object. */
 export const McpMessage = Schema.Record(Schema.String, Schema.Json);
 export type McpMessage = typeof McpMessage.Type;
@@ -80,10 +83,14 @@ export type BridgeMcpConnect = typeof BridgeMcpConnect.Type;
 
 /**
  * A message of the client's MCP server `mcp`, in either direction: on the bridge's standard input,
- * the bridge sends `message` to OpenCode over the server's socket; on its standard output, OpenCode
- * sent `message` over it.
+ * the bridge sends `message` to OpenCode over the server's socket `socket`, or drops it when that
+ * socket is closed; on its standard output, OpenCode sent `message` over it.
  */
-export const BridgeMcpMessage = Schema.Struct({ mcp: McpServerName, message: McpMessage });
+export const BridgeMcpMessage = Schema.Struct({
+  mcp: McpServerName,
+  socket: McpSocketNumber,
+  message: McpMessage,
+});
 export type BridgeMcpMessage = typeof BridgeMcpMessage.Type;
 
 /** A line on the bridge's standard input. */
@@ -131,10 +138,14 @@ export const BridgeEvent = Schema.Struct({ event: OpenCodeEvent });
 export type BridgeEvent = typeof BridgeEvent.Type;
 
 /**
- * The line that reports that OpenCode closed the socket of the client's MCP server `mcp`, with the
- * reason. The bridge then reconnects it, and OpenCode initializes the server again.
+ * The line that reports that OpenCode closed socket `socket` of the client's MCP server `mcp`, with
+ * the reason. The bridge then reconnects it, and OpenCode initializes the server again.
  */
-export const BridgeMcpClosed = Schema.Struct({ mcp: McpServerName, closed: Schema.String });
+export const BridgeMcpClosed = Schema.Struct({
+  mcp: McpServerName,
+  socket: McpSocketNumber,
+  closed: Schema.String,
+});
 export type BridgeMcpClosed = typeof BridgeMcpClosed.Type;
 
 /** A line on the bridge's standard output. */

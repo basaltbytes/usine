@@ -15,7 +15,7 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     Callout, Column, DataTable, Pill, compact_empty_state, data_table, empty_state,
-    loading_skeleton_panel, standard_card,
+    loading_skeleton_panel, standard_card, with_shortcut_help,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -180,7 +180,7 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
     settings_card("Add member", None, None, form_body, theme)
 }
 
-fn binding_chip(binding: &RoleBindingView, theme: &UsineTheme) -> El {
+fn binding_chip(state: &AppState, binding: &RoleBindingView, theme: &UsineTheme) -> El {
     let (scope_text, command) = match &binding.scope {
         PermissionScope::Instance => ("Instance".to_owned(), binding_target(None, &binding.name)),
         PermissionScope::Project { project } => (
@@ -196,7 +196,8 @@ fn binding_chip(binding: &RoleBindingView, theme: &UsineTheme) -> El {
     };
     let safe_name = sanitize_key_segment(&binding.name);
     let label = format!("{} · {scope_text}", binding.role);
-    Pill::new(label.clone())
+    let chord = state.chord(command.clone());
+    let chip = Pill::new(label.clone())
         .tone(tone)
         .max_w(220.0)
         .pressable()
@@ -208,7 +209,8 @@ fn binding_chip(binding: &RoleBindingView, theme: &UsineTheme) -> El {
         .help(label)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.follow_link(command.clone(), tx);
-        })
+        });
+    with_shortcut_help(chip, chord)
 }
 
 const MEMBERS: DataTable<3> = data_table(
@@ -259,7 +261,7 @@ fn member_row(
     } else {
         let mut chips = row().gap(6.0).flex_wrap().center_y();
         for binding in member_bindings {
-            chips = chips.child(binding_chip(binding, theme));
+            chips = chips.child(binding_chip(state, binding, theme));
         }
         chips
     };

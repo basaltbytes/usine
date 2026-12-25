@@ -585,7 +585,7 @@ fn transcript_reader_pane(
         .min_h(0.0)
         .child(scroll_layer);
 
-    if let Some(composer) = session_composer_view(run_state, document, selection, theme) {
+    if let Some(composer) = session_composer_view(state, run_state, document, selection, theme) {
         column = column.child(
             row()
                 .key("run-workspace-composer-footer")
