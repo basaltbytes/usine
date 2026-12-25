@@ -233,7 +233,9 @@ During a run, the app combines repeated updates. It refreshes the transcript and
 
 When you hide the window, only **Needs attention** and the unread conversation count keep updating. Show the window to refresh each affected view once. Updates continue when you minimize the window or cover it with another window.
 
-On a task page, the app checks each open pull request when you open the task and when the pull request’s head commit or state changes. Select **Re-check merge eligibility** beside the pull request to check it again.
+On a task page, the app checks each open pull request when you open the task and when the pull request’s head commit or state changes. Select **Re-check merge eligibility** beside the pull request to check it again. If a check fails, the header shows **Could not check the pull request**. Hover over the message to read the error.
+
+If you don't have permission to merge, **Merge** is disabled. Hover over it to read the server's reason.
 
 If the head changes while you confirm a merge, the dialog closes and the task page shows the new commit’s short SHA. Review the new commits before you select **Merge** again.
 
@@ -294,7 +296,7 @@ If your permissions prevent all actions on a run, the run page and drawer show t
 
 On **Board** and **Loops**, a divider separates the fixed heading and actions from the content you can scroll.
 
-When you move a card on the **Board**, it appears in the destination lane immediately. You can move another card in the same project as soon as the server confirms the move, even while the board syncs. If the move fails, the card returns to its original lane.
+When you move a card on the **Board**, it appears in the destination lane immediately. You can move another card in the same project as soon as the server confirms the move, even while the board syncs. If the move fails, the card returns to its original lane. If you can't move a card, you can't drag it, and **Move to** in its menu is disabled. Hover over **Move to** to read the server's reason.
 
 In project and instance settings, use the tabs below the heading to switch between **General**, **Access**, and **History**. Your permissions determine which tabs appear. Lists and editors use the full available width. The tabs stay in place when you switch views.
 

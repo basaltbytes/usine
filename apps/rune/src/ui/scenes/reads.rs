@@ -52,6 +52,17 @@ pub(super) fn task_refresh_failed(state: &mut AppState) {
     }
 }
 
+pub(super) fn merge_check_failed(state: &mut AppState) {
+    scene_task(state);
+    if let Some(active) = &mut state.active_task {
+        active.merge = None;
+        active.merges.clear();
+        active
+            .merge_check_errors
+            .insert(188, "HTTP 503: GitHub is unavailable".to_owned());
+    }
+}
+
 pub(super) fn description_failed(state: &mut AppState) {
     scene_task(state);
     if let Some(active) = &mut state.active_task {
