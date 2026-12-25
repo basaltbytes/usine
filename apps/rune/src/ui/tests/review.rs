@@ -6,7 +6,10 @@ mod sending;
 
 use super::*;
 use crate::state::review::comments::{CommentState, Destination, DiffComment};
-use crate::ui::scenes::review::{MEMBER, comment, conversation, files, push, select};
+use crate::state::review::{DraftTarget, Quote};
+use crate::ui::scenes::review::{
+    MEMBER, comment, conversation, files, files_before_session, push, select,
+};
 use crate::ui::scenes::sample_run_summary;
 use rune_kit::diff::{LineRef, Side};
 use usine_rune_core::api::types::{
@@ -231,6 +234,12 @@ fn row(rt: &Runtime<AppState>, index: usize) -> String {
 
 fn button(rt: &Runtime<AppState>, verb: &str, index: usize) -> String {
     format!("diff-{verb}-comment-{}", comments(rt)[index].id)
+}
+
+/// The key of a control in a row of the open list.
+fn listed(rt: &Runtime<AppState>, control: &str, index: usize) -> String {
+    let id = comments(rt)[index].id;
+    format!("review-listed-{id}/{}", button(rt, control, index))
 }
 
 fn input_text(rt: &Runtime<AppState>) -> Option<&str> {
@@ -460,7 +469,7 @@ fn each_destination_gets_one_message_and_the_rows_follow_its_answer() {
     );
 }
 
-/// Catches a failure that loses comments.
+/// Catches a failure that loses comments, and one that a send of all comments leaves out.
 #[test]
 fn a_refused_send_keeps_the_text_and_retry_sends_it_again() {
     let (mut rt, mut rx) = page(|s| {
@@ -470,7 +479,8 @@ fn a_refused_send_keeps_the_text_and_retry_sends_it_again() {
         comment(s, (REDUCER, 115, 115), supervisor(), "Why sort?");
     });
     let mut bodies = Vec::new();
-    for control in ["review-send".to_owned(), button(&rt, "send", 0)] {
+    let all = "review-send".to_owned();
+    for control in [all.clone(), button(&rt, "send", 0), all] {
         click(&mut rt, &control);
         let commands = sent(&mut rx);
         let [
@@ -497,7 +507,7 @@ fn a_refused_send_keeps_the_text_and_retry_sends_it_again() {
         assert!(shows(&rt, "Retry") && shows(&rt, "Why sort?"));
         assert_eq!(rt.state.toast_count(), 0);
     }
-    assert_eq!(bodies[0], bodies[1]);
+    assert!(bodies.iter().all(|body| *body == bodies[0]));
 }
 
 /// Catches guidance for a run that goes to the supervisor, and one dead run that blocks the rest.
@@ -601,11 +611,7 @@ fn comments_follow_their_lines_and_stay_in_the_list_once_these_are_gone() {
     assert!(rt.find(&outdated).is_none());
     click(&mut rt, "review-show-comments");
     assert!(shows(&rt, "Outdated") && shows(&rt, "Faster?"));
-    let edit = format!(
-        "review-listed-{}/{}",
-        comments(&rt)[1].id,
-        button(&rt, "edit", 1)
-    );
+    let edit = listed(&rt, "edit", 1);
     click(&mut rt, &edit);
     assert_eq!(input_text(&rt), Some("Faster?"));
     click(&mut rt, "review-destination-button");

@@ -267,6 +267,53 @@ async fn a_refused_review_answers_its_comments_and_nothing_else() {
     }
 }
 
+/// Catches comments that wait for the operator to retry by hand although the server says that it did
+/// nothing.
+#[tokio::test]
+async fn a_server_that_did_not_handle_a_review_refuses_it() {
+    for body in [
+        json!({"error": "Starting", "message": "Startup is in progress."}),
+        json!({"code": "usine.unavailable", "message": "GitHub isn't connected."}),
+    ] {
+        let (url, _) = spawn_mock_http(move |_| MockResponse::json(503, &body)).await;
+        for command in review_messages() {
+            let sink = Arc::new(RecordingSink::new());
+            mutation_context(&url, sink.clone())
+                .execute_mutation(command, ActiveView::default())
+                .await;
+            let events = sink.snapshot();
+            assert!(
+                matches!(only_answer(&events), ReviewOutcome::Refused(_)),
+                "{events:?}"
+            );
+        }
+    }
+}
+
+/// Catches a server that signed the member out while the app goes on as if they were signed in.
+#[tokio::test]
+async fn a_review_that_a_signed_out_member_sends_asks_for_a_sign_in() {
+    let (url, _) =
+        spawn_mock_http(|_| MockResponse::json(401, &json!({"message": "Sign in"}))).await;
+    for command in review_messages() {
+        let sink = Arc::new(RecordingSink::new());
+        let (mut actor, mut internal) = test_actor(sink.clone());
+        actor.client = Some(Arc::new(
+            UsineClient::new_remote(url.clone(), "device").unwrap(),
+        ));
+        let ctx = actor.fetch_ctx().unwrap();
+        ctx.execute_mutation(command, ActiveView::default()).await;
+        let events = sink.snapshot();
+        assert!(
+            matches!(only_answer(&events), ReviewOutcome::Refused(_)),
+            "{events:?}"
+        );
+        let asked = std::iter::from_fn(|| internal.try_recv().ok())
+            .any(|event| matches!(event, InternalEvent::RemoteUnauthorized { .. }));
+        assert!(asked);
+    }
+}
+
 /// Catches a message without a server that stays on `Sending…`, or that the run page or the
 /// conversation answers.
 #[tokio::test]
@@ -296,6 +343,13 @@ async fn a_review_whose_answer_is_lost_is_unconfirmed() {
         }
     });
     let (crashed, _) = spawn_mock_http(|_| MockResponse::json(502, &json!({}))).await;
+    // A proxy answers with its own text, and a store can fail after it wrote the message.
+    let (gateway, _) =
+        spawn_mock_http(|_| MockResponse::json(502, &json!({"error": "Bad Gateway"}))).await;
+    let (busy, _) =
+        spawn_mock_http(|_| MockResponse::json(503, &json!({"error": "Overloaded"}))).await;
+    let failed = json!({"code": "usine.store_failed", "message": "Try again"});
+    let (failed, _) = spawn_mock_http(move |_| MockResponse::json(500, &failed)).await;
     let (garbled, _) = spawn_mock_http(|_| MockResponse::json(200, &json!("?"))).await;
     let answer = async |url: &str, command| {
         let sink = Arc::new(RecordingSink::new());
@@ -305,7 +359,7 @@ async fn a_review_whose_answer_is_lost_is_unconfirmed() {
         only_answer(&sink.snapshot()).clone()
     };
     for command in review_messages() {
-        for url in [&url, &crashed] {
+        for url in [&url, &crashed, &gateway, &busy, &failed] {
             let outcome = answer(url, command.clone()).await;
             assert!(
                 matches!(outcome, ReviewOutcome::Unconfirmed(_)),

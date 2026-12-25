@@ -20,12 +20,6 @@ fn without_the_last_line(patch: &str) -> String {
     patch.replace("dedup_by(", "dedup_by_key(")
 }
 
-/// The key of a control in a row of the open list.
-fn listed(rt: &Runtime<AppState>, control: &str, index: usize) -> String {
-    let id = comments(rt)[index].id;
-    format!("review-listed-{id}/{}", button(rt, control, index))
-}
-
 /// Marks a comment as one that its run got.
 fn mark_sent(state: &mut AppState, index: usize) {
     let review = state.review_mut().unwrap();
@@ -214,13 +208,13 @@ fn an_outdated_comment_keeps_its_state_its_quote_and_its_retry() {
             &["Couldn't send", "Posting denied"][..],
         ),
         (
-            CommentState::Unconfirmed,
+            CommentState::Unconfirmed(quote_of(114, 118)),
             &["Couldn't confirm that this was sent"],
         ),
     ];
     for (state, says) in states {
         let (mut rt, mut rx) = page(|s| {
-            comment(s, (REDUCER, 114, 117), run_144(), "Use a set.");
+            comment(s, (REDUCER, 114, 118), run_144(), "Use a set.");
             s.review_mut().unwrap().comments[0].state = state.clone();
             push(s, without_the_last_line);
         });
@@ -231,7 +225,7 @@ fn an_outdated_comment_keeps_its_state_its_quote_and_its_retry() {
         let quote = comments(&rt)[0].quote.text.clone();
         let last = quote.lines().last().unwrap().trim();
         let mut shown = collect_visible_text(&rt).into_iter();
-        assert!(shown.any(|text| text.lines().count() == 4 && text.ends_with(last)));
+        assert!(shown.any(|text| text.lines().count() == 5 && text.ends_with(last)));
         let retry = listed(&rt, "send", 0);
         click(&mut rt, &retry);
         let commands = sent(&mut rx);
@@ -243,17 +237,126 @@ fn an_outdated_comment_keeps_its_state_its_quote_and_its_retry() {
     }
 }
 
-/// Catches an outdated comment that doesn't say why it can't go out once its run stopped.
+/// Catches a comment that doesn't say why it can't go out once its run stopped, or that then hides
+/// what came of its last send.
 #[test]
-fn an_outdated_comment_says_that_its_run_stopped() {
-    let (mut rt, mut rx) = page(|s| {
-        comment(s, (REDUCER, 117, 117), run_144(), "Use a set.");
-        task(s).runs[0] = sample_run_summary("run-144", "core/implement", "Succeeded");
-        push(s, without_the_last_line);
+fn a_comment_says_that_its_run_stopped_beside_its_last_failure() {
+    let states = [
+        (CommentState::Pending, None),
+        (
+            CommentState::Failed("Posting denied".into()),
+            Some("Posting denied"),
+        ),
+        (
+            CommentState::Unconfirmed(quote_of(117, 117)),
+            Some("Couldn't confirm that this was sent"),
+        ),
+    ];
+    for (state, failure) in states {
+        let (mut rt, mut rx) = page(|s| {
+            comment(s, (REDUCER, 117, 117), run_144(), "Use a set.");
+            s.review_mut().unwrap().comments[0].state = state.clone();
+            task(s).runs[0] = sample_run_summary("run-144", "core/implement", "Succeeded");
+        });
+        let explained = |rt: &Runtime<AppState>| {
+            shows(rt, "implement #142 is no longer running")
+                && failure.is_none_or(|failure| shows(rt, failure))
+        };
+        assert!(explained(&rt), "{state:?}");
+        push(&mut rt.state, without_the_last_line);
+        settle(&mut rt);
+        click(&mut rt, "review-show-comments");
+        assert!(shows(&rt, "Outdated") && explained(&rt), "{state:?}");
+        let send = listed(&rt, "send", 0);
+        click(&mut rt, &send);
+        assert!(sent(&mut rx).is_empty());
+    }
+}
+
+/// The quote of a comment on these lines of the reducer.
+fn quote_of(from: u32, to: u32) -> Quote {
+    let (rt, _) = page(|s| comment(s, (REDUCER, from, to), run_144(), "Why?"));
+    comments(&rt)[0].quote.clone()
+}
+
+/// Catches a **+** that leaves the box on lines that are gone, because other lines have their
+/// numbers now, and a choice in the menu that moves the box to these.
+#[test]
+fn only_the_plus_moves_a_box_to_new_lines_with_the_same_numbers() {
+    let (mut rt, _) = page(|_| ());
+    click(&mut rt, "df0.n117/gutter/plus");
+    type_text(&mut rt, "unfinished");
+    let quoted = |rt: &Runtime<AppState>| {
+        let review = rt.state.comments_on_screen().unwrap();
+        match &review.draft.as_ref().unwrap().target {
+            DraftTarget::Lines(Ok(quote)) => quote.text.clone(),
+            target => panic!("{target:?}"),
+        }
+    };
+    let before = quoted(&rt);
+    push(&mut rt.state, without_the_last_line);
+    settle(&mut rt);
+    click(&mut rt, "review-show-comments");
+    click(&mut rt, "review-destination-button");
+    press(&mut rt, Key::Down, false);
+    press(&mut rt, Key::Enter, false);
+    assert_eq!(quoted(&rt), before);
+
+    rt.state.show_comment_list(false);
+    settle(&mut rt);
+    click(&mut rt, "df0.n117/gutter/plus");
+    assert!(rt.find("review-input").is_some());
+    assert_eq!(input_text(&rt), Some("unfinished"));
+    assert!(quoted(&rt).contains("dedup_by_key("));
+}
+
+/// Catches an outdated comment between those whose lines the diff has.
+#[test]
+fn the_list_shows_outdated_comments_after_the_others_of_their_file() {
+    let (mut rt, _) = page(|s| {
+        for (file, line) in [(REDUCER, 115), (REDUCER, 117), (TEST, 6)] {
+            comment(s, (file, line, line), run_144(), "Why?");
+        }
+        push(s, |patch| patch.replace("extend(incoming)", "extend(more)"));
     });
     click(&mut rt, "review-show-comments");
-    assert!(shows(&rt, "Outdated") && shows(&rt, "implement #142 is no longer running"));
-    let send = listed(&rt, "send", 0);
-    click(&mut rt, &send);
-    assert!(sent(&mut rx).is_empty());
+    let top = |index: usize| {
+        let row = format!("review-listed-{}", comments(&rt)[index].id);
+        rt.presented(&row).unwrap().0[1]
+    };
+    assert!(top(1) < top(0) && top(0) < top(2));
+}
+
+/// Catches a comment that moves to lines with a gap between them.
+#[test]
+fn a_comment_does_not_move_to_lines_of_two_hunks() {
+    let (rt, _) = page(|s| {
+        push(s, |_| "@@ -0,0 +1,2 @@\n+first\n+second\n".into());
+        comment(s, (REDUCER, 1, 2), run_144(), "Why?");
+        push(s, |_| {
+            "@@ -0,0 +5,1 @@\n+first\n@@ -0,0 +50,1 @@\n+second\n".into()
+        });
+    });
+    let range = &comments(&rt)[0].quote.range;
+    assert_eq!((range.from, range.to), (1, 2));
+    assert!(rt.find(&row(&rt, 0)).is_none());
+}
+
+/// Catches a comment on a commit that no message can name, and a save that leaves out a comment
+/// that it can't write, so that the disk loses it.
+#[test]
+fn a_head_that_is_no_commit_takes_no_comment_and_replaces_no_file() {
+    const NO_COMMIT: &str = "abc1234";
+    let (mut rt, mut rx) = page(|s| {
+        comment(s, (REDUCER, 115, 115), run_144(), "Why sort?");
+    });
+    saved(&mut rx);
+    load_task(&mut rt, 188, NO_COMMIT);
+    let files = changed(&rt.state, NO_COMMIT, str::to_owned);
+    load_files(&mut rt, 188, WHOLE, files);
+    click(&mut rt, "df0.n117/gutter/plus");
+    assert!(shows(&rt, "The commit for these lines is unavailable."));
+    assert_eq!(saved(&mut rx), None);
+    assert_eq!(rt.state.toast_count(), 1);
+    assert_eq!(texts(&rt), ["Why sort?"]);
 }

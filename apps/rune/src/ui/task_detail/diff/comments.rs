@@ -2,13 +2,13 @@
 
 use rune::{Color, Cursor, El, Icon, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
-use usine_rune_core::config::{CommentState, Destination};
+use usine_rune_core::config::Destination;
 
 use super::review::{BAND_H, GUTTER};
 use crate::commands::diff::row_button_key;
 use crate::commands::{CommandCall, ids};
 use crate::state::AppState;
-use crate::state::review::comments::DiffComment;
+use crate::state::review::comments::{CommentState, DiffComment};
 use crate::state::review::{COMMENT_ROW, DELETED_ROW, ReviewPlan, destination_name};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::tone_pill;
@@ -50,13 +50,9 @@ pub fn edit_button(comment: &DiffComment, plan: &ReviewPlan, theme: &UsineTheme)
     row_button("Edit", call, plan.can_edit, theme)
 }
 
-pub fn delete_button(comment: &DiffComment, theme: &UsineTheme) -> El {
-    row_button(
-        "Delete",
-        ids::DIFF_DELETE_COMMENT.on(comment.id),
-        true,
-        theme,
-    )
+pub fn delete_button(comment: &DiffComment, plan: &ReviewPlan, theme: &UsineTheme) -> El {
+    let call = ids::DIFF_DELETE_COMMENT.on(comment.id);
+    row_button("Delete", call, plan.can_delete(comment.id), theme)
 }
 
 /// Sends one comment, for the first time or again.
@@ -69,22 +65,25 @@ pub fn send_button(comment: &DiffComment, plan: &ReviewPlan, theme: &UsineTheme)
     row_button(label, call, plan.can_send(comment.id), theme)
 }
 
-/// Why a comment didn't go out, or can't.
-pub fn problem_text(comment: &DiffComment, plan: &ReviewPlan, theme: &UsineTheme) -> Option<El> {
-    let colors = &theme.colors;
-    let stopped = plan.problem(&comment.destination);
-    let (problem, tone) = match &comment.state {
-        CommentState::Unconfirmed => state_label(&comment.state, theme)?,
-        CommentState::Failed(error) => (stopped.unwrap_or(error), colors.run_failed),
-        CommentState::Pending => (stopped?, colors.run_failed),
-        CommentState::Sending | CommentState::Sent(_) => return None,
+/// What came of the last send of a comment if it failed, then why the comment can't go out now.
+pub fn problems(comment: &DiffComment, plan: &ReviewPlan, theme: &UsineTheme) -> Vec<El> {
+    let failed = theme.colors.run_failed;
+    let last_send = match &comment.state {
+        CommentState::Unconfirmed(_) => state_label(&comment.state, theme),
+        CommentState::Failed(error) => Some((&error[..], failed)),
+        CommentState::Pending => None,
+        CommentState::Sending | CommentState::Sent(_) => return Vec::new(),
     };
-    let problem = text(problem.to_owned())
-        .font(theme.kit.ty.small)
-        .color(tone)
-        .w_full()
-        .wrap_anywhere();
-    Some(problem)
+    let now = plan.problem(&comment.destination);
+    let now = now.map(|problem| (problem, failed));
+    let line = |(problem, tone): (&str, Color)| {
+        text(problem.to_owned())
+            .font(theme.kit.ty.small)
+            .color(tone)
+            .w_full()
+            .wrap_anywhere()
+    };
+    last_send.into_iter().chain(now).map(line).collect()
 }
 
 pub fn undo_button(theme: &UsineTheme) -> El {
@@ -129,7 +128,7 @@ pub fn state_label(state: &CommentState, theme: &UsineTheme) -> Option<(&'static
         CommentState::Pending => ("Pending", colors.text_muted),
         CommentState::Sending => ("Sending…", colors.run_active),
         CommentState::Failed(_) => ("Couldn't send", colors.run_failed),
-        CommentState::Unconfirmed => ("Couldn't confirm that this was sent", colors.warning),
+        CommentState::Unconfirmed(_) => ("Couldn't confirm that this was sent", colors.warning),
         CommentState::Sent(_) => return None,
     })
 }
@@ -139,7 +138,7 @@ pub(super) fn comment_row(comment: &DiffComment, plan: &ReviewPlan, theme: &Usin
         return sent_row(comment, theme);
     };
     // A row has no room for this label beside its text, so it stands under the text.
-    let doubt = comment.state == CommentState::Unconfirmed;
+    let doubt = matches!(comment.state, CommentState::Unconfirmed(_));
     let mut body = col().grow(1.0).min_w(0.0).py(8.0).gap(4.0).child(
         text(comment.text.clone())
             .font(theme.kit.ty.small_medium)
@@ -148,7 +147,7 @@ pub(super) fn comment_row(comment: &DiffComment, plan: &ReviewPlan, theme: &Usin
             .wrap_anywhere()
             .max_lines(MAX_LINES),
     );
-    body = body.children(problem_text(comment, plan, theme));
+    body = body.children(problems(comment, plan, theme));
     let mut end = first_line()
         .children((!doubt).then(|| tone_pill(label, tone, theme)))
         .child(destination_label(&comment.destination, theme));
@@ -157,7 +156,7 @@ pub(super) fn comment_row(comment: &DiffComment, plan: &ReviewPlan, theme: &Usin
             row()
                 .center_y()
                 .child(edit_button(comment, plan, theme))
-                .child(delete_button(comment, theme))
+                .child(delete_button(comment, plan, theme))
                 .child(send_button(comment, plan, theme)),
         );
     }

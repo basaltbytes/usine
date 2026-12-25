@@ -147,6 +147,34 @@ fn a_box_with_text_stays_and_one_without_adds_nothing() {
     assert_eq!(texts(&rt), ["Why sort?"]);
 }
 
+/// Catches a delete that takes along what the operator typed, which **Undo** doesn't bring back.
+#[test]
+fn a_comment_stays_while_the_box_holds_a_change_of_its_text() {
+    let (mut rt, _) = page(|s| {
+        comment(s, (REDUCER, 115, 115), supervisor(), "Original");
+    });
+    let edit = button(&rt, "edit", 0);
+    click(&mut rt, &edit);
+    type_text(&mut rt, " new text");
+    click(&mut rt, "review-show-comments");
+    let delete = listed(&rt, "delete", 0);
+    click(&mut rt, &delete);
+    let id = comments(&rt)[0].id;
+    rt.update(|s, tx| {
+        s.run_command(ids::DIFF_DELETE_COMMENT.on(id), tx);
+    });
+    assert_eq!(texts(&rt), ["Original"]);
+    assert_eq!(input_text(&rt), Some("Original new text"));
+
+    rt.state.show_comment_list(false);
+    settle(&mut rt);
+    click(&mut rt, "review-cancel");
+    click(&mut rt, &edit);
+    click(&mut rt, "review-show-comments");
+    click(&mut rt, &delete);
+    assert!(comments(&rt).is_empty() && input_text(&rt).is_none());
+}
+
 /// Catches a write to the disk for every key, and typed text that the disk gets too late.
 #[test]
 fn typed_text_is_saved_after_a_second_or_when_the_operator_leaves() {

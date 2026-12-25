@@ -5,7 +5,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover, ScrollBar
 use uuid::Uuid;
 
 use super::comments::{
-    delete_button, deleted_text, destination_label, edit_button, problem_text, send_button,
+    delete_button, deleted_text, destination_label, edit_button, problems, send_button,
     state_label, undo_button,
 };
 use super::review::comment_box;
@@ -60,8 +60,7 @@ fn send_all(
     theme: &UsineTheme,
 ) -> El {
     let going: Vec<_> = plan
-        .outgoing
-        .iter()
+        .messages()
         .map(|message| (&message.destination, message.comments.len()))
         .collect();
     let all = || comments.iter().map(|comment| (&comment.destination, 1));
@@ -258,7 +257,7 @@ fn list_row(comment: &DiffComment, outdated: bool, plan: &ReviewPlan, theme: &Us
         head = head.child(tone_pill("Outdated", theme.colors.warning, theme));
     }
     // This label is too long for a pill beside **Outdated**, so it stands under the text.
-    let says_below = outdated && comment.state == CommentState::Unconfirmed;
+    let says_below = outdated && matches!(comment.state, CommentState::Unconfirmed(_));
     if let Some((label, tone)) = state_label(&comment.state, theme)
         && comment.state != CommentState::Pending
         && !says_below
@@ -285,20 +284,21 @@ fn list_row(comment: &DiffComment, outdated: bool, plan: &ReviewPlan, theme: &Us
             .gap(8.0)
             .shrink_by(0.0)
             .child(edit_button(comment, plan, theme))
-            .child(delete_button(comment, theme))
+            .child(delete_button(comment, plan, theme))
     });
     if outdated {
         let key = format!("review-quote-{}", comment.id);
-        let problem = col()
+        let problems = col()
             .grow(1.0)
             .min_w(0.0)
-            .children(problem_text(comment, plan, theme));
+            .gap(2.0)
+            .children(problems(comment, plan, theme));
         let buttons = buttons.map(|row| row.child(send_button(comment, plan, theme)));
         let end = row()
             .w_full()
             .center_y()
             .gap(8.0)
-            .child(problem)
+            .child(problems)
             .children(buttons);
         return band(comment.id).child(
             main.child(whole_quote(&comment.quote, key, theme))

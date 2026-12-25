@@ -67,13 +67,22 @@ pub enum ApiError {
 
 impl ApiError {
     /// Whether the server can have acted on the request although it failed: the answer didn't
-    /// arrive, wasn't readable, or came from a proxy or a crash instead of the API.
+    /// arrive, wasn't readable, or is a server error that doesn't say otherwise. A proxy can answer
+    /// with one after the server took the request.
     pub(crate) fn leaves_request_in_doubt(&self) -> bool {
         match self {
             Self::Transport(error) => !(error.is_connect() || error.is_builder()),
             Self::Decode(_) => true,
-            Self::Http { status, code, .. } => *status >= 500 && code.is_none(),
+            Self::Http { status, code, .. } => {
+                *status >= 500 && !refused_unhandled(*status, code.as_deref())
+            }
             _ => false,
         }
     }
+}
+
+/// Whether the usine server refused a request before it did anything: while it starts, or because
+/// the part that the request needs doesn't run.
+fn refused_unhandled(status: u16, code: Option<&str>) -> bool {
+    status == 503 && matches!(code, Some("Starting" | "usine.unavailable"))
 }

@@ -8,15 +8,17 @@ use rune::Tx;
 use rune_kit::diff::DiffState;
 use usine_rune_core::api::types::FileChangesScope;
 use usine_rune_core::commands::AppCommand;
-pub use usine_rune_core::config::{CommentState, Destination, ReviewKey};
+pub use usine_rune_core::config::{Destination, ReviewKey};
 use usine_rune_core::config::{InstanceRef, ReviewComments, ReviewedTask, SavedConnection};
 use uuid::Uuid;
 
 use super::quote::{Quote, Selection};
 use super::send::Batch;
-use super::{Draft, DraftTarget};
+use super::{Draft, DraftTarget, SelectionProblem};
 use crate::state::AppState;
 use crate::ui::task_detail::diff::diff_file_key;
+
+pub type CommentState = usine_rune_core::config::CommentState<Quote>;
 
 #[derive(Clone, Debug)]
 pub struct DiffComment {
@@ -57,16 +59,6 @@ impl DiffComment {
     pub(super) fn waits(&self) -> bool {
         matches!(self.state, CommentState::Pending | CommentState::Failed(_))
     }
-
-    /// Whether the quote has to stay as the server got it, so that the comment can be found in the
-    /// supervisor's conversation. `loaded` says that the conversation was read since.
-    pub(super) fn in_doubt(&self, loaded: bool) -> bool {
-        match self.state {
-            CommentState::Sending => true,
-            CommentState::Unconfirmed => self.destination == Destination::Supervisor && !loaded,
-            _ => false,
-        }
-    }
 }
 
 /// The comments on one pull request of a task, in the order the operator added them.
@@ -95,23 +87,27 @@ impl PullComments {
         }
     }
 
-    /// Moves the comments to where their lines are in `diff`, whose head commit is `head`. A line
-    /// sent to a run goes when the `whole` pull request no longer has its lines. Returns whether
-    /// anything changed.
-    fn follow(&mut self, diff: &DiffState, head: &str, whole: bool, loaded: bool) -> bool {
+    /// Moves the comments to where their lines are in `diff`, whose head commit is `head`, except
+    /// those on their way, which keep the quote that the message has. A line sent to a run goes when
+    /// the `whole` pull request no longer has its lines. Returns whether anything changed.
+    fn follow(&mut self, diff: &DiffState, head: &str, whole: bool) -> bool {
         let now = rune::time::system_now();
         let mut changed = false;
+        let before = self.comments.len();
         self.comments.retain_mut(|comment| {
-            if comment.in_doubt(loaded) {
+            if comment.state == CommentState::Sending {
                 return true;
             }
             let before = comment.quote.clone();
             let found = comment.quote.follow(diff, head);
             changed |= comment.quote != before;
-            let keep = !comment.is_sent() || (comment.state.fresh(now) && (found || !whole));
-            changed |= !keep;
-            keep
+            !comment.is_sent() || (comment.state.fresh(now) && (found || !whole))
         });
+        let dropped = before - self.comments.len();
+        if dropped > 0 {
+            changed = true;
+            tracing::info!(dropped, "Dropped lines sent to runs that are old or gone");
+        }
         if let Some((_, comment)) = &mut self.deleted {
             comment.quote.follow(diff, head);
         }
@@ -233,9 +229,17 @@ impl AppState {
         }
     }
 
+    /// Saves the comments of every review. The file on disk stays as it is if one of them can't be
+    /// saved.
     pub fn save_comments(&mut self) {
         self.diff_comments.typed = Typed::Saved;
-        self.send(AppCommand::SaveReviewComments(self.diff_comments.saved()));
+        match self.diff_comments.saved() {
+            Ok(saved) => self.send(AppCommand::SaveReviewComments(saved)),
+            Err(error) => {
+                tracing::error!(%error, "Can't save the comments on diff lines");
+                self.comments_saved(Err(error.to_string()));
+            }
+        }
     }
 
     /// Notes that the text of the open box changed, for [`Self::poll_comments`].
@@ -302,6 +306,7 @@ impl AppState {
             saved.id == connection || saved.instance().as_ref() == Some(&instance)
         };
         if self.connections.iter().any(leads_there) {
+            tracing::info!(%connection, "Kept the comments of a connection: one still leads there");
             return;
         }
         let reviews = &mut self.diff_comments.reviews;
@@ -329,10 +334,9 @@ impl AppState {
             return;
         };
         let mut review = key.and_then(|key| self.diff_comments.reviews.get_mut(&key));
-        let loaded = task.review.is_ready();
         let changed = review
             .as_mut()
-            .is_some_and(|review| review.follow(diff, &head, whole, loaded));
+            .is_some_and(|review| review.follow(diff, &head, whole));
         task.review.annotate(pull, review.as_deref(), diff);
         if changed {
             self.save_comments();
@@ -371,14 +375,7 @@ impl AppState {
             Some(Quote::selected(shown.diff, range.file, lines, head))
         });
         let review = self.diff_comments.reviews.entry(key).or_default();
-        let there = review.box_range().cloned();
-        let elsewhere = selected.filter(|lines| {
-            let range = match lines {
-                Ok(quote) => &quote.range,
-                Err(problem) => &problem.range,
-            };
-            there.as_ref() != Some(range)
-        });
+        let elsewhere = selected.filter(|lines| !review.box_is_on(lines));
         match (elsewhere, &mut review.draft) {
             (None, Some(draft)) => draft.destination = destination,
             (None, None) => return false,
@@ -402,17 +399,18 @@ impl AppState {
         true
     }
 
-    /// Selects the lines of the open box, or none while the diff doesn't have them, so that
+    /// Selects the lines of the open box, or none while the diff doesn't show the box, so that
     /// [`Self::open_comment_box`] leaves it in its place.
     pub fn select_box_lines(&mut self) {
         let Some(key) = self.pull_on_screen() else {
             return;
         };
         let review = self.diff_comments.reviews.get(&key);
-        let range = review.and_then(PullComments::box_range);
         if let Some(task) = &mut self.active_task
             && let Some(diff) = task.pr_diff_states.get_mut(&key.pull)
         {
+            let shown = review.filter(|review| !review.box_is_displaced(diff));
+            let range = shown.and_then(PullComments::box_range);
             let file = |range: &Selection| Some(range.lines_in(diff.file_index(&range.path)?));
             let lines = range.and_then(file);
             diff.set_selection(lines);
@@ -461,7 +459,8 @@ impl AppState {
         self.comments_on_screen().is_some_and(PullComments::can_add)
     }
 
-    /// Adds the comment of the open box, or saves the one that it edits.
+    /// Adds the comment of the open box, or saves the one that it edits. An edit that changes
+    /// nothing leaves the state of the comment, so that one in doubt still waits for **Retry**.
     pub fn add_comment(&mut self) -> bool {
         let Some(review) = self.review_mut().filter(|review| review.can_add()) else {
             return false;
@@ -478,7 +477,9 @@ impl AppState {
             }
             DraftTarget::Lines(Err(_)) => {}
             DraftTarget::Comment(id) => {
-                if let Some(comment) = review.get_mut(id) {
+                if let Some(comment) = review.get_mut(id)
+                    && (comment.text != text || comment.destination != draft.destination)
+                {
                     text.clone_into(&mut comment.text);
                     comment.destination = draft.destination;
                     comment.state = CommentState::Pending;
@@ -511,14 +512,17 @@ impl AppState {
             && self.cancel_comment()
     }
 
-    /// Deletes a comment and keeps it for [`Self::undo_delete`], or takes away a sent line.
+    /// Deletes a comment and keeps it for [`Self::undo_delete`], or takes away a sent line. A
+    /// comment stays while the box holds a change of its text, which an undo wouldn't bring back.
     pub fn delete_comment(&mut self, id: Uuid) -> bool {
         let Some(review) = self.review_mut() else {
             return false;
         };
+        let changed = review.changed_comment() == Some(id);
         let deletes =
             |comment: &DiffComment| comment.id == id && (comment.is_open() || comment.is_sent());
-        let Some(index) = review.comments.iter().position(deletes) else {
+        let index = review.comments.iter().position(deletes);
+        let Some(index) = index.filter(|_| !changed) else {
             return false;
         };
         if review.edited().is_some_and(|comment| comment.id == id) {
@@ -664,6 +668,28 @@ impl PullComments {
         })
     }
 
+    /// Whether the open box is for `lines`, with the same text. Other lines can get their numbers.
+    fn box_is_on(&self, lines: &Result<Quote, SelectionProblem>) -> bool {
+        let quote = match (self.draft.as_ref().map(|draft| &draft.target), lines) {
+            (Some(DraftTarget::Lines(Ok(quote))), Ok(_)) => Some(quote),
+            (Some(DraftTarget::Comment(id)), Ok(_)) => self.get(*id).map(|comment| &comment.quote),
+            (Some(DraftTarget::Lines(Err(old))), Err(new)) => {
+                return old.range == new.range && old.problem == new.problem;
+            }
+            _ => None,
+        };
+        let (Some(old), Ok(new)) = (quote, lines) else {
+            return false;
+        };
+        old.range == new.range && old.text == new.text
+    }
+
+    /// The comment whose text the open box changes.
+    pub(super) fn changed_comment(&self) -> Option<Uuid> {
+        let edited = self.edited().filter(|_| !self.box_is_unchanged())?;
+        Some(edited.id)
+    }
+
     /// Whether the diff has no line to show the open box under. The list shows it then.
     pub fn box_is_displaced(&self, diff: &DiffState) -> bool {
         let quote = match self.draft.as_ref().map(|draft| &draft.target) {
@@ -681,7 +707,7 @@ impl PullComments {
         quote.and_then(|quote| quote.file_in(diff)).is_none()
     }
 
-    /// Drops the comments that `arrived`. A box that edits one of them keeps text that isn't in it
+    /// Drops the comments that `arrived` in the supervisor's conversation. A box that edits one of them keeps text that isn't in it
     /// for a new comment on the same lines.
     pub(super) fn drop_arrived(&mut self, arrived: impl Fn(&DiffComment) -> bool) -> bool {
         let edited = self.edited().filter(|comment| arrived(comment));
@@ -694,14 +720,18 @@ impl PullComments {
         }
         let before = self.comments.len();
         self.comments.retain(|comment| !arrived(comment));
-        self.comments.len() != before
+        let confirmed = before - self.comments.len();
+        if confirmed > 0 {
+            tracing::info!(confirmed, "Dropped comments that the supervisor has");
+        }
+        confirmed > 0
     }
 
     /// Whether a box is open that loses no text when it closes.
     pub(super) fn box_is_unchanged(&self) -> bool {
         self.draft.as_ref().is_some_and(|draft| {
-            let text = &draft.input.text;
-            text.trim().is_empty() || self.edited().is_some_and(|comment| comment.text == *text)
+            let text = draft.input.text.trim();
+            text.is_empty() || self.edited().is_some_and(|comment| comment.text == text)
         })
     }
 

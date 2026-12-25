@@ -4,6 +4,11 @@ use super::*;
 
 const IN_DOUBT: &str = "Couldn't confirm that this was sent";
 
+/// A message with comments that the app doesn't know the fate of.
+fn in_doubt(comment: &DiffComment) -> bool {
+    matches!(comment.state, CommentState::Unconfirmed(_))
+}
+
 /// Answers a message with comments.
 fn answer(rt: &mut Runtime<AppState>, request: u64, outcome: ReviewOutcome) {
     apply(rt, BackendEvent::TaskReviewSent { request, outcome });
@@ -72,6 +77,35 @@ fn a_send_leaves_out_deleted_comments_and_the_one_under_edit() {
     assert_eq!(bodies.len(), 1);
     assert!(bodies[0].ends_with("\n\nKept") && !bodies[0].contains("ed\n"));
     assert_eq!(input_text(&rt), Some("Edited"));
+    assert!(rt.find("diff-undo-delete").is_none());
+    rt.update(|s, tx| {
+        s.run_command(ids::DIFF_UNDO_DELETE, tx);
+    });
+    assert_eq!(texts(&rt), ["Edited", "Kept"]);
+}
+
+/// Catches a crash after the message went out that leaves the comment waiting on disk, so that the
+/// app sends it again.
+#[test]
+fn the_disk_knows_that_a_comment_is_on_its_way_before_the_server_does() {
+    let (mut rt, mut rx) = page_in_conversation(|s| {
+        comment(s, (REDUCER, 115, 115), supervisor(), "Why sort?");
+    });
+    click(&mut rt, "review-send");
+    let commands: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    let message = commands
+        .iter()
+        .position(|command| matches!(command, AppCommand::SendConversationMessage { .. }));
+    let mut saves = commands[..message.unwrap()].iter().filter_map(|command| {
+        let AppCommand::SaveReviewComments(saved) = command else {
+            return None;
+        };
+        Some(saved.0[0].comments[0].state.clone())
+    });
+    assert_eq!(
+        saves.next_back(),
+        Some(usine_rune_core::config::CommentState::Sending)
+    );
 }
 
 /// Catches two messages on their way to the same reader, which can arrive out of order, and a
@@ -87,9 +121,14 @@ fn each_reader_gets_one_message_at_a_time() {
     comment(&mut rt.state, (REDUCER, 117, 117), run_144(), "Third");
     settle(&mut rt);
     press_send(&mut rt);
+    click(&mut rt, "review-send");
     let second = button(&rt, "send", 1);
     click(&mut rt, &second);
+    click(&mut rt, "df1.n6/gutter/plus");
+    type_text(&mut rt, "Sixth");
+    press(&mut rt, Key::Enter, true);
     assert_eq!(messages(&mut rx), []);
+    assert_eq!(texts(&rt), ["First", "Second", "Third", "Sixth"]);
 
     add_neighbour(&mut rt);
     switch_to(&mut rt, 189);
@@ -100,6 +139,7 @@ fn each_reader_gets_one_message_at_a_time() {
         assert!(rt.state.add_comment());
     }
     settle(&mut rt);
+    assert!(shows(&rt, "Send to implement #142 (1)"));
     click(&mut rt, "review-send");
     let [(false, _, body)] = &messages(&mut rx)[..] else {
         panic!("expected one message, to the run")
@@ -157,13 +197,8 @@ fn an_answer_settles_its_own_message_and_a_row_waits_for_its_note() {
 /// Catches a failure that nobody sees because the operator went to another tab.
 #[test]
 fn a_failure_after_the_operator_left_the_page_shows_a_toast() {
-    for (outcome, state) in [
-        (
-            ReviewOutcome::Refused("Denied".into()),
-            CommentState::Failed("Denied".into()),
-        ),
-        (lost(), CommentState::Unconfirmed),
-    ] {
+    let denied = ReviewOutcome::Refused("Denied".into());
+    for (outcome, refused) in [(denied, true), (lost(), false)] {
         let (mut rt, mut rx) = page_in_conversation(|s| {
             comment(s, (REDUCER, 115, 115), supervisor(), "Why sort?");
         });
@@ -173,7 +208,12 @@ fn a_failure_after_the_operator_left_the_page_shows_a_toast() {
         answer(&mut rt, request, outcome);
         assert_eq!(rt.state.toast_count(), 1);
         click(&mut rt, "task-tab-files");
-        assert_eq!(comments(&rt)[0].state, state);
+        let comment = &comments(&rt)[0];
+        if refused {
+            assert_eq!(comment.state, CommentState::Failed("Denied".into()));
+        } else {
+            assert!(in_doubt(comment));
+        }
     }
 }
 
@@ -206,6 +246,77 @@ fn after_a_lost_answer_only_the_operator_sends_a_comment_again() {
     assert_eq!(messages(&mut rx)[0].2, going[0].2);
 }
 
+/// Catches an edit that changes nothing but makes a comment in doubt go out again in bulk.
+#[test]
+fn saving_an_edit_without_a_change_leaves_a_comment_in_doubt() {
+    for sends in [false, true] {
+        let (mut rt, mut rx) = page_in_conversation(|s| {
+            comment(s, (REDUCER, 115, 115), supervisor(), "Why sort?");
+        });
+        click(&mut rt, "review-send");
+        let request = messages(&mut rx)[0].1;
+        answer(&mut rt, request, lost());
+        let edit = button(&rt, "edit", 0);
+        for typed in ["", " "] {
+            click(&mut rt, &edit);
+            type_text(&mut rt, typed);
+            press(&mut rt, Key::Enter, sends);
+            press_send(&mut rt);
+            assert_eq!(messages(&mut rx), []);
+            assert!(in_doubt(&comments(&rt)[0]) && input_text(&rt).is_none());
+        }
+        click(&mut rt, &edit);
+        type_text(&mut rt, " Really?");
+        press(&mut rt, Key::Enter, sends);
+        press_send(&mut rt);
+        let [(true, _, body)] = &messages(&mut rx)[..] else {
+            panic!("expected the changed comment")
+        };
+        assert!(body.ends_with("Why sort? Really?"));
+    }
+}
+
+/// Catches a comment that goes because the conversation has the same words, although it still waits
+/// or was for a run.
+#[test]
+fn a_note_confirms_no_comment_that_waits_or_that_a_run_got() {
+    let (mut rt, mut rx) = page_in_conversation(|s| {
+        comment(s, (REDUCER, 117, 117), run_144(), "Faster?");
+    });
+    click(&mut rt, "review-send");
+    let (_, request, body) = messages(&mut rx).remove(0);
+    answer(&mut rt, request, lost());
+    comment(&mut rt.state, (REDUCER, 117, 117), supervisor(), "Faster?");
+    load_review(&mut rt, 0, Some(conversation(&body)));
+    assert!(rt.find("review-note-1-0").is_some());
+    assert_eq!(texts(&rt), ["Faster?", "Faster?"]);
+}
+
+/// Catches a comment that no later read of the conversation confirms, because a push moved its
+/// lines after the message went out.
+#[test]
+fn a_comment_that_moved_goes_once_the_conversation_has_the_original() {
+    let (mut rt, mut rx) = page_in_conversation(|s| {
+        comment(s, (REDUCER, 117, 117), supervisor(), "Faster?");
+    });
+    click(&mut rt, "review-send");
+    let (_, request, body) = messages(&mut rx).remove(0);
+    answer(&mut rt, request, lost());
+    let request = lookup(&mut rx).unwrap();
+    load_review(&mut rt, request, Some(conversation("Something else")));
+    push(&mut rt.state, add_line);
+    let written = rt.state.diff_comments.saved().unwrap();
+    assert_eq!(comments(&rt)[0].quote.range.from, 118);
+
+    let (mut restarted, _) = restarted(Some(written));
+    push(&mut restarted.state, add_line);
+    for (rt, request) in [(&mut rt, request), (&mut restarted, 0)] {
+        assert_eq!(texts(rt), ["Faster?"]);
+        load_review(rt, request, Some(conversation(&body)));
+        assert!(comments(rt).is_empty());
+    }
+}
+
 /// Catches a comment in doubt that goes because the conversation has a similar one, and one that
 /// stays because its lines moved while the message was on its way.
 #[test]
@@ -221,7 +332,7 @@ fn only_its_own_note_confirms_a_comment() {
         settle(&mut rt);
         answer(&mut rt, request, lost());
         let request = lookup(&mut rx).unwrap();
-        assert_eq!(comments(&rt)[0].quote.range.from, 117);
+        assert_eq!(comments(&rt)[0].quote.range.from, 118);
         load_review(&mut rt, request, Some(held(&body)));
         comments(&rt).len()
     }

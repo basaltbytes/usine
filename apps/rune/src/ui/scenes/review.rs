@@ -5,9 +5,10 @@ use usine_rune_core::api::types::{
     AuthMember, ConversationMessageView, ConversationRecord, ConversationStatusView,
     ConversationView, FilePatchView, TurnView,
 };
-use usine_rune_core::config::{CommentState, Destination};
+use usine_rune_core::config::Destination;
 
 use super::{AppState, detail::files_at, sample_run_summary};
+use crate::state::review::comments::CommentState;
 
 const HEAD: &str = "a91f4c82d1b20e31";
 
@@ -37,11 +38,15 @@ fn run_144() -> Destination {
     }
 }
 
-/// The loaded diff, a member who signed in, a supervisor that is ready, and a run that works on
-/// the task.
+/// [`files_before_session`] with a member who signed in.
 pub(crate) fn files(state: &mut AppState) {
-    files_at(state, HEAD);
+    files_before_session(state);
     state.identify_author(Some(MEMBER));
+}
+
+/// The loaded diff, a supervisor that is ready, and a run that works on the task.
+pub(crate) fn files_before_session(state: &mut AppState) {
+    files_at(state, HEAD);
     state.conversation_status = Some(ConversationStatusView {
         state: "ready".into(),
         reason: None,

@@ -43,14 +43,16 @@ pub fn normalize_origin(origin: &str) -> String {
     origin.trim().trim_end_matches('/').to_owned()
 }
 
-/// Returns whether two URLs name the same server: scheme, host, and port, where a missing port is
-/// the default one of the scheme. A text that is not such a URL names no server.
+/// The server that a URL names: scheme, host, and port, where a missing port is the default one of
+/// the scheme. A text that is not such a URL names no server.
+pub(super) fn server_origin(url: &str) -> Option<Origin> {
+    let url = Url::parse(url.trim()).ok()?;
+    Some(url.origin()).filter(Origin::is_tuple)
+}
+
+/// Returns whether two URLs name the same server.
 pub(crate) fn same_origin(a: &str, b: &str) -> bool {
-    let origin = |raw: &str| {
-        let url = Url::parse(raw.trim()).ok()?;
-        Some(url.origin()).filter(Origin::is_tuple)
-    };
-    origin(a).is_some_and(|a| origin(b) == Some(a))
+    server_origin(a).is_some_and(|a| server_origin(b) == Some(a))
 }
 
 impl SavedConnection {

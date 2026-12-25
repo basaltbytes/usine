@@ -3,11 +3,11 @@
 use rune::TextEdit;
 use rune_kit::diff::Side;
 use usine_rune_core::config::{
-    DiffSide, InvalidQuote, ReviewComments, SavedComment, SavedDraft, SavedLines, SavedQuote,
-    SavedReview, SavedTarget,
+    self, DiffSide, InvalidQuote, ReviewComments, ReviewKey, SavedComment, SavedDraft, SavedLines,
+    SavedQuote, SavedReview, SavedTarget,
 };
 
-use super::comments::{DiffComment, DiffComments, PullComments};
+use super::comments::{CommentState, DiffComment, DiffComments, PullComments};
 use super::quote::{Quote, Selection};
 use super::{Draft, DraftTarget, SelectionProblem};
 
@@ -45,13 +45,35 @@ fn load_quote(saved: &SavedQuote, pull: u64) -> Quote {
     }
 }
 
+fn save_state(state: &CommentState) -> Result<config::CommentState, InvalidQuote> {
+    Ok(match state {
+        CommentState::Pending => config::CommentState::Pending,
+        CommentState::Sending => config::CommentState::Sending,
+        CommentState::Failed(error) => config::CommentState::Failed(error.clone()),
+        CommentState::Unconfirmed(sent) => config::CommentState::Unconfirmed(save_quote(sent)?),
+        CommentState::Sent(at) => config::CommentState::Sent(*at),
+    })
+}
+
+fn load_state(state: config::CommentState, pull: u64) -> CommentState {
+    match state {
+        config::CommentState::Pending => CommentState::Pending,
+        config::CommentState::Sending => CommentState::Sending,
+        config::CommentState::Failed(error) => CommentState::Failed(error),
+        config::CommentState::Unconfirmed(sent) => {
+            CommentState::Unconfirmed(load_quote(&sent, pull))
+        }
+        config::CommentState::Sent(at) => CommentState::Sent(at),
+    }
+}
+
 fn save_comment(comment: &DiffComment) -> Result<SavedComment, InvalidQuote> {
     Ok(SavedComment {
         id: comment.id,
         destination: comment.destination.clone(),
         quote: save_quote(&comment.quote)?,
         text: comment.text.clone(),
-        state: comment.state.clone(),
+        state: save_state(&comment.state)?,
     })
 }
 
@@ -85,12 +107,15 @@ fn load_draft(saved: SavedDraft, pull: u64) -> Draft {
     }
 }
 
-/// A quote comes from the diff, so it's always valid. One that isn't would make the whole file
-/// unreadable at the next start.
-fn valid<T>(saved: Result<T, InvalidQuote>) -> Option<T> {
-    saved
-        .inspect_err(|error| tracing::error!(%error, "Can't save a comment on diff lines"))
-        .ok()
+fn save_review(key: &ReviewKey, review: &PullComments) -> Result<SavedReview, InvalidQuote> {
+    let comments = review.comments.iter().map(save_comment);
+    let draft = review.draft.as_ref();
+    let typed = draft.filter(|draft| !draft.input.text.trim().is_empty());
+    Ok(SavedReview {
+        key: key.clone(),
+        comments: comments.collect::<Result<_, _>>()?,
+        draft: typed.map(save_draft).transpose()?,
+    })
 }
 
 impl DiffComments {
@@ -102,7 +127,7 @@ impl DiffComments {
                 destination: saved.destination,
                 quote: load_quote(&saved.quote, pull),
                 text: saved.text,
-                state: saved.state,
+                state: load_state(saved.state, pull),
             });
             let review = PullComments {
                 comments: comments.collect(),
@@ -114,21 +139,13 @@ impl DiffComments {
         self.reviews = saved.0.into_iter().map(review).collect();
     }
 
-    pub fn saved(&self) -> ReviewComments {
-        let reviews = self.reviews.iter().map(|(key, review)| {
-            let comments = review.comments.iter().map(save_comment);
-            let draft = review.draft.as_ref();
-            let typed = draft.filter(|draft| !draft.input.text.trim().is_empty());
-            SavedReview {
-                key: key.clone(),
-                comments: comments.filter_map(valid).collect(),
-                draft: typed.map(save_draft).and_then(valid),
-            }
-        });
-        ReviewComments(
-            reviews
-                .filter(|review| !review.comments.is_empty() || review.draft.is_some())
-                .collect(),
-        )
+    /// What the disk keeps. Fails if a quote isn't valid, because the file could then not load, and
+    /// a file without it would lose what the operator typed.
+    pub fn saved(&self) -> Result<ReviewComments, InvalidQuote> {
+        let reviews = self.reviews.iter();
+        let reviews = reviews.map(|(key, review)| save_review(key, review));
+        let mut reviews = reviews.collect::<Result<Vec<_>, _>>()?;
+        reviews.retain(|review| !review.comments.is_empty() || review.draft.is_some());
+        Ok(ReviewComments(reviews))
     }
 }

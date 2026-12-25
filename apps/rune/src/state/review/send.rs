@@ -4,11 +4,11 @@ use usine_rune_core::api::types::{ConversationView, InterventionTarget};
 use usine_rune_core::commands::{
     AppCommand, ConversationCreateOrigin, InterveneKind, ReviewOutcome, TaskKey,
 };
-use usine_rune_core::config::{CommentState, Destination, ReviewKey};
+use usine_rune_core::config::{Destination, ReviewKey};
 use uuid::Uuid;
 
-use super::Lookup;
-use super::comments::DiffComment;
+use super::comments::{CommentState, DiffComment};
+use super::{Lookup, Quote};
 use crate::state::{AppState, TaskTab};
 
 const DISCONNECTED: &str = "The desktop app is disconnected.";
@@ -20,6 +20,11 @@ enum Phase {
     Sent,
     /// The server has it. The rows wait for the notes that replace them.
     Accepted,
+}
+
+/// The state of a comment whose message can have arrived, with this quote.
+fn unconfirmed(quote: &Quote) -> CommentState {
+    CommentState::Unconfirmed(quote.clone())
 }
 
 /// The comments of one message on its way.
@@ -53,9 +58,9 @@ impl Batch {
 
 impl AppState {
     pub fn send_comments(&mut self) -> bool {
-        let messages = self.review_plan().into_messages();
+        let plan = self.review_plan();
+        let messages = plan.messages().cloned();
         let messages: Vec<_> = messages
-            .into_iter()
             .map(|message| (message.destination, message.comments))
             .collect();
         let sends = !messages.is_empty();
@@ -200,11 +205,11 @@ impl AppState {
                 if to_supervisor && shown {
                     self.load_task_review();
                 }
-                self.finish_batch(&batch, Some(&CommentState::Unconfirmed));
+                self.finish_batch(&batch, Some(&unconfirmed));
             }
             ReviewOutcome::Accepted if !to_supervisor => {
-                let sent = CommentState::Sent(rune::time::system_now());
-                self.finish_batch(&batch, Some(&sent));
+                let now = rune::time::system_now();
+                self.finish_batch(&batch, Some(&|_| CommentState::Sent(now)));
             }
             ReviewOutcome::Accepted if shown => {
                 let phase = Phase::Accepted;
@@ -237,7 +242,8 @@ impl AppState {
         if !on_page {
             self.push_toast(format!("Couldn't send your comments: {error}"), true);
         }
-        self.finish_batch(batch, Some(&CommentState::Failed(error.to_owned())));
+        let failed = |_: &Quote| CommentState::Failed(error.to_owned());
+        self.finish_batch(batch, Some(&failed));
     }
 
     fn shows_files_of(&self, key: &TaskKey) -> bool {
@@ -246,15 +252,15 @@ impl AppState {
             .is_some_and(|task| task.key == *key && task.active_tab == Some(TaskTab::Files))
     }
 
-    /// Gives the comments of a batch their state, or drops those that the supervisor's
-    /// conversation holds.
-    fn finish_batch(&mut self, batch: &Batch, state: Option<&CommentState>) {
+    /// Gives the comments of a batch the state that `state` makes of the quote in the message, or
+    /// drops those that the supervisor's conversation holds.
+    fn finish_batch(&mut self, batch: &Batch, state: Option<&dyn Fn(&Quote) -> CommentState>) {
         if let Some(review) = self.diff_comments.reviews.get_mut(&batch.key) {
             match state {
                 Some(state) => {
                     for comment in &mut review.comments {
                         if batch.comments.contains(&comment.id) {
-                            comment.state = state.clone();
+                            comment.state = state(&comment.quote);
                         }
                     }
                 }
@@ -303,11 +309,13 @@ impl AppState {
         };
         let notes = &state.review.notes;
         let arrived = |comment: &DiffComment| {
-            comment.state == CommentState::Unconfirmed
-                && comment.destination == Destination::Supervisor
+            let CommentState::Unconfirmed(sent) = &comment.state else {
+                return false;
+            };
+            comment.destination == Destination::Supervisor
                 && notes.iter().any(|note| {
                     note.author == task.member
-                        && note.quote.same_as(&comment.quote)
+                        && note.quote.same_as(sent)
                         && note.question == comment.text
                 })
         };
@@ -323,11 +331,10 @@ impl AppState {
     /// The connection closed: what the server didn't answer is in doubt.
     pub(in crate::state) fn interrupt_comments(&mut self) {
         for batch in std::mem::take(&mut self.diff_comments.batches) {
-            let state = match batch.phase {
-                Phase::Accepted => None,
-                Phase::Lookup | Phase::Sent => Some(CommentState::Unconfirmed),
-            };
-            self.finish_batch(&batch, state.as_ref());
+            match batch.phase {
+                Phase::Accepted => self.finish_batch(&batch, None),
+                Phase::Lookup | Phase::Sent => self.finish_batch(&batch, Some(&unconfirmed)),
+            }
         }
     }
 

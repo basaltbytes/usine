@@ -9,9 +9,9 @@ use std::time::{Duration, SystemTime};
 use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 use tracing::info;
-use url::Url;
 use uuid::Uuid;
 
+use super::connections::server_origin;
 use super::{ConfigError, atomic_write};
 
 const MAX_SENT_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -36,10 +36,7 @@ impl InstanceRef {
 
     /// `None` for a text that isn't the URL of a server.
     pub fn remote(url: &str) -> Option<Self> {
-        let origin = Url::parse(url.trim()).ok()?.origin();
-        origin
-            .is_tuple()
-            .then(|| Self(origin.ascii_serialization()))
+        server_origin(url).map(|origin| Self(origin.ascii_serialization()))
     }
 }
 
@@ -74,18 +71,20 @@ pub enum Destination {
     },
 }
 
+/// `Q` is how a quote is kept: on disk or in the app.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum CommentState {
+pub enum CommentState<Q = SavedQuote> {
     Pending,
     Sending,
     Failed(String),
-    /// The server can have it: its answer didn't arrive.
-    Unconfirmed,
+    /// The server can have it, with this quote: its answer didn't arrive. The comment itself moves
+    /// on with its lines.
+    Unconfirmed(Q),
     /// A run received it. The supervisor's conversation holds the ones that the supervisor received.
     Sent(SystemTime),
 }
 
-impl CommentState {
+impl<Q> CommentState<Q> {
     /// Whether it still belongs on screen at `now`.
     pub fn fresh(&self, now: SystemTime) -> bool {
         match self {
@@ -243,15 +242,43 @@ fn not_blank<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Er
     Ok(text)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RawComment {
+    id: Uuid,
+    destination: Destination,
+    quote: SavedQuote,
+    #[serde(deserialize_with = "not_blank")]
+    text: String,
+    state: CommentState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "RawComment")]
 pub struct SavedComment {
     pub id: Uuid,
     pub destination: Destination,
     pub quote: SavedQuote,
-    #[serde(deserialize_with = "not_blank")]
     pub text: String,
     pub state: CommentState,
+}
+
+impl TryFrom<RawComment> for SavedComment {
+    type Error = InvalidReview;
+
+    fn try_from(raw: RawComment) -> Result<Self, InvalidReview> {
+        let sent = matches!(raw.state, CommentState::Sent(_));
+        if sent && raw.destination == Destination::Supervisor {
+            return Err(InvalidReview::SentToSupervisor(raw.id));
+        }
+        Ok(Self {
+            id: raw.id,
+            destination: raw.destination,
+            quote: raw.quote,
+            text: raw.text,
+            state: raw.state,
+        })
+    }
 }
 
 /// Why the selected lines can't have a comment.
@@ -286,11 +313,15 @@ pub struct SavedDraft {
 }
 
 #[derive(Debug, Error)]
-enum InvalidReview {
+pub enum InvalidReview {
     #[error("two comments have the ID {0}")]
     Twice(Uuid),
-    #[error("the open box edits the comment {0}, which doesn't exist")]
+    #[error("the open box edits the comment {0}, which doesn't exist or went out")]
     NoComment(Uuid),
+    #[error("the comment {0} is a line sent to a run, but it's for the supervisor")]
+    SentToSupervisor(Uuid),
+    #[error("the comments on pull request {0} of a task are there twice")]
+    SamePull(u64),
 }
 
 #[derive(Deserialize)]
@@ -320,7 +351,11 @@ impl TryFrom<RawReview> for SavedReview {
             }
         }
         if let Some(SavedTarget::Comment(id)) = raw.draft.as_ref().map(|draft| &draft.target)
-            && !ids.contains(id)
+            && !raw.comments.iter().any(|comment| {
+                let went_out =
+                    matches!(comment.state, CommentState::Sending | CommentState::Sent(_));
+                comment.id == *id && !went_out
+            })
         {
             return Err(InvalidReview::NoComment(*id));
         }
@@ -333,7 +368,22 @@ impl TryFrom<RawReview> for SavedReview {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<SavedReview>")]
 pub struct ReviewComments(pub Vec<SavedReview>);
+
+impl TryFrom<Vec<SavedReview>> for ReviewComments {
+    type Error = InvalidReview;
+
+    fn try_from(reviews: Vec<SavedReview>) -> Result<Self, InvalidReview> {
+        let mut keys = HashSet::new();
+        for SavedReview { key, .. } in &reviews {
+            if !keys.insert(key) {
+                return Err(InvalidReview::SamePull(key.pull));
+            }
+        }
+        Ok(Self(reviews))
+    }
+}
 
 /// The file of the comments.
 pub(crate) struct ReviewCommentsFile {
@@ -376,7 +426,7 @@ impl ReviewCommentsFile {
             expired += before - review.comments.len();
             for comment in &mut review.comments {
                 if comment.state == CommentState::Sending {
-                    comment.state = CommentState::Unconfirmed;
+                    comment.state = CommentState::Unconfirmed(comment.quote.clone());
                     unconfirmed += 1;
                 }
             }
@@ -487,7 +537,7 @@ mod tests {
         let before = saved(vec![pending.clone(), sending.clone()], Some(draft.clone()));
         save(&dir, &before);
         let unconfirmed = SavedComment {
-            state: CommentState::Unconfirmed,
+            state: CommentState::Unconfirmed(sending.quote.clone()),
             ..sending
         };
         assert_eq!(
@@ -568,9 +618,22 @@ mod tests {
         let valid = serde_json::to_value(valid).unwrap();
         let reads = |file: &Value| serde_json::from_value::<ReviewComments>(file.clone()).is_ok();
         assert!(reads(&valid));
-        let changes: [(&str, Value); 10] = [
+        let once = &valid[0]["comments"][0];
+        let twice = json!([once, once]);
+        let mut sent = valid[0].clone();
+        sent["comments"][0]["state"] = json!(CommentState::<SavedQuote>::Sent(SystemTime::now()));
+        assert!(reads(&json!([sent])));
+        let mut to_supervisor = sent.clone();
+        to_supervisor["comments"][0]["destination"] = json!("Supervisor");
+        sent["draft"]["target"] = json!({"Comment": sent["comments"][0]["id"]});
+        let line_zero = json!({"path": "a", "side": "New", "from": 0, "to": 1});
+        let changes: [(&str, Value); 14] = [
+            ("", json!([valid[0], valid[0]])),
+            ("/0", to_supervisor),
+            ("/0", sent),
+            ("/0/comments", twice),
             ("/0/comments/0/quote/lines/from", json!(14)),
-            ("/0/comments/0/quote/lines/from", json!(0)),
+            ("/0/comments/0/quote/lines", line_zero),
             ("/0/comments/0/quote/lines/to", json!(14)),
             ("/0/comments/0/quote/lines/path", json!("")),
             ("/0/comments/0/quote/commit", json!("")),

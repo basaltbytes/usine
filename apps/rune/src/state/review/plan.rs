@@ -4,7 +4,7 @@ use usine_rune_core::config::Destination;
 use uuid::Uuid;
 
 use super::DraftTarget;
-use super::comments::{DiffComment, PullComments};
+use super::comments::{CommentState, DiffComment, PullComments};
 use super::screen::ShownDiff;
 use crate::state::AppState;
 
@@ -19,7 +19,7 @@ pub struct Row {
 }
 
 /// The comments that a send of all of them would put in one message.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Outgoing {
     pub destination: Destination,
     pub comments: Vec<Uuid>,
@@ -41,6 +41,8 @@ pub struct ReviewPlan {
     /// Whether comments on the pull request on screen are on their way.
     pub sending: bool,
     pub can_edit: bool,
+    /// The comment whose text the open box changes. A delete would lose the change.
+    changed: Option<Uuid>,
     /// The comments that can go out now on their own.
     sendable: Vec<Uuid>,
     /// Why the comments to a run can't go out.
@@ -48,8 +50,18 @@ pub struct ReviewPlan {
 }
 
 impl ReviewPlan {
+    /// The messages that a send of all comments makes now.
+    pub fn messages(&self) -> impl Iterator<Item = &Outgoing> {
+        let sends = |message: &&Outgoing| !self.sending && !message.busy;
+        self.outgoing.iter().filter(sends)
+    }
+
     pub fn can_send_all(&self) -> bool {
-        !self.sending && self.outgoing.iter().any(|message| !message.busy)
+        self.messages().next().is_some()
+    }
+
+    pub fn can_delete(&self, id: Uuid) -> bool {
+        self.changed != Some(id)
     }
 
     pub fn can_send(&self, id: Uuid) -> bool {
@@ -60,15 +72,6 @@ impl ReviewPlan {
         let mut problems = self.problems.iter();
         let (_, problem) = problems.find(|(to, _)| to == destination)?;
         Some(problem)
-    }
-
-    /// The messages that a send of all comments makes now.
-    pub(super) fn into_messages(mut self) -> Vec<Outgoing> {
-        if self.sending {
-            return Vec::new();
-        }
-        self.outgoing.retain(|message| !message.busy);
-        self.outgoing
     }
 
     fn add(&mut self, comment: &DiffComment, busy: bool) {
@@ -124,6 +127,7 @@ impl AppState {
         let Some(review) = self.diff_comments.get(&key) else {
             return plan;
         };
+        plan.changed = review.changed_comment();
         plan.box_in_list = matches!(&review.draft, Some(draft) if matches!(draft.target, DraftTarget::Lines(_)))
             && review.box_is_displaced(shown.diff);
         let edited = review.edited().map(|comment| comment.id);
@@ -161,6 +165,8 @@ impl AppState {
     /// it arrives can send the comment twice.
     fn is_being_confirmed(&self, comment: &DiffComment) -> bool {
         let task = self.active_task.as_ref();
-        comment.in_doubt(false) && task.is_some_and(|task| task.review.is_loading())
+        matches!(comment.state, CommentState::Unconfirmed(_))
+            && comment.destination == Destination::Supervisor
+            && task.is_some_and(|task| task.review.is_loading())
     }
 }

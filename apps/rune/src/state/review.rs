@@ -151,10 +151,6 @@ impl TaskReview {
         matches!(self.lookup, Lookup::Loading(_))
     }
 
-    fn is_ready(&self) -> bool {
-        matches!(self.lookup, Lookup::Ready(_))
-    }
-
     /// Puts under each line its notes, the lines sent to a run, the other comments, and the box.
     fn annotate(&self, pull: u64, review: Option<&PullComments>, diff: &mut DiffState) {
         let mut annotations = Vec::new();

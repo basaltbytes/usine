@@ -5,14 +5,23 @@ use crate::state::PendingConnectionSwitch;
 use usine_rune_core::config::SavedConnection;
 use usine_rune_core::keychain::KeychainStatus;
 
-/// Opens the scene's task on another instance, which no saved connection has.
+/// Opens the scene's task on another instance, which no saved connection has. The session isn't
+/// loaded yet.
 fn open_on(rt: &mut Runtime<AppState>, dir: &str) {
     let mut server = rt.state.server.clone();
     server.instance_dir = dir.into();
     apply(rt, BackendEvent::ServerStatusChanged(server.clone()));
-    files(&mut rt.state);
+    files_before_session(&mut rt.state);
     rt.state.server = server;
-    sign_in(rt, MEMBER);
+    rt.state.place_comments();
+    settle(rt);
+}
+
+/// Checks that the page neither shows nor sends the comment, and takes no other one.
+fn assert_hidden(rt: &mut Runtime<AppState>, rx: &mut Commands) {
+    assert!(!shows(rt, "Why sort?") && rt.find("review-send").is_none());
+    assert!(rt.find("plus").is_none());
+    assert!(send_all(rt, rx).is_empty());
 }
 
 /// Runs the command that sends all comments, and returns what went out.
@@ -44,14 +53,19 @@ fn a_comment_belongs_to_one_member_of_one_instance() {
     assert!(send_all(&mut rt, &mut rx).is_empty());
 
     open_on(&mut rt, "/tmp/another-instance");
+    assert_hidden(&mut rt, &mut rx);
+    sign_in(&mut rt, MEMBER);
     assert!(!shows(&rt, "Why sort?") && rt.find("review-send").is_none());
     assert!(send_all(&mut rt, &mut rx).is_empty());
 
     open_on(&mut rt, home.to_str().unwrap());
+    assert_hidden(&mut rt, &mut rx);
+    sign_in(&mut rt, MEMBER);
     assert!(shows(&rt, "Why sort?"));
 }
 
-/// Catches comments that are on screen before the app knows whose they are.
+/// Catches comments that are on screen before the app knows whose they are, also after a restart of
+/// the server with the same login.
 #[test]
 fn comments_wait_for_the_session() {
     let (mut rt, mut rx) = page(|s| {
@@ -59,11 +73,16 @@ fn comments_wait_for_the_session() {
     });
     let mut other = rt.state.server.clone();
     other.member_login = Some("somebody".into());
-    apply(&mut rt, BackendEvent::ServerStatusChanged(other));
-    assert!(!shows(&rt, "Why sort?") && rt.find("plus").is_none());
-    assert!(send_all(&mut rt, &mut rx).is_empty());
-    sign_in(&mut rt, MEMBER);
-    assert!(shows(&rt, "Why sort?") && rt.find("plus").is_some());
+    let mut restarting = other.clone();
+    restarting.phase = ServerPhase::Restarting;
+    for statuses in [vec![other.clone()], vec![restarting, other]] {
+        for status in statuses {
+            apply(&mut rt, BackendEvent::ServerStatusChanged(status));
+        }
+        assert_hidden(&mut rt, &mut rx);
+        sign_in(&mut rt, MEMBER);
+        assert!(shows(&rt, "Why sort?") && rt.find("plus").is_some());
+    }
 }
 
 /// Catches a removal that fails but still deletes comments, one that leaves them on disk, and one
@@ -89,7 +108,7 @@ fn removing_a_connection_drops_only_the_comments_on_its_instance() {
         comment(&mut rt.state, (REDUCER, 115, 115), run_144(), origin);
     }
     let instances = |rt: &Runtime<AppState>| {
-        let reviews = rt.state.diff_comments.saved().0;
+        let reviews = rt.state.diff_comments.saved().unwrap().0;
         let instances = reviews.into_iter().map(|review| review.key.task.instance);
         instances.collect::<Vec<_>>()
     };
