@@ -496,6 +496,35 @@ describe("background work", () => {
       }),
   );
 
+  it.effect("keeps the passed limit of a kept answer when the steer that replaces it ends", () =>
+    Effect.gen(function* () {
+      const session = yield* conversation(
+        child("kept-steer-withdrawn"),
+        { held: true },
+        Option.some(10),
+      );
+      yield* session.reportBackground(Option.some([ciWatch]));
+      yield* session.finish("Watching CI");
+      yield* TestClock.adjust("10 minutes");
+      yield* session.intervene(Steer.make({ message: "One" }), noDelivery);
+      yield* session.withdrawUnlessUnread(Effect.succeed(0));
+      yield* session.intervene(Steer.make({ message: "Two" }), noDelivery);
+      yield* session.intervene(Steer.make({ message: "Three" }), noDelivery);
+      assert.deepStrictEqual(
+        session.turns.map(({ activity }) => activity),
+        ["idle", "idle", "running"],
+        "only a steer that is pending has a turn that the next one joins",
+      );
+      yield* session.intervene(Release.make(), noDelivery);
+      yield* session.withdrawUnlessUnread(Effect.succeed(1));
+      assert.isUndefined(session.result.pollUnsafe(), "a pending steer starts a turn");
+      yield* session.withdrawUnlessUnread(Effect.succeed(0));
+      assert.strictEqual((yield* Fiber.join(session.result)).message, "Watching CI");
+      const events = yield* session.events;
+      assert.deepStrictEqual(limitsPassed(events), [true]);
+    }),
+  );
+
   it.effect("reports no idle session when it restores the kept answer of a paused session", () =>
     Effect.gen(function* () {
       const session = yield* conversation(child("paused-turn-skipped"));

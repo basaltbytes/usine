@@ -26,6 +26,7 @@ import {
   type ClaudeQuery,
   ClaudeSdk,
 } from "../../../src/harness/claude/claude.ts";
+import type { ClaudeUserMessage } from "../../../src/harness/claude/sdk.ts";
 import {
   ChildRequest,
   ChildSessionJournal,
@@ -156,32 +157,44 @@ export const infoLines = () => logLines(["Info"]);
 /**
  * A Claude SDK whose output stays open, after the login check, until the test offers more.
  * `query.closed` is whether the session closed the query, and `query.reads` how many messages it
- * asked for: it asks for the next message once it queued the previous one.
+ * asked for: it asks for the next message once it queued the previous one. `inputs` holds the user
+ * messages that the session sent.
  */
 export const openOutput = (messages: ReadonlyArray<Schema.Json>) =>
   Effect.gen(function* () {
     const output = yield* Queue.make<Schema.Json, Cause.Done>();
     yield* Queue.offerAll(output, [rateLimitEvent, ...messages]);
     const query = { closed: false, reads: 0 };
+    const inputs = yield* Queue.make<ClaudeUserMessage>();
+    const context = yield* Effect.context<never>();
     const sdk = Layer.succeed(ClaudeSdk)({
-      open: () => ({
-        ...scripted([]),
-        close: () => {
-          query.closed = true;
-          Queue.endUnsafe(output);
-        },
-        [Symbol.asyncIterator]: () => {
-          const messages = Stream.toAsyncIterable(Stream.fromQueue(output))[Symbol.asyncIterator]();
-          const next = messages.next.bind(messages);
-          messages.next = () => {
-            query.reads += 1;
-            return next();
-          };
-          return messages;
-        },
-      }),
+      open: (input) => {
+        Stream.fromAsyncIterable(input, (cause) => cause).pipe(
+          Stream.runForEach((message) => Queue.offer(inputs, message)),
+          Effect.ignore,
+          Effect.runForkWith(context),
+        );
+        return {
+          ...scripted([]),
+          close: () => {
+            query.closed = true;
+            Queue.endUnsafe(output);
+          },
+          [Symbol.asyncIterator]: () => {
+            const messages = Stream.toAsyncIterable(Stream.fromQueue(output))[
+              Symbol.asyncIterator
+            ]();
+            const next = messages.next.bind(messages);
+            messages.next = () => {
+              query.reads += 1;
+              return next();
+            };
+            return messages;
+          },
+        };
+      },
     });
-    return { output, query, sdk };
+    return { inputs, output, query, sdk };
   });
 
 /** Records `running`'s event tags, and writes tool rounds to `output` once the harness handled them. */
@@ -235,7 +248,7 @@ export const tasks = (...ids: ReadonlyArray<string>) => ({
   tasks: ids.map((id) => ({ task_id: id, task_type: "local_bash", description: id })),
 });
 /** Claude's report of the message `id`. */
-export const lifecycle = (id: string, state: "queued" | "completed" | "cancelled") => ({
+export const lifecycle = (id: string, state: "queued" | "started" | "completed" | "cancelled") => ({
   type: "command_lifecycle",
   command_uuid: id,
   state,

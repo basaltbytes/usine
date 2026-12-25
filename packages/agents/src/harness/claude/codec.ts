@@ -57,14 +57,16 @@ const decodeMessageAcknowledgement = Schema.decodeUnknownOption(
 );
 
 /**
- * Decodes Claude Code's last report about a message: it dropped the message, or finished with it.
- * The message starts no turn after that.
+ * What Claude Code last reported about a message: it is in Claude's queue, a turn reads it, or it
+ * is `cancelled` or `completed` and starts no later turn.
  */
-export const decodeEndedMessage = Schema.decodeUnknownOption(
+export const ClaudeMessageState = Schema.Literals(["queued", "started", "cancelled", "completed"]);
+export type ClaudeMessageState = typeof ClaudeMessageState.Type;
+export const decodeMessageReport = Schema.decodeUnknownOption(
   Schema.Struct({
     type: Schema.Literal("command_lifecycle"),
     command_uuid: OperatorMessageId,
-    state: Schema.Literals(["cancelled", "completed"]),
+    state: ClaudeMessageState,
   }),
 );
 

@@ -1,6 +1,6 @@
 import type { Cause, Effect, Option, Queue, Ref, Schema, Scope } from "effect";
 import type { SessionOperationError } from "../../runtime.ts";
-import type { LoginCheck } from "./codec.ts";
+import type { ClaudeMessageState, LoginCheck } from "./codec.ts";
 import type { AsyncInput, ClaudeOutput, ClaudeQuery } from "./sdk.ts";
 
 /** One Claude Code launch for a child. */
@@ -12,8 +12,8 @@ export interface ClaudeLaunch {
   readonly output: Queue.Dequeue<ClaudeOutput, SessionOperationError | Cause.Done>;
   /** The IDs of the messages that the session sent to this process after the launch's own. */
   readonly sent: Ref.Ref<ReadonlyArray<string>>;
-  /** The IDs of the messages that this process cancelled or completed, which start no later turn. */
-  readonly ended: Ref.Ref<ReadonlyArray<string>>;
+  /** This process's last report about each message, by message ID. */
+  readonly reports: Ref.Ref<ReadonlyMap<string, ClaudeMessageState>>;
   /**
    * The login state shown by `read`; `undecided` if the launch sent no message, the output ended or
    * failed, or nothing decided it in time.
@@ -54,6 +54,8 @@ export interface ClaudeState {
   readonly betweenTurns: boolean;
   /** Whether Claude reports its session state, so that its idle state ends a turn. */
   readonly reportsSessionState: boolean;
+  /** Whether Claude last reported that the session is idle, and no turn started since. */
+  readonly idle: boolean;
   /** The last turn, from its result until the next model answer. */
   readonly completedTurn: Option.Option<CompletedTurn>;
   /**
