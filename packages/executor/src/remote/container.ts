@@ -95,7 +95,7 @@ const WORKER_LABEL = "dev.usine.worker";
 const ATTEMPT_LABEL = "dev.usine.attempt";
 /** The machine directory mounted at the container's `/tmp`, which is removed with the container. */
 const TEMPORARY_LABEL = "dev.usine.temporary-directory";
-/** The label of a preflight's container, which removes itself and never needs a sweep. */
+/** The label that tells a preflight's container from an Attempt's. Its value is the Worker. */
 const PREFLIGHT_LABEL = "dev.usine.preflight";
 /** The lifetime of a preflight's container if no process removes it, in seconds. */
 const PREFLIGHT_CONTAINER_SECONDS = 900;
@@ -262,7 +262,7 @@ const FIELD_SEPARATOR = "\u001F";
 /** The `ps` format of `parseListing`. */
 const LIST_FORMAT = [
   "{{.Names}}",
-  ...[PROCESS_LABEL, WORKER_LABEL, ATTEMPT_LABEL, TEMPORARY_LABEL].map(
+  ...[PROCESS_LABEL, WORKER_LABEL, ATTEMPT_LABEL, PREFLIGHT_LABEL, TEMPORARY_LABEL].map(
     (label) => `{{.Label "${label}"}}`,
   ),
 ].join(FIELD_SEPARATOR);
@@ -271,6 +271,7 @@ const decodeListing = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Tuple([
       Schema.NonEmptyString,
+      Schema.String,
       Schema.String,
       Schema.String,
       Schema.String,
@@ -292,11 +293,12 @@ const parseListing = (output: string) =>
   ).pipe(
     Effect.mapBoth({
       onSuccess: (rows) =>
-        rows.map(([name, owner, worker, attemptId, directory]) => ({
+        rows.map(([name, owner, worker, attemptId, preflight, directory]) => ({
           name,
           owner,
           worker,
           attemptId,
+          preflight: preflight !== "",
           directory,
         })),
       onFailure: (cause) =>
@@ -537,21 +539,21 @@ export const containersFor = Effect.fnUntraced(function* (commands: RemoteComman
         ]),
       ),
     });
+    const labels = [
+      `${INSTANCE_LABEL}=${spec.settings.instance}`,
+      `${INSTANCE_ID_LABEL}=${spec.settings.instanceId}`,
+      `${WORKER_LABEL}=${spec.worker}`,
+      `${PROCESS_LABEL}=${spec.settings.process}`,
+      `${TEMPORARY_LABEL}=${temporaryDirectory}`,
+    ];
     const lifetime = Option.match(attempt, {
       onNone: () => ({
-        labels: [`${PREFLIGHT_LABEL}=${spec.worker}`],
+        labels: [...labels, `${PREFLIGHT_LABEL}=${spec.worker}`],
         options: ["--rm"],
         command: ["sleep", String(PREFLIGHT_CONTAINER_SECONDS)],
       }),
       onSome: ({ attemptId }) => ({
-        labels: [
-          `${INSTANCE_LABEL}=${spec.settings.instance}`,
-          `${INSTANCE_ID_LABEL}=${spec.settings.instanceId}`,
-          `${WORKER_LABEL}=${spec.worker}`,
-          `${PROCESS_LABEL}=${spec.settings.process}`,
-          `${ATTEMPT_LABEL}=${attemptId}`,
-          `${TEMPORARY_LABEL}=${temporaryDirectory}`,
-        ],
+        labels: [...labels, `${ATTEMPT_LABEL}=${attemptId}`],
         options: [],
         command: [],
       }),

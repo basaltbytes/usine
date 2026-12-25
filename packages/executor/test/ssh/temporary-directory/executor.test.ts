@@ -209,9 +209,31 @@ describe("an attempt container's /tmp", () => {
       assert.lengthOf(mounts, 1);
       assert.include(mounts[0], `upperdir=${directory}/files,`);
       assert.notInclude(run, "--tmpfs");
+      assert.include(run, `dev.usine.temporary-directory=${directory}`);
       assert.strictEqual(machine.state.temporaryDirectories.size, 0);
     }).pipe(Effect.scoped, Effect.provide(executorRuntime(machine, mintingProvider())));
   });
+
+  it.effect(
+    "stays with a preflight's container that can't be removed, when an Attempt starts",
+    () => {
+      const machine = dockerMachine();
+      return Effect.gen(function* () {
+        const executor = yield* Executor;
+        machine.state.containerRemovalFails = true;
+        yield* executor.preflight(WORKER, [request.agent.brain], 1);
+        machine.state.containerRemovalFails = false;
+        const [name = ""] = machine.state.containers.keys();
+        assert.match(name, /^usine-preflight-/u);
+        yield* Effect.scoped(executor.prepare(request));
+        assert.isTrue(machine.state.containers.get(name)?.running);
+        assert.deepStrictEqual(
+          [...machine.state.temporaryDirectories],
+          [temporaryDirectoryOf(WORKER_ROOT, INSTANCE_ID, name)],
+        );
+      }).pipe(Effect.scoped, Effect.provide(executorRuntime(machine, mintingProvider())));
+    },
+  );
 
   it.effect.each([
     { storage: "runs no programs", stdout: "noexec\n", exitCode: 0, message: "without noexec" },

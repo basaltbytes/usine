@@ -250,6 +250,41 @@ describe("the scripts of an attempt container's /tmp", () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   );
 
+  it.live("keep a running preflight's files until a sweep removes its container", () =>
+    Effect.gen(function* () {
+      const { fs, store, process, local } = yield* stand;
+      const names = ["usine-preflight-eu-1", "usine-preflight-eu-2-stuck"] as const;
+      const [removable, stuck] = names;
+      const files = (name: string) => `${local.pathOf(name)}/files/in-use`;
+      const present = Effect.filter(names, (name) => fs.exists(files(name)));
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* local.startPreflight(removable, "earlier");
+          yield* fs.writeFileString(files(removable), "data");
+          // Holds nothing, as a process that started after the preflight's.
+          const fresh = yield* process;
+          const ofOwner = yield* fresh.sweep("earlier");
+          assert.deepStrictEqual(ofOwner, []);
+          const running = yield* present;
+          assert.deepStrictEqual(running, [removable], "its own process keeps it");
+          const removed = yield* fresh.sweep("current");
+          assert.deepStrictEqual(removed, [removable]);
+          const swept = yield* fs.exists(local.pathOf(removable));
+          assert.isFalse(swept, "the files go with the container");
+          yield* local.startPreflight(stuck, "earlier");
+          yield* fs.writeFileString(files(stuck), "data");
+        }),
+      );
+      const fresh = yield* process;
+      const error = yield* fresh.sweep("current").pipe(Effect.flip);
+      assert.strictEqual(error._tag, "ExecutorOperationError");
+      const kept = yield* present;
+      assert.deepStrictEqual(kept, [stuck], "a container that can't be removed keeps its files");
+      const containers = yield* fs.readDirectory(store);
+      assert.deepStrictEqual(containers, [stuck]);
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
   it.live.each([
     {
       problem: "the container CLI is gone",

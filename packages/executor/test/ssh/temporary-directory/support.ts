@@ -50,32 +50,43 @@ export const localContainers = Effect.fnUntraced(function* (
   const nameOf = (id: string) => `usine-tmp-test-${safeSegment(id)}`;
   const pathOf = (id: string, instanceId = INSTANCE_ID) =>
     temporaryDirectoryOf(workerDirectory, instanceId, id);
+  const settingsOf = (process: string, instanceId: InstanceId): ContainerSettings => ({
+    process,
+    runtime,
+    hosts: {},
+    image,
+    limits: ContainerLimits.make({
+      cpus: ContainerCpus.make(1),
+      memoryMib: ContainerMemoryMib.make(512),
+      pids: ContainerPids.make(128),
+    }),
+    shmSizeMib: ContainerScratchMib.make(256),
+    instance: INSTANCE,
+    instanceId,
+  });
+  /** Starts the container `name` of a preflight for `process`. */
+  const startPreflight = (name: string, process: string) =>
+    containers.start("preflight", shell, {
+      _tag: "Preflight",
+      name,
+      settings: settingsOf(process, INSTANCE_ID),
+      worker: ADDRESS.name,
+      workerDirectory,
+      logins: [],
+      environment: {},
+    });
   /** Starts the container of the Attempt `id` for `process`, with an empty checkout. */
   const start = Effect.fnUntraced(function* (
     id: string,
     process = "earlier",
     instanceId = INSTANCE_ID,
   ) {
-    const settings: ContainerSettings = {
-      process,
-      runtime,
-      hosts: {},
-      image,
-      limits: ContainerLimits.make({
-        cpus: ContainerCpus.make(1),
-        memoryMib: ContainerMemoryMib.make(512),
-        pids: ContainerPids.make(128),
-      }),
-      shmSizeMib: ContainerScratchMib.make(256),
-      instance: INSTANCE,
-      instanceId,
-    };
     const worktree = `${workerDirectory}/attempts/${safeSegment(id)}`;
     yield* fs.makeDirectory(worktree, { recursive: true });
     const spec: AttemptContainer = {
       _tag: "Attempt",
       name: nameOf(id),
-      settings,
+      settings: settingsOf(process, instanceId),
       worker: ADDRESS.name,
       attemptId: AttemptId.make(id),
       workerDirectory,
@@ -99,5 +110,5 @@ export const localContainers = Effect.fnUntraced(function* (
       new Set([process]),
       runtime,
     );
-  return { commands, containers, workerDirectory, nameOf, pathOf, start, sweep };
+  return { commands, containers, workerDirectory, nameOf, pathOf, start, startPreflight, sweep };
 });

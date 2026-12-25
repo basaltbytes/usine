@@ -102,7 +102,10 @@ const LIST_SCRIPT = '[ -d "$1" ] || exit 0; exec find "$1" -mindepth 1 -maxdepth
 export interface LabeledContainer {
   readonly name: string;
   readonly worker: string;
+  /** The Attempt it runs, or an empty string for a preflight's container. */
   readonly attemptId: string;
+  /** Whether a preflight started it, so its directory is derived from its name. */
+  readonly preflight: boolean;
   /** The recorded temporary directory, or an empty string if the container has none. */
   readonly directory: string;
 }
@@ -110,7 +113,10 @@ export interface LabeledContainer {
 const decodeWorker = Schema.decodeUnknownOption(WorkerName);
 const decodeAttempt = Schema.decodeUnknownOption(AttemptId);
 
-/** A container and the directory of the worker and Attempt in its labels, if those are valid. */
+/**
+ * A container and the directory that belongs to its worker and its Attempt or preflight, if its
+ * labels are valid.
+ */
 interface DerivedContainer extends LabeledContainer {
   readonly derived: Option.Option<TemporaryDirectory>;
 }
@@ -168,15 +174,11 @@ export const temporaryDirectoriesFor = Effect.fnUntraced(function* (commands: Re
     Effect.fnUntraced(function* (container: LabeledContainer) {
       const owner = Option.all([
         decodeWorker(container.worker),
-        decodeAttempt(container.attemptId),
+        container.preflight ? Option.some(container.name) : decodeAttempt(container.attemptId),
       ]);
       if (Option.isNone(owner)) return { ...container, derived: Option.none() };
-      const [worker, attemptId] = owner.value;
-      const directory = yield* directoryOf(
-        `${workers}/${safeSegment(worker)}`,
-        instanceId,
-        attemptId,
-      );
+      const [worker, user] = owner.value;
+      const directory = yield* directoryOf(`${workers}/${safeSegment(worker)}`, instanceId, user);
       return { ...container, derived: Option.some(directory) };
     });
 
@@ -273,15 +275,15 @@ export const temporaryDirectoriesFor = Effect.fnUntraced(function* (commands: Re
     });
     for (const { name, directory } of plan.unverified)
       yield* Effect.logWarning(
-        "Kept the temporary directory that a removed container's label names, because it isn't the directory of the container's worker and attempt",
+        "Kept the temporary directory that a removed container's label names, because it isn't the directory that belongs to the container",
         { ...fields, container: name, directory },
       );
     if (plan.kept.length > 0)
-      yield* Effect.logInfo("Kept the temporary directories that attempts use", {
+      yield* Effect.logInfo("Kept the temporary directories that containers use", {
         ...fields,
         kept: plan.kept.length,
       });
-    else yield* Effect.logDebug("No attempt uses a temporary directory of the Worker", fields);
+    else yield* Effect.logDebug("No container uses a temporary directory of the Worker", fields);
     yield* remove(shell, plan.unused);
   });
 
