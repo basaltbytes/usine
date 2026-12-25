@@ -167,6 +167,28 @@ pub(super) fn trigger(state: &mut AppState) {
 }
 
 pub(super) fn long_output(state: &mut AppState, expanded: bool) {
+    let mut output = "✓ transcript update received and applied\n".repeat(450);
+    output.push_str("All updates processed.");
+    open_output(state, output, expanded);
+}
+
+/// The ANSI colors, their bright and dim forms, dim text, and a pale color of 24 bits.
+pub(super) fn ansi_output(state: &mut AppState) {
+    let names = [
+        "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+    ];
+    let line = |label: &str, codes: &str| {
+        let words = names.iter().enumerate();
+        let words = words.map(|(i, name)| format!(" \x1b[{codes}{i}m{name}\x1b[0m"));
+        format!("{label}{}\n", words.collect::<String>())
+    };
+    let mut output = line("normal", "3") + &line("bright", "9") + &line("dim   ", "2;3");
+    output.push_str("other  \x1b[2mdim\x1b[0m \x1b[38;2;166;227;161mtruecolor\x1b[0m\n");
+    open_output(state, output, false);
+}
+
+/// Shows a run whose only tool call is open, with `output` as its result.
+fn open_output(state: &mut AppState, output: String, show_all: bool) {
     ended(state, "Succeeded");
     if let Some(run) = &mut state.active_run
         && let Some(detail) = &mut run.detail
@@ -175,8 +197,6 @@ pub(super) fn long_output(state: &mut AppState, expanded: bool) {
             .transcript
             .retain(|event| event.payload["event"]["callId"] == "call-1");
         if let Some(finish) = detail.transcript.last_mut() {
-            let mut output = "✓ transcript update received and applied\n".repeat(450);
-            output.push_str("All updates processed.");
             finish.payload["event"]["output"] = output.into();
         }
         run.selection = None;
@@ -184,7 +204,7 @@ pub(super) fn long_output(state: &mut AppState, expanded: bool) {
         let key = serde_json::json!(["att-142-2", "sess-1", "call-1"]).to_string();
         run.disclosures
             .insert(format!("burst:{key}"), DisclosureState::Open);
-        if expanded {
+        if show_all {
             run.disclosures
                 .insert(format!("full:{key}-out-0"), DisclosureState::Open);
         }

@@ -2,6 +2,7 @@ use super::*;
 
 impl FetchCtx {
     pub async fn fetch_desk(&self) -> bool {
+        let start = self.read_start();
         match self
             .reads
             .desk
@@ -9,7 +10,11 @@ impl FetchCtx {
             .await
         {
             Ok(None) => info!(slot = "Desk", status = 304, "Read unchanged"),
-            Ok(Some(desk)) => self.emit(BackendEvent::DeskLoaded(desk)),
+            Ok(Some(desk)) => {
+                if !self.emit_read(start, "Desk", BackendEvent::DeskLoaded(desk)) {
+                    self.reads.desk.clear().await;
+                }
+            }
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/desk");

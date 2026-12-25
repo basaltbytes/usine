@@ -21,10 +21,49 @@ fn notice(kinds: &[&str]) -> ChangeNotice {
     }
 }
 
+/// Reads the preference from a file of its own, because the actors of these tests share a folder.
+fn set_menu_bar(actor: &mut RuntimeActor, menu_bar: bool) {
+    let tmp = tempfile::TempDir::new().expect("temp dir");
+    let file = tmp.path().join("config.json");
+    std::fs::write(&file, json!({ "menu_bar": menu_bar }).to_string()).expect("write config");
+    actor.config = ConfigFile::open(file);
+}
+
+/// Catches a menu with old running runs, and a hidden app that reads the desk for no icon.
+#[tokio::test(start_paused = true)]
+async fn hidden_window_reads_the_desk_every_ten_seconds_only_for_the_menu_bar_icon() {
+    for (menu_bar, expected) in [(true, 2), (false, 0)] {
+        let sink = Arc::new(RecordingSink::new());
+        let (mut actor, mut rx) = test_actor(sink.clone());
+        set_menu_bar(&mut actor, menu_bar);
+        let (url, requests) = spawn_mock_http(|_| MockResponse::json(200, &json!({}))).await;
+        actor.client = Some(Arc::new(UsineClient::new(&url, "token").expect("client")));
+        sink.hidden.store(true, Ordering::Relaxed);
+
+        let first = Instant::now();
+        let mut reads = Vec::new();
+        while first.elapsed() <= Duration::from_secs(10) {
+            actor.handle_change_notice(notice(&["activity"]));
+            actor.flush_due_refreshes();
+            finish_reads(&mut actor, &mut rx).await;
+            let count = requests.lock().expect("requests").len();
+            if count > reads.len() {
+                reads.push(first.elapsed().as_secs());
+            }
+            tokio::time::advance(Duration::from_millis(250)).await;
+        }
+        assert_eq!(reads.len(), expected, "{menu_bar}: {reads:?}");
+        assert!(reads.is_empty() || reads == [0, 10], "{reads:?}");
+        let requests = requests.lock().expect("requests");
+        assert!(requests.iter().all(|r| r.target == "/api/views/desk"));
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn live_followup_pending_before_hide_waits_for_a_visibility_check() {
     let sink = Arc::new(RecordingSink::new());
     let (mut actor, mut rx) = test_actor(sink.clone());
+    set_menu_bar(&mut actor, false);
     let (url, requests) = spawn_mock_http(|_| MockResponse::json(200, &json!({}))).await;
     actor.client = Some(Arc::new(UsineClient::new(&url, "token").expect("client")));
 
@@ -52,6 +91,7 @@ async fn live_followup_pending_before_hide_waits_for_a_visibility_check() {
 async fn hidden_non_badge_notices_sleep_past_an_expired_batch_deadline() {
     let sink = Arc::new(RecordingSink::new());
     let (mut actor, mut rx) = test_actor(sink.clone());
+    set_menu_bar(&mut actor, false);
     let (url, requests) = spawn_mock_http(|_| MockResponse::json(200, &json!({}))).await;
     actor.client = Some(Arc::new(UsineClient::new(&url, "token").expect("client")));
     actor.handle_change_notice(notice(&["attention"]));
@@ -91,6 +131,7 @@ async fn hidden_non_badge_notices_sleep_past_an_expired_batch_deadline() {
 async fn hidden_window_keeps_badges_live_and_replays_each_other_read_once() {
     let sink = Arc::new(RecordingSink::new());
     let (mut actor, mut rx) = test_actor(sink.clone());
+    set_menu_bar(&mut actor, false);
     let (url, requests) = spawn_mock_http(|_| MockResponse::json(200, &json!({}))).await;
     actor.client = Some(Arc::new(UsineClient::new(&url, "token").expect("client")));
     sink.hidden.store(true, Ordering::Relaxed);

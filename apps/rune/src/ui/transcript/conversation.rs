@@ -596,6 +596,7 @@ fn chapter_row_memo_version(
             for tool in tools {
                 tool.key.hash(&mut hasher);
                 tool.latest_sequence.hash(&mut hasher);
+                tool.start.is_some().hash(&mut hasher);
                 tool_state_tag(&tool.state).hash(&mut hasher);
                 disclosure_tag(DisclosureScope::Run.get(state, &tool.key)).hash(&mut hasher);
                 (selected_error == Some(tool.key.as_str())).hash(&mut hasher);
@@ -606,6 +607,7 @@ fn chapter_row_memo_version(
             key.hash(&mut hasher);
             tool.key.hash(&mut hasher);
             tool.latest_sequence.hash(&mut hasher);
+            tool.start.is_some().hash(&mut hasher);
             tool_state_tag(&tool.state).hash(&mut hasher);
             disclosure_tag(DisclosureScope::Run.get(state, &tool.key)).hash(&mut hasher);
             (selected_error == Some(key.as_str()) || selected_error == Some(tool.key.as_str()))

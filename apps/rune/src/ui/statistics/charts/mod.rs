@@ -254,7 +254,6 @@ impl DurationAxis {
     }
 }
 
-/// Draws a round dot of diameter `diameter` centered at `at` using a circular `Op::Rect`.
 /// The values that label an axis of counts up to `max`, each with its height from 0 to 1.
 fn count_ticks(max: u64) -> Vec<(f32, String)> {
     let max = max.max(1);
@@ -332,6 +331,7 @@ fn day_axis(
     axis.child(space(days - next))
 }
 
+/// Draws a round dot of diameter `diameter` centered at `at` using a circular `Op::Rect`.
 fn push_dot(shape: Shape, at: [f32; 2], diameter: f32, color: Color) -> Shape {
     let r = diameter * 0.5;
     shape.rounded_rect([at[0] - r, at[1] - r, diameter, diameter], r, color)
