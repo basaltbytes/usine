@@ -187,43 +187,9 @@ impl RuntimeActor {
                 scope,
                 base,
                 head,
-            } => {
-                if let Some(ctx) = self.fetch_ctx() {
-                    tokio::spawn(async move {
-                        ctx.fetch_pull_request_files(
-                            project,
-                            repository,
-                            pull_number,
-                            scope,
-                            base,
-                            head,
-                        )
-                        .await;
-                    });
-                } else {
-                    self.sink.emit(BackendEvent::PullRequestFilesLoaded {
-                        repository,
-                        pull_number,
-                        scope,
-                        base,
-                        head,
-                        result: Err("Local server is not running".to_owned()),
-                        stale_head: false,
-                    });
-                }
-            }
+            } => self.load_pull_request_files(project, repository, pull_number, scope, base, head),
             AppCommand::LoadTaskRunHistory { repository, number } => {
-                if let Some(ctx) = self.fetch_ctx() {
-                    tokio::spawn(async move {
-                        ctx.fetch_task_run_history(repository, number).await;
-                    });
-                } else {
-                    self.sink.emit(BackendEvent::TaskRunHistoryLoaded {
-                        repository,
-                        number,
-                        result: Err("Local server is not running".to_owned()),
-                    });
-                }
+                self.load_task_run_history(repository, number);
             }
             AppCommand::OpenRun { run_id, after } => {
                 self.active_view.run_id = Some(run_id.clone());
