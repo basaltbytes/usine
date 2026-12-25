@@ -38,6 +38,10 @@ pub struct WindowsInstallReceipt {
     pub channel: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
+    /// Whether the shortcut and the other Windows registrations can still open an earlier version.
+    /// The installer registers its version itself and writes a receipt without this field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub registration_pending: bool,
 }
 
 /// Loads `<data_dir>\install.json` if present and valid JSON.
@@ -247,20 +251,33 @@ fn finish_on_launch_with(
     refresh_registration: impl FnOnce(&Path, &str) -> bool,
 ) {
     let mut keep = vec![current_version.to_owned()];
-    let installed = load_windows_install_receipt(data_dir);
-    if let Some(receipt) = &installed
-        && receipt.version != current_version
-    {
-        keep.push(receipt.version.clone());
-    }
-    if let Some(staged) = load_staged_receipt(updates_dir) {
-        if staged.version == current_version
-            && installed.is_some_and(|receipt| receipt.version == current_version)
-            && !refresh_registration(data_dir, current_version)
-        {
-            // Keep the previous shortcut target and retry registration on the next launch.
-            return;
+    let staged = load_staged_receipt(updates_dir);
+    let mut registration_pending = false;
+    if let Some(mut installed) = load_windows_install_receipt(data_dir) {
+        if installed.version == current_version {
+            // An app without `registration_pending` handed off with only the staged receipt.
+            let handed_off = staged
+                .as_ref()
+                .is_some_and(|staged| staged.version == current_version);
+            if installed.registration_pending || handed_off {
+                registration_pending = !refresh_registration(data_dir, current_version);
+                save_registration_pending(data_dir, &mut installed, registration_pending);
+            }
+        } else {
+            registration_pending = installed.registration_pending;
+            keep.push(installed.version);
         }
+    }
+    if registration_pending {
+        // The receipts don't name the version that the shortcut opens, so keep every version until
+        // a launch of the installed one registers it.
+        info!(
+            version = current_version,
+            "Kept the earlier Windows versions because the installed version is not registered yet"
+        );
+        return;
+    }
+    if let Some(staged) = staged {
         if staged.version == current_version || !staged.staged_path.is_file() {
             clear_staged_receipt(updates_dir);
         } else if !keep.contains(&staged.version) {
@@ -271,6 +288,25 @@ fn finish_on_launch_with(
     let pruned = prune_old_windows_versions(data_dir, &keep_refs);
     if pruned > 0 {
         debug!(pruned, "Pruned superseded Windows versions on launch");
+    }
+}
+
+fn save_registration_pending(
+    data_dir: &Path,
+    installed: &mut WindowsInstallReceipt,
+    pending: bool,
+) {
+    if installed.registration_pending == pending {
+        return;
+    }
+    installed.registration_pending = pending;
+    if let Err(err) = save_windows_install_receipt(data_dir, installed) {
+        warn!(
+            version = %installed.version,
+            pending,
+            error = %err,
+            "Failed to save whether the Windows registration is pending"
+        );
     }
 }
 
@@ -339,6 +375,7 @@ pub fn handoff_apply_windows(
             version: staged.version.clone(),
             channel: Some(staged.channel.clone()),
             sha256: Some(staged.sha256.clone()),
+            registration_pending: true,
         },
     )?;
 
@@ -384,7 +421,12 @@ fn remove_dir_best_effort(path: &Path) {
 mod tests {
     use tempfile::TempDir;
 
+    use crate::config::DesktopPaths;
     use crate::updater::platform::publish_staged_update;
+    use crate::updater::policy::{PolicyDecision, StartInputs};
+    use crate::updater::service::{UpdaterConfig, UpdaterService};
+    use crate::updater::snapshot::UpdaterStatus;
+    use crate::version_gate::UpdateChannel;
 
     use super::*;
 
@@ -409,6 +451,7 @@ mod tests {
                 version: "0.10.0".to_owned(),
                 channel: Some("stable".to_owned()),
                 sha256: None,
+                registration_pending: false,
             },
         )
         .expect("save receipt");
@@ -528,6 +571,7 @@ mod tests {
                 version: "0.10.0".to_owned(),
                 channel: Some("stable".to_owned()),
                 sha256: None,
+                registration_pending: false,
             },
         )
         .unwrap();
@@ -594,6 +638,7 @@ mod tests {
                 version: staged.version.clone(),
                 channel: Some(staged.channel.clone()),
                 sha256: Some(staged.sha256.clone()),
+                registration_pending: false,
             },
         )
         .unwrap();
@@ -606,5 +651,100 @@ mod tests {
         assert!(!data_dir.join("versions/0.9.0").exists());
         assert!(data_dir.join("versions/0.11.0").exists());
         assert!(load_staged_receipt(&updates_dir).is_none());
+    }
+
+    /// The app `version` of Stable, where each check fails at once.
+    fn updater(root: &Path, updates_dir: &Path, version: &str) -> std::sync::Arc<UpdaterService> {
+        let mut paths = DesktopPaths::from_roots(
+            root.join("config"),
+            root.join("cache"),
+            root.join("data"),
+            root.join("instance"),
+        );
+        paths.updates_dir = updates_dir.to_owned();
+        let inputs = StartInputs {
+            headless: false,
+            smoke_test: false,
+            rooted_scratch: false,
+            disabled_by_env: false,
+            disabled_by_os_policy: false,
+        };
+        let config = UpdaterConfig {
+            manifest_base_url: "http://127.0.0.1:1".to_owned(),
+            build_channel: "stable".to_owned(),
+            client_version: version.to_owned(),
+            install_source: InstallSource::DirectAutoUpdate,
+            policy: PolicyDecision::Allowed,
+            allow_http_loopback: true,
+            ..UpdaterConfig::from_environment(&paths, Some(UpdateChannel::Stable), inputs)
+        };
+        std::sync::Arc::new(UpdaterService::new(config).expect("service"))
+    }
+
+    /// Catches a channel switch, or the update staged after it, that ends the registration of the
+    /// running version, so that a cleanup removes the executable that the shortcut still opens.
+    #[tokio::test]
+    async fn a_failed_registration_is_retried_after_a_channel_switch_and_another_staging() {
+        // An earlier app hands off without recording that the registration is pending.
+        for recorded in [true, false] {
+            let tmp = TempDir::new().unwrap();
+            let data_dir = tmp.path().join("data");
+            let updates_dir = tmp.path().join("updates");
+            let shortcut_target = data_dir.join("versions/0.9.0");
+            fs::create_dir_all(&shortcut_target).unwrap();
+            let mut req = request(&tmp, &[WINDOWS_BINARY_NAME]);
+            let running = stage_windows_update_in(&data_dir, &req).unwrap();
+            publish_staged_update(&updates_dir, &running).unwrap();
+            // Without a relaunch, only Windows reports success.
+            let handoff = handoff_apply_windows(&data_dir, &running, false);
+            assert_eq!(handoff.is_ok(), cfg!(windows));
+            if recorded {
+                // The shortcut opens the earlier version once more, and its switch drops the
+                // staged receipt before the installed version ever runs.
+                let earlier = updater(tmp.path(), &updates_dir, "0.9.0");
+                earlier.switch_channel(UpdateChannel::Next).await;
+                assert_eq!(load_staged_receipt(&updates_dir), None);
+            } else {
+                let mut receipt = load_windows_install_receipt(&data_dir).unwrap();
+                receipt.registration_pending = false;
+                save_windows_install_receipt(&data_dir, &receipt).unwrap();
+            }
+            let launch = |registers: bool| {
+                let mut tried = false;
+                finish_on_launch_with(&data_dir, &running.version, &updates_dir, |_, version| {
+                    assert_eq!(version, running.version);
+                    tried = true;
+                    registers
+                });
+                tried
+            };
+            assert!(launch(false));
+
+            let service = updater(tmp.path(), &updates_dir, &running.version);
+            let switched = service.switch_channel(UpdateChannel::Next).await;
+            assert!(matches!(switched.status, UpdaterStatus::Error { .. }));
+            assert_eq!(load_staged_receipt(&updates_dir), None);
+            assert!(launch(false), "recorded: {recorded}: after the switch");
+            assert!(shortcut_target.is_dir());
+
+            req.version = "0.12.0-next.1".to_owned();
+            req.channel = "next".to_owned();
+            let next = stage_windows_update_in(&data_dir, &req).unwrap();
+            publish_staged_update(&updates_dir, &next).unwrap();
+            assert!(launch(false), "recorded: {recorded}: after the staging");
+            assert!(shortcut_target.is_dir());
+            // The shortcut opens the earlier version, which must not remove itself or the others.
+            finish_on_launch_with(&data_dir, "0.10.0", &updates_dir, |_, _| {
+                panic!("only the installed version registers itself")
+            });
+            assert!(shortcut_target.is_dir());
+
+            assert!(launch(true));
+            assert!(!shortcut_target.exists());
+            assert!(running.staged_path.is_file());
+            assert!(next.staged_path.is_file());
+            assert_eq!(load_staged_receipt(&updates_dir), Some(next));
+            assert!(!launch(true), "a registered version registers again");
+        }
     }
 }

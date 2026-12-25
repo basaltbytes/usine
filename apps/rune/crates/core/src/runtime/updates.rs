@@ -507,6 +507,8 @@ mod tests {
     struct CollectingSink {
         events: Mutex<Vec<BackendEvent>>,
         notify: tokio::sync::Notify,
+        /// The channel whose first check is delivered late, to let a newer snapshot overtake it.
+        slow_check: Mutex<Option<UpdateChannel>>,
     }
 
     impl CollectingSink {
@@ -514,6 +516,29 @@ mod tests {
             Self {
                 events: Mutex::new(Vec::new()),
                 notify: tokio::sync::Notify::new(),
+                slow_check: Mutex::new(None),
+            }
+        }
+
+        fn delay(&self, event: &BackendEvent) {
+            let BackendEvent::UpdaterChanged(snapshot) = event else {
+                return;
+            };
+            let slow = self
+                .slow_check
+                .lock()
+                .expect("lock slow check")
+                .take_if(|slow| {
+                    snapshot.active_channel == *slow && snapshot.status == UpdaterStatus::Checking
+                });
+            if let Some(slow) = slow {
+                self.notify.notify_waiters();
+                let until = std::time::Instant::now() + Duration::from_millis(500);
+                while std::time::Instant::now() < until
+                    && !settled_on(&self.snapshot(), slow.other())
+                {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
             }
         }
 
@@ -542,6 +567,7 @@ mod tests {
 
     impl EventSink for CollectingSink {
         fn emit(&self, event: BackendEvent) {
+            self.delay(&event);
             self.events.lock().expect("lock events").push(event);
             self.notify.notify_waiters();
         }
@@ -890,18 +916,29 @@ mod tests {
     }
 
     /// Catches a second press, before the app shows the result of the first one, that repeats it
-    /// instead of undoing it.
+    /// instead of undoing it, and a late snapshot of the first press that the app shows last.
     #[tokio::test]
     async fn two_quick_toggles_end_on_the_first_channel() {
         for first in [UpdateChannel::Stable, UpdateChannel::Next] {
             let tmp = TempDir::new().expect("tempdir");
             let (handle, sink, paths) = start_on(&tmp, first);
+            *sink.slow_check.lock().expect("lock slow check") = Some(first.other());
             assert!(handle.send(AppCommand::ToggleUpdateChannel));
+            let on_its_way = |_: &[BackendEvent]| {
+                let slow_check = sink.slow_check.lock().expect("lock slow check");
+                slow_check.is_none()
+            };
+            assert!(sink.wait_for(on_its_way).await, "{first}");
             assert!(handle.send(AppCommand::ToggleUpdateChannel));
-            assert!(
-                sink.wait_for(|events| settled_on(events, first)).await,
-                "{first}"
-            );
+            // Both checks are over once the slow snapshot and the failure of the last check, the
+            // only one that isn't superseded, are delivered.
+            let drained = |events: &[BackendEvent]| {
+                let left = |snapshot: &UpdaterSnapshot| snapshot.active_channel != first;
+                updater_snapshots(events).any(left)
+                    && (1..=events.len()).any(|end| settled_on(&events[..end], first))
+            };
+            assert!(sink.wait_for(drained).await, "{first}");
+            assert!(settled_on(&sink.snapshot(), first), "{first}");
             handle.shutdown_and_wait();
             let config = PersistedConfig::load(&paths.config_file).expect("load config");
             assert_eq!(config.update_channel, Some(first));

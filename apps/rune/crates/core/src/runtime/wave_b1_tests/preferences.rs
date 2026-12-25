@@ -215,7 +215,8 @@ async fn a_typo_at_launch_costs_no_saved_connection() {
 #[tokio::test]
 async fn a_switched_update_channel_survives_a_restart() {
     let tmp = TempDir::new().expect("temp dir");
-    let mut app = App::launch(&tmp, &json!({}).to_string());
+    // Without a saved channel, the app starts on the channel of the build that runs the tests.
+    let mut app = App::launch(&tmp, &json!({ "update_channel": "stable" }).to_string());
     for channel in [UpdateChannel::Next, UpdateChannel::Stable] {
         app.handle.send(AppCommand::ToggleUpdateChannel);
         let file = app.file.clone();

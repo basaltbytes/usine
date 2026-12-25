@@ -183,6 +183,8 @@ pub struct UpdaterService {
     state: Mutex<MachineState>,
     backend: Arc<dyn UpdaterStageBackend>,
     on_snapshot: Option<SnapshotCallback>,
+    /// Held from the reading of a snapshot to its delivery, so that no older one arrives last.
+    delivery: Mutex<()>,
 }
 
 impl UpdaterService {
@@ -232,10 +234,12 @@ impl UpdaterService {
             state: Mutex::new(machine),
             backend,
             on_snapshot: None,
+            delivery: Mutex::new(()),
         })
     }
 
-    /// Registers a callback invoked whenever the updater emits a new [`UpdaterSnapshot`].
+    /// Registers a callback invoked whenever the updater emits a new [`UpdaterSnapshot`]. The calls
+    /// don't overlap, and the callback must not call a method that emits a snapshot.
     pub fn with_on_snapshot<F>(mut self, callback: F) -> Self
     where
         F: Fn(UpdaterSnapshot) + Send + Sync + 'static,
@@ -662,15 +666,20 @@ impl UpdaterService {
 
     fn emit_snapshot(&self) {
         if let Some(cb) = &self.on_snapshot {
+            let _delivery = lock(&self.delivery);
             cb(self.snapshot());
         }
     }
 
     fn lock_state(&self) -> std::sync::MutexGuard<'_, MachineState> {
-        match self.state.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        }
+        lock(&self.state)
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    match mutex.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
     }
 }
 
