@@ -5,7 +5,7 @@ import type { SupervisorHandover } from "@usine/orchestrator/conversation";
 import { Duration, Effect, FileSystem } from "effect";
 
 /** How long a handover waits for the running supervisor turns and the calls that members allowed. */
-export const TURN_LIMIT = Duration.minutes(2);
+const TURN_LIMIT = Duration.minutes(2);
 
 /**
  * How long a handover can take from the stop signal until the runtime closes. The rest of the
