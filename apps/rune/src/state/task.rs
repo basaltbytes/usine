@@ -19,7 +19,8 @@ use usine_rune_core::walkthrough::{
     WalkthroughReviewState, build_file_diff_rows, decode_walkthrough, resolve_file_contents,
 };
 
-use super::{AppState, Route, RunEditFormState};
+use super::merge::merge_head_moved;
+use super::{AppState, MergeCheck, MergeConfirmation, Route, RunEditFormState};
 pub use pending::Pending;
 
 /// Active tab on the `TaskDetail` screen (matching `apps/web`).
@@ -228,10 +229,6 @@ impl WalkthroughUiState {
     }
 }
 
-pub(super) fn merge_head_moved(head: &str) -> String {
-    format!("Head moved to {head:.7} while you confirmed")
-}
-
 #[derive(Debug)]
 pub struct TaskState {
     pub etag: Option<String>,
@@ -245,8 +242,8 @@ pub struct TaskState {
     pub task: Option<TaskView>,
     pub item: Option<ItemView>,
     pub pr_item: Option<ItemView>,
-    pub merge: Option<PullRequestMergeCheckView>,
-    pub merges: HashMap<u64, PullRequestMergeCheckView>,
+    /// The latest merge check of each pull request, by its number.
+    pub merge_checks: HashMap<u64, MergeCheck>,
     pub loading: bool,
     pub load_error: Option<ReadError>,
     pub description_errors: HashMap<u64, String>,
@@ -254,7 +251,7 @@ pub struct TaskState {
     pub selected_walkthrough: Option<String>,
     pub walkthrough: WalkthroughUiState,
     pub move_menu_open: bool,
-    pub confirm_merge_pr: Option<(u64, String)>,
+    pub confirm_merge_pr: Option<MergeConfirmation>,
     pub merge_error: Option<String>,
     pub body_expanded: bool,
     pub expanded_pr_changes: HashSet<u64>,
@@ -289,8 +286,7 @@ impl TaskState {
             task: None,
             item: None,
             pr_item: None,
-            merge: None,
-            merges: HashMap::new(),
+            merge_checks: HashMap::new(),
             loading: true,
             load_error: None,
             description_errors: HashMap::new(),
@@ -363,10 +359,10 @@ impl TaskState {
         item: Option<ItemView>,
         merge: Option<PullRequestMergeCheckView>,
     ) -> Self {
-        let mut merges = HashMap::new();
-        if let Some(m) = &merge {
-            merges.insert(m.pull_request, m.clone());
-        }
+        let merge_checks = merge
+            .map(|check| (check.pull_request, MergeCheck::Checked(check)))
+            .into_iter()
+            .collect();
         Self {
             etag: None,
             updated: None,
@@ -375,8 +371,7 @@ impl TaskState {
             task: Some(task),
             item,
             pr_item: None,
-            merge,
-            merges,
+            merge_checks,
             loading: false,
             ..Self::loading(TaskKey {
                 repository: String::new(),
@@ -396,24 +391,22 @@ impl TaskState {
         let mut next = Self {
             key,
             item: item.or(self.item),
-            merge: merge.clone().or(self.merge),
             loading: false,
             load_error: None,
             preview: None,
             ..self
         };
         if let Some(merge) = merge {
-            next.merges.insert(merge.pull_request, merge);
+            next.record_merge_check(merge.pull_request, MergeCheck::Checked(merge));
         }
-        if let Some((pull, confirmed_head)) = &next.confirm_merge_pr {
-            let open = task
-                .items
-                .iter()
-                .find(|i| i.number == *pull && i.is_pull_request() && i.is_open());
+        if let Some(confirmation) = &next.confirm_merge_pr {
+            let open = task.items.iter().find(|i| {
+                i.number == confirmation.pull_number && i.is_pull_request() && i.is_open()
+            });
             let head = open
                 .and_then(|i| i.pull_request.as_ref())
                 .map(|pr| &pr.head);
-            if head != Some(confirmed_head) {
+            if head != Some(&confirmation.head) {
                 next.merge_error = head.map(|head| merge_head_moved(head)).or(next.merge_error);
                 next.confirm_merge_pr = None;
             }

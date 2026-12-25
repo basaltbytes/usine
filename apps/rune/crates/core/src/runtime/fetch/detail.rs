@@ -223,23 +223,40 @@ impl FetchCtx {
         }
     }
 
-    pub async fn fetch_merge_check(&self, pull: &PullKey, head: Option<&str>, origin: MergeOrigin) {
-        let result = self
+    pub async fn fetch_merge_check(
+        &self,
+        task: Option<&TaskKey>,
+        pull: &PullKey,
+        head: Option<&str>,
+        origin: MergeOrigin,
+    ) {
+        let result = match self
             .client
             .check_merge(&pull.repository, pull.number, head)
             .await
-            .map(|merge| {
+        {
+            Ok(merge) => {
                 self.emit(BackendEvent::MergeCheckLoaded {
                     repository: pull.repository.clone(),
                     pull_number: pull.number,
                     merge,
                 });
-            });
+                Ok(())
+            }
+            Err(err) => {
+                info!(?task, pull_request = pull.number, error = %err, "Could not check the pull request");
+                self.emit(BackendEvent::MergeCheckFailed {
+                    repository: pull.repository.clone(),
+                    pull_number: pull.number,
+                    error: err.to_string(),
+                });
+                Err(err)
+            }
+        };
         if origin == MergeOrigin::Operator {
             self.finish_action("Check merge", result);
         } else if let Err(err) = result {
             self.observe_api_error(&err);
-            debug!(repository = %pull.repository, number = pull.number, error = %err, "Optional merge check unavailable");
         }
     }
 }

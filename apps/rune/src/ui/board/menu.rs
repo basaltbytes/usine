@@ -287,7 +287,7 @@ fn github_link_row(
         .gap(6.0)
         .center_y()
         .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface_hover.alpha(0.70))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             close_menu(s);
@@ -302,7 +302,11 @@ fn github_link_row(
                 .min_w(0.0)
                 .child(text("Open").font(theme.kit.ty.ui).color(theme.colors.text))
                 .child(icon(glyph, 13.0).color(tone))
-                .child(text(format!("#{number}")).font(theme.mono_sm()).color(tone))
+                .child(
+                    text(format!("#{number}"))
+                        .font(theme.mono_sm())
+                        .color(theme.ink(tone)),
+                )
                 .child(
                     text("on GitHub")
                         .font(theme.kit.ty.ui)
@@ -331,7 +335,7 @@ fn run_history_section(
         .center_y()
         .justify_between()
         .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface_hover.alpha(0.70))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             if s.board_ui.open_menu_sub == Some(BoardMenuSub::RunHistory) {
@@ -509,6 +513,29 @@ fn move_to_section(
     writable_targets: &[&BoardLaneView],
     theme: &UsineTheme,
 ) -> El {
+    if let Some(can) = item.can.as_ref().filter(|can| !can.move_lane.allowed) {
+        let row = row()
+            .key("card-menu-move-to")
+            .w_full()
+            .h(28.0)
+            .px(8.0)
+            .center_y()
+            .justify_between()
+            .role("button")
+            .label("Move to")
+            .disabled(true)
+            .child(
+                text("Move to")
+                    .font(theme.kit.ty.ui)
+                    .color(theme.detail_ink),
+            )
+            .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(theme.colors.text_faint));
+        return match can.move_lane.reason_plain() {
+            Some(reason) => row.help(reason),
+            None => row,
+        };
+    }
+
     let expanded = state.board_ui.open_menu_sub == Some(BoardMenuSub::MoveTo);
 
     let trigger = row()
@@ -520,7 +547,7 @@ fn move_to_section(
         .center_y()
         .justify_between()
         .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface_hover.alpha(0.70))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(|s: &mut AppState| {
             if s.board_ui.open_menu_sub == Some(BoardMenuSub::MoveTo) {
@@ -605,7 +632,7 @@ fn menu_row(
         .center_y()
         .justify_between()
         .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface_hover.alpha(0.70))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press_tx(on_press)
         .child(text(label.to_owned()).font(theme.kit.ty.ui).color(ink));

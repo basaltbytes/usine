@@ -1,4 +1,5 @@
-//! Backend event reducers for Tasks, pull-request file diffs, walkthrough outputs, and merges.
+//! Backend event reducers for board moves, Tasks, pull-request file diffs, walkthrough outputs, and
+//! merges.
 
 use rune::TextEdit;
 use usine_rune_core::api::types::{
@@ -11,10 +12,41 @@ use usine_rune_core::walkthrough::{
     reconcile_review_state,
 };
 
-use crate::state::task::{files_key, merge_head_moved};
-use crate::state::{AppState, Pending, TaskState};
+use crate::state::task::files_key;
+use crate::state::{AppState, BoardMovePhase, MergeCheck, Pending, TaskState};
 
 impl AppState {
+    pub(super) fn on_board_move_finished(
+        &mut self,
+        project: String,
+        item_key: String,
+        error: Option<String>,
+    ) {
+        if let Some(msg) = error {
+            if let Some(list) = self.board_ui.moves.get_mut(&project) {
+                list.retain(|m| m.item_key != item_key);
+                if list.is_empty() {
+                    self.board_ui.moves.remove(&project);
+                }
+            }
+            self.board_ui
+                .move_errors
+                .insert(project.clone(), msg.clone());
+            self.push_toast(format!("Move item: {msg}"), true);
+            self.send(AppCommand::SelectProject(project));
+        } else {
+            self.board_ui.move_errors.remove(&project);
+            if let Some(list) = self.board_ui.moves.get_mut(&project)
+                && let Some(mv) = list.iter_mut().find(|m| m.item_key == item_key)
+            {
+                mv.phase = BoardMovePhase::Syncing;
+            }
+            if let Some(proj) = self.projects.get(&project).cloned() {
+                self.board_ui.reconcile_moves(&proj, &self.folded_lanes);
+            }
+        }
+    }
+
     /// Shows a read of a task on its page, whichever number the read or the page went by. Returns
     /// whether another tab is selected.
     pub(super) fn on_task_loaded(
@@ -484,32 +516,18 @@ impl AppState {
         merge: PullRequestMergeCheckView,
     ) {
         if let Some(active) = self.task_for_pull(&repository, pull_number) {
-            if let Some((pr, expected_head)) = &active.confirm_merge_pr
-                && *pr == pull_number
-            {
-                if !merge.can.merge.allowed {
-                    active.confirm_merge_pr = None;
-                    active.merge_error =
-                        Some(merge.refusal_message().unwrap_or_else(|| {
-                            "Pull request cannot be merged right now.".to_owned()
-                        }));
-                } else if merge.head.as_deref() != Some(expected_head.as_str()) {
-                    active.confirm_merge_pr = None;
-                    active.merge_error = Some(
-                        merge
-                            .head
-                            .as_deref()
-                            .map(merge_head_moved)
-                            .unwrap_or_else(|| "Head not recorded yet".to_owned()),
-                    );
-                } else if merge.method.is_none() {
-                    active.confirm_merge_pr = None;
-                    active.merge_error =
-                        Some("Pull request cannot be merged right now.".to_owned());
-                }
-            }
-            active.merges.insert(pull_number, merge.clone());
-            active.merge = Some(merge);
+            active.record_merge_check(pull_number, MergeCheck::Checked(merge));
+        }
+    }
+
+    pub(super) fn on_merge_check_failed(
+        &mut self,
+        repository: &str,
+        pull_number: u64,
+        error: String,
+    ) {
+        if let Some(active) = self.task_for_pull(repository, pull_number) {
+            active.record_merge_check(pull_number, MergeCheck::Failed(error));
         }
     }
 

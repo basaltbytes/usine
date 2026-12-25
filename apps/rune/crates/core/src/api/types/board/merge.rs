@@ -94,11 +94,6 @@ pub struct PullRequestMergeCheckView {
 }
 
 impl PullRequestMergeCheckView {
-    /// Returns whether the member may merge this pull request now.
-    pub fn can_merge(&self) -> bool {
-        self.can.merge.allowed && self.head.is_some()
-    }
-
     /// Returns the plain-text refusal explanation when merging is refused.
     pub fn refusal_message(&self) -> Option<String> {
         self.can.merge.reason_plain()

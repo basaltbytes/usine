@@ -172,7 +172,8 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
             .iter()
             .find(|mv| mv.item_key == item.item_key)
             .map(|mv| mv.phase);
-        let move_disabled = read_only || pending || phase.is_some();
+        let move_refused = item.can.as_ref().is_some_and(|can| !can.move_lane.allowed);
+        let move_disabled = read_only || move_refused || pending || phase.is_some();
         let stall = task_stall(&state.desk.not_moving, item);
         cards_col = cards_col.child(board_card(BoardCardParams {
             state,

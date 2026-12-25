@@ -163,10 +163,11 @@ impl FetchCtx {
                 repository,
                 pull_number,
                 head,
+                method,
             } => {
                 let res = self
                     .client
-                    .merge_pull(&repository, pull_number, &head)
+                    .merge_pull(&repository, pull_number, &head, &method)
                     .await;
                 if let Err(ref err) = res {
                     self.observe_api_error(err);
