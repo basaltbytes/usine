@@ -37,12 +37,11 @@ export interface ClaudeUserMessage {
 }
 
 /** The Claude SDK launch options used by sessions and completions, including worker credentials, settings sources, flag settings, permissions, built-in tools, the output format, and process spawning. */
-export type ClaudeQueryOptions = Pick<
+export interface ClaudeQueryOptions extends Pick<
   Options,
   | "allowDangerouslySkipPermissions"
   | "canUseTool"
   | "cwd"
-  | "effort"
   | "env"
   | "model"
   | "outputFormat"
@@ -59,7 +58,10 @@ export type ClaudeQueryOptions = Pick<
   | "tools"
   | "hooks"
   | "verbatimPrompts"
->;
+> {
+  /** The effort as the Agent writes it, which Claude Code accepts or refuses. */
+  readonly effort?: string;
+}
 
 /** A tool that a Claude Code session lists under its tool server. */
 export interface ClaudeTool {
@@ -90,7 +92,7 @@ export interface ClaudeToolServer {
   ) => Promise<HostToolResult>;
 }
 
-/** A model and the capabilities that Claude Code reports for it. */
+/** The names that Claude Code reports for a model. */
 export interface ClaudeModelInfo {
   /** The name accepted by the SDK's model option, which may be an alias. */
   readonly value: string;
@@ -98,10 +100,6 @@ export interface ClaudeModelInfo {
   readonly resolvedModel?: string;
   /** The name that Claude Code shows for the model. */
   readonly displayName?: string;
-  readonly supportsEffort?: boolean;
-  readonly supportedEffortLevels?: ReadonlyArray<string>;
-  /** Whether the model accepts disabled thinking. */
-  readonly supportsThinkingOff?: boolean;
 }
 
 /** A running Claude Code session: its message stream, model list, and stop controls. */
@@ -175,7 +173,12 @@ export const toolServer = (server: ClaudeToolServer): McpServer => {
 export const claudeSdkLive = Layer.succeed(ClaudeSdk)({
   open: (input, options, tools) => {
     // Only attribution goes on the command line. Workers before 2.1.327 can't read settings on stdin.
-    const launch: Options = { ...options, settingsDelivery: "argv" };
+    const { effort, ...rest } = options;
+    const launch: Options = { ...rest, settingsDelivery: "argv" };
+    if (effort !== undefined) {
+      // SAFETY: the SDK passes the effort to Claude Code as text, and Claude Code checks it.
+      launch.effort = effort as NonNullable<Options["effort"]>;
+    }
     const query = openClaudeQuery({
       // SAFETY: ClaudeUserMessage is the streaming-input subset of SDKUserMessage.
       prompt: input as AsyncIterable<SDKUserMessage>,

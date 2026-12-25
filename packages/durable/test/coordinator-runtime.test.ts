@@ -6,7 +6,6 @@ import {
   PoolUnavailableError,
   QUESTION_MARKER,
   UnknownModelError,
-  UnsupportedEffortError,
 } from "@usine/agents/runtime";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { BillingPool } from "@usine/core/agent/pool";
@@ -585,46 +584,47 @@ describe("event-driven coordinator runtime", () => {
     }).pipe(Effect.scoped),
   );
 
-  for (const refusal of [
-    UnknownModelError.make({
-      harness: Harness.make("codex"),
-      model: ModelId.make("gpt-6.2-astra"),
-      message: 'Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra.',
-    }),
-    UnsupportedEffortError.make({
-      harness: Harness.make("codex"),
-      model: ModelId.make("gpt-6-astra"),
-      effort: "max",
-      message:
-        'Codex model "gpt-6-astra" doesn\'t support effort max. Supported efforts: low, medium.',
-    }),
-  ])
-    it.live(
-      `fails with a configuration failure, naming the Agent, after the harness's ${refusal._tag}`,
-      () =>
-        Effect.gen(function* () {
-          const database = yield* temporaryDatabase;
-          const process = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
-          const request = coordinated(`coordinator/fails/${refusal._tag}`);
-          const recording = recordingSink();
-          const execution = yield* process.execute(request, recording.sink);
-          const child = yield* process.nextChild;
-          yield* child.refuse(refusal);
-          const failure = yield* Fiber.join(execution).pipe(Effect.flip);
+  it.live("fails with a configuration failure, naming the Agent, on an unknown model", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const process = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      const request = coordinated("coordinator/fails/UnknownModelError");
+      const recording = recordingSink();
+      const execution = yield* process.execute(request, recording.sink);
+      const refusal = UnknownModelError.make({
+        harness: Harness.make("codex"),
+        model: ModelId.make("gpt-6.2-astra"),
+        message: 'Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra.',
+      });
+      yield* (yield* process.nextChild).refuse(refusal);
+      const failure = yield* Fiber.join(execution).pipe(Effect.flip);
+      assert.deepStrictEqual(
+        failure,
+        ConfigurationFailure.make({
+          agent: request.spec.agent.name,
+          harness: refusal.harness,
+          model: refusal.model,
+          message: refusal.message,
+        }),
+      );
+      assert.strictEqual(trace(recording.outbound()).at(-1), "Failed");
+      yield* process.stop;
+    }).pipe(Effect.scoped),
+  );
 
-          assert.deepStrictEqual(
-            failure,
-            ConfigurationFailure.make({
-              agent: request.spec.agent.name,
-              harness: refusal.harness,
-              model: refusal.model,
-              message: refusal.message,
-            }),
-          );
-          assert.strictEqual(trace(recording.outbound()).at(-1), "Failed");
-          yield* process.stop;
-        }).pipe(Effect.scoped),
-    );
+  it.live("fails with the harness's message when the harness rejects the session's effort", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const process = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      const message = "Unsupported value: 'persistent' is not supported with this model.";
+      const request = coordinated("coordinator/fails/effort");
+      const execution = yield* process.execute(request, recordingSink().sink);
+      yield* (yield* process.nextChild).fail(message);
+      const failure = yield* Fiber.join(execution).pipe(Effect.flip);
+      assert.deepStrictEqual(failure, AgentFailure.make({ message }));
+      yield* process.stop;
+    }).pipe(Effect.scoped),
+  );
 
   it.live("fails as infrastructure when the Worker has no credential for the model's pool", () =>
     Effect.gen(function* () {

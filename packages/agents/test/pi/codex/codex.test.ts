@@ -51,7 +51,6 @@ import {
   toAttemptFailure,
   SessionOperationError,
   UnknownModelError,
-  UnsupportedEffortError,
   WorkingDirectory,
 } from "../../../src/runtime.ts";
 import { AdmissionContext, AdmittedBrain } from "../../../src/harness/admission.ts";
@@ -3449,7 +3448,7 @@ describe("Codex child backend", () => {
         );
         const turn = calls.find(({ method }) => method === "turn/start")?.params;
         assert(Schema.is(Schema.Struct({ effort: Schema.String }))(turn));
-        assert.strictEqual(turn.effort, "none");
+        assert.strictEqual(turn.effort, "persistent", "Codex gets the effort as written");
         assert(calls.some(({ method }) => method === "turn/steer"));
         assert(calls.some(({ method }) => method === "turn/interrupt"));
       }).pipe(Effect.provide(codexChild.pipe(Layer.provideMerge(server)))),
@@ -4072,8 +4071,8 @@ describe("Codex child backend", () => {
               logs.records.map(({ message }) => message),
               [
                 [
-                  "Codex listed no models; launching without the model and effort checks",
-                  { model: "gpt-6.3-astra", effort: "max", cliVersion: cliVersion ?? null },
+                  "Codex listed no models; launching without the model check",
+                  { model: "gpt-6.3-astra", cliVersion: cliVersion ?? null },
                 ],
               ],
             );
@@ -4263,33 +4262,7 @@ describe("Codex child backend", () => {
     }),
   );
 
-  it.effect("rejects an effort the selected model does not support", () => {
-    const server = connectionLayer(
-      successfulResponses([
-        {
-          id: "gpt-5.6-terra",
-          model: "gpt-5.6-terra",
-          supportedReasoningEfforts: [
-            { reasoningEffort: "low" },
-            { reasoningEffort: "medium" },
-            { reasoningEffort: "high" },
-          ],
-        },
-      ]),
-    );
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const backend = yield* ChildBackend;
-        const error = yield* Effect.flip(backend.launch(request("gpt-5.6-terra", "max")));
-        const matchesError = Schema.is(UnsupportedEffortError)(error);
-        assert(matchesError);
-        assert.strictEqual(error.effort, "max");
-        assert.strictEqual(error.model, "gpt-5.6-terra");
-      }).pipe(Effect.provide(codexChild.pipe(Layer.provideMerge(server)))),
-    );
-  });
-
-  it.effect("maps a failed turn to agent work instead of infrastructure", () => {
+  it.effect("maps a turn that fails on its effort to agent work, with Codex's message", () => {
     const server = connectionLayer(
       successfulResponses([{ id: "gpt-5.6-terra", model: "gpt-5.6-terra" }]),
       [
@@ -4299,7 +4272,10 @@ describe("Codex child backend", () => {
             turn: {
               id: "turn-1",
               status: "failed",
-              error: { message: "the agent could not finish", additionalDetails: null },
+              error: {
+                message: "Unsupported value: 'persistent' is not supported with this model.",
+                additionalDetails: null,
+              },
             },
           },
         },
@@ -4312,7 +4288,10 @@ describe("Codex child backend", () => {
         const error = yield* Effect.flip(running.result);
         const matchesError = Schema.is(AgentResultError)(error);
         assert(matchesError);
-        assert.strictEqual(error.message, "the agent could not finish");
+        assert.strictEqual(
+          error.message,
+          "Unsupported value: 'persistent' is not supported with this model.",
+        );
       }).pipe(Effect.provide(codexChild.pipe(Layer.provideMerge(server)))),
     );
   });

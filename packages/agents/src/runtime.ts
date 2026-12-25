@@ -1,6 +1,6 @@
 import type { HostToolSet } from "./harness/tools.ts";
 export type { HostTool, HostToolSet, HostToolResult } from "./harness/tools.ts";
-import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
+import { Harness, ModelId } from "@usine/core/agent/brain";
 import { BillingPool } from "@usine/core/agent/pool";
 import {
   AgentSession,
@@ -275,23 +275,6 @@ export class PoolUnavailableError extends Schema.TaggedError<
   message: Schema.NonEmptyString,
 }) {}
 
-/** An error for a model that does not support the rostered reasoning effort. */
-export class UnsupportedEffortError extends Schema.TaggedError<
-  UnsupportedEffortError,
-  Brand.Brand<"@usine/agents/runtime/UnsupportedEffortError">
->("@usine/agents/UnsupportedEffortError")("UnsupportedEffortError", {
-  /** The harness selected by the agent's brain spec. */
-  harness: Harness,
-  /** The model requested for the session. */
-  model: ModelId,
-  /** The requested reasoning effort that the model does not support. */
-  effort: Effort,
-  /** The efforts the harness reports for this model, when available. */
-  supported: Schema.String.pipe(Schema.Array, Schema.optionalKey),
-  /** The explanation of the model's reasoning-effort restriction. */
-  message: Schema.NonEmptyString,
-}) {}
-
 /**
  * The reserved prefix of a final answer that reports an unresolved blocker. The session fails with
  * `AgentBlockedError`, whose message is the text after the marker.
@@ -449,7 +432,6 @@ export const AgentSessionError = Schema.Union([
   ContinuationLimitError,
   SessionInterruptedError,
   PoolUnavailableError,
-  UnsupportedEffortError,
   AgentResultError,
   AgentCapacityError,
   AgentBlockedError,
@@ -600,7 +582,6 @@ export const toAttemptFailure = (error: AgentSessionError): AttemptFailure =>
     ContinuationLimitError: ({ message }) => AgentFailure.make({ message }),
     SessionInterruptedError: (error) => InfraFailure.make({ message: error.message, cause: error }),
     PoolUnavailableError: ({ message }) => AgentFailure.make({ message }),
-    UnsupportedEffortError: ({ message }) => AgentFailure.make({ message }),
     AgentResultError: ({ message }) => AgentFailure.make({ message }),
     AgentCapacityError: ({ message, resetsAt }) =>
       ProviderCapacityFailure.make({ message, resetsAt }),

@@ -89,13 +89,16 @@ const readinessOver = (
   model: string,
   credential: CredentialRoute,
   modelPolicy: ProbeTarget["modelPolicy"],
-  effort: BrainSpec["effort"] = "low",
 ) =>
   Effect.gen(function* () {
     const harnesses = yield* Harnesses;
     const runtime = yield* harnesses.runtime(opencode.id);
     return yield* runtime.preflight(
-      BrainSpec.make({ harness: Harness.make("opencode"), model: ModelId.make(model), effort }),
+      BrainSpec.make({
+        harness: Harness.make("opencode"),
+        model: ModelId.make(model),
+        effort: "low",
+      }),
       ProbeTarget.make({
         host: LocalProcess.make(),
         environment: { PATH: "/usr/bin:/bin" },
@@ -128,12 +131,11 @@ const preflight = (
     return { readiness, target: Option.map(bridge, ({ target }) => target) };
   });
 
-/** OpenCode's entry for `gpt-test` under the session's provider, with variants up to medium. */
+/** OpenCode's entry for `gpt-test` under the session's provider. */
 const listed = {
   id: "gpt-test",
   providerID: "openai",
   enabled: true,
-  variants: [{ id: "none" }, { id: "low" }, { id: "medium" }],
 };
 
 /**
@@ -200,7 +202,7 @@ const listingServer = (models: ReadonlyArray<Schema.Json>) =>
  */
 const refusedLaunch = (
   models: ReadonlyArray<Schema.Json>,
-  brain: Partial<Pick<BrainSpec, "model" | "effort">>,
+  brain: Partial<Pick<BrainSpec, "model">>,
   request: ChildRequest = childRequest,
 ) =>
   Effect.gen(function* () {
@@ -317,11 +319,11 @@ describe("OpenCode model check", () => {
       const off = { ...listed, id: "gpt-off", enabled: false };
       const read = Effect.fnUntraced(function* (
         models: ReadonlyArray<Schema.Json>,
-        ...args: [model: string, policy: ProbeTarget["modelPolicy"], effort?: BrainSpec["effort"]]
+        model: string,
+        policy: ProbeTarget["modelPolicy"],
       ) {
-        const [model, policy, effort] = args;
         const { layer } = yield* listingServer(models);
-        return yield* readinessOver(layer, model, "api-key", policy, effort);
+        return yield* readinessOver(layer, model, "api-key", policy);
       });
       const offered = Option.some(
         HarnessModels.make({
@@ -339,25 +341,35 @@ describe("OpenCode model check", () => {
       assert(selected._tag === "HarnessUnavailableError", "a turned-off model stays refused");
       const alone = yield* read([off], "gpt-missing", "report");
       assert(alone._tag === "HarnessUnavailableError", "a provider without models stays refused");
-      const effort = yield* read([listed], "gpt-test", "report", "max");
-      assert(effort._tag === "HarnessUnavailableError", "an unsupported effort stays refused");
 
-      for (const [model, level] of [
-        ["gpt-off", "low"],
-        ["gpt-test", "max"],
-      ] as const) {
-        const decision = yield* read([listed, off], model, "report-only", level);
-        assert(decision._tag === "HarnessReady", "a list without a check refuses no brain");
-        assert.deepStrictEqual(decision.models, offered);
-      }
+      const unchecked = yield* read([listed, off], "gpt-off", "report-only");
+      assert(unchecked._tag === "HarnessReady", "a list without a check refuses no brain");
+      assert.deepStrictEqual(unchecked.models, offered);
     }).pipe(Effect.scoped),
   );
 
-  it.effect("refuses a session whose effort has no OpenCode variant before creating it", () =>
+  it.effect("creates a session with the effort as written as its variant", () =>
     Effect.gen(function* () {
-      const error = yield* refusedLaunch([listed], { effort: "max" });
-      assert(error._tag === "UnsupportedEffortError");
-      assert.include(error.message, "has no variant for effort max");
+      const server = yield* listingServer([listed]);
+      const { session } = childRequest;
+      yield* Effect.gen(function* () {
+        const backend = yield* ChildBackend;
+        return yield* backend.launch(
+          ChildRequest.make({
+            ...childRequest,
+            session: ChildSession.make({
+              ...session,
+              brain: BrainSpec.make({ ...session.brain, effort: "persistent" }),
+            }),
+          }),
+        );
+      }).pipe(Effect.provide(scriptedBackend(server.layer)), Effect.exit);
+      const requests = yield* server.requests;
+      const created = (yield* server.bodies)[requests.indexOf("POST /api/session")];
+      assert.deepStrictEqual(
+        Option.map(Schema.decodeUnknownOption(CreatedModel)(created), ({ model }) => model.variant),
+        Option.some("persistent"),
+      );
     }).pipe(Effect.scoped),
   );
 

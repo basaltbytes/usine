@@ -965,15 +965,22 @@ describe("Pi child backend", () => {
     );
   });
 
-  it.effect("surfaces an unknown configured child model as a typed failure", () => {
+  it.effect("asks for the effort as written, and surfaces an unknown model", () => {
+    const brain = BrainSpec.make({ ...childRequest.session.brain, effort: "persistent" });
+    const session = ChildSession.make({ ...childRequest.session, brain });
     const sdk = Layer.succeed(PiSdk)({
       complete: noCompletion,
-      start: () => Promise.resolve({ _tag: "UnknownModel" }),
+      start: ({ thinkingLevel }) => {
+        assert.strictEqual<string>(thinkingLevel, "persistent");
+        return Promise.resolve({ _tag: "UnknownModel" });
+      },
     });
     return Effect.scoped(
       Effect.gen(function* () {
         const backend = yield* ChildBackend;
-        const error = yield* Effect.flip(backend.launch(childRequest));
+        const error = yield* Effect.flip(
+          backend.launch(ChildRequest.make({ ...childRequest, session })),
+        );
         const matchesError = Schema.is(UnknownModelError)(error);
         assert(matchesError);
         assert.strictEqual(error.harness, "pi");

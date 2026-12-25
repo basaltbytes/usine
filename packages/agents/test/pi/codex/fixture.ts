@@ -14,7 +14,7 @@ import { ChildRequest, SessionOperationError, WorkingDirectory } from "../../../
 
 export const request = (
   model = "gpt-5.6-terra",
-  effort: Effort = "off",
+  effort: Effort = "persistent",
   host: ChildHost = LocalProcess.make(),
 ) =>
   ChildRequest.make({
@@ -42,7 +42,6 @@ export const successfulResponses = (
     readonly id: string;
     readonly model: string;
     readonly hidden?: boolean;
-    readonly supportedReasoningEfforts?: ReadonlyArray<{ readonly reasoningEffort: string }>;
   }>,
 ) =>
   ({

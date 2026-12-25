@@ -210,7 +210,7 @@ const makeCodexSessions = Effect.gen(function* () {
     const cliVersion = yield* initializeCodex(connection, initialization);
     const billing = yield* codexChildAccount(connection, spec.session.brain, spec.admitted.pool);
 
-    const effort = yield* checkCodexModel(connection, client, spec, cliVersion);
+    yield* checkCodexModel(connection, client, spec, cliVersion);
     const requestedModel = spec.session.brain.model;
     const thread = yield* Option.match(startReference(start), {
       onNone: () =>
@@ -304,7 +304,7 @@ const makeCodexSessions = Effect.gen(function* () {
       cwd: spec.cwd,
       approvalPolicy: "never",
       sandboxPolicy: turnSandbox(spec),
-      effort,
+      effort: spec.session.brain.effort,
     };
     const { items, inFlight, ...fromThread } = yield* restoredState(
       session.id,

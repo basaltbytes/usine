@@ -37,7 +37,6 @@ import {
   PoolUnavailableError,
   RestartState,
   UnknownModelError,
-  UnsupportedEffortError,
   WorkingDirectory,
   ChildSessionJournal,
 } from "../src/runtime.ts";
@@ -421,17 +420,6 @@ describe("the structured completion seam", () => {
     {
       outcome: "an unknown model",
       reply: Effect.fail(UnknownModelError.make({ ...brain, message: "No such model" })),
-      reason: "CompletionRefused",
-    },
-    {
-      outcome: "an unsupported effort",
-      reply: Effect.fail(
-        UnsupportedEffortError.make({
-          ...brain,
-          effort: "low",
-          message: "The model doesn't reason",
-        }),
-      ),
       reason: "CompletionRefused",
     },
     {

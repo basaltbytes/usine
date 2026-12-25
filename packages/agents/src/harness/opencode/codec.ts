@@ -150,7 +150,6 @@ export const Models = Schema.Struct({
       id: Schema.String,
       providerID: Schema.String,
       enabled: Schema.Boolean,
-      variants: Schema.Array(Schema.Struct({ id: Schema.String })),
     }),
   ),
 });

@@ -76,7 +76,7 @@ const launchingAfter = (
 
 /**
  * Rewrites the saved conversation of the Attempt's first delegation, as a different version stores
- * it: with fields of a newer version, with another harness, or with an effort that no longer
+ * it: with fields of a newer version, with another harness, or with a model that no longer
  * decodes.
  */
 const rewriteSaved = (
@@ -107,7 +107,7 @@ const rewriteSaved = (
               brain:
                 change === "harness"
                   ? { ...session.brain, harness: "codex" }
-                  : { ...session.brain, effort: "retired-effort" },
+                  : { ...session.brain, model: "" },
             },
           },
     );
