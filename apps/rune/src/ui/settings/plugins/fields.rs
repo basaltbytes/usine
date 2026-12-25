@@ -33,6 +33,19 @@ fn field_type<'a>(schema: &'a Value, node: &'a Value) -> &'a Value {
         .unwrap_or(node)
 }
 
+/// The title of a field, or its key when the title is blank or only names a state of a switch.
+fn field_title<'a>(key: &'a str, node: &'a Value) -> &'a str {
+    let title = node["title"].as_str().unwrap_or_default().trim();
+    let names_state = ["on", "off"]
+        .iter()
+        .any(|state| title.eq_ignore_ascii_case(state));
+    if title.is_empty() || names_state {
+        key
+    } else {
+        title
+    }
+}
+
 pub(super) fn append(
     mut body: El,
     state: &AppState,
@@ -49,7 +62,7 @@ pub(super) fn append(
             }
             let node = resolve(schema, node);
             let shape = field_type(schema, node);
-            let mut label = node["title"].as_str().unwrap_or(key).to_owned();
+            let mut label = field_title(key, node).to_owned();
             if root["required"]
                 .as_array()
                 .is_some_and(|keys| keys.iter().any(|k| k == key))

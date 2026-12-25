@@ -26,6 +26,28 @@ ${view}:6 builds its own tab. Use page_tab from ui::components.
   );
 });
 
+test("a continued string or a raw literal cannot hide a role", (t) => {
+  const { write, run } = repository(t, "rune-controls");
+  write(
+    view,
+    String.raw`let hint = "Allow the agent to push \
+            and wait for CI";
+el().role("switch");
+el().role(r#"tablist"#);
+let marks = ['\u{2713}','"'];
+el().role(r"tab");`,
+  );
+  const result = run();
+  assert.equal(result.status, 1);
+  assert.equal(
+    result.stderr,
+    `${view}:3 builds its own switch. Use Switch from ui::components.
+${view}:4 builds its own tablist. Use page_tabs from ui::components.
+${view}:6 builds its own tab. Use page_tab from ui::components.
+`,
+  );
+});
+
 test("accepts these roles in the shared components", (t) => {
   const { write, run } = repository(t, "rune-controls");
   write("apps/rune/src/ui/components/switch.rs", `el().role("switch");`);
@@ -39,6 +61,7 @@ test("accepts other roles, comments, strings and reads of a role", (t) => {
   write(
     view,
     String.raw`// el().role("switch")
+/* old /* icon */ el().role("tab"); */
 let example = r#"el().role("switch")"#;
 let escaped = "el().role(\"tab\")";
 el().role("group");

@@ -19,7 +19,7 @@ use super::{
     upgrade_compare_url,
 };
 use crate::state::{AppState, Destination, Route};
-use crate::ui::tests_layout::mount_scene;
+use crate::ui::tests_layout::{accessibility_node, mount_scene};
 
 fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
     let mut out = Vec::new();
@@ -522,7 +522,8 @@ fn instance_settings_provider_actions_cancel_upgrade_and_non_admin_hiding() {
     assert!(rt.find("instance-runtime-status-body").is_some());
 }
 
-/// Catches a switch that only the pointer or only one of the two keys moves.
+/// Catches a switch that only the pointer or only one of the two keys moves, one that shows the
+/// opposite of its setting, and one that still moves while the settings are saved.
 #[test]
 fn space_and_enter_move_the_supervisor_switch() {
     let switch = "instance-supervisor-enabled";
@@ -538,12 +539,30 @@ fn space_and_enter_move_the_supervisor_switch() {
         let settings = &rt.state.entity_editor.form_value["settings"];
         settings["supervisor"].is_object()
     };
+    let has_state = |rt: &Runtime<AppState>, state: &str| {
+        let states = &accessibility_node(rt, switch)["states"];
+        states.as_array().expect("states").contains(&json!(state))
+    };
     let before = supervised(&rt);
+    assert_eq!(has_state(&rt, "checked"), before);
     for (key, on) in [(Key::Text(" ".to_owned()), !before), (Key::Enter, before)] {
         rt.key(KeyEvent::from(key.clone()));
         rt.frame(1.0 / 60.0);
         assert_eq!(supervised(&rt), on, "{key:?}");
+        assert_eq!(has_state(&rt, "checked"), on, "{key:?}");
     }
+    assert!(!has_state(&rt, "disabled"));
+
+    rt.update(|state, _| state.entity_editor.saving = true);
+    rt.frame(1.0 / 60.0);
+    assert!(has_state(&rt, "disabled"));
+    let saving = rt.state.entity_editor.form_value.clone();
+    for key in [Key::Text(" ".to_owned()), Key::Enter] {
+        rt.key(KeyEvent::from(key));
+        rt.frame(1.0 / 60.0);
+    }
+    rt.click(switch);
+    assert_eq!(rt.state.entity_editor.form_value, saving);
 }
 
 #[test]

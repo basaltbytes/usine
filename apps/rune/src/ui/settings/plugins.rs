@@ -743,7 +743,7 @@ mod tests {
     use std::path::PathBuf;
 
     use rune::{Cx, El, Env, Runtime, TextEdit, col};
-    use serde_json::json;
+    use serde_json::{Value, json};
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{
         Can, ConfigurationDraft, ConfigurationDraftView, ConfigurationEntityKey,
@@ -755,6 +755,7 @@ mod tests {
 
     use super::{detail_view, list_view};
     use crate::state::{AppState, CreateEntityStep, Route};
+    use crate::ui::tests_layout::accessibility_node;
 
     fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
         let mut out = Vec::new();
@@ -1006,16 +1007,18 @@ mod tests {
         )));
     }
 
-    #[test]
-    fn plugin_form_saves_numeric_settings_and_maps_environment_names_without_losing_other_keys() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
+    /// The form of `source-sync`, with `value` as its saved settings.
+    fn mount_plugin_form(
+        plugins: PluginsView,
+        value: Value,
+    ) -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
+        let (tx, rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/usine-plugin-settings"), Some(tx));
         state.route = Route::PluginDetail {
             name: "source-sync".into(),
         };
-        state.plugins = Some(sample_plugins_view());
+        state.plugins = Some(plugins);
         state.entity_editor.open_for("plugin", "source-sync", true);
-        let value = json!({"secrets":{"other":"KEEP"}, "nested":{"enabled":true}});
         state.entity_editor.loading = false;
         state.entity_editor.form_value = value.clone();
         state.entity_editor.entity = Some(ConfigurationEntityView {
@@ -1028,6 +1031,35 @@ mod tests {
         });
         let mut rt = Runtime::new(state, host_detail, (1080.0, 1200.0), Env::new(true, 1.0));
         rt.frame(0.0);
+        (rt, rx)
+    }
+
+    /// Catches a switch without a name, or with a name that a screen reader mistakes for its state.
+    #[test]
+    fn a_plugin_switch_takes_its_key_when_its_title_does_not_name_it() {
+        for (title, label) in [
+            (json!(" "), "sync_drafts"),
+            (json!("On"), "sync_drafts"),
+            (json!("Off"), "sync_drafts"),
+            (Value::Null, "sync_drafts"),
+            (json!("Sync drafts"), "Sync drafts"),
+        ] {
+            let mut plugins = sample_plugins_view();
+            let manifest = plugins.plugins[0].manifest.as_mut().expect("manifest");
+            manifest.settings["properties"] =
+                json!({ "sync_drafts": { "type": "boolean", "title": title } });
+            let (rt, _rx) = mount_plugin_form(plugins, json!({}));
+            let switch = accessibility_node(&rt, "plugin-setting-sync_drafts");
+            assert_eq!(switch["name"], label, "{title}");
+            let mut texts = rt.elements().into_iter().filter_map(|e| e.text);
+            assert!(texts.any(|text| text == label), "{title}");
+        }
+    }
+
+    #[test]
+    fn plugin_form_saves_numeric_settings_and_maps_environment_names_without_losing_other_keys() {
+        let value = json!({"secrets":{"other":"KEEP"}, "nested":{"enabled":true}});
+        let (mut rt, mut rx) = mount_plugin_form(sample_plugins_view(), value);
         rt.click("plugin-setting-poll_interval");
         rt.paste("45");
         rt.click("plugin-secret-webhook_secret");

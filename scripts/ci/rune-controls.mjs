@@ -4,12 +4,11 @@ import { workingFiles } from "./working-files.mjs";
 
 const components = "apps/rune/src/ui/components/";
 const owners = { switch: "Switch", tab: "page_tab", tablist: "page_tabs" };
-const literals = Object.keys(owners).map((role) => `"${role}"`);
 
 for (const file of workingFiles(":(glob)apps/rune/src/ui/**/*.rs")) {
   if (file.startsWith(components)) continue;
-  const code = rustCode(readFileSync(file, "utf8"), literals);
-  for (const call of code.matchAll(/\.\s*role\s*\(\s*"(\w+)"/gu)) {
+  const code = rustCode(readFileSync(file, "utf8"), Object.keys(owners));
+  for (const call of code.matchAll(/\.\s*role\s*\(\s*(?:r#*)?"(\w+)"/gu)) {
     const line = code.slice(0, call.index).split("\n").length;
     const role = call[1];
     console.error(
