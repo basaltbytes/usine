@@ -42,6 +42,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     state.commands.set_page(Vec::new());
     let mut overlays = Vec::new();
     let mut body = page::with_covers(state, cx, |cx| shell_body(state, cx, &mut overlays));
+    dialogs::mount_quit_dialog(state, &state.theme, &mut overlays);
     let bar_height = if shows_shell(state) {
         STATUS_BAR_HEIGHT
     } else {
@@ -125,6 +126,7 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
     // 2. the sidebar while it floats over the page;
     // 3. modal dialogs of a page, the drawer, or the shell, which `Dialog::mount` raises. While one
     //    is open, the toasts lie between the scrim and the panel of the top one, beside the panel.
+    //    `view` mounts the question whether to quit last, above every other dialog.
     conversations::mount_overlay(state, theme, overlays);
     if state.run_drawer.is_some() {
         page::collect_drawer(state, cx, |_| {
@@ -160,7 +162,6 @@ fn mount_shell_dialogs(state: &AppState, overlays: &mut Vec<El>) {
     dialogs::mount_sign_out_dialog(state, theme, overlays);
     dialogs::mount_entity_leave_guard_dialog(state, theme, overlays);
     loops::mount_leave_guard_dialog(state, theme, overlays);
-    dialogs::mount_quit_dialog(state, theme, overlays);
 }
 
 fn split_view(
@@ -215,7 +216,7 @@ fn split_view(
 }
 
 /// Closes the menus, the palette, the tray, and the other dialogs of the shell, before one of its
-/// dialogs opens.
+/// dialogs or another page opens. The questions about unsaved edits stay.
 pub(crate) fn make_room_for_dialog(state: &mut AppState) {
     state.close_menus();
     state.connections_modal_open = false;
@@ -227,6 +228,8 @@ pub(crate) fn make_room_for_dialog(state: &mut AppState) {
     state.notification_tray_open = false;
     state.tray_confirm_cancel = None;
     state.sign_out_confirm_open = false;
+    state.need_details_id = None;
+    state.pending_operation_confirm = None;
     state.stay();
 }
 

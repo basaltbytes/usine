@@ -180,14 +180,22 @@ impl AppState {
                 (id, first)
             })
             .collect();
-        if self
-            .need_details_id
-            .as_ref()
-            .is_some_and(|id| !self.attention_first_seen.contains_key(id))
-        {
-            self.need_details_id = None;
-        }
+        self.close_old_details();
         self.drop_old_refusals();
+    }
+
+    /// Closes the details once their entry is gone.
+    fn close_old_details(&mut self) {
+        let overview = self.overview.as_ref();
+        self.need_details_id = self.need_details_id.take().filter(|id| {
+            overview.is_some_and(|overview| {
+                let mut needs = overview
+                    .needs_you()
+                    .iter()
+                    .chain(overview.dismissed_needs());
+                needs.any(|need| need.attention_id() == *id)
+            })
+        });
     }
 
     /// Forgets why an approval was refused once its entry is gone.
@@ -412,13 +420,15 @@ impl AppState {
                     ..
                 } => (needs_you, dismissed_needs),
             };
-            let entries = if matches!(action, NeedAction::Undo { .. }) {
-                dismissed
-            } else {
-                active
-            };
-            entries.retain(|need| !action.matches(need));
+            // A read can show the entry on its new side before **Dismiss** or **Undo** ends.
+            if !matches!(action, NeedAction::Undo { .. }) {
+                active.retain(|need| !action.matches(need));
+            }
+            if !matches!(action, NeedAction::Dismiss { .. }) {
+                dismissed.retain(|need| !action.matches(need));
+            }
         }
+        self.close_old_details();
         self.desk
             .not_moving
             .retain(|item| match (&action, &item.reason) {

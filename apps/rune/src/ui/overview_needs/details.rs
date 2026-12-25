@@ -353,6 +353,71 @@ mod tests {
         }
     }
 
+    /// Catches an approval that the details send again after it succeeded, because the entry stays
+    /// until the next read, and one that a refusal takes away.
+    #[test]
+    fn an_approved_entry_leaves_its_list_and_the_details_before_the_next_read() {
+        use tokio::sync::mpsc;
+        use usine_rune_core::commands::{AppCommand, BackendEvent, RunActionKind};
+
+        for dismissed in [false, true] {
+            let (sender, mut rx) = mpsc::unbounded_channel();
+            let mut state = AppState::new(Default::default(), Some(sender));
+            seed_ready_base(&mut state);
+            let needs = [9, 12, 17].map(|number| {
+                NeedView::from_raw(json!({
+                    "_tag": "ApprovalNeed", "id": format!("need-{number}"),
+                    "runId": format!("run-{number}"), "can": {"approve": {"allowed": true}},
+                    "notice": {"title": "Review this run", "message": "Read it.", "actions": [
+                        {"_tag":"Operation", "label":"Approve", "operation":"usine.approve",
+                            "parameters":{"runId":format!("run-{number}")}}
+                    ]}
+                }))
+            });
+            state.need_details_id = Some(needs[1].attention_id());
+            let (active, rest) = if dismissed {
+                (vec![], needs.to_vec())
+            } else {
+                (needs.to_vec(), vec![])
+            };
+            let overview = state.overview.as_mut().expect("ready overview");
+            overview.set_attention(active, rest);
+            state.sync_attention();
+            let mut rt = Runtime::new(state, view, (800.0, 680.0), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+
+            for error in [Some("The branch is gone".to_owned()), None] {
+                rt.click("need-details-primary");
+                let sent = rx.try_recv();
+                assert!(
+                    matches!(&sent, Ok(AppCommand::RunAction {
+                        action: RunActionKind::Approve, run_id
+                    }) if run_id == "run-12"),
+                    "dismissed: {dismissed}, {error:?}: {sent:?}"
+                );
+                let finished = BackendEvent::RunActionFinished {
+                    run_id: "run-12".into(),
+                    label: "Approve".into(),
+                    error,
+                };
+                rt.update(|s, tx| s.apply_backend_event(finished, tx));
+                rt.settle_all();
+                rt.frame(1.0 / 60.0);
+            }
+
+            assert!(rt.find("need-details-primary").is_none());
+            assert_eq!(rt.state.need_details_id, None);
+            let overview = rt.state.overview.as_ref().expect("ready overview");
+            let left = overview
+                .needs_you()
+                .iter()
+                .chain(overview.dismissed_needs());
+            let left: Vec<_> = left.map(need_key).collect();
+            assert_eq!(left, ["need-9", "need-17"], "dismissed: {dismissed}");
+        }
+    }
+
     #[test]
     fn overview_and_tray_open_the_supplied_item_urls_and_full_notice() {
         let approval_url = "https://github.com/acme/core/issues/42";
