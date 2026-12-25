@@ -481,6 +481,28 @@ describe("standalone worker owner", () => {
     expect(readFileSync(join(root, "input"), "utf8")).toBe(`${whole}\n`);
   });
 
+  it("keeps the agent when the owner and its relay were frozen for longer than the lease", async () => {
+    const { pidFile } = temporary();
+    const lease = 3000;
+    const relay = start(pidFile, "attach", lease);
+    await eventually(() => ready(relay.frames) !== undefined);
+    const owner = Number(readFileSync(pidFile, "utf8"));
+    process.kill(owner, "SIGSTOP");
+    relay.child.kill("SIGSTOP");
+    await new Promise((resolve) => setTimeout(resolve, lease + 500));
+    // A container thaws all its processes together, and the lost connection's relay is gone.
+    process.kill(owner, "SIGCONT");
+    relay.child.kill("SIGKILL");
+    const next = start(pidFile, "resume", lease);
+    await eventually(() => ready(next.frames) !== undefined);
+    expect(ready(next.frames)).toMatchObject({ retained: true });
+    expect(readFileSync(pidFile, "utf8")).toBe(String(owner));
+    next.send({ sequence: 1, data: Buffer.from("alive").toString("base64") });
+    next.send({ sequence: 2, eof: true });
+    await eventually(() => exited(next.frames));
+    expect(stdout(next.frames)).toBe("alive");
+  }, 15_000);
+
   it("does not write input to a harness stopped by lease expiry", async () => {
     const { pidFile } = temporary();
     const harness =
