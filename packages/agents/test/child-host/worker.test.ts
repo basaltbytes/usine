@@ -22,7 +22,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as frozenFor } from "node:timers/promises";
+import { setTimeout as waitFor } from "node:timers/promises";
 import { CHILD_LIFELINE } from "../../src/child-host/lifeline.ts";
 import { PROCESS_OWNER } from "../../src/child-host/supervisor.ts";
 import { ownerProgram } from "../../src/child-host/worker/program.ts";
@@ -490,7 +490,7 @@ describe("standalone worker owner", () => {
     const owner = Number(readFileSync(pidFile, "utf8"));
     process.kill(owner, "SIGSTOP");
     relay.child.kill("SIGSTOP");
-    await frozenFor(lease + 500);
+    await waitFor(lease + 500);
     // A container thaws all its processes together, and the lost connection's relay is gone.
     process.kill(owner, "SIGCONT");
     relay.child.kill("SIGKILL");
@@ -502,6 +502,40 @@ describe("standalone worker owner", () => {
     next.send({ sequence: 2, eof: true });
     await eventually(() => exited(next.frames));
     expect(stdout(next.frames)).toBe("alive");
+  }, 15_000);
+
+  it("keeps the agent for as long as heartbeats renew its lease", async () => {
+    const { pidFile } = temporary();
+    const lease = 500;
+    const relay = start(pidFile, "attach", lease);
+    await eventually(() => ready(relay.frames) !== undefined);
+    for (let elapsed = 0; elapsed < 3 * lease; elapsed += 100) {
+      relay.send({ heartbeat: true, checkpoint: false, offset: 0, skip: 0 });
+      await waitFor(100);
+    }
+    relay.send({ sequence: 1, data: Buffer.from("alive").toString("base64") });
+    await eventually(() => stdout(relay.frames) === "alive");
+    relay.send({ sequence: 2, eof: true });
+    await eventually(() => exited(relay.frames));
+    expect(relay.frames.find((frame) => "exitCode" in frame)).toMatchObject({ exitCode: 0 });
+  }, 15_000);
+
+  it("replaces an owner that still stops its harness after its lease ended", async () => {
+    const { pidFile } = temporary();
+    const stopping =
+      'process.on("SIGTERM", () => { process.stdout.write("TERM"); setTimeout(() => process.exit(0), 3000) });process.stdout.write("running");setInterval(() => {}, 1000)';
+    const relay = start(pidFile, "attach", 500, {}, stopping);
+    await eventually(() => stdout(relay.frames) === "runningTERM");
+    const owner = readFileSync(pidFile, "utf8");
+    relay.child.kill("SIGKILL");
+    const next = start(pidFile, "resume");
+    await eventually(() => ready(next.frames) !== undefined);
+    expect(ready(next.frames)).toMatchObject({ retained: false });
+    expect(readFileSync(pidFile, "utf8")).not.toBe(owner);
+    next.send({ sequence: 1, data: Buffer.from("fresh").toString("base64") });
+    next.send({ sequence: 2, eof: true });
+    await eventually(() => exited(next.frames));
+    expect(stdout(next.frames)).toBe("fresh");
   }, 15_000);
 
   it("does not write input to a harness stopped by lease expiry", async () => {

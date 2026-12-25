@@ -1,7 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import { continuationPlan } from "@usine/agents/continuation";
+import { childContinuation } from "@usine/agents/continuation";
+import { catalog } from "@usine/agents/harness";
 import {
   type ChildRequest,
+  ChildSessionJournal,
   SessionInterruptedError,
   SessionOperationError,
 } from "@usine/agents/runtime";
@@ -16,8 +18,9 @@ import type { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { GatewayCredentialKind, MachineId, WorkerName } from "@usine/core/worker";
 import { SqliteClient } from "@effect/sql-sqlite-node";
-import { Clock, Effect, Exit, Fiber, Option, Schema } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
+import { conversation } from "../../agents/test/pi/conversation/fixture.ts";
 import { AttemptRequest } from "../src/attempt-runtime.ts";
 import { REPLACEMENT_ASSIGNMENT } from "../src/coordinator/rules.ts";
 import { SavedChild } from "../src/coordinator/delegation/child.ts";
@@ -90,6 +93,39 @@ const rewriteSaved = (
       SessionSaved.make({ saved: rewritten, beforePrompt: false }),
     );
   }).pipe(Effect.provide(sqliteJournal(database)), Effect.orDie);
+
+/**
+ * Resumes `child` after a server restart in the conversation that the harnesses share, which then
+ * loses its new process and recovers from it.
+ */
+const resumeAndLoseProcess = (child: ChildRequest, journal: ChildSessionJournal["Service"]) =>
+  childContinuation(catalog, {
+    stop: () => Effect.void,
+    open: (_spec, _start, policy) =>
+      Effect.gen(function* () {
+        const controls = yield* conversation(child.session, {}, Option.none(), () => policy);
+        const recover = controls.recover([], () => Effect.succeed("read" as const), false);
+        return {
+          running: {
+            session: child.session,
+            steer: () => Effect.void,
+            intervene: controls.intervene,
+            interrupt: Effect.void,
+            events: Stream.fromQueue(controls.channel.events),
+            result: Deferred.await(controls.channel.result),
+          },
+          active: false,
+          recover: () =>
+            recover.pipe(
+              Effect.andThen(controls.processLost),
+              Effect.andThen(controls.processRestarted),
+              Effect.andThen(recover),
+            ),
+        };
+      }),
+  })
+    .launch(child)
+    .pipe(Effect.scoped, Effect.provideService(ChildSessionJournal, journal));
 
 describe("event-driven coordinator child recovery on SQLite", () => {
   it.live(
@@ -277,23 +313,11 @@ describe("event-driven coordinator child recovery on SQLite", () => {
         const recording = recordingSink();
         const histories: Array<ReadonlyArray<number>> = [];
         const sessions: Array<string> = [];
-        // Each resumed child loses its new process, which the harnesses' continuation limit counts.
         const backend = launchingAfter((child, journal) =>
           Effect.gen(function* () {
             histories.push(child.continuations);
             sessions.push(child.session.id);
-            if (Option.isNone(child.resume)) return;
-            const state = {
-              cause: "process-lost",
-              held: child.held,
-              paused: child.paused,
-              idle: Option.isSome(child.idle),
-            } as const;
-            const now = yield* Clock.currentTimeMillis;
-            const plan = yield* Effect.fromResult(
-              continuationPlan(child.session, state, child.continuations, now),
-            );
-            yield* journal.continued(plan.history);
+            if (Option.isSome(child.resume)) yield* resumeAndLoseProcess(child, journal);
           }),
         );
         for (const restart of [0, 1, 2, 3]) {
