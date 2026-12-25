@@ -28,7 +28,7 @@ pub(crate) use pages::{
 pub(crate) use tabs::tab_target;
 
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rune::{Chord, KeyEvent, Tx};
@@ -44,6 +44,7 @@ pub type Handler = Rc<dyn Fn(&mut AppState, &mut Tx) -> bool>;
 type Shared<T> = Rc<dyn Fn(&AppState) -> T>;
 type TargetHandler = Rc<dyn Fn(&mut AppState, &str, &mut Tx) -> bool>;
 type TargetForm = Rc<dyn Fn(&str) -> bool>;
+type FullTarget = Rc<dyn Fn(&AppState, &str) -> String>;
 /// Whether a command runs for a target, or without one.
 type Accepts = Rc<dyn Fn(Option<&str>) -> bool>;
 type KeyContext = Rc<dyn Fn(&AppState, &Tx) -> bool>;
@@ -168,6 +169,7 @@ pub struct Command {
     chords: Vec<(Chord, Option<String>)>,
     repeats: bool,
     target_form: Option<TargetForm>,
+    full_target: Option<FullTarget>,
     available: Shared<Availability>,
     when: KeyContext,
     /// Whether a call can name a tab to open the page in.
@@ -187,6 +189,7 @@ impl Command {
             chords: Vec::new(),
             repeats: false,
             target_form: None,
+            full_target: None,
             available: Rc::new(|_| Availability::Available),
             when: Rc::new(|state, _| !state.palette_open),
             opens_page: false,
@@ -254,6 +257,13 @@ impl Command {
     /// latter, and a key bound to it in `config.json` is reported when the file loads.
     pub fn target_form(mut self, reads: impl Fn(&str) -> bool + 'static) -> Self {
         self.target_form = Some(Rc::new(reads));
+        self
+    }
+
+    /// Writes out what a target can leave out, for a command that reads several forms of one. Two
+    /// targets with the same full form name the same item. Without this, only equal targets do.
+    fn full_target(mut self, full: impl Fn(&AppState, &str) -> String + 'static) -> Self {
+        self.full_target = Some(Rc::new(full));
         self
     }
 
@@ -351,6 +361,8 @@ pub struct Commands {
     registered: Registry<Command>,
     keymap: Keymap,
     page: RefCell<Vec<PageCommand>>,
+    /// See [`AppState::keys_revision`]. `None` until the view being built asks for it.
+    keys_revision: Cell<Option<u64>>,
     scope: page::Scope,
     /// The chord whose latest press a command took, and that command. Its repeats belong to that
     /// press.
@@ -364,6 +376,7 @@ impl Default for Commands {
             registered: Registry::default(),
             keymap: Keymap::default(),
             page: RefCell::default(),
+            keys_revision: Cell::default(),
             scope: page::Scope::default(),
             ran: None,
         };
@@ -526,6 +539,13 @@ impl Commands {
                 (id, command.accepts(targeted, state))
             })
             .collect()
+    }
+
+    /// Forgets what the previous render left: the commands of its page, and the revision of the
+    /// keys.
+    pub(crate) fn begin_view(&self) {
+        self.set_page(Vec::new());
+        self.keys_revision.set(None);
     }
 
     /// Replaces the commands that the page supplied in the previous render.

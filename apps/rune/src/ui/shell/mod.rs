@@ -51,7 +51,7 @@ fn window(state: &AppState, cx: &mut Cx<AppState>) -> El {
     cx.focus_ring(2.0, 2.0, state.theme.kit.c.border_focus);
     cx.help_look(tooltip_look(&state.theme));
     state.live_clocks.begin_frame();
-    state.commands.set_page(Vec::new());
+    state.commands.begin_view();
     let mut overlays = Vec::new();
     let mut body = page::with_covers(state, cx, |cx| shell_body(state, cx, &mut overlays));
     let bar_height = if shows_shell(state) {
