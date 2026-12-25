@@ -11,6 +11,7 @@ use usine_rune_core::flow::{
 };
 
 use crate::state::{AppState, Route};
+use crate::ui::loops::fields::priority_text;
 use crate::ui::loops::state::{
     ApprovalMode, DRAWER_WIDTH, DrawerEditorMode, LabelFormState, LoopsUiState, LoopsViewMode,
     NewLoopModalState, PendingLeave, PreviewModalState, REVEAL_MARGIN, ZOOM_MAX, ZOOM_MIN,
@@ -95,27 +96,15 @@ impl LoopsUiState {
         self.trigger_inputs.clear();
         self.condition_edit = TextEdit::new(flow.condition.clone().unwrap_or_default());
         self.prompt_edit = TextEdit::new(flow.body.clone());
-        self.approval_mode = if flow.approval == "none" {
-            ApprovalMode::None
-        } else if flow.approval == "required" {
-            ApprovalMode::Required
-        } else {
-            ApprovalMode::Condition
-        };
-        let approval_cel = if flow.approval == "none" || flow.approval == "required" {
-            String::new()
-        } else {
+        self.approval_mode = ApprovalMode::of(&flow.approval);
+        let approval_cel = if self.approval_mode == ApprovalMode::Condition {
             flow.approval.clone()
+        } else {
+            String::new()
         };
         self.approval_cel_edit = TextEdit::new(approval_cel);
         self.check_edit = TextEdit::new(flow.check.clone().unwrap_or_default());
-        let priority_str = match &flow.priority {
-            None => String::new(),
-            Some(Value::Number(n)) => n.to_string(),
-            Some(Value::String(s)) => s.clone(),
-            Some(other) => other.to_string(),
-        };
-        self.priority_edit = TextEdit::new(priority_str);
+        self.priority_edit = TextEdit::new(priority_text(flow.priority.as_ref()));
         self.step_edit = TextEdit::new(flow.step.clone());
         self.max_cycles_num = NumberFieldState::new(Some(flow.max_cycles as f64));
         let ci_mins = flow
@@ -287,7 +276,10 @@ pub fn open_loop_drawer(state: &mut AppState, loop_id: &str) {
             state.loops_ui.reveal_node(x, y, w, h, true);
         }
     }
-    trigger_loop_check(state, loop_id, None);
+    // The server checks a loop only for members who can edit it.
+    if state.loops_ui.can_edit() {
+        trigger_loop_check(state, loop_id, None);
+    }
 }
 
 /// Shows the drawer of a loop on the Flow canvas, the only view that has it. Unlike
@@ -312,6 +304,13 @@ pub fn close_loop_drawer(state: &mut AppState) {
     state.loops_ui.payload_picker_open = None;
     state.loops_ui.drawer_overlay = None;
     state.loops_ui.trigger_add_picker = None;
+}
+
+/// Highlights the lines of the label `name` on the canvas, or stops highlighting them.
+pub fn toggle_label_selection(state: &mut AppState, name: &str) {
+    let label = Focus::Label(name.to_owned());
+    let selected = &mut state.loops_ui.selected;
+    *selected = (selected.as_ref() != Some(&label)).then_some(label);
 }
 
 pub fn open_label_popover(state: &mut AppState, label: Option<&FlowLabel>, anchor_key: String) {
@@ -606,6 +605,7 @@ pub(crate) fn covers_flow(state: &AppState) -> bool {
 pub(crate) fn can_save(state: &AppState) -> bool {
     matches!(state.route, Route::Loops { .. })
         && state.can_read_overview()
+        && state.loops_ui.can_edit()
         && state.loops_ui.has_unsaved_changes()
         && !state.loops_ui.saving
 }

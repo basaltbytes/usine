@@ -25,7 +25,7 @@ pub use crate::ui::loops::actions::{
     close_loop_drawer, discard_flow_changes, edit_loop_field_and_check, edit_loop_full_and_check,
     edit_loop_labels_and_check, open_label_popover, open_loop_drawer, open_moment_popover,
     open_new_loop_modal, open_preview_modal, request_view_mode, save_flow_changes,
-    trigger_loop_check,
+    toggle_label_selection, trigger_loop_check,
 };
 
 pub const ZOOM_MIN: f32 = 0.4;
@@ -60,6 +60,17 @@ pub enum ApprovalMode {
     None,
     Required,
     Condition,
+}
+
+impl ApprovalMode {
+    /// Returns the mode of a loop's `approval` value, which is a CEL condition in the last case.
+    pub fn of(approval: &str) -> Self {
+        match approval {
+            "none" => Self::None,
+            "required" => Self::Required,
+            _ => Self::Condition,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -133,6 +144,7 @@ pub struct FlowSceneData {
     pub slot: [f32; 4],
 }
 
+mod access;
 mod hover;
 pub use hover::LoopsLiveHover;
 
@@ -370,6 +382,9 @@ impl LoopsUiState {
                 self.stored_lanes = lanes;
             }
             self.stored_project = Some(StoredEntity::from(proj_ent));
+        }
+        if !self.can_edit() {
+            self.close_editors();
         }
 
         let mut next_loops = BTreeMap::new();

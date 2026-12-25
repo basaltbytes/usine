@@ -50,6 +50,15 @@ pub(super) fn priority_value(base: &Value, text: &str) -> Value {
     usine_rune_core::flow::model::encode_option(base, value)
 }
 
+/// Returns a loop's `priority`, an integer or a CEL expression, as text.
+pub(super) fn priority_text(priority: Option<&Value>) -> String {
+    match priority {
+        None => String::new(),
+        Some(Value::String(expression)) => expression.clone(),
+        Some(other) => other.to_string(),
+    }
+}
+
 pub(super) fn field_button(
     state: &AppState,
     target: PayloadPickerTarget,

@@ -579,7 +579,7 @@ fn prompt_picker_inserts_a_nested_field_as_a_template_expression() {
     )));
 }
 
-fn click_in_drawer(rt: &mut Runtime<AppState>, key: &str) {
+pub(super) fn click_in_drawer(rt: &mut Runtime<AppState>, key: &str) {
     rt.update(|_, tx| tx.scroll_center_in_instant("loop-drawer-scroll", key));
     rt.frame(1.0 / 60.0);
     click_key(rt, key);

@@ -5,11 +5,11 @@ use crate::ui::loops::{
 use crate::ui::scenes::seed_ready_base;
 use serde_json::json;
 use usine_rune_core::api::types::{
-    AgentConfigSummary, ConfigLaneSourceView, ConfigLaneView, ConfigProjectView,
-    ConfigurationEntityKey, ConfigurationEntityView, ConfigurationView, DeclaredLabelView,
-    FactoryOverview, InstanceSettingsView, LoopFileView, PermissionScope, PreflightCheckView,
-    RepositoryConfigView, RoleBindingView, SupervisorSettingsView, WorkerConfigurationView,
-    WorkerSlots,
+    AgentConfigSummary, Can, ConfigLaneSourceView, ConfigLaneView, ConfigProjectView,
+    ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView, ConfigurationView,
+    DeclaredLabelView, FactoryOverview, InstanceSettingsView, LoopCan, LoopFileView,
+    PermissionScope, PreflightCheckView, ProjectCan, RepositoryConfigView, RoleBindingView,
+    SupervisorSettingsView, WorkerConfigurationView, WorkerSlots,
 };
 use usine_rune_core::flow::same_label;
 
@@ -456,6 +456,42 @@ pub(crate) fn scene_loops(state: &mut AppState) {
         loop_entities,
         state.configuration.as_ref(),
     );
+}
+
+/// The Loops page of a member who can only read the project.
+pub(crate) fn scene_loops_read_only(state: &mut AppState) {
+    scene_loops(state);
+    if let Some(FactoryOverview::Ready { projects, .. }) = state.overview.as_mut() {
+        for project in projects {
+            deny_loops(project.can.get_or_insert_default());
+        }
+    }
+    for project in state.projects.values_mut() {
+        deny_loops(project.can.get_or_insert_default());
+    }
+    if let Some(configuration) = state.configuration.as_mut() {
+        for entry in &mut configuration.loops {
+            entry.can = Some(LoopCan {
+                pause: Can::denied(),
+                unpause: Can::denied(),
+            });
+        }
+    }
+    let ui = &mut state.loops_ui;
+    let entities = ui.stored_loops.values_mut().map(|(stored, _)| stored);
+    for entity in entities.chain(ui.stored_project.as_mut()) {
+        entity.can = Some(ConfigurationEntityCan::default());
+    }
+}
+
+fn deny_loops(can: &mut ProjectCan) {
+    can.create_entity.loop_entity = Can::denied();
+    can.create_entity.label = Can::denied();
+}
+
+pub(crate) fn scene_loops_drawer_read_only(state: &mut AppState) {
+    scene_loops_read_only(state);
+    open_loop_drawer(state, "core/implement");
 }
 
 pub(crate) fn scene_loops_drawer(state: &mut AppState) {

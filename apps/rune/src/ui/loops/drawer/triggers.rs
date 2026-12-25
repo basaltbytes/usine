@@ -1,6 +1,6 @@
 //! Triggers section for `LoopDrawer`.
 
-mod streams;
+pub(super) mod streams;
 
 use rune::{Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};

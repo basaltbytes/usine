@@ -31,15 +31,15 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
             &icons::LOOPS,
             "No loops in this project",
             "New loops start paused.",
-            Some(
+            super::can_create_loop(state, project_id).then(|| {
                 Button::new("New loop")
                     .icon(&icons::PLUS)
                     .variant(ButtonVariant::Contrast)
                     .control_size(ControlSize::Regular)
                     .on_press(|s: &mut AppState| open_new_loop_modal(s))
                     .build(&theme.kit)
-                    .key("loops-list-empty-new"),
-            ),
+                    .key("loops-list-empty-new")
+            }),
             theme,
         ));
     } else {
@@ -157,9 +157,14 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
         );
     }
 
+    let (open_label, open_icon) = if state.loops_ui.can_edit() {
+        ("Edit", &icons::EDIT)
+    } else {
+        ("View", &icons::EYE)
+    };
     actions = actions.child(
-        Button::new("Edit")
-            .icon(&icons::EDIT)
+        Button::new(open_label)
+            .icon(open_icon)
             .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Small)
             .on_press(move |s: &mut AppState| {

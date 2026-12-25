@@ -15,7 +15,7 @@ use usine_rune_core::flow::{
 
 use crate::state::AppState;
 use crate::theme::UsineTheme;
-use crate::ui::loops::drawer::triggers::{field_problems, problems_list_el};
+use crate::ui::loops::drawer::triggers::{field_problems, problems_list_el, streams};
 use crate::ui::loops::fields::{
     field_button, payload_field_picker, picker_shortcut, priority_value,
 };
@@ -68,12 +68,7 @@ pub fn settings_section(
 ) -> El {
     let mut sec = col().w_full().gap(12.0);
 
-    if flow.stream.is_item_stream()
-        || state
-            .capabilities
-            .stream(flow.stream.as_wire())
-            .is_some_and(|stream| stream.subject == "item")
-    {
+    if streams::takes_items(state, &flow.stream) {
         let id = flow.id.clone();
         sec = sec.child(item_access(
             flow.item.as_deref(),

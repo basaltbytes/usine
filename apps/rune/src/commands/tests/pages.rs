@@ -239,7 +239,7 @@ fn a_link_to_a_loop_opens_its_drawer_before_and_after_the_loops_load() {
     frame(&mut rt);
     let drawer = |rt: &Runtime<AppState>| rt.state.loops_ui.drawer_loop.clone();
     assert_eq!(drawer(&rt).as_deref(), Some("core/implement"));
-    assert!(rt.find("drawer-edit-agent-btn").is_some());
+    assert!(rt.find("flow-loop-drawer").is_some());
 
     let (mut rt, _sent) = open("loops", Value::Null);
     // The second time, the drawer is open already, and stays open.

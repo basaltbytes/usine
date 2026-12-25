@@ -13,7 +13,9 @@ use usine_rune_core::flow::{
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, rgb, tone_border};
 pub use crate::ui::components::{brand_mark_el, with_raised_shadow};
-use crate::ui::loops::state::{open_label_popover, open_loop_drawer, open_moment_popover};
+use crate::ui::loops::state::{
+    open_label_popover, open_loop_drawer, open_moment_popover, toggle_label_selection,
+};
 
 pub fn label_anchor_key(label_name: &str) -> String {
     format!("flow-label-{}", canonical_label_name(label_name))
@@ -121,11 +123,13 @@ pub fn label_token_el(
         .min_w(0.0)
 }
 
-/// Renders a positioned `LabelNode` (`200 × 52`) in world coordinates.
+/// Renders a positioned `LabelNode` (`200 × 52`) in world coordinates. A press opens the label's
+/// form when `editable`, and otherwise selects the label.
 pub fn label_node(
     label: &FlowLabel,
     rect: [f32; 4],
     selected: bool,
+    editable: bool,
     opacity: &Live<f32>,
     theme: &UsineTheme,
 ) -> El {
@@ -188,7 +192,11 @@ pub fn label_node(
             tx.live_only();
         })
         .on_press(move |s: &mut AppState| {
-            open_label_popover(s, Some(&label_clone), anchor_for_click.clone());
+            if editable {
+                open_label_popover(s, Some(&label_clone), anchor_for_click.clone());
+            } else {
+                toggle_label_selection(s, &label_clone.name);
+            }
         })
         .child(top_row)
         .child(
@@ -241,6 +249,7 @@ pub struct LoopNodeProps<'a> {
     pub changed: bool,
     pub failed: bool,
     pub selected: bool,
+    pub editable: bool,
     pub opacity: &'a Live<f32>,
     pub open_moment: Option<&'a (String, MomentRef)>,
     pub problems: &'a [ConfigProblem],
@@ -412,6 +421,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
                 props.labels,
                 is_open,
                 has_problem,
+                props.editable,
                 theme,
             ));
         }
@@ -464,14 +474,12 @@ fn moment_row(
     labels: &[FlowLabel],
     is_open: bool,
     has_problem: bool,
+    editable: bool,
     theme: &UsineTheme,
 ) -> El {
     let (title, phrase) = moment_title_and_phrase(moment);
     let item_stream = moment.item_stream(flow.stream.clone());
     let anchor = row_anchor_key(&flow.id, &moment.id);
-    let loop_id_click = flow.id.clone();
-    let kind_click = moment.kind.clone();
-    let anchor_click = anchor.clone();
 
     let title_font = if matches!(moment.kind, MomentRef::Outcome(_)) {
         theme.kit.ty.mono
@@ -527,7 +535,7 @@ fn moment_row(
     }
 
     let mut btn = row()
-        .key(anchor)
+        .key(anchor.clone())
         .w_full()
         .h(FLOW_SIZES.row_height)
         .px(12.0)
@@ -538,20 +546,20 @@ fn moment_row(
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.surface_hover.alpha(0.45))
-        .cursor(Cursor::Pointer)
         .help(format!("{} {phrase}", flow.short_name))
-        .on_press(move |s: &mut AppState| {
-            open_moment_popover(
-                s,
-                loop_id_click.clone(),
-                kind_click.clone(),
-                anchor_click.clone(),
-                false,
-            );
-        })
         .child(lead)
         .child(tokens);
+
+    if editable {
+        let loop_id = flow.id.clone();
+        let kind = moment.kind.clone();
+        btn = btn
+            .hover(theme.colors.surface_hover.alpha(0.45))
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut AppState| {
+                open_moment_popover(s, loop_id.clone(), kind.clone(), anchor.clone(), false);
+            });
+    }
 
     if has_problem {
         btn = btn
