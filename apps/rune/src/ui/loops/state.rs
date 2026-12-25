@@ -457,6 +457,7 @@ impl LoopsUiState {
             }
             "project" => {
                 self.access = LoopsAccess::of(Some(&entity));
+                self.show_current_yaml();
                 if let Some(lanes) = read_lanes(&entity.value) {
                     self.stored_lanes = lanes;
                 }

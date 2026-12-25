@@ -37,6 +37,15 @@ impl LoopsUiState {
         !self.can_edit() && !self.has_yaml_edits()
     }
 
+    /// Shows the loop's current YAML to a member who can only read it, and keeps their unsaved edits.
+    pub(super) fn show_current_yaml(&mut self) {
+        if self.shows_viewed_yaml()
+            && let Some(id) = self.drawer_loop.clone()
+        {
+            self.sync_yaml_buffer(&id);
+        }
+    }
+
     /// Drops the access that an earlier read gave when the project's entity can't be read again.
     pub(crate) fn handle_entity_reload_failed(
         &mut self,
@@ -49,6 +58,7 @@ impl LoopsUiState {
                 "The Loops page is read-only: the project's reload failed"
             );
             self.access = LoopsAccess::ReadOnly;
+            self.show_current_yaml();
         }
     }
 

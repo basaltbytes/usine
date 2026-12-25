@@ -31,12 +31,15 @@ impl LoopsUiState {
         self.drawer_mode == DrawerEditorMode::Yaml && self.has_yaml_edits()
     }
 
-    /// Returns whether the drawer's YAML differs from the loop's, also while the form shows.
+    /// Returns whether the drawer's YAML differs from the loop's, also while the form shows. For a
+    /// member who can only read, text that nobody typed in is an old revision, not an edit.
     pub(super) fn has_yaml_edits(&self) -> bool {
-        self.drawer_loop
-            .as_deref()
-            .and_then(|id| self.yaml_base(id))
-            .is_some_and(|(_, text)| self.yaml_edit.text != text)
+        (self.can_edit() || self.yaml_edit.has_history())
+            && self
+                .drawer_loop
+                .as_deref()
+                .and_then(|id| self.yaml_base(id))
+                .is_some_and(|(_, text)| self.yaml_edit.text != text)
     }
 
     /// Replaces the drawer's YAML with the loop's, and leaves the form as it is.
