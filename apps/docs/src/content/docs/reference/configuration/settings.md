@@ -141,7 +141,7 @@ usine prepares the sandbox image only when you set `settings.supervisor`, either
 
 Each running turn in the sandbox can use up to [`supervisor_limits.memory_mib`](#host-limits) of the host's memory (1 GiB by default), on top of the memory that the orchestrator uses. Turns of different conversations run at the same time without a limit, so size the host for the number of conversations that you expect to run at once.
 
-Before reporting `ready`, usine finds the container runtime, removes the containers that an earlier process left, and verifies container limits, relay connectivity, and home persistence. When one of these steps fails, such as while Docker starts after a reboot, `GET /api/conversations/status` reports the reason, and usine checks again every minute until the check passes. A message or a queued turn that arrives after a failure starts a new check at once and waits up to 30 seconds for it. You don't need to restart usine after you fix the cause.
+Before reporting `ready`, usine finds the container runtime, removes the containers that an earlier process left, and verifies container limits, relay connectivity, and home persistence. When one of these steps fails, such as while Docker starts after a reboot, `GET /api/conversations/status` reports the reason, and usine checks again every minute until the check passes. A message or a queued turn that arrives after a failure starts a new check at once and waits up to 30 seconds for it. You don't need to restart usine after you fix the cause. If usine couldn't remove its containers from one runtime and then finds the other, such as Docker after Podman, turns stay refused until the containers on the first runtime are gone.
 
 ### Host limits
 

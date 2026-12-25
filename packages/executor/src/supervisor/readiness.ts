@@ -9,7 +9,6 @@ import {
   FileSystem,
   Option,
   Random,
-  Ref,
   Schedule,
   Stream,
   SubscriptionRef,
@@ -92,8 +91,9 @@ const messageOf = Option.map(({ message }: SupervisorUnavailable) => message);
 /**
  * Runs the startup check of the supervisor sandbox in the background, and reports whether turns
  * can run. The check finds the container runtime, removes the containers and FUSE images that
- * earlier processes left, prepares the image, and runs a container with a turn's limits and model
- * relay. A failed check runs again every minute, or as soon as a turn arrives, until one passes.
+ * earlier processes and checks left, prepares the image, and runs a container with a turn's limits
+ * and model relay. A failed check runs again every minute, or as soon as a turn arrives, until one
+ * passes.
  * Without a configured supervisor, only the runtime search and the removals run, once. Closing
  * the scope removes the sandbox root's containers.
  */
@@ -192,23 +192,43 @@ export const sandboxReadiness = Effect.fn("SupervisorSandbox.readiness")(functio
       _tag === "Failed" ? Option.none() : Option.some({ _tag: "Preparing" as const, step }),
     );
 
-  /** The commands of the runtime found last, whose containers are removed at shutdown. */
-  const found = yield* Ref.make(Option.none<SandboxCommands>());
-  yield* Effect.addFinalizer(() =>
-    Effect.flatMap(
-      Ref.get(found),
-      Option.match({ onNone: () => Effect.void, onSome: ({ cleanup }) => cleanup() }),
-    ),
-  );
+  /**
+   * The commands of each runtime that can hold containers of the sandbox root: the one found last,
+   * and earlier ones until a sweep verifies that none of their containers remains.
+   */
+  const swept = new Map<ContainerRuntime, SandboxCommands>();
+  /** Removes the root's containers from each runtime in `swept`, and returns those that keep some. */
+  const sweep = Effect.fn("SupervisorSandbox.sweep")(function* () {
+    yield* Effect.annotateCurrentSpan({ root: options.root, runtimes: [...swept.keys()] });
+    const results = yield* Effect.forEach(
+      swept,
+      ([runtime, { cleanup }]) => Effect.map(cleanup(), (removed) => ({ runtime, removed })),
+      { concurrency: "unbounded" },
+    );
+    return results.flatMap(({ runtime, removed }) => (removed ? [] : [runtime]));
+  });
+  yield* Effect.addFinalizer(() => sweep());
 
-  /** Finds the container runtime, and removes what earlier processes left on it. */
+  /**
+   * Finds the container runtime, and removes what earlier processes and checks left on it and on
+   * the runtimes found before it.
+   */
   const findRuntime = Effect.fn("SupervisorSandbox.findRuntime")(function* () {
     const runtime = yield* Effect.flatMap(detectSandboxRuntime(options.runtime), Effect.fromResult);
     const commands = yield* sandboxCommands(options.root, limits, runtime);
-    yield* Ref.set(found, Option.some(commands));
-    if (!(yield* commands.cleanup()))
+    swept.set(runtime.runtime, commands);
+    const remaining = yield* sweep();
+    for (const earlier of swept.keys())
+      if (earlier !== runtime.runtime && !remaining.includes(earlier)) {
+        swept.delete(earlier);
+        yield* Effect.logInfo("No supervisor container remains on the runtime found before", {
+          runtime: earlier,
+          found: runtime.runtime,
+        });
+      }
+    if (remaining.length > 0)
       return yield* SupervisorUnavailable.make({
-        message: "Supervisor containers from an earlier process remain; refusing new turns",
+        message: `usine can't verify the removal of earlier supervisor containers on ${remaining.join(" and ")}; refusing new turns`,
       });
     yield* removeFuseStorage(options.root).pipe(
       Effect.catch((error) =>

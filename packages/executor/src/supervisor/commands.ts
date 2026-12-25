@@ -179,6 +179,7 @@ export const sandboxCommands = Effect.fn("SupervisorSandbox.commands")(function*
             )
           : Effect.logWarning("Could not remove a supervisor sandbox", {
               container: name,
+              runtime: runtime.runtime,
               exitCode,
               stderr: stderr.trim().split("\n")[0],
             }).pipe(Effect.as(false)),
@@ -186,6 +187,7 @@ export const sandboxCommands = Effect.fn("SupervisorSandbox.commands")(function*
       Effect.catch((error) =>
         Effect.logWarning("Could not remove a supervisor sandbox", {
           container: name,
+          runtime: runtime.runtime,
           message: error.message,
         }).pipe(Effect.as(false)),
       ),
@@ -259,6 +261,7 @@ export const sandboxCommands = Effect.fn("SupervisorSandbox.commands")(function*
       Effect.catch((error) =>
         Effect.logError("Could not remove labeled supervisor containers", {
           conversation,
+          runtime: runtime.runtime,
           message: error.message,
         }).pipe(Effect.as(false)),
       ),

@@ -333,7 +333,9 @@ describe("supervisor image preparation", () => {
           .open(codexTurn("waiting"))
           .pipe(Effect.scoped, Effect.flip, Effect.forkChild({ startImmediately: true }));
         yield* untilCalled(calls, () => pulls().length === 2);
-        yield* TestClock.adjust("30 seconds");
+        yield* TestClock.adjust("29 seconds");
+        assert.isUndefined(opening.pollUnsafe(), "the turn waits for the full 30 seconds");
+        yield* TestClock.adjust("1 second");
         const refused = yield* Fiber.join(opening);
         assert.strictEqual(
           refused.message,
@@ -349,6 +351,34 @@ describe("supervisor image preparation", () => {
         yield* sandbox.open(codexTurn("pulled")).pipe(Effect.scoped);
         assert.lengthOf(pulls(), 2);
       }).pipe(Effect.scoped, Effect.provide(podman(calls, [], runtime, true, releases)));
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
+  it.effect("shares a retry that another caller started, and gets its result", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const calls: Array<ReadonlyArray<string>> = [];
+      const runtime: RuntimeState = {
+        starts: true,
+        pull: { stdout: "", stderr: "registry access denied", exitCode: 1 },
+      };
+      const pulls = () => calls.filter(([, command]) => command === "pull");
+      yield* Effect.gen(function* () {
+        const sandbox = yield* sandboxAt(root);
+        yield* sandbox.checked;
+        runtime.pull = { stdout: "", exitCode: 0, duration: "24 seconds" };
+        const first = yield* sandbox.recheck.pipe(Effect.forkChild({ startImmediately: true }));
+        yield* untilCalled(calls, () => pulls().length === 2);
+        const second = yield* sandbox.recheck.pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Fiber.interrupt(first);
+        yield* TestClock.adjust("23 seconds");
+        assert.isUndefined(second.pollUnsafe(), "the second caller waits for the running retry");
+        yield* TestClock.adjust("1 second");
+        const unavailable = yield* Fiber.join(second);
+        assert.deepStrictEqual(unavailable, Option.none());
+        assert.lengthOf(pulls(), 2);
+      }).pipe(Effect.scoped, Effect.provide(podman(calls, [], runtime)));
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 

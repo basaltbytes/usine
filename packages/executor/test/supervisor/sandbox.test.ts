@@ -293,7 +293,7 @@ describe("a supervisor sandbox on a container runtime", () => {
       const unavailable = yield* sandbox.unavailable;
       assert(Option.isSome(unavailable));
       const error = yield* sandbox.open(codexTurn("blocked")).pipe(Effect.flip);
-      assert.include(error.message, "earlier process remain");
+      assert.include(error.message, "earlier supervisor containers on podman");
     }).pipe(
       Effect.scoped,
       Effect.provide([NodeFileSystem.layer, podman([], ["leftover"], { starts: true }, false)]),

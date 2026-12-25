@@ -10,9 +10,25 @@ import {
   ContainerScratchMib,
   SupervisorLimits,
 } from "@usine/core/worker";
-import { Context, Effect, Fiber, FileSystem, Layer, Logger, Option, Stream } from "effect";
+import {
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Layer,
+  Logger,
+  Option,
+  Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect";
+import { ChildProcess } from "effect/process";
 import { TestClock } from "effect/testing";
-import { containerSandboxLayer } from "../../src/supervisor/container.ts";
+import {
+  containerSandboxLayer,
+  type ContainerSandboxOptions,
+} from "../../src/supervisor/container.ts";
 import { ConversationHomes } from "../../src/supervisor/homes/homes.ts";
 import { conversationKey } from "../../src/supervisor/names.ts";
 import { capBytes } from "../../src/supervisor/storage.ts";
@@ -21,6 +37,7 @@ import {
   CHECK_CONVERSATION,
   type Input,
   podman,
+  podmanAndDocker,
   type RuntimeState,
   turnRuns,
   untilCalled,
@@ -36,13 +53,16 @@ const turn = SeatRequest.make({
   sources: [],
 });
 
-const sandboxAt = (root: string, limits = SupervisorLimits.make({}), configured = true) =>
+const sandboxAt = (
+  root: string,
+  options: Partial<Pick<ContainerSandboxOptions, "limits" | "configured" | "runtime">> = {},
+) =>
   containerSandboxLayer({
     root,
     image: ContainerImage.make("node:22-slim"),
-    configured: Stream.make(configured),
+    configured: Stream.make(true),
     runtime: Option.some("podman"),
-    limits,
+    ...options,
     route: gatewayRoute({
       credential: () => Effect.succeedNone,
       request: () => Effect.die("the test calls no model"),
@@ -95,7 +115,7 @@ describe("supervisor conversation storage", () => {
             memoryMib: ContainerMemoryMib.make(1024),
             conversationSizeMib: ContainerScratchMib.make(512),
           });
-          const sandbox = yield* sandboxAt(root, limits).pipe(Effect.provide(podman(calls)));
+          const sandbox = yield* sandboxAt(root, { limits }).pipe(Effect.provide(podman(calls)));
           const refused = yield* sandbox.open(turn).pipe(Effect.scoped, Effect.flip);
           assert.include(refused.message, "conversation_size_mib (512) plus tmpfs_size_mib (64)");
           assert.isEmpty(calls);
@@ -188,10 +208,9 @@ describe("supervisor conversation storage", () => {
         Effect.gen(function* () {
           const runtime: RuntimeState = { starts: true };
           yield* Effect.gen(function* () {
-            const sandbox = yield* sandboxAt(
-              root,
-              SupervisorLimits.make({ conversationSizeMib: ContainerScratchMib.make(1) }),
-            );
+            const sandbox = yield* sandboxAt(root, {
+              limits: SupervisorLimits.make({ conversationSizeMib: ContainerScratchMib.make(1) }),
+            });
             yield* sandbox.open(turn).pipe(Effect.scoped);
             runtime.archive = archive;
             const failure = yield* Effect.gen(function* () {
@@ -258,7 +277,7 @@ describe("supervisor conversation storage", () => {
     withRoot((root) =>
       Effect.gen(function* () {
         const limits = SupervisorLimits.make({ conversationSizeMib: ContainerScratchMib.make(1) });
-        const sandbox = yield* sandboxAt(root, limits);
+        const sandbox = yield* sandboxAt(root, { limits });
         const data = new Uint8Array(1024 ** 2 + 1);
         const reference = {
           id: AttachmentId.make("c96f9856-8992-4625-9605-b51f7649aef9"),
@@ -286,7 +305,7 @@ describe("supervisor conversation storage", () => {
         const sessions = `${root}/conversations/${key}/workspace/.usine/pi/sessions`;
         const limits = SupervisorLimits.make({ conversationSizeMib: ContainerScratchMib.make(1) });
         yield* Effect.gen(function* () {
-          const sandbox = yield* sandboxAt(root, limits);
+          const sandbox = yield* sandboxAt(root, { limits });
           const saved = yield* Effect.gen(function* () {
             const seat = yield* sandbox.open(turn);
             // The turn's harness process writes past the limit on the orchestrator.
@@ -546,7 +565,7 @@ describe("the supervisor's startup check", () => {
         yield* sandbox.checked;
         const again = yield* sandbox.recheck;
         assert(Option.isSome(again));
-        assert.include(again.value.message, "earlier process remain");
+        assert.include(again.value.message, "earlier supervisor containers on podman");
         assert.strictEqual(removals(), 2);
         delete runtime.keeps;
         const recovered = yield* sandbox.recheck;
@@ -585,14 +604,128 @@ describe("the supervisor's startup check", () => {
     ),
   );
 
-  it.effect("removes the containers of an earlier process without a configured supervisor", () =>
+  /** The names of the containers that `calls` tried to remove with `runtime`. */
+  const removals = (calls: ReadonlyArray<ReadonlyArray<string>>, runtime = "podman") =>
+    calls.flatMap(([command, action, , name]) =>
+      command === runtime && action === "rm" ? [name] : [],
+    );
+
+  /** The name of the first container that `calls` started. */
+  const firstRun = (calls: ReadonlyArray<ReadonlyArray<string>>) => {
+    const run = calls.find(([, command]) => command === "run");
+    assert(run !== undefined);
+    return run[run.indexOf("--name") + 1];
+  };
+
+  for (const [outcome, archive] of [
+    ["passes", { stdout: "archive", exitCode: 0 }],
+    ["fails", { stdout: "", stderr: "tar: broken\n", exitCode: 2 }],
+  ] as const)
+    it.effect(`removes only its own container when it ${outcome}, before it reports the end`, () =>
+      withRoot((root) => {
+        const calls: Array<ReadonlyArray<string>> = [];
+        const runtime: RuntimeState = {
+          starts: true,
+          archive: { ...archive, duration: "1 minute" },
+        };
+        return Effect.gen(function* () {
+          const sandbox = yield* sandboxAt(root);
+          yield* untilCalled(calls, (args) => args.includes("tar") && args.includes("-c"));
+          const other = ["--name", "other", "--label", "usine.supervisor.conversation=other"];
+          yield* ChildProcess.make("podman", ["run", ...other]);
+          yield* TestClock.adjust("1 minute");
+          const checked = yield* sandbox.checked;
+          assert.strictEqual(Option.isNone(checked), outcome === "passes");
+          // The clock stands still, so no retry sweeps the sandbox root.
+          assert.deepStrictEqual(removals(calls), [firstRun(calls)]);
+        }).pipe(Effect.provide(podman(calls, [], runtime)));
+      }),
+    );
+
+  it.effect("removes its container when a reload interrupts it, before the next sweep", () =>
     withRoot((root) =>
       Effect.gen(function* () {
         const calls: Array<ReadonlyArray<string>> = [];
-        yield* sandboxAt(root, SupervisorLimits.make({}), false).pipe(
-          Effect.provide(podman(calls, ["left-1"])),
+        const configured = yield* SubscriptionRef.make(true);
+        yield* sandboxAt(root, { configured: SubscriptionRef.changes(configured) }).pipe(
+          Effect.provide(podman(calls, [], { starts: true, archive: "hang" })),
         );
-        yield* untilCalled(calls, ([, command, , name]) => command === "rm" && name === "left-1");
+        yield* untilCalled(calls, (args) => args.includes("tar") && args.includes("-c"));
+        yield* SubscriptionRef.set(configured, false);
+        const searches = () =>
+          calls.flatMap(([, command], index) => (command === "info" ? [index] : []));
+        yield* untilCalled(calls, () => searches().length === 2);
+        assert.deepStrictEqual(removals(calls.slice(0, searches()[1])), [firstRun(calls)]);
+      }),
+    ),
+  );
+
+  /**
+   * A sandbox whose first check couldn't remove a container labeled `keeps` from Podman, and whose
+   * second check found only Docker.
+   */
+  const switchedRuntime = (root: string, keeps: string) =>
+    Effect.gen(function* () {
+      const calls: Array<ReadonlyArray<string>> = [];
+      const runtime: RuntimeState = { starts: true, keeps };
+      const sandbox = yield* sandboxAt(root, { runtime: Option.none() }).pipe(
+        Effect.provide(podmanAndDocker(calls, keeps === "" ? ["left-1"] : [], runtime)),
+      );
+      const failed = yield* sandbox.checked;
+      assert(Option.isSome(failed));
+      const container = keeps === "" ? "left-1" : firstRun(calls);
+      runtime.info = { stdout: "", stderr: "podman is broken", exitCode: 125 };
+      const switched = yield* sandbox.recheck;
+      assert(Option.isSome(switched), "a container remains on Podman");
+      assert.include(switched.value.message, "earlier supervisor containers on podman");
+      delete runtime.keeps;
+      return { calls, container, sandbox };
+    });
+
+  for (const [owner, keeps] of [
+    ["an earlier process", ""],
+    ["the check", CHECK_CONVERSATION],
+  ] as const) {
+    it.effect(`passes on another runtime only once the container of ${owner} is removed`, () =>
+      withRoot((root) =>
+        Effect.gen(function* () {
+          const { calls, container, sandbox } = yield* switchedRuntime(root, keeps);
+          const before = calls.length;
+          const recovered = yield* sandbox.recheck;
+          assert.deepStrictEqual(recovered, Option.none());
+          assert.deepStrictEqual(removals(calls.slice(before)), [container]);
+          assert.lengthOf(removals(calls, "docker"), 1, "the check ran on Docker");
+        }),
+      ),
+    );
+
+    it.effect(`removes the container of ${owner} at shutdown after the runtime changed`, () =>
+      withRoot((root) =>
+        Effect.gen(function* () {
+          const scope = yield* Scope.make();
+          const { calls, container } = yield* switchedRuntime(root, keeps).pipe(
+            Scope.provide(scope),
+          );
+          const before = calls.length;
+          yield* Scope.close(scope, Exit.void);
+          assert.deepStrictEqual(removals(calls.slice(before)), [container]);
+        }),
+      ),
+    );
+  }
+
+  it.effect("looks for earlier containers once without a configured supervisor", () =>
+    withRoot((root) =>
+      Effect.gen(function* () {
+        const calls: Array<ReadonlyArray<string>> = [];
+        yield* sandboxAt(root, { configured: Stream.make(false) }).pipe(
+          Effect.provide(podman(calls, ["left-1"], { starts: true, keeps: "" })),
+        );
+        const commands = () => calls.map(([, command]) => command);
+        const once = ["info", "ps", "rm", "ps"];
+        yield* untilCalled(calls, () => calls.length === once.length);
+        yield* TestClock.adjust("1 minute").pipe(Effect.repeat({ times: 2 }));
+        assert.deepStrictEqual(commands(), once);
       }),
     ),
   );

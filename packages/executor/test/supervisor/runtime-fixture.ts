@@ -156,13 +156,88 @@ const execCommand = (args: ReadonlyArray<string>) => {
 };
 
 /**
- * A Podman that runs every command, and lists `left` as the containers that it still runs. As
- * Podman does, `run` refuses a `--mount` whose host path doesn't exist. `relay.starts` says
- * whether a turn's model relay accepts connections, `relay.relayCheck` how the startup check's
- * request through its relay answers, `relay.bridge` how each relay's bridge answers, and
- * `removes` whether `rm` succeeds. Provides saved homes
- * in memory too.
+ * How a container runtime answers that runs every command, and lists `left` as the containers that
+ * it still runs. As Podman does, `run` refuses a `--mount` whose host path doesn't exist.
+ * `relay.starts` says whether a turn's model relay accepts connections, `relay.relayCheck` how the
+ * startup check's request through its relay answers, `relay.bridge` how each relay's bridge
+ * answers, and `removes` whether `rm` succeeds.
  */
+const runtimeAnswers = (left: ReadonlyArray<string>, relay: RuntimeState, removes = true) => {
+  const containers = new Map(left.map((name) => [name, ""]));
+  return (args: ReadonlyArray<string>): Answer => {
+    if (args[0] === "image") return relay.image ?? { stdout: "", exitCode: 1 };
+    if (args[0] === "pull") return relay.pull ?? { stdout: "", exitCode: 0 };
+    if (args[0] === "info") return relay.info ?? { stdout: "true", exitCode: 0 };
+    if (args[0] === "ps") {
+      const filter = args.find((arg) => arg.startsWith("label=usine.supervisor.conversation="));
+      return {
+        stdout: [...containers]
+          .filter(
+            ([, conversation]) =>
+              filter === undefined ||
+              filter === `label=usine.supervisor.conversation=${conversation}`,
+          )
+          .map(([name]) => name)
+          .join("\n"),
+        exitCode: 0,
+      };
+    }
+    if (args[0] === "exec") {
+      const [name, program, flag, , ...rest] = execCommand(args);
+      if (program === "node" && args.includes("--interactive"))
+        return relay.bridge?.(containers.get(name!) ?? "") ?? "hang";
+      if (program === "node" && rest.length > 1)
+        return relay.relayCheck ?? { stdout: "", exitCode: 0 };
+      if (program === "node")
+        return {
+          stdout: "",
+          exitCode: (
+            containers.get(name!) === CHECK_CONVERSATION
+              ? (relay.checkStarts ?? true)
+              : relay.starts
+          )
+            ? 0
+            : 1,
+        };
+      if (program === "sh" && flag === "-ec") {
+        const sandbox = containers.get(name!) === CHECK_CONVERSATION ? "check" : "turn";
+        return { stdout: "", exitCode: relay.rejectLimits === sandbox ? 1 : 0 };
+      }
+      if (program === "tar" && flag === "-c")
+        return relay.archive ?? { stdout: "archive", exitCode: 0 };
+      if (program === "tar" && flag === "-x") return relay.restore ?? { stdout: "", exitCode: 0 };
+      return { stdout: "", exitCode: 0 };
+    }
+    if (args[0] === "rm") {
+      if (!removes || (relay.keeps !== undefined && relay.keeps === containers.get(args[2]!)))
+        return { stdout: "", stderr: "Error: cannot remove container", exitCode: 125 };
+      containers.delete(args[2]!);
+    }
+    if (args[0] === "run") {
+      const sources = args.flatMap((arg, index) =>
+        args[index - 1] === "--mount" && arg.startsWith("type=bind")
+          ? [arg.match(/"source=((?:[^"]|"")*)"/u)?.[1]?.replaceAll('""', '"')]
+          : [],
+      );
+      const missing = sources.find((source) => source !== undefined && !existsSync(source));
+      if (missing !== undefined)
+        return {
+          stdout: "",
+          stderr: `Error: statfs ${missing}: no such file or directory`,
+          exitCode: 125,
+        };
+      const name = args[args.indexOf("--name") + 1]!;
+      const conversation = args
+        .find((arg) => arg.startsWith("usine.supervisor.conversation="))!
+        .slice("usine.supervisor.conversation=".length);
+      containers.set(name, conversation);
+      if (relay.hangStart === true && conversation !== CHECK_CONVERSATION) return "hang";
+    }
+    return { stdout: "", exitCode: 0 };
+  };
+};
+
+/** A host with only Podman, which answers as `runtimeAnswers`. Provides saved homes in memory too. */
 export const podman = (
   calls: Array<ReadonlyArray<string>>,
   left: ReadonlyArray<string> = [],
@@ -171,86 +246,33 @@ export const podman = (
   releases: Array<ReadonlyArray<string>> = [],
   inputs: Array<Input> = [],
 ) => {
-  const containers = new Map(left.map((name) => [name, ""]));
+  const answer = runtimeAnswers(left, relay, removes);
   return Layer.merge(
     spawning(
-      (command, args) => {
-        if (command !== "podman") return undefined;
-        if (args[0] === "image") return relay.image ?? { stdout: "", exitCode: 1 };
-        if (args[0] === "pull") return relay.pull ?? { stdout: "", exitCode: 0 };
-        if (args[0] === "info") return relay.info ?? { stdout: "true", exitCode: 0 };
-        if (args[0] === "ps") {
-          const filter = args.find((arg) => arg.startsWith("label=usine.supervisor.conversation="));
-          return {
-            stdout: [...containers]
-              .filter(
-                ([, conversation]) =>
-                  filter === undefined ||
-                  filter === `label=usine.supervisor.conversation=${conversation}`,
-              )
-              .map(([name]) => name)
-              .join("\n"),
-            exitCode: 0,
-          };
-        }
-        if (args[0] === "exec") {
-          const [name, program, flag, , ...rest] = execCommand(args);
-          if (program === "node" && args.includes("--interactive"))
-            return relay.bridge?.(containers.get(name!) ?? "") ?? "hang";
-          if (program === "node" && rest.length > 1)
-            return relay.relayCheck ?? { stdout: "", exitCode: 0 };
-          if (program === "node")
-            return {
-              stdout: "",
-              exitCode: (
-                containers.get(name!) === CHECK_CONVERSATION
-                  ? (relay.checkStarts ?? true)
-                  : relay.starts
-              )
-                ? 0
-                : 1,
-            };
-          if (program === "sh" && flag === "-ec") {
-            const sandbox = containers.get(name!) === CHECK_CONVERSATION ? "check" : "turn";
-            return { stdout: "", exitCode: relay.rejectLimits === sandbox ? 1 : 0 };
-          }
-          if (program === "tar" && flag === "-c")
-            return relay.archive ?? { stdout: "archive", exitCode: 0 };
-          if (program === "tar" && flag === "-x")
-            return relay.restore ?? { stdout: "", exitCode: 0 };
-          return { stdout: "", exitCode: 0 };
-        }
-        if (args[0] === "rm") {
-          if (!removes || (relay.keeps !== undefined && relay.keeps === containers.get(args[2]!)))
-            return { stdout: "", stderr: "Error: cannot remove container", exitCode: 125 };
-          containers.delete(args[2]!);
-        }
-        if (args[0] === "run") {
-          const sources = args.flatMap((arg, index) =>
-            args[index - 1] === "--mount" && arg.startsWith("type=bind")
-              ? [arg.match(/"source=((?:[^"]|"")*)"/u)?.[1]?.replaceAll('""', '"')]
-              : [],
-          );
-          const missing = sources.find((source) => source !== undefined && !existsSync(source));
-          if (missing !== undefined)
-            return {
-              stdout: "",
-              stderr: `Error: statfs ${missing}: no such file or directory`,
-              exitCode: 125,
-            };
-          const name = args[args.indexOf("--name") + 1]!;
-          const conversation = args
-            .find((arg) => arg.startsWith("usine.supervisor.conversation="))!
-            .slice("usine.supervisor.conversation=".length);
-          containers.set(name, conversation);
-          if (relay.hangStart === true && conversation !== CHECK_CONVERSATION) return "hang";
-        }
-        return { stdout: "", exitCode: 0 };
-      },
+      (command, args) => (command === "podman" ? answer(args) : undefined),
       calls,
       releases,
       inputs,
     ),
+    memoryHomesLayer,
+  );
+};
+
+/**
+ * A host with Docker, and with a Podman in the state `relay` that lists `left` as the containers
+ * that it still runs. Provides saved homes in memory too.
+ */
+export const podmanAndDocker = (
+  calls: Array<ReadonlyArray<string>>,
+  left: ReadonlyArray<string>,
+  relay: RuntimeState,
+) => {
+  const answers = new Map([
+    ["podman", runtimeAnswers(left, relay)],
+    ["docker", runtimeAnswers([], { starts: true })],
+  ]);
+  return Layer.merge(
+    spawning((command, args) => answers.get(command)?.(args), calls),
     memoryHomesLayer,
   );
 };
