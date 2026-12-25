@@ -46,7 +46,7 @@
   },
   "scripts": {
     "build": "tsc -b",
-    "check": "effect-tsgo tsc -p tsconfig.check.json",
+    "check": "node ../../scripts/type-check.mjs -p tsconfig.check.json",
     "test": "vitest run --exclude 'test/integration/**'",
     "test:integration": "vitest run test/integration/replay.test.ts",
     "db:generate": "drizzle-kit generate && node scripts/embed-migrations.mjs"

@@ -129,8 +129,10 @@ impl RuntimeActor {
                     });
                 }
             }
-            cmd @ (AppCommand::SaveReaderMemory(_) | AppCommand::SaveWorkspace(_)) => {
-                self.record_view_intent(&cmd)
+            cmd @ (AppCommand::SaveReaderMemory(_)
+            | AppCommand::SaveWorkspace(_)
+            | AppCommand::SaveReviewComments(_)) => {
+                self.record_view_intent(&cmd);
             }
             AppCommand::SetLaneFolded {
                 project,
@@ -184,31 +186,9 @@ impl RuntimeActor {
             AppCommand::LoadPullRequestFiles {
                 project,
                 comparison,
-            } => {
-                if let Some(ctx) = self.fetch_ctx() {
-                    tokio::spawn(async move {
-                        ctx.fetch_pull_request_files(project, comparison).await;
-                    });
-                } else {
-                    self.sink.emit(BackendEvent::PullRequestFilesLoaded {
-                        comparison,
-                        result: Err("Local server is not running".to_owned()),
-                        stale_head: false,
-                    });
-                }
-            }
+            } => self.load_pull_request_files(project, comparison),
             AppCommand::LoadTaskRunHistory { repository, number } => {
-                if let Some(ctx) = self.fetch_ctx() {
-                    tokio::spawn(async move {
-                        ctx.fetch_task_run_history(repository, number).await;
-                    });
-                } else {
-                    self.sink.emit(BackendEvent::TaskRunHistoryLoaded {
-                        repository,
-                        number,
-                        result: Err("Local server is not running".to_owned()),
-                    });
-                }
+                self.load_task_run_history(repository, number);
             }
             AppCommand::OpenRun { run_id, after } => {
                 self.active_view.run_id = Some(run_id.clone());
@@ -777,6 +757,7 @@ impl RuntimeActor {
                     });
                 }
             }
+            AppCommand::SendReview(send) => self.send_review(*send),
             mutation => self.dispatch_mutation(mutation),
         }
         true

@@ -1,6 +1,7 @@
 use usine_rune_core::api::types::{Can, InstanceCan, Message, PermissionGrant, PermissionScope};
 
-use super::{scene_conversations, scene_overview, scene_run, scene_run_drawer};
+use super::desktop::scene_overview;
+use super::{scene_conversations, scene_run, scene_run_drawer};
 use crate::state::AppState;
 
 fn reader(state: &mut AppState) {

@@ -269,6 +269,7 @@ fn a_new_attempt_does_not_replace_the_saved_attempt_until_the_reader_jumps_to_up
         s.apply_backend_event(
             BackendEvent::PreferencesLoaded {
                 workspace: Default::default(),
+                review_comments: None,
                 reader,
                 folded_lanes: Default::default(),
                 folded_sidebar: Default::default(),

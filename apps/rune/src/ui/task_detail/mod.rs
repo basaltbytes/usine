@@ -15,6 +15,8 @@ pub mod walkthrough;
 #[cfg(test)]
 mod tests;
 
+use std::rc::Rc;
+
 use rune::{Cursor, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Link};
 use usine_rune_core::api::types::{
@@ -195,10 +197,11 @@ pub fn view(
                 ),
             ),
             TaskTab::Files => {
-                diff::review::mount(task_state, theme, overlays);
+                let plan = Rc::new(state.review_plan());
+                diff::review::mount(state, &plan, theme, overlays);
                 (
                     "task-detail-files-layout",
-                    files::view(state, task, task_state, project_id, theme),
+                    files::view(state, task, task_state, project_id, plan, theme),
                 )
             }
             TaskTab::Result | TaskTab::Issue => unreachable!("matched Walkthrough or Files"),

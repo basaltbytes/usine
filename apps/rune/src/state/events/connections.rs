@@ -21,6 +21,7 @@ impl AppState {
         self.active_connection_id = active_connection_id;
         self.running_connection_id = running_connection_id;
         self.keychain_status = keychain_status;
+        self.forget_removed_connection();
         let next_effective_id = self.effective_connection_id();
         let next_is_none = next_effective_id.is_none();
         let target_changed = next_effective_id != prev_effective_id.as_deref();

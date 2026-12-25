@@ -80,7 +80,6 @@ impl TaskState {
         self.addresses.extend(closed.addresses);
         self.addresses.remove(&self.key);
         self.pending.extend(closed.pending);
-        self.review.take_draft(closed.review);
         self.step_editing = self.step_editing.take().or(closed.step_editing);
     }
 
@@ -91,7 +90,7 @@ impl TaskState {
         self.addresses.remove(key);
         // The validator and the conversation belong to the old number.
         self.etag = None;
-        self.review.leave();
+        self.review = Default::default();
         if let Some(item) = self.item.take_if(|item| item.number != key.number) {
             self.pr_item.get_or_insert(item);
         }

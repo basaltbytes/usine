@@ -267,7 +267,7 @@ impl AppState {
     }
 
     /// The key of the diff on screen, if the task shows its **Files** and they are loaded.
-    fn diff_on_screen(&self) -> Option<String> {
+    fn diff_key_on_screen(&self) -> Option<String> {
         let task = self.active_task.as_ref()?;
         let view = task.shown_task()?;
         let files = matches!(self.route, Route::TaskDetail { .. })
@@ -278,7 +278,7 @@ impl AppState {
     fn page_to_draw(&self) -> DrawnPage {
         DrawnPage {
             offsets: self.offsets(),
-            diff: self.diff_on_screen(),
+            diff: self.diff_key_on_screen(),
             replaced: matches!(self.route, Route::TaskDetail { .. })
                 && self
                     .active_task
@@ -316,7 +316,7 @@ impl AppState {
         if self.leaves_drawn_page() {
             self.with_positions(tx, |_, _| {});
         }
-        let diff = self.diff_on_screen();
+        let diff = self.diff_key_on_screen();
         let back = self.page_is_back();
         if std::mem::take(&mut self.workspace.restore_positions) || back {
             self.offsets().restore(diff.as_deref(), tx);
@@ -331,7 +331,7 @@ impl AppState {
         self.workspace.restore_positions
             || self.leaves_drawn_page()
             || self
-                .diff_on_screen()
+                .diff_key_on_screen()
                 .is_some_and(|diff| self.offsets().row_waits_for(&diff))
     }
 

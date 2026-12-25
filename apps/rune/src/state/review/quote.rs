@@ -1,7 +1,8 @@
 use rune_kit::diff::{DiffState, LineRange, LineRef, Side};
 use rune_kit::syntax::lang_for_path;
+use usine_rune_core::config::{LinesProblem, MAX_QUOTED_LINES, SHORT_COMMIT};
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Selection {
     pub path: String,
     pub side: Side,
@@ -49,22 +50,53 @@ impl Selection {
         }
     }
 
+    /// The same lines in the diff of `file`.
+    pub fn lines_in(&self, file: usize) -> LineRange {
+        LineRange {
+            file,
+            start: LineRef::new(self.side, self.from),
+            end: LineRef::new(self.side, self.to),
+        }
+    }
+
+    pub fn first_line(&self) -> LineRef {
+        LineRef::new(self.side, self.from)
+    }
+
     pub fn last_line(&self) -> LineRef {
         LineRef::new(self.side, self.to)
     }
 }
 
+/// Selected lines that can't have a comment.
 #[derive(Debug)]
 pub struct SelectionProblem {
     pub range: Selection,
-    pub message: &'static str,
+    pub problem: LinesProblem,
 }
 
-#[derive(Debug, PartialEq)]
+impl SelectionProblem {
+    pub fn message(&self) -> &'static str {
+        match self.problem {
+            LinesProblem::TooMany => "Select 200 lines or fewer.",
+            LinesProblem::Gap => "Select a range without gaps in the diff.",
+            LinesProblem::UnknownCommit => "The commit for these lines is unavailable.",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Quote {
     pub range: Selection,
-    commit: String,
-    text: String,
+    /// The whole head commit of the diff, or the short one of a message.
+    pub commit: String,
+    pub text: String,
+}
+
+/// The block that opens a comment in a message: its quote, and where its text starts.
+struct Block {
+    quote: Quote,
+    len: usize,
 }
 
 impl Quote {
@@ -74,31 +106,24 @@ impl Quote {
         range: Selection,
         head: &str,
     ) -> Result<Self, SelectionProblem> {
-        if range.to - range.from >= 200 {
-            return Err(SelectionProblem {
-                range,
-                message: "Select 200 lines or fewer.",
-            });
+        if range.to - range.from >= MAX_QUOTED_LINES {
+            let problem = LinesProblem::TooMany;
+            return Err(SelectionProblem { range, problem });
         }
         let Some(lines) = (range.from..=range.to)
             .map(|line| diff.line_text(file, LineRef::new(range.side, line)))
             .collect::<Option<Vec<_>>>()
         else {
-            return Err(SelectionProblem {
-                range,
-                message: "Select a range without gaps in the diff.",
-            });
+            let problem = LinesProblem::Gap;
+            return Err(SelectionProblem { range, problem });
         };
-        let commit: String = head.chars().take(12).collect();
-        if commit.chars().count() != 12 {
-            return Err(SelectionProblem {
-                range,
-                message: "The commit for these lines is unavailable.",
-            });
+        if head.chars().count() < SHORT_COMMIT {
+            let problem = LinesProblem::UnknownCommit;
+            return Err(SelectionProblem { range, problem });
         }
         Ok(Self {
             range,
-            commit,
+            commit: head.to_owned(),
             text: lines.join("\n"),
         })
     }
@@ -107,6 +132,74 @@ impl Quote {
         let range = &self.range;
         self.text.split('\n').map(Some).eq((range.from..=range.to)
             .map(|line| diff.line_text(file, LineRef::new(range.side, line))))
+    }
+
+    /// The index of its file, while the diff has these lines at these numbers.
+    pub fn file_in(&self, diff: &DiffState) -> Option<usize> {
+        let file = diff.file_index(&self.range.path)?;
+        self.matches(diff, file).then_some(file)
+    }
+
+    /// Finds the quoted lines in `file`: at their numbers, or else in the only place on their
+    /// side that has the same text.
+    pub fn locate(&self, diff: &DiffState, file: usize) -> Option<Selection> {
+        let range = &self.range;
+        if self.matches(diff, file) {
+            return Some(range.clone());
+        }
+        let quoted: Vec<_> = self.text.split('\n').collect();
+        let hunks = &diff.files().get(file)?.hunks;
+        let lines: Vec<_> = hunks
+            .iter()
+            .flat_map(|hunk| &hunk.lines)
+            .filter_map(|line| Some((line.number(range.side)?, line.text.as_str())))
+            .collect();
+        let mut places =
+            lines.windows(quoted.len()).filter(|window| {
+                let first = window[0].0;
+                window.iter().zip(first..).zip(&quoted).all(
+                    |((&(number, text), expected), quoted)| number == expected && text == *quoted,
+                )
+            });
+        let place = places.next()?;
+        // Two places leave no way to tell which lines the comment is about.
+        if places.next().is_some() {
+            return None;
+        }
+        Some(Selection {
+            from: place.first()?.0,
+            to: place.last()?.0,
+            ..range.clone()
+        })
+    }
+
+    /// Finds the quoted lines in the file of the same path, as [`Self::locate`] does.
+    pub fn place_in(&self, diff: &DiffState) -> Option<(usize, Selection)> {
+        let file = diff.file_index(&self.range.path)?;
+        Some((file, self.locate(diff, file)?))
+    }
+
+    /// Moves to the lines of `diff` that hold the quoted text. Returns whether it has any.
+    pub fn follow(&mut self, diff: &DiffState, head: &str) -> bool {
+        let Some((_, range)) = self.place_in(diff) else {
+            return false;
+        };
+        self.range = range;
+        head.clone_into(&mut self.commit);
+        true
+    }
+
+    fn short_commit(&self) -> &str {
+        let mut ends = self.commit.char_indices().map(|(at, _)| at);
+        ends.nth(SHORT_COMMIT)
+            .map_or(&self.commit, |end| &self.commit[..end])
+    }
+
+    /// Whether both quote the same lines of the same commit, which a message shortens.
+    pub fn same_as(&self, other: &Self) -> bool {
+        self.range == other.range
+            && self.text == other.text
+            && self.short_commit() == other.short_commit()
     }
 
     pub fn message(&self, question: &str) -> String {
@@ -125,12 +218,39 @@ impl Quote {
             self.range.from,
             self.range.to,
             self.range.pull,
-            self.commit,
+            self.short_commit(),
             text
         )
     }
 
-    pub fn parse(body: &str) -> Option<(Self, &str)> {
+    /// Reads the comments of a message. The text of each one runs up to the next whole block, so
+    /// a `Diff quote:` that the member typed stays in it.
+    pub fn parse_all(body: &str) -> Vec<(Self, &str)> {
+        let mut comments = Vec::new();
+        let mut block = Self::block(body);
+        let mut rest = body;
+        while let Some(Block { quote, len }) = block {
+            let text = &rest[len..];
+            let next = text.match_indices("\n\nDiff quote: `").find_map(|(at, _)| {
+                let start = at + 2;
+                Some((at, start, Self::block(&text[start..])?))
+            });
+            match next {
+                Some((end, start, following)) => {
+                    comments.push((quote, &text[..end]));
+                    rest = &text[start..];
+                    block = Some(following);
+                }
+                None => {
+                    comments.push((quote, text));
+                    block = None;
+                }
+            }
+        }
+        comments
+    }
+
+    fn block(body: &str) -> Option<Block> {
         let (header, block) = body.strip_prefix("Diff quote: `")?.split_once("\n\n")?;
         let (path, rest) = header.rsplit_once("` ")?;
         let (side, rest) = rest.split_once(" lines ")?;
@@ -146,8 +266,8 @@ impl Quote {
         if path.is_empty()
             || from == 0
             || from > to
-            || to - from >= 200
-            || commit.chars().count() != 12
+            || to - from >= MAX_QUOTED_LINES
+            || commit.chars().count() != SHORT_COMMIT
         {
             return None;
         }
@@ -160,8 +280,8 @@ impl Quote {
         if text.split('\n').count() != (to - from + 1) as usize {
             return None;
         }
-        Some((
-            Self {
+        Some(Block {
+            quote: Self {
                 range: Selection {
                     path: path.into(),
                     side,
@@ -172,8 +292,8 @@ impl Quote {
                 commit: commit.into(),
                 text: text.into(),
             },
-            question,
-        ))
+            len: body.len() - question.len(),
+        })
     }
 }
 
@@ -200,8 +320,54 @@ mod tests {
             body,
             "Diff quote: `src/lib.rs` old lines 2-4 of #188 at `abcdef123456`\n\n````rust\nfirst\n```\nlast\n````\n\nWhat changed?\nWhy?"
         );
-        assert!(Quote::parse(&body.replace("lines 2-4", "lines 2-5")).is_none());
-        assert_eq!(Quote::parse(&body), Some((quote, question)));
+        assert!(Quote::parse_all(&body.replace("lines 2-4", "lines 2-5")).is_empty());
+        assert_eq!(Quote::parse_all(&body), [(quote, question)]);
+    }
+
+    fn quote(path: &str, side: Side, from: u32, lines: &[&str]) -> Quote {
+        Quote {
+            range: Selection {
+                path: path.into(),
+                side,
+                from,
+                to: from + lines.len() as u32 - 1,
+                pull: 188,
+            },
+            commit: "a91f4c82d1b2".into(),
+            text: lines.join("\n"),
+        }
+    }
+
+    /// Catches a note that shows half a comment, or a comment that ends up in the one before it.
+    #[test]
+    fn comments_that_hold_a_fence_or_the_words_of_a_block_come_back_whole() {
+        let first = quote("src/a.rs", Side::New, 12, &["let a = 1;", "let b = 2;"]);
+        let second = quote("src/b.rs", Side::Old, 40, &["sort(&mut events);"]);
+        let code =
+            "Write this:\n\n```rust\nlet a = 1;\n```\n\nDiff quote: `src/b.rs` is what I mean.";
+        let header = "Keep this call.\n\nDiff quote: `src/c.rs` new lines 1-2 of #188 at `a91f4c82d1b2`\n\n```rust\none line\n```\n\nis shorter than it says.";
+        let body = format!("{}\n\n{}", first.message(code), second.message(header));
+        assert_eq!(Quote::parse_all(&body), [(first, code), (second, header)]);
+    }
+
+    /// Catches a comment that points at the wrong lines after a push.
+    #[test]
+    fn a_quote_follows_its_lines_only_to_a_single_place_on_its_side() {
+        let diff = |lines: &str| {
+            let count = lines.lines().count();
+            DiffState::new(parse(&format!(
+                "--- a/file\n+++ b/file\n@@ -0,0 +1,{count} @@\n{lines}"
+            )))
+        };
+        let quote = quote("file", Side::New, 1, &["one", "two"]);
+        let place = |lines: &str| {
+            let place = quote.locate(&diff(lines), 0);
+            place.map(|range| (range.from, range.to))
+        };
+        assert_eq!(place("+one\n+two\n+one\n+two\n"), Some((1, 2)));
+        assert_eq!(place("+added\n+one\n+two\n"), Some((2, 3)));
+        assert_eq!(place("+one\n+added\n+two\n"), None);
+        assert_eq!(place("+added\n+one\n+two\n+one\n+two\n"), None);
     }
 
     #[test]
@@ -219,7 +385,6 @@ mod tests {
         let diff = patch("new");
         let selection = Selection::from_diff(&diff, range, 188).unwrap();
         let quote = Quote::selected(&diff, 0, selection, "abcdef123456789").unwrap();
-        assert_eq!(quote.commit, "abcdef123456");
         assert!(quote.matches(&patch("new"), 0));
         assert!(!quote.matches(&patch("changed"), 0));
     }

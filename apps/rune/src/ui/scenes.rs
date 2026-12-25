@@ -36,14 +36,14 @@ use self::full::{
     scene_members, scene_overview_stats, scene_plugins, scene_project_access,
     scene_project_settings, scene_tokens, scene_worker_detail, scene_workers,
 };
-use crate::state::{AppState, Route};
+use crate::state::AppState;
 
 type SceneEntry = (&'static str, fn(&mut AppState));
 
 static SCENES: &[SceneEntry] = &[
     ("boot", desktop::scene_boot),
     ("boot-error", desktop::scene_boot_error),
-    ("overview", scene_overview),
+    ("overview", desktop::scene_overview),
     ("needs-attention", attention::needs_attention),
     ("need-details", attention::need_details),
     ("need-permission", attention::permission_request),
@@ -76,7 +76,18 @@ static SCENES: &[SceneEntry] = &[
     ("task-multi-repo", reads::multi_repository_task),
     ("task-truncated", reads::truncated_description),
     ("task-files", scene_task_files),
-    ("task-files-question-box", review::question_box),
+    ("task-files-line-hover", review::line_hover),
+    ("task-files-comment-box", review::comment_box),
+    (
+        "task-files-comment-destination",
+        review::comment_destination,
+    ),
+    ("task-files-comments-pending", review::comments_pending),
+    ("task-files-comments-mixed", review::comments_mixed),
+    ("task-files-comments-list", review::comments_list),
+    ("task-files-comment-deleted", review::comment_deleted),
+    ("task-files-comments-failed", review::comments_failed),
+    ("task-files-comments-sent", review::comments_sent),
     ("task-files-note", review::note),
     ("task-files-note-popover", review::popover),
     ("task-files-no-attempts", reads::files_without_attempts),
@@ -783,9 +794,4 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
         worker_kinds: Vec::new(),
         keyed_providers: Vec::new(),
     };
-}
-
-fn scene_overview(state: &mut AppState) {
-    seed_ready_base(state);
-    state.route = Route::Overview;
 }

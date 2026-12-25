@@ -1,5 +1,5 @@
 use super::*;
-use crate::commands::{ReadError, TaskLinks};
+use crate::commands::{FileComparison, ReadError, TaskLinks};
 use crate::runtime::fetch::TaskRead;
 use crate::runtime::refresh::{MergeOrigin, PullKey};
 
@@ -15,6 +15,34 @@ impl RuntimeActor {
                 key,
                 offset,
                 result: Err("Local server is not running".to_owned()),
+            });
+        }
+    }
+
+    pub(super) fn load_task_run_history(&self, repository: String, number: u64) {
+        if let Some(ctx) = self.fetch_ctx() {
+            tokio::spawn(async move {
+                ctx.fetch_task_run_history(repository, number).await;
+            });
+        } else {
+            self.sink.emit(BackendEvent::TaskRunHistoryLoaded {
+                repository,
+                number,
+                result: Err("Local server is not running".to_owned()),
+            });
+        }
+    }
+
+    pub(super) fn load_pull_request_files(&self, project: String, comparison: FileComparison) {
+        if let Some(ctx) = self.fetch_ctx() {
+            tokio::spawn(async move {
+                ctx.fetch_pull_request_files(project, comparison).await;
+            });
+        } else {
+            self.sink.emit(BackendEvent::PullRequestFilesLoaded {
+                comparison,
+                result: Err("Local server is not running".to_owned()),
+                stale_head: false,
             });
         }
     }

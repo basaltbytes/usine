@@ -406,12 +406,12 @@ fn handle_view_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             state.tasks_pool_popover = None;
             return true;
         }
+        if matches!(state.route, Route::TaskDetail { .. }) && state.dismiss_review() {
+            return true;
+        }
         if matches!(state.route, Route::TaskDetail { .. })
             && let Some(ts) = state.active_task.as_mut()
         {
-            if ts.dismiss_review() {
-                return true;
-            }
             if ts.confirm_merge_pr.is_some() {
                 ts.confirm_merge_pr = None;
                 return true;

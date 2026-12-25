@@ -95,13 +95,9 @@ impl AppState {
 
     pub(super) fn interrupt_reviews(&mut self) {
         for task in self.all_tasks() {
-            task.review.interrupt();
+            task.review.leave();
         }
-    }
-
-    pub(super) fn task_for_question(&mut self, request: u64) -> Option<&mut TaskState> {
-        self.all_tasks()
-            .find(|t| t.review.sending() == Some(request))
+        self.interrupt_comments();
     }
 
     /// The page that an answer to a request of the page `key` is for: the one with that number, or
@@ -178,6 +174,7 @@ impl AppState {
 
     /// Keeps the task on screen for its return, also while it loads or when that failed.
     pub(super) fn leave_task(&mut self) {
+        self.leave_comments();
         if let Some(mut entry) = self.active_task.take() {
             entry.review.leave();
             entry.close_popovers();

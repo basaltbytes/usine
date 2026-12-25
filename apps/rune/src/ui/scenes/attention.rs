@@ -1,7 +1,7 @@
 use serde_json::{Map, json};
 use usine_rune_core::api::types::NeedView;
 
-use super::scene_overview;
+use super::desktop::scene_overview;
 use crate::state::{AppState, NeedAction, OperationCall};
 
 pub(super) fn needs_attention(state: &mut AppState) {

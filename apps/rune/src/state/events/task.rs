@@ -48,21 +48,25 @@ impl AppState {
             self.recent.put_task(next);
         }
         let selected = self.join_tabs(&names, &canonical);
-        if self
-            .active_task
-            .as_ref()
-            .is_some_and(|page| page.key == canonical)
-        {
+        self.go_on_loading(&canonical);
+        selected
+    }
+
+    /// Reads what the tab of `task` still needs, if that task is on screen.
+    fn go_on_loading(&mut self, task: &TaskKey) {
+        let shown = self.active_task.as_ref();
+        if shown.is_some_and(|page| page.key == *task) {
             self.ensure_active_task_tab_loaded();
         }
-        selected
     }
 
     /// Joins the page of `key` with the task `canonical`, which keeps what a later read showed. A
     /// page that has no read of it yet goes on loading. Returns whether another tab is selected.
     pub(in crate::state) fn on_task_renamed(&mut self, key: &TaskKey, canonical: &TaskKey) -> bool {
         self.join_pages(key, canonical);
-        self.join_tabs(std::slice::from_ref(key), canonical)
+        let selected = self.join_tabs(std::slice::from_ref(key), canonical);
+        self.go_on_loading(canonical);
+        selected
     }
 
     pub(super) fn on_task_item_loaded(&mut self, key: TaskKey, item: ItemView) {
@@ -192,6 +196,7 @@ impl AppState {
         } else {
             tracing::info!(?comparison, "Dropped the files of a page that is gone");
         }
+        self.place_comments();
         if let Some(key) = refetch_key
             && self
                 .active_task

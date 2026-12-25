@@ -3,6 +3,7 @@
 
 use rune_kit::diff::DiffMode;
 use usine_rune_core::commands::TaskKey;
+use usine_rune_core::config::SavedReview;
 
 use super::scrolling::{pass_time, read_messages};
 use super::*;
@@ -159,7 +160,7 @@ fn the_next_tab_key_works_in_the_supervisor_panel() {
 #[test]
 fn a_reset_of_the_changes_keeps_what_the_operator_typed_and_chose() {
     for parked in [false, true] {
-        let (mut rt, _rx) = open("task-files-question-box", 860.0, |_| {});
+        let (mut rt, _rx) = open("task-files-comment-box", 860.0, |_| {});
         click(&mut rt, "review-input");
         rt.paste("Why?");
         settle(&mut rt);
@@ -175,8 +176,10 @@ fn a_reset_of_the_changes_keeps_what_the_operator_typed_and_chose() {
         }
         let active = rt.state.active_task.as_ref().expect("a task");
         assert!(active.task.is_none() && active.loading);
-        let asked = active.review.input().map(|input| input.text.as_str());
-        assert_eq!(asked, Some("Why?"));
+        let kept = rt.state.diff_comments.saved().expect("valid quotes");
+        let box_of = |review: &SavedReview| Some(review.draft.as_ref()?.text.clone());
+        let typed: Vec<_> = kept.0.iter().filter_map(box_of).collect();
+        assert_eq!(typed, ["Why?"]);
         assert_eq!(active.active_tab, Some(TaskTab::Files));
         assert_eq!(active.diff_mode, DiffMode::Split);
         assert!(active.body_expanded);

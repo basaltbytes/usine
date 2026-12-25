@@ -512,7 +512,6 @@ impl TaskState {
         state.set_mode(diff_mode);
         state.set_wrap(diff_wrap);
         state.set_files(file_diffs);
-        self.review.annotate(pull_number, state);
         self.pr_diff_sources.insert(pull_number, key);
         for (idx, expanded) in expanded_flags.into_iter().enumerate() {
             state.set_collapsed(idx, !expanded);
@@ -674,6 +673,8 @@ impl AppState {
                         false,
                     );
                 }
+                // Files that were already there can have filled the diff behind another page.
+                self.place_comments();
                 if needs_lookup {
                     self.load_task_review();
                 }

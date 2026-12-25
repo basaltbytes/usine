@@ -9,7 +9,7 @@ use crate::state::{AppState, Route, TabKey};
 
 impl AppState {
     /// The other names of the pages for `task`: the one that its read asked for, and each number of
-    /// an item that a page or a tab has.
+    /// an item that a page, a tab, or a comment has.
     pub(in crate::state) fn other_names(
         &mut self,
         asked: &TaskKey,
@@ -19,6 +19,7 @@ impl AppState {
         let tabs = tabs.filter_map(|tab| self.page_of(tab).task_key());
         let mut known: Vec<_> = tabs.collect();
         known.extend(self.all_tasks().map(|page| page.key.clone()));
+        known.extend(self.commented_tasks());
         known.retain(|key| {
             key.repository.eq_ignore_ascii_case(&task.repository) && task.goes_by(key.number)
         });
@@ -43,6 +44,7 @@ impl AppState {
     ///
     /// The result is kept like the page of another tab. [`Self::join_tabs`] shows it.
     pub(in crate::state) fn join_pages(&mut self, closing: &TaskKey, task: &TaskKey) {
+        self.join_comments(closing, task);
         let shown = self.active_task.take_if(|page| page.key == *closing);
         let Some(closes) = shown.or_else(|| self.take_kept_task(closing)) else {
             return;

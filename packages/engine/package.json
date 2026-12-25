@@ -114,7 +114,7 @@
   },
   "scripts": {
     "build": "tsc -b",
-    "check": "effect-tsgo tsc -p tsconfig.check.json",
+    "check": "node ../../scripts/type-check.mjs -p tsconfig.check.json",
     "db:generate": "drizzle-kit generate --config drizzle.config.ts",
     "test": "vitest run"
   },

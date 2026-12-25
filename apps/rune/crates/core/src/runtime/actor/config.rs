@@ -5,14 +5,39 @@ use tracing::warn;
 use super::RuntimeActor;
 use crate::commands::{AppCommand, BackendEvent};
 use crate::config::{
-    ConfigFile, PersistedConfig, PresenceChange, ReaderMemory, SaveError, WorkspaceMemory,
-    lane_fold_key,
+    ConfigFile, PersistedConfig, PresenceChange, ReaderMemory, ReviewComments, SaveError,
+    WorkspaceMemory, lane_fold_key,
 };
 use crate::runtime::connections::ActiveTarget;
 
 impl RuntimeActor {
+    /// Emits what the app starts from, with the comments that the operator hasn't sent.
+    pub(super) fn emit_saved_state(&mut self) {
+        match self.review_comments.load() {
+            Ok(comments) => self.emit_preferences(Some(comments)),
+            Err(error) => {
+                warn!(%error, "Can't read the comments on diff lines");
+                self.emit_preferences(None);
+                self.sink
+                    .emit(BackendEvent::ReviewCommentsSaved(Err(error.to_string())));
+            }
+        }
+    }
+
+    /// Saves the comments, and emits whether that worked.
+    pub(super) fn save_review_comments(&mut self, comments: &ReviewComments) -> Result<(), String> {
+        let result = self.review_comments.save(comments);
+        if let Err(error) = &result {
+            warn!(%error, "Failed to save the comments on diff lines");
+        }
+        let result = result.map_err(|error| error.to_string());
+        self.sink
+            .emit(BackendEvent::ReviewCommentsSaved(result.clone()));
+        result
+    }
+
     /// Emits the preferences that the sidebar, the board, and the run reader start from.
-    pub(super) fn emit_preferences(&mut self) {
+    fn emit_preferences(&mut self, review_comments: Option<ReviewComments>) {
         let config = self.config.values();
         let unfolded = config.folded_lanes.iter().filter(|(_, folded)| !**folded);
         for (project, lane) in unfolded.filter_map(|(key, _)| key.split_once('/')) {
@@ -22,6 +47,7 @@ impl RuntimeActor {
         self.sink.emit(BackendEvent::PreferencesLoaded {
             reader: ReaderMemory::load(&self.paths.data_dir),
             workspace: WorkspaceMemory::load(&self.paths.data_dir),
+            review_comments,
             folded_lanes: config.folded_lanes.clone(),
             folded_sidebar: config.folded_sidebar.clone(),
         });
@@ -127,7 +153,7 @@ impl RuntimeActor {
             }
         }
         if edits.folds {
-            self.emit_preferences();
+            self.emit_preferences(None);
         }
         if edits.presence {
             self.emit_presence();

@@ -413,6 +413,7 @@ fn connect(rt: &mut Runtime<AppState>, id: &str, memory: WorkspaceMemory) {
             folded_lanes: Default::default(),
             folded_sidebar: Default::default(),
             reader: Default::default(),
+            review_comments: None,
         },
     ] {
         rt.update(|state, tx| state.apply_backend_event(event, tx));
