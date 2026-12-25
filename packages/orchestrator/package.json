@@ -201,7 +201,7 @@
   },
   "scripts": {
     "build": "tsc -b",
-    "check": "effect-tsgo tsc -p tsconfig.check.json",
+    "check": "node ../../scripts/type-check.mjs -p tsconfig.check.json",
     "test": "vitest run --exclude 'test/integration/**'",
     "test:integration": "vitest run test/integration/polling-triggers.test.ts",
     "test:integration:agent": "vitest run test/integration/agent-run.test.ts",
