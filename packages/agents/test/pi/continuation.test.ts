@@ -12,21 +12,25 @@ import {
 import { OperatorMessageId } from "@usine/core/attempt/channel";
 import { WorkerName } from "@usine/core/worker";
 import { Array as Arr, Deferred, Effect, Option, Result, Stream } from "effect";
-import { LocalProcess } from "../../src/child-host/child-host.ts";
+import { type ChildHost, LocalProcess, RemoteShell } from "../../src/child-host/child-host.ts";
 import {
   childContinuation,
   continuationPlan,
+  continuationPolicy,
   CONTINUATION_MESSAGE,
 } from "../../src/harness/continuation.ts";
 import { catalog } from "../../src/harness/catalog.ts";
 import { claude } from "../../src/harness/claude/descriptor.ts";
 import { CapabilityProfile, Lacking } from "../../src/harness/capability.ts";
 import { HarnessCatalog, HarnessDescriptor } from "../../src/harness/harness.ts";
+import { admitChild, childSpec } from "../../src/harness/launch.ts";
 import { sessionConversation } from "../../src/harness/conversation/conversation.ts";
+import { serverRestartTurn } from "../../src/harness/user-turn.ts";
 import { sessionChannel } from "../../src/harness/session.ts";
 import {
   ChildRequest,
   ChildSessionJournal,
+  RestartState,
   SessionOperationError,
   WorkingDirectory,
 } from "../../src/runtime.ts";
@@ -62,7 +66,8 @@ const request = ChildRequest.make({
     },
   ],
 });
-const working = { held: false, paused: false, idle: false };
+const working = { cause: "process-lost", held: false, paused: false, idle: false } as const;
+const RESTART_MESSAGE = `${serverRestartTurn(request.host)}\n${CONTINUATION_MESSAGE}`;
 const unsaved = SessionOperationError.make({
   operation: "launch",
   sessionId: Option.some(session.id),
@@ -178,6 +183,54 @@ describe("shared continuation policy", () => {
       );
     }
   });
+
+  const container = { runtime: "docker", name: "attempt" };
+  const ssh = {
+    ssh: { command: "ssh", args: [] },
+    sshEnvironment: {},
+    destination: "worker",
+  };
+  for (const [name, host, lost] of [
+    [
+      "container",
+      RemoteShell.make({ ...ssh, container }),
+      "The server restarted. Your background commands stopped and `/tmp` is empty.",
+    ],
+    ["machine", RemoteShell.make(ssh), "The server restarted. Your background commands stopped."],
+  ] as const satisfies ReadonlyArray<readonly [string, ChildHost, string]>)
+    it.effect(`continues after each of four restarts and names what the ${name} lost`, () => {
+      const history: Array<ReadonlyArray<number>> = [];
+      return Effect.gen(function* () {
+        const admitted = yield* admitChild(catalog, request);
+        const spec = childSpec(ChildRequest.make({ ...request, host }), admitted);
+        const sent: Array<string> = [];
+        const earlier = [0, 0, 0];
+        for (let restart = 1; restart <= 4; restart++) {
+          const policy = yield* continuationPolicy(
+            spec,
+            request.prompt,
+            RestartState.make({ continuations: history.at(-1) ?? earlier }),
+          );
+          yield* policy.recover(
+            { ...working, cause: "server-restart" },
+            [],
+            [],
+            () => Effect.void,
+            (message) => Effect.sync(() => sent.push(message)),
+          );
+        }
+        assert.deepStrictEqual(
+          sent,
+          Array.from({ length: 4 }, () => `${lost}\n${CONTINUATION_MESSAGE}`),
+        );
+        assert.deepStrictEqual(history.at(-1), earlier);
+      }).pipe(
+        Effect.provideService(ChildSessionJournal, {
+          ...ChildSessionJournal.noop,
+          continued: (timestamps) => Effect.sync(() => void history.push(timestamps)),
+        }),
+      );
+    });
 
   for (const state of [
     "working",
@@ -330,8 +383,8 @@ describe("shared continuation policy", () => {
                       state === "empty"
                         ? request.prompt
                         : state === "interrupted"
-                          ? `${CONTINUATION_MESSAGE}\nThe test.act call failed or was interrupted. Check whether it applied before retrying.\nThe test.act call was applied.`
-                          : CONTINUATION_MESSAGE,
+                          ? `${RESTART_MESSAGE}\nThe test.act call failed or was interrupted. Check whether it applied before retrying.\nThe test.act call was applied.`
+                          : RESTART_MESSAGE,
                   },
                   {
                     message: "Check this too",

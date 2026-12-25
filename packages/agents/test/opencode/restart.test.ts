@@ -11,6 +11,7 @@ import { TestClock } from "effect/testing";
 import { RemoteShell } from "../../src/child-host/child-host.ts";
 import { ChildProcessLost } from "../../src/child-host/process.ts";
 import { CONTINUATION_MESSAGE } from "../../src/harness/continuation.ts";
+import { serverRestartTurn } from "../../src/harness/user-turn.ts";
 import { openCodeMessageId } from "../../src/harness/opencode/codec.ts";
 import { OpenCodeServer } from "../../src/harness/opencode/server.ts";
 import { ChildBackend, ChildRequest, SessionOperationError } from "../../src/runtime.ts";
@@ -180,7 +181,7 @@ describe("OpenCode restart", () => {
       const bridge = yield* server.bridge;
       assert.strictEqual(bridge.target.transport, "resume");
       const continued = yield* bridge.request;
-      assertPrompt(continued, CONTINUATION_MESSAGE);
+      assertPrompt(continued, `${serverRestartTurn(bridge.target.host)}\n${CONTINUATION_MESSAGE}`);
       yield* bridge.reply(continued, 200, { data: { id: "msg_continue" } });
       const resent = yield* bridge.request;
       const id = assertPrompt(resent, guidance.message);

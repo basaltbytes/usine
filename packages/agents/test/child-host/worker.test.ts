@@ -4,6 +4,7 @@
 // @effect-diagnostics asyncFunction:off
 // @effect-diagnostics newPromise:off
 // @effect-diagnostics globalJson:off
+// @effect-diagnostics globalTimers:off
 // @effect-diagnostics processEnv:off
 // @effect-diagnostics schemaSync:off
 import { build } from "esbuild";

@@ -53,6 +53,14 @@ const fileWithLines = (file: string, count: number) =>
     }
   });
 
+/** Stops the process owner's harness as the end of its lease does. */
+const endLease = (pidFile: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const pid = yield* fs.readFileString(pidFile);
+    yield* Effect.sync(() => process.kill(Number(pid), "SIGTERM"));
+  });
+
 /** Fails with a `TimeoutError` after `duration` of wall-clock time while `effect` runs on `TestClock`. */
 const wallClockTimeout =
   (duration: `${number} seconds`) =>
@@ -320,7 +328,7 @@ for (const state of [
               const beforeRecovery = committedUsage.value;
               const pidFile = childPidFile(fixture.cwd, fixture.request.session.id);
               const originalPid = yield* fs.readFileString(pidFile);
-              yield* fs.utimes(`${pidFile}.transport/heartbeat`, 0, 0);
+              yield* endLease(pidFile);
               const reset = yield* until("SessionTokensUpdated");
               assert(reset._tag === "SessionTokensUpdated");
               assert.strictEqual(reset.totalTokens, beforeRecovery.totalTokens);
@@ -701,7 +709,7 @@ it.live.skipIf(process.platform !== "linux")(
         yield* fs.writeFileString(`${fixture.cwd}/hold-control`, "ready");
         const pidFile = childPidFile(fixture.cwd, fixture.request.session.id);
         const originalPid = yield* fs.readFileString(pidFile);
-        yield* fs.utimes(`${pidFile}.transport/heartbeat`, 0, 0);
+        yield* endLease(pidFile);
         yield* fileWithLines(`${fixture.cwd}/held-controls`, 1);
         const replacementPid = yield* fs.readFileString(pidFile);
         assert.notStrictEqual(replacementPid, originalPid);
@@ -884,11 +892,10 @@ for (const outcome of [
             if (outcome === "paused") yield* running.intervene(Interrupt.make(), () => Effect.void);
             const pidFile = childPidFile(fixture.cwd, fixture.request.session.id);
             const originalPid = yield* fs.readFileString(pidFile);
-            // Simulate a heartbeat gap longer than the real two-minute lease.
             const exitsAgain =
               outcome.startsWith("second-exit") || outcome === "idle-handshake-exit";
             if (exitsAgain) yield* fs.writeFileString(`${fixture.cwd}/exit-resume`, outcome);
-            yield* fs.utimes(`${pidFile}.transport/heartbeat`, 0, 0);
+            yield* endLease(pidFile);
             const launches = yield* fileWithLines(`${fixture.cwd}/launch-arguments`, 2);
             assert.lengthOf(launches, 2);
             assert.include(launches[1] ?? "", `"--resume=${saved.value}"`);
@@ -924,7 +931,7 @@ for (const outcome of [
                 }
                 yield* running.intervene(Interrupt.make(), () => Effect.void);
               }
-              yield* fs.utimes(`${pidFile}.transport/heartbeat`, 0, 0);
+              yield* endLease(pidFile);
               const argumentsAfterRecovery = yield* fileWithLines(
                 `${fixture.cwd}/launch-arguments`,
                 3,
@@ -962,7 +969,7 @@ for (const outcome of [
                 const event = yield* Queue.take(events);
                 if (event._tag === "ToolFinished" && !event.isError) break;
               }
-              yield* fs.utimes(`${pidFile}.transport/heartbeat`, 0, 0);
+              yield* endLease(pidFile);
               const argumentsAfterRecovery = yield* fileWithLines(
                 `${fixture.cwd}/launch-arguments`,
                 3,
