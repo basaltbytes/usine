@@ -416,7 +416,7 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
                         unknown.join(", ")
                     ))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.run_failed)
+                    .color(theme.ink(theme.colors.run_failed))
                     .wrap_anywhere(),
                 ),
         );

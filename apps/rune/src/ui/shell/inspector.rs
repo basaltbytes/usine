@@ -350,6 +350,7 @@ fn draw(section: InspectorSection, theme: &UsineTheme) -> El {
                 .role("heading")
                 .font(theme.kit.ty.small_medium)
                 .color(theme.colors.text_muted)
+                .wrap()
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)

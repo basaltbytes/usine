@@ -282,7 +282,7 @@ pub fn view(
             text(move_err.clone())
                 .key("task-header-move-error")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
+                .color(theme.ink(theme.colors.run_failed))
                 .wrap_anywhere()
                 .w_full(),
         );
@@ -522,7 +522,7 @@ pub fn opened_issues_section(state: &AppState, task: &TaskView, theme: &UsineThe
             .child(
                 text(format!("#{}", issue.number))
                     .font(theme.mono_sm())
-                    .color(theme.colors.accent),
+                    .color(theme.ink(theme.colors.accent)),
             )
             .child(
                 text(issue.title.clone())

@@ -125,7 +125,7 @@ fn provider_target_group(
                 .child(
                     text(target.target.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 ),
         );
 
@@ -305,7 +305,7 @@ fn provider_entry_row(
                     .child(
                         text("This subscription token cannot refresh automatically. Replace the login before it expires.")
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.warning)
+                            .color(theme.ink(theme.colors.warning))
                             .wrap(),
                     ),
             );
@@ -471,7 +471,7 @@ fn provider_login_panel(state: &AppState, login: &ProviderLoginView, theme: &Usi
                                     .child(
                                         text(device_code)
                                             .font(theme.mono_md())
-                                            .color(theme.colors.accent),
+                                            .color(theme.ink(theme.colors.accent)),
                                     ),
                             )
                             .child(

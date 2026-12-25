@@ -10,10 +10,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use rune::{
-    Align, Cursor, El, GrowthSpec, LiveText, ScrollSpec, Span, Tx, col, el, icon, memo, row, text,
-};
-use rune_kit::{Placement, Popover, ScrollBar, TextInput};
+use rune::{Align, Cursor, El, GrowthSpec, ScrollSpec, Span, Tx, col, el, icon, memo, row, text};
+use rune_kit::{Placement, Popover, ScrollBar};
 use usine_rune_core::api::types::{
     BoardItemLink, BoardTaskView, ProjectView, RunSummaryView, StallReasonView, StalledItemView,
     UsageSummary, is_pr_kind, is_settled_item_state,
@@ -24,11 +22,11 @@ use crate::state::{
 };
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
-    Column, DataTable, Pill, data_table, empty_state, item_mark_el, item_state_icon,
+    Column, DataTable, Pill, data_table, empty_state, filter_field, item_mark_el, item_state_icon,
     loading_skeleton_panel, page_frame, page_header, page_scroll, repository_mark_with_pixels,
     state_dot, usine_mark_running_el,
 };
-use crate::ui::live_clock::duration_placeholder;
+use crate::ui::live_clock::LiveClock;
 use crate::ui::run::parts::{format_commas, short_loop_name, short_prefix};
 use crate::ui::stall::resolve_harness_label;
 
@@ -136,16 +134,14 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                 .color(theme.colors.text_muted)
         }),
         Some(
-            TextInput::new(&state.tasks_filter)
-                .placeholder("Filter tasks…")
-                .leading_icon(&icons::SEARCH)
-                .clear_button()
-                .clear_button_label("Clear filter")
-                .width(Some(320.0))
-                .on_edit(|s: &mut AppState| &mut s.tasks_filter)
-                .on_action(|s: &mut AppState, _| s.tasks_filter = rune::TextEdit::default())
-                .build(&theme.kit)
-                .key("tasks-filter-input"),
+            filter_field(
+                &state.tasks_filter,
+                "Filter tasks…",
+                Some(320.0),
+                |s| &mut s.tasks_filter,
+                theme,
+            )
+            .key("tasks-filter-input"),
         ),
         theme,
     );
@@ -505,7 +501,7 @@ fn mount_pool_popover(
         body = body.child(
             text(format!("{reason}."))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.warning)
+                .color(theme.ink(theme.colors.warning))
                 .wrap()
                 .w_full(),
         );
@@ -988,13 +984,14 @@ mod tests {
         rt.invalidate();
         rt.frame(1.0 / 60.0);
         assert!(rt.find("task-row-acme/core#142").is_none());
-        let clear = rt
-            .elements()
-            .into_iter()
-            .find(|el| el.label.as_deref() == Some("Clear filter"))
-            .expect("labelled clear button");
-        click_key(&mut rt, &clear.path);
+        let clear = |rt: &Runtime<AppState>| {
+            let mut elements = rt.elements().into_iter();
+            elements.find(|el| el.label.as_deref() == Some("Clear filter"))
+        };
+        let button = clear(&rt).expect("labelled clear button");
+        click_key(&mut rt, &button.path);
         assert!(rt.find("task-row-acme/core#142").is_some());
+        assert!(clear(&rt).is_none(), "nothing is left to clear");
     }
 
     #[test]

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use rune::{Env, Runtime};
 use serde_json::json;
 use usine_rune_core::api::types::{
-    ATTACHMENT_LIMIT, AttachmentUpload, AuthMember, Can, ConversationMessageView,
+    ATTACHMENT_LIMIT, AttachmentUpload, AuthMember, BoardLaneView, Can, ConversationMessageView,
     ConversationRecord, ConversationStatusView, ConversationView, InstanceCan,
     MAX_ATTACHMENT_BYTES, Message, TurnView, Uploads,
 };
@@ -11,6 +11,7 @@ use usine_rune_core::commands::{AppCommand, BackendEvent};
 
 use super::short_anchor_reference;
 use crate::state::{AppState, ConversationPanelView, Route};
+use crate::ui::tests_layout::mount_scene;
 use crate::ui::view;
 
 #[test]
@@ -1029,4 +1030,27 @@ fn a_turn_that_waits_for_a_computer_says_so_and_can_be_canceled() {
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     assert_eq!(shown(&rt), 1, "the inbox says it on the conversation's row");
+}
+
+/// Catches a message that was built once and still shows the old title or state of a task it names.
+#[test]
+fn a_kept_message_follows_the_tasks_it_names() {
+    let (mut rt, _rx) = mount_scene("conversations", (1360.0, 860.0), |_| {});
+    rt.update(|state, tx| {
+        let mut project = state.projects_full["core"].clone();
+        let lanes = project.board.lanes.iter_mut();
+        let mut tasks = lanes.flat_map(|lane| match lane {
+            BoardLaneView::WritableBoardLane { items, .. }
+            | BoardLaneView::ReadOnlyBoardLane { items, .. } => items,
+        });
+        let task = tasks.find(|task| task.number == 142).expect("task");
+        for title in task.items.iter_mut().map(|item| &mut item.title) {
+            "Renamed on GitHub".clone_into(title);
+        }
+        state.apply_backend_event(BackendEvent::ProjectFullLoaded(project), tx);
+    });
+    rt.frame(1.0 / 60.0);
+    let elements = rt.elements();
+    let mut chips = elements.iter().filter(|el| el.path.contains("/ref-task-"));
+    assert!(chips.any(|el| el.text.as_deref() == Some("Renamed on GitHub")));
 }

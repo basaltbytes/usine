@@ -3,6 +3,7 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, tone_border};
 use crate::ui::markdown::sanitize_key_segment;
 use rune::{Cursor, El, el, row, text};
+use rune_kit::headless::{content_key, select_option_key};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use std::rc::Rc;
 /// Reusable two-step destructive action control (`Idle -> Confirm / Cancel`) for Delete, Remove,
@@ -186,4 +187,16 @@ pub fn choice_pills(
     }
 
     group
+}
+
+/// Shows option `current` whole when the list of select `key` opens. Call it once the select has
+/// mounted in `overlays`: Rune Kit opens a list that scrolls at its top.
+pub fn reveal_current_option(overlays: &mut Vec<El>, key: &str, current: &str) {
+    let list = content_key(key);
+    let option = select_option_key(key, current);
+    if let Some(open) = overlays.pop_if(|el| el.key_ref() == Some(list.as_str())) {
+        overlays.push(open.on_mount(move |_: &mut AppState, tx| {
+            tx.scroll_into_view_in(list.clone(), option.clone());
+        }));
+    }
 }

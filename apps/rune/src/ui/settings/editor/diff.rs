@@ -286,14 +286,14 @@ pub fn unified_diff_view(
         header_left = header_left.child(
             text(format!("+{added}"))
                 .font(theme.mono_sm())
-                .color(theme.colors.run_succeeded),
+                .color(theme.ink(theme.colors.run_succeeded)),
         );
     }
     if removed > 0 {
         header_left = header_left.child(
             text(format!("-{removed}"))
                 .font(theme.mono_sm())
-                .color(theme.colors.run_failed),
+                .color(theme.ink(theme.colors.run_failed)),
         );
     }
 
@@ -334,9 +334,11 @@ pub fn unified_diff_view(
                 DiffLineKind::Removed => {
                     ("- ", theme.colors.run_failed.alpha(0.11), theme.colors.text)
                 }
-                DiffLineKind::HunkHeader => {
-                    ("", theme.colors.accent.alpha(0.08), theme.colors.accent)
-                }
+                DiffLineKind::HunkHeader => (
+                    "",
+                    theme.colors.accent.alpha(0.08),
+                    theme.ink(theme.colors.accent),
+                ),
                 DiffLineKind::Context => ("  ", Color::TRANSPARENT, theme.colors.text_muted),
             };
             let mut line_row = row()

@@ -655,7 +655,7 @@ fn optimistic_unsent_bubble(pending: &PendingMessage, theme: &UsineTheme) -> El 
                 .child(
                     text("Not sent")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 ),
         )
 }
