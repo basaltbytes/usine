@@ -118,7 +118,7 @@ impl Control {
             .shrink_by(0.0)
     }
 
-    fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>) {
+    fn mount(self, state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
         let raised = self.host == ControlHost::Settings;
         let menu = self.menu();
         let (chosen, command) = (self.chosen, self.command);
@@ -130,6 +130,9 @@ impl Control {
                 .disabled(!choice.available);
             if !choice.detail.is_empty() {
                 item = item.description(choice.detail);
+            }
+            if let Some(chord) = state.chord(call.clone()) {
+                item = item.shortcut(chord.label());
             }
             menu.item(item.on_select_tx(move |s: &mut AppState, tx: &mut Tx| {
                 s.computers.menu = None;
@@ -328,7 +331,7 @@ pub(crate) fn mount_menu(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
     };
     let open = controls.into_iter().find(|control| control.is_open(state));
     if let Some(control) = open {
-        control.mount(theme, overlays);
+        control.mount(state, theme, overlays);
     }
 }
 

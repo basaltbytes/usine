@@ -2,6 +2,7 @@ use rune::{Key, KeyEvent, Runtime};
 use serde_json::{Value, json};
 use usine_rune_core::api::types::{BrainSpec, PlaceChoice};
 use usine_rune_core::commands::{AppCommand, BackendEvent, ComputerCommand, LinkState, ReadError};
+use usine_rune_core::config::OperatorConfig;
 
 use crate::state::{AppState, Composer, ConversationPanelView};
 use crate::ui::scenes::computers::{claude, codex, on_remote};
@@ -249,6 +250,23 @@ fn only_its_member_moves_a_waiting_turn() {
         view.turns[1].member.login = "grace".to_owned();
     });
     assert!(rt.find("turn-run-on-instance-turn-2").is_none());
+}
+
+/// Catches a menu that hides the shortcut of a choice.
+#[test]
+fn a_choice_shows_the_shortcut_that_makes_it() {
+    let (mut rt, _rx) = mounted("conversations-runs-on");
+    let config = OperatorConfig {
+        keymap: json!({ "f9": "conversation.run-on:studio" }),
+        ..OperatorConfig::default()
+    };
+    let loaded = BackendEvent::OperatorConfigLoaded(Ok(config));
+    rt.update(|state, tx| state.apply_backend_event(loaded, tx));
+    frame(&mut rt);
+    let studio = accessibility_node(&rt, "studio").to_string();
+    assert!(studio.contains("F9"), "{studio}");
+    let laptop = accessibility_node(&rt, "laptop").to_string();
+    assert!(!laptop.contains("F9"), "{laptop}");
 }
 
 /// Catches a control that shows for a member without a choice: on an instance from before

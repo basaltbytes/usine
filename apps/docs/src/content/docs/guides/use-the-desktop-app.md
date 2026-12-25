@@ -319,7 +319,7 @@ To choose your own shortcuts, edit `usine-rune/config.json` under your platform'
 }
 ```
 
-To apply your changes without restarting the app, open the command palette and run **Reload config.json**. Tooltips, buttons, and the palette show the new shortcuts, as do the account menu, the filter menu of the conversation lists, and the menus of conversations, loops, runs, and tasks.
+To apply your changes without restarting the app, open the command palette and run **Reload config.json**. Tooltips, buttons, and the palette show the new shortcuts, as do the account menu, the filter menu of the conversation lists, the menus of **Runs on** and the controls beside it, and the menus of conversations, loops, runs, and tasks.
 
 - Write a shortcut as modifiers and one key, joined by `+`. Uppercase and lowercase are the same.
 - The modifiers are `mod`, `ctrl`, `alt`, `shift`, and `cmd`. `mod` is **Command** on macOS and **Ctrl** on Windows and Linux.
