@@ -2315,15 +2315,12 @@ describe("Claude child backend", () => {
     const isTaskSnapshot = (frame: Schema.Json) =>
       Predicate.hasProperty(frame, "subtype") && frame.subtype === "background_tasks_changed";
 
+    const limitCancelled = "Session cancelled the wait limit for its background work";
     const cancelled = (lines: ReadonlyArray<string>, reason: string) =>
-      lines.some(
-        (line) =>
-          line.includes("Session cancelled the wait limit for its background work") &&
-          line.includes(`"reason":"${reason}"`),
-      );
-    /** Whether a turn that started dropped the answer that the session kept for a Release. */
+      lines.some((line) => line.includes(limitCancelled) && line.includes(`"reason":"${reason}"`));
+    /** Whether a turn that Claude reported dropped the answer that the session kept for a Release. */
     const dropped = (lines: ReadonlyArray<string>) =>
-      lines.some((line) => line.includes("The session started a turn; dropping"));
+      lines.some((line) => line.includes("The session reported a turn; dropping"));
 
     it.effect.each([
       {
@@ -2428,7 +2425,7 @@ describe("Claude child backend", () => {
           assert.include(logs.lines[outlasted], '"backgroundWorkIds":["ci-watch"]');
           assert.include(logs.lines[outlasted], '"limit":"2m"');
           assert.isFalse(
-            cancelled(logs.lines, "turn started"),
+            logs.lines.some((line) => line.includes(limitCancelled)),
             "frames that start no turn leave the limit running",
           );
           const finished = [...(yield* Fiber.join(events))].filter(
@@ -2461,6 +2458,7 @@ describe("Claude child backend", () => {
           { type: "system", subtype: "background_tasks_changed", tasks: [] },
           { type: "system", subtype: "session_state_changed", state: "running" },
         ],
+        reason: "turn reported",
         rest: [
           answered("CI passed"),
           { type: "system", subtype: "session_state_changed", state: "idle" },
@@ -2474,12 +2472,13 @@ describe("Claude child backend", () => {
           { type: "system", subtype: "background_tasks_changed", tasks: [] },
           { type: "result", subtype: "success", result: "Folded", queued_turn_count: 1 },
         ],
+        reason: "turn started",
         rest: [answered("Queued turn done")],
         answer: "Queued turn done",
       },
     ])(
       "does not end a notification turn that starts within the limit ($protocol)",
-      ({ messages, notification, rest, answer }) =>
+      ({ messages, notification, reason, rest, answer }) =>
         Effect.gen(function* () {
           const { output, sdk } = yield* openOutput(messages);
           const logs = infoLines();
@@ -2489,7 +2488,7 @@ describe("Claude child backend", () => {
             while (!waiting(logs.lines)) yield* Effect.yieldNow;
             yield* TestClock.adjust("1 minute");
             yield* Queue.offerAll(output, notification);
-            while (!cancelled(logs.lines, "turn started")) yield* Effect.yieldNow;
+            while (!cancelled(logs.lines, reason)) yield* Effect.yieldNow;
             yield* TestClock.adjust("5 minutes");
             assert.isUndefined(result.pollUnsafe(), "the running turn keeps the child open");
             yield* Queue.offerAll(output, rest);

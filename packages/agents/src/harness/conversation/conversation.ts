@@ -138,8 +138,10 @@ interface ConversationState extends WaitState {
  * the conversation records each change with `BackgroundWorkUpdated`. An answer while the snapshot
  * lists work waits for that work, up to `maxBackgroundWaitMinutes`: a turn that the work starts
  * replaces the answer, and an answer whose work ended returns once `BACKGROUND_TURN_GRACE` passes
- * without a turn. The adapter calls `turnStarted`, `turnEnded`, `processLost`, and
- * `processRestarted` from one fiber or several: each takes the conversation's lock.
+ * without a turn. Operator input that the harness accepts during the wait requests a turn, so only
+ * `maxBackgroundWaitMinutes` then returns the earlier answer. The adapter calls `turnStarted`,
+ * `turnReported`, `turnSkipped`, `turnEnded`, `processLost`, and `processRestarted` from one fiber
+ * or several: each takes the conversation's lock.
  *
  * From `processLost` until `recover` succeeds, an operator message or steer is queued unsent
  * without a send, and `recover` sends it to the new process. A recovery that fails never sends it.
@@ -596,8 +598,8 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
       ...current,
       held: action._tag === "OperatorMessage" || current.held,
       paused: false,
-      // The turn replaces an idle report or a kept answer; an answer that waits keeps its timers
-      // until the turn starts.
+      // The turn replaces an idle report or a kept answer; an answer that waits stays until the
+      // turn starts, and the end of its grace period no longer returns it.
       answer: Option.map(Option.filter(current.answer, Answer.$is("Waiting")), (waiting) =>
         Answer.Waiting({ ...waiting, turnRequested: true }),
       ),
@@ -611,6 +613,11 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
       yield* Effect.logInfo(
         `The operator's input starts a turn; dropping ${waitEnded(dropped.value.limitPassed).kept}`,
         { sessionId: session.id },
+      );
+    if (Option.isSome(previous.dropped))
+      yield* Effect.logInfo(
+        "The operator's input starts a turn; the session can no longer restore the answer that a reported turn dropped",
+        { sessionId: session.id, answer: previous.dropped.value._tag },
       );
     yield* Deferred.succeed(previous.resume, undefined);
     if (taken !== "read") {
@@ -724,12 +731,13 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     turnStarted: mutex.withPermits(1)(cancelWait("turn started")),
     /**
      * Records that the harness reported a turn that no message confirms yet: does what
-     * `turnStarted` does, but `turnSkipped` can restore the answer until `turnStarted`.
+     * `turnStarted` does, but `turnSkipped` can restore the answer until `turnStarted`, operator
+     * input, or `processLost`.
      */
     turnReported: mutex.withPermits(1)(cancelWait("turn reported")),
     /**
      * Records that the reported turn ended without a model turn, and restores the answer that
-     * `turnReported` dropped.
+     * `turnReported` dropped. Does nothing if there is no such answer.
      */
     turnSkipped: mutex.withPermits(1)(restoreAnswer),
     /**

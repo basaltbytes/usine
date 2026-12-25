@@ -155,13 +155,14 @@ export const infoLines = () => logLines(["Info"]);
 
 /**
  * A Claude SDK whose output stays open, after the login check, until the test offers more.
- * `query.closed` is whether the session closed the query.
+ * `query.closed` is whether the session closed the query, and `query.reads` how many messages it
+ * asked for: it asks for the next message once it queued the previous one.
  */
 export const openOutput = (messages: ReadonlyArray<Schema.Json>) =>
   Effect.gen(function* () {
     const output = yield* Queue.make<Schema.Json, Cause.Done>();
     yield* Queue.offerAll(output, [rateLimitEvent, ...messages]);
-    const query = { closed: false };
+    const query = { closed: false, reads: 0 };
     const sdk = Layer.succeed(ClaudeSdk)({
       open: () => ({
         ...scripted([]),
@@ -169,8 +170,15 @@ export const openOutput = (messages: ReadonlyArray<Schema.Json>) =>
           query.closed = true;
           Queue.endUnsafe(output);
         },
-        [Symbol.asyncIterator]: () =>
-          Stream.toAsyncIterable(Stream.fromQueue(output))[Symbol.asyncIterator](),
+        [Symbol.asyncIterator]: () => {
+          const messages = Stream.toAsyncIterable(Stream.fromQueue(output))[Symbol.asyncIterator]();
+          const next = messages.next.bind(messages);
+          messages.next = () => {
+            query.reads += 1;
+            return next();
+          };
+          return messages;
+        },
       }),
     });
     return { output, query, sdk };

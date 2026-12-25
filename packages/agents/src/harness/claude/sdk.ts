@@ -216,6 +216,15 @@ export const claudeSdkLive = Layer.succeed(ClaudeSdk)({
   },
 });
 
+/**
+ * One message from Claude Code, and how many messages the session had sent to the process, after the
+ * launch's own, when it arrived.
+ */
+export interface ClaudeOutput {
+  readonly message: Schema.Json;
+  readonly sent: number;
+}
+
 export class AsyncInput implements AsyncIterable<ClaudeUserMessage> {
   readonly #buffer: Array<ClaudeUserMessage> = [];
   readonly #waiters: Array<(value: IteratorResult<ClaudeUserMessage>) => void> = [];
