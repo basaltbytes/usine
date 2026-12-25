@@ -191,12 +191,6 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme,
                 move |s: &mut AppState, _: &mut Tx| {
                     close_step_menu(s);
-                    if s.run_busy(&rid) {
-                        return;
-                    }
-                    s.board_ui
-                        .pending_run_actions
-                        .insert(rid.clone(), "Opening a run…".to_owned());
                     s.run_again_unchanged(&rid, Some(&project), None);
                 },
             ));
@@ -372,9 +366,9 @@ pub(super) fn step_edit_form(
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) -> El {
-    let (title, submit_label) = match form.intent {
-        RunEditIntent::Retry => ("Edit and retry", "Save and retry"),
-        RunEditIntent::RunAgain => ("Edit and run again", "Save and run again"),
+    let (title, submit_label, busy_label) = match form.intent {
+        RunEditIntent::Retry => ("Edit and retry", "Save and retry", "Retrying…"),
+        RunEditIntent::RunAgain => ("Edit and run again", "Save and run again", "Opening a run…"),
     };
 
     let roster: Vec<String> = if !state.agents.is_empty() {
@@ -489,17 +483,13 @@ pub(super) fn step_edit_form(
                 })
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Small)
-                .disabled(form.submitting || !valid)
+                .disabled(form.submitting || !valid || state.run_busy(&run.id))
                 .on_press(move |s: &mut AppState| {
                     let payload = s
                         .active_task
-                        .as_mut()
-                        .and_then(|a| a.step_editing.as_mut())
-                        .map(|(_, f)| {
-                            f.submitting = true;
-                            f.error = None;
-                            (f.task_edit.text.trim().to_owned(), f.agent.clone())
-                        });
+                        .as_ref()
+                        .and_then(|a| a.step_editing.as_ref())
+                        .map(|(_, f)| (f.task_edit.text.trim().to_owned(), f.agent.clone()));
                     if let Some((task_text, agent_name)) = payload {
                         let action = match intent {
                             RunEditIntent::Retry => RunActionKind::EditAndRetry {
@@ -512,10 +502,13 @@ pub(super) fn step_edit_form(
                                 project: Some(project.clone()),
                             },
                         };
-                        s.send(AppCommand::RunAction {
-                            run_id: rid.clone(),
-                            action,
-                        });
+                        if s.start_run_action(&rid, action, busy_label)
+                            && let Some((_, form)) =
+                                s.active_task.as_mut().and_then(|a| a.step_editing.as_mut())
+                        {
+                            form.submitting = true;
+                            form.error = None;
+                        }
                     }
                 })
                 .build(&theme.kit)

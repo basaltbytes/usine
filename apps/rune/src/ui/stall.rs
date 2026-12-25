@@ -263,11 +263,8 @@ pub fn stall_action_button(
                 Button::new(if pending { "Opening…" } else { "Run again" })
                     .variant(ButtonVariant::Outline)
                     .control_size(size)
-                    .disabled(pending)
+                    .disabled(pending || state.run_busy(&run.id))
                     .on_press(move |s: &mut AppState| {
-                        s.board_ui
-                            .pending_run_actions
-                            .insert(ik.clone(), "Opening a run…".to_owned());
                         s.run_again_unchanged(&rid, project.as_deref(), Some(ik.clone()));
                     })
                     .build(&theme.kit)
