@@ -5,7 +5,7 @@ import { ComputerName } from "@usine/core/computer";
 import { type Attachment, StoredAttachment } from "@usine/core/conversation";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { MessageSizeMib, WorkerName } from "@usine/core/worker";
-import { type Brand, Context, Effect, Option, Schema, type Scope } from "effect";
+import { type Brand, Context, Effect, Option, Schema, type Scope, Stream } from "effect";
 import type { Tool, Toolkit } from "effect/ai";
 import { ExecShell, LocalProcess, type ShellContainer } from "../../child-host/child-host.ts";
 import { WorkingDirectory } from "../../runtime.ts";
@@ -160,9 +160,7 @@ export type RunSupervisorTurn = <Tools extends Record<string, Tool.Any>>(
  * there, reports whether turns can run and why not, and keeps what a turn saves. Callers never ask
  * which placement runs.
  */
-export interface SupervisorPlacementService<
-  Kind extends SupervisorPlacementKind | "computer" = SupervisorPlacementKind,
-> {
+export interface TurnPlacementService<Kind extends SupervisorPlacementKind | "computer"> {
   readonly kind: Kind;
   /** The harness tools that every turn keeps here. */
   readonly tools: SupervisorTools;
@@ -175,10 +173,11 @@ export interface SupervisorPlacementService<
   ) => Option.Option<SupervisorUnavailable>;
   /**
    * Why sessions can't run on this orchestrator now, or `None` when they can. Sessions are
-   * unavailable until the placement's startup check passes.
+   * unavailable until the placement's startup check passes. A failed check runs again on a
+   * schedule.
    */
   readonly unavailable: Effect.Effect<Option.Option<SupervisorUnavailable>>;
-  /** Waits for the startup check to end, then returns `unavailable`. */
+  /** Waits for the first startup check to end, then returns `unavailable`. */
   readonly checked: Effect.Effect<Option.Option<SupervisorUnavailable>>;
   /**
    * Returns why sessions of `brain` can't reach their model from this placement, with the fix,
@@ -207,10 +206,19 @@ export interface SupervisorPlacementService<
   readonly save: (seat: SupervisorSeat) => Effect.Effect<void, SupervisorUnavailable>;
 }
 
+/** The placement of turns on the instance, whose readiness can change while usine runs. */
+export interface SupervisorPlacementService extends TurnPlacementService<SupervisorPlacementKind> {
+  /** Emits `unavailable` now, and again each time that sessions can run or the reason changes. */
+  readonly changes: Stream.Stream<Option.Option<SupervisorUnavailable>>;
+  /**
+   * Returns `unavailable`. When the last startup check failed, first starts a new one, or joins the
+   * one that runs, and waits up to 30 seconds for its end.
+   */
+  readonly recheck: Effect.Effect<Option.Option<SupervisorUnavailable>>;
+}
+
 /** A supervisor placement of any kind. */
-export type AnySupervisorPlacement = SupervisorPlacementService<
-  SupervisorPlacementKind | "computer"
->;
+export type AnySupervisorPlacement = TurnPlacementService<SupervisorPlacementKind | "computer">;
 
 /**
  * Returns why turns of the supervisor that runs `brain` can't run on `placement` now: the
@@ -230,17 +238,22 @@ export const supervisorUnavailable = Effect.fn("SupervisorPlacement.unavailableF
 export const refusingPlacement = (
   kind: SupervisorPlacementKind,
   reason: SupervisorUnavailable,
-): SupervisorPlacementService => ({
-  kind,
-  tools: "read",
-  refusal: () => Option.none(),
-  unavailable: Effect.succeedSome(reason),
-  checked: Effect.succeedSome(reason),
-  brainUnavailable: () => Effect.succeedNone,
-  open: () => Effect.fail(reason),
-  run: () => Effect.die(new Error("A placement that refuses turns opens no seat")),
-  save: () => Effect.fail(reason),
-});
+): SupervisorPlacementService => {
+  const unavailable = Effect.succeedSome(reason);
+  return {
+    kind,
+    tools: "read",
+    refusal: () => Option.none(),
+    unavailable,
+    changes: Stream.fromEffect(unavailable),
+    checked: unavailable,
+    recheck: unavailable,
+    brainUnavailable: () => Effect.succeedNone,
+    open: () => Effect.fail(reason),
+    run: () => Effect.die(new Error("A placement that refuses turns opens no seat")),
+    save: () => Effect.fail(reason),
+  };
+};
 
 /** The supervisor placement that this orchestrator chose at startup, for turns on the instance. Without one, supervisor sessions are unavailable. */
 export const SupervisorPlacement = Context.Reference<SupervisorPlacementService>(
