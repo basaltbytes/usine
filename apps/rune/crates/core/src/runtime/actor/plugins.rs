@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use tracing::warn;
+use tracing::{info, warn};
 
 use super::RuntimeActor;
 use crate::commands::{AppCommand, BackendEvent};
@@ -11,21 +11,40 @@ use crate::plugins::{PluginFiles, PluginReader, ScriptFolders, blocked, prepare}
 impl RuntimeActor {
     /// Tells the app which scripts are off, then reads their files.
     pub(super) fn start_plugins(&mut self) {
-        let blocked = blocked::take(&self.paths.blocked_plugin_file);
+        let blocked = blocked::read(&self.paths.blocked_plugin_file);
         if let Some(id) = blocked.clone() {
             warn!(plugin = %id, "Script turned off: the window stopped responding while it ran");
+            self.blocked_plugin = Some(id.clone());
             self.keep_preference(move |config| config.set_plugin_enabled(id.clone(), false));
         }
-        let none = self.options.no_plugins || self.options.smoke_test;
+        let left_out = if self.options.no_plugins {
+            Some("--no-plugins")
+        } else if self.options.smoke_test {
+            Some("smoke test")
+        } else {
+            None
+        };
         self.sink.emit(BackendEvent::PluginFilesLoaded(PluginFiles {
-            complete: none,
+            complete: left_out.is_some(),
             disabled: Some(self.config.values().disabled_plugins()),
             blocked,
             ..PluginFiles::default()
         }));
-        if !none {
-            let reader = PluginReader::start(self.script_folders(), Arc::clone(&self.sink));
-            self.plugins = Some(reader);
+        if let Some(reason) = left_out {
+            info!(reason, "Scripts are not read");
+            return;
+        }
+        let reader = PluginReader::start(self.script_folders(), Arc::clone(&self.sink));
+        self.plugins = Some(reader);
+    }
+
+    /// Removes the note about a script that blocked the window, once `config.json` has it off. The
+    /// app can stop before that, and the next launch then needs the note again.
+    pub(super) fn acknowledge_blocked_plugin(&mut self) {
+        if self.config.is_saved()
+            && let Some(id) = self.blocked_plugin.take()
+        {
+            blocked::acknowledge(&self.paths.blocked_plugin_file, &id);
         }
     }
 
@@ -43,11 +62,14 @@ impl RuntimeActor {
 
     pub(super) fn handle_plugin_command(&mut self, cmd: &AppCommand) {
         match cmd {
-            AppCommand::LoadDesktopPlugins { id } => {
-                if let Some(reader) = &self.plugins {
-                    reader.reload(id.clone());
-                }
-            }
+            AppCommand::LoadDesktopPlugins { id } => match &self.plugins {
+                Some(reader) => reader.reload(id.clone()),
+                // The app reads no scripts in this launch, so there still are none.
+                None => self.sink.emit(BackendEvent::PluginFilesLoaded(PluginFiles {
+                    complete: true,
+                    ..PluginFiles::default()
+                })),
+            },
             AppCommand::SetPluginEnabled { id, enabled } => {
                 let (id, enabled) = (id.clone(), *enabled);
                 self.keep_preference(move |config| config.set_plugin_enabled(id.clone(), enabled));

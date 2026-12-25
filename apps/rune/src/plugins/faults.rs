@@ -24,6 +24,13 @@ impl Limit {
         }
     }
 
+    pub fn kind(self) -> ErrorKind {
+        match self {
+            Self::Time => ErrorKind::Timeout,
+            Self::Memory => ErrorKind::Memory,
+        }
+    }
+
     pub fn words(self) -> &'static str {
         match self {
             Self::Time => "it ran for too long",
@@ -43,7 +50,7 @@ pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
         None => (text, None),
     };
     // A file that doesn't compile starts its message with its path.
-    let own_file = code.files.keys().find_map(|file| {
+    let own_file = code.files().keys().find_map(|file| {
         Some((
             file.as_str(),
             message.strip_prefix(file)?.strip_prefix(':')?,
@@ -55,7 +62,7 @@ pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
     let frames = trace.into_iter().flat_map(|trace| trace.split(TRACE));
     let in_trace = frames
         .filter_map(frame)
-        .find(|(file, _)| code.files.contains_key(*file));
+        .find(|(file, _)| code.files().contains_key(*file));
     let message = plain(message);
     match in_trace.or(file.zip(line)) {
         Some((file, line)) => format!("{file}:{line}: {message}"),
@@ -135,10 +142,7 @@ mod tests {
     #[test]
     fn an_error_names_the_file_and_the_line_of_the_script() {
         let files = ["init.js", "views/a.tsx"].map(|file| (file.to_owned(), String::new()));
-        let code = ScriptCode {
-            entry: "init.js".to_owned(),
-            files: files.into(),
-        };
+        let code = ScriptCode::new(&["init.js"], files.into()).expect("the script");
         let runtime = ErrorKind::Runtime;
         for (kind, message, expected) in [
             (

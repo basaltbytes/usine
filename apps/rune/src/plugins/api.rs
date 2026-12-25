@@ -12,12 +12,12 @@ use rune_psychoscript::{Completer, Host, HostCtx, JsError, JsFn, JsResult, JsVal
 use serde_json::Value;
 use usine_rune_core::config::is_id_like;
 use usine_rune_core::plugins::contract::{self, SlotUse};
-use usine_rune_core::plugins::{USER, full_id, is_script_id};
+use usine_rune_core::plugins::{ScriptId, is_script_id};
 
 use super::faults::HOST_FILE;
 use super::snapshots::{Snapshots, View};
 use crate::commands::CommandCall;
-use crate::state::{duration_label_web, relative_time};
+use crate::state::{duration_label_web, group_digits, relative_time};
 
 /// What a script asks of the app. The host serves it once the script has returned.
 pub(super) enum Request {
@@ -56,7 +56,8 @@ pub(super) struct Shared {
     pub requests: RefCell<Vec<Request>>,
     /// Whether `init.js` added or removed something since the host last looked.
     pub changed: Cell<bool>,
-    listeners: [Cell<usize>; View::ALL.len()],
+    /// The listeners for each view, in the order in which the script added them.
+    listeners: [RefCell<Vec<u32>>; View::ALL.len()],
     reading: RefCell<Option<Reading>>,
     copies: RefCell<[Option<Copy>; View::ALL.len()]>,
     calls: RefCell<Option<Calls>>,
@@ -89,8 +90,8 @@ impl Shared {
         self.calls.borrow().clone()
     }
 
-    pub fn listens(&self, view: View) -> bool {
-        self.listeners[view as usize].get() > 0
+    pub fn listeners(&self, view: View) -> Vec<u32> {
+        self.listeners[view as usize].borrow().clone()
     }
 
     /// Notes what the script reads until [`Self::end_reading`].
@@ -231,11 +232,20 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         marked.changed.set(true);
         Ok(Val::UNDEFINED)
     });
-    let counted = Rc::clone(shared);
+    let added = Rc::clone(shared);
     let listens = ctx.new_local_fn("listens", move |ctx, args| {
-        if let Some(view) = View::from_name(&text(ctx, args.get(0))) {
-            let count = args.get(1).as_u32().unwrap_or(0);
-            counted.listeners[view as usize].set(count as usize);
+        let view = View::from_name(&text(ctx, args.get(0)));
+        if let (Some(view), Some(id)) = (view, args.get(1).as_u32()) {
+            added.listeners[view as usize].borrow_mut().push(id);
+        }
+        Ok(Val::UNDEFINED)
+    });
+    let removed = Rc::clone(shared);
+    let ignores = ctx.new_local_fn("ignores", move |ctx, args| {
+        let view = View::from_name(&text(ctx, args.get(0)));
+        if let (Some(view), Some(id)) = (view, args.get(1).as_u32()) {
+            let mut listeners = removed.listeners[view as usize].borrow_mut();
+            listeners.retain(|listener| *listener != id);
         }
         Ok(Val::UNDEFINED)
     });
@@ -275,6 +285,7 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         ("failed", failed),
         ("changed", changed),
         ("listens", listens),
+        ("ignores", ignores),
         ("view", view),
         ("relativeTime", relative),
         ("duration", duration),
@@ -304,7 +315,7 @@ fn problem(ctx: &HostCtx<'_>, kind: &str, value: Val) -> Option<String> {
                 "{} can't be an ID. Use lowercase letters, digits, and hyphens.",
                 shown()
             )),
-            Some(id) => (!is_id_like(&full_id(USER, id)))
+            Some(id) => (!is_id_like(&ScriptId::user().full(id)))
                 .then(|| format!("The ID {} is too long. Use at most 31 characters.", shown())),
         },
         "slot" => match name.and_then(contract::slot_use) {
@@ -358,13 +369,7 @@ fn with_separators(value: f64) -> String {
         .strip_prefix('-')
         .map_or(("", text.as_str()), |d| ("-", d));
     let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
-    let mut written = sign.to_owned();
-    for (index, digit) in whole.chars().enumerate() {
-        if index > 0 && (whole.len() - index).is_multiple_of(3) {
-            written.push(',');
-        }
-        written.push(digit);
-    }
+    let mut written = format!("{sign}{}", group_digits(whole));
     if !fraction.is_empty() {
         written.push('.');
         written.push_str(fraction);

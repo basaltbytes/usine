@@ -1,10 +1,7 @@
 //! Scenes of the desktop app's scripts. The host runs them as it does the user's own.
 
-use std::path::PathBuf;
-
 use serde_json::json;
-use usine_rune_core::plugins::contract::Manifest;
-use usine_rune_core::plugins::{PluginFiles, ScriptCode, ScriptFiles, USER};
+use usine_rune_core::plugins::{Place, PluginFiles, PluginSource, RawScript, ScriptFiles};
 
 use super::desktop::SCENE_NOW_MS;
 use super::{sample_run_summary, seed_ready_base};
@@ -65,7 +62,7 @@ export default definePlugin({
 "#;
 
 pub(crate) fn user_script(code: &str) -> ScriptFiles {
-    script(USER, None, code)
+    script(Place::User, &[("init.js", code)])
 }
 
 /// A plugin with the declarations of `contributes`.
@@ -82,24 +79,33 @@ pub(crate) fn plugin(
         "contract": "0.1",
         "contributes": contributes,
     });
-    let manifest: Option<Manifest> = serde_json::from_value(manifest).ok();
-    debug_assert!(manifest.is_some(), "the manifest of {id}");
-    script(id, manifest, code)
+    plugin_from(PluginSource::Installed, id, &manifest, code)
 }
 
-fn script(id: &str, manifest: Option<Manifest>, code: &str) -> ScriptFiles {
-    let entry = "init.js".to_owned();
-    ScriptFiles {
-        id: id.to_owned(),
-        folder: PathBuf::from("/tmp/usine-scripts").join(id),
-        from_option: false,
-        manifest,
-        code: Ok(ScriptCode {
-            files: [(entry.clone(), code.trim_start().to_owned())].into(),
-            entry,
-        }),
+/// A plugin in the folder `folder`, whatever its manifest holds.
+pub(crate) fn plugin_from(
+    source: PluginSource,
+    folder: &str,
+    manifest: &serde_json::Value,
+    code: &str,
+) -> ScriptFiles {
+    let folder = folder.to_owned();
+    let manifest = manifest.to_string();
+    let files = [("plugin.json", manifest.as_str()), ("init.js", code)];
+    script(Place::Plugin { folder, source }, &files)
+}
+
+/// Checks `files` as the app checks what it read from disk.
+pub(crate) fn script(place: Place, files: &[(&str, &str)]) -> ScriptFiles {
+    let files = files
+        .iter()
+        .map(|(path, text)| ((*path).to_owned(), text.trim_start().to_owned()));
+    let raw = RawScript {
+        place,
+        files: Ok(files.collect()),
         notes: Vec::new(),
-    }
+    };
+    raw.check()
 }
 
 /// Every script of the app, as the first read reports them.

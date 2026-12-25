@@ -148,6 +148,8 @@ mod tests {
             drop(watchdog.enter("quick"));
             thread::sleep(Duration::from_millis(10));
         }
+        // An entry that never ended would be over the limit by the end of this.
+        thread::sleep(Duration::from_millis(300));
         assert!(!file.exists());
 
         let entered = watchdog.enter("slow");

@@ -65,6 +65,7 @@ rm -rf "$SMOKE_DIR"
 `crates/core/src/plugins/` finds, reads, and watches the scripts of the user. `src/plugins/` runs them, each in its own `rune_psychoscript::Script`.
 
 - A script never gets a reference to `AppState`. It reads the copies in `snapshots.rs`, and what it asks for waits in a queue until it has returned.
+- The host starts, stops, and starts again a whole `Accepted` version: the code with its manifest. Tests build their scripts with `RawScript::check`, as the reader does.
 - An idle frame enters no script. `Engine::calls_made` tells a test how many calls there were.
 - A command that only opens or arranges something needs `Command::open_to_plugins`. Without it, plugins can't run the command.
 - A new slot needs a row in `slots` of `contract.json`.

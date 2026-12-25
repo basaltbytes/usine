@@ -3,9 +3,8 @@ use rune_kit::{Placement, Popover, Progress};
 use usine_rune_core::api::types::ConversationView;
 use usine_rune_core::conversations::{ConversationUsage, conversation_usage};
 
-use crate::state::{AppState, format_cost, format_tokens};
+use crate::state::{AppState, format_cost, format_int, format_tokens};
 use crate::theme::{ThemedOverlay, UsineTheme};
-use crate::ui::run::parts::format_commas;
 
 const TRIGGER: &str = "conversation-usage";
 
@@ -37,7 +36,7 @@ pub(super) fn trigger(
         .label("Show token usage")
         .help(format!(
             "{} tokens · Show breakdown",
-            format_commas(usage.total.total_tokens)
+            format_int(usage.total.total_tokens)
         ))
         .on_press(move |s: &mut AppState| {
             s.conversation_ui.usage_open = Some(id.clone());
@@ -87,7 +86,7 @@ pub(super) fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut
                         .color(theme.colors.text_secondary),
                 )
                 .child(
-                    text(format_commas(n))
+                    text(format_int(n))
                         .font(theme.mono_sm())
                         .color(theme.colors.text),
                 )
@@ -114,8 +113,8 @@ pub(super) fn context_meter(usage: &ConversationUsage, theme: &UsineTheme) -> Op
             .key("conversation-context")
             .help(format!(
                 "{} of {} tokens used",
-                format_commas(context.used),
-                format_commas(context.window)
+                format_int(context.used),
+                format_int(context.window)
             )),
     )
 }

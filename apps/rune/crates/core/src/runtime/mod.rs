@@ -158,6 +158,19 @@ pub fn start_runtime_with_store(
     start_runtime_with_config(ActorStartConfig::new(options, sink, secret_store))
 }
 
+/// Starts the background Tokio runtime with `paths` in place of the platform's own folders.
+pub fn start_runtime_at(
+    paths: DesktopPaths,
+    options: LaunchOptions,
+    sink: Arc<dyn EventSink>,
+    secret_store: Arc<dyn SecretStore>,
+) -> RuntimeHandle {
+    let mut config = ActorStartConfig::new(options, sink, secret_store);
+    config.paths_override = Some(paths);
+    config.headless = true;
+    start_runtime_with_config(config)
+}
+
 pub(crate) fn start_runtime_with_config(config: ActorStartConfig) -> RuntimeHandle {
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
     let active_pid = Arc::new(AtomicU32::new(0));

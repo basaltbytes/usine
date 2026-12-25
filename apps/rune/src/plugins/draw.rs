@@ -18,6 +18,8 @@ const MAX_WORDS: usize = 200;
 pub(super) struct Drawn {
     /// What to show, or why the script can't say.
     pub item: Result<Option<StatusItem>, String>,
+    /// Why a press on the item does nothing, when the script can't run its command.
+    pub refused: Option<String>,
     pub version: u64,
     pub dark: bool,
     pub views: Vec<(View, u64)>,
@@ -49,9 +51,7 @@ impl AppState {
         match &drawn.item {
             Ok(item) => {
                 let mut item = item.clone()?;
-                if let Some(call) = &item.press
-                    && self.refuses_script(id, call).is_some()
-                {
+                if drawn.refused.is_some() {
                     item.press = None;
                 }
                 Some(item)

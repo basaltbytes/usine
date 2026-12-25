@@ -10,7 +10,8 @@ use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
-use super::discover::{LIB, ScriptFolders, USER_ENTRIES};
+use super::discover::{LIB, ScriptFolders};
+use super::script::USER_ENTRIES;
 use super::{PluginFiles, ScriptFiles};
 use crate::commands::{BackendEvent, EventSink};
 
@@ -32,7 +33,7 @@ impl PluginReader {
     /// Reads all scripts again, or one, so that the app starts them again.
     pub(crate) fn reload(&self, id: Option<String>) {
         if self.reload.send(id).is_err() {
-            debug!("The scripts can't be read again: the app stops");
+            info!("The scripts are not read again: the app stops");
         }
     }
 }
@@ -64,8 +65,7 @@ async fn run(
         let to_read = folders.clone();
         match tokio::task::spawn_blocking(move || to_read.read()).await {
             Ok(found) => {
-                send(&known, &found, &cause, sink.as_ref());
-                known = found;
+                send(&mut known, found, &cause, sink.as_ref());
             }
             Err(error) => warn!(%error, "The scripts could not be read"),
         }
@@ -76,7 +76,7 @@ async fn run(
             },
             Some(path) = changes.recv() => {
                 watches.lost(path);
-                while let Ok(Some(path)) = tokio::time::timeout(QUIET, changes.recv()).await {
+                for path in until_quiet(&mut changes).await {
                     watches.lost(path);
                 }
                 Cause::Change
@@ -85,22 +85,43 @@ async fn run(
     }
 }
 
+/// Collects the changes until none came for [`QUIET`].
+async fn until_quiet(changes: &mut mpsc::UnboundedReceiver<PathBuf>) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    while let Ok(Some(path)) = tokio::time::timeout(QUIET, changes.recv()).await {
+        paths.push(path);
+    }
+    paths
+}
+
+/// Sends the scripts of `found` that `cause` is about. `known` then has what the app was told, so
+/// that a save which a reload of another script came across still arrives with its own change.
 fn send(
-    known: &BTreeMap<String, ScriptFiles>,
-    found: &BTreeMap<String, ScriptFiles>,
+    known: &mut BTreeMap<String, ScriptFiles>,
+    found: BTreeMap<String, ScriptFiles>,
     cause: &Cause,
     sink: &dyn EventSink,
 ) {
-    for id in known.keys().filter(|id| !found.contains_key(*id)) {
-        info!(plugin = %id, "Script removed");
-        sink.emit(BackendEvent::PluginRemoved(id.clone()));
+    known.retain(|id, _| {
+        let stays = found.contains_key(id);
+        if !stays {
+            info!(plugin = %id, "Script removed");
+            sink.emit(BackendEvent::PluginRemoved(id.clone()));
+        }
+        stays
+    });
+    let mut scripts = Vec::new();
+    for (id, script) in found {
+        let wanted = match cause {
+            Cause::Start | Cause::Reload(None) => true,
+            Cause::Reload(Some(wanted)) => id == *wanted,
+            Cause::Change => known.get(&id) != Some(&script),
+        };
+        if wanted {
+            known.insert(id, script.clone());
+            scripts.push(script);
+        }
     }
-    let wanted = |script: &&ScriptFiles| match cause {
-        Cause::Start | Cause::Reload(None) => true,
-        Cause::Reload(Some(id)) => script.id == *id,
-        Cause::Change => known.get(&script.id) != Some(script),
-    };
-    let scripts: Vec<_> = found.values().filter(wanted).cloned().collect();
     let complete = matches!(cause, Cause::Start | Cause::Reload(None));
     if complete || !scripts.is_empty() {
         sink.emit(BackendEvent::PluginFilesLoaded(PluginFiles {
@@ -209,4 +230,28 @@ fn concerns(config: &Path, path: &Path) -> bool {
     }
     let name = path.file_name().and_then(|name| name.to_str());
     name.is_some_and(|name| USER_ENTRIES.contains(&name) || name == LIB || name == "plugins")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Catches a script that the app reads while an editor still writes it.
+    #[tokio::test(start_paused = true)]
+    async fn a_burst_of_writes_is_one_change() {
+        let (changed, mut changes) = mpsc::unbounded_channel();
+        let start = tokio::time::Instant::now();
+        let writes = tokio::spawn(async move {
+            for _ in 0..5 {
+                tokio::time::sleep(Duration::from_millis(80)).await;
+                changed.send(PathBuf::new()).expect("the reader waits");
+            }
+            // The folder stays watched.
+            std::future::pending::<()>().await;
+            drop(changed);
+        });
+        assert_eq!(until_quiet(&mut changes).await.len(), 5);
+        assert!(start.elapsed() >= Duration::from_millis(5 * 80 + 100));
+        writes.abort();
+    }
 }

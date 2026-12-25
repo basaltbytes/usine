@@ -112,14 +112,16 @@ return (host) => {
   const entries = new Map();
   // The chords in the order of the calls. A later one goes before an earlier one.
   const keys = [];
-  const listeners = { overview: [], projects: [], route: [] };
+  const listeners = { overview: new Map(), projects: new Map(), route: new Map() };
+  let lastListener = 0;
 
   const listen = (view, fn) => {
-    const listener = { fn };
-    listeners[view].push(listener);
-    host.listens(view, listeners[view].length);
+    lastListener += 1;
+    const id = lastListener;
+    listeners[view].set(id, fn);
+    host.listens(view, id);
     return () => {
-      if (without(listeners[view], listener)) host.listens(view, listeners[view].length);
+      if (listeners[view].delete(id)) host.ignores(view, id);
     };
   };
 
@@ -229,15 +231,17 @@ return (host) => {
     if (!plugin || typeof plugin !== "object") {
       throw new Error(`${file} doesn't export what definePlugin returns`);
     }
-    const pair = (kind, ids, handlers, add) => {
+    const pair = (kind, ids, given, add) => {
+      const handlers = given ?? {};
       for (const id of ids) {
-        const handler = handlers?.[id];
+        // Every object inherits functions, such as `constructor`, that are no handlers.
+        const handler = Object.hasOwn(handlers, id) ? handlers[id] : undefined;
         if (typeof handler !== "function") {
           throw new Error(`${file} has no handler for the ${kind} ${id}`);
         }
         add(id, () => handlers[id]());
       }
-      for (const id of Object.keys(handlers ?? {})) {
+      for (const id of Object.keys(handlers)) {
         if (!ids.includes(id)) console.warn(`The ${kind} ${id} isn't in plugin.json`);
       }
     };
@@ -288,15 +292,15 @@ return (host) => {
       }
     },
     show: (id) => entries.get(id)?.show(),
-    notify(view) {
-      // A listener can remove itself.
-      for (const listener of listeners[view].slice()) {
-        try {
-          const result = view === "route" ? listener.fn(host.view(view)) : listener.fn();
-          if (result && typeof result.then === "function") result.then(undefined, console.error);
-        } catch (error) {
-          console.error(error);
-        }
+    // One listener at a time, because each can change what the next one reads.
+    notify(view, id) {
+      const fn = listeners[view].get(id);
+      if (!fn) return;
+      try {
+        const result = view === "route" ? fn(host.view(view)) : fn();
+        if (result && typeof result.then === "function") result.then(undefined, console.error);
+      } catch (error) {
+        console.error(error);
       }
     },
   };

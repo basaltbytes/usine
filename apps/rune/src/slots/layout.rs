@@ -17,32 +17,35 @@ pub struct SkippedEntry {
     reason: SkipReason,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum SkipReason {
     NotAnObject,
     UnknownSlot,
     NotAList,
     NotAnId,
-    UnknownEntry,
+    /// The entry with this ID.
+    UnknownEntry(String),
     Repeated,
 }
 
 impl SkippedEntry {
     /// The entry that isn't registered, when that is what is wrong.
     pub(crate) fn unknown_entry(&self) -> Option<&str> {
-        let named = self.reason == SkipReason::UnknownEntry;
-        named.then(|| self.part.split('"').nth(1)).flatten()
+        match &self.reason {
+            SkipReason::UnknownEntry(id) => Some(id),
+            _ => None,
+        }
     }
 }
 
 impl fmt::Display for SkippedEntry {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let reason = match self.reason {
+        let reason = match &self.reason {
             SkipReason::NotAnObject => "not an object",
             SkipReason::UnknownSlot => "no such slot",
             SkipReason::NotAList => "not a list",
             SkipReason::NotAnId => "not an entry ID",
-            SkipReason::UnknownEntry => "no such entry",
+            SkipReason::UnknownEntry(_) => "no such entry",
             SkipReason::Repeated => "listed twice",
         };
         write!(f, "{} ({reason})", self.part)
@@ -80,7 +83,10 @@ pub(super) fn unresolved<const N: usize>(
     for (name, slot) in slots {
         skipped.extend(slot.unknown().into_iter().map(|id| {
             let (part, reason) = if is_id_like(id) {
-                (format!("{name} \"{id}\""), SkipReason::UnknownEntry)
+                (
+                    format!("{name} \"{id}\""),
+                    SkipReason::UnknownEntry(id.to_owned()),
+                )
             } else {
                 (format!("{name}, a string"), SkipReason::NotAnId)
             };

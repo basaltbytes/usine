@@ -197,6 +197,11 @@ impl ConfigFile {
         self.failure.as_ref()
     }
 
+    /// Whether the file has every change that [`Self::keep`] applied.
+    pub(crate) fn is_saved(&self) -> bool {
+        self.unsaved.is_empty()
+    }
+
     /// Returns what hand edits changed since the last call.
     pub(crate) fn take_edits(&mut self) -> HandEdits {
         std::mem::take(&mut self.edits)

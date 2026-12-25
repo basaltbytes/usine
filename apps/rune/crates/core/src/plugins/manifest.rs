@@ -4,9 +4,9 @@ use std::collections::HashSet;
 
 use serde::Deserialize;
 use serde_json::Value;
-use usine_rune_plugin_contract::{self as contract, Declaration, Kind, Manifest};
+use usine_rune_plugin_contract::{self as contract, Contributes, Declaration, Kind, Manifest};
 
-use super::USER;
+use super::script::{About, ScriptId};
 use crate::config::is_id_like;
 
 /// The first words of the app's own command IDs. A plugin with such an ID would cover them.
@@ -49,12 +49,23 @@ const APP_AREAS: &[&str] = &[
     "worker",
 ];
 
-/// Returns the manifest of the plugin in the folder `folder`, and the fields that the app doesn't
-/// know. The error names the field that is wrong.
-///
-/// A plugin for another version of the contract keeps its name and version, but none of what it
-/// declares, because that can have another form.
-pub(super) fn check(text: &str, folder: &str) -> Result<(Manifest, Vec<String>), String> {
+/// What `plugin.json` says.
+#[derive(Debug)]
+pub(super) enum Checked {
+    Ours {
+        id: ScriptId,
+        about: About,
+        contributes: Contributes,
+        /// The fields that the app doesn't know.
+        unknown: Vec<String>,
+    },
+    /// What the plugin declares can have another form, so the app doesn't read it.
+    OtherContract { about: About, contract: String },
+}
+
+/// Reads the manifest of the plugin in the folder `folder`. The error names the field that is
+/// wrong.
+pub(super) fn check(text: &str, folder: &str) -> Result<Checked, String> {
     let mut value: Value =
         serde_json::from_str(text).map_err(|error| format!("plugin.json isn't JSON: {error}"))?;
     let ours = value["contract"] == contract::VERSION;
@@ -64,9 +75,31 @@ pub(super) fn check(text: &str, folder: &str) -> Result<(Manifest, Vec<String>),
     let mut unknown = Vec::new();
     check_object(&value, &contract::MANIFEST, "", &mut unknown)?;
     let manifest = Manifest::deserialize(&value).map_err(|error| error.to_string())?;
-    check_ids(&manifest, folder)?;
-    let unknown = if ours { unknown } else { Vec::new() };
-    Ok((manifest, unknown))
+    if manifest.id != folder {
+        return Err(format!("id must be the name of the folder, {folder}"));
+    }
+    let id = ScriptId::of_plugin(&manifest.id)?;
+    let about = About {
+        name: manifest.name,
+        version: manifest.version,
+    };
+    if !ours {
+        return Ok(Checked::OtherContract {
+            about,
+            contract: manifest.contract,
+        });
+    }
+    let contributes = manifest.contributes;
+    let commands = contributes.commands.iter().map(|command| &command.id);
+    let entries = contributes.slots.status_bar.iter().map(|entry| &entry.id);
+    check_full_ids(&id, "contributes.commands", commands)?;
+    check_full_ids(&id, "contributes.slots.status_bar", entries)?;
+    Ok(Checked::Ours {
+        id,
+        about,
+        contributes,
+        unknown,
+    })
 }
 
 fn check_object(
@@ -103,9 +136,7 @@ fn check_object(
             }
             Kind::Id => {
                 if !value.as_str().is_some_and(is_script_id) {
-                    return Err(format!(
-                        "{path} must be lowercase letters, digits, and hyphens, and start with a letter"
-                    ));
+                    return Err(not_an_id(&path));
                 }
             }
             Kind::Position => {
@@ -132,29 +163,18 @@ pub fn is_app_area(area: &str) -> bool {
     APP_AREAS.contains(&area)
 }
 
-fn check_ids(manifest: &Manifest, folder: &str) -> Result<(), String> {
-    let id = &manifest.id;
-    if id != folder {
-        return Err(format!("id must be the name of the folder, {folder}"));
-    }
-    if [USER, "usine"].contains(&id.as_str()) || is_app_area(id) {
-        return Err(format!("id can't be {id}, because usine uses it"));
-    }
-    let contributes = &manifest.contributes;
-    let commands = contributes.commands.iter().map(|command| &command.id);
-    let entries = contributes.slots.status_bar.iter().map(|entry| &entry.id);
-    check_full_ids(id, "contributes.commands", commands)?;
-    check_full_ids(id, "contributes.slots.status_bar", entries)
+pub(super) fn not_an_id(path: &str) -> String {
+    format!("{path} must be lowercase letters, digits, and hyphens, and start with a letter")
 }
 
 fn check_full_ids<'a>(
-    plugin: &str,
+    plugin: &ScriptId,
     path: &str,
     ids: impl Iterator<Item = &'a String>,
 ) -> Result<(), String> {
     let mut seen = HashSet::new();
     for (index, id) in ids.enumerate() {
-        let full = full_id(plugin, id);
+        let full = plugin.full(id);
         if !is_id_like(&full) {
             return Err(format!("{path}[{index}].id is too long: {full}"));
         }
@@ -163,11 +183,6 @@ fn check_full_ids<'a>(
         }
     }
     Ok(())
-}
-
-/// The ID in `config.json` of what a script calls `id`.
-pub fn full_id(script: &str, id: &str) -> String {
-    format!("{script}.{id}")
 }
 
 /// Whether `text` can be the ID of a plugin, or of a command or an entry of a script.
@@ -230,8 +245,16 @@ mod tests {
     #[test]
     fn an_unknown_field_is_reported_and_ignored() {
         let text = BUILDS.replace(r#""key""#, r#""shortcut""#);
-        let (manifest, unknown) = check(&text, "builds").expect("the rest is right");
-        assert_eq!(manifest.contributes.commands[0].key, None);
+        let checked = check(&text, "builds").expect("the rest is right");
+        let Checked::Ours {
+            contributes,
+            unknown,
+            ..
+        } = checked
+        else {
+            panic!("the contract is this one: {checked:?}");
+        };
+        assert_eq!(contributes.commands[0].key, None);
         assert_eq!(unknown, ["contributes.commands[0].shortcut"]);
     }
 

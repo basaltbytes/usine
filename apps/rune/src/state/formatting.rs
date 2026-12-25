@@ -147,3 +147,20 @@ pub fn format_cost(usd: f64, estimate: bool) -> String {
         format!("{prefix}{usd:.2}")
     }
 }
+
+/// Formats an integer with a comma between thousands (`1234` -> `1,234`).
+pub fn format_int(n: u64) -> String {
+    group_digits(&n.to_string())
+}
+
+/// Writes a comma between the thousands of a whole number's `digits`.
+pub(crate) fn group_digits(digits: &str) -> String {
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}

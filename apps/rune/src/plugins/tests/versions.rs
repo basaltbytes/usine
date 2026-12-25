@@ -1,0 +1,316 @@
+//! Which version of a script runs: after a save that fails, a stop, or another connection.
+
+use std::cell::RefCell;
+use std::io;
+use std::rc::Rc;
+
+use super::super::engine::{Compiler, Work};
+use super::*;
+
+/// What was handed to the compiler and waits.
+type Held = Rc<RefCell<Vec<Work>>>;
+
+/// A window that compiles its scripts beside itself, once the test lets it.
+fn mount_held(scripts: Vec<ScriptFiles>) -> (Mounted, Held) {
+    let held = Held::default();
+    let compiler = {
+        let held = Rc::clone(&held);
+        Compiler::Beside(Rc::new(move |work| {
+            held.borrow_mut().push(work);
+            Ok(())
+        }))
+    };
+    let mounted = mount_scene("overview", (1360.0, 860.0), |state| {
+        state.is_scene_fixture = false;
+        state.desk_loaded = true;
+        state.desktop_plugins.compiler = compiler;
+        state.take_plugin_files(all(scripts, &[]));
+    });
+    (mounted, held)
+}
+
+fn compile(held: &Held) {
+    for work in held.take() {
+        work();
+    }
+}
+
+fn runs(rt: &Runtime<AppState>, id: &str) -> bool {
+    let script = rt.state.desktop_plugins.get(id).expect("script");
+    script.running().is_some()
+}
+
+/// Loops for ever on its command.
+const LOOPS: &str = r#"import { definePlugin } from "@usine/desktop";
+export default definePlugin({
+  commands: { open: () => { for (;;) {} } },
+  slots: { status_bar: { item: () => ({ text: "First" }) } },
+});"#;
+
+/// Catches a retry that runs files which the app refused, or which don't compile, in place of the
+/// version that stopped.
+#[test]
+fn a_script_that_stopped_starts_the_version_that_ran() {
+    let refusal = "Builds requires contract 0.2. This version of usine has 0.1.";
+    let broken = opens("builds", "mod+shift+u", "const = 1;");
+    for (newer, words) in [
+        (newer("console.log('wrong version ran');"), refusal),
+        (broken, "init.js"),
+    ] {
+        let (mut rt, _sent) = mount(vec![opens("builds", "mod+shift+u", LOOPS)], &[]);
+        save(&mut rt, newer.clone());
+        press(&mut rt, 'U');
+        assert_eq!(entry(&rt, "builds.item"), None);
+        // The same files again, during the pause.
+        save(&mut rt, newer);
+        wait(&mut rt, 2.3);
+        assert_eq!(entry(&rt, "builds.item").as_deref(), Some("First"));
+        let problem = problem(&rt, "builds").expect("problem");
+        assert!(problem.starts_with(words), "{problem}");
+        let log = log(&rt, "builds");
+        assert!(
+            !log.iter().any(|line| line == "wrong version ran"),
+            "{log:?}"
+        );
+    }
+}
+
+/// Catches old code that starts under the manifest of a version that failed.
+#[test]
+fn another_connection_starts_the_version_that_ran_with_its_own_manifest() {
+    let first = opens("builds", "mod+shift+u", &code("nav.board", "First"));
+    let (mut rt, _sent) = mount(vec![first], &[]);
+    let contributes = json!({ "commands": [{ "id": "new", "title": "New" }] });
+    save(
+        &mut rt,
+        plugin("builds", "Builds", contributes, "const = 1;"),
+    );
+    let problem_of_save = problem(&rt, "builds").expect("problem");
+
+    connect_elsewhere(&mut rt);
+    assert!(runs(&rt, "builds"));
+    assert_eq!(problem(&rt, "builds"), Some(problem_of_save));
+    assert_eq!(entry(&rt, "builds.item").as_deref(), Some("First"));
+    press(&mut rt, 'U');
+    assert_eq!(page(&rt), "nav.board:core");
+}
+
+/// Catches an engine that goes on with the data of the next instance until a newer version is
+/// compiled, or for good when that version fails.
+#[test]
+fn no_engine_sees_two_connections() {
+    let shows = r#"import { addEntry } from "@usine/desktop/init";
+import { app } from "@usine/desktop";
+const born = app.connection().name;
+addEntry("status_bar", { id: "seen", show: () => {
+  console.log(`${born} sees ${app.connection().name}`);
+  return { text: "Seen" };
+} });"#;
+    for newer in [None, Some("const = 1;")] {
+        let ((mut rt, _sent), held) = mount_held(vec![user_script(shows)]);
+        compile(&held);
+        frame(&mut rt);
+        let first = log(&rt, "user").pop().expect("a line");
+        if let Some(newer) = newer {
+            save(&mut rt, user_script(newer));
+        }
+
+        connect_elsewhere(&mut rt);
+        assert!(!runs(&rt, "user"));
+        // The newer version fails, and the one that ran then compiles again.
+        for _ in 0..3 {
+            compile(&held);
+            frame(&mut rt);
+        }
+        assert!(runs(&rt, "user"));
+        let log = log(&rt, "user");
+        let seen: Vec<&String> = log.iter().filter(|line| line.contains(" sees ")).collect();
+        let last = "other.example.com sees other.example.com";
+        assert!(
+            seen.iter().all(|line| **line == first || **line == last),
+            "{log:?}"
+        );
+        assert!(seen.iter().any(|line| **line == last), "{log:?}");
+        assert_eq!(status(&rt, "user") == Status::Error, newer.is_some());
+    }
+}
+
+/// Catches a window that waits for its scripts, a script that delays the first frame, and scripts
+/// that all start in one frame.
+#[test]
+fn scripts_compile_beside_the_window_and_start_one_per_frame() {
+    let scripts = vec![
+        opens("builds", "mod+shift+y", &code("nav.board", "Builds")),
+        opens("deploys", "mod+shift+u", &code("nav.board", "Deploys")),
+        user_script(COUNTS_FAILED),
+    ];
+    let started = |rt: &Runtime<AppState>| {
+        let ids = ["builds", "deploys", "user"].into_iter();
+        ids.filter(|id| runs(rt, id)).count()
+    };
+    let ((mut rt, _sent), held) = mount_held(scripts);
+    frame(&mut rt);
+    assert!(entry(&rt, "connection").is_some(), "the window shows");
+    assert_eq!((started(&rt), held.borrow().len()), (0, 3));
+
+    compile(&held);
+    for expected in 1..=3 {
+        // The window can draw several frames for one tick of its clock.
+        for _ in 0..3 {
+            rt.invalidate();
+            rt.frame(0.0);
+            assert!(started(&rt) <= expected);
+        }
+        rt.frame(FRAME);
+    }
+    frame(&mut rt);
+    assert_eq!(started(&rt), 3);
+    assert_eq!(entry(&rt, "builds.item").as_deref(), Some("Builds"));
+    assert_eq!(entry(&rt, "deploys.item").as_deref(), Some("Deploys"));
+}
+
+/// Catches a script that starts before the window has shown its first frame.
+#[test]
+fn the_first_frame_starts_no_script() {
+    let mut state = AppState::new("/tmp/usine-first-frame".into(), None);
+    state.desktop_plugins.compiler = Compiler::Beside(Rc::new(|work| {
+        work();
+        Ok(())
+    }));
+    state.take_plugin_files(all(vec![user_script(COUNTS_FAILED)], &[]));
+    let env = rune::Env::new(true, 1.0);
+    let mut rt = Runtime::new(state, crate::ui::shell::view, (1360.0, 860.0), env);
+    rt.poll = Some(crate::ui::live_clock::poll_live_timers);
+    rt.frame(0.0);
+    assert!(!runs(&rt, "user"));
+    rt.frame(FRAME);
+    assert!(runs(&rt, "user"));
+}
+
+/// Catches a script that stays in **Loading** for ever, with the commands that wait for it, when
+/// the system has no thread left to compile it.
+#[test]
+fn a_script_that_cannot_be_compiled_now_says_so() {
+    let builds = opens("builds", "mod+shift+u", &code("nav.board", "Builds"));
+    let (mut rt, _sent) = mount_scene("overview", (1360.0, 860.0), |state| {
+        state.is_scene_fixture = false;
+        let refuse = |_| Err(io::Error::other("no thread is left"));
+        state.desktop_plugins.compiler = Compiler::Beside(Rc::new(refuse));
+        drop(
+            state
+                .slots
+                .set_layout(&json!({ "status_bar": ["connection"] })),
+        );
+        drop(state.commands.set_keymap(&json!({ "mod+u": "nav.typo" })));
+        state.take_plugin_files(all(vec![user_script(COUNTS_FAILED), builds], &[]));
+    });
+    let words = "The script can't be compiled now: no thread is left";
+    frame(&mut rt);
+    assert_eq!(problem(&rt, "user").as_deref(), Some(words));
+    assert!(rt.state.has_toast("nav.typo"), "the unknown IDs are named");
+
+    press(&mut rt, 'U');
+    frame(&mut rt);
+    assert_eq!(problem(&rt, "builds").as_deref(), Some(words));
+    let toast = format!("Open builds failed: {words}");
+    assert!(rt.state.has_error_toast(&toast));
+}
+
+/// Catches a change in `init.js` that takes all its commands away without a word, because the app
+/// can't read what is registered.
+#[test]
+fn what_was_registered_stays_when_the_new_list_cannot_be_read() {
+    let breaks = format!(
+        r#"{COUNTS_FAILED}
+addCommand({{ id: "break", title: "Break", key: "mod+shift+y", run: () => {{
+  Array.prototype.map = () => {{ throw new Error("no map"); }};
+  addCommand({{ id: "late", title: "Late", run: () => {{}} }});
+}} }});"#
+    );
+    let (mut rt, _sent) = mount(vec![user_script(&breaks)], &[]);
+    press(&mut rt, 'Y');
+    assert!(rt.state.commands.can_run(&"user.failed".into(), &rt.state));
+    assert_eq!(status(&rt, "user"), Status::Error);
+    let problem = problem(&rt, "user").expect("problem");
+    assert!(problem.contains("no map"), "{problem}");
+
+    // At the start, a version whose list can't be read doesn't replace the one that runs.
+    let (mut rt, _sent) = mount(vec![user_script(COUNTS_FAILED)], &[]);
+    let broken =
+        format!("Array.prototype.map = () => {{ throw new Error('no map'); }};\n{COUNTS_FAILED}");
+    save(&mut rt, user_script(&broken));
+    assert!(rt.state.commands.can_run(&"user.failed".into(), &rt.state));
+    assert!(rt.state.has_error_toast("Couldn't reload init.js: "));
+}
+
+/// Catches an ID that the script has no handler for, but every JavaScript object has a function.
+#[test]
+fn an_inherited_function_is_no_handler() {
+    let contributes = json!({ "commands": [{ "id": "constructor", "title": "Construct" }] });
+    let empty = r#"import { definePlugin } from "@usine/desktop";
+export default definePlugin({ commands: {} });"#;
+    let (mut rt, _sent) = mount(vec![plugin("builds", "Builds", contributes, empty)], &[]);
+    rt.update(|state, tx| {
+        state.run_command("builds.constructor", tx);
+    });
+    frame(&mut rt);
+    let words = "init.js has no handler for the command constructor";
+    assert_eq!(problem(&rt, "builds").as_deref(), Some(words));
+}
+
+/// Catches a key that stays free after the script took that back, and chords that nobody can press
+/// but that no error names.
+#[test]
+fn a_script_frees_a_key_and_gives_it_back() {
+    let frees = r#"import { addCommand, bindKey } from "@usine/desktop/init";
+const giveBack = bindKey("mod+shift+u", null);
+addCommand({ id: "back", title: "Back", key: "mod+shift+y", run: () => giveBack() });"#;
+    let builds = opens("builds", "mod+shift+u", &code("nav.board", "Builds"));
+    let (mut rt, _sent) = mount(vec![builds, user_script(frees)], &[]);
+    press(&mut rt, 'U');
+    assert_eq!(rt.state.route, Route::Overview);
+    press(&mut rt, 'Y');
+    press(&mut rt, 'U');
+    assert_eq!(page(&rt), "nav.board:core");
+
+    let wrong = opens("builds", "mod+nothing+u", &code("nav.board", "Builds"));
+    let binds = r#"import { bindKey } from "@usine/desktop/init"; bindKey("mod+nothing+u", null);"#;
+    let (rt, _sent) = mount(vec![wrong, user_script(binds)], &[]);
+    let words = "contributes.commands[0].key isn't a key chord";
+    assert_eq!(problem(&rt, "builds").as_deref(), Some(words));
+    let words = problem(&rt, "user").expect("problem");
+    assert!(
+        words.contains("There is no key \"mod+nothing+u\""),
+        "{words}"
+    );
+}
+
+/// Catches a typo in a field that whoever writes the plugin only finds by luck, and one that takes
+/// an installed plugin's entry away.
+#[test]
+fn an_unknown_field_is_an_error_only_in_a_folder_of_the_command_line() {
+    let typo = r#"import { definePlugin } from "@usine/desktop";
+export default definePlugin({
+  commands: { open: () => {} },
+  slots: { status_bar: { item: () => ({ text: "Typo", colour: "red" }) } },
+});"#;
+    let manifest = json!({
+        "id": "builds",
+        "name": "Builds",
+        "version": "0.1.0",
+        "contract": "0.1",
+        "contributes": declares("builds", "mod+shift+u"),
+    });
+    let show = |source| {
+        let builds = plugin_from(source, "builds", &manifest, typo);
+        let (rt, _sent) = mount(vec![builds], &[]);
+        (
+            entry(&rt, "builds.item").expect("entry"),
+            problem(&rt, "builds"),
+        )
+    };
+    assert_eq!(show(PluginSource::Installed), ("Typo".to_owned(), None));
+    let words = "builds.item: there is no field colour".to_owned();
+    let refused = ("Builds".to_owned(), Some(words));
+    assert_eq!(show(PluginSource::LaunchOption), refused);
+}

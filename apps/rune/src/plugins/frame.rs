@@ -1,15 +1,17 @@
 //! The work of the script host at the start of each frame.
 
+use std::rc::Rc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use rune::{Tx, WakeKey};
 use rune_psychoscript::{Data, LogLevel};
-use usine_rune_core::plugins::full_id;
 
 use super::draw::{Drawn, decode};
+use super::engine::Cause;
 use super::faults::describe;
 use super::snapshots::View;
+use super::version::UnknownFields;
 use super::{HostedScript, ScriptState};
 use crate::state::AppState;
 use crate::ui::shell;
@@ -63,26 +65,43 @@ impl AppState {
         self.report_ids_once(tx);
 
         self.update_snapshots();
+        let snapshots = Rc::clone(&self.desktop_plugins.snapshots);
+        let before = View::ALL.map(|view| snapshots.revision(view));
         for id in &ids {
-            self.tell_script(id, tx);
-            let running = self.desktop_plugins.get(id).and_then(HostedScript::running);
-            let Some(engine) = running.map(|running| running.engine.clone()) else {
-                continue;
-            };
-            match engine.poll(now, tx) {
-                Ok(()) => self.serve_script(id, tx),
-                Err(limit) => {
-                    self.stop_script(id, limit, tx);
-                    changed = true;
-                }
-            }
+            changed |= self.tell_script(id, tx);
+            changed |= self.poll_script(id, now, tx);
         }
-        // A command that a script ran can have changed what another one reads.
-        self.update_snapshots();
         for id in &ids {
             changed |= self.draw_script(id, tx);
         }
+        self.update_snapshots();
+        if before != View::ALL.map(|view| snapshots.revision(view)) {
+            // A script changed what others had read before it in this frame.
+            tx.wake_after(Duration::ZERO);
+        }
         self.wake_for_ages(tx);
+        changed
+    }
+
+    /// Runs the timers and promises of `id` that are due. Returns whether something on screen can
+    /// differ.
+    fn poll_script(&mut self, id: &str, now: f64, tx: &mut Tx) -> bool {
+        self.update_snapshots();
+        let Some(engine) = self.desktop_plugins.engine(id) else {
+            return false;
+        };
+        let polled = engine.poll(now, tx);
+        // Before a limit, other callbacks can have run to their end.
+        let mut changed = self.serve_script(id, tx);
+        match polled {
+            // The dialog shows the log, which each callback can write to.
+            Ok(ran) => changed |= ran && self.desktop_plugins.dialog_open,
+            Err(limit) if self.desktop_plugins.runs_in(id, &engine) => {
+                self.stop_script(id, limit, tx);
+                changed = true;
+            }
+            Err(_) => {}
+        }
         changed
     }
 
@@ -102,23 +121,25 @@ impl AppState {
 
     /// Starts the scripts again whose pause after a stop is over.
     fn start_again(&mut self, now: f64, tx: &mut Tx) {
-        let inline = self.is_scene_fixture;
+        let compiler = self.compiler();
         let host = &mut self.desktop_plugins;
         let mut due = Vec::new();
         for script in &host.scripts {
             let ScriptState::Stopped(stop) = &script.state else {
                 continue;
             };
-            match (stop.again_at, &script.files.code) {
-                (Some(at), Ok(code)) if at <= now => {
-                    due.push((script.id().to_owned(), code.clone()));
-                }
-                (Some(at), Ok(_)) => tx.wake_after(Duration::from_secs_f64(at - now)),
-                _ => {}
+            // A newer version that is about to start takes its place.
+            let Some(again) = stop.again.as_ref().filter(|_| script.next.is_none()) else {
+                continue;
+            };
+            if again.at <= now {
+                due.push((script.id().to_owned(), Rc::clone(&again.version)));
+            } else {
+                tx.wake_after(Duration::from_secs_f64(again.at - now));
             }
         }
-        for (id, code) in due {
-            host.begin(&id, code, false, inline);
+        for (id, version) in due {
+            host.begin(&id, version, Cause::Again, &compiler);
         }
     }
 
@@ -148,25 +169,36 @@ impl AppState {
         free
     }
 
-    /// Calls the listeners of `id` for each view that changed since their last call.
-    fn tell_script(&mut self, id: &str, tx: &mut Tx) {
-        let snapshots = self.desktop_plugins.snapshots.clone();
+    /// Calls the listeners of `id` for each view that changed since their last call. Returns
+    /// whether something on screen can differ.
+    fn tell_script(&mut self, id: &str, tx: &mut Tx) -> bool {
+        let snapshots = Rc::clone(&self.desktop_plugins.snapshots);
+        let mut changed = false;
         for view in View::ALL {
+            self.update_snapshots();
             let script = self.desktop_plugins.get_mut(id);
             let Some(ScriptState::Running(running)) = script.map(|script| &mut script.state) else {
-                return;
+                return changed;
             };
             let revision = snapshots.revision(view);
             let told = std::mem::replace(&mut running.told[view as usize], revision);
-            let engine = running.engine.clone();
-            if told == revision || !engine.shared().listens(view) {
+            if told == revision {
                 continue;
             }
-            if let Err(limit) = engine.notify(view, tx) {
-                return self.stop_script(id, limit, tx);
+            let engine = Rc::clone(&running.engine);
+            for listener in engine.shared().listeners(view) {
+                self.update_snapshots();
+                if let Err(limit) = engine.notify(view, listener, tx) {
+                    self.stop_script(id, limit, tx);
+                    return true;
+                }
+                changed |= self.serve_script(id, tx);
+                if !self.desktop_plugins.runs_in(id, &engine) {
+                    return true;
+                }
             }
-            self.serve_script(id, tx);
         }
+        changed
     }
 
     /// Has a script draw its entries that are on screen and can look different now. A plugin with
@@ -175,82 +207,124 @@ impl AppState {
         if !shell::shows_shell(self) {
             return false;
         }
-        let entries = self.desktop_plugins.entry_names(id);
-        let shows = |entry: &String| self.slots.status_bar.lists(&full_id(id, entry));
-        let entries: Vec<String> = entries.into_iter().filter(shows).collect();
-        let (dark, inline) = (self.theme.kit.dark, self.is_scene_fixture);
+        let mut entries = self.desktop_plugins.entry_names(id);
+        entries.retain(|(_, full)| self.slots.status_bar.lists(full));
+        let compiler = self.compiler();
         let host = &mut self.desktop_plugins;
-        let snapshots = host.snapshots.clone();
         let Some(script) = host.get_mut(id) else {
             return false;
         };
         if !entries.is_empty()
-            && matches!(script.state, ScriptState::Waiting)
-            && let Ok(code) = script.files.code.clone()
+            && let ScriptState::Waiting(version) = &script.state
         {
-            host.begin(id, code, false, inline);
+            let version = Rc::clone(version);
+            host.begin(id, version, Cause::Needed, &compiler);
             tx.wake_after(Duration::ZERO);
             return true;
         }
-
-        let name = script.name().to_owned();
-        let log = script.log.clone();
         let ScriptState::Running(running) = &mut script.state else {
             return false;
         };
-        let engine = running.engine.clone();
         let before = running.drawn.len();
-        running.drawn.retain(|(entry, _)| entries.contains(entry));
+        let shown = |entry: &String| entries.iter().any(|(shown, _)| shown == entry);
+        running.drawn.retain(|(entry, _)| shown(entry));
         let mut changed = running.drawn.len() != before;
-        for entry in entries {
-            let version = engine.version();
-            let place = running.drawn.iter().position(|(drawn, _)| *drawn == entry);
-            let fresh = place.map(|at| &running.drawn[at].1);
-            if fresh.is_some_and(|drawn| !drawn.is_stale(version, dark, &snapshots)) {
-                continue;
-            }
-            let (shown, reading) = match engine.show(&entry) {
-                Ok(shown) => shown,
-                Err(limit) => {
-                    self.stop_script(id, limit, tx);
-                    return true;
-                }
-            };
-            let thrown = shown.map_err(|error| describe(&error, &running.code));
-            let item = thrown.and_then(|data| {
-                let decoded = read_item(&data, running.from_option);
-                let decoded = decoded.map_err(|error| format!("{}: {error}", full_id(id, &entry)));
-                let (item, unknown) = decoded.inspect_err(|error| {
-                    log.borrow_mut().push(LogLevel::Error, error);
-                })?;
-                if !unknown.is_empty() {
-                    let fields = unknown.join(", ");
-                    let note = format!("{}: ignored {fields}", full_id(id, &entry));
-                    log.borrow_mut().push_once(LogLevel::Warn, &note);
-                }
-                Ok(item)
-            });
-            if let Err(problem) = &item {
-                tracing::warn!(plugin = %id, %name, %problem, "Entry of a script not drawn");
-            }
-            let views = reading.views.iter();
-            let drawn = Drawn {
-                item,
-                version,
-                dark,
-                views: views
-                    .map(|view| (*view, snapshots.revision(*view)))
-                    .collect(),
-                ages: reading.ages,
-            };
-            match place {
-                Some(at) => running.drawn[at].1 = drawn,
-                None => running.drawn.push((entry, drawn)),
-            }
-            changed = true;
+        for (entry, full) in &entries {
+            // What the entry before this one asked for can have changed the data.
+            self.update_snapshots();
+            changed |= self.draw_entry(id, entry, full, tx);
+            changed |= self.serve_script(id, tx);
         }
-        // An entry can ask for something too, such as a toast.
-        self.serve_script(id, tx);
+        changed | self.check_presses(id)
+    }
+
+    /// Has a script draw one entry when it can look different now. Returns whether it did.
+    fn draw_entry(&mut self, id: &str, entry: &str, full: &str, tx: &mut Tx) -> bool {
+        let dark = self.theme.kit.dark;
+        let host = &mut self.desktop_plugins;
+        let snapshots = Rc::clone(&host.snapshots);
+        let Some(script) = host.get_mut(id) else {
+            return false;
+        };
+        let name = script.name().to_owned();
+        let log = Rc::clone(&script.log);
+        let ScriptState::Running(running) = &mut script.state else {
+            return false;
+        };
+        let version = running.engine.version();
+        let place = running.drawn.iter().position(|(drawn, _)| drawn == entry);
+        let old = place.map(|at| &running.drawn[at].1);
+        if old.is_some_and(|drawn| !drawn.is_stale(version, dark, &snapshots)) {
+            return false;
+        }
+        let (shown, reading) = match running.engine.show(entry) {
+            Ok(shown) => shown,
+            Err(limit) => {
+                self.stop_script(id, limit, tx);
+                return true;
+            }
+        };
+        let thrown = shown.map_err(|error| describe(&error, running.version.code()));
+        let item = thrown.and_then(|data| {
+            let decoded = read_item(&data, running.version.unknown_fields());
+            let decoded = decoded.map_err(|error| format!("{full}: {error}"));
+            let (item, unknown) = decoded.inspect_err(|error| {
+                log.borrow_mut().push(LogLevel::Error, error);
+            })?;
+            if !unknown.is_empty() {
+                let note = format!("{full}: ignored {}", unknown.join(", "));
+                log.borrow_mut().push_once(LogLevel::Warn, &note);
+            }
+            Ok(item)
+        });
+        if let Err(problem) = &item {
+            tracing::warn!(plugin = %id, %name, %problem, "Entry of a script not drawn");
+        }
+        let views = reading.views.iter();
+        let drawn = Drawn {
+            item,
+            refused: old.and_then(|drawn| drawn.refused.clone()),
+            version,
+            dark,
+            views: views
+                .map(|view| (*view, snapshots.revision(*view)))
+                .collect(),
+            ages: reading.ages,
+        };
+        match place {
+            Some(at) => running.drawn[at].1 = drawn,
+            None => running.drawn.push((entry.to_owned(), drawn)),
+        }
+        true
+    }
+
+    /// Decides which entries of `id` a press can use, and notes each refusal when it is new.
+    /// Returns whether one changed.
+    fn check_presses(&mut self, id: &str) -> bool {
+        let running = self.desktop_plugins.get(id).and_then(HostedScript::running);
+        let drawn = running.into_iter().flat_map(|running| &running.drawn);
+        let refusals: Vec<Option<String>> = drawn
+            .map(|(_, drawn)| {
+                let press = drawn.item.as_ref().ok()?.as_ref()?.press.as_ref()?;
+                self.refuses_script(id, press)
+            })
+            .collect();
+        let script = self.desktop_plugins.get_mut(id);
+        let Some(ScriptState::Running(running)) = script.map(|script| &mut script.state) else {
+            return false;
+        };
+        let mut changed = false;
+        let mut new = Vec::new();
+        for ((_, drawn), refusal) in running.drawn.iter_mut().zip(refusals) {
+            if drawn.refused != refusal {
+                changed = true;
+                new.extend(refusal.clone());
+                drawn.refused = refusal;
+            }
+        }
+        for reason in new {
+            self.note_refusal(id, &reason);
+        }
         changed
     }
 
@@ -285,11 +359,12 @@ impl AppState {
 
 type Item = (Option<crate::slots::StatusItem>, Vec<String>);
 
-/// Reads an item. A plugin from `--plugin-dir` is being written, so an unknown field is an error.
-fn read_item(data: &Data, strict: bool) -> Result<Item, String> {
+fn read_item(data: &Data, unknown: UnknownFields) -> Result<Item, String> {
     let decoded = decode(data)?;
     match decoded.unknown.first() {
-        Some(field) if strict => Err(format!("there is no field {field}")),
+        Some(field) if unknown == UnknownFields::Refuse => {
+            Err(format!("there is no field {field}"))
+        }
         _ => Ok((decoded.item, decoded.unknown)),
     }
 }

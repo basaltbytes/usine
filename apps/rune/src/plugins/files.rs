@@ -2,17 +2,18 @@
 
 use std::rc::Rc;
 
-use rune::{Chord, Tx};
+use rune::Tx;
 use rune_psychoscript::{LogLevel, ScriptError};
 use tracing::{info, warn};
 use usine_rune_core::commands::AppCommand;
-use usine_rune_core::plugins::{PluginFiles, ScriptCode, ScriptFiles, contract};
+use usine_rune_core::plugins::PluginFiles;
 
-use super::engine::{Built, Engine, Job, Kit, Listed, Running};
+use super::engine::{Built, Cause, Compiler, Engine, Job, Kit, Running};
 use super::faults::{Limit, describe};
 use super::snapshots::View;
+use super::version::Accepted;
 use super::watchdog::Watchdog;
-use super::{HostedScript, PluginHost, Refusal, ScriptState, Stop};
+use super::{HostedScript, PluginHost, ScriptState, StartAgain, Stop};
 use crate::state::AppState;
 
 /// How long a script that a limit stopped stays stopped.
@@ -37,21 +38,25 @@ impl AppState {
             host.disabled = disabled;
         }
         // A file that changes after the launch is one that the user saved.
-        let awaited = files.restart || !files.complete;
+        let cause = if files.restart || !files.complete {
+            Cause::Saved
+        } else {
+            Cause::Needed
+        };
         if files.complete {
-            let found = |id: &str| files.scripts.iter().any(|script| script.id == id);
+            let found = |id: &str| files.scripts.iter().any(|script| script.id() == id);
             host.scripts.retain(|script| found(script.id()));
             host.loaded = true;
         }
         let mut changed = Vec::new();
         for script in files.scripts {
-            let id = script.id.clone();
+            let id = script.id().to_owned();
             match host.get_mut(&id) {
                 Some(known) if known.files == script && !files.restart => continue,
-                Some(known) => known.files = script,
+                Some(known) => known.set_files(script),
                 None => host.scripts.push(HostedScript::new(script)),
             }
-            changed.push((id, awaited));
+            changed.push((id, cause));
         }
         host.scripts
             .sort_by(|a, b| (a.is_users(), a.id()).cmp(&(b.is_users(), b.id())));
@@ -59,9 +64,11 @@ impl AppState {
             script.is_on() == host.disabled.contains(script.id())
                 && !changed.iter().any(|(id, _)| id == script.id())
         });
-        let switched: Vec<_> = switched.map(|s| (s.id().to_owned(), false)).collect();
-        for (id, awaited) in changed.into_iter().chain(switched) {
-            self.load_script(&id, awaited);
+        let switched: Vec<_> = switched
+            .map(|s| (s.id().to_owned(), Cause::Needed))
+            .collect();
+        for (id, cause) in changed.into_iter().chain(switched) {
+            self.load_script(&id, cause);
         }
         self.name_blocked_script();
         self.register_scripts();
@@ -92,7 +99,7 @@ impl AppState {
             self.desktop_plugins.disabled.insert(id.to_owned());
         }
         info!(plugin = %id, enabled, "Script switched");
-        self.load_script(id, false);
+        self.load_script(id, Cause::Needed);
         self.register_scripts();
         self.send(AppCommand::SetPluginEnabled {
             id: id.to_owned(),
@@ -101,69 +108,93 @@ impl AppState {
         true
     }
 
-    /// Prepares the files of `id` to run, unless it is off. When the files can't run, a version
-    /// that runs goes on. `awaited` has a toast say why.
-    fn load_script(&mut self, id: &str, awaited: bool) {
-        let inline = self.is_scene_fixture;
+    /// Prepares the version of `id` on disk to run, unless the script is off. When the app can't
+    /// run it, the version that ran goes on.
+    fn load_script(&mut self, id: &str, cause: Cause) {
+        let compiler = self.compiler();
         let host = &mut self.desktop_plugins;
         let off = host.disabled.contains(id);
         let Some(script) = host.get_mut(id) else {
             return;
         };
-        script.next = None;
-        script.not_reloaded = None;
-        script.stops.clear();
         if off {
+            script.next = None;
+            script.last = None;
+            script.not_reloaded = None;
+            script.stops.clear();
             script.wanted.clear();
             script.state = ScriptState::Off;
             return;
         }
-        for note in &script.files.notes {
+        for note in script.files.notes() {
             script.log.borrow_mut().push(LogLevel::Warn, note);
         }
-        let code = match usable(&script.files) {
-            Ok(code) => code,
-            Err(refusal) => {
-                let problem = refusal.words(script.name());
-                warn!(plugin = %id, %problem, "Script refused");
-                script.log.borrow_mut().push(LogLevel::Error, &problem);
-                let name = script.name().to_owned();
-                if script.running().is_some() {
-                    script.not_reloaded = Some(problem.clone());
+        let refusal = match &script.on_disk {
+            Ok(version) => {
+                let version = Rc::clone(version);
+                script.not_reloaded = None;
+                script.stops.clear();
+                // A plugin starts when it is needed.
+                let idle = matches!(
+                    script.state,
+                    ScriptState::Off | ScriptState::Refused(_) | ScriptState::Waiting(_)
+                );
+                if idle && !script.is_users() {
+                    script.state = ScriptState::Waiting(version);
                 } else {
-                    script.state = ScriptState::Refused(refusal);
-                }
-                if awaited {
-                    self.push_toast(format!("Couldn't reload {name}: {problem}"), true);
+                    host.begin(id, version, cause, &compiler);
                 }
                 return;
             }
+            Err(refusal) => refusal.clone(),
         };
-        // A plugin starts when it is needed.
-        let idle = matches!(
-            script.state,
-            ScriptState::Off | ScriptState::Refused(_) | ScriptState::Waiting
-        );
-        if idle && !script.is_users() {
-            script.state = ScriptState::Waiting;
-        } else {
-            host.begin(id, code, awaited, inline);
+        let name = script.name().to_owned();
+        let problem = refusal.words(&name);
+        warn!(plugin = %id, %problem, "Script refused");
+        script.note(LogLevel::Error, &problem);
+        // What still compiles is a version that these files replaced.
+        script.next = None;
+        if !host.keep_last(id, &problem, &compiler)
+            && let Some(script) = host.get_mut(id)
+        {
+            script.state = ScriptState::Refused(refusal);
+        }
+        if cause == Cause::Saved {
+            self.push_toast(format!("Couldn't reload {name}: {problem}"), true);
         }
     }
 
-    /// Starts every script again that runs, because what they read is gone.
+    /// Starts every script again that ran, because what they read is gone. Their engines end now,
+    /// so that nothing which an instance showed reaches a script that the next one has data for.
     pub(crate) fn restart_scripts(&mut self) {
-        let inline = self.is_scene_fixture;
+        let compiler = self.compiler();
         let host = &mut self.desktop_plugins;
         host.stale = true;
-        let running = host.scripts.iter().filter_map(|script| {
-            let running = script.running()?;
-            // A version that is about to start reads the new data anyway.
-            let code = script.next.is_none().then(|| running.code.clone())?;
-            Some((script.id().to_owned(), code))
-        });
-        for (id, code) in running.collect::<Vec<_>>() {
-            host.begin(&id, code, false, inline);
+        let mut ended = Vec::new();
+        for script in &mut host.scripts {
+            script.wanted.clear();
+            let ScriptState::Running(running) = &script.state else {
+                continue;
+            };
+            let version = Rc::clone(&running.version);
+            script.state = ScriptState::Starting;
+            // A version that is about to start takes its place, and falls back to this one.
+            if script.next.is_none() {
+                ended.push((script.id().to_owned(), version));
+            }
+        }
+        for (id, version) in ended {
+            host.begin(&id, version, Cause::Again, &compiler);
+        }
+        self.register_scripts();
+    }
+
+    /// Where the scripts of this window get compiled.
+    pub(super) fn compiler(&self) -> Compiler {
+        if self.is_scene_fixture {
+            Compiler::InFrame
+        } else {
+            self.desktop_plugins.compiler.clone()
         }
     }
 
@@ -181,19 +212,18 @@ impl AppState {
             script.next = Some(job);
             return;
         };
-        let engine = match Engine::start(id, &job, ready, &kit, &script.log, tx) {
-            Ok(engine) => engine,
+        let (engine, listed) = match Engine::start(&job.version, ready, &kit, &script.log, tx) {
+            Ok(started) => started,
             Err(error) => return self.script_not_started(id, &job, &error, tx),
         };
         let reloaded = script.running().is_some();
-        info!(plugin = %id, reloaded, "Script started");
-        script.not_reloaded = None;
+        info!(plugin = %id, reloaded, cause = ?job.cause, "Script started");
+        script.last = Some(Rc::clone(&job.version));
         script.state = ScriptState::Running(Box::new(Running {
-            manifest: job.manifest,
-            code: job.code,
-            from_option: job.from_option,
+            version: job.version,
             engine: Rc::new(engine),
-            listed: Listed::default(),
+            listed,
+            unlisted: None,
             drawn: Vec::new(),
             told: View::ALL.map(|view| kit.snapshots.revision(view)),
         }));
@@ -205,7 +235,7 @@ impl AppState {
         }
     }
 
-    /// Says why a version of `id` didn't start.
+    /// Says why a version of `id` didn't start. The one that ran before goes on.
     pub(super) fn script_not_started(
         &mut self,
         id: &str,
@@ -213,25 +243,33 @@ impl AppState {
         error: &ScriptError,
         tx: &mut Tx,
     ) {
-        let Some(script) = self.desktop_plugins.get_mut(id) else {
+        let compiler = self.compiler();
+        let host = &mut self.desktop_plugins;
+        let Some(script) = host.get_mut(id) else {
             return;
         };
-        let problem = describe(error, &job.code);
-        warn!(plugin = %id, %problem, "Script not started");
+        let problem = describe(error, job.version.code());
+        warn!(plugin = %id, %problem, cause = ?job.cause, "Script not started");
         let name = script.name().to_owned();
-        let wanted = std::mem::take(&mut script.wanted);
-        if script.running().is_some() {
-            script.not_reloaded = Some(problem.clone());
-        } else if let Some(limit) = Limit::of(error.kind) {
-            return self.stop_script(id, limit, tx);
-        } else {
-            script.state = ScriptState::Stopped(Stop {
-                error: problem.clone(),
-                again_at: None,
-            });
+        let mut wanted = Vec::new();
+        let was_last = script.last.as_ref();
+        if was_last.is_some_and(|last| Rc::ptr_eq(last, &job.version)) {
+            script.last = None;
+        }
+        if !host.keep_last(id, &problem, &compiler) {
+            if let Some(limit) = Limit::of(error.kind) {
+                return self.stop_version(id, &job.version, limit, tx);
+            }
+            if let Some(script) = host.get_mut(id) {
+                wanted = std::mem::take(&mut script.wanted);
+                script.state = ScriptState::Stopped(Stop {
+                    error: problem.clone(),
+                    again: None,
+                });
+            }
             self.register_scripts();
         }
-        if job.awaited {
+        if job.cause == Cause::Saved {
             self.push_toast_tx(format!("Couldn't reload {name}: {problem}"), true, tx);
         } else if let Some(command) = wanted.first() {
             let title = self.desktop_plugins.command_title(id, command);
@@ -239,22 +277,36 @@ impl AppState {
         }
     }
 
-    /// Ends a script that went over a limit. It starts again by itself, unless this happens again
-    /// and again.
+    /// Ends a script that went over a limit while it ran.
     pub(super) fn stop_script(&mut self, id: &str, limit: Limit, tx: &mut Tx) {
+        let running = self.desktop_plugins.get(id).and_then(HostedScript::running);
+        if let Some(version) = running.map(|running| Rc::clone(&running.version)) {
+            self.stop_version(id, &version, limit, tx);
+        }
+    }
+
+    /// Ends `version` of a script, which went over a limit. It starts again by itself, unless this
+    /// happens again and again.
+    fn stop_version(&mut self, id: &str, version: &Rc<Accepted>, limit: Limit, tx: &mut Tx) {
         let now = tx.clock();
         let Some(script) = self.desktop_plugins.get_mut(id) else {
             return;
         };
         script.stops.retain(|at| now - at < STOPS_WITHIN_SECS);
         script.stops.push(now);
-        let again_at = (script.stops.len() < 2).then_some(now + PAUSE_SECS);
+        let again = (script.stops.len() < 2).then(|| StartAgain {
+            at: now + PAUSE_SECS,
+            version: Rc::clone(version),
+        });
         let reason = limit.words();
-        warn!(plugin = %id, reason, starts_again = again_at.is_some(), "Script stopped");
+        warn!(plugin = %id, reason, starts_again = again.is_some(), "Script stopped");
         script.wanted.clear();
+        if again.is_none() {
+            script.last = None;
+        }
         script.state = ScriptState::Stopped(Stop {
             error: format!("Stopped: {reason}"),
-            again_at,
+            again,
         });
         let notice = format!("{} stopped: {reason}", script.name());
         self.push_toast_tx(notice, true, tx);
@@ -276,20 +328,53 @@ impl PluginHost {
         }
     }
 
-    /// Compiles `code`, which starts once it is ready.
-    pub(super) fn begin(&mut self, id: &str, code: ScriptCode, awaited: bool, inline: bool) {
+    /// Compiles `version`, which starts once it is ready.
+    pub(super) fn begin(
+        &mut self,
+        id: &str,
+        version: Rc<Accepted>,
+        cause: Cause,
+        compiler: &Compiler,
+    ) {
         self.last_job += 1;
-        let (job, results) = (self.last_job, self.built.0.clone());
-        let waker = self.waker.clone();
+        let job = Job {
+            id: self.last_job,
+            version,
+            cause,
+            ready: None,
+        };
+        job.compile(compiler, &self.built.0, self.waker.as_ref());
         let Some(script) = self.get_mut(id) else {
             return;
         };
-        let job = Job::new(job, &script.files, code, awaited);
-        job.compile(results, waker, inline);
         script.next = Some(job);
         if script.running().is_none() {
             script.state = ScriptState::Starting;
         }
+    }
+
+    /// Has the version of `id` that ran go on after a newer one failed with `problem`. Returns
+    /// `false` when there is none.
+    fn keep_last(&mut self, id: &str, problem: &str, compiler: &Compiler) -> bool {
+        let Some(script) = self.get_mut(id) else {
+            return false;
+        };
+        let goes_on = match &script.state {
+            ScriptState::Running(_) => true,
+            ScriptState::Stopped(stop) => stop.again.is_some(),
+            _ => false,
+        };
+        if !goes_on {
+            // Its engine ended with the connection, or with the start of the newer version.
+            let Some(last) = script.last.clone() else {
+                return false;
+            };
+            self.begin(id, last, Cause::Again, compiler);
+        }
+        if let Some(script) = self.get_mut(id) {
+            script.not_reloaded = Some(problem.to_owned());
+        }
+        true
     }
 
     /// Takes what the compiler finished. Returns the jobs that failed.
@@ -309,40 +394,11 @@ impl PluginHost {
                         .log
                         .borrow_mut()
                         .push(LogLevel::Error, &error.message);
-                    failed.extend(next.take().map(|job| (script.files.id.clone(), job, error)));
+                    failed.extend(next.take().map(|job| (script.id().to_owned(), job, error)));
                 }
                 (Ok(_), None) => {}
             }
         }
         failed
     }
-}
-
-impl Refusal {
-    pub(super) fn words(&self, name: &str) -> String {
-        match self {
-            Self::Files(problem) => problem.clone(),
-            Self::Contract(theirs) => format!(
-                "{name} requires contract {theirs}. This version of usine has {}.",
-                contract::VERSION
-            ),
-        }
-    }
-}
-
-/// Returns the code of a script that this version of the app can run.
-fn usable(files: &ScriptFiles) -> Result<ScriptCode, Refusal> {
-    if let Some(manifest) = &files.manifest {
-        if manifest.contract != contract::VERSION {
-            return Err(Refusal::Contract(manifest.contract.clone()));
-        }
-        for (index, command) in manifest.contributes.commands.iter().enumerate() {
-            let key = command.key.as_deref();
-            if key.is_some_and(|key| key.parse::<Chord>().is_err()) {
-                let problem = format!("contributes.commands[{index}].key isn't a key chord");
-                return Err(Refusal::Files(problem));
-            }
-        }
-    }
-    files.code.clone().map_err(Refusal::Files)
 }

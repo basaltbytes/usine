@@ -214,6 +214,8 @@ pub(super) struct RuntimeActor {
     pub(super) headless: bool,
     pub(super) updater: Option<UpdaterHandle>,
     plugins: Option<PluginReader>,
+    /// The script that blocked the window, until `config.json` has it off.
+    blocked_plugin: Option<String>,
     #[cfg(test)]
     pub(super) preconnected_local: Option<(String, String)>,
     #[cfg(test)]
@@ -306,6 +308,7 @@ pub(crate) async fn run_actor(
         headless: config.headless,
         updater: None,
         plugins: None,
+        blocked_plugin: None,
         #[cfg(test)]
         preconnected_local: config.preconnected_local,
         #[cfg(test)]

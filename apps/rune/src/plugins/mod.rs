@@ -16,6 +16,7 @@ mod requests;
 mod snapshots;
 #[cfg(test)]
 mod tests;
+mod version;
 mod watchdog;
 
 use std::cell::RefCell;
@@ -26,13 +27,13 @@ use std::sync::mpsc;
 
 use rune::Waker;
 pub(crate) use rune_psychoscript::LogLevel;
-use usine_rune_core::plugins::contract::Manifest;
-use usine_rune_core::plugins::{ScriptFiles, USER, full_id, is_app_area};
+use usine_rune_core::plugins::{Refusal, ScriptFiles, is_app_area};
 
 use crate::state::Route;
 
-use engine::{Built, Job, Running};
+use engine::{Built, Compiler, Engine, Job, Running};
 use snapshots::Snapshots;
+use version::Accepted;
 use watchdog::Watchdog;
 
 /// How many lines of a script's log stay, and how long each can be.
@@ -60,6 +61,7 @@ pub struct PluginHost {
     route: Option<Route>,
     built: (mpsc::Sender<Built>, mpsc::Receiver<Built>),
     last_job: u64,
+    compiler: Compiler,
     waker: Option<Waker>,
     /// Where the watchdog notes a script that blocks the window.
     blocked_file: Option<PathBuf>,
@@ -91,6 +93,7 @@ impl Default for PluginHost {
             route: None,
             built: mpsc::channel(),
             last_job: 0,
+            compiler: Compiler::default(),
             waker: None,
             blocked_file: None,
             watchdog: None,
@@ -108,9 +111,14 @@ impl Default for PluginHost {
 pub(crate) struct HostedScript {
     /// What is on disk. A script that runs can be an earlier version.
     files: ScriptFiles,
+    /// The version that `files` are, or why the app can't run them.
+    on_disk: Result<Rc<Accepted>, Refusal>,
     state: ScriptState,
     /// The version that starts next. A script that runs goes on until then.
     next: Option<Job>,
+    /// The version that ran last. It starts again after a pause, for another connection, and when
+    /// a newer one fails.
+    last: Option<Rc<Accepted>>,
     /// Why the version on disk doesn't run, while an earlier one does.
     not_reloaded: Option<String>,
     log: Rc<RefCell<ScriptLog>>,
@@ -127,22 +135,22 @@ pub(crate) enum ScriptState {
     Refused(Refusal),
     Off,
     /// Its commands and entries are known. It starts when one is needed.
-    Waiting,
+    Waiting(Rc<Accepted>),
     Starting,
     Running(Box<Running>),
     Stopped(Stop),
 }
 
-pub(crate) enum Refusal {
-    Files(String),
-    /// The plugin is for this other version of the contract.
-    Contract(String),
-}
-
 pub(crate) struct Stop {
     error: String,
-    /// The clock at which the script starts again by itself.
-    again_at: Option<f64>,
+    again: Option<StartAgain>,
+}
+
+/// The version that a limit stopped, which starts again by itself.
+struct StartAgain {
+    /// The clock at which it does.
+    at: f64,
+    version: Rc<Accepted>,
 }
 
 /// The state of a script in **Desktop plugins**.
@@ -198,9 +206,11 @@ impl ScriptLog {
 impl HostedScript {
     fn new(files: ScriptFiles) -> Self {
         Self {
+            on_disk: Accepted::new(&files),
             files,
             state: ScriptState::Off,
             next: None,
+            last: None,
             not_reloaded: None,
             log: Rc::default(),
             stops: Vec::new(),
@@ -209,8 +219,13 @@ impl HostedScript {
         }
     }
 
+    fn set_files(&mut self, files: ScriptFiles) {
+        self.on_disk = Accepted::new(&files);
+        self.files = files;
+    }
+
     pub(crate) fn id(&self) -> &str {
-        &self.files.id
+        self.files.id()
     }
 
     pub(crate) fn name(&self) -> &str {
@@ -218,22 +233,27 @@ impl HostedScript {
     }
 
     pub(crate) fn version(&self) -> Option<&str> {
-        self.files.version()
+        self.files.number()
     }
 
     pub(crate) fn is_users(&self) -> bool {
-        self.files.id == USER
+        self.files.is_users()
     }
 
     pub(crate) fn is_on(&self) -> bool {
         !matches!(self.state, ScriptState::Off)
     }
 
-    /// The manifest of the version that runs, or that would.
-    fn manifest(&self) -> Option<&Manifest> {
+    /// The version that runs, or that would.
+    fn current(&self) -> Option<&Rc<Accepted>> {
         match &self.state {
-            ScriptState::Running(running) => running.manifest.as_ref(),
-            _ => self.files.manifest.as_ref(),
+            ScriptState::Running(running) => Some(&running.version),
+            ScriptState::Waiting(version) => Some(version),
+            ScriptState::Starting => self.next.as_ref().map(|job| &job.version),
+            ScriptState::Stopped(Stop {
+                again: Some(again), ..
+            }) => Some(&again.version),
+            _ => self.on_disk.as_ref().ok(),
         }
     }
 
@@ -255,9 +275,10 @@ impl HostedScript {
             ScriptState::Running(running) => {
                 let mut drawn = running.drawn.iter();
                 let undrawn = drawn.find_map(|(_, drawn)| drawn.item.as_ref().err().cloned());
-                self.not_reloaded.clone().or(undrawn)
+                let problem = self.not_reloaded.as_ref().or(running.unlisted.as_ref());
+                problem.cloned().or(undrawn)
             }
-            ScriptState::Off | ScriptState::Waiting | ScriptState::Starting => None,
+            ScriptState::Off | ScriptState::Waiting(_) | ScriptState::Starting => None,
         }
     }
 
@@ -322,12 +343,15 @@ impl PluginHost {
         self.scripts.iter().find(|script| script.id() == id)
     }
 
-    /// The names of a script's status bar entries, as the script calls them.
-    fn entry_names(&self, id: &str) -> Vec<String> {
-        let prefix = full_id(id, "");
-        let entries = self.entries_of(id).into_iter();
-        let names = entries.filter_map(|entry| Some(entry.strip_prefix(&prefix)?.to_owned()));
-        names.collect()
+    /// The engine of a script that runs.
+    fn engine(&self, id: &str) -> Option<Rc<Engine>> {
+        let running = self.get(id)?.running()?;
+        Some(Rc::clone(&running.engine))
+    }
+
+    /// Whether `id` still runs in `engine`. A request of a script can stop it or start it again.
+    fn runs_in(&self, id: &str, engine: &Rc<Engine>) -> bool {
+        self.engine(id).is_some_and(|now| Rc::ptr_eq(&now, engine))
     }
 
     fn get_mut(&mut self, id: &str) -> Option<&mut HostedScript> {

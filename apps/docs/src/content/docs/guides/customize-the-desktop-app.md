@@ -16,7 +16,7 @@ The app keeps your scripts in `usine-rune` under your platform's configuration d
 
 ## Write init.js
 
-1. Open the command palette and run **Reveal init.js in Finder**. On Windows, the command is **Reveal init.js in File Explorer**, and on Linux it's **Open the folder of init.js**. If you have no `init.js`, the command creates one with an example in comments. It also creates `usine.d.ts` and `jsconfig.json`, so that your editor completes and checks the code.
+1. Open the command palette and run **Reveal init.js in Finder**. On Windows, the command is **Reveal init.js in File Explorer**, and on Linux it's **Open the folder of init.js**. If you have no `init.js`, the command creates one with an example in comments. It also creates `usine.d.ts` and `jsconfig.json`, so that your editor completes and checks the code. The command updates `usine.d.ts` after an update of the app, unless you edited the file.
 
 2. Open `init.js` in your editor and add a command:
 

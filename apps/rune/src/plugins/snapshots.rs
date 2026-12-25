@@ -273,14 +273,4 @@ mod tests {
             }
         }
     }
-
-    /// Catches a script that gets a word of the API which its types don't have.
-    #[test]
-    fn run_states_are_words_of_the_contract() {
-        for state in ["AwaitingCi", "HandedOff", "Failed", "Paused"] {
-            let declared = format!("| \"{}\"", run_state(state));
-            assert!(contract::TYPES.contains(&declared), "{state}");
-        }
-        assert_eq!(run_state("Paused"), "unknown");
-    }
 }

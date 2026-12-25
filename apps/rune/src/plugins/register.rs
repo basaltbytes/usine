@@ -2,7 +2,7 @@
 
 use rune::Chord;
 use tracing::warn;
-use usine_rune_core::plugins::full_id;
+use usine_rune_core::plugins::ScriptId;
 
 use super::engine::ListedKey;
 use super::{HostedScript, PluginHost, ScriptState};
@@ -13,7 +13,7 @@ use crate::state::AppState;
 
 /// What one script adds, under its own IDs.
 struct Additions {
-    script: String,
+    script: ScriptId,
     name: String,
     /// The ID, the title, and the default chord of each command.
     commands: Vec<(String, String, Option<Chord>)>,
@@ -26,21 +26,29 @@ impl HostedScript {
     fn additions(&self) -> Option<Additions> {
         let adds = matches!(
             self.state,
-            ScriptState::Waiting | ScriptState::Starting | ScriptState::Running(_)
+            ScriptState::Waiting(_) | ScriptState::Starting | ScriptState::Running(_)
         );
         self.declared().filter(|_| adds)
     }
 
     /// What its manifest declares, or what `init.js` registered.
     fn declared(&self) -> Option<Additions> {
+        let version = self.current()?;
         let mut added = Additions {
-            script: self.id().to_owned(),
+            script: version.id().clone(),
             name: self.name().to_owned(),
             commands: Vec::new(),
             entries: Vec::new(),
             keys: Vec::new(),
         };
-        if self.is_users() {
+        if let Some((commands, entries)) = version.declared() {
+            let commands = commands.iter();
+            added.commands = commands
+                .map(|c| (c.id.clone(), c.title.clone(), c.key))
+                .collect();
+            let entries = entries.iter();
+            added.entries = entries.map(|e| (e.id.clone(), e.position)).collect();
+        } else {
             let listed = &self.running()?.listed;
             let commands = listed.commands.iter();
             added.commands = commands
@@ -49,16 +57,7 @@ impl HostedScript {
             let entries = listed.entries.iter();
             added.entries = entries.map(|e| (e.id.clone(), e.position)).collect();
             added.keys = listed.keys.clone();
-            return Some(added);
         }
-        let declared = &self.manifest()?.contributes;
-        let commands = declared.commands.iter().map(|command| {
-            let key = command.key.as_ref().and_then(|key| key.parse().ok());
-            (command.id.clone(), command.title.clone(), key)
-        });
-        added.commands = commands.collect();
-        let entries = declared.slots.status_bar.iter();
-        added.entries = entries.map(|e| (e.id.clone(), e.position)).collect();
         Some(added)
     }
 }
@@ -66,26 +65,41 @@ impl HostedScript {
 impl PluginHost {
     /// The commands of a script, also while it is off: the full ID, and the title.
     pub(crate) fn commands_of(&self, id: &str) -> Vec<(String, String)> {
-        let added = self.get(id).and_then(HostedScript::declared);
-        let commands = added.into_iter().flat_map(|added| added.commands);
+        let Some(added) = self.get(id).and_then(HostedScript::declared) else {
+            return Vec::new();
+        };
+        let commands = added.commands.into_iter();
         commands
-            .map(|(command, title, _)| (full_id(id, &command), title))
+            .map(|(command, title, _)| (added.script.full(&command), title))
             .collect()
     }
 
     /// The full IDs of a script's status bar entries, also while it is off.
     pub(crate) fn entries_of(&self, id: &str) -> Vec<String> {
-        let added = self.get(id).and_then(HostedScript::declared);
-        let entries = added.into_iter().flat_map(|added| added.entries);
-        entries.map(|(entry, _)| full_id(id, &entry)).collect()
+        let entries = self.entry_names(id).into_iter();
+        entries.map(|(_, full)| full).collect()
+    }
+
+    /// A script's status bar entries, each with the ID that the script uses and the full one.
+    pub(super) fn entry_names(&self, id: &str) -> Vec<(String, String)> {
+        let Some(added) = self.get(id).and_then(HostedScript::declared) else {
+            return Vec::new();
+        };
+        let entries = added.entries.into_iter();
+        entries
+            .map(|(entry, _)| {
+                let full = added.script.full(&entry);
+                (entry, full)
+            })
+            .collect()
     }
 
     /// The title of the command that the script calls `command`.
     pub(super) fn command_title(&self, id: &str, command: &str) -> String {
-        let full = full_id(id, command);
-        let mut commands = self.commands_of(id).into_iter();
-        let title = commands.find_map(|(id, title)| (id == full).then_some(title));
-        title.unwrap_or(full)
+        let added = self.get(id).and_then(HostedScript::declared);
+        let mut commands = added.into_iter().flat_map(|added| added.commands);
+        let title = commands.find_map(|(id, title, _)| (id == command).then_some(title));
+        title.unwrap_or_else(|| format!("{id}.{command}"))
     }
 }
 
@@ -96,19 +110,11 @@ impl AppState {
         for id in std::mem::take(&mut self.desktop_plugins.registered) {
             self.remove_owner(&Owner::Script(id));
         }
-        for script in &mut self.desktop_plugins.scripts {
-            if script.is_users()
-                && let ScriptState::Running(running) = &mut script.state
-                // A limit that ended the engine shows at its next entry.
-                && let Ok(listed) = running.engine.listed()
-            {
-                running.listed = listed;
-            }
-        }
         let scripts = self.desktop_plugins.scripts.iter();
         let added: Vec<_> = scripts.filter_map(HostedScript::additions).collect();
         for added in added {
-            self.desktop_plugins.registered.push(added.script.clone());
+            let id = added.script.as_str().to_owned();
+            self.desktop_plugins.registered.push(id);
             self.register_additions(added);
         }
     }
@@ -121,9 +127,9 @@ impl AppState {
             entries,
             keys,
         } = added;
-        let owner = Owner::Script(script.clone());
+        let owner = Owner::Script(script.as_str().to_owned());
         for (command, title, chord) in commands {
-            let id = match CommandId::try_from(full_id(&script, &command)) {
+            let id = match CommandId::try_from(script.full(&command)) {
                 Ok(id) => id,
                 Err(error) => {
                     warn!(plugin = %script, %error, "Command left out");
@@ -132,7 +138,7 @@ impl AppState {
             };
             let of = script.clone();
             let mut entry = Command::new(id, title, move |state, tx| {
-                state.run_script_command(&of, &command, tx)
+                state.run_script_command(of.as_str(), &command, tx)
             })
             .subtitle(name.clone())
             .when(no_surface_over_page);
@@ -143,8 +149,8 @@ impl AppState {
         }
         for (entry, position) in entries {
             let of = script.clone();
-            let mut slot_entry = Entry::optional(full_id(&script, &entry), move |state| {
-                state.script_item(&of, &entry)
+            let mut slot_entry = Entry::optional(script.full(&entry), move |state| {
+                state.script_item(of.as_str(), &entry)
             });
             if let Some(position) = position {
                 slot_entry = slot_entry.at(position);

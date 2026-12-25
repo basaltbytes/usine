@@ -30,9 +30,61 @@ async fn a_script_that_blocked_the_window_is_off_at_the_next_launch() {
     assert_eq!(files.blocked.as_deref(), Some("builds"));
     assert_eq!(files.disabled, Some(BTreeSet::from(["builds".to_owned()])));
     assert!(!note.exists(), "the note is for one launch");
+    assert_eq!(
+        saved(&app)["plugins"],
+        json!({ "builds": { "enabled": false } })
+    );
+}
+
+fn saved(app: &App) -> Value {
     let saved = std::fs::read_to_string(&app.file).expect("config.json");
-    let saved: Value = serde_json::from_str(&saved).expect("JSON");
-    assert_eq!(saved["plugins"], json!({ "builds": { "enabled": false } }));
+    serde_json::from_str(&saved).expect("JSON")
+}
+
+/// Catches a note that is gone before `config.json` has the script off, so that a restart in
+/// between, or a file with a typo, lets the script block the window again.
+#[tokio::test]
+async fn a_note_about_a_blocked_window_stays_until_the_script_is_off_in_the_file() {
+    let off = Some(BTreeSet::from(["builds".to_owned()]));
+    let entry = json!({ "builds": { "enabled": false } });
+    for restarts in [true, false] {
+        let tmp = TempDir::new().expect("temp dir");
+        let paths = temp_paths(&tmp);
+        blocked::note(&paths.blocked_plugin_file, "builds").expect("the note");
+        let app = App::launch(&tmp, "{,");
+        assert_eq!(app.disabled(0).await.disabled, off);
+        app.readable(false).await;
+        assert!(paths.blocked_plugin_file.exists());
+
+        let app = if restarts {
+            app.handle.shutdown_and_wait();
+            App::launch(&tmp, "{}")
+        } else {
+            app.edit("{}");
+            app
+        };
+        app.readable(true).await;
+        assert_eq!(app.disabled(0).await.disabled, off);
+        assert_eq!(saved(&app)["plugins"], entry, "restarts: {restarts}");
+        assert!(!paths.blocked_plugin_file.exists());
+    }
+}
+
+/// Catches a launch that trips over the note when the app stopped after the save and before it
+/// removed the note.
+#[tokio::test]
+async fn a_note_that_outlived_its_save_changes_nothing_more() {
+    let tmp = TempDir::new().expect("temp dir");
+    let note = temp_paths(&tmp).blocked_plugin_file;
+    blocked::note(&note, "builds").expect("the note");
+    let config = json!({ "plugins": { "builds": { "enabled": false, "settings": 1 } } });
+    let app = App::launch(&tmp, &config.to_string());
+    let files = app.disabled(0).await;
+    assert_eq!(files.blocked.as_deref(), Some("builds"));
+    assert_eq!(files.disabled, Some(BTreeSet::from(["builds".to_owned()])));
+    app.readable(true).await;
+    assert_eq!(saved(&app)["plugins"], config["plugins"]);
+    assert!(!note.exists());
 }
 
 /// Catches a switch that `config.json` doesn't keep, and an edit of that file that the app shows
@@ -48,9 +100,10 @@ async fn config_json_and_the_app_agree_on_which_scripts_are_off() {
         enabled: false,
     });
     app.readable(true).await;
-    let saved = std::fs::read_to_string(&app.file).expect("config.json");
-    let saved: Value = serde_json::from_str(&saved).expect("JSON");
-    assert_eq!(saved["plugins"], json!({ "builds": { "enabled": false } }));
+    assert_eq!(
+        saved(&app)["plugins"],
+        json!({ "builds": { "enabled": false } })
+    );
 
     let from = app.sink.len();
     app.edit(r#"{ "plugins": { "user": { "enabled": false } } }"#);
@@ -73,12 +126,14 @@ async fn no_plugins_reads_no_script() {
     let app = App::launch_with(&tmp, "{}", options);
     let files = app.disabled(0).await;
     assert!(files.complete && files.scripts.is_empty());
+    // A reader that runs answers this with what it read.
     let id = None;
     app.handle.send(AppCommand::LoadDesktopPlugins { id });
-    app.readable(true).await;
-    let events = app.sink.snapshot();
-    let read = events.iter().filter(|event| {
-        matches!(event, BackendEvent::PluginFilesLoaded(files) if !files.scripts.is_empty())
-    });
-    assert_eq!(read.count(), 0);
+    let answer = |event: &BackendEvent| match event {
+        BackendEvent::PluginFilesLoaded(files) if files.complete && files.disabled.is_none() => {
+            Some(files.scripts.len())
+        }
+        _ => None,
+    };
+    assert_eq!(app.sink.wait_for(0, answer).await, 0);
 }

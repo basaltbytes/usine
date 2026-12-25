@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -22,12 +23,17 @@ fn read(root: &Path) -> BTreeMap<String, ScriptFiles> {
 }
 
 fn paths(script: &ScriptFiles) -> Vec<&str> {
-    let code = script.code.as_ref().expect("the script can start");
-    code.files.keys().map(String::as_str).collect()
+    let files = code(script).files().keys();
+    files.map(String::as_str).collect()
 }
 
-fn problem(script: &ScriptFiles) -> &str {
-    script.code.as_ref().expect_err("the script can't start")
+fn code(script: &ScriptFiles) -> &ScriptCode {
+    script.version().expect("the script can start").code()
+}
+
+fn problem(script: &ScriptFiles) -> String {
+    let refusal = script.version().expect_err("the script can't start");
+    refusal.words(script.name())
 }
 
 /// Catches a script that gets the connections in `config.json`, or the code of a plugin.
@@ -52,10 +58,10 @@ fn init_js_brings_only_itself_and_lib() {
     let scripts = read(root);
     let user = &scripts[USER];
     assert_eq!(paths(user), ["init.js", "lib/a.js", "lib/deep/b.ts"]);
-    assert_eq!(user.code.as_ref().expect("code").entry, "init.js");
+    assert_eq!(code(user).entry(), "init.js");
     if cfg!(unix) {
         let note = "lib/config.json is left out: it links out of the folder";
-        assert_eq!(user.notes, [note]);
+        assert_eq!(user.notes(), [note]);
     }
     assert_eq!(paths(&scripts["builds"]), ["init.js", "plugin.json"]);
 }
@@ -108,7 +114,7 @@ fn a_wrong_plugin_says_what_is_missing() {
     write(root, "plugins/builds/plugin.json", MANIFEST);
     let script = &read(root)["builds"];
     assert_eq!(problem(script), "init.js is missing");
-    assert_eq!((script.name(), script.version()), ("Builds", Some("0.1.0")));
+    assert_eq!((script.name(), script.number()), ("Builds", Some("0.1.0")));
 }
 
 /// Catches `--plugin-dir` that starts the installed version of the same plugin.
@@ -123,8 +129,80 @@ fn a_folder_of_the_command_line_replaces_the_installed_one() {
     let extra = work.path().join("builds");
     let folders = ScriptFolders::new(config.path().to_path_buf(), vec![extra.clone()]);
     let script = &folders.read()["builds"];
-    assert!(script.from_option);
-    assert_eq!(script.folder, extra);
+    let version = script.version().expect("the script can start");
+    assert_eq!(version.source(), Some(PluginSource::LaunchOption));
+}
+
+/// Catches a plugin whose wrong manifest the app only checks when it is given as text, and one
+/// where a second command silently takes the place of the first.
+#[test]
+fn a_wrong_manifest_on_disk_stops_the_plugin() {
+    let config = tempfile::tempdir().expect("a folder");
+    let root = config.path();
+    let with = |commands: &str| {
+        let contributes =
+            format!(r#""contract": "0.1", "contributes": {{ "commands": {commands} }}"#);
+        MANIFEST.replace(r#""contract": "0.1""#, &contributes)
+    };
+    let command = r#"{ "id": "open", "title": "Open" }"#;
+    write(root, "plugins/builds/init.js", "");
+    for (manifest, expected) in [
+        ("{", "plugin.json isn't JSON: "),
+        (
+            with(r#"[{ "id": "open" }]"#).as_str(),
+            "contributes.commands[0].title is missing",
+        ),
+        (
+            with(&format!("[{command}, {command}]")).as_str(),
+            "contributes.commands[1].id is used twice: open",
+        ),
+    ] {
+        write(root, "plugins/builds/plugin.json", manifest);
+        let problem = problem(&read(root)["builds"]);
+        assert!(problem.starts_with(expected), "{problem}");
+    }
+    write(
+        root,
+        "plugins/builds/plugin.json",
+        &with(&format!("[{command}]")),
+    );
+    assert!(read(root)["builds"].version().is_ok());
+}
+
+/// Catches a link in place of `init.js`, `lib`, or a plugin's folder, which brings in files from
+/// anywhere on the computer.
+#[cfg(unix)]
+#[test]
+fn a_link_in_place_of_a_script_or_its_folder_is_not_followed() {
+    use std::os::unix::fs::symlink;
+
+    let elsewhere = tempfile::tempdir().expect("a folder");
+    write(elsewhere.path(), "init.js", "secret");
+    write(elsewhere.path(), "plugin.json", MANIFEST);
+    let config = tempfile::tempdir().expect("a folder");
+    let root = config.path();
+    write(root, "init.js", "");
+    symlink(elsewhere.path(), root.join("lib")).expect("a link");
+    fs::create_dir(root.join("plugins")).expect("the folder");
+    symlink(elsewhere.path(), root.join("plugins/builds")).expect("a link");
+
+    let scripts = read(root);
+    assert_eq!(paths(&scripts[USER]), ["init.js"]);
+    assert_eq!(
+        scripts[USER].notes(),
+        ["lib is left out: it links out of the folder"]
+    );
+    assert_eq!(
+        problem(&scripts["builds"]),
+        "The folder is a link. Start usine with --plugin-dir to use it."
+    );
+
+    fs::remove_file(root.join("init.js")).expect("the script goes");
+    symlink(elsewhere.path().join("init.js"), root.join("init.js")).expect("a link");
+    assert_eq!(
+        problem(&read(root)[USER]),
+        "init.js is a link. Move the file here."
+    );
 }
 
 struct Sink(mpsc::UnboundedSender<BackendEvent>);
@@ -165,7 +243,7 @@ async fn a_change_sends_the_script_that_changed() {
 
     write(&root, "init.js", "1");
     let files = next_files(&mut events).await;
-    assert_eq!(files.scripts[0].id, USER);
+    assert_eq!(files.scripts[0].id(), USER);
     assert!(!files.complete && !files.restart);
 
     let installed = config.path().join("builds");
@@ -179,8 +257,7 @@ async fn a_change_sends_the_script_that_changed() {
 
     write(&root, "plugins/builds/init.js", "2");
     let files = next_files(&mut events).await;
-    let code = files.scripts[0].code.as_ref().expect("the code");
-    assert_eq!(code.files["init.js"], "2");
+    assert_eq!(code(&files.scripts[0]).files()["init.js"], "2");
 
     reader.reload(Some("builds".to_owned()));
     let files = next_files(&mut events).await;
@@ -189,4 +266,54 @@ async fn a_change_sends_the_script_that_changed() {
     fs::remove_dir_all(root.join("plugins")).expect("the folder goes");
     let gone = next(&mut events).await;
     assert!(matches!(&gone, BackendEvent::PluginRemoved(id) if id == "builds"));
+}
+
+/// Catches a reload of one script that takes in the save of another one without a word, so that
+/// the save never applies.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reload_of_one_script_leaves_the_save_of_another_to_arrive() {
+    let config = tempfile::tempdir().expect("a folder");
+    let root = config.path();
+    write(root, "init.js", "1");
+    write(root, "plugins/builds/plugin.json", MANIFEST);
+    write(root, "plugins/builds/init.js", "1");
+    let (sent, mut events) = mpsc::unbounded_channel();
+    let folders = ScriptFolders::new(root.to_path_buf(), Vec::new());
+    let reader = PluginReader::start(folders, Arc::new(Sink(sent)));
+    assert_eq!(next_files(&mut events).await.scripts.len(), 2);
+
+    // The reader takes the request before the change has settled.
+    write(root, "init.js", "2");
+    reader.reload(Some("builds".to_owned()));
+    let mut told = Vec::new();
+    while !told.contains(&USER.to_owned()) {
+        for script in next_files(&mut events).await.scripts {
+            if script.id() == USER {
+                assert_eq!(code(&script).files()["init.js"], "2");
+            }
+            told.push(script.id().to_owned());
+        }
+    }
+    if !told.contains(&"builds".to_owned()) {
+        let files = next_files(&mut events).await;
+        assert!(files.restart && files.scripts[0].id() == "builds");
+    }
+}
+
+/// Catches a plugin under development whose saves need a restart of the app.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_in_a_folder_of_the_command_line_applies() {
+    let config = tempfile::tempdir().expect("a folder");
+    let work = tempfile::tempdir().expect("a folder");
+    write(work.path(), "builds/plugin.json", MANIFEST);
+    write(work.path(), "builds/init.js", "1");
+    let (sent, mut events) = mpsc::unbounded_channel();
+    let extra = vec![work.path().join("builds")];
+    let folders = ScriptFolders::new(config.path().to_path_buf(), extra);
+    let _reader = PluginReader::start(folders, Arc::new(Sink(sent)));
+    assert_eq!(next_files(&mut events).await.scripts.len(), 1);
+
+    write(work.path(), "builds/init.js", "2");
+    let files = next_files(&mut events).await;
+    assert_eq!(code(&files.scripts[0]).files()["init.js"], "2");
 }

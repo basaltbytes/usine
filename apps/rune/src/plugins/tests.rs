@@ -1,5 +1,9 @@
 //! Tests of the script host in a window.
 
+mod limits;
+mod requests;
+mod versions;
+
 use rune::{Key, KeyEvent, Runtime, TextEdit};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -7,12 +11,12 @@ use usine_rune_core::api::types::{Can, DeskView};
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 use usine_rune_core::config::OperatorConfig;
 use usine_rune_core::plugins::contract::{self, SlotUse};
-use usine_rune_core::plugins::{PluginFiles, ScriptFiles};
+use usine_rune_core::plugins::{Place, PluginFiles, PluginSource, ScriptFiles};
 
 use super::{ScriptState, Status};
 use crate::commands::{ids, page_call};
 use crate::state::{AppState, Route};
-use crate::ui::scenes::plugins::{all, plugin, user_script};
+use crate::ui::scenes::plugins::{all, plugin, plugin_from, script, user_script};
 use crate::ui::scenes::sample_run_summary;
 use crate::ui::tests::shortcut;
 use crate::ui::tests_layout::{accessibility_node, mount_scene};
@@ -98,6 +102,16 @@ fn save(rt: &mut Runtime<AppState>, script: ScriptFiles) {
     apply(rt, BackendEvent::PluginFilesLoaded(files));
 }
 
+/// Has the app connect to another instance, which shows the same overview.
+fn connect_elsewhere(rt: &mut Runtime<AppState>) {
+    let overview = rt.state.overview.clone().expect("overview");
+    let mut server = rt.state.server.clone();
+    server.remote_origin = Some("other.example.com".to_owned());
+    server.url = Some("https://other.example.com".to_owned());
+    apply(rt, BackendEvent::ServerStatusChanged(server));
+    apply(rt, BackendEvent::OverviewLoaded(overview));
+}
+
 fn configure(rt: &mut Runtime<AppState>, keymap: Value, layout: Value) {
     let config = OperatorConfig {
         keymap,
@@ -172,15 +186,37 @@ fn desk(rt: &Runtime<AppState>, failed: usize) -> DeskView {
     desk
 }
 
-/// A plugin with the command `open` on `key` and the entry `item`.
-fn opens(id: &str, key: &str, code: &str) -> ScriptFiles {
-    let contributes = json!({
+/// What a plugin with the command `open` on `key` and the entry `item` declares.
+fn declares(id: &str, key: &str) -> Value {
+    json!({
         "commands": [{ "id": "open", "title": format!("Open {id}"), "key": key }],
         "slots": { "status_bar": [{ "id": "item", "position": 35 }] },
-    });
+    })
+}
+
+/// A plugin with the command `open` on `key` and the entry `item`.
+fn opens(id: &str, key: &str, code: &str) -> ScriptFiles {
+    let contributes = declares(id, key);
     let mut name = id.to_owned();
     name[..1].make_ascii_uppercase();
     plugin(id, &name, contributes, code)
+}
+
+/// The plugin `builds` for the contract 0.2.
+fn newer(code: &str) -> ScriptFiles {
+    let manifest = json!({
+        "id": "builds",
+        "name": "Builds",
+        "version": "0.2.0",
+        "contract": "0.2",
+        "contributes": declares("builds", "mod+shift+u"),
+    });
+    plugin_from(PluginSource::Installed, "builds", &manifest, code)
+}
+
+fn log(rt: &Runtime<AppState>, id: &str) -> Vec<String> {
+    let script = rt.state.desktop_plugins.get(id).expect("script");
+    script.log().into_iter().map(|line| line.text).collect()
 }
 
 /// The code of a plugin whose command opens `page`, and whose entry says `text`.
@@ -312,7 +348,8 @@ fn a_first_start_that_fails_adds_nothing() {
     assert_eq!(entry(&rt, "plugins").as_deref(), Some("1 plugin error"));
 }
 
-/// Catches a plugin that loses its key to another one when it starts again.
+/// Catches a plugin that loses its key to another one when it starts again, and one that never
+/// gets it because it was installed later.
 #[test]
 fn a_plugin_that_reloads_keeps_the_key_that_it_had() {
     let first = opens("builds", "mod+shift+u", &code("nav.board", "Builds"));
@@ -328,6 +365,11 @@ fn a_plugin_that_reloads_keeps_the_key_that_it_had() {
     frame(&mut rt);
     press(&mut rt, 'U');
     assert_eq!(page(&rt), "nav.board:core");
+
+    let alphabetically_first = opens("alerts", "mod+shift+u", &code("nav.tasks", "Alerts"));
+    save(&mut rt, alphabetically_first);
+    press(&mut rt, 'U');
+    assert_eq!(page(&rt), "nav.tasks:core");
 }
 
 /// Catches a loop that takes the other scripts with it, and one that starts again for ever.
@@ -420,37 +462,43 @@ addCommand({ id: "b", title: "Wait", key: "mod+shift+y", run: async () => { thro
 #[test]
 fn a_plugin_only_opens_and_arranges_and_init_js_runs_everything() {
     // The page of a task whose run can be retried.
-    let retries = |script: ScriptFiles| {
+    let retries = |script: ScriptFiles, by: &dyn Fn(&mut Runtime<AppState>)| {
         let (mut rt, mut sent) = mount_in("task", vec![script], &[]);
         let task = rt.state.active_task.as_mut().and_then(|t| t.task.as_mut());
         task.expect("task").runs[0].can.retry = Can::allowed();
         frame(&mut rt);
-        press(&mut rt, 'U');
+        by(&mut rt);
         frame(&mut rt);
         let sent = std::iter::from_fn(|| sent.try_recv().ok());
         let actions = sent.filter(|sent| matches!(sent, AppCommand::RunAction { .. }));
         (actions.count(), rt)
     };
+    let key = |rt: &mut Runtime<AppState>| press(rt, 'U');
 
     let plugin = r#"import { commands, definePlugin } from "@usine/desktop";
 export default definePlugin({
   commands: { open: async () => console.log(JSON.stringify(await commands.run("run.retry"))) },
   slots: { status_bar: { item: () => ({ text: "Retry", command: "run.retry" }) } },
 });"#;
-    let (actions, rt) = retries(opens("builds", "mod+shift+u", plugin));
+    let builds = opens("builds", "mod+shift+u", plugin);
+    let entry = |id: &'static str| move |rt: &mut Runtime<AppState>| rt.click(id);
+    assert_eq!(retries(builds.clone(), &entry("status-builds.item")).0, 0);
+    let (actions, rt) = retries(builds, &key);
     assert_eq!(actions, 0);
-    let script = rt.state.desktop_plugins.get("builds").expect("script");
-    let log: Vec<String> = script.log().into_iter().map(|line| line.text).collect();
+    let log = log(&rt, "builds");
     let refusal = "A plugin can't run run.retry";
     assert!(log.iter().any(|line| line == refusal), "{log:?}");
     let answer = format!(r#"{{"ran":false,"reason":"{refusal}"}}"#);
     assert!(log.contains(&answer), "{log:?}");
 
-    let init = r#"import { addCommand } from "@usine/desktop/init";
+    let init = r#"import { addCommand, addEntry } from "@usine/desktop/init";
 import { commands } from "@usine/desktop";
 addCommand({ id: "retry", title: "Retry", key: "mod+shift+u",
-  run: () => commands.run("run.retry") });"#;
-    assert_eq!(retries(user_script(init)).0, 1);
+  run: () => commands.run("run.retry") });
+addEntry("status_bar", { id: "retry", show: () => ({ text: "Retry", command: "run.retry" }) });"#;
+    assert_eq!(retries(user_script(init), &key).0, 1);
+    let press_entry = entry("status-user.retry");
+    assert_eq!(retries(user_script(init), &press_entry).0, 1);
 }
 
 /// Catches a plugin that leaves something behind, and a switch that the next start forgets.
@@ -483,8 +531,7 @@ fn a_plugin_that_is_off_gives_back_what_it_covered() {
 /// Catches a plugin that runs against functions that this version doesn't have.
 #[test]
 fn a_plugin_for_another_contract_is_not_started() {
-    let mut newer = opens("builds", "mod+shift+u", &code("nav.board", "Builds"));
-    newer.manifest.as_mut().expect("manifest").contract = "0.2".to_owned();
+    let newer = newer(&code("nav.board", "Builds"));
     let (mut rt, _sent) = mount(vec![newer], &[]);
     assert_eq!(status(&rt, "builds"), Status::NotCompatible);
     assert_eq!(entry(&rt, "builds.item"), None);
@@ -537,7 +584,7 @@ fn a_plugin_starts_when_its_entry_shows_or_its_command_runs() {
     apply(&mut rt, loaded);
     let waits = |rt: &Runtime<AppState>| {
         let script = rt.state.desktop_plugins.get("builds").expect("script");
-        matches!(script.state, ScriptState::Waiting)
+        matches!(script.state, ScriptState::Waiting(_))
     };
     assert!(waits(&rt));
     press(&mut rt, 'U');
@@ -584,8 +631,7 @@ setTimeout(() => {}, 60);"#;
     let (mut rt, _sent) = mount(vec![user_script(counts)], &[]);
     wait(&mut rt, 0.3);
     assert_eq!(entry(&rt, "user.count").as_deref(), Some("2 drawn"));
-    rt.update(|state, _| state.restart_scripts());
-    frame(&mut rt);
+    connect_elsewhere(&mut rt);
     assert_eq!(entry(&rt, "user.count").as_deref(), Some("1 drawn"));
 }
 
@@ -696,51 +742,13 @@ fn the_details_show_full_ids_the_key_that_works_and_the_log() {
     assert!(!texts.iter().any(|text| text == "B"));
 }
 
-/// Catches a window that waits for its scripts, and scripts that all start in one frame.
-#[test]
-fn scripts_compile_beside_the_window_and_start_one_per_frame() {
-    let scripts = vec![
-        opens("builds", "mod+shift+y", &code("nav.board", "Builds")),
-        opens("deploys", "mod+shift+u", &code("nav.board", "Deploys")),
-    ];
-    let (mut rt, _sent) = mount_scene("overview", (1360.0, 860.0), |state| {
-        state.is_scene_fixture = false;
-        state.take_plugin_files(all(scripts, &[]));
-    });
-    let mut started = 0;
-    for _ in 0..500 {
-        let now = ["builds", "deploys"].map(|id| {
-            let script = rt.state.desktop_plugins.get(id);
-            usize::from(script.is_some_and(|script| script.running().is_some()))
-        });
-        let now = now.iter().sum::<usize>();
-        assert!(now <= started + 1, "{now} after {started}");
-        started = now;
-        if started == 2 {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        rt.frame(FRAME);
-    }
-    frame(&mut rt);
-    assert_eq!(entry(&rt, "builds.item").as_deref(), Some("Builds"));
-    assert_eq!(entry(&rt, "deploys.item").as_deref(), Some("Deploys"));
-}
-
 /// Catches modules of `lib/` and TypeScript that discovery finds but the engine can't run.
 #[test]
 fn init_ts_runs_and_imports_from_lib_but_not_from_outside() {
     let mount_files = |entry: &str| {
-        let mut script = user_script("");
-        let code = script.code.as_mut().expect("code");
-        code.entry = "init.ts".to_owned();
         let lib = "export const words = (count: number): string => `${count} runs`;";
-        code.files = [
-            ("init.ts".to_owned(), entry.to_owned()),
-            ("lib/words.ts".to_owned(), lib.to_owned()),
-        ]
-        .into();
-        mount(vec![script], &[]).0
+        let files = [("init.ts", entry), ("lib/words.ts", lib)];
+        mount(vec![script(Place::User, &files)], &[]).0
     };
     let rt = mount_files(
         r#"import { addEntry } from "@usine/desktop/init";

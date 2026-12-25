@@ -1,22 +1,23 @@
 //! One script's engine: how a version of a script gets compiled and starts, and each call into it.
 
 use std::cell::{Cell, RefCell};
+use std::io;
 use std::rc::Rc;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use rune::{Tx, Waker};
 use rune_psychoscript::{
     Compiled, Data, ErrorKind, JsError, Script, ScriptError, ScriptOptions, Sources, Val,
 };
-use usine_rune_core::plugins::contract::Manifest;
-use usine_rune_core::plugins::{ScriptCode, ScriptFiles, USER};
+use usine_rune_core::plugins::ScriptCode;
 
 use super::ScriptLog;
 use super::api::{self, Calls, Reading, Shared};
 use super::draw::Drawn;
 use super::faults::{Limit, log_line};
 use super::snapshots::{Snapshots, View};
+use super::version::{Accepted, UnknownFields};
 use super::watchdog::{Entered, Watchdog};
 
 /// The processor time that a script can use in one go.
@@ -26,13 +27,38 @@ const MEMORY_LIMIT: usize = 32 << 20;
 /// A version of a script on its way to start.
 pub(super) struct Job {
     pub id: u64,
-    pub manifest: Option<Manifest>,
-    pub code: ScriptCode,
-    pub from_option: bool,
-    /// Whether the user waits for this version, so that a toast says why it doesn't start.
-    pub awaited: bool,
+    pub version: Rc<Accepted>,
+    pub cause: Cause,
     /// Its code, once compiled.
     pub ready: Option<Ready>,
+}
+
+/// Why a version starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Cause {
+    /// The app needs it: it is `init.js`, or one of its entries shows or its commands runs.
+    Needed,
+    /// The user saved it or asked for a reload, so a toast says why it doesn't start.
+    Saved,
+    /// It ran before, and a limit, a newer version that failed, or another connection ended it.
+    Again,
+}
+
+/// Where code gets compiled.
+#[derive(Clone)]
+pub(super) enum Compiler {
+    /// Beside the window's thread, so that the window goes on.
+    Beside(Rc<dyn Fn(Work) -> io::Result<()>>),
+    /// Within the frame, for a scene, which has only one.
+    InFrame,
+}
+
+pub(super) type Work = Box<dyn FnOnce() + Send>;
+
+impl Default for Compiler {
+    fn default() -> Self {
+        Self::Beside(Rc::new(|work| rune::task::spawn("compile-script", work)))
+    }
 }
 
 /// Code that is compiled and can start.
@@ -48,42 +74,44 @@ pub(super) struct Built {
 }
 
 impl Job {
-    pub fn new(id: u64, files: &ScriptFiles, code: ScriptCode, awaited: bool) -> Self {
-        Self {
-            id,
-            manifest: files.manifest.clone(),
-            code,
-            from_option: files.from_option,
-            awaited,
-            ready: None,
-        }
-    }
-
-    /// Compiles the code beside the window's thread. With `inline`, on this one.
-    pub fn compile(&self, results: mpsc::Sender<Built>, waker: Option<Waker>, inline: bool) {
-        let (job, code) = (self.id, self.code.clone());
-        let work = move || {
-            let result = compile(&code);
-            // Without a window, nobody waits for the result.
-            results.send(Built { job, result }).ok();
-            if let Some(waker) = waker {
-                waker();
+    /// Compiles the code, and sends the result also when that can't even begin.
+    pub fn compile(
+        &self,
+        compiler: &Compiler,
+        results: &mpsc::Sender<Built>,
+        waker: Option<&Waker>,
+    ) {
+        let job = self.id;
+        let finish = {
+            let (results, waker) = (results.clone(), waker.cloned());
+            move |result| {
+                // Without a window, nobody waits for the result.
+                results.send(Built { job, result }).ok();
+                if let Some(waker) = waker {
+                    waker();
+                }
             }
         };
-        if inline {
-            work();
-        } else if let Err(error) = rune::task::spawn("compile-script", work) {
-            tracing::error!(%error, "A script can't be compiled");
+        match compiler {
+            Compiler::InFrame => finish(compile(self.version.code())),
+            Compiler::Beside(spawn) => {
+                let (script, compiled) = (Arc::clone(self.version.script()), finish.clone());
+                let work = move || compiled(compile(script.code()));
+                if let Err(error) = spawn(Box::new(work)) {
+                    let problem = format!("The script can't be compiled now: {error}");
+                    finish(Err(ScriptError::new(ErrorKind::Missing, problem)));
+                }
+            }
         }
     }
 }
 
 fn compile(code: &ScriptCode) -> Result<Ready, ScriptError> {
     let mut sources = Sources::new();
-    for (path, text) in &code.files {
+    for (path, text) in code.files() {
         sources.insert(path, text.as_str());
     }
-    let sources = sources.entry(&code.entry);
+    let sources = sources.entry(code.entry());
     let compiled = sources.compile_parallel()?;
     Ok(Ready { sources, compiled })
 }
@@ -98,13 +126,12 @@ pub(super) struct Kit {
 
 /// A script that runs.
 pub(crate) struct Running {
-    /// The version that runs. `None` for `init.js`.
-    pub(super) manifest: Option<Manifest>,
-    pub(super) code: ScriptCode,
-    pub(super) from_option: bool,
+    pub(super) version: Rc<Accepted>,
     pub(super) engine: Rc<Engine>,
     /// What `init.js` had registered when it last changed that. A plugin has its manifest.
     pub(super) listed: Listed,
+    /// Why `listed` isn't what `init.js` has registered since.
+    pub(super) unlisted: Option<String>,
     /// What its entries showed last, by the script's own IDs.
     pub(super) drawn: Vec<(String, Drawn)>,
     /// The revisions that its listeners know.
@@ -113,7 +140,7 @@ pub(crate) struct Running {
 
 pub(super) struct Engine {
     script: Script,
-    id: String,
+    version: Rc<Accepted>,
     shared: Rc<Shared>,
     calls: Calls,
     watchdog: Option<Rc<Watchdog>>,
@@ -147,22 +174,24 @@ pub(super) struct ListedKey {
 }
 
 impl Engine {
-    /// Starts `ready` in an engine of its own. On an error, nothing of it stays.
+    /// Starts `ready`, the code of `version`, in an engine of its own, and returns what it
+    /// registered. On an error, nothing of it stays.
     pub fn start(
-        id: &str,
-        job: &Job,
+        version: &Rc<Accepted>,
         ready: Ready,
         kit: &Kit,
         log: &Rc<RefCell<ScriptLog>>,
         tx: &mut Tx,
-    ) -> Result<Self, ScriptError> {
+    ) -> Result<(Self, Listed), ScriptError> {
+        let id = version.id().as_str();
+        let is_users = version.declared().is_none();
         let shared = Rc::new(Shared::new(Rc::clone(&kit.snapshots)));
         let speaks = Rc::new(Cell::new(false));
         let options = ScriptOptions::new()
             .with_ui(false)
             .time_limit(TIME_LIMIT)
             .memory_limit(MEMORY_LIMIT)
-            .strict_props(job.from_option)
+            .strict_props(version.unknown_fields() == UnknownFields::Refuse)
             .on_log({
                 let (log, speaks) = (Rc::clone(log), Rc::clone(&speaks));
                 move |level, text| {
@@ -172,10 +201,10 @@ impl Engine {
                 }
             })
             .setup({
-                let (shared, is_users) = (Rc::clone(&shared), id == USER);
+                let shared = Rc::clone(&shared);
                 move |host| api::install(host, &shared, is_users)
             })
-            .start(adopt(job, &shared));
+            .start(adopt(version, &shared));
 
         // `Script::with_compiled` starts the script with a clock at zero, so its first timers would
         // all be due in the next frame. An engine without files gets the clock first.
@@ -195,13 +224,20 @@ impl Engine {
                 "the engine has no functions of the host",
             )
         })?;
-        Ok(Self {
+        let engine = Self {
             script,
-            id: id.to_owned(),
+            version: Rc::clone(version),
             shared,
             calls,
             watchdog: kit.watchdog.clone(),
-        })
+        };
+        let listed = if engine.shared.changed.take() {
+            let listed = engine.listed();
+            listed.map_err(|limit| ScriptError::new(limit.kind(), limit.words()))??
+        } else {
+            Listed::default()
+        };
+        Ok((engine, listed))
     }
 
     pub fn shared(&self) -> &Shared {
@@ -218,22 +254,26 @@ impl Engine {
         self.script.metrics().vm_calls
     }
 
-    pub fn listed(&self) -> Result<Listed, Limit> {
+    /// Asks `init.js` what it has registered.
+    pub fn listed(&self) -> Result<Result<Listed, ScriptError>, Limit> {
         let listed = self.eval(&self.calls.listed, &[])?;
-        Ok(listed
-            .ok()
-            .and_then(|data| data.decode().ok())
-            .unwrap_or_default())
+        Ok(listed.and_then(|data| {
+            data.decode().map_err(|error| {
+                let problem = format!("What it registered can't be read: {error}");
+                ScriptError::new(ErrorKind::Runtime, problem)
+            })
+        }))
     }
 
     /// Runs a command of the script. An error that it throws comes back as a request.
     pub fn run(&self, command: &str, tx: &mut Tx) -> Result<(), Limit> {
-        self.spawn(&self.calls.run, command, tx)
+        self.spawn(&self.calls.run, &[Data::from(command)], tx)
     }
 
-    /// Calls the script's listeners for `view`.
-    pub fn notify(&self, view: View, tx: &mut Tx) -> Result<(), Limit> {
-        self.spawn(&self.calls.notify, view.name(), tx)
+    /// Calls one of the script's listeners for `view`.
+    pub fn notify(&self, view: View, listener: u32, tx: &mut Tx) -> Result<(), Limit> {
+        let args = [Data::from(view.name()), Data::Integer(listener.into())];
+        self.spawn(&self.calls.notify, &args, tx)
     }
 
     /// Asks an entry what it shows, and notes what it read.
@@ -244,18 +284,18 @@ impl Engine {
         Ok((shown?, reading))
     }
 
-    /// Runs the timers and promises that are due.
-    pub fn poll(&self, now: f64, tx: &mut Tx) -> Result<(), Limit> {
+    /// Runs the timers and promises that are due. Returns whether there were any.
+    pub fn poll(&self, now: f64, tx: &mut Tx) -> Result<bool, Limit> {
         let before = self.script.metrics().vm_time;
-        let entered = enter(self.watchdog.as_deref(), &self.id);
-        self.script.poll(now, tx);
+        let entered = enter(self.watchdog.as_deref(), self.version.id().as_str());
+        let ran = self.script.poll(now, tx);
         drop(entered);
         self.check()?;
         // RUNE-PIN: the engine limits each callback, and not the whole poll.
         if self.script.metrics().vm_time.saturating_sub(before) > TIME_LIMIT {
             return Err(Limit::Time);
         }
-        Ok(())
+        Ok(ran)
     }
 
     fn eval(
@@ -263,16 +303,21 @@ impl Engine {
         call: &rune_psychoscript::JsFn,
         args: &[Data],
     ) -> Result<Result<Data, ScriptError>, Limit> {
-        let entered = enter(self.watchdog.as_deref(), &self.id);
+        let entered = enter(self.watchdog.as_deref(), self.version.id().as_str());
         let result = self.script.eval_fn(call, args);
         drop(entered);
         self.check()?;
         Ok(result)
     }
 
-    fn spawn(&self, call: &rune_psychoscript::JsFn, arg: &str, tx: &mut Tx) -> Result<(), Limit> {
-        let entered = enter(self.watchdog.as_deref(), &self.id);
-        let result = self.script.spawn_fn(call, &[Data::from(arg)], Some(tx));
+    fn spawn(
+        &self,
+        call: &rune_psychoscript::JsFn,
+        args: &[Data],
+        tx: &mut Tx,
+    ) -> Result<(), Limit> {
+        let entered = enter(self.watchdog.as_deref(), self.version.id().as_str());
+        let result = self.script.spawn_fn(call, args, Some(tx));
         drop(entered);
         match result.map_err(|error| Limit::of(error.kind)) {
             Err(Some(limit)) => Err(limit),
@@ -298,17 +343,16 @@ fn enter(watchdog: Option<&Watchdog>, id: &str) -> Entered {
 
 /// Pairs what `plugin.json` declares with the handlers that the script exports.
 fn adopt(
-    job: &Job,
+    version: &Accepted,
     shared: &Rc<Shared>,
 ) -> impl Fn(&mut rune_psychoscript::HostCtx<'_>, Val, u64) -> Result<(), JsError> + 'static {
-    let declared = job.manifest.as_ref().map(|manifest| {
-        let added = &manifest.contributes;
+    let declared = version.declared().map(|(commands, entries)| {
         serde_json::json!({
-            "commands": added.commands.iter().map(|command| &command.id).collect::<Vec<_>>(),
-            "status_bar": added.slots.status_bar.iter().map(|entry| &entry.id).collect::<Vec<_>>(),
+            "commands": commands.iter().map(|command| &command.id).collect::<Vec<_>>(),
+            "status_bar": entries.iter().map(|entry| &entry.id).collect::<Vec<_>>(),
         })
     });
-    let (entry, shared) = (job.code.entry.clone(), Rc::clone(shared));
+    let (entry, shared) = (version.code().entry().to_owned(), Rc::clone(shared));
     move |ctx, module, _| {
         let (Some(declared), Some(calls)) = (&declared, shared.calls()) else {
             return Ok(());

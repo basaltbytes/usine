@@ -8,14 +8,13 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use super::{ScriptCode, ScriptFiles, USER, manifest};
+use super::script::{MANIFEST, PLUGIN_ENTRIES, Place, PluginSource, RawScript, USER_ENTRIES};
+use super::{ScriptFiles, USER};
 
 const MAX_FILES: usize = 256;
 const MAX_FILE_BYTES: u64 = 2 << 20;
 const MAX_SCRIPT_BYTES: u64 = 4 << 20;
 
-pub(super) const USER_ENTRIES: [&str; 2] = ["init.js", "init.ts"];
-const PLUGIN_ENTRIES: [&str; 4] = ["init.js", "init.ts", "init.jsx", "init.tsx"];
 pub(super) const LIB: &str = "lib";
 const PLUGINS: &str = "plugins";
 
@@ -49,26 +48,27 @@ impl ScriptFolders {
             .into_iter()
             .flatten()
             .flatten()
-            .map(|entry| (entry.path(), false));
-        let extra = self.extra.iter().map(|folder| (folder.clone(), true));
+            .map(|entry| (entry.path(), PluginSource::Installed));
+        let extra = self.extra.iter();
+        let extra = extra.map(|folder| (folder.clone(), PluginSource::LaunchOption));
         // A folder that an option names replaces the installed plugin with its ID.
-        let plugins = folders.chain(extra).filter_map(|(folder, from_option)| {
-            let script = read_plugin(&folder, from_option)?;
-            Some((script.id.clone(), script))
+        let plugins = folders.chain(extra).filter_map(|(folder, source)| {
+            let script = read_plugin(&folder, source)?.check();
+            Some((script.id().to_owned(), script))
         });
         let mut scripts: BTreeMap<_, _> = plugins.collect();
         if let Some(script) = self.read_user() {
-            scripts.insert(USER.to_owned(), script);
+            scripts.insert(USER.to_owned(), script.check());
         }
         scripts
     }
 
-    fn read_user(&self) -> Option<ScriptFiles> {
+    fn read_user(&self) -> Option<RawScript> {
         let entry = USER_ENTRIES
             .into_iter()
             .find(|name| exists(&self.config, name))?;
         let mut reader = FolderReader::default();
-        let mut code = if is_link(&self.config.join(entry)) {
+        let mut read = if is_link(&self.config.join(entry)) {
             Err(format!("{entry} is a link. Move the file here."))
         } else {
             reader.add(&self.config.join(entry), entry.to_owned())
@@ -76,16 +76,9 @@ impl ScriptFolders {
         if is_link(&self.lib()) {
             reader.leave_out(LIB);
         } else {
-            code = code.and_then(|()| reader.read_folder(&self.lib(), LIB));
+            read = read.and_then(|()| reader.read_folder(&self.lib(), LIB));
         }
-        Some(ScriptFiles {
-            id: USER.to_owned(),
-            folder: self.config.clone(),
-            from_option: false,
-            manifest: None,
-            code: code.and_then(|()| reader.code(&[entry])),
-            notes: reader.notes,
-        })
+        Some(reader.finish(Place::User, read))
     }
 }
 
@@ -99,43 +92,24 @@ fn is_link(path: &Path) -> bool {
 }
 
 /// Returns `None` when the folder isn't a plugin.
-fn read_plugin(folder: &Path, from_option: bool) -> Option<ScriptFiles> {
-    let id = folder.file_name()?.to_string_lossy().into_owned();
+fn read_plugin(folder: &Path, source: PluginSource) -> Option<RawScript> {
+    let name = folder.file_name()?.to_string_lossy().into_owned();
+    let named = source == PluginSource::LaunchOption;
     let has_script = PLUGIN_ENTRIES.iter().any(|name| exists(folder, name));
-    let is_plugin = has_script || exists(folder, "plugin.json") || from_option;
-    if is_hidden(&id) || !is_plugin {
+    if is_hidden(&name) || !(has_script || exists(folder, MANIFEST) || named) {
         return None;
     }
-    let mut script = ScriptFiles {
-        id,
-        folder: folder.to_path_buf(),
-        from_option,
-        manifest: None,
-        code: Ok(ScriptCode::default()),
-        notes: Vec::new(),
-    };
-    script.code = read_code(&mut script);
-    Some(script)
-}
-
-fn read_code(script: &mut ScriptFiles) -> Result<ScriptCode, String> {
-    let folder = script.folder.clone();
-    if is_link(&folder) && !script.from_option {
-        return Err("The folder is a link. Start usine with --plugin-dir to use it.".to_owned());
-    }
     let mut reader = FolderReader::default();
-    let read = reader.read_folder(&folder, "");
-    script.notes = std::mem::take(&mut reader.notes);
-    read?;
-    let text = reader.files.get("plugin.json");
-    let text = text.ok_or("plugin.json is missing")?;
-    let (manifest, unknown) = manifest::check(text, &script.id)?;
-    let unknown = unknown.into_iter();
-    script
-        .notes
-        .extend(unknown.map(|field| format!("plugin.json: usine doesn't know {field}")));
-    script.manifest = Some(manifest);
-    reader.code(&PLUGIN_ENTRIES)
+    let read = if is_link(folder) && !named {
+        Err("The folder is a link. Start usine with --plugin-dir to use it.".to_owned())
+    } else {
+        reader.read_folder(folder, "")
+    };
+    let place = Place::Plugin {
+        folder: name,
+        source,
+    };
+    Some(reader.finish(place, read))
 }
 
 fn is_hidden(name: &str) -> bool {
@@ -212,16 +186,10 @@ impl FolderReader {
         if self.files.len() == MAX_FILES {
             return Err(format!("The folder has more than {MAX_FILES} script files"));
         }
-        let mut text = Vec::new();
-        // The limit holds for what is read, because the file can grow after its size is known.
-        fs::File::open(file)
-            .and_then(|file| file.take(MAX_FILE_BYTES + 1).read_to_end(&mut text))
-            .map_err(|error| format!("{path} can't be read: {error}"))?;
-        let bytes = text.len() as u64;
-        if bytes > MAX_FILE_BYTES {
-            return Err(format!("{path} is larger than 2 MiB"));
-        }
-        self.bytes += bytes;
+        let text = fs::File::open(file)
+            .map_err(|error| cant_read(&path, &error))
+            .and_then(|file| read_bounded(file, &path))?;
+        self.bytes += text.len() as u64;
         if self.bytes > MAX_SCRIPT_BYTES {
             return Err("The script files are larger than 4 MiB together".to_owned());
         }
@@ -230,14 +198,49 @@ impl FolderReader {
         Ok(())
     }
 
-    /// The files, with the first of `entries` that is there.
-    fn code(&mut self, entries: &[&str]) -> Result<ScriptCode, String> {
-        let files = std::mem::take(&mut self.files);
-        let entry = entries.iter().find(|name| files.contains_key(**name));
-        let entry = entry.ok_or_else(|| format!("{} is missing", entries[0]))?;
-        Ok(ScriptCode {
-            entry: (*entry).to_owned(),
-            files,
-        })
+    fn finish(self, place: Place, read: Result<(), String>) -> RawScript {
+        RawScript {
+            place,
+            files: read.map(|()| self.files),
+            notes: self.notes,
+        }
+    }
+}
+
+/// Reads the file `path`. The limit holds for what is read, because a file can grow after its
+/// size is known.
+fn read_bounded(file: impl Read, path: &str) -> Result<Vec<u8>, String> {
+    let mut text = Vec::new();
+    file.take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut text)
+        .map_err(|error| cant_read(path, &error))?;
+    if text.len() as u64 > MAX_FILE_BYTES {
+        return Err(format!("{path} is larger than 2 MiB"));
+    }
+    Ok(text)
+}
+
+fn cant_read(path: &str, error: &io::Error) -> String {
+    format!("{path} can't be read: {error}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Catches a file that grows while the app reads it, and fills the memory.
+    #[test]
+    fn a_file_without_an_end_is_read_up_to_the_limit() {
+        struct Endless(u64);
+        impl Read for Endless {
+            fn read(&mut self, text: &mut [u8]) -> io::Result<usize> {
+                text.fill(b' ');
+                self.0 += text.len() as u64;
+                assert!(self.0 <= 2 * MAX_FILE_BYTES, "read past the limit");
+                Ok(text.len())
+            }
+        }
+        let read = read_bounded(Endless(0), "init.js");
+        assert_eq!(read, Err("init.js is larger than 2 MiB".to_owned()));
     }
 }
