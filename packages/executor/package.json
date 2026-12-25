@@ -53,7 +53,7 @@
   },
   "scripts": {
     "build": "tsc -b",
-    "check": "effect-tsgo tsc -p tsconfig.check.json",
+    "check": "node ../../scripts/type-check.mjs -p tsconfig.check.json",
     "test": "vitest run",
     "boxd:generate": "buf generate src/ssh/provisioner/boxd/proto --template src/ssh/provisioner/boxd/proto/buf.gen.yaml && mv src/ssh/provisioner/boxd/api_pb.ts src/ssh/provisioner/boxd/api-pb.ts && oxfmt src/ssh/provisioner/boxd/api-pb.ts"
   },

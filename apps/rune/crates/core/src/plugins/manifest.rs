@@ -22,6 +22,7 @@ const APP_AREAS: &[&str] = &[
     "connections",
     "conversation",
     "desktop-plugins",
+    "diff",
     "editor",
     "flow",
     "history",

@@ -22,7 +22,7 @@
   },
   "scripts": {
     "build": "tsc -b && node scripts/release.mjs",
-    "check": "effect-tsgo tsc -p tsconfig.check.json",
+    "check": "node ../../scripts/type-check.mjs -p tsconfig.check.json",
     "test": "vitest run"
   },
   "dependencies": {

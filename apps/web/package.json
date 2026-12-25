@@ -29,7 +29,7 @@
   },
   "scripts": {
     "build": "vite build && tsc -p tsconfig.headers.json",
-    "check": "effect-tsgo tsc -p tsconfig.check.json",
+    "check": "node ../../scripts/type-check.mjs -p tsconfig.check.json",
     "test": "vitest run"
   },
   "devDependencies": {

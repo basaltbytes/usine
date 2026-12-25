@@ -19,6 +19,8 @@ use crate::state::{AppState, duration_label_web};
 pub const LIVE_CLOCK_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_434C);
 /// Keyed Rune timer token dedicated to [`rune_kit::ToastStack`] auto-dismissal.
 pub const TOAST_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_5453);
+/// Keyed Rune timer token for the text of the open comment box, which waits to be saved.
+const COMMENT_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_434D);
 
 /// Wake interval for an age in hours or days.
 pub const AGE_CADENCE: Duration = Duration::from_secs(15 * 60);
@@ -567,6 +569,9 @@ fn poll_toast_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     state.last_clock = now;
     crate::ui::settings::editor::poll_draft(state, now, tx);
+    if let Some(due) = state.poll_comments(now) {
+        tx.wake_at_key(COMMENT_WAKE, due);
+    }
 
     if !state.frame_remembered
         && !state.is_scene_fixture

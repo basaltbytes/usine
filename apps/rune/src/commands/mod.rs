@@ -5,6 +5,7 @@
 //! registered. A page supplies the commands of its controls while it renders: see [`page`].
 
 mod desktop_plugins;
+pub(crate) mod diff;
 mod dispatch;
 mod first_party;
 mod hints;

@@ -5587,6 +5587,7 @@ dependencies = [
  "tracing-subscriber",
  "usine-rune-core",
  "usine-rune-plugin-contract",
+ "uuid",
  "winresource",
 ]
 

@@ -2,6 +2,9 @@
 mod conditional;
 pub use conditional::{Conditional, Tagged};
 
+mod error;
+pub use error::ApiError;
+
 mod endpoints;
 mod response;
 #[cfg(test)]
@@ -18,79 +21,16 @@ use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderValue};
 use reqwest::{Method, RequestBuilder, Response, Url};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use thiserror::Error;
 use tracing::{debug, info};
 
 use crate::api::types::{
-    AuthLinkResponse, AuthSessionResponse, ConfigurationEntityKey, ConsumeLinkRequest,
-    ConsumeLinkResponse, EntityConfigProblem, ReloadPreflightCause,
+    AuthLinkResponse, AuthSessionResponse, ConsumeLinkRequest, ConsumeLinkResponse,
 };
 use crate::version_gate::API_VERSION_HEADER;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REMOTE_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-
-#[derive(Debug, Error)]
-pub enum ApiError {
-    #[error("invalid server URL `{url}`: {reason}")]
-    InvalidBaseUrl { url: String, reason: String },
-    #[error("invalid API parameter: {0}")]
-    InvalidParameter(String),
-    #[error("HTTP request failed: {0}")]
-    Transport(#[from] reqwest::Error),
-    #[error("HTTP {status}{}: {message}", code.as_deref().map(|c| format!(" ({c})")).unwrap_or_default())]
-    Http {
-        status: u16,
-        code: Option<String>,
-        message: String,
-    },
-    #[error("API version mismatch (server {server}, client {client}): {message}")]
-    VersionMismatch {
-        server: String,
-        client: String,
-        message: String,
-    },
-    #[error("configuration changed (expected revision {expected}, current {current}): {message}")]
-    StaleRevision {
-        expected: u64,
-        current: u64,
-        message: String,
-    },
-    #[error("invalid configuration: {message}")]
-    ConfigurationInvalid {
-        message: String,
-        problems: Vec<EntityConfigProblem>,
-    },
-    #[error("cannot revert configuration: {message}")]
-    ConfigurationRevertBlocked {
-        message: String,
-        entities: Vec<ConfigurationEntityKey>,
-    },
-    #[error("restart required ({}): {message}", fields.join(", "))]
-    RestartRequired {
-        message: String,
-        blocks: Vec<String>,
-        fields: Vec<String>,
-    },
-    #[error("worker preflight refused configuration reload: {message}")]
-    ReloadPreflight {
-        message: String,
-        agents: Vec<String>,
-        workers: Vec<String>,
-        cause: Box<ReloadPreflightCause>,
-    },
-    #[error("configuration file `{file}` failed at {stage}: {message}")]
-    FactoryConfig {
-        message: String,
-        file: String,
-        stage: String,
-    },
-    #[error("failed to decode response JSON: {0}")]
-    Decode(#[from] serde_json::Error),
-    #[error("protocol error: {0}")]
-    Protocol(String),
-}
 
 /// Credential mode held by a [`UsineClient`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
