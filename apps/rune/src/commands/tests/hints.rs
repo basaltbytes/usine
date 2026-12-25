@@ -277,10 +277,10 @@ fn a_control_shows_the_key_of_the_operator_before_those_of_scripts_and_the_defau
     assert_eq!(shortcut_of(&rt, "toolbar-refresh"), chord("mod+j").label());
 }
 
-/// Catches an entry of a filter menu that offers a key without a modifier, which the open menu can
-/// take, that hides one with a modifier, or that shows no key though a later one works.
+/// Catches an entry of a filter menu that offers a key without Cmd, Ctrl, or Alt, which the open
+/// menu can take, that hides one with such a modifier, or that shows no key though a later one works.
 #[test]
-fn the_filter_menus_offer_only_keys_with_a_modifier() {
+fn the_filter_menus_offer_only_keys_with_cmd_ctrl_or_alt() {
     let entries = [
         ("clear", "conversation.clear-filters"),
         ("unread", "conversation.toggle-filter:unread"),
@@ -291,7 +291,22 @@ fn the_filter_menus_offer_only_keys_with_a_modifier() {
         alt: true,
         ..Mods::default()
     };
+    let logo = Mods {
+        logo: true,
+        ..Mods::default()
+    };
     let with = |key, mods| KeyEvent { key, mods };
+    let taken = [
+        "n",
+        "b",
+        "shift+n",
+        "f5",
+        "down",
+        "enter",
+        "escape",
+        "hyper+u",
+        "hyper+escape",
+    ];
     for scene in ["sidebar-conversations-filtered", "inbox-filtered"] {
         for (row, call) in entries {
             let runs = |rt: &mut Runtime<AppState>, ev, case: &str| {
@@ -299,7 +314,7 @@ fn the_filter_menus_offer_only_keys_with_a_modifier() {
                 press(rt, ev);
                 assert_ne!(rt.state.conversation_ui.filter, before, "{case}");
             };
-            for keys in ["n", "b", "shift+n", "f5", "down", "enter", "escape"] {
+            for keys in taken {
                 let case = format!("{scene}: {call} on {keys}");
                 let (rt, _sent) = open(scene, json!({ keys: call }));
                 assert_eq!(shortcut_of(&rt, row), Value::Null, "{case}");
@@ -309,6 +324,7 @@ fn the_filter_menus_offer_only_keys_with_a_modifier() {
             }
             for (keys, ev) in [
                 ("alt+b", with(Key::Text("b".to_owned()), alt)),
+                ("cmd+down", with(Key::Down, logo)),
                 ("mod+down", with(Key::Down, shortcut('j').mods)),
                 ("mod+enter", with(Key::Enter, shortcut('j').mods)),
             ] {
