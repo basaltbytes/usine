@@ -110,8 +110,7 @@ impl RuntimeActor {
     fn show_hand_edits(&mut self) -> bool {
         let edits = self.config.take_edits();
         for moved in &edits.moved {
-            self.move_tokens(moved);
-            self.computers.follow(moved);
+            self.follow_moved(moved);
         }
         if edits.connections {
             self.relink_active_target(&edits.moved);

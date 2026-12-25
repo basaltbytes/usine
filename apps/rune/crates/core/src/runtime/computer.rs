@@ -124,6 +124,25 @@ impl Computers {
         }
     }
 
+    /// Returns the ID that `connection` gets once the app can save it, if one waits.
+    pub(super) fn unsaved_id(&self, connection: &str) -> Option<String> {
+        let ids = self.ids.as_ref().ok()?;
+        ids.unsaved(connection).map(ToOwned::to_owned)
+    }
+
+    /// Gives `connection` the `id` that its sign-in kept. Returns whether it's saved now.
+    pub(super) fn restore_id(&mut self, connection: &str, id: &str) -> bool {
+        let Ok(ids) = &mut self.ids else {
+            return false;
+        };
+        let before = ids.of(connection).map(ToOwned::to_owned);
+        let saved = ids.restore(connection, id);
+        if ids.of(connection) != before.as_deref() {
+            self.mark_stale();
+        }
+        saved
+    }
+
     /// Returns the file that keeps this computer from having an ID for `connection`.
     fn unusable_file(&self, connection: &str) -> Option<&Path> {
         match &self.ids {
@@ -182,18 +201,18 @@ impl RuntimeActor {
             return;
         }
         let mut wanted = HashMap::new();
-        if !self.headless
-            && let Ok(ids) = &self.computers.ids
-        {
+        if !self.headless && self.computers.ids.is_ok() {
             let connections = self.config.values().connections.clone();
             for connection in connections {
                 let Some(origin) = connection.origin() else {
                     continue;
                 };
                 let settings = connection.computer.clone().unwrap_or_default();
+                // The sign-in can keep an ID that an earlier start couldn't save, so it comes first.
                 if settings.enabled
-                    && let Some(id) = ids.of(&connection.id)
                     && let Some(token) = self.computer_token(&connection.id, origin)
+                    && let Ok(ids) = &self.computers.ids
+                    && let Some(id) = ids.of(&connection.id)
                 {
                     let target = LinkTarget {
                         origin: origin.to_owned(),
@@ -235,7 +254,11 @@ impl RuntimeActor {
     /// Returns the token of connection `id` for the server at `origin`. A token from the command
     /// line stays with the server that the app started with, whatever origin `config.json` gives its
     /// connection later.
-    fn computer_token(&self, id: &str, origin: &str) -> Option<LinkToken> {
+    fn computer_token(&mut self, id: &str, origin: &str) -> Option<LinkToken> {
+        let saved = self.token_for(id, origin).unwrap_or_else(|error| {
+            warn!(connection_id = %id, %error, "This computer can't read its sign-in");
+            None
+        });
         if let ActiveTarget::Remote {
             connection_id: Some(active),
             origin: server,
@@ -247,11 +270,7 @@ impl RuntimeActor {
         {
             return Some(LinkToken::new(token.clone()));
         }
-        let token = self.token_for(id, origin).unwrap_or_else(|error| {
-            warn!(connection_id = %id, %error, "This computer can't read its sign-in");
-            None
-        });
-        token.map(LinkToken::new)
+        saved.map(LinkToken::new)
     }
 
     fn start_link(&mut self, id: String, target: LinkTarget, settings: &ComputerSettings) {

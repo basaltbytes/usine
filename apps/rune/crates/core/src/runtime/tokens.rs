@@ -19,6 +19,10 @@ struct StoredToken {
     /// The server that issued the token.
     origin: String,
     token: String,
+    /// The ID of this computer for the connection, while `computer-ids.json` can't be saved. The
+    /// connection would get another ID after the next start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    computer_id: Option<String>,
 }
 
 fn key(connection_id: &str) -> String {
@@ -52,6 +56,7 @@ impl RuntimeActor {
         let stored = StoredToken {
             origin: normalize_origin(origin),
             token: token.to_owned(),
+            computer_id: self.computers.unsaved_id(id),
         };
         let secret = serde_json::to_string(&stored)
             .map(Zeroizing::new)
@@ -96,8 +101,8 @@ impl RuntimeActor {
         }
     }
 
-    /// Moves the tokens of connections that got another ID in the file.
-    pub(super) fn move_tokens(&self, moved: &[MovedConnection]) {
+    /// Moves the tokens and the computer IDs of connections that got another ID in the file.
+    pub(super) fn follow_moved(&mut self, moved: &[MovedConnection]) {
         // Two connections can swap their IDs, so this reads every token before it writes one.
         let mut moves = Vec::new();
         for MovedConnection { id, origin, to } in moved {
@@ -109,6 +114,8 @@ impl RuntimeActor {
                 }
             }
         }
+        // A token takes along the computer ID that can't be saved.
+        self.computers.follow(moved);
         let mut done = Vec::new();
         for (from, to, origin, token) in &moves {
             match self.store_token(to, origin, token) {
@@ -132,8 +139,10 @@ impl RuntimeActor {
         }
     }
 
+    /// Returns the token of connection `id` if `origin` issued it. Also gives the connection the
+    /// computer ID that the sign-in keeps.
     pub(super) fn token_for(
-        &self,
+        &mut self,
         id: &str,
         origin: &str,
     ) -> Result<Option<String>, SecretStoreError> {
@@ -142,7 +151,17 @@ impl RuntimeActor {
         if stored.as_ref().is_some_and(|stored| !issued_here(stored)) {
             info!(connection_id = %id, "Not using a saved token, because another server issued it");
         }
-        Ok(stored.filter(issued_here).map(|stored| stored.token))
+        let Some(stored) = stored.filter(issued_here) else {
+            return Ok(None);
+        };
+        // The sign-in forgets the ID once it's saved, so that it can't undo a later change.
+        if let Some(computer) = &stored.computer_id
+            && self.computers.restore_id(id, computer)
+            && let Err(error) = self.store_token(id, origin, &stored.token)
+        {
+            warn!(connection_id = %id, %error, "A sign-in still keeps the saved ID of this computer");
+        }
+        Ok(Some(stored.token))
     }
 
     fn stored_token(&self, id: &str) -> Result<Option<StoredToken>, SecretStoreError> {

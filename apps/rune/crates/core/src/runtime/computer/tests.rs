@@ -95,6 +95,8 @@ struct Launch {
     restart: Restart,
     check_timeout: Duration,
     headless: bool,
+    /// The keychain of an earlier start, or `None` for one with a sign-in for each connection.
+    store: Option<Arc<MemorySecretStore>>,
 }
 
 impl Default for Launch {
@@ -105,6 +107,7 @@ impl Default for Launch {
             restart: Restart::default(),
             check_timeout: Duration::from_secs(60),
             headless: false,
+            store: None,
         }
     }
 }
@@ -149,7 +152,15 @@ impl App {
         let program = root.join("usine");
         fs::write(&program, CLI).expect("stub");
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).expect("executable");
-        let store = Arc::new(MemorySecretStore::persistent());
+        let store = launch.store.unwrap_or_else(|| {
+            let store = MemorySecretStore::persistent();
+            for connection in launch.connections.as_array().expect("connections") {
+                let text = |key: &str| connection[key].as_str().expect("text").to_owned();
+                let (id, origin) = (text("id"), text("origin"));
+                save_token(&store, &id, &origin, &format!("tok-{id}"));
+            }
+            Arc::new(store)
+        });
         let (sender, changes) = mpsc::channel();
         let sink = Arc::new(Sink(Mutex::new(sender)));
         let mut start = ActorStartConfig::new(launch.options, sink, store.clone());
@@ -169,11 +180,6 @@ impl App {
         start.paths_override = Some(paths);
         start.headless = launch.headless;
         start.client_version = INSTANCE_VERSION.to_owned();
-        for connection in launch.connections.as_array().expect("connections") {
-            let text = |key: &str| connection[key].as_str().expect("text").to_owned();
-            let (id, origin) = (text("id"), text("origin"));
-            save_token(&store, &id, &origin, &format!("tok-{id}"));
-        }
         Self {
             handle: start_runtime_with_config(start),
             changes,

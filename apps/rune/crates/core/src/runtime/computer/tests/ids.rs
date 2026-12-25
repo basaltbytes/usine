@@ -159,6 +159,127 @@ fn a_new_id_starts_no_link_until_it_is_saved() {
     assert!(again.contains(&("tok-office".to_owned(), back.id)));
 }
 
+/// Catches a retry that replaces a file which a member repaired or restored since the failed save,
+/// which strands the conversations of the connections in it.
+#[test]
+fn a_retried_save_keeps_the_ids_that_are_in_the_file_by_then() {
+    const RESTORED: &str = "00000000-0000-4000-8000-000000000022";
+    let folder = TempDir::new().expect("temp dir");
+    let old = first_id_in(&folder);
+    fs::write(folder.path().join("removed-id"), format!("tok-work {old}")).expect("write");
+    let file = ids_file(folder.path());
+    let app = App::launch(
+        folder,
+        Launch {
+            connections: json!([
+                connection("work", ORIGIN, true),
+                connection("twin", ORIGIN, true)
+            ]),
+            ..Launch::default()
+        },
+    );
+    app.wait("the removal", |computer| computer.removed);
+    fs::create_dir(&file).expect("a folder");
+    app.send(ComputerCommand::SetEnabled(true));
+    let no_id = LinkState::NoId { file: file.clone() };
+    app.wait("the problem", |computer| computer.link == no_id);
+    fs::remove_dir(&file).expect("remove");
+
+    let another = json!({ "work": RESTORED }).to_string();
+    for (name, text) in [("Desk", r#"{"work":"damaged"}"#), ("Attic", &another)] {
+        fs::write(&file, text).expect("write");
+        app.send(ComputerCommand::Check { again: true });
+        app.send(ComputerCommand::SetName(name.to_owned()));
+        let still = app.wait("the name", |computer| computer.name() == name);
+        assert_eq!(still.link, no_id, "{text}");
+        assert_eq!(fs::read_to_string(&file).expect("the file"), text);
+    }
+
+    fs::write(&file, json!({ "twin": RESTORED }).to_string()).expect("write");
+    app.send(ComputerCommand::Check { again: true });
+    let back = app.wait("the link", |computer| computer.link == LinkState::Connected);
+    assert_eq!(
+        saved_ids(&file),
+        json!({ "twin": RESTORED, "work": back.id })
+    );
+    // The instance refused the old ID of work twice before the save failed.
+    let mut started = app.ids(5).split_off(3);
+    started.sort();
+    let link = |token: &str, id: &str| (token.to_owned(), id.to_owned());
+    assert_eq!(
+        started,
+        [link("tok-twin", RESTORED), link("tok-work", &back.id)]
+    );
+}
+
+fn ids_file(root: &Path) -> PathBuf {
+    paths_in(root).data_dir.join("computer-ids.json")
+}
+
+fn saved_ids(file: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(file).expect("the file")).expect("the IDs")
+}
+
+/// Catches connections that take each other's ID, or the one of this installation, when the app
+/// quits before it can save their new names, and a sign-in that brings a replaced ID back later.
+#[test]
+fn renamed_connections_keep_their_ids_when_the_app_quits_before_it_saves_them() {
+    const RENEWED: &str = "00000000-0000-4000-8000-000000000022";
+    const LATER: &str = "00000000-0000-4000-8000-000000000033";
+    let folder = TempDir::new().expect("temp dir");
+    let old = first_id_in(&folder);
+    let file = ids_file(folder.path());
+    let before = json!({ "work": RENEWED }).to_string();
+    fs::write(&file, &before).expect("write");
+    let app = App::launch(
+        folder,
+        Launch {
+            connections: json!([
+                connection("work", ORIGIN, true),
+                connection("twin", OTHER_ORIGIN, true)
+            ]),
+            ..Launch::default()
+        },
+    );
+    app.wait("the link", |computer| computer.link == LinkState::Connected);
+    app.ids(2);
+
+    fs::remove_file(&file).expect("remove");
+    fs::create_dir(&file).expect("a folder");
+    // The other connection takes the name that this one had.
+    let connections = json!([
+        connection("work", OTHER_ORIGIN, true),
+        connection("office", ORIGIN, true)
+    ]);
+    app.edit(&connections);
+    let no_id = LinkState::NoId { file: file.clone() };
+    app.wait("the problem", |computer| computer.link == no_id);
+
+    let start = |app: App| {
+        let started = app.ids(2).len();
+        let store = Some(app.store.clone());
+        let launch = Launch {
+            connections: connections.clone(),
+            store,
+            ..Launch::default()
+        };
+        let app = App::launch(app.quit(), launch);
+        let mut again = app.ids(started + 2).split_off(started);
+        again.sort();
+        (app, again)
+    };
+    let link = |token: &str, id: &str| (token.to_owned(), id.to_owned());
+    fs::remove_dir(&file).expect("remove");
+    fs::write(&file, before).expect("write");
+    let (app, started) = start(app);
+    assert_eq!(started, [link("tok-twin", &old), link("tok-work", RENEWED)]);
+    assert_eq!(saved_ids(&file)["office"], RENEWED);
+
+    fs::write(&file, json!({ "office": LATER }).to_string()).expect("write");
+    let (_app, started) = start(app);
+    assert_eq!(started, [link("tok-twin", &old), link("tok-work", LATER)]);
+}
+
 /// Catches an app that takes another ID when it can't read its own, which adds a removed computer
 /// again, and one that doesn't recover once the file is back.
 #[test]
