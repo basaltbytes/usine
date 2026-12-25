@@ -1,6 +1,7 @@
 import type { AgentSessionId } from "@usine/core/agent/session";
 import { Effect, Option, Schema } from "effect";
 import { type SessionOperation, SessionOperationError } from "../../runtime.ts";
+import type { ContentRefusal } from "../refusal.ts";
 import type { BridgeClient } from "./bridge/client.ts";
 import { BridgeAnswer, type OpenCodeMethod, OpenCodePath } from "./bridge/lines.ts";
 import { ApiError, DeliveredMessage, Inbox, SessionMessages } from "./codec.ts";
@@ -49,12 +50,15 @@ export interface OpenCodeApi {
 }
 
 /**
- * Returns OpenCode's message if `error` reports that OpenCode refused the content of a request, with
+ * Returns OpenCode's refusal if `error` reports that OpenCode refused the content of a request, with
  * status 400 or 422, or `None` for another status and for a transport failure.
  */
-export const refusedContent = ({ cause }: SessionOperationError): Option.Option<string> =>
+export const refusedContent = ({ cause }: SessionOperationError): Option.Option<ContentRefusal> =>
   Schema.is(BridgeAnswer)(cause) && (cause.status === 400 || cause.status === 422)
-    ? Option.map(Schema.decodeUnknownOption(ApiError)(cause.body), ({ message }) => message)
+    ? Option.map(Schema.decodeUnknownOption(ApiError)(cause.body), ({ message }) => ({
+        code: cause.status,
+        message,
+      }))
     : Option.none();
 
 /** Returns the API of the bridge that `client` talks to, with errors naming `sessionId`. */

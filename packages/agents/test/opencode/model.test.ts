@@ -44,6 +44,7 @@ import {
   type SessionOperationError,
   toAttemptFailure,
 } from "../../src/runtime.ts";
+import { observeWarnings } from "../logs.ts";
 import { childRequest, scriptedBackend, scriptedServer } from "./scripted-bridge.ts";
 
 const encoder = new TextEncoder();
@@ -381,6 +382,9 @@ describe("OpenCode model check", () => {
     { status: 429, body: { message: "Too many requests" } },
     { status: 500, body: { message: "Internal error" } },
     { status: 400, body: null },
+    { status: 400, body: { message: "  \n" } },
+    { status: 400, body: { message: "Incorrect API key provided: invalid_api_key" } },
+    { status: 422, body: { message: "Unauthorized" } },
   ])("keeps a session that OpenCode answers with $status and $body retryable", (answer) =>
     Effect.gen(function* () {
       const server = yield* listingServer([listed], answer);
@@ -390,6 +394,31 @@ describe("OpenCode model check", () => {
       assert.strictEqual(toAttemptFailure(error)._tag, "InfraFailure");
     }).pipe(Effect.scoped),
   );
+
+  it.effect("warns about a refused session without the other data of OpenCode's answer", () => {
+    const observed = observeWarnings();
+    return Effect.gen(function* () {
+      const message = "Unsupported effort persistent";
+      const server = yield* listingServer([listed], {
+        status: 400,
+        body: { message, details: "unrelated-payload" },
+      });
+      yield* Effect.flatMap(ChildBackend, (backend) => backend.launch(childRequest)).pipe(
+        Effect.provide(scriptedBackend(server.layer)),
+        Effect.flip,
+        observed.record,
+      );
+      assert.deepStrictEqual(observed.messages(), [
+        [
+          "The harness refused the session's request; a retry can't change it",
+          { sessionId: childRequest.session.id, operation: "launch", code: 400, message },
+        ],
+      ]);
+      const events = observed.spanEvents();
+      assert.include(events, message);
+      assert.notInclude(events, "unrelated-payload");
+    }).pipe(Effect.scoped);
+  });
 
   it.effect.each(["persistent", "off"])(
     "creates a session with the effort %s as its variant",

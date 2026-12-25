@@ -1,10 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { continuationPlan } from "@usine/agents/continuation";
 import {
-  type AgentSessionError,
-  ChildBackend,
   type ChildRequest,
-  ChildSessionJournal,
   SessionInterruptedError,
   SessionOperationError,
 } from "@usine/agents/runtime";
@@ -19,17 +16,18 @@ import type { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { GatewayCredentialKind, MachineId, WorkerName } from "@usine/core/worker";
 import { SqliteClient } from "@effect/sql-sqlite-node";
-import { Clock, Context, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
+import { Clock, Effect, Exit, Fiber, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { AttemptRequest } from "../src/attempt-runtime.ts";
 import { REPLACEMENT_ASSIGNMENT } from "../src/coordinator/rules.ts";
 import { SavedChild } from "../src/coordinator/delegation/child.ts";
 import { AttemptJournal, SessionSaved } from "../src/coordinator/journal.ts";
-import { type StubChild, stubChildBackendLayer, type StubChildren } from "../src/testing.ts";
+import type { StubChild } from "../src/testing.ts";
 import {
   coordinated,
   coordinator,
   coordinatorOver,
+  launchingAfter,
   nativeSession,
   orchestrator,
   receipts,
@@ -48,31 +46,6 @@ import {
   temporaryDatabase,
   trace,
 } from "./support.ts";
-
-/** Stub children whose launch runs `before` first, with the delegation's session journal. */
-const launchingAfter = (
-  before: (
-    child: ChildRequest,
-    journal: ChildSessionJournal["Service"],
-  ) => Effect.Effect<void, AgentSessionError>,
-  stop: (child: ChildRequest) => Effect.Effect<void, SessionOperationError> = () => Effect.void,
-) =>
-  Layer.effectContext(
-    Effect.gen(function* () {
-      const services = yield* Effect.context<ChildBackend | StubChildren>();
-      const backend = Context.get(services, ChildBackend);
-      return Context.add(services, ChildBackend, {
-        ...backend,
-        launch: (child) =>
-          Effect.gen(function* () {
-            const journal = yield* ChildSessionJournal;
-            yield* before(child, journal);
-            return yield* backend.launch(child);
-          }),
-        stop: (child) => backend.stop(child).pipe(Effect.andThen(stop(child))),
-      });
-    }),
-  ).pipe(Layer.provide(stubChildBackendLayer));
 
 /**
  * Rewrites the saved conversation of the Attempt's first delegation, as a different version stores

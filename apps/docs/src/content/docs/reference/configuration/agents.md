@@ -32,13 +32,13 @@ usine passes `effort` and `decision.effort` to the harness as written, without a
 
 usine gives one value a meaning: `off` turns thinking off for Claude Code.
 
-If the harness refuses the value, the attempt fails with the harness's own message. A harness can also ignore a value that it doesn't know and use another level without an error.
+If the harness refuses `effort`, the attempt fails with the harness's own message. If it refuses `decision.effort`, the coordinator logs the message and completes the attempt with the child's report. A harness can also ignore a value that it doesn't know and use another level without an error.
 
 ## Coordinator
 
 Every attempt runs on the event-driven coordinator with no parent session or extra model credential. It starts a child session with the rendered prompt, forwards operator messages to the active child, and converts the child's report into the attempt outcome. The [child-session budget](/reference/configuration/settings/#instance-settings) (`settings.max_children`) caps total child sessions per attempt.
 
-If you configure `decision`, the coordinator invokes a single completion on the agent's harness and worker credential whenever a child report has no reserved or outcome marker, deciding whether to complete the attempt, start a follow-up child within budget, report a question/blocker/failure, or retry. Decision completions count toward attempt token usage and time out after 10 minutes (falling back to completing with the report).
+If you configure `decision`, the coordinator invokes a single completion on the agent's harness and worker credential whenever a child report has no reserved or outcome marker, deciding whether to complete the attempt, start a follow-up child within budget, report a question/blocker/failure, or retry. Decision completions count toward attempt token usage and time out after 10 minutes. If a completion fails or times out, the coordinator logs the reason and completes the attempt with the report.
 
 ```yaml
 ---

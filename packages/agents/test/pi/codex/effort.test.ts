@@ -11,6 +11,7 @@ import { codexChildLayer, codexRuntime } from "../../../src/harness/codex/codex.
 import { codexCompletion } from "../../../src/harness/codex/completion.ts";
 import { taskTurn } from "../../../src/harness/user-turn.ts";
 import { ChildBackend, ChildSessionJournal, toAttemptFailure } from "../../../src/runtime.ts";
+import { observeWarnings } from "../../logs.ts";
 import { isJsonObject } from "../../replay/transcript.ts";
 import {
   completionSpec,
@@ -140,12 +141,27 @@ const refusedTurns = (turnError: Option.Option<Schema.Json>) =>
     return { session, completion };
   });
 
-it.effect.each([-32602, -32600])(
-  "fails with Codex's own message when it refuses a turn with JSON-RPC error %i",
-  (code) =>
+const badRequest = "unexpected status 400 Bad Request: Unsupported effort persistent";
+
+it.effect.each<{ readonly code: number; readonly message: string; readonly data?: Schema.Json }>([
+  { code: -32602, message: "Unsupported effort persistent" },
+  { code: -32600, message: "Unsupported effort persistent" },
+  { code: -32602, message: badRequest },
+  { code: -32602, message: "HTTP 422: Unsupported effort persistent" },
+  { code: -32602, message: "Unsupported effort persistent", data: { codexErrorInfo: null } },
+  { code: -32602, message: badRequest, data: { codexErrorInfo: "badRequest" } },
+  { code: -32602, message: "Unsupported effort persistent", data: { codexErrorInfo: "other" } },
+  {
+    code: -32602,
+    message: "Unsupported effort persistent",
+    data: { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 400 } } },
+  },
+])(
+  "fails with Codex's own message when it refuses a turn with $code, $message, and $data",
+  (refusal) =>
     Effect.gen(function* () {
-      const message = "Unsupported effort persistent";
-      const { session, completion } = yield* refusedTurns(Option.some({ code, message }));
+      const { message } = refusal;
+      const { session, completion } = yield* refusedTurns(Option.some({ ...refusal }));
       assert(session._tag === "HarnessRefusedError");
       assert.deepStrictEqual(toAttemptFailure(session), AgentFailure.make({ message }));
       assert.strictEqual(
@@ -166,6 +182,30 @@ it.effect.each<[string, Option.Option<Schema.Json>]>([
     "a refused credential",
     Option.some({ code: -32600, message: "unexpected status 401 Unauthorized" }),
   ],
+  ["a credential refused without a status", Option.some({ code: -32602, message: "Unauthorized" })],
+  [
+    "an invalid API key without a status",
+    Option.some({ code: -32602, message: "Incorrect API key provided: invalid_api_key" }),
+  ],
+  [
+    "an invalid API key with status 400",
+    Option.some({ code: -32602, message: "HTTP 400 Bad Request: invalid_api_key" }),
+  ],
+  ...["rateLimitExceeded", "usageLimitExceeded", "serverOverloaded"].map(
+    (codexErrorInfo): [string, Option.Option<Schema.Json>] => [
+      `the error code ${codexErrorInfo}`,
+      Option.some({ code: -32602, message: "Please try later", data: { codexErrorInfo } }),
+    ],
+  ),
+  [
+    "a lost provider connection",
+    Option.some({
+      code: -32602,
+      message: "Connection failed",
+      data: { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: null } } },
+    }),
+  ],
+  ["a blank message", Option.some({ code: -32602, message: "  \n" })],
   [
     "an unavailable provider",
     Option.some({ code: -32602, message: "unexpected status 503 Service Unavailable" }),
@@ -185,3 +225,24 @@ it.effect.each<[string, Option.Option<Schema.Json>]>([
     assert.strictEqual(completion.reason._tag, "SessionOperationError");
   }),
 );
+
+it.effect("warns about a refused turn without the other data of Codex's error", () => {
+  const observed = observeWarnings();
+  return Effect.gen(function* () {
+    const message = "Unsupported effort persistent";
+    yield* refusedTurns(
+      Option.some({ code: -32602, message, data: { details: "unrelated-payload" } }),
+    ).pipe(observed.record);
+    // The completion then logs its own failure.
+    assert.deepStrictEqual(
+      observed.messages().slice(0, 2),
+      ["codex-child-1", "codex-completion-1"].map((sessionId) => [
+        "The harness refused the session's request; a retry can't change it",
+        { sessionId, operation: "stream", code: -32602, message },
+      ]),
+    );
+    const events = observed.spanEvents();
+    assert.include(events, message);
+    assert.notInclude(events, "unrelated-payload");
+  });
+});
