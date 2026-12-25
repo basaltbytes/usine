@@ -161,4 +161,33 @@ mod tests {
         let note = std::fs::read_to_string(&file).expect("the note");
         assert_eq!(note, r#"{"id":"slow"}"#);
     }
+
+    /// Catches an entry that writes its note over and over, also after the app has taken it.
+    #[test]
+    fn an_entry_leaves_one_note_however_long_it_blocks() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let file = folder.path().join("blocked.json");
+        let watchdog = Watchdog::with_limit(file.clone(), Duration::from_millis(50));
+        let take_note = || {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                // The app replaces the file at once, so it is whole when it is there.
+                if let Ok(note) = std::fs::read_to_string(&file) {
+                    std::fs::remove_file(&file).expect("the note goes");
+                    return note;
+                }
+                assert!(Instant::now() < deadline, "no note in time");
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let entered = watchdog.enter("slow");
+        assert_eq!(take_note(), r#"{"id":"slow"}"#);
+        thread::sleep(Duration::from_millis(300));
+        assert!(!file.exists(), "the same entry left a second note");
+        drop(entered);
+
+        let entered = watchdog.enter("slower");
+        assert_eq!(take_note(), r#"{"id":"slower"}"#);
+        drop(entered);
+    }
 }

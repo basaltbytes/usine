@@ -21,6 +21,9 @@ const QUIET: Duration = Duration::from_millis(100);
 /// How long the app waits for that. A build in a plugin's folder can go on writing.
 const LONGEST_WAIT: Duration = Duration::from_millis(600);
 
+/// Returns every script in the folders, by ID.
+pub(super) type Read = dyn Fn(&ScriptFolders) -> BTreeMap<String, ScriptFiles> + Send + Sync;
+
 /// Reads the scripts in the background until it is dropped.
 pub(crate) struct PluginReader {
     reload: mpsc::UnboundedSender<Option<String>>,
@@ -28,8 +31,17 @@ pub(crate) struct PluginReader {
 
 impl PluginReader {
     pub(crate) fn start(folders: ScriptFolders, sink: Arc<dyn EventSink>) -> Self {
+        Self::start_with(folders, sink, Arc::new(ScriptFolders::read))
+    }
+
+    /// Reads the folders with `read`.
+    pub(super) fn start_with(
+        folders: ScriptFolders,
+        sink: Arc<dyn EventSink>,
+        read: Arc<Read>,
+    ) -> Self {
         let (reload, requests) = mpsc::unbounded_channel();
-        tokio::spawn(run(folders, sink, requests));
+        tokio::spawn(run(folders, sink, requests, read));
         Self { reload }
     }
 
@@ -53,6 +65,7 @@ async fn run(
     folders: ScriptFolders,
     sink: Arc<dyn EventSink>,
     mut requests: mpsc::UnboundedReceiver<Option<String>>,
+    read: Arc<Read>,
 ) {
     // Without the folder, the app would miss the first `init.js`.
     if let Err(error) = tokio::fs::create_dir_all(&folders.config).await {
@@ -65,8 +78,8 @@ async fn run(
     loop {
         // Before the read, so that a change during it isn't missed.
         watches.follow(&folders);
-        let to_read = folders.clone();
-        match tokio::task::spawn_blocking(move || to_read.read()).await {
+        let (to_read, read) = (folders.clone(), Arc::clone(&read));
+        match tokio::task::spawn_blocking(move || read(&to_read)).await {
             Ok(found) => {
                 send(&mut known, found, &cause, sink.as_ref());
             }

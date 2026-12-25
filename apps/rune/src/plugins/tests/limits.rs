@@ -68,6 +68,36 @@ fn a_second_stop_counts_only_within_five_minutes() {
     assert_eq!(status(&rt, "user"), Status::Error);
 }
 
+/// Catches a failed save that has the app forget the last stop, so that the same command stops the
+/// script again and again.
+#[test]
+fn a_save_that_fails_does_not_forget_a_stop() {
+    let fails_to_start = "throw new Error('not yet');";
+    for broken in ["const = 1;", fails_to_start] {
+        let (mut rt, _sent) = mount(vec![busy(1_000)], &[]);
+        press(&mut rt, 'U');
+        wait(&mut rt, 2.4);
+        assert_eq!(entry_count(&rt), 1);
+        save(&mut rt, user_script(broken));
+        assert_eq!(entry_count(&rt), 1, "the version that ran goes on");
+        press(&mut rt, 'U');
+        wait(&mut rt, 2.4);
+        assert_eq!(entry_count(&rt), 0, "{broken}");
+
+        // A version that starts has no stops yet.
+        save(&mut rt, busy(1_001));
+        press(&mut rt, 'U');
+        wait(&mut rt, 2.4);
+        assert_eq!(entry_count(&rt), 1);
+    }
+}
+
+/// How many scripts run.
+fn entry_count(rt: &Runtime<AppState>) -> usize {
+    let scripts = rt.state.desktop_plugins.scripts.iter();
+    scripts.filter(|script| script.running().is_some()).count()
+}
+
 /// Catches timers that all come due in the first frame, because the script's clock starts at zero.
 #[test]
 fn a_timer_waits_from_the_start_of_its_script() {
@@ -138,6 +168,43 @@ try {{ for (; at < 1000; at += 1) {adds}; }} catch (error) {{ console.log(at, er
         let expected = format!("100 A script has at most 100 {what}");
         assert_eq!(log(&rt, "user"), [expected]);
     }
+}
+
+/// Catches a key of a command that goes past the limit for keys, and a command that is lost when
+/// its new version doesn't fit.
+#[test]
+fn the_keys_of_commands_count_as_keys() {
+    let run = |adds: &str| {
+        let init = format!(
+            r#"import {{ addCommand, bindKey }} from "@usine/desktop/init";
+const chords = ["mod", "alt", "shift+alt", "mod+alt"].flatMap((held) =>
+  Array.from("abcdefghijklmnopqrstuvwxy", (key) => `${{held}}+${{key}}`));
+const command = (id, key, says = id) =>
+  addCommand({{ id, title: "A", key, run: () => console.log(`${{says}} ran`) }});
+const attempt = (add) => {{ try {{ add(); }} catch (error) {{ console.log(error.message); }} }};
+{adds}"#
+        );
+        let (mut rt, _sent) = mount(vec![user_script(&init)], &[]);
+        press(&mut rt, 'Y');
+        log(&rt, "user")
+    };
+    let full = "A script has at most 100 keys";
+    let bound_first = r#"for (const chord of chords) bindKey(chord, null);
+attempt(() => command("extra", "mod+shift+y"));
+command("keyless");"#;
+    assert_eq!(run(bound_first), [full]);
+
+    // The new key takes the place of the old one, and a command that had none keeps its handler.
+    let commands_first = r#"chords.slice(1).forEach((chord, at) => command(`c${at}`, chord));
+bindKey(chords[0], null);
+attempt(() => bindKey("mod+shift+y", null));
+attempt(() => command("c0", "mod+shift+y", "replaced"));"#;
+    // The command `c99` would be the 100th, so there is room for it.
+    let had_none = format!(
+        "{commands_first}\ncommand(\"c99\");\nattempt(() => command(\"c99\", \"mod+shift+y\"));"
+    );
+    assert_eq!(run(commands_first), [full, "replaced ran"]);
+    assert_eq!(run(&had_none), [full, full, "replaced ran"]);
 }
 
 #[derive(Default)]

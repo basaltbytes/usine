@@ -49,6 +49,12 @@ pub(super) fn notice(text: &str) -> String {
     one_line(text, MAX_NOTICE)
 }
 
+/// What **Desktop plugins** says about a script that fails, with its place. A script, a manifest,
+/// or a path can supply any part of it.
+pub(super) fn cut_problem(text: &str) -> String {
+    one_line(text, MAX_PROBLEM)
+}
+
 /// The error with its place in the script, such as `init.js:12: total is not defined`.
 pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
     if let Some(limit) = Limit::of(error.kind) {
@@ -73,14 +79,14 @@ pub(super) fn describe(error: &ScriptError, code: &ScriptCode) -> String {
     let in_trace = frames
         .filter_map(frame)
         .find(|(file, _)| code.files().contains_key(*file));
-    let message = one_line(&plain(message), MAX_PROBLEM);
-    match in_trace.or(file.zip(line)) {
+    let message = plain(message);
+    cut_problem(&match in_trace.or(file.zip(line)) {
         Some((file, line)) => format!("{file}:{line}: {message}"),
         None => match file {
             Some(file) => format!("{file}: {message}"),
             None => message,
         },
-    }
+    })
 }
 
 /// The file and the line of `total (init.js:12:3)`.

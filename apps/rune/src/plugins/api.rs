@@ -27,19 +27,14 @@ pub(super) const TOO_MANY_REQUESTS: &str =
 
 /// What a script asks of the app. The host serves it once the script has returned.
 pub(super) enum Request {
-    Run {
-        call: CommandCall,
-        done: Completer,
-    },
-    Toast {
-        text: String,
-        tone: String,
-    },
-    /// A command of the script threw, at once or in its promise.
-    Failed {
-        id: String,
-        message: String,
-    },
+    Run { call: CommandCall, done: Completer },
+    Toast { text: String, tone: String },
+}
+
+/// A command of the script that threw, at once or in its promise.
+pub(super) struct Failure {
+    pub command: String,
+    pub message: String,
 }
 
 /// What `commands.run` resolves to: whether the command ran, or why not.
@@ -67,6 +62,9 @@ struct Copy {
 pub(super) struct Shared {
     snapshots: Rc<Snapshots>,
     requests: RefCell<Vec<Request>>,
+    /// Each run of a command adds one at the most, so these need no limit. They don't wait among
+    /// `requests`, which can be full.
+    failures: RefCell<Vec<Failure>>,
     /// Whether the script asked for more than [`MAX_REQUESTS`] since the host last looked.
     pub asked_too_much: Cell<bool>,
     /// Whether `init.js` added or removed something since the host last looked.
@@ -93,6 +91,7 @@ impl Shared {
         Self {
             snapshots,
             requests: RefCell::default(),
+            failures: RefCell::default(),
             asked_too_much: Cell::default(),
             changed: Cell::default(),
             listeners: Default::default(),
@@ -123,6 +122,10 @@ impl Shared {
 
     pub fn take_requests(&self) -> Vec<Request> {
         self.requests.take()
+    }
+
+    pub fn take_failures(&self) -> Vec<Failure> {
+        self.failures.take()
     }
 
     /// Notes what the script reads until [`Self::end_reading`].
@@ -247,10 +250,10 @@ fn functions(host: &mut Host<'_>, shared: &Rc<Shared>, is_users: bool) -> JsResu
         });
         Ok(Val::UNDEFINED)
     });
-    let queue = Rc::clone(shared);
+    let failures = Rc::clone(shared);
     let failed = ctx.new_local_fn("failed", move |ctx, args| {
-        queue.ask(Request::Failed {
-            id: text(ctx, args.get(0)),
+        failures.failures.borrow_mut().push(Failure {
+            command: text(ctx, args.get(0)),
             message: ctx.format_val(args.get(1)),
         });
         Ok(Val::UNDEFINED)

@@ -16,6 +16,7 @@ mod requests;
 mod snapshots;
 #[cfg(test)]
 mod tests;
+pub mod trial;
 mod version;
 mod watchdog;
 
@@ -33,6 +34,7 @@ use usine_rune_core::plugins::{Refusal, ScriptFiles, is_app_area};
 use crate::state::Route;
 
 use engine::{Built, Compiler, Engine, Job, Running};
+use faults::cut_problem;
 use snapshots::Snapshots;
 use version::Accepted;
 use watchdog::Watchdog;
@@ -281,7 +283,7 @@ impl HostedScript {
 
     /// Why the script doesn't work as it should.
     pub(crate) fn problem(&self) -> Option<String> {
-        match &self.state {
+        let problem = match &self.state {
             ScriptState::Refused(refusal) => Some(refusal.words(self.name())),
             ScriptState::Stopped(stop) => Some(stop.error.clone()),
             ScriptState::Running(running) => {
@@ -291,7 +293,8 @@ impl HostedScript {
                 problem.cloned().or(undrawn)
             }
             ScriptState::Off | ScriptState::Waiting(_) | ScriptState::Starting => None,
-        }
+        };
+        problem.map(|problem| cut_problem(&problem))
     }
 
     pub(crate) fn log(&self) -> Vec<ScriptLine> {

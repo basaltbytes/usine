@@ -6,7 +6,7 @@ use rune::Tx;
 use rune_psychoscript::LogLevel;
 use tracing::warn;
 
-use super::api::{Request, TOO_MANY_REQUESTS, answer};
+use super::api::{Failure, Request, TOO_MANY_REQUESTS, answer};
 use super::draw;
 use super::engine::{Cause, Engine, TIME_LIMIT};
 use super::faults::{Limit, describe, log_line, notice};
@@ -35,6 +35,10 @@ impl AppState {
             ScriptState::Running(running) => running.engine.clone(),
             ScriptState::Waiting(_) | ScriptState::Starting => {
                 if script.wanted.len() >= MAX_RUNS {
+                    let reason = format!(
+                        "{id}.{command} can't run: {MAX_RUNS} commands wait for the script to start"
+                    );
+                    self.note_refusal(id, &reason);
                     return false;
                 }
                 script.wanted.push(command.to_owned());
@@ -82,6 +86,11 @@ impl AppState {
             if engine.shared().asked_too_much.take() {
                 self.note_refusal(id, TOO_MANY_REQUESTS);
             }
+            // Before the requests, because one of those can stop the script.
+            for Failure { command, message } in engine.shared().take_failures() {
+                served = true;
+                self.script_command_failed(id, &command, message, tx);
+            }
             let requests = engine.shared().take_requests();
             if requests.is_empty() {
                 return served;
@@ -97,12 +106,6 @@ impl AppState {
                         done.complete(answer(refusal));
                     }
                     Request::Toast { text, tone } => self.toast_for_script(id, &text, &tone, tx),
-                    Request::Failed {
-                        id: command,
-                        message,
-                    } => {
-                        self.script_command_failed(id, &command, message, tx);
-                    }
                 }
             }
         }

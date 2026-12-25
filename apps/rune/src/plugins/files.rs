@@ -138,7 +138,6 @@ impl AppState {
             Ok(version) => {
                 let version = Rc::clone(version);
                 script.not_reloaded = None;
-                script.stops.clear();
                 // A plugin starts when it is needed.
                 let idle = matches!(
                     script.state,
@@ -221,6 +220,10 @@ impl AppState {
             Ok(started) => started,
             Err(error) => return self.script_not_started(id, &job, &error, tx),
         };
+        if job.cause != Cause::Again {
+            // The stops were those of the version that this one replaces.
+            script.stops.clear();
+        }
         let reloaded = script.running().is_some();
         info!(plugin = %id, reloaded, cause = ?job.cause, "Script started");
         script.last = Some(Rc::clone(&job.version));

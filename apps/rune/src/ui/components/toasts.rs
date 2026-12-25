@@ -52,7 +52,9 @@ fn toast_stack(state: &AppState, width: f32, bottom: f32, theme: &UsineTheme) ->
         };
         let content = toast_surface(
             &toast.title,
-            icon(glyph, 16.0).color(theme.colors.tone(toast.tone)),
+            icon(glyph, 16.0)
+                .key(glyph.name)
+                .color(theme.colors.tone(toast.tone)),
             move |s| s.dismiss_toast(id),
             width,
             &theme.kit,

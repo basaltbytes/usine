@@ -5,7 +5,6 @@
 pub mod blocked;
 mod discover;
 mod manifest;
-mod nesting;
 mod script;
 mod starter;
 #[cfg(test)]

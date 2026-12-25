@@ -8,7 +8,6 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use super::nesting::is_too_deep;
 use super::script::{MANIFEST, PLUGIN_ENTRIES, Place, PluginSource, RawScript, USER_ENTRIES};
 use super::{ScriptFiles, USER};
 
@@ -200,9 +199,6 @@ impl FolderReader {
             return Err("The script files are larger than 4 MiB together".to_owned());
         }
         let text = String::from_utf8(text).map_err(|_| format!("{path} isn't UTF-8 text"))?;
-        if !path.ends_with(".json") && is_too_deep(&text) {
-            return Err(format!("{path} nests its code too deeply"));
-        }
         self.files.insert(path, text);
         Ok(())
     }

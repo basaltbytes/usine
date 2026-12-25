@@ -14,7 +14,7 @@ use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
 use usine_rune::state::{AppState, scenes};
-use usine_rune::ui;
+use usine_rune::{trial, ui};
 use usine_rune_core::auth_flow::DESKTOP_URL_SCHEME;
 use usine_rune_core::commands::{AppCommand, BackendEvent, EventSink};
 use usine_rune_core::config::{
@@ -237,9 +237,14 @@ fn setup_app_state(state: &mut AppState, waker: Waker) {
 fn main() -> ExitCode {
     init_tracing();
 
+    // A trial needs nothing of what follows.
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(ended) = trial::run_trial(&raw_args) {
+        return ended;
+    }
+
     // Check `--smoke-test` directly from raw args so headless live E2E smoke runs never touch
     // Rune's windowing/GPU layer or consume Rune tooling flags.
-    let raw_args: Vec<String> = std::env::args().skip(1).collect();
     if raw_args.iter().any(|arg| arg == "--smoke-test") {
         let options = match LaunchOptions::parse_args(&raw_args) {
             Ok(opts) => opts,

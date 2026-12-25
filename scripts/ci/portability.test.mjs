@@ -92,6 +92,10 @@ test("a pull request that changes the desktop app's dependencies builds it on ma
   const toolchain = ({ steps }) =>
     steps.find(({ uses }) => uses?.startsWith("dtolnay/rust-toolchain@")).with.toolchain;
   assert.equal(toolchain(job), toolchain(workflow.jobs.rune));
+  const commands = job.steps.flatMap(({ run }) => run ?? []);
+  assert.deepEqual(commands, [
+    "cargo build --locked --manifest-path apps/rune/Cargo.toml -p usine-rune",
+  ]);
 });
 
 test("macOS runs the shell-out suites on matching pull requests and nightly on main", () => {

@@ -17,6 +17,7 @@ use super::api::{self, Calls, Reading, Shared};
 use super::draw::Drawn;
 use super::faults::{Limit, log_line};
 use super::snapshots::{Snapshots, View};
+use super::trial::try_script;
 use super::version::{Accepted, UnknownFields};
 use super::watchdog::{Entered, Watchdog};
 
@@ -48,16 +49,25 @@ pub(super) enum Cause {
 #[derive(Clone)]
 pub(super) enum Compiler {
     /// Beside the window's thread, so that the window goes on.
-    Beside(Rc<dyn Fn(Work) -> io::Result<()>>),
+    Beside {
+        spawn: Rc<dyn Fn(Work) -> io::Result<()>>,
+        trial: Trial,
+    },
     /// Within the frame, for a scene, which has only one.
     InFrame,
 }
 
 pub(super) type Work = Box<dyn FnOnce() + Send>;
 
+/// Says why code would end the process that compiles it.
+pub(super) type Trial = fn(&ScriptCode) -> Result<(), String>;
+
 impl Default for Compiler {
     fn default() -> Self {
-        Self::Beside(Rc::new(|work| rune::task::spawn("compile-script", work)))
+        Self::Beside {
+            spawn: Rc::new(|work| rune::task::spawn("compile-script", work)),
+            trial: try_script,
+        }
     }
 }
 
@@ -94,9 +104,14 @@ impl Job {
         };
         match compiler {
             Compiler::InFrame => finish(compile(self.version.code())),
-            Compiler::Beside(spawn) => {
+            Compiler::Beside { spawn, trial } => {
                 let (script, compiled) = (Arc::clone(self.version.script()), finish.clone());
-                let work = move || compiled(compile(script.code()));
+                let trial = *trial;
+                let work = move || {
+                    let refused = |problem| ScriptError::new(ErrorKind::Syntax, problem);
+                    let tried = trial(script.code()).map_err(refused);
+                    compiled(tried.and_then(|()| compile(script.code())));
+                };
                 if let Err(error) = spawn(Box::new(work)) {
                     let problem = format!("The script can't be compiled now: {error}");
                     finish(Err(ScriptError::new(ErrorKind::Missing, problem)));

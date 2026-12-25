@@ -181,6 +181,7 @@ return (host) => {
       const chord = key === undefined || key === null ? null : check("chord", key);
       const old = commands.get(id);
       if (!old) roomFor(commands.size, "commands");
+      if (chord !== null && !old?.binding) roomFor(keys.length, "keys");
       if (old) without(keys, old.binding);
       const added = { id, title, run: () => command.run(), binding: null };
       if (chord !== null) {
@@ -295,7 +296,13 @@ return (host) => {
       keys: keys.map(({ chord, command }) => ({ chord, command })),
     }),
     run(id) {
-      const failed = (error) => host.failed(id, error);
+      // What a script returns can call this again and again.
+      let told = false;
+      const failed = (error) => {
+        if (told) return;
+        told = true;
+        host.failed(id, error);
+      };
       try {
         const result = commands.get(id)?.run();
         if (result && typeof result.then === "function") result.then(undefined, failed);

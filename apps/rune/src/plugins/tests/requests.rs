@@ -2,9 +2,13 @@
 
 use std::sync::Mutex;
 
+use usine_rune_core::api::types::NeedView;
+
+use super::versions::{compile, mount_held};
 use super::*;
 use crate::commands::Command;
 use crate::slots::Tone;
+use crate::theme::icons;
 
 /// Catches a request that is lost because a later entry of the script never returns.
 #[test]
@@ -111,6 +115,94 @@ fn a_handler_asks_for_a_few_things_at_a_time() {
     assert_eq!(count(&lines, refusal), 1, "{lines:?}");
 }
 
+/// Catches a command whose error nobody reads, because what it asked for before fills the queue.
+#[test]
+fn a_command_that_fails_after_it_filled_the_queue_says_why() {
+    let asks = r#"for (let at = 0; at < 32; at += 1) commands.run("worker.open");"#;
+    let fails = r#"throw new Error("failed after queue filled");"#;
+    for open in [
+        format!("() => {{ {asks} {fails} }}"),
+        format!("async () => {{ {asks} {fails} }}"),
+        format!("async () => {{ await null; {asks} {fails} }}"),
+    ] {
+        let (mut rt, _sent) = mount(vec![two_commands(&open, "() => {}")], &[]);
+        press(&mut rt, 'U');
+        frame(&mut rt);
+        let toast = "Open failed: init.js:2: failed after queue filled";
+        assert!(rt.state.has_error_toast(toast), "{open}");
+        let lines = log(&rt, "builds");
+        let logged = lines.iter().any(|line| line.contains("after queue filled"));
+        assert!(logged, "{lines:?}");
+    }
+}
+
+/// Catches a command that fails more than once, and fills the window and the log.
+#[test]
+fn one_run_of_a_command_fails_once() {
+    let open = r#"() => ({ then: (_, failed) => {
+      for (let at = 0; at < 100; at += 1) failed(new Error("again"));
+    } })"#;
+    let (mut rt, _sent) = mount(vec![two_commands(open, "() => {}")], &[]);
+    press(&mut rt, 'U');
+    let lines = log(&rt, "builds");
+    let failures = lines.iter().filter(|line| line.contains("again")).count();
+    assert_eq!(failures, 1, "{lines:?}");
+}
+
+/// Catches commands that pile up while a script starts, and one that is left out without a word.
+#[test]
+fn a_script_that_starts_has_a_few_commands_wait() {
+    let builds = two_commands(r#"() => console.log("ran")"#, "() => {}");
+    let (log, written) = traced(|| {
+        let ((mut rt, _sent), held) = mount_held(vec![builds]);
+        for at in 1..=33 {
+            let mut ran = false;
+            rt.update(|state, tx| ran = state.run_command("builds.open", tx));
+            assert_eq!(ran, at <= 32, "{at}");
+        }
+        compile(&held);
+        for _ in 0..3 {
+            frame(&mut rt);
+        }
+        log(&rt, "builds")
+    });
+    assert_eq!(count(&log, "ran"), 32, "{log:?}");
+    let refusal = "builds.open can't run: 32 commands wait for the script to start";
+    assert_eq!(count(&log, refusal), 1, "{log:?}");
+    let mut traced = written.lines().filter(|line| line.contains(refusal));
+    let line = traced.next().expect("a trace");
+    assert!(line.contains("plugin=builds"), "{line}");
+}
+
+/// Catches a script that can run no more commands after a frame in which it ran too many.
+#[test]
+fn a_script_can_run_commands_again_in_the_next_frame() {
+    let open = r#"() => { for (let at = 0; at < 32; at += 1) commands.run("builds.more"); }"#;
+    let more = r#"() => console.log("ran")"#;
+    let (mut rt, _sent) = mount(vec![two_commands(open, more)], &[]);
+    for presses in 1..=2 {
+        press(&mut rt, 'U');
+        assert_eq!(count(&log(&rt, "builds"), "ran"), presses * 32);
+    }
+}
+
+/// Catches a script that still acts after it was turned off, with what it asked for before.
+#[test]
+fn a_script_that_turns_itself_off_does_nothing_more() {
+    let init = r#"import { addCommand } from "@usine/desktop/init";
+import { commands, toast } from "@usine/desktop";
+addCommand({ id: "off", title: "Off", key: "mod+shift+u", run: () => {
+  toast("Before");
+  commands.run("desktop-plugins.toggle", "user");
+  toast("After");
+} });"#;
+    let (mut rt, _sent) = mount(vec![user_script(init)], &[]);
+    press(&mut rt, 'U');
+    assert_eq!(status(&rt, "user"), Status::Off);
+    assert!(rt.state.has_toast("init.js: Before"));
+    assert!(!rt.state.has_toast("init.js: After"));
+}
+
 /// Catches a toast that is taller than the window, and an error that takes seconds to lay out.
 #[test]
 fn what_a_script_says_is_cut() {
@@ -133,8 +225,41 @@ addCommand({ id: "a", title: "Long ".repeat(100000), key: "mod+shift+u",
         let length = title.chars().count();
         assert!((190..=200).contains(&length), "{start}: {length}");
     }
-    let problem = problem(&rt, "user").expect("problem");
-    assert!(problem.chars().count() < 600, "{}", problem.len());
+    let commands = rt.state.desktop_plugins.commands_of("user");
+    assert_eq!(commands[0].1.chars().count(), 100);
+}
+
+/// Catches an error in **Desktop plugins** that takes seconds to lay out, whatever it is about,
+/// and one that is cut where it names its place.
+#[test]
+fn every_problem_is_cut_and_names_its_place() {
+    let long_id = json!({ "commands": [{ "id": "a".repeat(9_000), "title": "A" }] });
+    let title = json!({ "commands": [{ "id": "a", "title": "A", "key": "u".repeat(9_000) }] });
+    let throws = format!("throw new Error(\"{}\");", "x".repeat(5_000));
+    let entry_throws = format!(
+        "import {{ addEntry }} from \"@usine/desktop/init\";\n\
+         addEntry(\"status_bar\", {{ id: \"a\", show: () => {{ {throws} }} }});"
+    );
+    for (script, id, start) in [
+        (
+            plugin("builds", "Builds", long_id, ""),
+            "builds",
+            "contributes.commands[0].id is too long: builds.aaa",
+        ),
+        (
+            plugin("builds", "Builds", title, ""),
+            "builds",
+            "contributes.commands[0].key isn't a key chord",
+        ),
+        (user_script(&throws), "user", "init.js:1: xxx"),
+        (user_script(&entry_throws), "user", "init.js:2: xxx"),
+    ] {
+        let (rt, _sent) = mount(vec![script], &[]);
+        let problem = problem(&rt, id).expect("problem");
+        assert!(problem.starts_with(start), "{problem}");
+        let length = problem.chars().count();
+        assert!(length <= 500, "{start}: {length}");
+    }
 }
 
 /// Catches a warning that looks like a success.
@@ -148,6 +273,16 @@ toast("look", { tone: "attention" });"#;
     let entries = rt.state.toast_stack.entries();
     let tones: Vec<Tone> = entries.iter().map(|e| e.options.tone).collect();
     assert_eq!(tones, [Tone::Neutral, Tone::Waiting, Tone::Attention]);
+
+    let elements = rt.elements();
+    let marks = entries.iter().map(|toast| {
+        let place = format!("toast-{}/", toast.id);
+        let mut inside = elements.iter().filter(|e| e.path.contains(&place));
+        inside.find_map(|e| e.key.clone().filter(|key| key.starts_with("usine-")))
+    });
+    let marks: Vec<Option<String>> = marks.collect();
+    let expected = [&icons::INFO, &icons::CLOCK, &icons::BELL];
+    assert_eq!(marks, expected.map(|icon| Some(icon.name.to_owned())));
 }
 
 /// Catches a function that the types offer and scripts don't have, and the reverse.
@@ -201,6 +336,24 @@ setTimeout(() => toast("Timer ready"), 500);"#;
     assert!(shows(&rt));
 }
 
+/// Runs `work`, and returns what the app wrote to its log meanwhile.
+fn traced<T>(work: impl FnOnce() -> T) -> (T, String) {
+    let folder = tempfile::tempdir().expect("a folder");
+    let file = folder.path().join("usine.log");
+    let writer = std::fs::File::create(&file).expect("a file");
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(Mutex::new(writer))
+        .with_ansi(false)
+        .finish();
+    // With one subscriber alone, `tracing` asks the thread that first comes to a line whether
+    // anybody listens, and that can be the thread of another test. With two, it asks both.
+    let second = tracing::Dispatch::new(tracing_subscriber::registry());
+    let done = tracing::subscriber::with_default(subscriber, work);
+    drop(second);
+    let written = std::fs::read_to_string(&file).expect("the log");
+    (done, written)
+}
+
 /// Catches a refusal that leaves no trace, or one in every frame.
 #[test]
 fn each_refusal_is_in_both_logs_once() {
@@ -224,14 +377,7 @@ export default definePlugin({
         ],
         "slots": { "status_bar": [{ "id": "item" }] },
     });
-    let folder = tempfile::tempdir().expect("a folder");
-    let file = folder.path().join("usine.log");
-    let writer = std::fs::File::create(&file).expect("a file");
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(Mutex::new(writer))
-        .with_ansi(false)
-        .finish();
-    let log = tracing::subscriber::with_default(subscriber, || {
+    let (log, written) = traced(|| {
         let builds = plugin("builds", "Builds", contributes, refuses);
         let (mut rt, _sent) = mount(vec![builds], &[]);
         press(&mut rt, 'U');
@@ -240,7 +386,6 @@ export default definePlugin({
         }
         log(&rt, "builds")
     });
-    let written = std::fs::read_to_string(&file).expect("the log");
     for reason in [
         "worker.open can't run now",
         "Toast left out: at most three show in ten seconds",
@@ -331,4 +476,102 @@ addEntry("status_bar", { id: "states", show: () => {
         let declared = format!("| \"{word}\"");
         assert!(contract::TYPES.contains(&declared), "{word}");
     }
+}
+
+/// Catches a need or a reason for which a script gets the word of another one.
+#[test]
+fn a_script_reads_each_need_and_each_reason_in_the_words_of_the_contract() {
+    let init = r#"import { addEntry } from "@usine/desktop/init";
+import { data } from "@usine/desktop";
+addEntry("status_bar", { id: "words", show: () => {
+  const { needs, stalled } = data.overview();
+  console.log(needs.map((need) => need.kind).join(" "));
+  console.log(stalled.map((item) => item.reason).join(" "));
+  return null;
+} });"#;
+    let needs = [
+        ("ApprovalNeed", "approval"),
+        ("BackgroundWaitNeed", "background_wait"),
+        ("BoardProjectionNeed", "board_projection"),
+        ("CheckRunsWithheldNeed", "check_runs_withheld"),
+        ("ConfigFileNeed", "config_file"),
+        ("CycleBudgetNeed", "cycle_budget"),
+        ("EffectExpansionFailureNeed", "effect_expansion_failure"),
+        ("EffectFailureNeed", "effect_failure"),
+        ("GitHubAccessNeed", "github_access"),
+        ("GitHubAccessCheckFailedNeed", "github_access_check_failed"),
+        ("GitHubTokenNeed", "github_token"),
+        ("PermissionRequestNeed", "permission_request"),
+        ("PoolLimitNeed", "pool_limit"),
+        ("ProviderCapacityNeed", "provider_capacity"),
+        ("RunFailureNeed", "run_failure"),
+        ("SourceFailureNeed", "source_failure"),
+        ("UnconfiguredWorkerNeed", "unconfigured_worker"),
+        ("UnconfirmedStopNeed", "unconfirmed_stop"),
+        ("UnresponsiveWorkerNeed", "unresponsive_worker"),
+        ("UpgradeDrainNeed", "upgrade_drain"),
+        ("WorkerGatewayNeed", "worker_gateway"),
+        ("WorkerPausedNeed", "worker_paused"),
+        ("WorkerPreflightNeed", "worker_preflight"),
+        ("WorkerQuotaNeed", "worker_quota"),
+        ("SomethingNewNeed", "unknown"),
+    ];
+    let reasons = [
+        ("AwaitingApproval", "awaiting_approval"),
+        ("AwaitingPoll", "awaiting_poll"),
+        ("BehindRun", "behind_run"),
+        ("ClosedUnchanged", "closed_unchanged"),
+        ("ConfigurationHeld", "configuration_held"),
+        ("CycleBudgetUsedUp", "cycle_budget_used_up"),
+        ("SuppressedForOperator", "held_for_operator"),
+        ("LoopPaused", "loop_paused"),
+        ("QueuedForWorker", "queued_for_worker"),
+        ("RunFailed", "run_failed"),
+        ("WaitingForStop", "waiting_for_stop"),
+        ("WaitingForUpgrade", "waiting_for_upgrade"),
+        ("SomethingNew", "unknown"),
+    ];
+    let (mut rt, _sent) = mount(vec![user_script(init)], &[]);
+    let mut overview = rt.state.overview.clone().expect("overview");
+    let raised = needs.map(|(tag, _)| NeedView::from_raw(json!({ "_tag": tag, "id": tag })));
+    overview.set_attention(raised.to_vec(), Vec::new());
+    let mut desk = desk(&rt, 0);
+    let run = sample_run_summary("run-1", "core/implement", "Failed");
+    let stalled = reasons.map(|(tag, _)| {
+        let stalled = json!({
+            "repository": "acme/core",
+            "loop": "implement",
+            "item": {
+                "itemKey": "acme/core#1",
+                "kind": "issue",
+                "state": "open",
+                "number": 1,
+                "title": "One",
+                "url": "https://example.com/1",
+            },
+            "reason": {
+                "_tag": tag,
+                "run": run,
+                "runId": "run-1",
+                "loop": "implement",
+                "stop": { "runId": "run-1", "attemptNumber": 1, "worker": "local" },
+                "wait": { "target": "1.0.0", "since": "2026-12-08T21:41:00Z" },
+            },
+        });
+        serde_json::from_value(stalled).expect(tag)
+    });
+    desk.not_moving = stalled.into();
+    apply(&mut rt, BackendEvent::OverviewLoaded(overview));
+    apply(&mut rt, BackendEvent::DeskLoaded(desk));
+
+    let words = |words: &[(&str, &str)]| {
+        let words: Vec<&str> = words.iter().map(|(_, word)| *word).collect();
+        for word in &words {
+            let declared = format!("| \"{word}\"");
+            assert!(contract::TYPES.contains(&declared), "{word}");
+        }
+        words.join(" ")
+    };
+    let read = log(&rt, "user");
+    assert_eq!(read[read.len() - 2..], [words(&needs), words(&reasons)]);
 }

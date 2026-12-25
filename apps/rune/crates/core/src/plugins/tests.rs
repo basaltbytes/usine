@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tokio::sync::mpsc;
@@ -88,11 +89,6 @@ fn a_folder_over_a_limit_is_refused() {
     );
     fs::remove_dir_all(root.join("plugins/builds")).expect("the folder goes");
     write(root, "plugins/builds/plugin.json", MANIFEST);
-    write(root, "plugins/builds/init.js", &"[".repeat(1_000));
-    assert_eq!(
-        problem(&read(root)["builds"]),
-        "init.js nests its code too deeply"
-    );
     for index in 0..257 {
         write(root, &format!("plugins/builds/{index}.js"), "");
     }
@@ -274,36 +270,104 @@ async fn a_change_sends_the_script_that_changed() {
     assert!(matches!(&gone, BackendEvent::PluginRemoved(id) if id == "builds"));
 }
 
+/// A reader of `root` that calls `before` with the number of each read, from 1.
+fn start_counted(
+    root: &Path,
+    sent: mpsc::UnboundedSender<BackendEvent>,
+    before: impl Fn(usize) + Send + Sync + 'static,
+) -> (PluginReader, Arc<AtomicUsize>) {
+    let reads = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&reads);
+    let read = move |folders: &ScriptFolders| {
+        before(counted.fetch_add(1, Ordering::SeqCst) + 1);
+        folders.read()
+    };
+    let folders = ScriptFolders::new(root.to_path_buf(), Vec::new());
+    let reader = PluginReader::start_with(folders, Arc::new(Sink(sent)), Arc::new(read));
+    (reader, reads)
+}
+
+/// Waits until the reader hasn't read for longer than it waits for a burst of changes to end.
+async fn settled(reads: &AtomicUsize) -> usize {
+    loop {
+        let before = reads.load(Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        if reads.load(Ordering::SeqCst) == before {
+            return before;
+        }
+    }
+}
+
 /// Catches a reload of one script that takes in the save of another one without a word, so that
 /// the save never applies.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reload_of_one_script_leaves_the_save_of_another_to_arrive() {
     let config = tempfile::tempdir().expect("a folder");
-    let root = config.path();
-    write(root, "init.js", "1");
-    write(root, "plugins/builds/plugin.json", MANIFEST);
-    write(root, "plugins/builds/init.js", "1");
+    let root = config.path().to_path_buf();
+    write(&root, "init.js", "1");
+    write(&root, "plugins/builds/plugin.json", MANIFEST);
+    write(&root, "plugins/builds/init.js", "1");
     let (sent, mut events) = mpsc::unbounded_channel();
-    let folders = ScriptFolders::new(root.to_path_buf(), Vec::new());
-    let reader = PluginReader::start(folders, Arc::new(Sink(sent)));
-    assert_eq!(next_files(&mut events).await.scripts.len(), 2);
-
-    // The reader takes the request before the change has settled.
-    write(root, "init.js", "2");
-    reader.reload(Some("builds".to_owned()));
-    let mut told = Vec::new();
-    while !told.contains(&USER.to_owned()) {
-        for script in next_files(&mut events).await.scripts {
-            if script.id() == USER {
-                assert_eq!(code(&script).files()["init.js"], "2");
+    let reloads = Arc::new(AtomicBool::new(false));
+    let saves = {
+        let (root, reloads) = (root.clone(), Arc::clone(&reloads));
+        // The save lands within the read that the reload asked for, which then finds it.
+        move |_| {
+            if reloads.swap(false, Ordering::SeqCst) {
+                write(&root, "init.js", "2");
             }
-            told.push(script.id().to_owned());
+        }
+    };
+    let (reader, reads) = start_counted(&root, sent, saves);
+    assert_eq!(next_files(&mut events).await.scripts.len(), 2);
+    settled(&reads).await;
+
+    reloads.store(true, Ordering::SeqCst);
+    reader.reload(Some("builds".to_owned()));
+    let files = next_files(&mut events).await;
+    assert!(files.restart && files.scripts.len() == 1);
+    assert_eq!(files.scripts[0].id(), "builds");
+
+    let files = next_files(&mut events).await;
+    assert!(!files.restart && files.scripts.len() == 1);
+    assert_eq!(files.scripts[0].id(), USER);
+    assert_eq!(code(&files.scripts[0]).files()["init.js"], "2");
+}
+
+/// Catches a read for each file of a build, and one for files that aren't scripts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_burst_is_read_once_and_other_files_never() {
+    let config = tempfile::tempdir().expect("a folder");
+    let root = config.path();
+    let others = [
+        "config.json",
+        "plugins/builds/node_modules/a/index.js",
+        "plugins/builds/.git/index",
+    ];
+    write(root, "plugins/builds/plugin.json", MANIFEST);
+    write(root, "plugins/builds/init.js", "0");
+    for other in others {
+        write(root, other, "0");
+    }
+    let (sent, mut events) = mpsc::unbounded_channel();
+    let (_reader, reads) = start_counted(root, sent, |_| {});
+    assert_eq!(next_files(&mut events).await.scripts.len(), 1);
+    let before = settled(&reads).await;
+
+    for round in 1..=20 {
+        for other in others {
+            fs::write(root.join(other), round.to_string()).expect("the file");
         }
     }
-    if !told.contains(&"builds".to_owned()) {
-        let files = next_files(&mut events).await;
-        assert!(files.restart && files.scripts[0].id() == "builds");
+    assert_eq!(settled(&reads).await, before);
+
+    const WRITES: usize = 40;
+    for round in 1..=WRITES {
+        write(root, "plugins/builds/init.js", &round.to_string());
     }
+    let read = settled(&reads).await - before;
+    // A slow computer can take a break within the burst.
+    assert!((1..=WRITES / 4).contains(&read), "{read} reads");
 }
 
 /// Catches an error about a plugin whose second file the user is about to create, and a plugin that

@@ -3,22 +3,23 @@
 use std::cell::RefCell;
 use std::io;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
-use super::super::engine::{Compiler, Work};
+use super::super::engine::{Compiler, Trial, Work};
 use super::*;
 
 /// What was handed to the compiler and waits.
-type Held = Rc<RefCell<Vec<Work>>>;
+pub(super) type Held = Rc<RefCell<Vec<Work>>>;
 
 /// A window that compiles its scripts beside itself, once the test lets it.
-fn mount_held(scripts: Vec<ScriptFiles>) -> (Mounted, Held) {
+pub(super) fn mount_held(scripts: Vec<ScriptFiles>) -> (Mounted, Held) {
     let held = Held::default();
     let compiler = {
         let held = Rc::clone(&held);
-        Compiler::Beside(Rc::new(move |work| {
+        beside(move |work| {
             held.borrow_mut().push(work);
             Ok(())
-        }))
+        })
     };
     let mounted = mount_scene("overview", (1360.0, 860.0), |state| {
         state.is_scene_fixture = false;
@@ -29,7 +30,15 @@ fn mount_held(scripts: Vec<ScriptFiles>) -> (Mounted, Held) {
     (mounted, held)
 }
 
-fn compile(held: &Held) {
+/// A compiler that hands its work to `spawn`, and tries no script in another process.
+fn beside(spawn: impl Fn(Work) -> io::Result<()> + 'static) -> Compiler {
+    Compiler::Beside {
+        spawn: Rc::new(spawn),
+        trial: |_| Ok(()),
+    }
+}
+
+pub(super) fn compile(held: &Held) {
     for work in held.take() {
         work();
     }
@@ -73,6 +82,25 @@ fn a_script_that_stopped_starts_the_version_that_ran() {
             "{log:?}"
         );
     }
+}
+
+/// Catches a retry that prefers the files on disk, although their code failed at its start.
+#[test]
+fn a_retry_does_not_run_code_that_failed_to_start() {
+    let (mut rt, _sent) = mount(vec![opens("builds", "mod+shift+u", LOOPS)], &[]);
+    let fails = "console.log('new tried');\nthrow new Error('not yet');";
+    save(&mut rt, opens("builds", "mod+shift+u", fails));
+    let tried = |rt: &Runtime<AppState>| {
+        let log = log(rt, "builds");
+        log.iter().filter(|line| *line == "new tried").count()
+    };
+    assert_eq!(tried(&rt), 1);
+
+    press(&mut rt, 'U');
+    assert_eq!(entry(&rt, "builds.item"), None);
+    wait(&mut rt, 2.3);
+    assert_eq!(entry(&rt, "builds.item").as_deref(), Some("First"));
+    assert_eq!(tried(&rt), 1);
 }
 
 /// Catches old code that starts under the manifest of a version that failed.
@@ -173,10 +201,10 @@ fn scripts_compile_beside_the_window_and_start_one_per_frame() {
 #[test]
 fn the_first_frame_starts_no_script() {
     let mut state = AppState::new("/tmp/usine-first-frame".into(), None);
-    state.desktop_plugins.compiler = Compiler::Beside(Rc::new(|work| {
+    state.desktop_plugins.compiler = beside(|work| {
         work();
         Ok(())
-    }));
+    });
     state.take_plugin_files(all(vec![user_script(COUNTS_FAILED)], &[]));
     let env = rune::Env::new(true, 1.0);
     let mut rt = Runtime::new(state, crate::ui::shell::view, (1360.0, 860.0), env);
@@ -195,7 +223,7 @@ fn a_script_that_cannot_be_compiled_now_says_so() {
     let (mut rt, _sent) = mount_scene("overview", (1360.0, 860.0), |state| {
         state.is_scene_fixture = false;
         let refuse = |_| Err(io::Error::other("no thread is left"));
-        state.desktop_plugins.compiler = Compiler::Beside(Rc::new(refuse));
+        state.desktop_plugins.compiler = beside(refuse);
         drop(
             state
                 .slots
@@ -214,6 +242,41 @@ fn a_script_that_cannot_be_compiled_now_says_so() {
     assert_eq!(problem(&rt, "builds").as_deref(), Some(words));
     let toast = format!("Open builds failed: {words}");
     assert!(rt.state.has_error_toast(&toast));
+}
+
+/// Catches a script that the app compiles although its trial says that this would end the app.
+#[test]
+fn a_script_that_fails_its_trial_is_not_compiled() {
+    let start = |trial: Option<Trial>| {
+        mount_scene("overview", (1360.0, 860.0), |state| {
+            state.is_scene_fixture = false;
+            if let (Some(tried), Compiler::Beside { trial, .. }) =
+                (trial, &mut state.desktop_plugins.compiler)
+            {
+                *trial = tried;
+            }
+            state.take_plugin_files(all(vec![user_script(COUNTS_FAILED)], &[]));
+        })
+        .0
+    };
+    let fails = |mut rt: Runtime<AppState>| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while status(&rt, "user") == Status::Loading {
+            assert!(Instant::now() < deadline, "it still compiles");
+            std::thread::sleep(Duration::from_millis(5));
+            frame(&mut rt);
+        }
+        assert_eq!(entry(&rt, "user.failed"), None);
+        problem(&rt, "user").expect("problem")
+    };
+    const REFUSAL: &str = "init.js nests its code too deeply";
+    let refuses: Trial = |_| Err(REFUSAL.to_owned());
+    assert_eq!(fails(start(Some(refuses))), REFUSAL);
+
+    // Without another trial, the app uses its own. That starts this test program, which doesn't
+    // know how to try a script.
+    let own = fails(start(None));
+    assert!(own.starts_with("The script can't be checked: "), "{own}");
 }
 
 /// Catches a change in `init.js` that takes all its commands away without a word, because the app

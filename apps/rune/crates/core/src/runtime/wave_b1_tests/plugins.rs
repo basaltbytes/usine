@@ -70,6 +70,33 @@ async fn a_note_about_a_blocked_window_stays_until_the_script_is_off_in_the_file
     }
 }
 
+/// Catches a note about one script that takes a newer note about another one with it.
+#[tokio::test]
+async fn a_newer_note_about_another_script_is_kept_for_the_next_launch() {
+    let tmp = TempDir::new().expect("temp dir");
+    let note = temp_paths(&tmp).blocked_plugin_file;
+    blocked::note(&note, "builds").expect("the note");
+    // The app can't save that `builds` is off, so it holds on to the note.
+    let app = App::launch(&tmp, "{,");
+    app.readable(false).await;
+
+    blocked::note(&note, "deploys").expect("a newer note");
+    app.edit("{}");
+    app.readable(true).await;
+    let off = json!({ "enabled": false });
+    assert_eq!(saved(&app)["plugins"], json!({ "builds": off }));
+    app.handle.shutdown_and_wait();
+
+    let config = std::fs::read_to_string(&app.file).expect("config.json");
+    let app = App::launch(&tmp, &config);
+    let files = app.disabled(0).await;
+    assert_eq!(files.blocked.as_deref(), Some("deploys"));
+    app.readable(true).await;
+    let both = json!({ "builds": off, "deploys": off });
+    assert_eq!(saved(&app)["plugins"], both);
+    assert!(!note.exists());
+}
+
 /// Catches a launch that trips over the note when the app stopped after the save and before it
 /// removed the note.
 #[tokio::test]
