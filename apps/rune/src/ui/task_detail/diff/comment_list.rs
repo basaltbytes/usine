@@ -312,7 +312,7 @@ fn list_row(comment: &DiffComment, outdated: bool, plan: &ReviewPlan, theme: &Us
         .role("button")
         .label(comment.first_line().to_owned())
         .cursor(Cursor::Pointer)
-        .hover(theme.colors.surface_hover)
+        .hover(theme.colors.hover_subtle)
         .focusable(true)
         .press_on_return()
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {

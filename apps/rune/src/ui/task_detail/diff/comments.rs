@@ -79,7 +79,7 @@ pub fn problems(comment: &DiffComment, plan: &ReviewPlan, theme: &UsineTheme) ->
     let line = |(problem, tone): (&str, Color)| {
         text(problem.to_owned())
             .font(theme.kit.ty.small)
-            .color(tone)
+            .color(theme.ink(tone))
             .w_full()
             .wrap_anywhere()
     };
@@ -180,7 +180,7 @@ fn sent_row(comment: &DiffComment, theme: &UsineTheme) -> El {
     band(theme)
         .key(format!("{COMMENT_ROW}{}", comment.id))
         .center_y()
-        .hover(theme.colors.surface_hover)
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .role("button")
         .focusable(true)
