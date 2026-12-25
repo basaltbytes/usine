@@ -183,3 +183,41 @@ export const openOutput = (messages: ReadonlyArray<Schema.Json>) =>
     });
     return { output, query, sdk };
   });
+
+/** Records `running`'s event tags, and writes tool rounds to `output` once the harness handled them. */
+export const turnDriver = (
+  running: { readonly events: Stream.Stream<{ readonly _tag: string }, unknown> },
+  output: () => Queue.Queue<Schema.Json, Cause.Done>,
+) =>
+  Effect.gen(function* () {
+    const events = yield* Queue.unbounded<string>();
+    // The tags of the events that `until` took, in order.
+    const taken: Array<string> = [];
+    yield* Effect.forkScoped(
+      running.events.pipe(
+        Stream.runForEach((event) => Queue.offer(events, event._tag)),
+        Effect.ignore,
+      ),
+    );
+    const until = (tag: string): Effect.Effect<void> =>
+      Queue.take(events).pipe(
+        Effect.tap((next) => Effect.sync(() => taken.push(next))),
+        Effect.flatMap((next) => (next === tag ? Effect.void : until(tag))),
+      );
+    const toolRound = (id: string) =>
+      Effect.gen(function* () {
+        yield* Queue.offer(output(), {
+          type: "assistant",
+          message: {
+            content: [{ type: "tool_use", id, name: "Bash", input: { command: "ls" } }],
+          },
+        });
+        yield* until("ToolStarted");
+        yield* Queue.offer(output(), {
+          type: "user",
+          message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] },
+        });
+        yield* until("ToolFinished");
+      });
+    return { until, toolRound, taken };
+  });

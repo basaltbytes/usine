@@ -155,9 +155,11 @@ export const ClaudeApiRetry = Schema.Struct({
 export const decodeApiRetry = Schema.decodeUnknownOption(ClaudeApiRetry);
 export const isAssistantMessage = Schema.is(Schema.Struct({ type: Schema.Literal("assistant") }));
 
-/** A Claude Code message, and whether Claude ran no turn when it arrived. */
+/** A Claude Code message, and what the session knew when it arrived. */
 export interface ClaudeSignal {
   readonly message: Schema.Json;
+  /** The IDs of the messages that the session had sent to the process when `message` arrived. */
+  readonly sent: ReadonlyArray<string>;
   /** Whether no turn ran before the message: after a result, until the next assistant message. */
   readonly betweenTurns: boolean;
 }
@@ -167,9 +169,14 @@ export interface ClaudeSignal {
  * Claude names the messages that a frame consumed in `user_message_uuids`: the first assistant
  * frame of a turn names the messages that started it, and a result names every message that the
  * turn folded in. A successful result without names counts the messages still queued in
- * `queued_turn_count`, each of which starts a turn of its own. A result without a turn read none.
+ * `queued_turn_count`, each of which starts a turn of its own. That count covers only the messages
+ * sent before the result arrived. A result without a turn read none.
  */
-export const claudeReceipts = ({ message, betweenTurns }: ClaudeSignal): ReadonlyArray<Receipt> => {
+export const claudeReceipts = ({
+  message,
+  sent,
+  betweenTurns,
+}: ClaudeSignal): ReadonlyArray<Receipt> => {
   const named = Option.map(
     decodeMessageAcknowledgement(message),
     ({ user_message_uuids }) => user_message_uuids,
@@ -189,9 +196,9 @@ export const claudeReceipts = ({ message, betweenTurns }: ClaudeSignal): Readonl
   return [
     ...Option.match(named, {
       onSome: (ids) => [Receipt.ById({ ids, at: "turn", opensTurn: false })],
-      onNone: () => (queued === undefined ? [] : [Receipt.ByCount({ unread: queued })]),
+      onNone: () => (queued === undefined ? [] : [Receipt.ByCount({ unread: queued, sent })]),
     }),
-    ...(queued !== undefined && queued > 0 ? [Receipt.TurnsQueued({ turns: queued })] : []),
+    ...(queued !== undefined && queued > 0 ? [Receipt.TurnsQueued({ turns: queued, sent })] : []),
   ];
 };
 
@@ -214,6 +221,15 @@ export const isModelAnswer = (message: Schema.Json): boolean =>
     decodeAnswer(message),
     (answer) => answer.error === undefined && answer.message.model !== SYNTHETIC_MODEL,
   );
+
+const isSubagentMessage = Schema.is(Schema.Struct({ parent_tool_use_id: Schema.String }));
+
+/**
+ * Returns whether `message` shows that a model turn of the session runs: a model answer that isn't
+ * a subagent's, which can arrive between the session's turns.
+ */
+export const isTurnAnswer = (message: Schema.Json): boolean =>
+  isModelAnswer(message) && !isSubagentMessage(message);
 
 /** Returns an API retry's fields as one sentence, because Claude Code includes no message. */
 export const apiRetryMessage = (retry: typeof ClaudeApiRetry.Type): string => {

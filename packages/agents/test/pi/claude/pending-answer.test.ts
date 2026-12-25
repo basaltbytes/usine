@@ -1,10 +1,11 @@
 import { assert, it } from "@effect/vitest";
 import { Steer } from "@usine/core/attempt/channel";
-import { Deferred, Effect, Fiber, Layer, Queue, Stream } from "effect";
+import { Deferred, Duration, Effect, Fiber, Layer, Option, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { BACKGROUND_TURN_GRACE } from "../../../src/harness/conversation/background.ts";
 import { ConversationFactory } from "../../../src/harness/conversation/conversation.ts";
-import { ChildBackend } from "../../../src/runtime.ts";
+import { ChildBackend, ChildRequest } from "../../../src/runtime.ts";
+import { taskTurn } from "../../../src/harness/user-turn.ts";
 import { noDelivery } from "../conversation/fixture.ts";
 import { claudeChild, infoLines, openOutput, request } from "./fixture.ts";
 
@@ -24,9 +25,14 @@ const answered = (result: string) => ({
   result,
   queued_turn_count: 0,
 });
+const assistant = (text: string) => ({
+  type: "assistant",
+  message: { model: "claude-sonnet-4-6", content: [{ type: "text", text }] },
+});
 const answeredWithWork = [
   state("running"),
   tasks("ci-watch"),
+  assistant("Waiting for CI"),
   answered("Waiting for CI"),
   state("idle"),
 ];
@@ -36,6 +42,21 @@ const waiting = (lines: ReadonlyArray<string>) =>
 /** The number of background task snapshots that the child logged. */
 const snapshots = (lines: ReadonlyArray<string>) =>
   lines.filter((line) => line.includes("Session reported its background work")).length;
+
+/** An assistant message that Claude Code writes itself, without a model turn. */
+const synthetic = {
+  type: "assistant",
+  message: { model: "<synthetic>", content: [{ type: "text", text: "No response requested." }] },
+};
+/** A background subagent's tool call, which is no turn of the session. */
+const subagentCall = {
+  type: "assistant",
+  parent_tool_use_id: "agent-1",
+  message: {
+    model: "claude-sonnet-4-6",
+    content: [{ type: "tool_use", id: "read-1", name: "Read", input: {} }],
+  },
+};
 
 const turnlessNotification = {
   ...answered(""),
@@ -48,7 +69,7 @@ it.effect.each([
   { reported: "before Claude reports the answer's idle state", idle: false },
 ])("returns the answer when a notification runs no model turn $reported", ({ idle }) =>
   Effect.gen(function* () {
-    const { output, sdk } = yield* openOutput(answeredWithWork.slice(0, idle ? 4 : 3));
+    const { output, sdk } = yield* openOutput(answeredWithWork.slice(0, idle ? 5 : 4));
     const logs = infoLines();
     yield* Effect.gen(function* () {
       const session = yield* (yield* ChildBackend).launch(request());
@@ -130,6 +151,7 @@ it.effect.each([
 ])("answers a steer that is accepted $arrives", ({ namedOn }) =>
   Effect.gen(function* () {
     const { output, query, sdk } = yield* openOutput([state("running")]);
+    const logs = infoLines();
     yield* Effect.gen(function* () {
       const running = yield* (yield* ChildBackend).launch(request());
       const result = yield* Effect.forkChild(running.result);
@@ -153,20 +175,31 @@ it.effect.each([
       yield* Deferred.await(reading);
       // The child asks for a message after the login event, the running state, and both frames.
       while (query.reads < 5) yield* Effect.promise(() => Promise.resolve());
+      let secondRead = false;
       const second = yield* running
-        .intervene(Steer.make({ message: "Also run the linter." }), noDelivery)
+        .intervene(Steer.make({ message: "Also run the linter." }), (delivery) =>
+          Effect.sync(() => {
+            secondRead = Option.isSome(delivery);
+          }),
+        )
         .pipe(Effect.forkChild({ startImmediately: true }));
       yield* Deferred.succeed(read, undefined);
       assert.isTrue((yield* Fiber.join(second)).queued);
+      yield* Queue.offerAll(output, [state("idle"), tasks()]);
+      while (snapshots(logs.lines) < 1) yield* Effect.yieldNow;
+      assert.isFalse(secondRead, "the first answer's result can't read the second steer");
       yield* Queue.offerAll(output, [
-        state("idle"),
         state("running"),
         { type: "assistant", message: { content: [{ type: "text", text: "Lint passed" }] } },
         answered("Lint passed"),
         state("idle"),
       ]);
       assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
-    }).pipe(Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk))), Effect.scoped);
+      assert.isTrue(secondRead);
+    }).pipe(
+      Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
+      Effect.scoped,
+    );
   }),
 );
 
@@ -253,5 +286,139 @@ it.effect("reports a steer read on the turn after a notification without a turn"
         ["TextOutput", "OperatorMessageRead"],
       );
     }).pipe(Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk))), Effect.scoped);
+  }),
+);
+
+it.effect.each([
+  { sent: "is accepted", max: Option.none<number>(), answer: "Lint passed" },
+  { sent: "is accepted under a wait limit", max: Option.some(6), answer: "Waiting for CI" },
+])("answers a bare steer that $sent before the grace period ends", ({ max, answer }) =>
+  Effect.gen(function* () {
+    const { output, sdk } = yield* openOutput([...answeredWithWork, tasks()]);
+    const logs = infoLines();
+    yield* Effect.gen(function* () {
+      const running = yield* (yield* ChildBackend).launch(
+        ChildRequest.make({ ...request(), maxBackgroundWaitMinutes: max }),
+      );
+      const result = yield* Effect.forkChild(running.result);
+      while (snapshots(logs.lines) < 2) yield* Effect.yieldNow;
+      yield* TestClock.adjust(Duration.subtract(BACKGROUND_TURN_GRACE, Duration.seconds(1)));
+      yield* running.steer(taskTurn("Also run the linter."));
+      yield* TestClock.adjust("2 seconds");
+      assert.isUndefined(result.pollUnsafe(), "the steer's turn replaces the answer");
+      if (Option.isSome(max)) yield* TestClock.adjust("1 minute");
+      else
+        yield* Queue.offerAll(output, [
+          state("running"),
+          assistant("Lint passed"),
+          answered("Lint passed"),
+          state("idle"),
+        ]);
+      assert.strictEqual((yield* Fiber.join(result)).message, answer);
+    }).pipe(
+      Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
+      Effect.scoped,
+    );
+  }),
+);
+
+it.effect.each([
+  {
+    frames: "Claude Code's own message and a notification without a turn",
+    before: answeredWithWork,
+    after: [tasks(), state("running"), synthetic, turnlessNotification, state("idle"), tasks()],
+  },
+  {
+    frames: "Claude Code's own message and no result",
+    before: answeredWithWork,
+    after: [tasks(), state("running"), synthetic, state("idle"), tasks()],
+  },
+  {
+    frames: "Claude Code's own message before the answer's idle state",
+    before: answeredWithWork.slice(0, 4),
+    after: [synthetic, turnlessNotification, state("idle"), tasks(), tasks()],
+  },
+  {
+    frames: "a subagent's tool call before the answer's idle state",
+    before: answeredWithWork.slice(0, 4),
+    after: [subagentCall, state("idle"), tasks(), tasks()],
+  },
+  {
+    frames: "a subagent's tool call while the answer waits",
+    before: answeredWithWork,
+    after: [subagentCall, state("idle"), tasks(), tasks()],
+  },
+])("returns the waiting answer after $frames", ({ before, after }) =>
+  Effect.gen(function* () {
+    const { output, sdk } = yield* openOutput(before);
+    const logs = infoLines();
+    yield* Effect.gen(function* () {
+      const running = yield* (yield* ChildBackend).launch(request());
+      const result = yield* Effect.forkChild(running.result);
+      if (before === answeredWithWork) while (!waiting(logs.lines)) yield* Effect.yieldNow;
+      yield* Queue.offerAll(output, after);
+      while (snapshots(logs.lines) < 3) yield* Effect.yieldNow;
+      assert.isUndefined(result.pollUnsafe(), "the answer waits for another turn");
+      yield* TestClock.adjust(BACKGROUND_TURN_GRACE);
+      assert.strictEqual((yield* Fiber.join(result)).message, "Waiting for CI");
+    }).pipe(
+      Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
+      Effect.scoped,
+    );
+  }),
+);
+
+it.effect("fails a session whose turn answered and went idle without a result", () =>
+  Effect.gen(function* () {
+    const { output, sdk } = yield* openOutput(answeredWithWork);
+    const logs = infoLines();
+    yield* Effect.gen(function* () {
+      const running = yield* (yield* ChildBackend).launch(request());
+      while (!waiting(logs.lines)) yield* Effect.yieldNow;
+      yield* Queue.offerAll(output, [
+        tasks(),
+        state("running"),
+        assistant("CI failed; fixing it."),
+        state("idle"),
+      ]);
+      const failure = yield* Effect.flip(running.result);
+      assert.strictEqual(failure._tag, "AgentResultError");
+      assert.strictEqual(failure.message, "The agent session ended without an answer");
+    }).pipe(
+      Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
+      Effect.scoped,
+    );
+  }),
+);
+
+it.effect.each([
+  { steer: "a steer that Claude hasn't read", bare: false, sentFirst: true },
+  { steer: "a bare steer sent after the turn's last message", bare: true, sentFirst: false },
+])("answers $steer after a turn that goes idle without a result", ({ bare, sentFirst }) =>
+  Effect.gen(function* () {
+    const { output, sdk } = yield* openOutput([state("running")]);
+    const logs = infoLines();
+    yield* Effect.gen(function* () {
+      const running = yield* (yield* ChildBackend).launch(request());
+      const result = yield* Effect.forkChild(running.result);
+      const steer = bare
+        ? running.steer(taskTurn("Also run the linter."))
+        : running.intervene(Steer.make({ message: "Also run the linter." }), noDelivery);
+      if (sentFirst) yield* steer;
+      yield* Queue.offerAll(output, [assistant("Checking the logs."), tasks()]);
+      while (snapshots(logs.lines) < 1) yield* Effect.yieldNow;
+      if (!sentFirst) yield* steer;
+      yield* Queue.offerAll(output, [
+        state("idle"),
+        state("running"),
+        assistant("Lint passed"),
+        answered("Lint passed"),
+        state("idle"),
+      ]);
+      assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
+    }).pipe(
+      Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(logs.layer))),
+      Effect.scoped,
+    );
   }),
 );

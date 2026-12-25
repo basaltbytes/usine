@@ -42,10 +42,17 @@ export type Receipt = Data.TaggedEnum<{
     readonly at: ReadPoint;
     readonly item: Option.Option<NativeItem>;
   };
-  /** At the end of a turn, the harness read every message that it was sent except the last `unread`. */
-  ByCount: { readonly unread: number };
-  /** The last `turns` messages that the harness hasn't read each start a turn after this receipt. */
-  TurnsQueued: { readonly turns: number };
+  /**
+   * At the end of a turn, the harness read every message that it was sent except the last `unread`.
+   * `sent` lists the IDs of the messages sent before the harness counted; the receipt says nothing
+   * about a later message.
+   */
+  ByCount: { readonly unread: number; readonly sent: ReadonlyArray<string> };
+  /**
+   * The last `turns` messages in `sent` that the harness hasn't read each start a turn after this
+   * receipt. `sent` lists the IDs of the messages sent before the harness counted.
+   */
+  TurnsQueued: { readonly turns: number; readonly sent: ReadonlyArray<string> };
   /**
    * The native records of `turn`, from before the session saved the records it counted. They
    * acknowledge nothing, because each may record an earlier message with the same text.
@@ -118,6 +125,13 @@ export interface Matched<A extends Unread> {
 /** Where a message that a turn-ending receipt acknowledges was read. */
 const atTurnEnd = (message: Unread): ReadPoint =>
   Option.getOrElse(message.turnStart, (): ReadPoint => "turn");
+
+/** Returns the unread messages that this process sent to the active turn and that `sent` lists. */
+const sentBefore = <A extends Unread>(
+  inbox: Inbox<A>,
+  sent: ReadonlyArray<string>,
+): ReadonlyArray<A> =>
+  inbox.unread.filter(({ id, delivery }) => delivery === "sent" && sent.includes(id));
 
 /** Counts `item` in the inbox, which saves it with the other items of its turn. */
 const count = <A extends Unread>(inbox: Inbox<A>, { id, turn }: NativeItem): Inbox<A> => ({
@@ -245,20 +259,17 @@ export const match = <A extends Unread>(
       );
       return acknowledged(counted, message === undefined ? [] : [{ message, at }], { save });
     },
-    ByCount: ({ unread }) => {
-      const sent = inbox.unread.filter((message) => message.delivery === "sent");
+    ByCount: ({ unread, sent }) => {
+      const counted = sentBefore(inbox, sent);
       return acknowledged(
         inbox,
-        sent
-          .slice(0, Math.max(0, sent.length - unread))
+        counted
+          .slice(0, Math.max(0, counted.length - unread))
           .map((message) => ({ message, at: atTurnEnd(message) })),
       );
     },
-    TurnsQueued: ({ turns }) => {
-      const queued =
-        turns > 0
-          ? inbox.unread.filter((message) => message.delivery === "sent").slice(-turns)
-          : [];
+    TurnsQueued: ({ turns, sent }) => {
+      const queued = turns > 0 ? sentBefore(inbox, sent).slice(-turns) : [];
       return acknowledged(
         {
           ...inbox,
