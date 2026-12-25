@@ -165,7 +165,7 @@ pub(super) fn comments_failed(state: &mut AppState) {
     };
     comment(state, (TEST, 6, 6), review, COVER);
     if let Some(review) = state.review_mut() {
-        review.comments[0].state = CommentState::Failed("The server didn't answer in time.".into());
+        review.comments[0].state = CommentState::Failed("The run can't take a message now.".into());
     }
     if let Some(view) = state.active_task.as_mut().and_then(|t| t.task.as_mut()) {
         let run = sample_run_summary("run-145", "core/review", "Succeeded");
