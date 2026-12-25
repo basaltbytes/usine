@@ -18,7 +18,7 @@ pub(super) struct Look {
 }
 
 struct Shared {
-    /// `None` in the scenes and the tests, and while the icon goes away.
+    /// `None` in the tests, and while the icon goes away.
     tray: Option<Tray>,
     look: Look,
 }
@@ -70,6 +70,7 @@ impl Icon {
         Ok(icon)
     }
 
+    #[cfg(test)]
     pub(super) fn still(shown: Option<bool>) -> Self {
         let look = Look {
             lines: Vec::new(),

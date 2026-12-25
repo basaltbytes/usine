@@ -2,12 +2,14 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use rune::{CloseResponse, QuitReason, QuitResponse, Runtime, Shell, TrayEvent, TrayItem};
+use rune::{
+    App, AppSpec, CloseResponse, QuitReason, QuitResponse, Runtime, Shell, TrayEvent, TrayItem,
+};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 use usine_rune_core::api::types::NeedView;
 use usine_rune_core::commands::{AppCommand, BackendEvent, RunActionKind, ServerPhase};
-use usine_rune_core::config::{Presence, PresenceChange};
+use usine_rune_core::config::{OperatorConfig, Presence, PresenceChange};
 
 use super::icon::{name, numbered};
 use super::model::{menu, tray_items};
@@ -668,6 +670,39 @@ fn an_approval_from_the_menu_is_sent_once_the_page_that_asked_is_gone() {
     assert_eq!(approvals(&mut sent), ["run-9"]);
 }
 
+/// Catches a question that goes away with its section and still holds back the approval, and one
+/// that an unrelated edit of the layout answers.
+#[test]
+fn a_layout_without_the_section_that_asks_takes_its_question_away() {
+    let (mut rt, mut sent) = mount_scene("overview", (1360.0, 860.0), |state| {
+        set_needs(state, [approval(9, true)]);
+        state.assume_menu_bar(Some(true));
+    });
+    let arrange = |rt: &mut Runtime<AppState>, layout: Value| {
+        let config = OperatorConfig {
+            layout,
+            ..OperatorConfig::default()
+        };
+        rt.update(|s, tx| {
+            s.apply_backend_event(BackendEvent::OperatorConfigLoaded(Ok(config)), tx);
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+    };
+    rt.click("need-cancel-run-need-9");
+    arrange(&mut rt, json!({ "overview": ["running", "..."] }));
+    assert!(rt.find("need-confirm-cancel-need-9").is_some());
+    approvals(&mut sent);
+    let (approve, ..) = approve_item(&rt.state, 9);
+    pick(&mut rt, &approve);
+    assert!(approvals(&mut sent).is_empty());
+
+    arrange(&mut rt, json!({ "overview": ["running"] }));
+    assert!(rt.find("need-confirm-cancel-need-9").is_none());
+    pick(&mut rt, &approve);
+    assert_eq!(approvals(&mut sent), ["run-9"]);
+}
+
 /// Catches a retry that the last picture of a hidden window blocks.
 #[test]
 fn a_refused_approval_can_be_sent_again_while_the_window_is_not_drawn() {
@@ -857,19 +892,73 @@ fn quitting_asks_only_when_it_stops_a_server_with_runs() {
     assert!(!rt.state.asks_to_quit());
 }
 
+type Record<T> = Rc<RefCell<Vec<T>>>;
+
+/// Services that keep what the app asks of them: the questions about opening at login, and the
+/// notifications.
+fn recording_system() -> (System, Record<Question>, Record<rune_notify::Notification>) {
+    let (questions, posted) = (Record::default(), Record::default());
+    let (asked, shown) = (Rc::clone(&questions), Rc::clone(&posted));
+    let system = System {
+        app: None,
+        post: Box::new(move |notification: &rune_notify::Notification| {
+            shown.borrow_mut().push(notification.clone());
+        }),
+        ask_about_login: Box::new(move |question| asked.borrow_mut().push(question)),
+    };
+    (system, questions, posted)
+}
+
+/// Catches a scene in a real window that makes an icon, posts a notification, or changes whether
+/// usine opens at login, and one whose window hides behind an icon that isn't there.
+#[test]
+fn a_scene_in_a_window_leaves_the_system_alone_and_closes() {
+    let start = || AppState::new(PathBuf::from("/tmp/usine-menu-bar-test"), None);
+    let app = App::new(AppSpec::new(
+        "usine",
+        (1360.0, 860.0),
+        start,
+        crate::ui::view,
+    ));
+    for (name, setup) in scenes() {
+        let mut state = start();
+        setup(&mut state);
+        let (mut system, questions, posted) = recording_system();
+        system.app = Some(app.handle());
+        let window = Requests::default();
+        state.start_outside_window(Box::new(window.clone()), Some(system));
+        assert!(state.app_handle().is_none(), "{name}");
+
+        let mut tx = rune::Tx::at(1.0);
+        let presence = Presence {
+            app_badge: true,
+            menu_bar: true,
+        };
+        state.apply_backend_event(BackendEvent::PresenceLoaded(presence), &mut tx);
+        state.toggle_login_item();
+        assert_eq!(questions.take(), [], "{name}");
+        for numbers in [&[9][..], &[9, 12]] {
+            let need = |number: &u64| NeedView::from_raw(approval(*number, true));
+            let loaded = BackendEvent::AttentionLoaded {
+                needs_you: numbers.iter().map(need).collect(),
+                dismissed_needs: Vec::new(),
+            };
+            state.apply_backend_event(loaded, &mut tx);
+        }
+        assert_eq!(posted.take(), [], "{name}");
+        window.take();
+        assert_eq!(state.on_close_request(&mut tx), CloseResponse::Close);
+        assert!(window.take().is_empty(), "{name}");
+    }
+}
+
 /// Catches an app that never asks the system whether it opens at login, and one that posts no
 /// notification of a new entry or of a refused approval.
 #[test]
 fn the_window_of_a_started_app_brings_the_services_of_the_system() {
     let (mut state, _sent) = state_with([]);
     state.is_scene_fixture = false;
-    let questions = Rc::new(RefCell::new(Vec::new()));
-    let posted = Rc::new(RefCell::new(Vec::new()));
-    let (asked, shown) = (questions.clone(), posted.clone());
-    let system = System {
-        post: Box::new(move |notification| shown.borrow_mut().push(notification.clone())),
-        ask_about_login: Box::new(move |question| asked.borrow_mut().push(question)),
-    };
+    let (system, questions, posted) = recording_system();
     state.start_outside_window(Box::new(Requests::default()), Some(system));
     assert!(matches!(questions.take()[..], [Question::Status { .. }]));
 

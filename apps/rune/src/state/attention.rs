@@ -212,12 +212,29 @@ impl AppState {
     /// none for an entry that is gone or isn't an approval, when the member may not approve, while
     /// the run is busy, and while the window asks whether to cancel it.
     pub fn approve_need(&mut self, entry: &str) -> bool {
-        let run = self.active_need(entry).and_then(|need| {
-            let ready = may_approve(need)
-                && !self.need_status(need).busy()
-                && !asks_to_cancel_run_of(self, need);
-            need.run_id().filter(|_| ready).map(str::to_owned)
-        });
+        let need = self.active_need(entry);
+        let run = need.and_then(|need| self.run_to_approve(need));
+        self.approve_run(entry, run)
+    }
+
+    /// Like [`Self::approve_need`], for the details of an entry, which a dismissed one has too.
+    pub(crate) fn approve_from_details(&mut self, entry: &str) -> bool {
+        let mut dismissed = self.overview.iter().flat_map(|o| o.dismissed_needs());
+        let need = self
+            .active_need(entry)
+            .or_else(|| dismissed.find(|need| need_key(need) == entry));
+        let run = need.and_then(|need| self.run_to_approve(need));
+        self.approve_run(entry, run)
+    }
+
+    fn run_to_approve(&self, need: &NeedView) -> Option<String> {
+        let ready = may_approve(need)
+            && !self.need_status(need).busy()
+            && !asks_to_cancel_run_of(self, need);
+        need.run_id().filter(|_| ready).map(str::to_owned)
+    }
+
+    fn approve_run(&mut self, entry: &str, run: Option<String>) -> bool {
         let Some(run) = run else {
             info!(
                 entry,

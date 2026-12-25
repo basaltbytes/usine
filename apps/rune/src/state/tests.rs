@@ -837,7 +837,6 @@ fn a_failed_approval_is_posted_only_out_of_focus_and_its_click_opens_the_entry()
     state.assume_menu_bar(Some(true));
     let posted = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let system = posted.clone();
-    state.is_scene_fixture = false;
     state.post_through(Box::new(move |notification| {
         system.borrow_mut().push(notification.clone());
     }));

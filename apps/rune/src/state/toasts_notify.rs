@@ -275,11 +275,9 @@ impl AppState {
         }
     }
 
-    /// Without this, as in a headless run, the app posts no notification. A scene never does.
+    /// Without this, as in a scene or a headless run, the app posts no notification.
     pub(crate) fn post_through(&mut self, post: Post) {
-        if !self.is_scene_fixture {
-            self.notifier.post = Some(post);
-        }
+        self.notifier.post = Some(post);
     }
 
     fn record_notified_attention_id(&mut self, id: &str, active_needs: &[NeedView]) {

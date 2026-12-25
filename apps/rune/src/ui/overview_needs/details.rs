@@ -3,8 +3,8 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
 use usine_rune_core::api::types::NeedView;
 
 use super::{
-    actions::primary_action_button, need_accent_color, need_key, render_notice_action_button,
-    resolve_need_copy,
+    actions::{asks_to_cancel_run_of, primary_action_button},
+    need_accent_color, need_key, render_notice_action_button, resolve_need_copy,
 };
 use crate::state::{AppState, NeedStatus};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
@@ -124,9 +124,17 @@ pub(in crate::ui) fn mount_details(state: &AppState, theme: &UsineTheme, overlay
         let status = state.need_status(need);
         let (key, title) = (need_key(need), need.title());
         let entry = (key.as_str(), title.as_str());
-        let held = status.busy();
-        let primary = primary_action_button(need, status, &mut notice.actions, entry, held, theme)
-            .map(|button| button.key("need-details-primary"));
+        let held = status.busy() || asks_to_cancel_run_of(state, need);
+        let primary = primary_action_button(
+            need,
+            status,
+            &mut notice.actions,
+            entry,
+            held,
+            AppState::approve_from_details,
+            theme,
+        )
+        .map(|button| button.key("need-details-primary"));
         let actions = notice
             .actions
             .into_iter()
@@ -137,7 +145,7 @@ pub(in crate::ui) fn mount_details(state: &AppState, theme: &UsineTheme, overlay
                     action,
                     format!("need-details-action-{idx}"),
                     ControlSize::Small,
-                    if status.busy() {
+                    if held {
                         NoticeContext::Pending
                     } else {
                         NoticeContext::Standalone
@@ -173,6 +181,7 @@ mod tests {
     use usine_rune_core::api::types::FactoryOverview;
 
     use super::*;
+    use crate::ui::tests_layout::accessibility_node;
     use crate::ui::{overview_needs::need_groups, scenes::seed_ready_base};
 
     fn view(state: &AppState, _: &mut Cx<AppState>) -> El {
@@ -281,6 +290,67 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    /// Catches an **Approve** that looks ready and does nothing: for a dismissed entry, and while
+    /// Overview asks whether to cancel the run. Also catches a question about a dismissed entry,
+    /// which nobody can answer, that holds the button.
+    #[test]
+    fn approve_in_the_details_sends_or_is_disabled() {
+        use tokio::sync::mpsc;
+        use usine_rune_core::commands::{AppCommand, RunActionKind};
+
+        for (dismissed, asks, sends) in [
+            (false, false, true),
+            (true, false, true),
+            (false, true, false),
+            (true, true, true),
+        ] {
+            let case = format!("dismissed: {dismissed}, asks: {asks}");
+            let (sender, mut rx) = mpsc::unbounded_channel();
+            let mut state = AppState::new(Default::default(), Some(sender));
+            seed_ready_base(&mut state);
+            let need = NeedView::from_raw(json!({
+                "_tag": "ApprovalNeed", "id": "approval", "runId": "run-9",
+                "can": {"approve": {"allowed": true}},
+                "notice": {"title": "Review this run", "message": "Read the changes.", "actions": [
+                    {"_tag":"Operation", "label":"Approve", "operation":"usine.approve",
+                        "parameters":{"runId":"run-9"}}
+                ]}
+            }));
+            state.need_details_id = Some(need.attention_id());
+            let (active, rest) = if dismissed {
+                (vec![], vec![need])
+            } else {
+                (vec![need], vec![])
+            };
+            let overview = state.overview.as_mut().expect("ready overview");
+            overview.set_attention(active, rest);
+            state.sync_attention();
+            state.overview_confirm_cancel = asks.then(|| "approval".to_owned());
+            let mut rt = Runtime::new(state, view, (800.0, 680.0), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+
+            let button = accessibility_node(&rt, "need-details-primary");
+            let disabled = button["states"].to_string().contains("disabled");
+            assert_eq!(disabled, !sends, "{case}");
+            // The menu of the icon can be older than the dismissal.
+            if dismissed {
+                assert!(!rt.state.approve_need("approval"), "{case}");
+                assert!(rx.try_recv().is_err(), "{case}");
+            }
+            if sends {
+                rt.click("need-details-primary");
+                let sent = rx.try_recv();
+                assert!(
+                    matches!(&sent, Ok(AppCommand::RunAction {
+                        action: RunActionKind::Approve, run_id
+                    }) if run_id == "run-9"),
+                    "{case}: {sent:?}"
+                );
+            }
+        }
     }
 
     #[test]

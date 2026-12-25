@@ -50,7 +50,7 @@ The [status bar](../docs/src/content/docs/guides/use-the-desktop-app.md) shows t
 
 ## Menu bar and system tray
 
-`src/menu_bar/` owns the [icon and its menu](../docs/src/content/docs/guides/use-the-desktop-app.md#use-usine-from-the-menu-bar-or-system-tray). `model.rs` builds the menu from `AppState` as plain data, `icon.rs` holds the native tray, and `window.rs` hides the window and quits. A headless run makes no icon, so the tests read the model. A press on an item runs a registered command, such as `need.approve:<entry ID>`.
+`src/menu_bar/` owns the [icon and its menu](../docs/src/content/docs/guides/use-the-desktop-app.md#use-usine-from-the-menu-bar-or-system-tray). `model.rs` builds the menu from `AppState` as plain data, `icon.rs` holds the native tray, and `window.rs` hides the window and quits. A headless run makes no icon, so the tests read the model. A window that you open with `--scene` makes no icon either, doesn't change **Open at login**, and quits when you close it. A press on an item runs a registered command, such as `need.approve:<entry ID>`.
 
 On macOS the icon is the brand mark in one color, drawn in code. On Windows and Linux it is a PNG from `packaging/tray/`, which `scripts/generate-icons.sh` renders with each number. Use `--scene quit-confirm` to inspect the question before a quit that interrupts runs.
 

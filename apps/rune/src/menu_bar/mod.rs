@@ -41,6 +41,8 @@ pub(crate) struct MenuBar {
     failed: bool,
     /// Without it, in tests, scenes, and headless runs, there is no icon.
     app: Option<AppHandle<AppState>>,
+    /// A scene shows a desktop that has no place for the icon.
+    assumes_no_tray: bool,
     window: Option<Box<dyn Window>>,
     /// The app hid the window behind its icon.
     window_hidden: bool,
@@ -58,6 +60,7 @@ impl Default for MenuBar {
             icon: None,
             failed: false,
             app: None,
+            assumes_no_tray: false,
             window: None,
             window_hidden: false,
             window_visible: true,
@@ -68,15 +71,18 @@ impl Default for MenuBar {
 
 /// The services of the system that need the running app. The tests record what they get.
 struct System {
+    /// Makes the icon. `None` in the tests that need none.
+    app: Option<AppHandle<AppState>>,
     post: toasts_notify::Post,
     ask_about_login: login_item::Ask,
 }
 
 impl System {
-    fn of(app: &AppHandle<AppState>) -> Self {
+    fn of(app: AppHandle<AppState>) -> Self {
         Self {
             post: toasts_notify::post_in_background(rune_notify::post),
             ask_about_login: login_item::ask_through(app.clone()),
+            app: Some(app),
         }
     }
 }
@@ -86,14 +92,15 @@ impl AppState {
     /// icon, notifications, and **Open at login** need. Call on the UI thread.
     pub fn attach_window(&mut self, window: WindowHandle, app: Option<AppHandle<AppState>>) {
         self.show_badge_on(window.clone());
-        let system = app.as_ref().map(System::of);
-        self.menu_bar.app = app;
-        self.start_outside_window(Box::new(window), system);
+        self.start_outside_window(Box::new(window), app.map(System::of));
     }
 
+    /// A scene can run in a real window too. It gets no services, so it makes no icon, posts no
+    /// notification, and doesn't change whether usine opens at login.
     fn start_outside_window(&mut self, window: Box<dyn Window>, system: Option<System>) {
         self.menu_bar.window = Some(window);
-        if let Some(system) = system {
+        if let Some(system) = system.filter(|_| !self.is_scene_fixture) {
+            self.menu_bar.app = system.app;
             self.post_through(system.post);
             self.ask_about_login_through(system.ask_about_login);
         }
@@ -126,7 +133,8 @@ impl AppState {
     /// Whether the desktop told that it has no place for the icon, as GNOME does. Windows shows it
     /// as soon as its taskbar is back.
     pub(crate) fn lacks_system_tray(&self) -> bool {
-        !cfg!(target_os = "windows") && self.icon_shown() == Some(false)
+        let none = self.menu_bar.assumes_no_tray || self.icon_shown() == Some(false);
+        none && !cfg!(target_os = "windows")
     }
 
     pub(crate) fn show_presence(&mut self, presence: Presence) {
@@ -230,8 +238,14 @@ impl AppState {
         }
     }
 
-    /// Gives the state an icon without a system behind it, for the scenes and the tests. `shown`
-    /// is what the system tells of it.
+    /// Shows a desktop without a place for the icon, for the scenes. The window doesn't hide.
+    pub(crate) fn assume_no_tray(&mut self) {
+        self.menu_bar.assumes_no_tray = true;
+    }
+
+    /// Gives the state an icon without a system behind it, for the tests. `shown` is what the
+    /// system tells of it.
+    #[cfg(test)]
     pub(crate) fn assume_menu_bar(&mut self, shown: Option<bool>) {
         self.menu_bar.on = true;
         self.menu_bar.loaded = true;

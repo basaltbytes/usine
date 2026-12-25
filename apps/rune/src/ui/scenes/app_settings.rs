@@ -24,7 +24,6 @@ pub(super) fn focused(state: &mut AppState) {
 
 pub(super) fn all(state: &mut AppState) {
     dialog(state);
-    state.assume_menu_bar(Some(true));
     state.assume_login_item(LoginItemStatus::Disabled);
 }
 
@@ -37,7 +36,7 @@ pub(super) fn login_off_in_system(state: &mut AppState) {
 /// A desktop such as GNOME, which has no place for the icon.
 pub(super) fn no_tray(state: &mut AppState) {
     all(state);
-    state.assume_menu_bar(Some(false));
+    state.assume_no_tray();
 }
 
 pub(super) fn quit_confirm(state: &mut AppState) {
