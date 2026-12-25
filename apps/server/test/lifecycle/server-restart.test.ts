@@ -98,21 +98,37 @@ const written = Effect.fn("test.written")(function* (
 const signal = (server: ChildProcessSpawner.ChildProcessHandle, name: NodeJS.Signals) =>
   Effect.sync(() => void process.kill(server.pid, name));
 
-const exited = (server: ChildProcessSpawner.ChildProcessHandle) =>
-  server.exitCode.pipe(Effect.ignore, Effect.timeout(STEP_TIMEOUT));
+/** The exit code of a Node runtime that ends its program on SIGTERM. */
+const INTERRUPTED = 130;
+
+/** Waits for the exit that SIGTERM causes, and fails if the server crashed instead. */
+const interrupted = Effect.fn("test.interrupted")(function* (
+  server: ChildProcessSpawner.ChildProcessHandle,
+) {
+  const code = yield* server.exitCode.pipe(Effect.timeout(STEP_TIMEOUT));
+  assert.strictEqual(code, INTERRUPTED, "the server ends its shutdown without a crash");
+});
+
+/** Waits until SIGKILL ends the server, and fails if it exited by itself. */
+const killed = Effect.fn("test.killed")(function* (server: ChildProcessSpawner.ChildProcessHandle) {
+  const exit = yield* server.exitCode.pipe(Effect.timeout(STEP_TIMEOUT), Effect.flip);
+  assert(exit._tag === "PlatformError", exit.message);
+  assert.include(String(exit.reason.cause), "SIGKILL");
+});
 
 const stopServer = Effect.fn("test.stopServer")(function* (
   server: ChildProcessSpawner.ChildProcessHandle,
   stop: Stop,
 ) {
-  if (stop === "SIGKILL") yield* signal(server, "SIGKILL");
-  else {
-    yield* signal(server, "SIGTERM");
-    // The kernel merges two pending signals of one kind.
-    yield* Effect.sleep("200 millis");
-    yield* signal(server, "SIGTERM");
+  if (stop === "SIGKILL") {
+    yield* signal(server, "SIGKILL");
+    return yield* killed(server);
   }
-  yield* exited(server);
+  yield* signal(server, "SIGTERM");
+  // The kernel merges two pending signals of one kind.
+  yield* Effect.sleep("200 millis");
+  yield* signal(server, "SIGTERM");
+  yield* interrupted(server);
 });
 
 const agentLog = Effect.fn("test.agentLog")(function* (directory: string) {
@@ -137,7 +153,7 @@ const runPlan = Effect.fn("test.runPlan")(function* (plan: RestartPlan, stop: St
   yield* written(directory, last, "result.json", server);
   // No Attempt runs any more, so the first signal ends the drain.
   yield* signal(server, "SIGTERM");
-  yield* exited(server);
+  yield* interrupted(server);
   const result = yield* fs
     .readFileString(`${directory}/result.json`)
     .pipe(Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(RestartResult))));
