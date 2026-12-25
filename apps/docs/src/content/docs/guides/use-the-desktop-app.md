@@ -424,6 +424,7 @@ These commands work on any page where they apply:
 | `need.open:<entry ID>` | Open the page of an entry in **Needs attention** | None |
 | `need.approve:<entry ID>` | Approve the run of an entry in **Needs attention** | None |
 | `updates.open` | Open **Updates…** | None |
+| `update-channel.toggle` | Start or stop [getting pre-release versions](#get-pre-release-versions) of the app | None |
 | `account.sign-out` | Sign out, after a confirmation | None |
 | `nav.overview` | Open **Overview** | `mod+1` |
 | `nav.conversations`, `nav.setup`, `nav.agents`, `nav.workers`, `nav.plugins`, `nav.members`, `nav.settings`, `nav.access`, `nav.history`, `nav.tokens` | Open a page of the instance | None |
@@ -635,22 +636,22 @@ In **Instance > Settings**, select **Check** under **Server upgrades** to check 
 Packaged desktop builds check for updates automatically in the background:
 
 - **Stable**: checks every 4 hours
-- **Next**: checks every 15 minutes
+- **Pre-release**: checks every 15 minutes
 
-Select your account at the bottom of the sidebar and choose **Updates…** to view your installed version and active channel, check for updates manually, switch channels, or apply a staged update.
+Select your account at the bottom of the sidebar and choose **Updates…** to view your installed version, check for updates manually, switch channels, or apply a staged update. A pre-release build has a **Pre-release** badge beside its version.
 
 The app checks the download size and SHA-256 digest against the channel manifest. On macOS, it verifies the Apple Developer ID signature, Team ID, bundle identifier `dev.usine.desktop`, Hardened Runtime, and notarization. On Linux, it checks the Ed25519 signature. On Windows, it extracts the ZIP and checks the Authenticode signature and publisher of `usine-rune.exe`. Select **Restart to update** to launch the verified version.
 
-### Switch between Stable and Next
+### Get pre-release versions
 
 The desktop app publishes two release channels, each paired 1:1 with the matching `@usine/server` npm dist-tag:
 
 - **Stable** tracks stable `@usine/server` releases (`latest`).
-- **Next** tracks prerelease `@usine/server` snapshots (`next`). After CI passes on `main`, changes to the desktop app, runtime bundling, macOS, Linux, or Windows packaging, or API contract trigger a new Next build. Maintainers can also publish a Next build manually.
+- **Pre-release** tracks prerelease `@usine/server` snapshots (`next`). After CI passes on `main`, changes to the desktop app, runtime bundling, macOS, Linux, or Windows packaging, or API contract trigger a new pre-release build. Maintainers can also publish one manually.
 
-To switch channels, open **Updates…** from the account menu at the bottom of the sidebar, select **Stable** or **Next**, and confirm the switch. Your channel preference is saved in `usine-rune/config.json`.
+To switch channels, open **Updates…** from the account menu at the bottom of the sidebar, and turn **Get pre-release versions** on or off. You can also run **Get pre-release versions** or **Stop getting pre-release versions** from the command palette. The app checks the new channel at once, downloads its release if your installation updates in place, and installs it when you select **Restart to update**. The app saves your choice as `update_channel` in `usine-rune/config.json`, as `next` or `stable`.
 
-The updater follows the active channel's current manifest rather than SemVer version ordering, so switching back from **Next** to **Stable** installs the current stable release cleanly.
+The updater follows the active channel's current manifest rather than SemVer version ordering, so switching back from **Pre-release** to **Stable** installs the current stable release cleanly. A switch also discards an update that the previous channel downloaded, so the app never installs it, even after a restart.
 
 ### Install-source behavior
 
@@ -675,11 +676,11 @@ Disable update checks with an environment variable or a macOS preference:
 
 ## Version compatibility
 
-One app can connect to local and remote instances on different releases, including different **Next** builds. When reconnecting with a saved token, the app checks the instance’s [API versions](/reference/operator-api/#paths-and-versions) and your session in parallel. It reports any version mismatch first. Once both checks pass, the app loads the overview and other instance data together.
+One app can connect to local and remote instances on different releases, including different **Pre-release** builds. When reconnecting with a saved token, the app checks the instance’s [API versions](/reference/operator-api/#paths-and-versions) and your session in parallel. It reports any version mismatch first. Once both checks pass, the app loads the overview and other instance data together.
 
 For API 0.x, the app and instance compare fingerprints of the API and message catalog. An older instance without a fingerprint requires the exact same release of the app. Update both the app and the instance to use fingerprint matching.
 
-If the app and instance use incompatible APIs, the app shows **App update required**, **Instance upgrade required**, or **Version mismatch** with both release versions highlighted by which side is behind. Select **Check for updates…** or **Switch to Stable/Next…** when the app should update, or [upgrade the instance](/guides/upgrade-an-instance/) and select **Check again** when the instance is behind. For example, on an instance that tracks **Next**, run `usine upgrade --channel next` in the instance folder. You can also select **Switch connection…** to use another instance.
+If the app and instance use incompatible APIs, the app shows **App update required**, **Instance upgrade required**, or **Version mismatch** with both release versions highlighted by which side is behind. Select **Check for updates…**, **Switch to Stable…**, or **Switch to Pre-release…** when the app should update, or [upgrade the instance](/guides/upgrade-an-instance/) and select **Check again** when the instance is behind. For example, on an instance that tracks **Pre-release**, run `usine upgrade --channel next` in the instance folder. You can also select **Switch connection…** to use another instance.
 
 From API v1 onward, a matching API major version connects normally unless the instance requires a newer minimum client revision. An instance one API major version behind connects with a compatibility warning banner at the top of the workspace. A wider version gap blocks the connection with **App update required** (with an **Updates…** button) or **Instance upgrade required**.
 

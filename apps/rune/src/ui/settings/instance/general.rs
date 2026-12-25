@@ -5,6 +5,7 @@ use rune::{El, TextEdit, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextArea, TextInput};
 use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::ConfigurationCapabilitiesView;
+use usine_rune_core::version_gate::UpdateChannel;
 
 use super::serialize::{string_field_from_value, value_at};
 use crate::commands::ids;
@@ -284,10 +285,12 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
             None,
             choice_pills(
                 "instance-upgrade-channel",
-                &[
-                    ("latest".to_owned(), "Latest".to_owned()),
-                    ("next".to_owned(), "Next".to_owned()),
-                ],
+                &[UpdateChannel::Stable, UpdateChannel::Next].map(|channel| {
+                    (
+                        channel.npm_dist_tag().to_owned(),
+                        channel.label().to_owned(),
+                    )
+                }),
                 upgrade_channel,
                 disabled,
                 |s: &mut AppState, next: String| {

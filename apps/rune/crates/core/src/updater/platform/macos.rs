@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::updater::platform::{
     PlatformError, StageRequest, StagedUpdate, clear_staged_receipt, is_dir_writable,
-    load_staged_receipt, save_staged_receipt,
+    load_staged_receipt,
 };
 use crate::updater::policy::InstallSource;
 use crate::updater::protocol::is_version_name;
@@ -220,8 +220,8 @@ pub fn find_app_bundle_in_dir(dir: &Path) -> Result<PathBuf, PlatformError> {
 
 /// Stages and verifies a macOS `.zip` update beside `installed_bundle` on the same volume.
 ///
-/// Unpacks into `<parent>/.usine-update-<version>`, verifies `Info.plist` and code signatures,
-/// writes `staged-update.json`, and sweeps older `.usine-update-*` sibling staging directories.
+/// Unpacks into `<parent>/.usine-update-<version>`, verifies `Info.plist` and code signatures, and
+/// leaves the `.usine-update-*` directories of other versions in place.
 pub fn stage_macos_update_for_bundle(
     installed_bundle: &Path,
     req: &StageRequest,
@@ -283,16 +283,23 @@ pub fn stage_macos_update_for_bundle(
         staged_at: Utc::now().to_rfc3339(),
         notes_url: req.notes_url.clone(),
     };
-    save_staged_receipt(&req.updates_dir, &receipt)?;
 
-    let swept = sweep_sibling_staging_dirs(parent, Some(&staging_dir));
     info!(
         version = %req.version,
         staging_dir = %staging_dir.display(),
-        swept_older_dirs = swept,
         "Staged verified macOS update bundle"
     );
     Ok(receipt)
+}
+
+/// Removes the staging directories of other updates than `staged`.
+#[cfg(target_os = "macos")]
+pub(super) fn sweep_superseded_staging_dirs(staged: &StagedUpdate) {
+    let Some(parent) = staged.installed_path.parent() else {
+        return;
+    };
+    let swept = sweep_sibling_staging_dirs(parent, staged.staged_path.parent());
+    info!(version = %staged.version, swept, "Swept superseded macOS staging directories");
 }
 
 /// Removes sibling `.usine-update-*` staging directories in `parent`, keeping `keep_dir` and
@@ -740,6 +747,10 @@ fn remove_dir_best_effort(path: &Path) {
 mod tests {
     use tempfile::TempDir;
 
+    #[cfg(target_os = "macos")]
+    use crate::updater::platform::publish_staged_update;
+    use crate::updater::platform::save_staged_receipt;
+
     use super::*;
 
     fn create_fake_bundle(root: &Path, name: &str, version: &str) -> PathBuf {
@@ -959,7 +970,6 @@ mod tests {
                 channel: "stable".to_owned(),
                 sha256: "a".repeat(64),
                 notes_url: Some("https://github.com/basaltbytes/usine/releases/tag/v0.11.0".into()),
-                updates_dir: updates_dir.clone(),
                 signing_team_id: None,
                 linux_signing_key_hex: None,
                 windows_publisher: None,
@@ -969,6 +979,10 @@ mod tests {
         .expect("stage macos zip");
 
         assert_eq!(receipt.version, "0.11.0");
+        assert!(receipt.staged_path.is_dir());
+        assert!(older_dir.exists(), "a superseded staging can still finish");
+
+        publish_staged_update(&updates_dir, &receipt).expect("publish");
         assert!(receipt.staged_path.is_dir());
         assert!(!older_dir.exists());
         assert_eq!(load_staged_receipt(&updates_dir), Some(receipt));
