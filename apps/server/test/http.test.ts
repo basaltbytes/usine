@@ -12,6 +12,7 @@ import { jsonKey } from "@usine/core/json-key";
 import { webRequest } from "../../../tooling/test/http.mts";
 import { freePort } from "./support/port.ts";
 import { StepOutputNotFoundError } from "@usine/orchestrator/operator";
+import { ActivityPageView } from "@usine/api/activity";
 import { RunSummaryView, AttemptSummaryView } from "@usine/api/run";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import {
@@ -538,6 +539,7 @@ const observation: OperatorObservation["Service"] = {
   detail: () => Effect.succeed(detail),
   brief: () => Effect.die("unused"),
   runText: () => Effect.die("unused"),
+  activity: () => Effect.succeedSome(ActivityPageView.make({ entries: [], next: null })),
   transcriptPage: () => Effect.die("unused"),
   runOutput: (runId, output) => Effect.fail(StepOutputNotFoundError.make({ runId, output })),
   walkthroughReview: (runId, output) =>

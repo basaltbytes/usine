@@ -94,7 +94,7 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
   - Chunk-safe SSE change stream (`GET /api/changes`) with `Last-Event-ID` reconnection (`api/sse.rs`)
   - Background Tokio runtime actor and headless live smoke test (`runtime/`)
 - **`usine-rune` (`src/`)** — Native GPU-rendered Rune desktop app:
-  - Semantic theme tokens with Mocha (dark) and Latte (light) presets (`theme.rs`, `theme/icons.rs`)
+  - Semantic theme tokens (`theme.rs`, `theme/icons.rs`) and the themes that the operator chooses from (`theme/palettes/`)
   - Reusable UI primitives for pages, cards, badges, controls, forms, tables, gates, and toasts (`ui/components/`)
   - Essential-mode screens: Overview (without Statistics), Project Board, Tasks, Task detail with PR merge check and merge, Run detail with Markdown transcript and live Steer composer, Loops, conditional Supervisor Conversations (one-time approval or denial only), Setup, and `⌘K` command palette (`ui/`)
 
@@ -102,9 +102,19 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
 
 ### Commands that open pages
 
-A control that opens a page runs a command, so a key and a script can do the same. The palette lists the commands of the pages in the navigation, and of the run or conversation that a drawer or panel shows. It leaves out commands on one item, such as `repository.open`, and those marked `unlisted`, such as `rule.new`. `page_call` in `src/commands/pages.rs` gives the command of each `Route`. In a page, run it with `AppState::follow_link`, which fades to the next page. The state methods that open a page take a `CommandScope`, which only `crate::commands` can create. `src/commands/tests/controls.rs` lists controls with the command that each one runs. Add a row there for a new control.
+A control that opens a page runs a command, so a key and a script can do the same. The palette lists the commands of the pages in the navigation, and of the run or conversation that a drawer or panel shows. It leaves out commands on one item, such as `repository.open`, and those marked `unlisted`, such as `rule.new`. `page_call` in `src/commands/pages.rs` gives the command of each `Route`. In a page, run it with `AppState::follow_link`, which fades to the next page. The state methods that open a page take a `CommandScope`, which only `crate::commands` can create. `src/commands/tests/controls.rs` lists controls with the command that each one runs. Add a row there for a new control. A control in memoized content or in a virtual row can't supply a command of the page, because it isn't built in every render.
 
 A control that opens a page also opens it behind the current tab on a middle click: add `.opens_page(call)` from `OpensPage`. `AppState::follow_link` reads the modifier of a click.
+
+### Themes
+
+A theme is a set of `UsineColors` under a stable ID. To add one, copy the file of a theme in `src/theme/palettes/`, declare its module in `src/theme/palettes.rs`, and list its `preset()` in `first_party`. The theme then shows in **Settings…** and in the command palette. The tests in `palettes.rs` check its contrast, and `src/ui/tests_design/surfaces.rs` renders every scene in it. A script adds a theme with `AppState::register_theme`.
+
+In a view, use the tokens of `theme.colors`. A color literal, or a branch on `theme.kit.dark`, looks wrong in other themes.
+
+The tokens for the accent and the states are for dots, bars, borders, and icons. Give text in one of these colors `theme.ink(color)`, the shade of the color that reads in the theme. `Pill` and `Callout` do so themselves.
+
+Give a detail that the operator reads, such as a time, a count, or a line number, `theme.detail_ink`. `text_faint` is too weak for text: use it for placeholders, disabled text, separators, and icons. Light a row under the pointer with `hover_subtle`, on which `text_muted` and `detail_ink` still read. On the fill of a selected row, use `theme.row_detail_ink(true)`, and in a box with the fill `surface`, `theme.control_ink(color)`.
 
 ### Tabs
 
@@ -114,7 +124,7 @@ Rune forgets the position of a scrolling area that leaves the screen. `page_scro
 
 ### Page layout
 
-Use `ui::components::page_header` for the page heading, optional mark, metadata, and actions. Use `page_scroll` for scrolling pages and `page_frame` for fixed headers. Every non-split page uses the available content width and places navigation tabs directly below the heading. The headless tests in `src/ui/tests_design.rs` and its submodules check the registered scenes at 1360 × 860 and 960 × 620, stationary settings tabs, and light-theme rendering.
+Use `ui::components::page_header` for the page heading, optional mark, metadata, and actions. Use `page_scroll` for scrolling pages and `page_frame` for fixed headers. Every non-split page uses the available content width and places navigation tabs directly below the heading. The headless tests in `src/ui/tests_design.rs` and its submodules check the registered scenes at 1360 × 860 and 960 × 620, stationary settings tabs, and rendering in every theme.
 
 Use `page_tabs` and `page_tab` for underlined page navigation. Build `SegmentedControl` with `theme.segmented_kit()` for view switches. Use theme text styles and `ControlSize::Small` for compact buttons. Page frames use 24 points of horizontal padding and 20 points of vertical padding and section spacing. Use `standard_card` or `nested_standard_card` for full-width columns with 16 points of padding and 12 points between children.
 
@@ -164,6 +174,7 @@ Or run the compiled release binary directly:
 - `[instance-dir]` — Optional path to an existing or new `usine` instance directory. Defaults to the last opened folder or `~/usine`.
 - `--port <port>` — Preferred loopback port (defaults to `17332`, falling back to a free loopback port).
 - `--server-entry <path>` — Explicit path to `@usine/server/dist/main.js` (also configurable via `USINE_SERVER_ENTRY`).
+- `--color-theme <theme>` — ID of the theme for this launch or headless render, such as `catppuccin-latte`.
 - `--smoke-test` — Run a headless end-to-end check against a real local `@usine/server` process and print a JSON summary.
 
 ## Development and verification

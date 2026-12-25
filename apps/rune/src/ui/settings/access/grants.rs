@@ -99,7 +99,7 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
                         grant.member.login
                     ))
                     .font(theme.body_sm())
-                    .color(theme.colors.warning)
+                    .color(theme.ink(theme.colors.warning))
                     .wrap(),
                 );
             }
@@ -300,7 +300,7 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
                 outcome_col = outcome_col.child(
                     text(error.clone())
                         .font(theme.body_sm())
-                        .color(theme.colors.run_failed)
+                        .color(theme.ink(theme.colors.run_failed))
                         .truncate()
                         .help(error.clone()),
                 );

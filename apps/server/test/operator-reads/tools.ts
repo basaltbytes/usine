@@ -2,6 +2,7 @@ import { jsonKey } from "@usine/core/json-key";
 import { AgentName } from "@usine/core/agent";
 import { FileChangesPage } from "@usine/core/files";
 import { PAGE_BYTES } from "@usine/orchestrator/operator";
+import { ActivityPageView } from "@usine/api/activity";
 import { BoardTaskView } from "@usine/api/board";
 import { ConfigurationSummaryView } from "@usine/api/configuration";
 import { OverviewSummaryView } from "@usine/api/overview";
@@ -75,6 +76,7 @@ const decodeConfigurationSummary = Schema.decodeUnknownEffect(
 const decodeFiles = Schema.decodeUnknownEffect(Schema.fromJsonString(FileChangesPage));
 const decodeAgents = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(AgentName)));
 const encodeCursor = Schema.encodeEffect(RunTranscriptCursor);
+const decodeActivityPage = Schema.decodeUnknownEffect(Schema.fromJsonString(ActivityPageView));
 const decodeTask = Schema.decodeUnknownEffect(Schema.fromJsonString(TaskView));
 
 /**
@@ -112,6 +114,7 @@ const NOT_CALLED = new Map([
     "mergeCheck",
     "It reads the merge state of a pull request on GitHub; this fixture has no GitHub.",
   ],
+  ["commitChecks", "It reads the checks of a commit from GitHub; this fixture has no GitHub."],
   ["projectBlob", "It reads a file version from GitHub by blob SHA; this fixture has no GitHub."],
   ["previewLoop", "It needs the configuration editor, which this fixture doesn't run."],
   ["configurationHead", "It needs the configuration editor; it returns one revision number."],
@@ -429,6 +432,38 @@ const checkInstanceTools = Effect.fn("test.checkInstanceTools")(function* (
   yield* finish;
 });
 
+/**
+ * Pages the activity log through the tool, newest first, and checks that the pages hold what one
+ * read after 0 holds and that a list of categories selects entries.
+ */
+const checkActivityTool = Effect.fn("test.checkActivityTool")(function* (
+  names: ReadonlyArray<string>,
+) {
+  yield* Effect.annotateCurrentSpan({ project });
+  const { succeeded, largest, finish } = yield* toolReader(names);
+  const sequences: Array<number> = [];
+  let before: number | null = Number.MAX_SAFE_INTEGER;
+  while (before !== null) {
+    const text: string = yield* succeeded("activity", { before, limit: 1 });
+    largest("activityPageLargest", text);
+    const page = yield* decodeActivityPage(text);
+    sequences.push(...page.entries.map(({ sequence }) => sequence));
+    before = page.next;
+  }
+  assert.isAbove(sequences.length, 1);
+  const wholeText = yield* succeeded("activity", { after: 0, limit: 100, project });
+  largest("activityPageLargest", wholeText);
+  const whole = yield* decodeActivityPage(wholeText);
+  assert.deepStrictEqual(
+    whole.entries.map(({ sequence }) => sequence),
+    sequences.reverse(),
+  );
+  const runsText = yield* succeeded("activity", { category: ["runs", "checks"] });
+  const runs = yield* decodeActivityPage(runsText);
+  assert.deepStrictEqual([...new Set(runs.entries.map(({ category }) => category))], ["runs"]);
+  yield* finish;
+});
+
 /** The checks of the read tools. Each one fails unless it calls exactly its `tools`. */
 export const TOOL_CHECKS = [
   {
@@ -436,6 +471,7 @@ export const TOOL_CHECKS = [
     tools: ["overview", "project"],
     check: checkBoardTools,
   },
+  { reads: "every entry of the activity log", tools: ["activity"], check: checkActivityTool },
   { reads: "every card of every lane", tools: ["boardLaneItems"], check: checkCardTools },
   {
     reads: "every run and item text of a busy task",

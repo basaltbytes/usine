@@ -343,7 +343,7 @@ fn thread_header(
         .child(
             text(day_time_label(&conv.conversation.created_at))
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .help(full_time_label(&conv.conversation.created_at)),
         );
 

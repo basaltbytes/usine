@@ -307,7 +307,7 @@ fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme)
                         .child(
                             text(format!("Label {label_name} not saved. {reason}"))
                                 .font(theme.kit.ty.small)
-                                .color(theme.colors.run_failed)
+                                .color(theme.ink(theme.colors.run_failed))
                                 .wrap_anywhere()
                                 .shrink(),
                         ),
@@ -367,7 +367,7 @@ fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme)
                         .child(
                             text(format!("Board lanes not saved. {reason}"))
                                 .font(theme.kit.ty.small)
-                                .color(theme.colors.run_failed)
+                                .color(theme.ink(theme.colors.run_failed))
                                 .wrap_anywhere()
                                 .shrink(),
                         ),
@@ -554,7 +554,7 @@ fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
                 .gap(6.0)
                 .center_y()
                 .radius(theme.kit.radius.sm)
-                .hover(theme.colors.surface)
+                .hover(theme.colors.hover_subtle)
                 .cursor(rune::Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
                     state::open_loop_drawer(s, &name_click);
@@ -563,12 +563,12 @@ fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
                 .child(
                     text(lp.short_name().to_owned())
                         .font(theme.mono_sm())
-                        .color(theme.colors.accent),
+                        .color(theme.ink(theme.colors.accent)),
                 )
                 .child(
                     text(cron.to_owned())
                         .font(theme.mono_sm())
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 )
                 .children(lp.paused.then(|| {
                     text("paused")
@@ -596,7 +596,7 @@ fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
                 .child(
                     text("They start on a clock and change no labels.")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 ),
         )
         .child(chips)
@@ -624,7 +624,7 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
                         .child(
                             text("Not loaded")
                                 .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.run_failed)
+                                .color(theme.ink(theme.colors.run_failed))
                                 .shrink_by(0.0),
                         ),
                 )
@@ -632,7 +632,7 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
                     row().w_full().child(
                         text(q.error.display_message().to_owned())
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.run_failed)
+                            .color(theme.ink(theme.colors.run_failed))
                             .truncate(),
                     ),
                 )
@@ -653,12 +653,12 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
                 .child(
                     text("Not loaded")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_failed),
+                        .color(theme.ink(theme.colors.run_failed)),
                 )
                 .child(
                     text("No runs until the file loads.")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 ),
         )
         .child(cards)

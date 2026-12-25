@@ -19,7 +19,7 @@ pub fn render_mermaid_block(ctx: &WalkthroughCtx<'_>, source: &str, block_key: &
     let theme = ctx.theme;
     let style = diagram_style(theme);
 
-    match try_render_with_hover(source, &style, Hover::Edges, theme.colors.accent) {
+    match try_render_with_hover(source, &style, Hover::Edges, theme.ink(theme.colors.accent)) {
         Ok(card) => col().key(block_key).w_full().min_w(0.0).child(
             card.role("figure")
                 .label(diagram_kind_label(source))

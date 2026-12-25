@@ -242,7 +242,7 @@ pub(crate) fn model_comparison_table(
                 .key(format!("{safe_prefix}-row-{idx}-{safe_model}"))
                 .py(8.0)
                 .center_y()
-                .hover(theme.colors.surface.alpha(0.45))
+                .hover(theme.colors.hover_subtle)
                 .help(row_tooltip),
             [
                 model_cell,
@@ -264,7 +264,7 @@ pub(crate) fn model_comparison_table(
                     if outcome.cost.is_some() {
                         theme.colors.text
                     } else {
-                        theme.colors.text_faint
+                        theme.detail_ink
                     },
                     theme,
                 ),
@@ -341,7 +341,9 @@ pub(crate) fn overview_agent_models_card(
             row()
                 .key(format!("stats-agent-link-{safe_agent}"))
                 .role("link")
+                // The fill under the pointer is wider than the name, which starts at the edge.
                 .px(4.0)
+                .ml(-4.0)
                 .py(2.0)
                 .radius(theme.kit.radius.xs)
                 .cursor(Cursor::Pointer)
@@ -354,7 +356,7 @@ pub(crate) fn overview_agent_models_card(
                 .child(
                     text(entry.agent.clone())
                         .font(theme.kit.ty.body_medium)
-                        .color(theme.colors.accent),
+                        .color(theme.ink(theme.colors.accent)),
                 )
         } else {
             text(entry.agent.clone())

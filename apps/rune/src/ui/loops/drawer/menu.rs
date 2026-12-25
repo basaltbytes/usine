@@ -122,7 +122,7 @@ fn item(
     let ink = if !enabled {
         theme.colors.text_faint
     } else if key == "delete" {
-        theme.colors.run_failed
+        theme.ink(theme.colors.run_failed)
     } else {
         theme.colors.text
     };

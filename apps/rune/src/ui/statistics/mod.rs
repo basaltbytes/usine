@@ -291,7 +291,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
             body = body.child(
                 text(format!("Could not refresh statistics: {err}"))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.run_failed),
+                    .color(theme.ink(theme.colors.run_failed)),
             );
         }
 
@@ -312,7 +312,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
                 .w_full()
                 .gap(12.0)
                 .flex_wrap()
-                .items_start()
+                .items_stretch()
                 .child(kpi_tasks_done_card(stats.data_revision, data, theme))
                 .child(kpi_first_time_right_card(
                     stats.data_revision,
@@ -405,7 +405,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
                     text(gaps.join(" · "))
                         .key("stats-gaps-footnote")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint)
+                        .color(theme.detail_ink)
                         .wrap(),
                 );
             }

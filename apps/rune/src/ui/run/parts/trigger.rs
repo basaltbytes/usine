@@ -127,7 +127,7 @@ fn event_document_inner(
         .gap(6.0)
         .center_y()
         .radius(theme.kit.radius.sm)
-        .hover(theme.colors.surface.alpha(0.65))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             target.toggle_raw_trigger_open(s);
@@ -252,7 +252,7 @@ pub fn run_again_line_el(run: &RunView, theme: &UsineTheme) -> Option<El> {
                     .px(4.0)
                     .py(2.0)
                     .radius(theme.kit.radius.xs)
-                    .hover(theme.colors.surface.alpha(0.65))
+                    .hover(theme.colors.hover_subtle)
                     .cursor(Cursor::Pointer)
                     .prefetch_run(&source_run_id)
                     .opens_page(ids::RUN_OPEN.on(source_run_id.as_str()))
@@ -262,7 +262,7 @@ pub fn run_again_line_el(run: &RunView, theme: &UsineTheme) -> Option<El> {
                     .child(
                         text(short_id)
                             .font(theme.mono_sm())
-                            .color(theme.colors.accent),
+                            .color(theme.ink(theme.colors.accent)),
                     ),
             ),
     )

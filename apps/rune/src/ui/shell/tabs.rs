@@ -61,7 +61,7 @@ pub(super) fn strip(state: &AppState, cx: &Cx<AppState>, theme: &UsineTheme) -> 
     } else {
         strip
     };
-    let strip = strip.build(&theme.kit);
+    let strip = strip.build(&theme.detail_kit());
     match width {
         Some(width) => strip.w(width),
         None => strip,

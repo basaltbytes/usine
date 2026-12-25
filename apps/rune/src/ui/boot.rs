@@ -259,7 +259,7 @@ fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
         col().key("boot-log-empty").w_full().padding(12.0).child(
             text("Waiting for server output…")
                 .font(theme.kit.ty.mono)
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         )
     } else {
         let version = boot_log_version(state);
@@ -290,8 +290,8 @@ fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
                 let line_rev = hasher.finish();
                 memo(format!("boot-log-{seq}"), line_rev, || {
                     let color = match line.stream {
-                        LogStream::Stderr => theme.colors.run_failed,
-                        LogStream::System => theme.colors.info,
+                        LogStream::Stderr => theme.ink(theme.colors.run_failed),
+                        LogStream::System => theme.ink(theme.colors.info),
                         LogStream::Stdout => theme.colors.text_secondary,
                     };
                     text(line.text.clone())
@@ -317,7 +317,7 @@ fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
     let mut log_header_actions = row().gap(6.0).center_y().child(
         text(format!("{} lines", state.logs.len()))
             .font(theme.tabular_sm())
-            .color(theme.colors.text_faint),
+            .color(theme.detail_ink),
     );
     if let Some(log_file) = state.server.log_file.clone() {
         log_header_actions = log_header_actions.child(

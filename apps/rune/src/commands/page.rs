@@ -1,6 +1,7 @@
 //! Commands that a page or a drawer supplies while it builds its controls.
 //!
-//! They last until the next render, so a hidden control can't leave a handler behind.
+//! They last until the next render, so a hidden control can't leave a handler behind. A control in
+//! memoized content or in a virtual row therefore supplies none: it isn't built in every render.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -139,13 +140,32 @@ pub(super) fn cover(page: &mut Vec<PageCommand>, drawer: Vec<PageCommand>) {
 
 type Collector = RefCell<Vec<PageCommand>>;
 
+/// The commands that cover one of a page, and what each accepts now.
+type Covers = RefCell<Vec<(CommandId, Accepts)>>;
+
+/// What the controls of a page read and add to while they are built. Memoized content builds again
+/// for each new `Provided`, so these stay the same from one render to the next.
+pub(super) struct Scope {
+    commands: Provided<Collector>,
+    covers: Provided<Covers>,
+}
+
+impl Default for Scope {
+    fn default() -> Self {
+        Self {
+            commands: Provided::new(RefCell::default()),
+            covers: Provided::new(RefCell::default()),
+        }
+    }
+}
+
 /// Runs `build` and makes the commands that its controls supply the ones that can run.
 pub(crate) fn collect<T>(
     state: &AppState,
     cx: &mut Cx<AppState>,
     build: impl FnOnce(&mut Cx<AppState>) -> T,
 ) -> T {
-    let (view, commands) = gather(cx, build);
+    let (view, commands) = gather(state, cx, build);
     state.commands.set_page(commands);
     view
 }
@@ -157,17 +177,20 @@ pub(crate) fn collect_drawer<T>(
     cx: &mut Cx<AppState>,
     build: impl FnOnce(&mut Cx<AppState>) -> T,
 ) -> T {
-    let (view, commands) = gather(cx, build);
+    let (view, commands) = gather(state, cx, build);
     state.commands.add_drawer(commands);
     view
 }
 
 fn gather<T>(
+    state: &AppState,
     cx: &mut Cx<AppState>,
     build: impl FnOnce(&mut Cx<AppState>) -> T,
 ) -> (T, Vec<PageCommand>) {
-    let commands: Provided<Collector> = Provided::new(RefCell::default());
-    let view = cx.provide(&commands, build);
+    let commands = &state.commands.scope.commands;
+    // Virtual rows are built after the page, and can leave some behind.
+    commands.take();
+    let view = cx.provide(commands, build);
     (view, commands.take())
 }
 
@@ -251,29 +274,23 @@ pub(crate) fn dialog_command(
     command_tx(call, title, true, move |s, _| handler(s));
 }
 
-/// The commands that cover one of a page, and what each accepts now.
-struct Covers(Vec<(CommandId, Accepts)>);
-
 /// Runs `build`, in which [`runs`] knows the commands that cover one of a page.
 pub(crate) fn with_covers<T>(
     state: &AppState,
     cx: &mut Cx<AppState>,
     build: impl FnOnce(&mut Cx<AppState>) -> T,
 ) -> T {
-    let covers = state.commands.covers(state);
-    // Memoized content builds again for each value provided, so provide none that is empty.
-    if covers.is_empty() {
-        return build(cx);
-    }
-    cx.provide(&Provided::new(Covers(covers)), build)
+    let covers = &state.commands.scope.covers;
+    covers.replace(state.commands.covers(state));
+    cx.provide(covers, build)
 }
 
 /// Whether a press on the control of `call` runs a command: the page's own, or the one that covers
 /// it, if that can run for this control now.
 pub(crate) fn runs(call: &CommandCall) -> bool {
     provided::<Covers>().is_none_or(|covers| {
-        let mut covers = covers.0.iter();
-        let cover = covers.find(|(id, _)| *id == call.id);
+        let covers = covers.borrow();
+        let cover = covers.iter().find(|(id, _)| *id == call.id);
         cover.is_none_or(|(_, accepts)| accepts(call.target.as_deref()))
     })
 }

@@ -342,7 +342,7 @@ fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
         .radius(theme.kit.radius.md)
         .fill(theme.colors.panel.alpha(0.60))
         .border(1.0, theme.colors.border_subtle)
-        .hover(theme.colors.surface.alpha(0.50))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .help(open_tip.clone())
         .page_press(

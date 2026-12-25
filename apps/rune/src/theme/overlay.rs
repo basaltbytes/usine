@@ -86,6 +86,8 @@ impl ThemedOverlay for Menu {
 impl UsineTheme {
     fn overlay_kit(&self) -> Kit {
         let mut kit = self.kit.clone();
+        // The key beside an entry of a menu, also of the lit one.
+        kit.c.text_faint = self.row_detail_ink(true);
         kit.c.layer_01 = self.colors.canvas;
         kit.c.surface_raised = self.colors.canvas;
         kit.elevation.md = kit.elevation.overlay.clone();

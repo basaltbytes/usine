@@ -279,6 +279,8 @@ fn changed_reads(
         }
         // The server also emits a run target for changed attempts.
         "attempt" => {}
+        // No view shows the activity log.
+        "activity-entry" => {}
         "conversation" => {
             plan.conversations = true;
             plan.unread = true;
@@ -500,6 +502,8 @@ mod tests {
         // Matching apps/web/src/lib/changes.test.ts:85: `"attempt"` invalidates nothing.
         let attempt = plan_invalidation(&notice("attempt", "att-9"), &view);
         assert!(attempt.is_empty());
+        let entry = plan_invalidation(&notice("activity-entry", "12"), &view);
+        assert!(entry.is_empty());
 
         let no_run = ActiveView {
             run_id: None,

@@ -1,4 +1,5 @@
 import { acknowledged, checkUpgrade, ciActions, createIssue } from "./actions.ts";
+import { activityRead, commitChecksRead } from "./activity.ts";
 import { StaleOn, staleOn, staleOnAndDaily } from "../changes.ts";
 import { ConfigurationRevisionNumber, ConfigurationEntityId } from "@usine/core/configuration";
 import { RunAgainResult } from "@usine/core/run/again";
@@ -516,6 +517,8 @@ export const OperatorApi = operatorApi.add(
       boardLaneItemsRead,
       pullRequestFilesRead,
       projectBlobRead,
+      commitChecksRead,
+      activityRead,
       HttpApiEndpoint.get("projectTask", "/api/projects/:project/tasks/:item", {
         error: projectTaskErrors,
         params: {
@@ -967,6 +970,7 @@ export const OperatorApi = operatorApi.add(
   CatalogGroup,
 );
 
+export { ActivityLogQuery } from "./activity.ts";
 export { OperatorHttpPolicy } from "./policy.ts";
 export { WalkthroughReviewState } from "./walkthrough.ts";
 export { viewReads } from "../views.ts";

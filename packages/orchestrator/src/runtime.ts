@@ -13,6 +13,7 @@ import { GitHubChecks } from "@usine/github/checks";
 import { GitHubCheckWriter } from "@usine/github/check-writer";
 import { RunCheckRuns } from "@usine/engine/run-checks";
 import { RunChecks } from "./run-checks.ts";
+import { gitHubItemActivityLayer } from "./activity/item-activity.ts";
 import { OutputRetention } from "./output-retention.ts";
 import { CiMonitor } from "./ci/ci.ts";
 import { CiFixRecheck } from "./ci/fix-recheck.ts";
@@ -339,6 +340,8 @@ export const runtimeLayer = (
       );
     }),
   ).pipe(
+    // The engine doesn't know GitHub's payloads, so the activity log reads them here.
+    Layer.provide(gitHubItemActivityLayer.pipe(Layer.provide(github))),
     Layer.provide(credentials),
     Layer.provide(github),
     Layer.provide(itemChecks),
@@ -348,6 +351,10 @@ export const runtimeLayer = (
     Layer.provide(attemptRuntime),
     Layer.provide(MarcbachmannCelLayer),
     Layer.provide(registry),
+  );
+  const checks = GitHubChecks.layer.pipe(
+    Layer.provide(github),
+    Layer.provide(externalHttpClientLayer),
   );
   const files = GitHubFiles.layer.pipe(
     Layer.provide(github),
@@ -381,9 +388,7 @@ export const runtimeLayer = (
   const ci = CiMonitor.layer.pipe(
     Layer.provide(dependencies),
     Layer.provide(github),
-    Layer.provide(
-      GitHubChecks.layer.pipe(Layer.provide(github), Layer.provide(externalHttpClientLayer)),
-    ),
+    Layer.provide(checks),
   );
   // The core's CI reconcile, which runs in its own fiber whether or not the github plugin runs.
   const ciReconciler = CiReconciler.layer.pipe(
@@ -483,6 +488,7 @@ export const runtimeLayer = (
     runChecks,
     outputRetention,
     github,
+    checks,
     files,
     blobs,
     githubAccess,

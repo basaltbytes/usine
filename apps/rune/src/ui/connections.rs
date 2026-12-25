@@ -69,9 +69,9 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme) -> El {
         .version_gate
         .channel_mismatch_hint(state.updater.active_channel);
     let (client_color, server_color) = if state.version_gate.requires_app_update() {
-        (theme.colors.run_failed, theme.colors.text)
+        (theme.ink(theme.colors.run_failed), theme.colors.text)
     } else if state.version_gate.requires_instance_upgrade() {
-        (theme.colors.text, theme.colors.run_failed)
+        (theme.colors.text, theme.ink(theme.colors.run_failed))
     } else {
         (theme.colors.text, theme.colors.text)
     };

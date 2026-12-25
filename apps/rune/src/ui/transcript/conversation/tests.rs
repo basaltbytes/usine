@@ -8,12 +8,14 @@ use usine_rune_core::api::types::{
     RunDetailView, RunDurationView, RunGitHubChangesView, RunStateView, RunUsageView, RunView,
     TranscriptEventView,
 };
+use usine_rune_core::commands::BackendEvent;
 use usine_rune_core::transcript::{ChapterRow, build_chapters};
 
 use super::{
     ConversationParams, chapter_row_memo_version, conversation_view, github_changes_version_hash,
 };
 use crate::state::{AppState, RunState};
+use crate::ui::tests_layout::mount_scene;
 use crate::ui::transcript::reader_document_for;
 
 fn sample_detail() -> RunDetailView {
@@ -401,4 +403,30 @@ fn conversation_view_renders_effect_applied_tool_action_and_closing_loop_labels(
     );
     assert!(texts.iter().any(|t| t == "Failed · alerts.post"));
     assert!(texts.iter().any(|t| t == "when the fix run took over"));
+}
+
+/// Catches the header of an attempt that stays as it was built first while the attempt goes on.
+#[test]
+fn a_kept_attempt_header_shows_that_an_operator_steps_in() {
+    let (mut rt, _rx) = mount_scene("run", (1360.0, 860.0), |_| {});
+    let mut load = |intervened| {
+        rt.update(|state, tx| {
+            let run = state.active_run.as_ref().and_then(|run| run.detail.clone());
+            let mut detail = run.expect("run");
+            let attempt = detail.run.attempts.last_mut().expect("attempt");
+            attempt.operator_intervened = intervened;
+            let event = BackendEvent::RunLoaded {
+                detail,
+                append_tail: false,
+                prepend_earlier: false,
+                earlier_attempt_id: None,
+            };
+            state.apply_backend_event(event, tx);
+        });
+        rt.frame(1.0 / 60.0);
+        let mut texts = rt.elements().into_iter().filter_map(|el| el.text);
+        texts.any(|text| text == "Operator intervened")
+    };
+    assert!(!load(false));
+    assert!(load(true));
 }

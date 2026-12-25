@@ -171,15 +171,15 @@ pub(super) fn render_breakdown_card(
                     right_cell(format_int(total), theme.colors.text, theme),
                     right_cell(
                         percent_label(entry.outcomes.succeeded, total),
-                        theme.colors.run_succeeded,
+                        theme.ink(theme.colors.run_succeeded),
                         theme,
                     ),
                     right_cell(
                         format_int(entry.outcomes.failed),
                         if entry.outcomes.failed > 0 {
-                            theme.colors.run_failed
+                            theme.ink(theme.colors.run_failed)
                         } else {
-                            theme.colors.text_faint
+                            theme.detail_ink
                         },
                         theme,
                     ),
@@ -190,7 +190,7 @@ pub(super) fn render_breakdown_card(
                         if entry.usage.cost.is_some() {
                             theme.colors.text
                         } else {
-                            theme.colors.text_faint
+                            theme.detail_ink
                         },
                         theme,
                     ),

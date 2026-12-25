@@ -42,7 +42,7 @@ import {
 import { TestClock } from "effect/testing";
 import { assert, describe, it } from "@effect/vitest";
 import { type SupervisorPlacementService, SupervisorUnavailable } from "@usine/agents/supervisor";
-import { DateTime, Effect, Logger, Option, Redacted, Schedule } from "effect";
+import { DateTime, Effect, Logger, Option, Redacted, Schedule, Stream } from "effect";
 import { reportSupervisorAvailability } from "../src/supervisor-sandbox.ts";
 import { accessProblemText } from "../src/github-access/explanation.ts";
 import { instanceModelRoute } from "../src/model-route.ts";
@@ -62,7 +62,9 @@ const unavailable: SupervisorPlacementService = {
   tools: "read",
   refusal: () => Option.none(),
   unavailable: Effect.succeedSome(missing),
+  changes: missing.pipe(Option.some, Stream.succeed),
   checked: Effect.succeedSome(missing),
+  recheck: Effect.succeedSome(missing),
   brainUnavailable: () => Effect.die("the test checks no credential"),
   open: () => Effect.die("the test opens no sandbox"),
   run: () => Effect.die("the test opens no sandbox"),
@@ -302,12 +304,11 @@ for (const settings of [
           1,
         );
         yield* TestClock.adjust(pullTimeout === undefined ? "541 seconds" : "61 seconds");
+        yield* sandbox.changes.pipe(Stream.filter(Option.isNone), Stream.runHead);
         assert.lengthOf(
           calls.filter(([, command]) => command === "pull"),
           pullTimeout === undefined ? 1 : 2,
         );
-        const checked = yield* sandbox.checked;
-        assert.deepStrictEqual(checked, Option.none());
         const check = calls.find(([, command]) => command === "run") ?? [];
         assert.isTrue(check.some((arg) => arg.includes(`tmpfs-size=${73 * 1024 ** 2}`)));
       }).pipe(Effect.scoped, Effect.provide([NodeFileSystem.layer, NodeCrypto.layer])),

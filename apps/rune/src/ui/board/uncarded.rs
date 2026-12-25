@@ -95,7 +95,7 @@ pub fn view(runs: &[&RunSummaryView], state: &AppState, theme: &UsineTheme) -> E
             .gap(12.0)
             .center_y()
             .radius(theme.kit.radius.sm)
-            .hover(theme.colors.surface.alpha(0.55))
+            .hover(theme.colors.hover_subtle)
             .cursor(Cursor::Pointer)
             .prefetch_run(&run_id_row)
             .opens_page(ids::RUN_OPEN.on(run_id_row.as_str()))

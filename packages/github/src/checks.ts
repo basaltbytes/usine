@@ -93,6 +93,29 @@ export class CheckFailureEvidence extends Schema.Class<
   }
 }
 
+/** A check run or a commit status on a commit. */
+export class CommitCheck extends Schema.Class<
+  CommitCheck,
+  Brand.Brand<"@usine/github/checks/CommitCheck">
+>("CommitCheck")({
+  name: Schema.NonEmptyString,
+  /** GitHub's status of a check run; `pending` or `completed` for a commit status. */
+  status: Schema.NonEmptyString,
+  /** A check run's conclusion or a commit status's state, or `None` until it completes. */
+  conclusion: Schema.Option(Schema.NonEmptyString),
+  startedAt: Schema.Option(Schema.DateTimeUtc),
+  completedAt: Schema.Option(Schema.DateTimeUtc),
+  url: Schema.Option(Schema.NonEmptyString),
+}) {
+  /** Whether the check completed without passing, such as `failure`, `timed_out`, or `error`. */
+  get failed(): boolean {
+    return Option.exists(
+      this.conclusion,
+      (conclusion) => conclusion === "error" || FAILED_CONCLUSIONS.has(conclusion),
+    );
+  }
+}
+
 /** A check run or legacy commit status on a head that has not completed. */
 export class PendingCheck extends Schema.Class<
   PendingCheck,
@@ -211,6 +234,23 @@ const Checks = Schema.Struct({
     }),
   ),
 });
+const nullableTime = Schema.DateTimeUtcFromString.pipe(Schema.NullOr, Schema.optionalKey);
+const nullableText = Schema.String.pipe(Schema.NullOr, Schema.optionalKey);
+const CommitCheckRuns = Schema.Struct({
+  total_count: Schema.Int,
+  check_runs: Schema.Array(
+    Schema.Struct({
+      name: Schema.NonEmptyString,
+      app: Schema.optionalKey(CheckRunApp),
+      status: Schema.NonEmptyString,
+      conclusion: Schema.NullOr(Schema.String),
+      started_at: nullableTime,
+      completed_at: nullableTime,
+      html_url: nullableText,
+      details_url: nullableText,
+    }),
+  ),
+});
 const Statuses = Schema.Struct({
   total_count: Schema.Int,
   statuses: Schema.Array(
@@ -218,9 +258,34 @@ const Statuses = Schema.Struct({
       context: ObservedCheckName,
       state: Schema.String,
       description: Schema.NullOr(Schema.String),
+      target_url: nullableText,
+      created_at: nullableTime,
+      updated_at: nullableTime,
     }),
   ),
 });
+const nonEmpty = (text: string | null | undefined) =>
+  Option.filter(Option.fromNullishOr(text), (value) => value !== "");
+const checkRunFact = (run: (typeof CommitCheckRuns.Type)["check_runs"][number]) =>
+  CommitCheck.make({
+    name: run.name,
+    status: run.status,
+    conclusion: nonEmpty(run.conclusion),
+    startedAt: Option.fromNullishOr(run.started_at),
+    completedAt: Option.fromNullishOr(run.completed_at),
+    url: Option.orElse(nonEmpty(run.html_url), () => nonEmpty(run.details_url)),
+  });
+const statusFact = (status: (typeof Statuses.Type)["statuses"][number]) => {
+  const pending = status.state === "pending";
+  return CommitCheck.make({
+    name: status.context,
+    status: pending ? "pending" : "completed",
+    conclusion: pending ? Option.none() : nonEmpty(status.state),
+    startedAt: Option.fromNullishOr(status.created_at),
+    completedAt: pending ? Option.none() : Option.fromNullishOr(status.updated_at),
+    url: nonEmpty(status.target_url),
+  });
+};
 
 const PendingCheckRuns = Schema.Struct({
   total_count: Schema.Int,
@@ -334,6 +399,15 @@ export class GitHubChecks extends Context.Service<
       repository: RepositoryName,
       head: CommitSha,
     ) => Effect.Effect<CheckFailureEvidence, GitHubError>;
+    /**
+     * Reads the latest check runs on `head` and then its commit statuses, failures first, without
+     * the check runs that usine posted. When GitHub refuses the commit-status read, for example
+     * without the `statuses` permission, it returns the check runs alone.
+     */
+    readonly all: (
+      repository: RepositoryName,
+      head: CommitSha,
+    ) => Effect.Effect<ReadonlyArray<CommitCheck>, GitHubError>;
     /**
      * Reads the check runs on `head` that have not completed, or its pending commit statuses
      * when it has no such check run. The report lists running jobs first. For each running
@@ -574,8 +648,42 @@ export class GitHubChecks extends Context.Service<
               })),
           ),
         );
+      /** Returns `statuses`, or none with a warning when GitHub refuses the read. */
+      const readableStatuses = <A>(
+        statuses: Effect.Effect<ReadonlyArray<A>, GitHubError>,
+        fields: { readonly repository: RepositoryName; readonly head: CommitSha },
+      ) =>
+        statuses.pipe(
+          Effect.catchIf(isRefusal, (error) =>
+            Effect.logWarning(
+              "Commit statuses on the head are unreadable; its checks are the check runs alone",
+              { ...fields, errorTag: error._tag, message: error.message },
+            ).pipe(Effect.as<ReadonlyArray<A>>([])),
+          ),
+        );
       return {
         prepareRerun: prepareRerun(identity, http),
+        all: Effect.fn("GitHubChecks.all")(function* (repository: RepositoryName, head: CommitSha) {
+          yield* Effect.annotateCurrentSpan({ repository, head });
+          const { owner, name } = splitRepositoryName(repository);
+          const prefix = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
+          const runs = yield* checkRuns(prefix, head, CommitCheckRuns);
+          const statuses = yield* readableStatuses(commitStatuses(prefix, head), {
+            repository,
+            head,
+          });
+          const checks = [...runs.map(checkRunFact), ...statuses.map(statusFact)];
+          yield* Effect.logInfo("Read the checks of a commit", {
+            repository,
+            head,
+            checkRuns: runs.length,
+            statuses: statuses.length,
+          });
+          return [
+            ...checks.filter(({ failed }) => failed),
+            ...checks.filter(({ failed }) => !failed),
+          ];
+        }),
         workflowRuns: Effect.fn("GitHubChecks.workflowRuns")(function* (
           repository: RepositoryName,
           head: CommitSha,
@@ -641,14 +749,10 @@ export class GitHubChecks extends Context.Service<
           const { owner, name } = splitRepositoryName(repository);
           const prefix = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
           const runs = yield* unfinishedCheckRuns(prefix, head);
-          const statuses = yield* pendingStatuses(prefix, head).pipe(
-            Effect.catchIf(isRefusal, (error) =>
-              Effect.logWarning(
-                "Commit statuses on the head are unreadable; the unfinished checks are the check runs alone",
-                { repository, head, errorTag: error._tag, message: error.message },
-              ).pipe(Effect.as<ReadonlyArray<PendingCheckRun>>([])),
-            ),
-          );
+          const statuses = yield* readableStatuses(pendingStatuses(prefix, head), {
+            repository,
+            head,
+          });
           yield* Effect.logInfo("Read unfinished CI checks", {
             repository,
             head,

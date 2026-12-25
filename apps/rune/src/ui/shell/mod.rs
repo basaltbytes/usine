@@ -41,7 +41,14 @@ pub(crate) const PAGE: &str = "page-container";
 
 /// Main Rune view entry point for `usine-rune`.
 pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
+    cx.provide(&state.theme, |cx| window(state, cx))
+}
+
+fn window(state: &AppState, cx: &mut Cx<AppState>) -> El {
     cx.keyboard_focus_only();
+    cx.foreground(state.theme.colors.text);
+    // For what sets no ring of its own. Rune draws the system's accent color otherwise.
+    cx.focus_ring(2.0, 2.0, state.theme.kit.c.border_focus);
     cx.help_look(tooltip_look(&state.theme));
     state.live_clocks.begin_frame();
     state.commands.set_page(Vec::new());

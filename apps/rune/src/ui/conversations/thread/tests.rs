@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use rune::{Env, Runtime};
 use serde_json::json;
 use usine_rune_core::api::types::{
-    ATTACHMENT_LIMIT, AttachmentUpload, AuthMember, Can, ConversationMessageView,
+    ATTACHMENT_LIMIT, AttachmentUpload, AuthMember, BoardLaneView, Can, ConversationMessageView,
     ConversationRecord, ConversationStatusView, ConversationView, InstanceCan,
     MAX_ATTACHMENT_BYTES, Message, TurnView, Uploads,
 };
@@ -11,6 +11,7 @@ use usine_rune_core::commands::{AppCommand, BackendEvent};
 
 use super::short_anchor_reference;
 use crate::state::{AppState, ConversationPanelView, Route};
+use crate::ui::tests_layout::mount_scene;
 use crate::ui::view;
 
 #[test]
@@ -568,6 +569,81 @@ fn show_all_expands_a_long_permission_result_in_the_open_turn() {
 /// Below the 180 seconds after which nextest stops a test.
 const DECODE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// Occupies every image decoder until the sender is dropped, so later decodes stay queued.
+fn hold_image_decoders() -> (std::sync::mpsc::Sender<()>, Vec<rune::Image>) {
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = std::sync::Mutex::new(held);
+    // A decoder calls the waker before it takes the next image.
+    let cache = rune::ImageCache::new(std::sync::Arc::new(move || {
+        held.lock().unwrap().recv().ok();
+    }));
+    let decoders = std::thread::available_parallelism().map_or(1, usize::from);
+    let images = (0..decoders)
+        .map(|i| cache.load(i.to_le_bytes().to_vec()))
+        .collect();
+    (release, images)
+}
+
+#[test]
+fn a_preview_decoded_after_its_turn_was_built_is_drawn_unstretched_on_the_next_frame() {
+    let (mut rt, _rx) = supervisor_runtime();
+    rt.poll = Some(crate::ui::live_clock::poll_live_timers);
+    let (release, _images) = hold_image_decoders();
+    let (wake, decoded) = std::sync::mpsc::channel();
+    rt.update(|s, tx| {
+        // The panel reuses an unchanged turn; the page builds every turn on each view.
+        s.route = Route::Overview;
+        s.conversation_panel.open = true;
+        s.conversation_panel.view = ConversationPanelView::Thread("c".into());
+        s.init_avatar_cache(rune::ImageCache::new(std::sync::Arc::new(move || {
+            wake.send(()).ok();
+        })));
+        s.apply_backend_event(
+            BackendEvent::AttachmentPreview {
+                conversation_id: "c".into(),
+                id: "image".into(),
+                result: Ok(PNG_1X1.to_vec()),
+            },
+            tx,
+        );
+    });
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    // Builds what `settle_all` left stale, so only the decode can build the view again.
+    rt.frame(1.0 / 60.0);
+    let shows_image = |rt: &Runtime<AppState>| {
+        rt.elements().iter().any(|e| {
+            e.key.as_deref() == Some("preview-image") && e.label.as_deref() == Some("graph.png")
+        })
+    };
+    let preview = rt.state.conversation_ui.previews["image"].clone().unwrap();
+    assert!(!preview.is_ready(), "the turn should be built first");
+    assert!(!shows_image(&rt));
+
+    drop(release);
+    decoded
+        .recv_timeout(DECODE_TIMEOUT)
+        .expect("the preview should decode");
+    assert_eq!(preview.size(), Some([1, 1]), "{:?}", preview.error());
+    rt.frame(1.0 / 60.0);
+    assert!(shows_image(&rt), "the decode should build the turn again");
+    assert_preview_is_letterboxed(&mut rt);
+    assert_eq!(rt.paint_keep_mismatches(), 0);
+}
+
+/// Checks that the red square of [`PNG_1X1`] is centered in the wider preview box.
+fn assert_preview_is_letterboxed(rt: &mut Runtime<AppState>) {
+    let preview = rt.capture_subtree_pixels("preview-image").unwrap();
+    let (w, h) = preview.size();
+    let pixel = |x: u32, y: u32| {
+        let i = ((y * w + x) * 4) as usize;
+        preview.rgba()[i..i + 4].to_vec()
+    };
+    let red = [255, 0, 0, 255];
+    assert_eq!(pixel(w / 2, h / 2), red);
+    assert_ne!(pixel(0, h / 2), red, "the square image should not stretch");
+}
+
 #[test]
 fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_count() {
     let (mut rt, mut rx) = supervisor_runtime();
@@ -628,14 +704,7 @@ fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_coun
     rt.frame(1.0 / 60.0);
     rt.settle_all();
     assert!(has_image(&rt));
-    let preview = rt.capture_subtree_pixels("preview-image").unwrap();
-    let (w, h) = preview.size();
-    let pixel = |x: u32, y: u32| {
-        let i = ((y * w + x) * 4) as usize;
-        preview.rgba()[i..i + 4].to_vec()
-    };
-    assert_eq!(pixel(w / 2, h / 2), [255, 0, 0, 255]);
-    assert_eq!(pixel(0, h / 2)[3], 0, "the square image should not stretch");
+    assert_preview_is_letterboxed(&mut rt);
     click(&mut rt, "download-file");
     let path = PathBuf::from("/tmp/chosen-name.txt");
     rt.resolve_file_dialog(Some(path.clone())).unwrap();
@@ -961,4 +1030,27 @@ fn a_turn_that_waits_for_a_computer_says_so_and_can_be_canceled() {
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     assert_eq!(shown(&rt), 1, "the inbox says it on the conversation's row");
+}
+
+/// Catches a message that was built once and still shows the old title or state of a task it names.
+#[test]
+fn a_kept_message_follows_the_tasks_it_names() {
+    let (mut rt, _rx) = mount_scene("conversations", (1360.0, 860.0), |_| {});
+    rt.update(|state, tx| {
+        let mut project = state.projects_full["core"].clone();
+        let lanes = project.board.lanes.iter_mut();
+        let mut tasks = lanes.flat_map(|lane| match lane {
+            BoardLaneView::WritableBoardLane { items, .. }
+            | BoardLaneView::ReadOnlyBoardLane { items, .. } => items,
+        });
+        let task = tasks.find(|task| task.number == 142).expect("task");
+        for title in task.items.iter_mut().map(|item| &mut item.title) {
+            "Renamed on GitHub".clone_into(title);
+        }
+        state.apply_backend_event(BackendEvent::ProjectFullLoaded(project), tx);
+    });
+    rt.frame(1.0 / 60.0);
+    let elements = rt.elements();
+    let mut chips = elements.iter().filter(|el| el.path.contains("/ref-task-"));
+    assert!(chips.any(|el| el.text.as_deref() == Some("Renamed on GitHub")));
 }

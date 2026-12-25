@@ -87,12 +87,12 @@ pub(super) fn render_inline_el(
             link_actions.insert(lid.clone(), LinkAction::MarkdownUrl(url.clone()));
             out_spans.push(
                 Span::new(oa, ob)
-                    .color(theme.colors.accent)
+                    .color(theme.ink(theme.colors.accent))
                     .underline(theme.colors.accent.alpha(0.45)),
             );
             let mut link = Link::new(oa..ob, lid).hover(
                 LinkPaint::default()
-                    .color(theme.colors.accent)
+                    .color(theme.ink(theme.colors.accent))
                     .underline(theme.colors.accent),
             );
             if is_http_or_https_url(url) {
@@ -200,7 +200,7 @@ pub(super) fn render_inline_el(
                     Span::new(start, end)
                         .mono()
                         .size(theme.kit.ty.mono.size)
-                        .color(theme.colors.accent)
+                        .color(theme.ink(theme.colors.accent))
                         .underline(theme.colors.accent.alpha(0.45)),
                 );
                 out_links.push(
@@ -209,7 +209,7 @@ pub(super) fn render_inline_el(
                         .help(src_ref.url)
                         .hover(
                             LinkPaint::default()
-                                .color(theme.colors.accent)
+                                .color(theme.ink(theme.colors.accent))
                                 .underline(theme.colors.accent),
                         ),
                 );
@@ -223,7 +223,7 @@ pub(super) fn render_inline_el(
                 link_actions.insert(lid.clone(), LinkAction::ExternalUrl(ext_ref.url.clone()));
                 out_spans.push(
                     Span::new(start, end)
-                        .color(theme.colors.accent)
+                        .color(theme.ink(theme.colors.accent))
                         .underline(theme.colors.accent.alpha(0.45)),
                 );
                 out_links.push(
@@ -232,7 +232,7 @@ pub(super) fn render_inline_el(
                         .help(ext_ref.url)
                         .hover(
                             LinkPaint::default()
-                                .color(theme.colors.accent)
+                                .color(theme.ink(theme.colors.accent))
                                 .underline(theme.colors.accent),
                         ),
                 );
@@ -249,13 +249,13 @@ pub(super) fn render_inline_el(
                     Span::new(start, end)
                         .mono()
                         .size(theme.kit.ty.mono.size)
-                        .color(theme.colors.accent)
+                        .color(theme.ink(theme.colors.accent))
                         .underline(theme.colors.accent.alpha(0.45)),
                 );
                 out_links.push(
                     Link::new(start..end, lid).help(help).hover(
                         LinkPaint::default()
-                            .color(theme.colors.accent)
+                            .color(theme.ink(theme.colors.accent))
                             .underline(theme.colors.accent),
                     ),
                 );
@@ -272,13 +272,13 @@ pub(super) fn render_inline_el(
                     Span::new(start, end)
                         .mono()
                         .size(theme.kit.ty.mono.size)
-                        .color(theme.colors.accent)
+                        .color(theme.ink(theme.colors.accent))
                         .underline(theme.colors.accent.alpha(0.45)),
                 );
                 out_links.push(
                     Link::new(start..end, lid).help(help).hover(
                         LinkPaint::default()
-                            .color(theme.colors.accent)
+                            .color(theme.ink(theme.colors.accent))
                             .underline(theme.colors.accent),
                     ),
                 );
@@ -295,13 +295,13 @@ pub(super) fn render_inline_el(
                     Span::new(start, end)
                         .mono()
                         .size(theme.kit.ty.mono.size)
-                        .color(theme.colors.accent)
+                        .color(theme.ink(theme.colors.accent))
                         .underline(theme.colors.accent.alpha(0.45)),
                 );
                 out_links.push(
                     Link::new(start..end, lid).help(help).hover(
                         LinkPaint::default()
-                            .color(theme.colors.accent)
+                            .color(theme.ink(theme.colors.accent))
                             .underline(theme.colors.accent),
                     ),
                 );

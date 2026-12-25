@@ -297,7 +297,7 @@ async fn one_bad_value_does_not_drop_the_others() {
     let mut config = full_config();
     config["update_channel"] = json!("beta");
     config["connections"][0]["kind"] = json!("remotee");
-    config["theme"] = json!({ "accent": "teal" });
+    config["notes"] = json!({ "accent": "teal" });
     let text = config.to_string();
     let text = text.trim_end_matches('}');
     let layouts = r#""layout": { "status_bar": [] }, "layout": { "status_bar": ["running"] }"#;
@@ -323,7 +323,7 @@ async fn one_bad_value_does_not_drop_the_others() {
     let file = app.quit();
     assert_eq!(file["folded_sidebar"], json!(["agents", "project:core"]));
     assert_eq!(file["update_channel"], "beta");
-    assert_eq!(file["theme"], config["theme"]);
+    assert_eq!(file["notes"], config["notes"]);
     let connections = file["connections"].as_array().expect("connections");
     assert_eq!(connections.len(), 2);
     assert!(connections.contains(&config["connections"][0]));
@@ -414,9 +414,10 @@ async fn sidebar_folds_come_back_after_a_restart_and_unfolded_ones_do_not() {
     handle.shutdown_and_wait();
 }
 
-/// Catches a badge that comes back after a restart, and an edit of the file that the app ignores.
+/// Catches a badge or a theme that comes back after a restart, and an edit of the file that the app
+/// ignores.
 #[tokio::test]
-async fn the_badge_choice_outlives_a_restart_and_follows_the_file() {
+async fn the_badge_and_the_theme_outlive_a_restart_and_follow_the_file() {
     let tmp = TempDir::new().expect("temp dir");
     let start = || {
         let sink = Arc::new(EventRecorder::new());
@@ -433,19 +434,36 @@ async fn the_badge_choice_outlives_a_restart_and_follows_the_file() {
         BackendEvent::PresenceLoaded(presence) => Some(presence.app_badge),
         _ => None,
     };
+    let theme = |event: &BackendEvent| match event {
+        BackendEvent::ThemeLoaded(theme) => Some(theme.clone()),
+        _ => None,
+    };
 
     let (handle, sink) = start();
     assert!(sink.wait_for(0, badge).await);
+    assert_eq!(sink.wait_for(0, theme).await, None);
     handle.send(AppCommand::SetPresence(Presence { app_badge: false }));
+    handle.send(AppCommand::SetTheme("latte".to_owned()));
     handle.shutdown_and_wait();
 
     let (handle, sink) = start();
     assert!(!sink.wait_for(0, badge).await);
+    assert_eq!(sink.wait_for(0, theme).await.as_deref(), Some("latte"));
     let from = sink.len();
     let file = temp_paths(&tmp).config_file;
-    std::fs::write(&file, r#"{ "app_badge": true }"#).expect("edit config");
-    handle.send(AppCommand::ReloadConfig);
+    std::fs::write(&file, r#"{ "app_badge": true, "theme": "typo" }"#).expect("edit config");
+    // A save finds the edit too, and the app then names the theme that it doesn't have.
+    handle.send(AppCommand::SetSidebarFolded {
+        key: "agents".to_owned(),
+        folded: true,
+    });
     assert!(sink.wait_for(from, badge).await);
+    assert_eq!(sink.wait_for(from, theme).await.as_deref(), Some("typo"));
+    let named = |event: &BackendEvent| match event {
+        BackendEvent::OperatorConfigLoaded(_) => Some(()),
+        _ => None,
+    };
+    sink.wait_for(from, named).await;
     handle.shutdown_and_wait();
 }
 

@@ -143,6 +143,7 @@ impl RuntimeActor {
                 self.persist_sidebar_folded(key, folded);
             }
             AppCommand::SetPresence(presence) => self.persist_presence(presence),
+            AppCommand::SetTheme(id) => self.persist_theme(id),
             AppCommand::ReloadConfig => self.reload_config(),
             AppCommand::WindowVisible(visible) => {
                 self.refreshes.hidden = !visible;

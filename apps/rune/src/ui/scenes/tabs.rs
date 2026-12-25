@@ -102,6 +102,6 @@ pub(super) fn breadcrumbs(state: &mut AppState) {
 pub(super) fn breadcrumbs_narrow(state: &mut AppState) {
     agent_history(
         state,
-        "coding-agent-for-large-refactors-across-many-repositories-and-their-documentation",
+        "coding-agent-for-large-refactors-across-many-repositories-docs",
     );
 }

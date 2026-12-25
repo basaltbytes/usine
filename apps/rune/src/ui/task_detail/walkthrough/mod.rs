@@ -23,12 +23,12 @@ use crate::ui::components::{
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::task_detail::outputs;
 use controls::{reset_banner_view, stale_banner_view};
-use rune::{Color, El, Icon, ScrollSpec, Tx, col, row, text};
+use rune::{El, Icon, ScrollSpec, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{TaskOutputView, TaskView};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::walkthrough::{
-    FileStatus, WalkthroughLang, WalkthroughPayload, WalkthroughReviewState, empty_review_state,
+    WalkthroughLang, WalkthroughPayload, WalkthroughReviewState, empty_review_state,
     live_head_distance, toggle_file_mark, toggle_section_mark,
 };
 
@@ -85,16 +85,6 @@ pub fn walkthrough_icon(name: Option<&str>) -> &'static Icon {
         Some("list-unordered" | "checklist" | "tasklist") => &icons::TASKS,
         Some("table" | "columns" | "layout") => &icons::BOARD,
         _ => &icons::LAYERS,
-    }
-}
-
-/// Maps a [`FileStatus`] to its themed semantic color.
-pub fn file_status_tone(status: FileStatus, theme: &UsineTheme) -> Color {
-    match status {
-        FileStatus::A => theme.colors.run_succeeded,
-        FileStatus::M => theme.colors.warning,
-        FileStatus::D => theme.colors.run_failed,
-        FileStatus::R => theme.colors.accent,
     }
 }
 

@@ -626,7 +626,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
             text("Cycle budget used up. Reset it in Needs attention.")
                 .key(format!("card-cycle-blocked-{}", item.item_key))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.needs_you)
+                .color(theme.ink(theme.colors.needs_you))
                 .wrap()
                 .w_full(),
         );
@@ -638,7 +638,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
             text(err.to_owned())
                 .key(format!("card-error-{}", item.item_key))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
+                .color(theme.ink(theme.colors.run_failed))
                 .wrap_anywhere()
                 .w_full(),
         );
@@ -649,7 +649,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
         body = body.child(
             text("Conflicts with base")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed),
+                .color(theme.ink(theme.colors.run_failed)),
         );
     }
 
@@ -658,7 +658,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
         body = body.child(
             text("Needs attention")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.needs_you),
+                .color(theme.ink(theme.colors.needs_you)),
         );
     }
 

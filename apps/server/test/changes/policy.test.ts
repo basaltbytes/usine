@@ -78,7 +78,7 @@ it("expands entity targets after authorization while preserving narrow activity 
     worker,
     ...dependencies.slice(0, 2),
   ]);
-  for (const kind of ["activity", "navigation"] as const) {
+  for (const kind of ["activity", "activity-entry", "navigation"] as const) {
     const target = { kind, id: "instance" };
     expect(expandTarget({ audience: scope, target }, Option.some(project))).toEqual([target]);
   }

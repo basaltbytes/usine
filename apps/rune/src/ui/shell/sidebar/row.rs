@@ -1,11 +1,11 @@
 //! Rows, section headers, and labels of the sidebar tree.
 
-use rune::{Anim, Chord, El, Icon, Key, KeyEvent, Tx, col, el, icon, row, text};
+use rune::{Anim, Chord, Color, El, Icon, Key, KeyEvent, Tx, col, el, icon, row, text};
 
 use crate::commands::{CommandCall, OpensPage, ids};
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::keycaps;
+use crate::theme::{UsineTheme, icons, painted};
+use crate::ui::components::{keycaps, keycaps_on};
 
 const ROW_HEIGHT: f32 = 28.0;
 const SUB_LABEL_HEIGHT: f32 = 22.0;
@@ -33,6 +33,7 @@ pub(super) struct TreeRow {
     chevron: Chevron,
     mark: Option<El>,
     glyph: Option<&'static Icon>,
+    detail: Option<El>,
     trailing: Option<El>,
     shortcut: Option<Chord>,
     description: Option<String>,
@@ -50,6 +51,7 @@ impl TreeRow {
             chevron: Chevron::None,
             mark: None,
             glyph: None,
+            detail: None,
             trailing: None,
             shortcut: None,
             description: None,
@@ -98,6 +100,12 @@ impl TreeRow {
         self
     }
 
+    /// Shows an age, a count, or a harness at the end of the row.
+    pub(super) fn detail(mut self, detail: El) -> Self {
+        self.detail = Some(detail);
+        self
+    }
+
     pub(super) fn trailing(mut self, trailing: El) -> Self {
         self.trailing = Some(trailing);
         self
@@ -118,7 +126,8 @@ impl TreeRow {
     /// Marks an entry that the server could not read.
     pub(super) fn not_loaded(self, theme: &UsineTheme) -> Self {
         let label = "Not loaded";
-        self.trailing(detail(label, theme).color(theme.colors.run_failed))
+        let ink = theme.ink(theme.colors.run_failed);
+        self.trailing(detail(text(label), ink, theme))
             .description(label)
     }
 
@@ -182,7 +191,9 @@ impl TreeRow {
             true => el().size(16.0, 16.0),
             false => icon(glyph, 16.0).color(glyph_ink),
         });
-        let mark = self.mark.or(glyph).map(|mark| mark.shrink_by(0.0));
+        // As wide as an icon, so that the labels of a list start at the same place.
+        let slot = |mark| row().size(16.0, 16.0).shrink_by(0.0).center().child(mark);
+        let mark = self.mark.or(glyph).map(slot);
         let mut line = row()
             .key(key)
             .label(self.label.clone())
@@ -240,7 +251,8 @@ impl TreeRow {
         // Shows what a trailing control keeps for the pointer or the keyboard.
         line = k.interactive(line).hover_group();
         if self.selected {
-            line = line.fill(k.c.pressed);
+            // It is lit already, and more light would leave its details too weak.
+            line = line.fill(k.c.pressed).hover(Color::TRANSPARENT);
         } else if self.lit {
             line = line.fill(k.c.hover);
         }
@@ -263,8 +275,19 @@ impl TreeRow {
                             .min_w(0.0)
                             .a11y_hidden(),
                     )
+                    .children(self.detail.map(|el| {
+                        let ink = theme.row_detail_ink(self.selected);
+                        detail(el, ink, theme)
+                    }))
                     .children(self.trailing)
-                    .children(self.shortcut.map(|shortcut| keycaps(shortcut, theme))),
+                    .children(self.shortcut.map(|shortcut| {
+                        if self.selected {
+                            let fill = painted(k.c.pressed, theme.colors.panel);
+                            keycaps_on(shortcut, fill, theme)
+                        } else {
+                            keycaps(shortcut, theme)
+                        }
+                    })),
             )
             .on_press_tx(on_press)
             .role("listitem")
@@ -324,11 +347,11 @@ pub(super) fn unread_dot(theme: &UsineTheme) -> El {
         .a11y_hidden()
 }
 
-/// Faint text at the end of a row: an age, a count, a harness.
-pub(super) fn detail(label: impl Into<String>, theme: &UsineTheme) -> El {
-    text(label.into())
+/// Small text at the end of a row.
+pub(super) fn detail(label: El, ink: Color, theme: &UsineTheme) -> El {
+    label
         .font(theme.tabular_xs())
-        .color(theme.colors.text_faint)
+        .color(ink)
         .nowrap()
         .shrink_by(0.0)
         .a11y_hidden()
@@ -345,7 +368,7 @@ pub(super) fn sub_label(label: &str, theme: &UsineTheme) -> El {
         .child(
             text(label.to_owned())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .truncate()
                 .shrink()
                 .min_w(0.0),
@@ -390,7 +413,7 @@ pub(super) fn labelled_section(
         .child(
             text(title)
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .a11y_hidden(),
         )
         .children(action);
@@ -469,7 +492,10 @@ impl Section {
             .hover_group()
             .hover_motion(Anim::INSTANT, Anim::INSTANT)
             .child(section_title(self.title, chevron(open, theme), theme))
-            .children(self.count.map(|n| detail(n.to_string(), theme)))
+            .children(
+                self.count
+                    .map(|n| detail(text(n.to_string()), theme.detail_ink, theme)),
+            )
             .children(unread.then(|| unread_dot(theme)))
             .child(el().grow(1.0))
             .children(self.actions)

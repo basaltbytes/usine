@@ -1,3 +1,4 @@
+import { activityWrites } from "../../activity/queries.ts";
 import type { RecordChange } from "../changes.ts";
 import { changeRecorder } from "../changes.ts";
 import { RepositoryName } from "@usine/core/repository";
@@ -64,6 +65,7 @@ export const attemptSelection = {
 /** Returns the Attempt row queries that run on the caller's transaction. */
 export const attemptQueries = (database: RunDatabaseClient, record?: RecordChange) => {
   const { changedRun, changedAttempt } = changeRecorder(database, record);
+  const activity = activityWrites(database, record);
 
   /** Returns the Attempts that match `filters` and whose leftovers weren't discarded. */
   const recoveries = (...filters: ReadonlyArray<SQL>) =>
@@ -224,6 +226,18 @@ export const attemptQueries = (database: RunDatabaseClient, record?: RecordChang
         startJson: startJson,
       })
       .execute();
+    yield* activity.appendForRun(attempt.runId, {
+      event: {
+        type: "attempt.started",
+        details: {
+          number: attempt.number,
+          worker: attempt.worker,
+          harness: attempt.brain.harness,
+        },
+      },
+      at: attempt.startedAt,
+      actor: Option.some({ kind: "agent", name: attempt.agent }),
+    });
     yield* changedAttempt(attempt.id);
   });
 
