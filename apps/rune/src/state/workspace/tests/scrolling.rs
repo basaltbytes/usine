@@ -1,8 +1,11 @@
 //! The positions of a page that leaves the screen and returns.
 
-use usine_rune_core::api::types::TranscriptEventView;
+use usine_rune_core::api::types::{
+    ConfigurationEntityKey, ConfigurationEntityView, TranscriptEventView,
+};
 
 use super::*;
+use crate::state::StepOutputCache;
 use crate::state::run::OutlineSelection;
 
 const WINDOW: (f32, f32) = (1360.0, 480.0);
@@ -10,7 +13,38 @@ const SMALL: (f32, f32) = (960.0, 620.0);
 
 const THREAD: &str = "page-conv-scroll-conv-1";
 
+const NARROW: (f32, f32) = (760.0, 620.0);
+
 fn as_seeded(_: &mut AppState) {}
+
+fn on_repository(state: &mut AppState) {
+    let (kind, repository) = ("repository", "acme/core");
+    let editor = &mut state.entity_editor;
+    editor.open_for(kind, repository, false);
+    editor.loading = false;
+    editor.entity = Some(ConfigurationEntityView {
+        key: ConfigurationEntityKey::new(kind, repository),
+        number: 9,
+        value: json!({}),
+        text: String::new(),
+        quarantine: None,
+        can: None,
+    });
+    state.route = Route::InstanceRepository {
+        repository: repository.to_owned(),
+    };
+}
+
+/// Opens the preview of an output that is wider than the page.
+fn on_wide_output(state: &mut AppState) {
+    let task = state.active_task.as_mut().expect("a task");
+    let output = ("run-142".to_owned(), "verification-report".to_owned());
+    let preview = format!("output:{}:{}", output.0, output.1);
+    task.expanded_step_details.insert(preview);
+    let value = json!({"log": "Checked every page of the app. ".repeat(20)});
+    task.outputs_cache
+        .insert(output, StepOutputCache::from_walkthrough_json(value));
+}
 
 fn on_task_of_run(state: &mut AppState) {
     state.active_run.as_mut().expect("a run").selection = Some(OutlineSelection::Task);
@@ -49,7 +83,7 @@ fn every_scrolling_area_of_a_page_comes_back_in_place() {
         (f32, f32),
         fn(&mut AppState),
     );
-    let cases: [Case; 17] = [
+    let cases: [Case; 20] = [
         (
             "overview",
             "overview-scroll",
@@ -138,6 +172,27 @@ fn every_scrolling_area_of_a_page_comes_back_in_place() {
             [0.0, 40.0],
             WINDOW,
             as_seeded,
+        ),
+        (
+            "history",
+            "history-kinds-x-scroll-instance",
+            [100.0, 0.0],
+            NARROW,
+            as_seeded,
+        ),
+        (
+            "project-settings",
+            "repo-declared-labels-x-scroll-acme_core",
+            [40.0, 0.0],
+            (760.0, 1400.0),
+            on_repository,
+        ),
+        (
+            "task",
+            "task-output-x-scroll-run-142-verification-report",
+            [100.0, 0.0],
+            (1360.0, 860.0),
+            on_wide_output,
         ),
     ];
     for (scene, area, by, size, change) in cases {
@@ -266,6 +321,13 @@ fn a_thread_that_was_at_its_end_opens_at_its_end_after_a_restart() {
 /// read have changed since then.
 #[test]
 fn a_transcript_stays_at_its_message_while_the_run_goes_on() {
+    for forget_bookmark in [false, true] {
+        follow_a_message(forget_bookmark);
+    }
+}
+
+/// `forget_bookmark` leaves the message of the run to its tab, as after 20 other runs.
+fn follow_a_message(forget_bookmark: bool) {
     let (mut rt, _rx) = open("run", 860.0, |_| {});
     let read = |rt: &mut Runtime<AppState>, sequences: std::ops::RangeInclusive<u64>| {
         let mut detail = rt.state.loaded_run("run-142").cloned().expect("the run");
@@ -296,6 +358,14 @@ fn a_transcript_stays_at_its_message_while_the_run_goes_on() {
     let place = top(&rt, "row-msg-event:20");
 
     run(&mut rt, "tab.open:nav.overview");
+    if forget_bookmark {
+        let memory = &mut rt.state.reader_memory;
+        let now = rune::time::system_now();
+        for other in 0..20 {
+            memory.remember(format!("other-{other}"), Default::default(), now);
+        }
+        assert!(memory.get("run-142", now).is_none());
+    }
     read(&mut rt, 10..=61);
     press(&mut rt, shortcut('1'));
     assert!((top(&rt, "row-msg-event:20") - place).abs() < 1.0);

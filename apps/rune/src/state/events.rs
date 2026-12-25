@@ -67,11 +67,6 @@ impl AppState {
             }
             BackendEvent::OverviewLoaded(overview) => {
                 let was_empty = self.overview.is_none();
-                let was_needs_setup = self
-                    .overview
-                    .as_ref()
-                    .is_some_and(FactoryOverview::is_needs_setup);
-                let needs_setup = overview.is_needs_setup();
                 let avatar_projects: Vec<ProjectView> = overview.projects().to_vec();
                 for project in overview.projects() {
                     self.projects
@@ -88,15 +83,10 @@ impl AppState {
                 for project in &avatar_projects {
                     self.request_project_avatars(project);
                 }
-                self.sync_route_after_overview(was_needs_setup, needs_setup);
+                self.sync_route_after_overview();
             }
             BackendEvent::OverviewShellLoaded(shell) => {
                 let was_empty = self.overview.is_none();
-                let was_needs_setup = self
-                    .overview
-                    .as_ref()
-                    .is_some_and(FactoryOverview::is_needs_setup);
-                let needs_setup = shell.is_needs_setup();
                 let avatar_projects: Vec<ProjectView> = shell.projects().to_vec();
                 for project in shell.projects() {
                     let pid = project.project_id().into_owned();
@@ -112,7 +102,7 @@ impl AppState {
                 for project in &avatar_projects {
                     self.request_project_avatars(project);
                 }
-                self.sync_route_after_overview(was_needs_setup, needs_setup);
+                self.sync_route_after_overview();
             }
             BackendEvent::AttentionLoaded {
                 needs_you,

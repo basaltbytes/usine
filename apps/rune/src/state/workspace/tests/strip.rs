@@ -151,19 +151,45 @@ fn a_page_returns_with_its_draft_and_without_its_popovers() {
     let run_state = rt.state.active_run.as_ref().expect("the run");
     assert!(!run_state.usage_open);
     assert!(run_state.expanded_tools.contains("tool-1"));
+}
 
-    let (mut rt, _rx) = open("task", 860.0, |_| {});
-    let task = rt.state.active_task.as_mut().expect("a task");
-    task.move_menu_open = true;
-    task.step_menu_run = Some("run-142".to_owned());
-    task.step_confirm_cancel = Some("run-142".to_owned());
-    task.body_expanded = true;
-    run(&mut rt, "tab.open:nav.board:core");
-    press(&mut rt, shortcut('1'));
-    let task = rt.state.active_task.as_ref().expect("the task");
-    assert!(!task.move_menu_open);
-    assert!(task.step_menu_run.is_none() && task.step_confirm_cancel.is_none());
-    assert!(task.body_expanded);
+/// Catches a menu or a confirmation of a task that is still open when its tab returns, and an open
+/// description that closes with them.
+#[test]
+fn a_task_returns_without_its_menus_and_its_confirmation() {
+    const STEP: &str = "task-step-menu-btn-run-142";
+    const CONFIRM: &str = "Confirm cancel";
+    let (mut rt, _rx) = open("task", 860.0, |state| {
+        let task = state.active_task.as_mut().expect("a task");
+        task.body_expanded = true;
+        let runs = &mut task.task.as_mut().expect("the task").runs;
+        runs[0] = crate::ui::scenes::sample_run_summary("run-142", "core/implement", "Running");
+    });
+    let leave_and_return = |rt: &mut Runtime<AppState>| {
+        run(rt, "tab.open:nav.board:core");
+        press(rt, shortcut('1'));
+    };
+    for (button, menu) in [
+        ("task-move-to-btn", "task-move-to-menu"),
+        (STEP, "task-step-menu-run-142"),
+    ] {
+        click(&mut rt, button);
+        assert!(rt.find(menu).is_some(), "{menu}");
+        leave_and_return(&mut rt);
+        assert!(rt.find(menu).is_none(), "{menu}");
+    }
+
+    click(&mut rt, STEP);
+    click(&mut rt, "step-menu-cancel-run-142");
+    assert!(on_screen(&rt, CONFIRM));
+    leave_and_return(&mut rt);
+    assert!(!on_screen(&rt, CONFIRM));
+    assert!(
+        rt.state
+            .active_task
+            .as_ref()
+            .is_some_and(|task| task.body_expanded)
+    );
 }
 
 /// Catches a menu item that opens the conversation in the place of the page on screen.
@@ -176,4 +202,29 @@ fn the_menu_of_a_conversation_opens_it_beside_the_page() {
     assert_eq!(rt.state.page_conversation(), Some("conv-3"));
     press(&mut rt, shortcut('1'));
     assert_eq!(rt.state.route, before);
+}
+
+/// Catches a click for a new tab that changes the filter of the tab which shows the tasks already.
+#[test]
+fn a_background_click_leaves_the_repository_filter_of_the_open_tasks() {
+    const SDK: &str = "tasks-repo-pill-acme/sdk";
+    const ROW: &str = "task-row-acme/core#142";
+    let clicks: [fn(&mut Runtime<AppState>, &str); 2] = [primary_click, setup::middle_click];
+    for click_behind in clicks {
+        let (mut rt, _rx) = open("task-multi-repo", 860.0, |_| {});
+        run(&mut rt, "tab.open:nav.tasks:core");
+        click(&mut rt, "tasks-repo-pill-acme/core");
+        press(&mut rt, shortcut('1'));
+        click_behind(&mut rt, SDK);
+        assert_eq!(rt.state.workspace.tabs()[1].rings, 1);
+        press(&mut rt, shortcut('2'));
+        assert!(rt.find(ROW).is_some());
+
+        // Without such a tab, the new one shows the repository of the pill.
+        press(&mut rt, shortcut('w'));
+        click_behind(&mut rt, SDK);
+        assert_eq!(rt.state.workspace.len(), 2);
+        press(&mut rt, shortcut('2'));
+        assert!(rt.find(ROW).is_none());
+    }
 }

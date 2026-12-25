@@ -22,7 +22,7 @@ use crate::ui::components::{
 };
 use crate::ui::run::parts::short_prefix;
 use crate::ui::task_detail::merge;
-use crate::ui::tasks::{repository_strip, select_repository};
+use crate::ui::tasks::{open_repository_tasks, repository_strip};
 
 /// Resolves the task's current item number for lane moves (matching Board move semantics):
 /// `task.current` -> matching item in `task.items`, falling back to linked PR or `task.number`.
@@ -262,8 +262,7 @@ pub fn view(
         let link = |pill: El, repository: Option<String>| {
             let project = project_id.to_owned();
             let open = move |s: &mut AppState, tx: &mut Tx| {
-                select_repository(s, &project, repository.as_deref());
-                s.follow_link(ids::NAV_TASKS.on(project.as_str()), tx);
+                open_repository_tasks(s, &project, repository.as_deref(), tx);
             };
             pill.on_middle_press(open.clone()).on_press_tx(open)
         };

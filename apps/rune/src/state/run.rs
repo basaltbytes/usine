@@ -210,6 +210,7 @@ impl ReaderDocumentCacheKey {
 
 #[derive(Clone, Debug)]
 pub struct RunState {
+    pub id: String,
     pub preview: Option<String>,
     pub detail: Option<RunDetailView>,
     pub github_changes: Option<RunGitHubChangesView>,
@@ -246,8 +247,10 @@ pub struct RunState {
 }
 
 impl RunState {
-    pub fn loading() -> Self {
+    /// The run `id`, before its detail arrives.
+    pub fn loading(id: impl Into<String>) -> Self {
         Self {
+            id: id.into(),
             preview: None,
             detail: None,
             github_changes: None,
@@ -293,6 +296,7 @@ impl RunState {
                 anchor: None,
             });
         let read_through = detail.transcript.iter().map(|ev| ev.sequence).max();
+        let id = detail.run.id.clone();
         Self {
             detail: Some(detail),
             selected_attempt,
@@ -302,7 +306,7 @@ impl RunState {
             at_bottom: true,
             unread_count: 0,
             loading: false,
-            ..Self::loading()
+            ..Self::loading(id)
         }
     }
 

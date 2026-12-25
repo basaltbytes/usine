@@ -74,19 +74,23 @@ impl AppState {
         }
     }
 
-    /// Only the settings pages create an entity through an editor. The editor takes the name from
-    /// the reply, so a reply for a name that it no longer waits for is ignored.
+    /// The editor that asked takes the name from the reply, also while its tab is set aside. A reply
+    /// for a name that no editor waits for is ignored.
     pub(super) fn on_configuration_entity_probed(
         &mut self,
         kind: String,
         identifier: String,
         result: Result<ConfigurationEntityProbe, String>,
     ) {
-        let ed = &mut self.entity_editor;
-        if ed.kind != kind || ed.create_probe.as_ref() != Some(&identifier) {
+        let waiting = EditorSlot::ALL.into_iter().find(|slot| {
+            let ed = self.editor(*slot);
+            ed.kind == kind && ed.create_probe.as_ref() == Some(&identifier)
+        });
+        let Some(slot) = waiting else {
             tracing::info!(kind, identifier, "Ignored the result of an old name check");
             return;
-        }
+        };
+        let ed = self.editor_mut(slot);
         ed.create_probe = None;
         match result {
             Ok(ConfigurationEntityProbe::Available { head, template }) => {

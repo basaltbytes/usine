@@ -72,12 +72,10 @@ fn tabs_are_saved_at_once_and_positions_five_seconds_after_a_scroll() {
 fn the_setup_saves_nothing() {
     let (mut rt, mut rx) = open("board", 420.0, |_| {});
     start(&mut rt, "one", WorkspaceMemory::default());
-    primary_click(&mut rt, "nav-overview");
-    press(&mut rt, shortcut('2'));
-    saves(&mut rx);
+    assert_eq!(saves(&mut rx).len(), 1);
 
     apply(&mut rt, setup::needs_setup());
-    assert_eq!(rt.state.workspace.len(), 1);
+    assert_eq!(pages(&rt.state), [Route::Setup]);
     rt.state.save_workspace();
     rt.frame(10.0);
     assert!(saves(&mut rx).is_empty());
@@ -108,6 +106,25 @@ fn a_page_opened_before_the_saved_tabs_stays_on_screen_once() {
         "{now:?}"
     );
     assert_eq!(rt.state.route, board());
+}
+
+/// Catches an Overview that the operator went back to while the app started, and that the saved
+/// selection replaces.
+#[test]
+fn overview_stays_on_screen_when_the_operator_chose_it_before_the_saved_tabs() {
+    let tabs = [json!({"page": "overview"}), board_page(), task_page(148)];
+    let memory = memory(2, tabs.map(tab).to_vec(), Vec::new());
+    let (mut rt, _rx) = open("board", 420.0, overview);
+    connect(&mut rt, "one", memory);
+    click(&mut rt, "nav-board-core");
+    click(&mut rt, "nav-overview");
+    assert_eq!(pages(&rt.state), [Route::Overview]);
+
+    read_overview(&mut rt);
+    settle(&mut rt);
+    let now = pages(&rt.state);
+    assert_eq!((now.len(), &now[2]), (3, &Route::Overview), "{now:?}");
+    assert_eq!(rt.state.route, Route::Overview);
 }
 
 /// Catches a page with two tabs, and one unreadable tab that costs its neighbours.

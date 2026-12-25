@@ -76,8 +76,8 @@ impl AppState {
     }
 
     /// Shows `route` in the tab that has the page. Without one, the page takes the place of the
-    /// page on screen, or gets a tab after it when that page has unsaved edits. During the setup it
-    /// always takes that place.
+    /// page on screen, or gets a tab after it when that page has unsaved edits. The only tab of
+    /// the setup shows every page.
     pub(in crate::state) fn show_page(&mut self, route: Route, open_in: OpenIn) {
         let shown = self.tab_showing(&route.tab_key());
         let selected = self.workspace.selected();
@@ -106,7 +106,7 @@ impl AppState {
     }
 
     /// Selects a tab, and shows `route` in it.
-    fn show_tab(&mut self, id: TabId, route: Route) {
+    pub(super) fn show_tab(&mut self, id: TabId, route: Route) {
         let route = self.known_route(id, route);
         let same = self.tab_route(id) == Some(&route);
         self.workspace.left.get_or_insert(self.page_positions());

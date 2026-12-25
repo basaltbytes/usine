@@ -479,7 +479,11 @@ pub fn entity_editor_shell(
                             .variant(ButtonVariant::Ghost)
                             .control_size(ControlSize::Regular)
                             .disabled(ed.saving)
-                            .on_press(move |s: &mut AppState| discard(s, slot))
+                            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                                discard(s, slot);
+                                // Tabs can wait for the end of these edits.
+                                s.sync_workspace(tx);
+                            })
                             .build(&theme.kit)
                             .key(format!("entity-discard-{safe_id}")),
                     )

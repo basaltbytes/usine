@@ -274,23 +274,15 @@ impl AppState {
         }
     }
 
-    pub(super) fn sync_route_after_overview(&mut self, was_needs_setup: bool, needs_setup: bool) {
-        if needs_setup {
+    /// Shows the setup in place of Overview while the instance needs it.
+    pub(super) fn sync_route_after_overview(&mut self) {
+        if self.in_setup() {
             self.set_tabs_aside();
+            if self.route == Route::Overview {
+                self.navigate(Route::Setup);
+            }
         }
-        if needs_setup && self.route == Route::Overview {
-            self.entity_editor.reset();
-            self.refresh.change_page(&Route::Setup);
-            self.route = Route::Setup;
-            self.send(AppCommand::OpenSetup);
-        } else if was_needs_setup && !needs_setup && self.route == Route::Setup {
-            self.entity_editor.reset();
-            self.route = Route::Overview;
-            self.send(AppCommand::EnterOverview);
-            self.load_overview_statistics();
-        } else {
-            self.load_missing_statistics();
-        }
+        self.load_missing_statistics();
         if self.configuration.is_none() {
             self.load_sidebar_configuration();
         }

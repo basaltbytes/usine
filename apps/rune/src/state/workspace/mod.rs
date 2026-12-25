@@ -96,7 +96,8 @@ struct ClosedTab {
 pub struct Workspace {
     tabs: Vec<Tab>,
     set_aside: Option<setup::SetAside>,
-    /// The editor of the settings tab that is set aside. The setup page uses the one of the app.
+    /// The editor of the settings tab that is set aside. The tab of the setup uses the one of the
+    /// app.
     pub(super) editor_aside: EntityEditorState,
     selected: TabId,
     /// The tab closed last is at the end.

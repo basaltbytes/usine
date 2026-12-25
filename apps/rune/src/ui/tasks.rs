@@ -19,8 +19,9 @@ use usine_rune_core::api::types::{
     UsageSummary, is_pr_kind, is_settled_item_state,
 };
 
+use crate::commands::ids;
 use crate::state::{
-    AppState, duration_label_web, format_cost, format_tokens, full_time_label, relative_time,
+    AppState, Route, duration_label_web, format_cost, format_tokens, full_time_label, relative_time,
 };
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
@@ -351,7 +352,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         )
 }
 
-pub(super) fn select_repository(state: &mut AppState, project: &str, repository: Option<&str>) {
+fn select_repository(state: &mut AppState, project: &str, repository: Option<&str>) {
     if let Some(repo) = repository {
         state
             .tasks_repository_filter
@@ -360,6 +361,25 @@ pub(super) fn select_repository(state: &mut AppState, project: &str, repository:
         state.tasks_repository_filter.remove(project);
     }
     state.tasks_pool_popover = None;
+}
+
+/// Opens the tasks of `project` in one repository, or in all of them. A press that opens no page,
+/// because a tab shows the tasks already, leaves the filter of that tab.
+pub(super) fn open_repository_tasks(
+    state: &mut AppState,
+    project: &str,
+    repository: Option<&str>,
+    tx: &mut Tx,
+) {
+    let page = Route::Tasks {
+        project: project.to_owned(),
+    };
+    let had_tab = state.tab_showing(&page.tab_key()).is_some();
+    state.follow_link(ids::NAV_TASKS.on(project), tx);
+    let opened_behind = !had_tab && state.tab_showing(&page.tab_key()).is_some();
+    if state.route == page || opened_behind {
+        select_repository(state, project, repository);
+    }
 }
 
 /// A pill for **All** and one for each repository. `pressable` gives a pill what it does.

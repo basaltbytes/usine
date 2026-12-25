@@ -13,17 +13,8 @@ impl AppState {
         run_id: String,
         result: Result<RunGitHubChangesView, String>,
     ) {
-        let on_screen = self.active_run.as_ref().is_some_and(|rs| {
-            rs.detail.as_ref().is_some_and(|d| d.run.id == run_id)
-                || self.run_drawer.as_ref().is_some_and(|d| d.run_id == run_id)
-                || matches!(&self.route, Route::RunDetail { run_id: r, .. } if *r == run_id)
-        });
-        let run = if on_screen {
-            self.active_run.as_mut()
-        } else {
-            self.kept_run_mut(&run_id)
-        };
-        let Some(run) = run else {
+        let on_screen = self.active_run.as_ref().is_some_and(|run| run.id == run_id);
+        let Some(run) = self.run_for_update(&run_id) else {
             return;
         };
         match result {

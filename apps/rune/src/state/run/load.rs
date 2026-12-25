@@ -284,11 +284,10 @@ impl AppState {
         let on_page = matches!(&self.route, Route::RunDetail { run_id, .. } if *run_id == id);
         let in_drawer = self.run_drawer.as_ref().is_some_and(|d| d.run_id == id);
         if on_page || in_drawer {
-            let shown = self.active_run.as_ref().and_then(|r| r.detail.as_ref());
-            if shown.is_none_or(|shown| shown.run.id != id) {
-                self.active_run = None;
-            }
-            let run = self.active_run.get_or_insert_with(RunState::loading);
+            self.active_run.take_if(|run| run.id != id);
+            let run = self
+                .active_run
+                .get_or_insert_with(|| RunState::loading(id.as_str()));
             let next = run.update(detail, read);
             self.follow_up(&id, next);
             self.rebuild_active_run_document_cache();
@@ -299,7 +298,10 @@ impl AppState {
             }
             let next = run.update(detail, read);
             run.cap_transcript();
-            self.follow_up(&id, next);
+            // A first read waits for the page, which goes to the bookmark when it returns.
+            if next != Next::Open {
+                self.follow_up(&id, next);
+            }
         } else if matches!(read, RunRead::Full) {
             self.keep_run(RunState::from_detail(detail));
         }

@@ -147,8 +147,8 @@ impl AppState {
     /// Finishes a handler that can have changed the tabs or the page on screen: positions, titles,
     /// and the file.
     pub(crate) fn sync_workspace(&mut self, tx: &mut Tx) {
-        self.return_tabs();
-        if self.restore_tabs() {
+        let returned = self.return_tabs();
+        if self.restore_tabs() || returned {
             tx.instant();
         }
         self.refresh.schedule(tx);
@@ -169,13 +169,12 @@ impl AppState {
         self.workspace.overview_read = true;
     }
 
-    /// Whether the tabs belong to a saved connection. An instance that needs its setup shows one
-    /// page, which isn't the operator's choice.
+    /// Whether the strip has the tabs of a saved connection. While they are set aside, it shows the
+    /// tab of the setup.
     fn saves_tabs(&self) -> bool {
         self.workspace.restored
             && self.connections_loaded
             && self.active_connection().is_some()
-            && !self.in_setup()
             && !self.workspace.has_set_aside()
     }
 
@@ -261,7 +260,6 @@ impl AppState {
         let ready = !workspace.restored
             && workspace.overview_read
             && self.connections_loaded
-            && !self.in_setup()
             && !workspace.has_set_aside();
         let saved = match (&workspace.memory, self.active_connection()) {
             (Some(memory), Some(connection)) if ready => memory.get(&connection.id).cloned(),

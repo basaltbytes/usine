@@ -15,10 +15,6 @@ pub(super) struct Recent {
     runs: VecDeque<RunState>,
 }
 
-fn run_id(state: &RunState) -> Option<&str> {
-    state.detail.as_ref().map(|d| d.run.id.as_str())
-}
-
 /// Takes the entries that were used longest ago, until `room` are left without a tab.
 fn trim<T>(entries: &mut VecDeque<T>, room: usize, has_tab: impl Fn(&T) -> bool) -> Vec<T> {
     let mut extra = entries.iter().filter(|entry| !has_tab(entry)).count();
@@ -46,9 +42,12 @@ impl AppState {
             })),
             _ => None,
         };
-        self.active_run = (self.run_drawer.is_some()
-            || matches!(self.route, Route::RunDetail { .. }))
-        .then(RunState::loading);
+        let drawer = self.run_drawer.as_ref().map(|drawer| &drawer.run_id);
+        let run = drawer.or(match &self.route {
+            Route::RunDetail { run_id, .. } => Some(run_id),
+            _ => None,
+        });
+        self.active_run = run.map(RunState::loading);
     }
 
     /// The task on screen, and the tasks that are kept.
@@ -74,13 +73,13 @@ impl AppState {
     /// The loaded run `id`.
     pub(super) fn loaded_run(&self, id: &str) -> Option<&RunDetailView> {
         let mut entries = self.active_run.iter().chain(&self.recent.runs);
-        entries.find(|r| run_id(r) == Some(id))?.detail.as_ref()
+        entries.find(|run| run.id == id)?.detail.as_ref()
     }
 
-    /// The run `id`, on screen or kept.
+    /// The run `id`, on screen or kept, also while it loads.
     pub(super) fn run_for_update(&mut self, id: &str) -> Option<&mut RunState> {
         let mut entries = self.active_run.iter_mut().chain(&mut self.recent.runs);
-        entries.find(|r| run_id(r) == Some(id))
+        entries.find(|run| run.id == id)
     }
 
     pub(super) fn interrupt_reviews(&mut self) {
@@ -164,12 +163,7 @@ impl AppState {
 
     pub(super) fn keep_run(&mut self, mut entry: RunState) {
         entry.cap_transcript();
-        if let Some(old) = self
-            .recent
-            .runs
-            .iter_mut()
-            .find(|r| run_id(r) == run_id(&entry))
-        {
+        if let Some(old) = self.kept_run_mut(&entry.id) {
             *old = entry;
         } else {
             self.recent.runs.push_back(entry);
@@ -178,32 +172,31 @@ impl AppState {
     }
 
     pub(super) fn kept_run_mut(&mut self, id: &str) -> Option<&mut RunState> {
-        self.recent.runs.iter_mut().find(|r| run_id(r) == Some(id))
+        self.recent.runs.iter_mut().find(|run| run.id == id)
     }
 
+    /// Keeps the run on screen for its return, also while it loads.
     pub(super) fn leave_run(&mut self) {
         self.remember_run();
-        if let Some(mut entry) = self.active_run.take()
-            && entry.detail.is_some()
-        {
+        if let Some(mut entry) = self.active_run.take() {
             entry.close_popovers();
             self.keep_run(entry);
         }
     }
 
     pub(super) fn select_run(&mut self, id: &str) {
-        let opening = self.active_run.as_ref().and_then(run_id) != Some(id);
+        let opening = self.active_run.as_ref().is_none_or(|run| run.id != id);
         if opening {
             let kept = self
                 .recent
                 .runs
                 .iter()
-                .position(|r| run_id(r) == Some(id))
+                .position(|run| run.id == id)
                 .and_then(|i| self.recent.runs.remove(i));
             self.leave_run();
             self.active_run = Some(kept.unwrap_or_else(|| RunState {
                 preview: self.run_title(id),
-                ..RunState::loading()
+                ..RunState::loading(id)
             }));
             self.trim_recent();
         }
@@ -233,19 +226,21 @@ impl AppState {
             let repository = task.key.repository.to_ascii_lowercase();
             has_tab(TabKey::Task(repository, task.key.number))
         };
-        // Without its page, a task that never loaded has nothing to keep.
+        let run_has_tab = |run: &RunState| has_tab(TabKey::Run(run.id.clone()));
+        // Without its page, a task or a run that never loaded has nothing to keep.
         self.recent
             .tasks
             .retain(|task| task.task.is_some() || task_has_tab(task));
+        self.recent
+            .runs
+            .retain(|run| run.detail.is_some() || run_has_tab(run));
         let room = TASKS - usize::from(self.active_task.is_some());
         let tasks = trim(&mut self.recent.tasks, room, task_has_tab);
         let room = RUNS - usize::from(self.active_run.is_some());
-        let runs = trim(&mut self.recent.runs, room, |run| {
-            run_id(run).is_some_and(|id| has_tab(TabKey::Run(id.to_owned())))
-        });
+        let runs = trim(&mut self.recent.runs, room, run_has_tab);
         let tasks = tasks.into_iter().map(|task| DetailKey::Task(task.key));
-        let runs = runs.into_iter().filter_map(|run| run.detail);
-        for key in tasks.chain(runs.map(|run| DetailKey::Run(run.run.id))) {
+        let runs = runs.into_iter().map(|run| DetailKey::Run(run.id));
+        for key in tasks.chain(runs) {
             self.send(AppCommand::ForgetDetail(key));
         }
     }
@@ -260,8 +255,8 @@ impl AppState {
             DetailKey::Run(id) => self
                 .active_run
                 .iter()
-                .chain(&self.recent.runs)
-                .any(|r| run_id(r) == Some(id)),
+                .chain(self.recent.runs.iter().filter(|run| run.detail.is_some()))
+                .any(|run| run.id == *id),
         };
         if !hovered || !kept {
             self.send(AppCommand::HoverDetail {

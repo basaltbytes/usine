@@ -182,7 +182,7 @@ Each tab keeps its scroll position, filters, folded files and lanes, and message
 
 When you restart the app or return to a saved connection, its tabs come back with their scroll positions. Unsaved changes and messages you haven't sent don't come back after a restart.
 
-While an instance is not set up yet, the app shows only the tab of the setup, and **+** is hidden. If this happens to an instance you already work in, your other tabs return with their unsaved changes when the setup is complete.
+While an instance is not set up yet, the app shows only the tab of the setup, and **+** is hidden. If this happens to an instance you already work in, your tabs return in their order, with their unsaved changes, when the setup is complete. If the **Supervisor setup** form has unsaved changes then, save or discard them first.
 
 ### Archive and filter conversations
 

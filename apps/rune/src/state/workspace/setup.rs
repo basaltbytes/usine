@@ -1,26 +1,25 @@
-//! The tabs while the instance needs its setup, which shows in one tab. The others are set aside
-//! with their pages, and return once the setup is complete.
+//! The tabs while the instance needs its setup. The setup gets a tab of its own. Every tab of the
+//! operator is set aside with its page, and returns once the setup is complete.
 
 use super::{Tab, TabId, Workspace};
 use crate::state::{AppState, EditorSlot, EntityEditorState, Route, TabKey};
 
 pub(super) struct SetAside {
     pub(super) tabs: Vec<Tab>,
-    /// The place among them of the tab that stayed.
-    at: usize,
+    /// What the tabs wait for although the setup is complete, as it was logged.
+    waits_for: Option<&'static str>,
 }
 
 impl SetAside {
-    fn position(&self, id: TabId) -> Option<usize> {
-        self.tabs.iter().position(|tab| tab.id == id)
+    pub(super) fn remove(&mut self, id: TabId) -> Option<Tab> {
+        let at = self.tabs.iter().position(|tab| tab.id == id)?;
+        Some(self.tabs.remove(at))
     }
 
-    pub(super) fn remove(&mut self, id: TabId) -> Option<Tab> {
-        let at = self.position(id)?;
-        if at < self.at {
-            self.at -= 1;
-        }
-        Some(self.tabs.remove(at))
+    /// The tab that was selected when the setup began.
+    fn used_last(&self) -> Option<TabId> {
+        let last = self.tabs.iter().max_by_key(|tab| tab.selected_at);
+        last.map(|tab| tab.id)
     }
 }
 
@@ -36,8 +35,8 @@ impl Workspace {
     }
 
     pub(in crate::state) fn is_set_aside(&self, id: TabId) -> bool {
-        let aside = self.set_aside.as_ref();
-        aside.is_some_and(|aside| aside.position(id).is_some())
+        let mut aside = self.set_aside.iter().flat_map(|aside| &aside.tabs);
+        aside.any(|tab| tab.id == id)
     }
 
     pub(super) fn has_set_aside(&self) -> bool {
@@ -48,67 +47,106 @@ impl Workspace {
 impl AppState {
     /// Whether a page can open in a tab of its own.
     pub(crate) fn can_add_tabs(&self) -> bool {
-        !self.in_setup()
+        !self.workspace.has_set_aside()
     }
 
-    /// Leaves only the selected tab in the strip.
-    pub(in crate::state) fn set_tabs_aside(&mut self) {
-        if self.workspace.has_set_aside() || self.workspace.len() == 1 {
+    /// Shows the setup in the only tab of the strip.
+    pub(crate) fn set_tabs_aside(&mut self) {
+        if self.workspace.has_set_aside() {
             return;
         }
-        let selected = self.workspace.selected();
-        let settings = self.tab_showing(&TabKey::Settings);
-        if settings.is_some_and(|id| id != selected) {
-            self.workspace.editor_aside = std::mem::take(&mut self.entity_editor);
-        }
+        let mut editor = std::mem::take(&mut self.entity_editor);
+        editor.confirm_delete = false;
+        self.workspace.editor_aside = editor;
+        let setup = self.workspace.insert_next(Route::Setup, None);
+        self.show_tab(setup, Route::Setup);
         let workspace = &mut self.workspace;
-        let at = workspace.selected_position();
-        let stays = workspace.tabs.remove(at);
-        let tabs = std::mem::replace(&mut workspace.tabs, vec![stays]);
+        let strip = std::mem::take(&mut workspace.tabs).into_iter();
+        let (shown, tabs): (Vec<_>, Vec<_>) = strip.partition(|tab| tab.id == setup);
         tracing::info!(tabs = tabs.len(), "Set the tabs aside for the setup");
-        workspace.set_aside = Some(SetAside { tabs, at });
+        workspace.tabs = shown;
+        workspace.set_aside = Some(SetAside {
+            tabs,
+            waits_for: None,
+        });
         workspace.menu = None;
         workspace.drag = Default::default();
     }
 
-    /// Puts the tabs back around the ones in the strip after the setup. A page that opened since
-    /// then keeps its tab, unless unsaved edits wait in the other one: the tabs then return once
-    /// that page has left the strip.
-    pub(super) fn return_tabs(&mut self) {
-        if self.in_setup() || !self.workspace.has_set_aside() {
-            return;
+    /// Why the tabs can't return yet although the setup is complete.
+    fn tabs_wait_for(&self) -> Option<&'static str> {
+        if self.route == Route::Setup {
+            has_edits(&self.entity_editor).then_some("the edits of the setup page")
+        } else {
+            let settings = self.route.tab_key() == TabKey::Settings;
+            (settings && has_edits(&self.workspace.editor_aside))
+                .then_some("the settings page in the place of their edits")
         }
-        let settings = self.tab_showing(&TabKey::Settings);
-        if settings.is_some() && has_edits(&self.workspace.editor_aside) {
-            tracing::debug!(
-                "The tabs wait: the settings page on screen has the place of their edits"
-            );
-            return;
-        }
-        let Some(SetAside { mut tabs, at }) = self.workspace.set_aside.take() else {
-            return;
+    }
+
+    /// Puts the tabs back once the setup is complete, and closes its page. Another page that the
+    /// operator opened since then stays on screen. Returns whether the page on screen changed.
+    ///
+    /// The tabs wait while the setup page has unsaved edits, or while a settings page has the
+    /// place of theirs.
+    pub(super) fn return_tabs(&mut self) -> bool {
+        let waits_for = self.tabs_wait_for();
+        let ready = !self.in_setup();
+        let Some(aside) = &mut self.workspace.set_aside else {
+            return false;
         };
+        if !ready || waits_for.is_some() {
+            let waits_for = waits_for.filter(|_| ready);
+            if aside.waits_for != waits_for
+                && let Some(reason) = waits_for
+            {
+                tracing::info!(
+                    reason,
+                    tabs = aside.tabs.len(),
+                    "The setup is complete, but the tabs stay aside and aren't saved"
+                );
+            }
+            aside.waits_for = waits_for;
+            return false;
+        }
+        let last = aside.used_last();
+        let mut tabs = std::mem::take(&mut aside.tabs);
+        self.workspace.set_aside = None;
         let editor = std::mem::take(&mut self.workspace.editor_aside);
-        if settings.is_none() {
+        let shown = std::mem::take(&mut self.workspace.tabs);
+        tracing::info!(tabs = tabs.len(), "The tabs are back after the setup");
+        let key = self.route.tab_key();
+        let closes_setup = self.route == Route::Setup;
+        if closes_setup || key != TabKey::Settings {
             self.entity_editor = editor;
         }
-        let after = tabs.split_off(at.min(tabs.len()));
-        let shown = std::mem::take(&mut self.workspace.tabs);
-        let keys: Vec<TabKey> = shown
-            .iter()
-            .map(|tab| self.page_of(tab).tab_key())
-            .collect();
-        let count = tabs.len() + after.len();
-        let returns = |tabs: Vec<Tab>| -> Vec<Tab> {
-            let tabs = tabs.into_iter();
-            tabs.filter(|tab| !keys.contains(&self.page_of(tab).tab_key()))
-                .collect()
-        };
-        let (before, after) = (returns(tabs), returns(after));
-        let closed = count - before.len() - after.len();
-        tracing::info!(count, closed, "The tabs are back after the setup");
-        self.workspace.tabs = before.into_iter().chain(shown).chain(after).collect();
+        if closes_setup {
+            let setup = self.workspace.selected();
+            tabs.extend(shown);
+            self.workspace.tabs = tabs;
+            if let Some(last) = last {
+                self.select_tab(last);
+                self.workspace.remove(setup);
+            }
+        } else {
+            let at = match tabs
+                .iter()
+                .position(|tab| self.page_of(tab).tab_key() == key)
+            {
+                Some(at) => {
+                    tabs.remove(at);
+                    at
+                }
+                None => tabs
+                    .iter()
+                    .position(|tab| Some(tab.id) == last)
+                    .map_or(tabs.len(), |at| at + 1),
+            };
+            tabs.splice(at..at, shown);
+            self.workspace.tabs = tabs;
+        }
         self.trim_recent();
+        closes_setup
     }
 
     /// Whether a tab that is set aside shows the loops of `route` too, with the same drafts.
