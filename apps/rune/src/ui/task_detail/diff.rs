@@ -8,7 +8,7 @@ use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::code_lines::syntax_theme;
 use crate::ui::components::compact_empty_state;
 use header::render_file_header;
-use rune::{Color, Cursor, El, KeyEvent, Tx, col, icon, row, text};
+use rune::{Cursor, El, KeyEvent, Tx, col, icon, row, text};
 use rune_kit::diff::{
     DiffLabel, DiffLook, DiffMode, DiffState, DiffView, FileDiff, FoldRow, parse,
 };
@@ -16,6 +16,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
 use usine_rune_core::api::types::{
     ChangedFileView, FileChangesScope, FileChangesView, FilePatchView,
 };
+use usine_rune_core::walkthrough::FileStatus;
 
 const DEFAULT_EXPAND_LIMIT: usize = 20;
 const FILE_HEADER_HEIGHT: f32 = 40.0;
@@ -37,6 +38,16 @@ impl WireStatus {
             "renamed" | "r" => Self::Renamed,
             "copied" | "c" => Self::Copied,
             _ => Self::Modified,
+        }
+    }
+
+    /// The status in a walkthrough, which has no copied files.
+    fn mark(self) -> FileStatus {
+        match self {
+            Self::Added => FileStatus::A,
+            Self::Deleted => FileStatus::D,
+            Self::Renamed | Self::Copied => FileStatus::R,
+            Self::Modified => FileStatus::M,
         }
     }
 }
@@ -63,16 +74,6 @@ pub fn is_file_expanded(
 ) -> bool {
     let key = diff_file_key(pull_number, base, head, &file.path);
     file_default_expanded(file, total_files) ^ task_state.expanded_diff_files.contains(&key)
-}
-
-/// Maps a wire file status string to its single-letter badge and themed tone.
-pub fn status_badge_spec(status: &str, theme: &UsineTheme) -> (&'static str, Color) {
-    match WireStatus::parse(status) {
-        WireStatus::Added => ("A", theme.colors.run_succeeded),
-        WireStatus::Deleted => ("D", theme.colors.run_failed),
-        WireStatus::Renamed | WireStatus::Copied => ("R", theme.colors.accent),
-        WireStatus::Modified => ("M", theme.colors.run_active),
-    }
 }
 
 /// Converts a server [`FileChangesView`] into one [`FileDiff`] per [`ChangedFileView`],
@@ -197,6 +198,8 @@ fn extract_hunks(raw: &str) -> Option<&str> {
 pub fn diff_look(theme: &UsineTheme) -> DiffLook {
     let c = &theme.colors;
     DiffLook::from_kit(&theme.kit)
+        .added_number(theme.ink(c.run_succeeded))
+        .removed_number(theme.ink(c.run_failed))
         .bg(c.canvas)
         .header(c.panel)
         .border(c.border_subtle)
@@ -275,12 +278,12 @@ pub fn file_changes_view(
                 .child(
                     text(format!("+{total_add}"))
                         .font(theme.mono_sm())
-                        .color(theme.colors.run_succeeded),
+                        .color(theme.ink(theme.colors.run_succeeded)),
                 )
                 .child(
                     text(format!("-{total_del}"))
                         .font(theme.mono_sm())
-                        .color(theme.colors.run_failed),
+                        .color(theme.ink(theme.colors.run_failed)),
                 ),
         )
         .child(
@@ -366,7 +369,7 @@ pub fn file_changes_view(
                 .child(
                     text("GitHub limited this file list. Open the pull request on GitHub for the full list.")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.warning)
+                        .color(theme.ink(theme.colors.warning))
                         .wrap()
                         .shrink(),
                 ),
@@ -538,7 +541,7 @@ fn render_wrap_toggle(pull_number: u64, wrap: bool, theme: &UsineTheme) -> El {
                     theme.kit.ty.small
                 })
                 .color(if wrap {
-                    theme.colors.accent
+                    theme.ink(theme.colors.accent)
                 } else {
                     theme.colors.text_muted
                 }),

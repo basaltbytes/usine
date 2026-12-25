@@ -52,6 +52,7 @@ pub(super) fn render_virtual_item(
             chapter.ended_at.hash(&mut hasher);
             chapter.sessions.len().hash(&mut hasher);
             state.capabilities_revision.hash(&mut hasher);
+            state.live_clocks.width_revision().hash(&mut hasher);
             if !compact {
                 for sess in &chapter.sessions {
                     if sess.session.is_child()

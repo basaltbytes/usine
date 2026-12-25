@@ -99,7 +99,7 @@ pub fn label_token_el(
     theme: &UsineTheme,
 ) -> El {
     let color = if muted {
-        theme.colors.text_muted
+        theme.ink(theme.colors.text_muted)
     } else {
         label_token_color(name, labels, theme)
     };
@@ -188,7 +188,7 @@ pub fn label_node(
         .child(
             text(subtitle)
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted)
+                .color(theme.ink(theme.colors.text_muted))
                 .truncate(),
         )
 }
@@ -267,13 +267,13 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
         header_row_1 = header_row_1.child(
             text("Not saved")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed),
+                .color(theme.ink(theme.colors.run_failed)),
         );
     } else if props.changed {
         header_row_1 = header_row_1.child(
             text("Changed")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted),
+                .color(theme.ink(theme.colors.text_muted)),
         );
     }
     let runs_on_tip = match flow.stream {
@@ -291,7 +291,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
             .child(
                 text(stream_short_label(&flow.stream))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.text_muted),
+                    .color(theme.ink(theme.colors.text_muted)),
             ),
     );
 
@@ -304,7 +304,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
     let mut header_row_2 = row().w_full().center_y().gap(8.0).child(
         text(agent_label)
             .font(theme.kit.ty.small)
-            .color(theme.colors.text_muted)
+            .color(theme.ink(theme.colors.text_muted))
             .truncate()
             .shrink(),
     );
@@ -320,13 +320,13 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
             brain_row = brain_row.child(
                 text(label)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.text_muted),
+                    .color(theme.ink(theme.colors.text_muted)),
             );
         }
         brain_row = brain_row.child(
             text(agent.model.clone())
                 .font(theme.kit.ty.mono)
-                .color(theme.colors.text_muted)
+                .color(theme.ink(theme.colors.text_muted))
                 .truncate()
                 .shrink()
                 .min_w(0.0),
@@ -388,7 +388,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
                 .child(
                     text("No label changes")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint),
+                        .color(theme.ink(theme.colors.text_muted)),
                 ),
         );
     } else {
@@ -444,7 +444,7 @@ fn chip_line(words: &str, names: &[String], labels: &[FlowLabel], theme: &UsineT
         .child(
             text(words.to_owned())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted),
+                .color(theme.ink(theme.colors.text_muted)),
         );
     for name in names {
         line = line.child(label_token_el(name, None, false, labels, theme));
@@ -475,7 +475,7 @@ fn moment_row(
     let title_color = if matches!(moment.kind, MomentRef::Outcome(_)) {
         theme.colors.text
     } else {
-        theme.colors.text_muted
+        theme.ink(theme.colors.text_muted)
     };
 
     let mut lead = row()
@@ -501,7 +501,7 @@ fn moment_row(
                 .child(
                     text(stream_short_label(&item_stream))
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.text_muted),
+                        .color(theme.ink(theme.colors.text_muted)),
                 ),
         );
     }

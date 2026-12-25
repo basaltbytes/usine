@@ -6,7 +6,7 @@ use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{
     Column, DataTable, data_table, section_heading, usine_mark_running_el,
 };
-use crate::ui::live_clock::{LiveClockKind, duration_placeholder};
+use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::{run_who_el, short_loop_name, upgrade_wait_line};
 use chrono::{DateTime, Utc};
 use rune::{Align, Cursor, El, Tx, col, row, text};
@@ -108,12 +108,12 @@ fn render_running_row(
             LiveClockKind::OverviewAgo,
             state.deterministic_now_ms,
         );
-        text(LiveClockKind::OverviewAgo.placeholder())
+        handle
+            .el()
             .align(Align::End)
             .font(theme.body_sm())
             .color(theme.colors.text_muted)
             .help(activity_tip)
-            .live_text(&handle)
     } else {
         text("active")
             .align(Align::End)
@@ -231,7 +231,7 @@ fn render_running_row(
         .child(
             text(short_loop_name(&run.loop_name).to_owned())
                 .font(theme.body_sm())
-                .color(theme.colors.accent)
+                .color(theme.ink(theme.colors.accent))
                 .truncate()
                 .shrink()
                 .min_w(0.0)
@@ -239,15 +239,15 @@ fn render_running_row(
         );
 
     let elapsed_col = row().h(20.0).shrink_by(0.0).justify_end().center_y().child(
-        text(duration_placeholder("", ""))
+        elapsed_handle
+            .el()
             .align(Align::End)
             .font(theme.body_sm())
             .color(theme.colors.text)
             .help(format!(
                 "Started {}",
                 full_time_label(&entry.attempt.started_at)
-            ))
-            .live_text(&elapsed_handle),
+            )),
     );
 
     let activity_col = row()

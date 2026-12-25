@@ -383,7 +383,7 @@ pub(super) fn run_preflight_button(
             text(err.clone())
                 .role("alert")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
+                .color(theme.ink(theme.colors.run_failed))
                 .wrap_anywhere(),
         );
     }

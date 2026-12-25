@@ -70,7 +70,7 @@ fn project_rows(
     if needs > 0 {
         let count = text(needs.to_string())
             .font(theme.tabular_sm())
-            .color(theme.colors.needs_you)
+            .color(theme.ink(theme.colors.needs_you))
             .shrink_by(0.0)
             .a11y_hidden();
         head = head

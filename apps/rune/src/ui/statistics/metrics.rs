@@ -154,7 +154,7 @@ pub(super) fn kpi_first_time_right_card(
                 text("8 Dec · 100% first-time right (12 of 12)")
                     .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                     .font(theme.tabular_xs())
-                    .color(theme.colors.run_succeeded)
+                    .color(theme.ink(theme.colors.run_succeeded))
                     .truncate()
                     .inert()
                     .live_text(&ftr_hover.tip_line1)
@@ -164,7 +164,7 @@ pub(super) fn kpi_first_time_right_card(
                 text("8 Dec · 0.2 actions/task (3 actions)")
                     .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                     .font(theme.tabular_xs())
-                    .color(theme.colors.info)
+                    .color(theme.ink(theme.colors.info))
                     .truncate()
                     .inert()
                     .live_text(&actions_hover.tip_line1)
@@ -273,7 +273,7 @@ pub(super) fn kpi_first_time_right_card(
                             data.repeated_memory_kill_attempts,
                         ))
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.warning)
+                        .color(theme.ink(theme.colors.warning))
                         .wrap()
                         .shrink()
                         .min_w(0.0),

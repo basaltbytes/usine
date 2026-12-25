@@ -204,7 +204,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
             text(err.to_owned())
                 .role("alert")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.run_failed)
+                .color(theme.ink(theme.colors.run_failed))
                 .wrap(),
         );
     }
@@ -499,7 +499,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                     text(err.to_owned())
                         .role("alert")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_failed)
+                        .color(theme.ink(theme.colors.run_failed))
                         .wrap(),
                 );
             }
@@ -511,7 +511,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                     text(err.to_owned())
                         .role("alert")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_failed)
+                        .color(theme.ink(theme.colors.run_failed))
                         .wrap(),
                 );
             }

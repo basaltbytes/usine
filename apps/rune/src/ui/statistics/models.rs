@@ -351,7 +351,7 @@ pub(crate) fn overview_agent_models_card(
                 .child(
                     text(entry.agent.clone())
                         .font(theme.kit.ty.body_medium)
-                        .color(theme.colors.accent),
+                        .color(theme.ink(theme.colors.accent)),
                 )
         } else {
             text(entry.agent.clone())

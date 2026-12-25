@@ -114,7 +114,7 @@ fn question_box(review: &TaskReview, allowed: bool, theme: &UsineTheme) -> El {
         .children(review.problem().map(|message| {
             text(message.to_owned())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
+                .color(theme.ink(theme.colors.run_failed))
                 .wrap_anywhere()
         }))
         .child(

@@ -291,7 +291,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
             body = body.child(
                 text(format!("Could not refresh statistics: {err}"))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.run_failed),
+                    .color(theme.ink(theme.colors.run_failed)),
             );
         }
 

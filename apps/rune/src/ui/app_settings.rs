@@ -8,7 +8,7 @@ use crate::commands::{CommandId, ids};
 use crate::slots::{Entry, SettingRow};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme};
-use crate::ui::components::field_row;
+use crate::ui::components::{field_row, reveal_current_option};
 use crate::ui::shell;
 
 pub(crate) fn entries() -> Vec<Entry<SettingRow>> {
@@ -75,19 +75,22 @@ pub(crate) fn mount(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>
 fn theme_row(state: &AppState) -> SettingRow {
     let themes = state.themes.iter();
     let options = themes.map(|theme| SelectOption::new(theme.id(), theme.name()));
+    let key = "app-theme";
+    let current = state.themes.active().id();
     let mut list = Vec::new();
-    let select = Select::options("app-theme", options)
+    let select = Select::options(key, options)
         .appearance(SelectAppearance::Field)
         .width(200.0)
         .match_trigger_width()
         .label("Theme")
-        .current(Some(state.themes.active().id()))
+        .current(Some(current))
         .open_state(&state.theme_select, |s: &mut AppState| &mut s.theme_select)
         .on_choose(|s: &mut AppState, id, tx| {
             s.run_command(ids::THEME_SELECT.on(id), tx);
         })
         .build(&state.theme.kit, &mut list)
         .autofocus();
+    reveal_current_option(&mut list, key, current);
     SettingRow::new(field_row("Theme", None, select, &state.theme)).floating(list)
 }
 
@@ -116,6 +119,7 @@ fn switch_row(label: &str, on: bool, command: CommandId, theme: &UsineTheme) -> 
 #[cfg(test)]
 mod tests {
     use rune::{Key, KeyEvent, Runtime};
+    use rune_kit::headless::select_option_key;
     use serde_json::{Value, json};
     use usine_rune_core::commands::{AppCommand, BackendEvent};
     use usine_rune_core::config::{OperatorConfig, Presence};
@@ -187,8 +191,9 @@ mod tests {
         }
     }
 
-    /// Catches a choice that leaves the window as it was or is lost at the next start, a list that
-    /// the keyboard can't use, and one that takes the dialog with it when it closes.
+    /// Catches a choice that leaves the window as it was or is lost at the next start, and a list
+    /// that the keyboard can't use, that takes the dialog with it when it closes, or that opens
+    /// with the current theme cut off.
     #[test]
     fn a_chosen_theme_shows_at_once_and_is_saved() {
         let (mut rt, mut rx) = mount_scene("app-settings", (1360.0, 860.0), |_| {});
@@ -214,6 +219,14 @@ mod tests {
         let chosen = rt.state.themes.active().id().to_owned();
         let mut sent = std::iter::from_fn(|| rx.try_recv().ok());
         assert!(sent.any(|command| matches!(command, AppCommand::SetTheme(id) if id == chosen)));
+
+        press(&mut rt, open());
+        let mut elements = rt.elements().into_iter();
+        let option = select_option_key("app-theme", &chosen);
+        let last = elements
+            .find(|e| e.key.as_deref() == Some(&option))
+            .expect("option");
+        assert_eq!(last.visible, last.rect);
     }
 
     /// Catches a palette that opens behind a screen without the shell, or that stays open after the

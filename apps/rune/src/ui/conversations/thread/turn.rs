@@ -241,7 +241,7 @@ pub(super) fn render_supervisor_section(
         .child(
             text("Supervisor")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.accent),
+                .color(theme.ink(theme.colors.accent)),
         )
         .children((!timestamp.is_empty()).then(|| {
             text(day_time_label(timestamp))
@@ -426,7 +426,7 @@ pub(super) fn render_turn_state_footer(
                 .child(
                     text("Running")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_active),
+                        .color(theme.ink(theme.colors.run_active)),
                 )
                 .children(turn.latest_reasoning.as_ref().map(|line| {
                     text(line.clone())
@@ -445,7 +445,7 @@ pub(super) fn render_turn_state_footer(
                     .children((!reason.trim().is_empty()).then(|| {
                         text(reason)
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.run_failed)
+                            .color(theme.ink(theme.colors.run_failed))
                             .selectable(true)
                             .wrap_anywhere()
                             .w_full()

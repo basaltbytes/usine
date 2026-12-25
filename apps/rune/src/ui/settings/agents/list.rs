@@ -73,7 +73,7 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
             .child(
                 text(inv.error.display_message().to_owned())
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.run_failed)
+                    .color(theme.ink(theme.colors.run_failed))
                     .grow(1.0)
                     .shrink()
                     .min_w(160.0)

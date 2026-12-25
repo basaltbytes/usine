@@ -129,12 +129,12 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
             state.deterministic_now_ms,
         );
         primary_row = primary_row.child(
-            text(LiveClockKind::ToolElapsed.placeholder())
+            handle
+                .el()
                 .align(Align::End)
                 .font(theme.mono_sm())
                 .color(theme.colors.text_faint)
-                .help(format!("Since {}", full_time_label(since)))
-                .live_text(&handle),
+                .help(format!("Since {}", full_time_label(since))),
         );
     }
     stack = stack.child(primary_row);
@@ -158,12 +158,12 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
             state.deterministic_now_ms,
         );
         stack = stack.child(
-            text(LiveClockKind::LastActivityPrefix.placeholder())
+            handle
+                .el()
                 .pl(20.0)
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text_faint)
-                .help(full_time_label(at))
-                .live_text(&handle),
+                .help(full_time_label(at)),
         );
     }
 
@@ -276,19 +276,19 @@ pub(super) fn connectivity_signal_el(
             .child(
                 text(headline)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.warning)
+                    .color(theme.ink(theme.colors.warning))
                     .wrap()
                     .grow(1.0)
                     .shrink()
                     .min_w(0.0),
             )
             .child(
-                text(LiveClockKind::ToolElapsed.placeholder())
+                elapsed_handle
+                    .el()
                     .align(Align::End)
                     .font(theme.mono_sm())
                     .color(theme.colors.text_faint)
-                    .help(format!("Since {}", full_time_label(since)))
-                    .live_text(&elapsed_handle),
+                    .help(format!("Since {}", full_time_label(since))),
             ),
     );
 

@@ -552,6 +552,21 @@ fn edge_steps(pixels: &Pixels, radius: f32) -> [f32; 4] {
     })
 }
 
+/// Catches a field whose edge fades out on one side, such as under a drop shadow.
+#[test]
+fn a_field_on_the_page_has_an_even_edge() {
+    let (mut rt, _rx) = mount_scene("tasks", SIZES[0], |_| {});
+    let elements = rt.elements();
+    let field = keyed(&elements, "tasks-filter-input");
+    let pixels = rt.capture_subtree_pixels(&field.path).expect("field");
+    let steps = edge_steps(&pixels, field.radius);
+    assert!(steps[0] > 1.0, "{steps:?}");
+    assert!(
+        steps.iter().all(|step| (step - steps[0]).abs() < 1.0),
+        "{steps:?}"
+    );
+}
+
 fn check_colors(rt: &mut Runtime<AppState>, elements: &[ElementInfo], context: &str) {
     let c = crate::theme::UsineColors::mocha();
     let borders = [

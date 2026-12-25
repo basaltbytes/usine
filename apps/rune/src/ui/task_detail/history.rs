@@ -231,7 +231,7 @@ pub fn view(
             footer = footer.child(
                 text(format!("Could not load runs: {err}"))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.run_failed),
+                    .color(theme.ink(theme.colors.run_failed)),
             );
         }
         section = section.child(footer);
@@ -242,7 +242,7 @@ pub fn view(
 
 fn timeline_rail(theme: &UsineTheme) -> El {
     col()
-        .w_full()
+        .self_stretch()
         .ml(6.0)
         .pl(16.0)
         .gap(12.0)

@@ -50,7 +50,7 @@ fn push_inline_into_rich(
             let mut sp = Span::new(start, end)
                 .mono()
                 .size(12.0)
-                .color(theme.colors.accent)
+                .color(theme.ink(theme.colors.accent))
                 .bg(theme.colors.surface.alpha(0.85), 3.0);
             if active.bold {
                 sp = sp.bold();
@@ -70,7 +70,7 @@ fn push_inline_into_rich(
             let mut sp = Span::new(start, end)
                 .mono()
                 .size(12.0)
-                .color(theme.colors.info)
+                .color(theme.ink(theme.colors.info))
                 .bg(theme.colors.info.alpha(0.11), 3.0);
             if active.bold {
                 sp = sp.bold();

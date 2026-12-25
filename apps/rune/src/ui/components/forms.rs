@@ -9,6 +9,7 @@ fn field_label(label: &str, theme: &UsineTheme) -> El {
     text(label.to_owned())
         .font(theme.field_label.font)
         .color(theme.field_label.color)
+        .wrap()
 }
 
 /// Renders a vertical form field: medium label, control, optional inline error, and optional hint.
@@ -32,7 +33,7 @@ pub fn field_block(
             text(err.to_owned())
                 .role("alert")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.run_failed)
+                .color(theme.ink(theme.colors.run_failed))
                 .wrap_anywhere(),
         );
     }

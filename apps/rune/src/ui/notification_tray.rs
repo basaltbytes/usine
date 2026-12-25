@@ -93,7 +93,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         .child(
             text(count.to_string())
                 .font(theme.tabular_sm())
-                .color(theme.colors.needs_you),
+                .color(theme.ink(theme.colors.needs_you)),
         );
 
     let mut body_content = if needs.is_empty() {
@@ -157,7 +157,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                 .child(
                     text("View all on Overview")
                         .font(theme.kit.ty.ui_medium)
-                        .color(theme.colors.accent),
+                        .color(theme.ink(theme.colors.accent)),
                 ),
         );
 

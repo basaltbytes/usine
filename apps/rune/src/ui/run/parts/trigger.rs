@@ -261,7 +261,7 @@ pub fn run_again_line_el(run: &RunView, theme: &UsineTheme) -> Option<El> {
                     .child(
                         text(short_id)
                             .font(theme.mono_sm())
-                            .color(theme.colors.accent),
+                            .color(theme.ink(theme.colors.accent)),
                     ),
             ),
     )

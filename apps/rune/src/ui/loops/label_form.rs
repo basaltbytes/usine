@@ -218,7 +218,7 @@ fn label_edit_form_body(state: &AppState, scene: &FlowSceneData, theme: &UsineTh
         name_col = name_col.child(
             text(err.message())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed),
+                .color(theme.ink(theme.colors.run_failed)),
         );
     }
     content = content.child(name_col);
@@ -248,7 +248,7 @@ fn label_edit_form_body(state: &AppState, scene: &FlowSceneData, theme: &UsineTh
         desc_col = desc_col.child(
             text("GitHub allows at most 100 characters.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed),
+                .color(theme.ink(theme.colors.run_failed)),
         );
     }
     content = content.child(desc_col);
@@ -480,7 +480,7 @@ fn label_color_section(
         sec = sec.child(
             text("Use six hex digits, such as 0e8a16.")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed),
+                .color(theme.ink(theme.colors.run_failed)),
         );
     }
     sec

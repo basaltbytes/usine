@@ -73,9 +73,9 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     };
 
     let speaker_color = if is_error_tone {
-        theme.colors.run_failed
+        theme.ink(theme.colors.run_failed)
     } else if is_operator {
-        theme.colors.accent
+        theme.ink(theme.colors.accent)
     } else {
         theme.colors.text_muted
     };
@@ -216,7 +216,7 @@ pub fn note_row_el(
     let is_selected = selected_error == Some(key);
     let (ink, fill, border) = match tone {
         NoticeTone::Failed => (
-            theme.colors.run_failed,
+            theme.ink(theme.colors.run_failed),
             theme
                 .colors
                 .run_failed
@@ -224,7 +224,7 @@ pub fn note_row_el(
             tone_border(theme.colors.run_failed),
         ),
         NoticeTone::Warning => (
-            theme.colors.warning,
+            theme.ink(theme.colors.warning),
             theme
                 .colors
                 .warning

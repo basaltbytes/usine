@@ -1,6 +1,6 @@
 //! The Conversations section: every conversation, whatever its scope, latest first.
 
-use rune::{Align, El, Tx, text};
+use rune::{Align, El, Tx};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::{ConversationListEntry, ProjectView};
 
@@ -10,7 +10,6 @@ use crate::state::{AppState, CONVERSATIONS, ConversationList};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{repository_mark_with_pixels, with_shortcut_help};
 use crate::ui::conversations::menu;
-use crate::ui::live_clock::LiveClockKind;
 use crate::ui::markdown::sanitize_key_segment;
 
 pub(super) fn section(state: &AppState) -> El {
@@ -93,14 +92,14 @@ fn conversation_row(
     let (trailing, mut description) = if entry.unread == Some(true) {
         (unread_dot(theme), "Unread".to_owned())
     } else {
-        let label = text(LiveClockKind::BoardElapsed.placeholder())
+        let label = age
+            .el()
             .align(Align::End)
             .font(theme.tabular_xs())
             .color(theme.colors.text_faint)
             .shrink_by(0.0)
-            .live_text(&age)
             .a11y_hidden();
-        (label, age.get().to_string())
+        (label, age.label())
     };
     let mut row = TreeRow::new(conversation.title.clone()).nested(0);
     if tells_projects_apart(projects) {

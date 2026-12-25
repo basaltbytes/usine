@@ -265,7 +265,7 @@ fn request_footer(
             let mut status_line = row().w_full().gap(4.0).center_y().flex_wrap().child(
                 text("Waiting for an answer")
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.needs_you),
+                    .color(theme.ink(theme.colors.needs_you)),
             );
             if !req.answerable {
                 status_line = status_line.child(
@@ -407,9 +407,9 @@ fn request_footer(
             let outcome_color: Color = match parsed_state {
                 RequestStateView::Ran { .. } => theme.colors.text,
                 RequestStateView::Failed { .. } | RequestStateView::Interrupted { .. } => {
-                    theme.colors.run_failed
+                    theme.ink(theme.colors.run_failed)
                 }
-                RequestStateView::Allowed { .. } => theme.colors.run_active,
+                RequestStateView::Allowed { .. } => theme.ink(theme.colors.run_active),
                 _ => theme.colors.text_muted,
             };
 
@@ -448,7 +448,7 @@ fn request_footer(
                                 .child(
                                     text(error.clone())
                                         .font(theme.kit.ty.small)
-                                        .color(theme.colors.run_failed)
+                                        .color(theme.ink(theme.colors.run_failed))
                                         .selectable(true)
                                         .wrap_anywhere()
                                         .w_full(),

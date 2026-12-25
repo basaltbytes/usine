@@ -90,21 +90,21 @@ pub(super) fn diff_panel_el(
                 String::new(),
                 "",
                 t,
-                theme.colors.info,
+                theme.ink(theme.colors.info),
             ),
             DiffLine::Added { new_line, text: t } => (
                 theme.colors.run_succeeded.alpha(0.12),
                 format!("{new_line:>4}"),
                 "+",
                 t,
-                theme.colors.run_succeeded,
+                theme.ink(theme.colors.run_succeeded),
             ),
             DiffLine::Removed { old_line, text: t } => (
                 theme.colors.run_failed.alpha(0.12),
                 format!("{old_line:>4}"),
                 "-",
                 t,
-                theme.colors.run_failed,
+                theme.ink(theme.colors.run_failed),
             ),
             DiffLine::Context {
                 old_line: _,
@@ -251,7 +251,7 @@ pub fn render_ansi_terminal_el(
     theme: &UsineTheme,
 ) -> El {
     let default_ink = if is_error {
-        theme.colors.run_failed
+        theme.ink(theme.colors.run_failed)
     } else {
         theme.colors.text_secondary
     };
@@ -384,7 +384,7 @@ pub fn code_panel_el(
             .scroll_bar_styled(theme.scroll_bar());
         if is_error && resolved_lang.is_none() && !display_body.is_empty() {
             code_view = code_view.spans(vec![
-                Span::new(0, display_body.len()).color(theme.colors.run_failed),
+                Span::new(0, display_body.len()).color(theme.ink(theme.colors.run_failed)),
             ]);
         }
         code_view

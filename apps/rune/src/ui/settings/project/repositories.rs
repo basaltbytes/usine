@@ -543,7 +543,7 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
             let labels = text(standing)
                 .font(theme.kit.ty.small)
                 .color(if problem {
-                    theme.colors.run_failed
+                    theme.ink(theme.colors.run_failed)
                 } else {
                     theme.colors.text_muted
                 })

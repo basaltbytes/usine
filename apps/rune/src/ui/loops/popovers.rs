@@ -165,7 +165,7 @@ fn mount_change_editor(
                 .child(
                     text(msg)
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.run_failed)
+                        .color(theme.ink(theme.colors.run_failed))
                         .wrap_anywhere()
                         .shrink(),
                 ),
@@ -365,7 +365,7 @@ pub fn outcome_form_el(
         box_col = box_col.child(
             text(err.clone())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
+                .color(theme.ink(theme.colors.run_failed))
                 .wrap_anywhere(),
         );
     }

@@ -1,8 +1,8 @@
-use rune::{ElementInfo, Runtime};
+use rune::{Color, ElementInfo, Runtime};
 
 use super::{SIZES, ancestors, keyed, mount_scene};
 use crate::state::{AppState, Route, scenes};
-use crate::theme::{UsineTheme, first_party, raised_shadow};
+use crate::theme::{TEXT_CONTRAST, UsineTheme, contrast, first_party, painted, raised_shadow};
 
 pub(super) fn check_surfaces(
     rt: &Runtime<AppState>,
@@ -71,6 +71,37 @@ pub(super) fn check_surfaces(
     }
 }
 
+/// The tests of the palettes check the other inks, on the grounds that they are made for.
+fn check_inks(elements: &[ElementInfo], context: &str, theme: &UsineTheme) {
+    let c = &theme.colors;
+    for el in elements {
+        let (Some(ink), Some(words)) = (el.text_color, el.text.as_deref()) else {
+            continue;
+        };
+        let mut fills = vec![el.fill];
+        fills.extend(ancestors(elements, el).map(|i| elements[i].fill));
+        let ground = fills
+            .into_iter()
+            .rfold(c.canvas, |ground, fill| painted(fill, ground));
+        let made_for_muted = || {
+            ![c.surface, c.sunken]
+                .map(Color::hex)
+                .contains(&ground.hex())
+        };
+        let neutral = [c.text, c.text_secondary, c.text_faint].contains(&ink)
+            || (ink == c.text_muted && made_for_muted());
+        if neutral || words.trim().is_empty() || el.opacity < 1.0 {
+            continue;
+        }
+        let ratio = contrast(ink, ground);
+        assert!(
+            ratio >= TEXT_CONTRAST,
+            "{context}: {words:?} reads at {ratio:.2} in {}",
+            el.path
+        );
+    }
+}
+
 #[test]
 fn empty_loading_and_failed_reads_show_distinct_states() {
     for size in SIZES {
@@ -123,6 +154,8 @@ fn conversation_panel_uses_the_floating_surface() {
 
 /// Catches a surface that keeps the colors of another theme, because they are literals, depend only
 /// on light or dark, or are in content that isn't built again when the operator chooses a theme.
+/// Also catches a state, count, or link that is hard to read on its pill or page, because its text
+/// has the color of a dot or a border instead of the ink of it.
 #[test]
 fn all_scenes_take_every_theme() {
     for &(scene, _) in scenes() {
@@ -137,6 +170,7 @@ fn all_scenes_take_every_theme() {
             let elements = rt.elements();
             assert!(!elements.is_empty(), "{context}");
             check_surfaces(&rt, &elements, &context, SIZES[0], &rt.state.theme);
+            check_inks(&elements, &context, &rt.state.theme);
         }
     }
 }

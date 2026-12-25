@@ -288,8 +288,8 @@ fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
                 let line_rev = hasher.finish();
                 memo(format!("boot-log-{seq}"), line_rev, || {
                     let color = match line.stream {
-                        LogStream::Stderr => theme.colors.run_failed,
-                        LogStream::System => theme.colors.info,
+                        LogStream::Stderr => theme.ink(theme.colors.run_failed),
+                        LogStream::System => theme.ink(theme.colors.info),
                         LogStream::Stdout => theme.colors.text_secondary,
                     };
                     text(line.text.clone())

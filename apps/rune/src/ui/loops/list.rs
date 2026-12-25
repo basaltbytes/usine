@@ -184,7 +184,7 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
                 .child(
                     text(stream_short_label(&stream))
                         .font(theme.mono_sm())
-                        .color(theme.colors.accent),
+                        .color(theme.ink(theme.colors.accent)),
                 ),
         )
         .child(
@@ -277,7 +277,7 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
         .child(
             text(q.error.display_message().to_owned())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
+                .color(theme.ink(theme.colors.run_failed))
                 .wrap_anywhere(),
         )
         .build(&theme.kit)

@@ -16,7 +16,7 @@ use crate::commands::ids;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::code_lines::syntax_theme;
-use crate::ui::components::{Pill, surface_card};
+use crate::ui::components::{Pill, reveal_current_option, surface_card};
 use crate::ui::loops::drawer::triggers::{field_problems, problems_list_el};
 use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
 use crate::ui::loops::nodes::{
@@ -83,6 +83,7 @@ pub fn task_section(
             );
         })
         .build(&theme.kit, overlays);
+    reveal_current_option(overlays, "drawer-agent-select", &flow.agent);
 
     let edit_agent_el = (state.shows_view(OperatorView::Configuration)
         && state.is_admin()
@@ -130,7 +131,7 @@ pub fn task_section(
                         flow.agent
                     ))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.warning)
+                    .color(theme.ink(theme.colors.warning))
                     .wrap()
                     .shrink(),
                 ),

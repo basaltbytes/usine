@@ -89,7 +89,7 @@ fn render_block(block: &Block, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
                     .child(
                         text(label)
                             .font(ctx.theme.kit.ty.ui)
-                            .color(ctx.theme.colors.accent)
+                            .color(ctx.theme.ink(ctx.theme.colors.accent))
                             .wrap_anywhere(),
                     )
             } else {

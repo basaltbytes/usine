@@ -141,11 +141,11 @@ pub(super) fn queued_machine_step_el(
                         .help(full_time_label(&machine.since)),
                 )
                 .child(
-                    text(LiveClockKind::ToolElapsed.placeholder())
+                    elapsed_handle
+                        .el()
                         .align(Align::End)
                         .font(theme.mono_sm())
-                        .color(theme.colors.run_active)
-                        .live_text(&elapsed_handle),
+                        .color(theme.ink(theme.colors.run_active)),
                 ),
         )
 }
@@ -182,20 +182,20 @@ pub(super) fn session_row_el(
 
     let live_status = if session.status == SessionStatus::Live {
         if session.paused {
-            Some(("Paused", theme.colors.needs_you))
+            Some(("Paused", theme.ink(theme.colors.needs_you)))
         } else if session.held {
             Some((
                 if session.idle { "Held, idle" } else { "Held" },
-                if session.idle {
+                theme.ink(if session.idle {
                     theme.colors.needs_you
                 } else {
                     theme.colors.run_active
-                },
+                }),
             ))
         } else if session.idle {
-            Some(("Idle", theme.colors.needs_you))
+            Some(("Idle", theme.ink(theme.colors.needs_you)))
         } else {
-            Some(("Live", theme.colors.run_active))
+            Some(("Live", theme.ink(theme.colors.run_active)))
         }
     } else {
         None
@@ -400,7 +400,7 @@ fn resume_popover_body(
                 attempt.worker
             ))
             .font(theme.kit.ty.small)
-            .color(theme.colors.warning)
+            .color(theme.ink(theme.colors.warning))
             .wrap()
             .w_full(),
         );

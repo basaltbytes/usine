@@ -353,7 +353,11 @@ fn drawer_header(
                 .fill(check_color)
                 .a11y_hidden(),
         )
-        .child(text(check_text).font(theme.kit.ty.small).color(check_color));
+        .child(
+            text(check_text)
+                .font(theme.kit.ty.small)
+                .color(theme.ink(check_color)),
+        );
 
     col()
         .w_full()
@@ -435,7 +439,7 @@ fn yaml_mode_panel(
             prob_col = prob_col.child(
                 text(line)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.run_failed)
+                    .color(theme.ink(theme.colors.run_failed))
                     .wrap(),
             );
         }
@@ -464,7 +468,7 @@ fn yaml_mode_panel(
                 .child(
                     text(if is_dirty { "Unsaved YAML edits" } else { "" })
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.needs_you),
+                        .color(theme.ink(theme.colors.needs_you)),
                 )
                 .child(
                     row()

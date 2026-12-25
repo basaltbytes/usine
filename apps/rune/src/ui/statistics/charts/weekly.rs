@@ -281,12 +281,12 @@ pub(super) fn weekly_tasks_chart(
             .child(
                 text(top_dur)
                     .font(theme.tabular_xs())
-                    .color(theme.colors.accent.alpha(0.85)),
+                    .color(theme.ink(theme.colors.accent)),
             )
             .child(
                 text(bot_dur)
                     .font(theme.tabular_xs())
-                    .color(theme.colors.accent.alpha(0.85)),
+                    .color(theme.ink(theme.colors.accent)),
             );
 
         let x_indices = sampled_x_indices(periods.len(), 6);

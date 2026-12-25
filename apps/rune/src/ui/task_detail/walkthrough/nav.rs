@@ -10,9 +10,9 @@ use usine_rune_core::walkthrough::{
 use crate::state::AppState;
 use crate::theme::icons;
 use crate::ui::components::panel_card;
+use crate::ui::task_detail::file_mark::file_mark;
 use crate::ui::task_detail::walkthrough::{
-    WalkthroughCtx, file_status_tone, jump_to_section, sanitize_section_key,
-    toggle_section_reviewed,
+    WalkthroughCtx, jump_to_section, sanitize_section_key, toggle_section_reviewed,
 };
 
 /// Renders the `268px` walkthrough outline panel with progress bar, controls, and nav tree.
@@ -64,7 +64,7 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
             .key("walkthrough-nav-progress-label")
             .font(theme.tabular_sm())
             .color(if complete {
-                theme.colors.run_succeeded
+                theme.ink(theme.colors.run_succeeded)
             } else {
                 theme.colors.text
             }),
@@ -92,7 +92,7 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
                 .child(
                     text(ctx.strings.marks_not_saved())
                         .font(theme.mono_sm())
-                        .color(theme.colors.warning),
+                        .color(theme.ink(theme.colors.warning)),
                 ),
         );
     }
@@ -293,15 +293,7 @@ fn render_nav_leaf(
         });
 
     if let Some(status) = file_status {
-        let tone = file_status_tone(status, theme);
-        label_row = label_row.child(
-            row()
-                .size(16.0, 16.0)
-                .center()
-                .radius(theme.kit.radius.xs)
-                .fill(tone.alpha(0.14))
-                .child(text(status.as_str()).font(theme.mono_sm()).color(tone)),
-        );
+        label_row = label_row.child(file_mark(status, theme));
     }
 
     label_row = label_row.child(
@@ -327,7 +319,7 @@ fn render_nav_leaf(
             text(format!("{f_done}/{f_total}"))
                 .font(theme.tabular_xs())
                 .color(if f_done == f_total {
-                    theme.colors.run_succeeded
+                    theme.ink(theme.colors.run_succeeded)
                 } else {
                     theme.colors.text_faint
                 }),

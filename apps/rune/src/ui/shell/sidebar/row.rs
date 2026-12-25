@@ -118,7 +118,7 @@ impl TreeRow {
     /// Marks an entry that the server could not read.
     pub(super) fn not_loaded(self, theme: &UsineTheme) -> Self {
         let label = "Not loaded";
-        self.trailing(detail(label, theme).color(theme.colors.run_failed))
+        self.trailing(detail(label, theme).color(theme.ink(theme.colors.run_failed)))
             .description(label)
     }
 

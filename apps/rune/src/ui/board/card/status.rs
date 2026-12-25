@@ -108,12 +108,12 @@ pub(super) fn run_line(
                 LiveClockKind::BoardElapsed,
                 state.deterministic_now_ms,
             );
-            text(LiveClockKind::BoardElapsed.placeholder())
+            handle
+                .el()
                 .font(theme.mono_sm())
                 .color(theme.colors.text_muted)
                 .shrink_by(0.0)
                 .help(run_line_time_title(run.state.as_str(), since))
-                .live_text(&handle)
         };
         main = main.child(elapsed_el);
     }
@@ -138,7 +138,7 @@ pub(super) fn run_line(
         let mut wait_el = row().key(format!("card-ci-wait-{}", run.id)).child(
             text("Waiting for CI")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.accent),
+                .color(theme.ink(theme.colors.accent)),
         );
         if !is_drag_overlay {
             wait_el = wait_el
@@ -180,7 +180,7 @@ pub(super) fn ci_handoff_line(
         .child(
             text(format!("{} run {fix_short}", handoff.fix_loop))
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.accent),
+                .color(theme.ink(theme.colors.accent)),
         );
     if !is_drag_overlay {
         link = link
@@ -222,7 +222,7 @@ pub(super) fn failure_note(
     let mut note = Callout::danger().child(
         text(failure.message.clone())
             .font(theme.kit.ty.small)
-            .color(theme.colors.run_failed)
+            .color(theme.ink(theme.colors.run_failed))
             .max_lines(2)
             .w_full()
             .help(failure.message.clone()),

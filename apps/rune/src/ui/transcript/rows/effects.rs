@@ -133,7 +133,7 @@ pub(super) fn github_url_chip(url: &str, theme: &UsineTheme) -> El {
         .child(
             text("GitHub")
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.accent),
+                .color(theme.ink(theme.colors.accent)),
         )
         .child(icon(&icons::EXTERNAL, 11.0).color(theme.colors.accent))
 }
@@ -349,7 +349,7 @@ pub fn effect_applied_row_el(p: EffectAppliedRowParams<'_>) -> El {
     line.push_str(state_label);
     let mut state_span = Span::new(state_start, line.len());
     state_span.weight = Some(500.0);
-    state_span.color = Some(tone);
+    state_span.color = Some(theme.ink(tone));
     spans.push(state_span);
 
     line.push_str(" · ");
@@ -378,7 +378,7 @@ pub fn effect_applied_row_el(p: EffectAppliedRowParams<'_>) -> El {
         line.push_str(" · ");
         line.push_str(err);
         let mut fail_span = Span::new(fail_start, line.len());
-        fail_span.color = Some(theme.colors.run_failed);
+        fail_span.color = Some(theme.ink(theme.colors.run_failed));
         spans.push(fail_span);
     }
 
@@ -450,7 +450,7 @@ pub fn tool_action_row_el(p: ToolActionRowParams<'_>) -> El {
     let headline = format!("{state_label} · {}", p.tool);
     let mut state_span = Span::new(0, state_label.len());
     state_span.weight = Some(500.0);
-    state_span.color = Some(tone);
+    state_span.color = Some(theme.ink(tone));
 
     let full_json = serde_json::to_string(p.args).unwrap_or_else(|_| "{}".to_owned());
     let args_snippet = truncate_chars(&full_json, TOOL_ACTION_ARGS_MAX_CHARS);
@@ -480,7 +480,7 @@ pub fn tool_action_row_el(p: ToolActionRowParams<'_>) -> El {
         body = body.child(
             text(format!(" · {err}"))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
+                .color(theme.ink(theme.colors.run_failed))
                 .wrap_anywhere()
                 .shrink()
                 .min_w(0.0),
@@ -594,7 +594,7 @@ pub fn ending_row_el(
                         .child(
                             text(failure.short_reason())
                                 .font(theme.kit.ty.ui_medium)
-                                .color(theme.colors.run_failed),
+                                .color(theme.ink(theme.colors.run_failed)),
                         )
                         .children(received_at.map(|at| {
                             text(clock_label(at))

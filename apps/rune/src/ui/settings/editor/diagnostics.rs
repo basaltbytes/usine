@@ -41,7 +41,7 @@ pub(super) fn render_quarantine_banner(error: &ConfigFileError, theme: &UsineThe
                 .child(
                     text("Quarantined configuration")
                         .font(theme.kit.ty.ui_medium)
-                        .color(theme.colors.warning),
+                        .color(theme.ink(theme.colors.warning)),
                 ),
         );
 
@@ -58,7 +58,7 @@ pub(super) fn render_quarantine_banner(error: &ConfigFileError, theme: &UsineThe
         .child(
             text(stage_label(&error.stage))
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.warning)
+                .color(theme.ink(theme.colors.warning))
                 .wrap(),
         )
         .child(
@@ -122,7 +122,7 @@ pub fn render_write_error_banner(
                                             "Configuration changed while creating (rev #{expected} -> #{current})"
                                         ))
                                         .font(theme.kit.ty.ui_medium)
-                                        .color(theme.colors.warning),
+                                        .color(theme.ink(theme.colors.warning)),
                                     ),
                             )
                             .child(
@@ -180,7 +180,7 @@ pub fn render_write_error_banner(
                                         "Changed since you opened it (rev #{expected} -> #{current})"
                                     ))
                                     .font(theme.kit.ty.ui_medium)
-                                    .color(theme.colors.warning),
+                                    .color(theme.ink(theme.colors.warning)),
                                 ),
                         )
                         .child({
@@ -372,7 +372,7 @@ pub fn render_write_error_banner(
                         .child(
                             text("Server restart required")
                                 .font(theme.kit.ty.ui_medium)
-                                .color(theme.colors.warning),
+                                .color(theme.ink(theme.colors.warning)),
                         ),
                 )
                 .child(

@@ -343,7 +343,7 @@ fn chapter_entry_el(
                 text("Reattached after a restart")
                     .pl(16.0)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.warning)
+                    .color(theme.ink(theme.colors.warning))
                     .truncate()
                     .w_full()
                     .help(format!("Reattached {}", full_time_label(reattached))),
@@ -357,11 +357,11 @@ fn chapter_entry_el(
                 state.deterministic_now_ms,
             );
             Some(
-                text(LiveClockKind::ToolElapsed.placeholder())
+                handle
+                    .el()
                     .align(Align::End)
                     .font(theme.mono_sm())
-                    .color(theme.colors.run_active)
-                    .live_text(&handle),
+                    .color(theme.ink(theme.colors.run_active)),
             )
         } else {
             chapter.span_ms.map(|ms| {

@@ -392,7 +392,7 @@ fn output_preview_body(
             .child(
                 text(format!("Could not load output: {err}"))
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.run_failed),
+                    .color(theme.ink(theme.colors.run_failed)),
             )
             .child(
                 Button::new("Retry")

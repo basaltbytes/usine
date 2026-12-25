@@ -509,6 +509,7 @@ fn chapter_row_memo_version(
     is_live_tail.hash(&mut hasher);
     chapter_live.hash(&mut hasher);
     state.capabilities_revision.hash(&mut hasher);
+    state.live_clocks.width_revision().hash(&mut hasher);
     state.keys_revision().hash(&mut hasher);
     state.ui_url().hash(&mut hasher);
     state.configuration.is_some().hash(&mut hasher);

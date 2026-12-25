@@ -85,12 +85,10 @@ pub(crate) fn first_party() -> Vec<ThemePreset> {
 mod tests {
     use std::collections::HashSet;
 
-    use rune::Color;
-
     use super::{ThemePreset, first_party};
+    use crate::theme::{TEXT_CONTRAST as TEXT, contrast};
 
-    /// What WCAG 2.2 asks of text, and of icons and large text.
-    const TEXT: f32 = 4.5;
+    /// What WCAG 2.2 asks of icons and large text.
     const MARK: f32 = 3.0;
 
     /// Where the published colors of Catppuccin Latte are below the bar. Another theme takes a
@@ -107,11 +105,6 @@ mod tests {
         "run_canceled on canvas",
         "warning on canvas",
     ];
-
-    fn contrast(a: Color, b: Color) -> f32 {
-        let [a, b] = [a.luminance() + 0.05, b.luminance() + 0.05];
-        a.max(b) / a.min(b)
-    }
 
     fn low_contrasts(preset: &ThemePreset) -> Vec<(String, f32)> {
         let c = preset.colors();

@@ -90,7 +90,7 @@ fn render_callout(
                     .child(
                         text(ctx.strings.callout_key())
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.accent),
+                            .color(theme.ink(theme.colors.accent)),
                     ),
             )
             .child(inline::render_inlines(body, theme)),
@@ -110,7 +110,7 @@ fn render_callout(
                     .child(
                         text(ctx.strings.callout_warn())
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.warning),
+                            .color(theme.ink(theme.colors.warning)),
                     ),
             )
             .child(inline::render_inlines(body, theme)),
@@ -181,7 +181,7 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
         let kind_col = col().w(196.0).shrink_by(0.0).clip_soft(0.0).child(
             text(field.kind.clone())
                 .font(theme.mono_sm())
-                .color(theme.colors.info)
+                .color(theme.ink(theme.colors.info))
                 .truncate(),
         );
 
@@ -237,7 +237,7 @@ fn render_method(
         card = card.child(
             text(dec.to_owned())
                 .font(theme.mono_sm())
-                .color(theme.colors.accent),
+                .color(theme.ink(theme.colors.accent)),
         );
     }
 

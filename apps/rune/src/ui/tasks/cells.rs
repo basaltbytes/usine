@@ -1,10 +1,10 @@
 use super::{
     Align, AppState, BoardItemLink, BoardTaskView, Cursor, DefaultHasher, El, Hash, Hasher,
-    LiveText, Span, TASKS, TaskRow, TaskStatus, Tx, UNPRICED_NOTE, UNTIMED_NOTE, UsineTheme, col,
-    duration_label_web, duration_placeholder, el, format_commas, format_cost, format_tokens,
-    full_time_label, icon, is_pr_kind, item_mark_el, item_state_icon, relative_time,
-    repository_mark_with_pixels, row, short_loop_name, short_prefix, state_dot, status_display,
-    task_duration_ms, text, usine_mark_running_el,
+    LiveClock, Span, TASKS, TaskRow, TaskStatus, Tx, UNPRICED_NOTE, UNTIMED_NOTE, UsineTheme, col,
+    duration_label_web, el, format_commas, format_cost, format_tokens, full_time_label, icon,
+    is_pr_kind, item_mark_el, item_state_icon, relative_time, repository_mark_with_pixels, row,
+    short_loop_name, short_prefix, state_dot, status_display, task_duration_ms, text,
+    usine_mark_running_el,
 };
 use crate::commands::{ids, task_target};
 use crate::ui::components::read::DetailPrefetch;
@@ -24,6 +24,7 @@ pub(super) fn task_row_memo_version(
     project_id.hash(&mut hasher);
     show_repository.hash(&mut hasher);
     has_live_elapsed.hash(&mut hasher);
+    state.live_clocks.width_revision().hash(&mut hasher);
     state.capabilities_revision.hash(&mut hasher);
     state.keys_revision().hash(&mut hasher);
 
@@ -121,7 +122,7 @@ pub(super) fn render_task_row(
     project_id: &str,
     show_repository: bool,
     now_ms: i64,
-    live_elapsed: Option<&LiveText>,
+    live_elapsed: Option<&LiveClock>,
     state: &AppState,
     theme: &UsineTheme,
 ) -> El {
@@ -330,7 +331,7 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
             .child(
                 text(label)
                     .font(theme.body_sm())
-                    .color(theme.colors.accent)
+                    .color(theme.ink(theme.colors.accent))
                     .truncate(),
             );
         stack = stack.child(row().pl(18.0).child(with_shortcut_help(link, chord)));
@@ -536,7 +537,7 @@ fn pull_request_marks_cell(task: &BoardTaskView, origin_number: u64, theme: &Usi
 fn elapsed_cell(
     task: &BoardTaskView,
     now_ms: i64,
-    live_elapsed: Option<&LiveText>,
+    live_elapsed: Option<&LiveClock>,
     theme: &UsineTheme,
 ) -> El {
     let total_ms = task_duration_ms(&task.usage, now_ms);
@@ -549,15 +550,14 @@ fn elapsed_cell(
     } else {
         "Total attempt time"
     };
-    if let Some(handle) = live_elapsed {
-        let suffix = if untimed { "*" } else { "" };
+    if let Some(clock) = live_elapsed {
         return row().justify_end().child(
-            text(duration_placeholder("", suffix))
+            clock
+                .el()
                 .align(Align::End)
                 .font(theme.body_sm())
                 .color(theme.colors.text)
-                .help(tip)
-                .live_text(handle),
+                .help(tip),
         );
     }
     let formatted = duration_label_web(total_ms);
@@ -609,11 +609,11 @@ fn breakdown_trigger_text(
                 .align(Align::End)
                 .font(theme.body_sm())
                 .color(if open {
-                    theme.colors.accent
+                    theme.ink(theme.colors.accent)
                 } else {
                     theme.colors.text
                 })
-                .group_color(theme.colors.accent),
+                .group_color(theme.ink(theme.colors.accent)),
         )
         .child(underline)
 }

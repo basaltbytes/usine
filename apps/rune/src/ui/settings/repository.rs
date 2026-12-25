@@ -395,7 +395,7 @@ fn facts_and_labels_section(
                     .child(
                         text(proj.name.clone())
                             .font(theme.kit.ty.ui_medium)
-                            .color(theme.colors.accent),
+                            .color(theme.ink(theme.colors.accent)),
                     ),
             )
             .child(

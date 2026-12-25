@@ -287,7 +287,7 @@ pub(super) fn runtime_status_card(state: &AppState, theme: &UsineTheme) -> El {
                 .child(
                     text(unavailable.to_owned())
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.run_failed)
+                        .color(theme.ink(theme.colors.run_failed))
                         .wrap_anywhere(),
                 ),
             theme,

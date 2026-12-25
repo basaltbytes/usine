@@ -173,7 +173,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
                 .child(
                     text(ctx.strings.expect_mismatch())
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.warning),
+                        .color(theme.ink(theme.colors.warning)),
                 )
                 .child(
                     text(ctx.strings.expect_mismatch_body(&expect.value))
@@ -236,7 +236,7 @@ fn render_code_lines(
                     text(abs_line.to_string())
                         .font(theme.mono_sm())
                         .color(if is_marked {
-                            theme.colors.accent
+                            theme.ink(theme.colors.accent)
                         } else {
                             theme.colors.text_faint
                         }),
@@ -246,7 +246,7 @@ fn render_code_lines(
                 row().w(14.0).center().child(
                     text(if is_changed { "+" } else { " " })
                         .font(theme.kit.ty.mono)
-                        .color(theme.colors.run_succeeded),
+                        .color(theme.ink(theme.colors.run_succeeded)),
                 ),
             )
             .child(
@@ -365,10 +365,11 @@ fn render_code_diff(
                     ),
                 )
                 .child(
-                    row()
-                        .w(14.0)
-                        .center()
-                        .child(text(sign).font(theme.kit.ty.mono).color(sign_color)),
+                    row().w(14.0).center().child(
+                        text(sign)
+                            .font(theme.kit.ty.mono)
+                            .color(theme.ink(sign_color)),
+                    ),
                 )
                 .child(
                     rich(body, spans)

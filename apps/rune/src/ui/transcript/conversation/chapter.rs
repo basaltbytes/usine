@@ -220,11 +220,11 @@ pub(super) fn chapter_header_el(
             state.deterministic_now_ms,
         );
         times = times.child(
-            text(LiveClockKind::ToolElapsed.placeholder())
+            handle
+                .el()
                 .align(Align::End)
                 .font(theme.mono_sm())
-                .color(theme.colors.run_active)
-                .live_text(&handle),
+                .color(theme.ink(theme.colors.run_active)),
         );
     } else if let Some(ms) = chapter.span_ms {
         times = times.child(
@@ -256,7 +256,10 @@ pub(super) fn chapter_header_el(
         meta = meta.child(
             text(brain_summary)
                 .font(theme.mono_sm())
-                .color(theme.colors.text_muted),
+                .color(theme.colors.text_muted)
+                .wrap()
+                .shrink()
+                .min_w(0.0),
         );
 
         if let Some(start) = &attempt.start {
@@ -278,7 +281,7 @@ pub(super) fn chapter_header_el(
             meta = meta.child(
                 text("Operator intervened")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.accent),
+                    .color(theme.ink(theme.colors.accent)),
             );
         }
     }
@@ -295,7 +298,10 @@ pub(super) fn chapter_header_el(
         meta = meta.child(
             text(parent_text)
                 .font(theme.mono_sm())
-                .color(theme.colors.text_muted),
+                .color(theme.colors.text_muted)
+                .wrap()
+                .shrink()
+                .min_w(0.0),
         );
     }
 

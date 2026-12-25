@@ -14,16 +14,23 @@ pub use overlay::{ThemedOverlay, raised_shadow, top_dialog};
 pub use palettes::ThemePreset;
 pub(crate) use palettes::{default_preset, first_party};
 
-use rune::color::srgb_decode;
-use rune::{Color, TextStyle};
+use rune::color::{over, srgb_decode};
+use rune::{Color, Shadow, TextStyle};
 use rune_kit::{
     DialogMetrics, Kit, PaletteFocus, PaletteSeed, ScrollBarStyle, SegmentedMetrics, StateColors,
-    SwitchMetrics, TextAreaMetrics,
+    SwitchMetrics, TextAreaMetrics, legible, legible_on_all,
 };
 use usine_rune_core::flow::label_text_color_rgb;
 
 pub const RADIUS_XXS: f32 = 2.0;
 pub const SEGMENT_PADDING: f32 = 6.0;
+/// What WCAG 2.2 asks of text.
+pub(crate) const TEXT_CONTRAST: f32 = 4.5;
+
+/// The fill of a pill or mark in a status color.
+pub fn tone_fill(color: Color) -> Color {
+    color.alpha(0.14)
+}
 
 pub fn tone_border(color: Color) -> Color {
     color.alpha(0.34)
@@ -84,6 +91,16 @@ impl UsineColors {
 
     pub(crate) fn is_dark(&self) -> bool {
         self.text.luminance() > self.canvas.luminance()
+    }
+
+    /// See [`UsineTheme::ink`].
+    fn ink(&self, color: Color) -> Color {
+        let hovered = |page| painted(self.hover_subtle, page);
+        let pages = [hovered(self.canvas), hovered(self.panel), self.sunken];
+        let [canvas, panel, sunken] = pages.map(|page| painted(tone_fill(color), page));
+        // The other grounds are farther from any ink than these.
+        let grounds = [self.surface, canvas, panel, sunken];
+        legible_on_all(color, &grounds, TEXT_CONTRAST)
     }
 
     /// Maps a Run, Attempt, Project, Loop, or GitHub item state key to its semantic tone.
@@ -174,11 +191,11 @@ impl UsineTheme {
             PaletteFocus::Custom(colors.accent),
         );
 
-        let make_state = |fg: Color| StateColors {
-            bg: fg.alpha(if dark { 0.13 } else { 0.12 }),
-            fg,
-            border: fg.alpha(if dark { 0.34 } else { 0.38 }),
-            icon: fg,
+        let make_state = |tone: Color| StateColors {
+            bg: tone.alpha(if dark { 0.13 } else { 0.12 }),
+            fg: colors.ink(tone),
+            border: tone.alpha(if dark { 0.34 } else { 0.38 }),
+            icon: tone,
         };
 
         kit.dark = dark;
@@ -245,18 +262,25 @@ impl UsineTheme {
         kit.c.surface_raised_hover = colors.surface_hover;
         kit.c.scrim = colors.overlay_scrim;
         kit.elevation.overlay = raised_shadow(colors.shadow, dark).into();
+        // Without its own elevation, a field takes that of a button, whose drop shadow hides the
+        // bottom edge of a field that has the color of its page.
+        kit.elevation = std::mem::take(&mut kit.elevation).with_input([Shadow {
+            spread: 1.0,
+            inset: true,
+            ..Shadow::default()
+        }]);
 
         kit.c.success = make_state(colors.run_succeeded);
         kit.c.warning = make_state(colors.warning);
         kit.c.danger = make_state(colors.run_failed);
-        kit.c.info = make_state(colors.run_active);
+        kit.c.info = make_state(colors.info);
 
-        kit.roles.link = Some(colors.accent);
+        kit.roles.link = Some(colors.ink(colors.accent));
         kit.roles.meta = Some(colors.text_muted);
         kit.roles.code = Some(colors.text_secondary);
         kit.roles.added = Some(colors.run_succeeded);
         kit.roles.removed = Some(colors.run_failed);
-        kit.roles.error = Some(colors.run_failed);
+        kit.roles.error = Some(colors.ink(colors.run_failed));
 
         kit.radius.xs = 4.0;
         kit.radius.sm = 6.0;
@@ -305,25 +329,31 @@ impl UsineTheme {
         Self::new(&default_preset())
     }
 
+    /// `color` as text: the color itself where it reads at 4.5:1 on every ground of the theme and
+    /// on [`tone_fill`] of the color, or else the nearest shade of it that does.
+    ///
+    /// The tokens for states and accents are made for dots, bars, borders, and icons. Take the ink
+    /// of one for a word or a number, and the ink of `text_muted` for text on `surface` or `sunken`.
+    pub fn ink(&self, color: Color) -> Color {
+        self.colors.ink(color)
+    }
+
+    /// The ink of text on an opaque `fill` in a status color.
+    pub fn ink_on(&self, fill: Color) -> Color {
+        legible(self.colors.ink_on_accent, fill, TEXT_CONTRAST)
+    }
+
     /// The color of a GitHub label for text and lines, made light or dark enough to read. `hex` is
     /// its color as GitHub gives it.
     pub fn label_ink(&self, hex: &str) -> Color {
-        /// Reads at 4.5:1 on a panel of a light theme.
-        const DARK_INK: f32 = 0.13;
-        if self.kit.dark {
-            let (r, g, b) = label_text_color_rgb(hex);
-            return rgb(r, g, b);
-        }
         let Some(raw) = parse_github_hex(hex) else {
             return self.colors.text_muted;
         };
-        let scale = DARK_INK / raw.luminance().max(DARK_INK);
-        Color {
-            r: raw.r * scale,
-            g: raw.g * scale,
-            b: raw.b * scale,
-            a: raw.a,
+        if self.kit.dark {
+            let (r, g, b) = label_text_color_rgb(hex);
+            return self.ink(rgb(r, g, b));
         }
+        self.ink(raw)
     }
 
     pub fn scroll_bar(&self) -> ScrollBarStyle {
@@ -363,6 +393,24 @@ impl UsineTheme {
         kit.segments_fit_labels = true;
         kit
     }
+}
+
+/// `top` over an opaque `ground`, blended in sRGB as Rune paints it.
+pub(crate) fn painted(top: Color, ground: Color) -> Color {
+    let [r, g, b, a] = over(top.premul_srgb(1.0), ground.premul_srgb(1.0));
+    Color {
+        r: srgb_decode(r),
+        g: srgb_decode(g),
+        b: srgb_decode(b),
+        a,
+    }
+}
+
+/// The WCAG contrast ratio of two opaque colors.
+#[cfg(test)]
+pub(crate) fn contrast(a: Color, b: Color) -> f32 {
+    let [a, b] = [a.luminance() + 0.05, b.luminance() + 0.05];
+    a.max(b) / a.min(b)
 }
 
 /// Converts 8-bit sRGB channels into a linear `rune::Color`.

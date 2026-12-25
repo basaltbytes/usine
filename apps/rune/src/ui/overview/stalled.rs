@@ -105,7 +105,7 @@ pub(super) fn stalled_section(state: &AppState, theme: &UsineTheme) -> El {
                 )),
                 text(short_loop_name(&item.loop_name).to_owned())
                     .font(theme.body_sm())
-                    .color(theme.colors.accent)
+                    .color(theme.ink(theme.colors.accent))
                     .truncate()
                     .help(item.loop_name.clone()),
                 text(sentence)

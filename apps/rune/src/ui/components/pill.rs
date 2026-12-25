@@ -6,7 +6,7 @@ use super::brand::usine_mark_running_el;
 use super::cards::with_raised_shadow;
 use super::link_routing::open_external_url;
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, parse_github_hex, tone_border};
+use crate::theme::{UsineTheme, icons, painted, parse_github_hex, tone_border, tone_fill};
 
 /// Space between the parts of a pill.
 pub const PILL_GAP: f32 = 6.0;
@@ -119,7 +119,7 @@ impl Pill {
         self
     }
 
-    /// Colors the text alone.
+    /// Colors the text alone, in a shade of `ink` that reads on the pill.
     pub fn ink(mut self, ink: Color) -> Self {
         self.ink = Some(ink);
         self
@@ -205,34 +205,36 @@ impl Pill {
         let c = &theme.colors;
         let github = self.github.as_deref();
         let github = github.and_then(|hex| Some((parse_github_hex(hex)?, theme.label_ink(hex))));
+        // Opaque, so that the text reads the same on a pressed button or in a tinted box.
+        let tint = |color| painted(color, c.panel);
         let (fill, border, hover, ink) = match (self.fill, github, self.tone) {
             (_, Some((raw, ink)), _) => (
-                raw.alpha(0.122),
+                tint(raw.alpha(0.122)),
                 Some(c.border_strong),
-                raw.alpha(0.22),
+                tint(raw.alpha(0.22)),
                 ink,
             ),
             (Fill::Outline, _, tone) => (
                 Color::TRANSPARENT,
                 Some(tone.map_or(c.border_input, tone_border)),
                 c.hover_strong,
-                tone.unwrap_or(c.text_secondary),
+                theme.ink(tone.unwrap_or(c.text_secondary)),
             ),
             (Fill::Solid, _, tone) => {
                 let tone = tone.unwrap_or(c.accent);
-                (tone, None, tone, c.ink_on_accent)
+                (tone, None, tone, theme.ink_on(tone))
             }
             (Fill::Tinted, _, Some(tone)) => (
-                tone.alpha(0.14),
+                tint(tone_fill(tone)),
                 Some(tone_border(tone)),
-                tone.alpha(0.22),
-                tone,
+                tint(tone.alpha(0.22)),
+                theme.ink(tone),
             ),
             (Fill::Tinted, _, None) => (
                 c.surface,
                 Some(c.border_subtle),
                 c.surface_hover,
-                c.text_secondary,
+                theme.ink(c.text_secondary),
             ),
         };
         let font = if self.code {
@@ -247,7 +249,7 @@ impl Pill {
         let height = self.size.height();
         let mut label = text(self.label.clone())
             .font(font)
-            .color(self.ink.unwrap_or(ink));
+            .color(self.ink.map_or(ink, |ink| theme.ink(ink)));
         let mut pill = row()
             .h(height)
             .pl(padding)

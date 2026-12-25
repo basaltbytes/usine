@@ -27,7 +27,7 @@ pub(super) fn timeline_el(
 ) -> El {
     let mut rail = col()
         .key(format!("outline-timeline-{}", chapter.attempt_id))
-        .w_full()
+        .self_stretch()
         .mt(4.0)
         .ml(6.0)
         .pl(6.0)
@@ -151,8 +151,8 @@ fn checkpoint_button_el(
 ) -> El {
     let is_active = active_anchor == Some(cp.key.as_str());
     let ink = match cp.tone {
-        NoticeTone::Failed => theme.colors.run_failed,
-        NoticeTone::Warning => theme.colors.warning,
+        NoticeTone::Failed => theme.ink(theme.colors.run_failed),
+        NoticeTone::Warning => theme.ink(theme.colors.warning),
         NoticeTone::Plain => {
             if is_active {
                 theme.colors.text
@@ -324,7 +324,7 @@ fn error_stepper_row(
             "outline-errors-next",
             "Previous error",
             "Next error",
-            theme.colors.run_failed,
+            theme.ink(theme.colors.run_failed),
         )
     };
 

@@ -45,7 +45,7 @@ pub fn sections_rail_view(ctx: &WalkthroughCtx<'_>) -> El {
                     .child(
                         text(ctx.strings.all_sections_reviewed())
                             .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.run_succeeded),
+                            .color(theme.ink(theme.colors.run_succeeded)),
                     ),
             ),
         );
@@ -171,7 +171,7 @@ fn render_section(
             text(ctx.strings.files_viewed(files_done, files_total))
                 .font(theme.tabular_xs())
                 .color(if files_done == files_total {
-                    theme.colors.run_succeeded
+                    theme.ink(theme.colors.run_succeeded)
                 } else {
                     theme.colors.text_muted
                 }),
@@ -321,7 +321,7 @@ fn render_section(
                 .child(
                     text(ctx.strings.reviewed())
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_succeeded),
+                        .color(theme.ink(theme.colors.run_succeeded)),
                 );
             if ctx.review_ready {
                 pill = pill

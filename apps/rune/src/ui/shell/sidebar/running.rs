@@ -1,6 +1,6 @@
 //! The Running section: items that wait for the operator, then the attempts in flight.
 
-use rune::{Align, El, text};
+use rune::{Align, El};
 use usine_rune_core::api::types::{BoardItemLink, FailureView, NeedView, RunningAttemptView};
 
 use super::row::{Section, TreeRow, detail, sub_label};
@@ -128,7 +128,7 @@ fn item_row(item: &Item, state: &AppState, theme: &UsineTheme) -> El {
     let row = match &item.progress {
         Progress::Waits(reason) => row
             .mark(state_dot("needs-you", theme))
-            .trailing(detail(*reason, theme).color(theme.colors.needs_you))
+            .trailing(detail(*reason, theme).color(theme.ink(theme.colors.needs_you)))
             .description(*reason),
         Progress::Since(started) => {
             let clock = state.live_clocks.bind(
@@ -139,12 +139,12 @@ fn item_row(item: &Item, state: &AppState, theme: &UsineTheme) -> El {
             );
             row.mark(state_dot("Running", theme))
                 .trailing(
-                    text(LiveClockKind::BoardElapsed.placeholder())
+                    clock
+                        .el()
                         .align(Align::End)
                         .font(theme.tabular_xs())
                         .color(theme.colors.text_faint)
-                        .shrink_by(0.0)
-                        .live_text(&clock),
+                        .shrink_by(0.0),
                 )
                 .description("Running")
         }

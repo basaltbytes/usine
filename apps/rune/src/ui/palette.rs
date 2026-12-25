@@ -173,7 +173,7 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                                 .color(if disabled {
                                     theme.colors.text_faint
                                 } else if is_sel {
-                                    theme.colors.accent
+                                    theme.ink(theme.colors.accent)
                                 } else {
                                     theme.colors.text
                                 })

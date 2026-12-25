@@ -117,7 +117,7 @@ fn ci_wait_line_el(run: &RunView, theme: &UsineTheme) -> El {
         .child(
             text("Waiting for CI")
                 .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.accent),
+                .color(theme.ink(theme.colors.accent)),
         )
         .child(icon(&icons::EXTERNAL, 13.0).color(theme.colors.accent))
 }
@@ -159,7 +159,7 @@ fn ci_handoff_line_el(run: &RunView, theme: &UsineTheme) -> El {
                 .child(
                     text(format!("{} run {fix_short}", handoff.fix_loop))
                         .font(theme.kit.ty.ui_medium)
-                        .color(theme.colors.accent),
+                        .color(theme.ink(theme.colors.accent)),
                 ),
         )
         .child(
@@ -306,7 +306,7 @@ pub(crate) fn provider_retry_banner_el(detail: &RunDetailView, theme: &UsineThem
     Some(
         text(provider_retry_line(retry))
             .font(theme.kit.ty.small)
-            .color(theme.colors.warning)
+            .color(theme.ink(theme.colors.warning))
             .wrap()
             .w_full(),
     )

@@ -139,11 +139,11 @@ pub fn tool_row_el(
                     state.deterministic_now_ms,
                 );
                 running_row = running_row.child(
-                    text(LiveClockKind::ToolElapsed.placeholder())
+                    handle
+                        .el()
                         .align(Align::End)
                         .font(theme.mono_sm())
-                        .color(theme.colors.run_active)
-                        .live_text(&handle),
+                        .color(theme.ink(theme.colors.run_active)),
                 );
             }
             Some(running_row)
@@ -156,7 +156,7 @@ pub fn tool_row_el(
                 .child(
                     text("Error")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_failed),
+                        .color(theme.ink(theme.colors.run_failed)),
                 ),
         ),
         ToolState::Stopped => Some(
@@ -335,7 +335,7 @@ pub fn tool_details_el(
                     .gap(2.0)
                     .child(text(label).font(theme.kit.ty.small_medium).color(
                         if entry.state.is_error() {
-                            theme.colors.run_failed
+                            theme.ink(theme.colors.run_failed)
                         } else {
                             theme.colors.text_muted
                         },

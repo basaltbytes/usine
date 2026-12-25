@@ -19,7 +19,6 @@ use crate::ui::components::{
     Callout, Column, DataTable, Pill, brand_mark_el, compact_empty_state, data_table, empty_state,
     loading_skeleton_row, slot_bars, usine_mark_running_el,
 };
-use crate::ui::live_clock::duration_placeholder;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::status_pill;
 
@@ -334,7 +333,7 @@ fn preflight_block(state: &AppState, worker: &WorkerConfigurationView, theme: &U
                     .child(
                         text("Preflight findings")
                             .font(theme.kit.ty.ui_medium)
-                            .color(theme.colors.warning),
+                            .color(theme.ink(theme.colors.warning)),
                     ),
             );
         for (idx, finding) in worker.findings.iter().enumerate() {
@@ -462,11 +461,11 @@ fn attempt_row(state: &AppState, entry: &RunningAttemptView, theme: &UsineTheme)
                 .shrink_by(0.0),
         )
         .child(
-            text(duration_placeholder("", ""))
+            elapsed
+                .el()
                 .font(theme.tabular_xs())
                 .color(theme.colors.text_muted)
-                .shrink_by(0.0)
-                .live_text(&elapsed),
+                .shrink_by(0.0),
         )
 }
 

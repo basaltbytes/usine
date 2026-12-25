@@ -10,9 +10,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use rune::{
-    Align, Cursor, El, GrowthSpec, LiveText, ScrollSpec, Span, Tx, col, el, icon, memo, row, text,
-};
+use rune::{Align, Cursor, El, GrowthSpec, ScrollSpec, Span, Tx, col, el, icon, memo, row, text};
 use rune_kit::{Placement, Popover, ScrollBar, TextInput};
 use usine_rune_core::api::types::{
     BoardItemLink, BoardTaskView, ProjectView, RunSummaryView, StallReasonView, StalledItemView,
@@ -28,7 +26,7 @@ use crate::ui::components::{
     loading_skeleton_panel, page_frame, page_header, page_scroll, repository_mark_with_pixels,
     state_dot, usine_mark_running_el,
 };
-use crate::ui::live_clock::duration_placeholder;
+use crate::ui::live_clock::LiveClock;
 use crate::ui::run::parts::{format_commas, short_loop_name, short_prefix};
 use crate::ui::stall::resolve_harness_label;
 
@@ -505,7 +503,7 @@ fn mount_pool_popover(
         body = body.child(
             text(format!("{reason}."))
                 .font(theme.kit.ty.small)
-                .color(theme.colors.warning)
+                .color(theme.ink(theme.colors.warning))
                 .wrap()
                 .w_full(),
         );

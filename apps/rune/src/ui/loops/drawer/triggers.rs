@@ -41,7 +41,7 @@ pub fn problems_list_el(messages: &[String], theme: &UsineTheme) -> Option<El> {
                 .child(
                     text(msg.clone())
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.run_failed)
+                        .color(theme.ink(theme.colors.run_failed))
                         .wrap_anywhere()
                         .shrink(),
                 ),

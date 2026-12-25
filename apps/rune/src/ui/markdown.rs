@@ -175,7 +175,11 @@ pub fn plain_markdown_el(
                 .border_layout()
                 .border(1.0, border_subtle)
                 .child(header)
-                .child(card)
+                .child(
+                    // The frame has the border and the corners of the block.
+                    card.border(0.0, border_subtle)
+                        .corners([0.0, 0.0, radius_sm, radius_sm]),
+                )
         })
         .code_frame_key((muted, theme.colors))
         .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_markdown_link(s, url, tx));

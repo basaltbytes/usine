@@ -216,7 +216,7 @@ pub(super) fn picker(
                             .child(
                                 text(path.clone())
                                     .font(theme.mono_sm())
-                                    .color(theme.colors.accent)
+                                    .color(theme.ink(theme.colors.accent))
                                     .wrap()
                                     .shrink(),
                             )
