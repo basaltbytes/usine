@@ -3,7 +3,7 @@ import { anthropic, CredentialUpstream, openai, opencodeGo } from "@usine/core/a
 import { assert, describe, it } from "@effect/vitest";
 import { RemoteShell } from "@usine/agents/child-host";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptId } from "@usine/core/attempt";
 import { RunId } from "@usine/core/run";
 import {
@@ -75,7 +75,7 @@ const codexAgent = Agent.make({
   brain: BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make("gpt-5.6-sol"),
-    effort: "high",
+    effort: Effort.make("high"),
   }),
   persona: AgentPersona.make("Review the change."),
 });
@@ -87,7 +87,7 @@ const openCodeAgent = Agent.make({
   brain: BrainSpec.make({
     harness: Harness.make("opencode"),
     model: ModelId.make("gpt-test"),
-    effort: "low",
+    effort: Effort.make("low"),
   }),
 });
 
@@ -1041,7 +1041,7 @@ describe("Provisioned SSH Worker", () => {
               BrainSpec.make({
                 harness: Harness.make("pi"),
                 model: ModelId.make("anthropic/claude-sonnet-5"),
-                effort: "high",
+                effort: Effort.make("high"),
               }),
             ],
             1,

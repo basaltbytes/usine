@@ -184,6 +184,7 @@ async fn refused_and_offline_entry_actions_release_the_entry_and_report_the_erro
         attempt_id: "a".into(),
         target: None,
         action: InterveneKind::ReturnAnswer,
+        review_request: None,
     };
     for (action, target) in [
         (dismiss, AttentionTarget::Entry(entry)),

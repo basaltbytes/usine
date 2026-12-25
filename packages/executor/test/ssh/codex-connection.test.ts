@@ -11,7 +11,7 @@ import {
   ChildSessionJournal,
 } from "@usine/agents/runtime";
 import { AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { WorkerName } from "@usine/core/worker";
 import { AgentSessionId, ChildSession } from "@usine/core/agent/session";
 import { Effect, FileSystem, Layer, Option, Result, Stream } from "effect";
@@ -192,7 +192,7 @@ relay.on('exit', code => { clearInterval(timer); process.exit(inputDropped ? 255
                 brain: BrainSpec.make({
                   harness: Harness.make("codex"),
                   model: ModelId.make("test-model"),
-                  effort: "off",
+                  effort: Effort.make("off"),
                 }),
               }),
               prompt: "Finish this attempt.",

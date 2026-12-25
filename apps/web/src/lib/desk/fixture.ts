@@ -4,7 +4,7 @@ import { BillingPool } from "@usine/core/agent/pool";
 import { completion } from "~/lib/needs-you/fixture";
 import { coreAction } from "~/lib/display/fixture";
 import { AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { ProviderRetries, TokenCount, UsdAmount } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber } from "@usine/core/attempt";
 import {
@@ -92,7 +92,7 @@ const deskRepository = RepositoryName.make("basaltbytes/usine");
 const brain = BrainSpec.make({
   harness: Harness.make("claude"),
   model: ModelId.make("claude-opus-4-7"),
-  effort: "high",
+  effort: Effort.make("high"),
 });
 
 const links = new Map<string, BoardItemLink>();

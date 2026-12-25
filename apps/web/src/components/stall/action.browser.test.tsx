@@ -3,7 +3,7 @@ import { PluginName } from "@usine/core/plugin";
 import { adminAccess } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptId, AttemptNumber } from "@usine/core/attempt";
 import { PullRequestNumber, sourceItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
@@ -43,7 +43,7 @@ const repository = RepositoryName.make("basaltbytes/usine");
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-sol"),
-  effort: "high",
+  effort: Effort.make("high"),
 });
 const item = BoardItemLink.make({
   itemKey: sourceItemKey(PluginName.make("github"), [

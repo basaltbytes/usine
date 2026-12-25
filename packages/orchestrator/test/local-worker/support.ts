@@ -5,7 +5,7 @@ import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { UsineConfig } from "@usine/config/factory";
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { type AttemptId, AttemptTask, AttemptWindow, AttemptWindows } from "@usine/core/attempt";
 import { Event, DedupKey, EventId } from "@usine/core/event";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -76,7 +76,7 @@ export const testAgent = Agent.make({
   brain: BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("claude-sonnet-4-6"),
-    effort: "high",
+    effort: Effort.make("high"),
   }),
   persona: AgentPersona.make("Implement the task."),
 });

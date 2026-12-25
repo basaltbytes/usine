@@ -1,4 +1,4 @@
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AgentName } from "@usine/core/agent";
 import { AgentSessionId, ParentSession } from "@usine/core/agent/session";
 import { AttemptId, TranscriptSequence } from "@usine/core/attempt";
@@ -32,7 +32,7 @@ const session: TranscriptSession = {
     brain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("gpt-5"),
-      effort: "high",
+      effort: Effort.make("high"),
     }),
   }),
   harnessSession: Option.none(),

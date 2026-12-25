@@ -356,7 +356,6 @@ impl TaskState {
         state.set_mode(diff_mode);
         state.set_wrap(diff_wrap);
         state.set_files(file_diffs);
-        self.review.annotate(pull_number, state);
         for (idx, expanded) in expanded_flags.into_iter().enumerate() {
             state.set_collapsed(idx, !expanded);
         }

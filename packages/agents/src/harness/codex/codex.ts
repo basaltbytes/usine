@@ -95,6 +95,7 @@ import {
 } from "../../runtime.ts";
 import { sessionChannel } from "../session.ts";
 import { sessionRecovery } from "../recovery.ts";
+import { failRequest } from "../refusal.ts";
 import { type MessageTaken, sessionConversation } from "../conversation/conversation.ts";
 import { codexTokenMeter, logCodexLongRequest } from "../usage.ts";
 import {
@@ -102,6 +103,7 @@ import {
   type CodexClient,
   type CodexConnection,
   operationError,
+  refusedContent,
 } from "./app-server.ts";
 import { structuredCompletion } from "../completion.ts";
 import { codexCompletion } from "./completion.ts";
@@ -210,7 +212,7 @@ const makeCodexSessions = Effect.gen(function* () {
     const cliVersion = yield* initializeCodex(connection, initialization);
     const billing = yield* codexChildAccount(connection, spec.session.brain, spec.admitted.pool);
 
-    const effort = yield* checkCodexModel(connection, client, spec, cliVersion);
+    yield* checkCodexModel(connection, client, spec, cliVersion);
     const requestedModel = spec.session.brain.model;
     const thread = yield* Option.match(startReference(start), {
       onNone: () =>
@@ -304,7 +306,7 @@ const makeCodexSessions = Effect.gen(function* () {
       cwd: spec.cwd,
       approvalPolicy: "never",
       sandboxPolicy: turnSandbox(spec),
-      effort,
+      effort: spec.session.brain.effort,
     };
     const { items, inFlight, ...fromThread } = yield* restoredState(
       session.id,
@@ -361,7 +363,12 @@ const makeCodexSessions = Effect.gen(function* () {
       }));
       const response = yield* connection
         .request("stream", "turn/start", encodedTurnStartParams)
-        .pipe(Effect.onError(() => forgetInput(input)));
+        .pipe(
+          Effect.catchTag("SessionOperationError", (error) =>
+            failRequest(error, refusedContent(error)),
+          ),
+          Effect.onError(() => forgetInput(input)),
+        );
       const started = yield* decodeResponse(
         TurnStartResponse,
         "stream",

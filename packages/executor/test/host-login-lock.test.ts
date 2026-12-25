@@ -10,7 +10,7 @@ import {
   ChildSessionJournal,
 } from "@usine/agents/runtime";
 import { AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ChildSession } from "@usine/core/agent/session";
 import { MachineId, WorkerName } from "@usine/core/worker";
 import {
@@ -39,7 +39,7 @@ const claudeChild = (machine: string, attempt: string, child: number) =>
       brain: BrainSpec.make({
         harness: Harness.make("claude"),
         model: ModelId.make("claude-sonnet-4-6"),
-        effort: "high",
+        effort: Effort.make("high"),
       }),
     }),
     cwd: WorkingDirectory.make(checkout(attempt)),

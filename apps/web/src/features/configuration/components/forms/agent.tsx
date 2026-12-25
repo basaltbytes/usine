@@ -40,7 +40,12 @@ export const AgentFields = (fields: FormFieldsProps) => {
             suggestions: models,
             description: formCopy.modelHint,
           },
-          { path: "effort", label: formCopy.effort, options: capabilities.data?.efforts ?? [] },
+          {
+            path: "effort",
+            label: formCopy.effort,
+            suggestions: capabilities.data?.efforts ?? [],
+            description: formCopy.effortHint,
+          },
         ]}
       />
       <FormField {...fields} path="persona" label={formCopy.persona} kind="textarea" />

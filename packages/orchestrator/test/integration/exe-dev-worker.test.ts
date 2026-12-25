@@ -7,7 +7,7 @@ import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { Event, DedupKey, EventId } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
@@ -91,7 +91,7 @@ describe("live exe.dev Worker", () => {
         brain: BrainSpec.make({
           harness: Harness.make("codex"),
           model: ModelId.make("gpt-5.6-sol"),
-          effort: "high",
+          effort: Effort.make("high"),
         }),
         persona: AgentPersona.make("Verify the remote Worker transport."),
       });

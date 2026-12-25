@@ -403,7 +403,10 @@ fn main() -> ExitCode {
             state.set_cmd_tx(cmd_tx);
         });
     })
-    .on_quit(|state, _| state.remember_run())
+    .on_quit(|state, _| {
+        state.remember_run();
+        state.flush_comments();
+    })
     .on_quit_cleanup(Duration::from_secs(9), handle_quit_cleanup)
     .run();
 

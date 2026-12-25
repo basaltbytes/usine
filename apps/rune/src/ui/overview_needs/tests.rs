@@ -694,7 +694,8 @@ fn overview_and_tray_target_the_waiting_session_and_pending_thread() {
         rt.click(&format!("{prefix}-return-answer-wait"));
         assert!(matches!(rx.try_recv(), Ok(AppCommand::Intervene {
             run_id, attempt_id, target: Some(InterventionTarget::Child { session_id }),
-            action: InterveneKind::ReturnAnswer
+            action: InterveneKind::ReturnAnswer,
+            review_request: None,
         }) if run_id == "r" && attempt_id == "a" && session_id == "child"));
         rt.click(&format!("{prefix}-open-conversation-permission"));
         assert!(!rt.state.notification_tray_open);

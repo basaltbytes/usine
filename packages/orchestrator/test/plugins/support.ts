@@ -7,7 +7,7 @@ import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
 import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
-import { Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   Environment,
   ObjectField,
@@ -149,7 +149,7 @@ const agent = AgentFile.make({
   name: AgentName.make("responder"),
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5.6-sol"),
-  effort: "high",
+  effort: Effort.make("high"),
   persona: AgentPersona.make("Answer the ping."),
 });
 

@@ -3,10 +3,10 @@ import { Data, Effect, type JsonSchema, Option, Predicate, Ref, Schema, type Sco
 import {
   type AgentCapacityError,
   type AgentResultError,
+  type HarnessRefusedError,
   type PoolUnavailableError,
   SessionOperationError,
   type UnknownModelError,
-  type UnsupportedEffortError,
 } from "../runtime.ts";
 import { admitBrain } from "./admission.ts";
 import {
@@ -142,8 +142,8 @@ export const CompletionReply = Data.taggedEnum<CompletionReply>();
 /** How a harness failed a completion: its launch, process, transport, or result failures. */
 export type HarnessCompletionError =
   | UnknownModelError
-  | UnsupportedEffortError
   | PoolUnavailableError
+  | HarnessRefusedError
   | AgentResultError
   | AgentCapacityError
   | SessionOperationError;
@@ -163,14 +163,14 @@ export interface CompletionRequest {
 }
 
 /**
- * Returns why the harness outcome `error` leaves a completion without a value. A model, effort,
- * or pool that the harness rules out is a refusal, because the same request fails the same way.
+ * Returns why the harness outcome `error` leaves a completion without a value. A model, pool,
+ * or request that the harness rules out is a refusal, because the same request fails the same way.
  */
 const failureOf = (sessionId: AgentSessionId, error: HarnessCompletionError): CompletionFailure => {
   switch (error._tag) {
     case "UnknownModelError":
-    case "UnsupportedEffortError":
     case "PoolUnavailableError":
+    case "HarnessRefusedError":
       return CompletionRefused.make({ sessionId, message: error.message });
     case "AgentResultError":
       return SessionOperationError.make({

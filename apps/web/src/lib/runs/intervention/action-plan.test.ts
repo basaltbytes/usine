@@ -1,6 +1,6 @@
 import { runCan } from "~/lib/testing/run-can";
 import { AgentName } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
 import { rawItemRef, ItemKey } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
@@ -37,7 +37,7 @@ const attempt = (outcome: AttemptView["outcome"]) =>
     brain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("gpt-5"),
-      effort: "high",
+      effort: Effort.make("high"),
     }),
     task: AttemptTask.make("Fix issue 33."),
     agent: AgentName.make("developer"),
@@ -53,7 +53,7 @@ const run = (fields: Partial<ConstructorParameters<typeof RunView>[0]> = {}) =>
     agentBrain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("test-model"),
-      effort: "high",
+      effort: Effort.make("high"),
     }),
     id: RunId.make("run-33"),
     itemKey: ItemKey.make('["github","basaltbytes/usine",33]'),

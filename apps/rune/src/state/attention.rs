@@ -182,6 +182,7 @@ impl NeedAction {
                 attempt_id,
                 target: Some(target),
                 action: InterveneKind::ReturnAnswer,
+                review_request: None,
             },
             Self::Dismiss { id, revision, .. } => AppCommand::DismissNeed { id, revision },
             Self::Undo { id, revision, .. } => AppCommand::UndoDismissNeed { id, revision },

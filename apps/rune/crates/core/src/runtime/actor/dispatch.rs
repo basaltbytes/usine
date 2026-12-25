@@ -1,6 +1,8 @@
 use super::*;
 use crate::api::types::AttentionRef;
-use crate::commands::{AttentionTarget, InterveneKind};
+use crate::commands::{
+    AttentionTarget, ConversationCreateOrigin, InterveneKind, ReviewOutcome, ReviewSend,
+};
 
 fn mutation_family(command: &AppCommand) -> &'static str {
     match command {
@@ -61,6 +63,26 @@ impl RuntimeActor {
             label: "Server action".to_owned(),
             error,
         });
+    }
+
+    /// Posts a message with comments once the disk has them as on their way. Otherwise the app would
+    /// take them for unsent after a restart, and send them again.
+    pub(super) fn send_review(&mut self, send: ReviewSend) {
+        let ReviewSend {
+            request,
+            comments,
+            message,
+        } = send;
+        if let Err(error) = self.save_review_comments(&comments) {
+            warn!(request, %error, "Held back comments on diff lines that aren't on disk");
+            let error = format!("Couldn't save your comments: {error}");
+            self.sink.emit(BackendEvent::TaskReviewSent {
+                request,
+                outcome: ReviewOutcome::Refused(error),
+            });
+            return;
+        }
+        self.dispatch_mutation(message);
     }
 
     pub(super) fn dispatch_mutation(&mut self, mutation: AppCommand) {
@@ -171,6 +193,23 @@ impl RuntimeActor {
                     });
                 }
                 AppCommand::Intervene {
+                    review_request: Some(request),
+                    ..
+                }
+                | AppCommand::SendConversationMessage {
+                    review_request: Some(request),
+                    ..
+                }
+                | AppCommand::CreateConversation {
+                    origin: ConversationCreateOrigin::TaskReview(request),
+                    ..
+                } => {
+                    self.sink.emit(BackendEvent::TaskReviewSent {
+                        request,
+                        outcome: ReviewOutcome::Refused("Local server is not running".into()),
+                    });
+                }
+                AppCommand::Intervene {
                     run_id,
                     action: InterveneKind::ReturnAnswer,
                     ..
@@ -207,19 +246,12 @@ impl RuntimeActor {
                 AppCommand::CreateConversation { origin, .. } => {
                     let message = "Local server is not running".to_owned();
                     match origin {
-                        crate::commands::ConversationCreateOrigin::TaskReview(request) => {
-                            self.sink.emit(BackendEvent::TaskReviewSent {
-                                request,
-                                result: Err(message.clone()),
-                            });
-                        }
-                        crate::commands::ConversationCreateOrigin::RunDrawer => {
+                        ConversationCreateOrigin::RunDrawer => {
                             self.sink.emit(BackendEvent::ConversationCreateFailed {
                                 error: message.clone(),
                             });
                         }
-                        crate::commands::ConversationCreateOrigin::Page
-                        | crate::commands::ConversationCreateOrigin::Panel => {
+                        _ => {
                             self.sink.emit(BackendEvent::ConversationStartFailed {
                                 message: message.clone(),
                                 not_ready: true,
@@ -229,15 +261,6 @@ impl RuntimeActor {
                     self.sink.emit(BackendEvent::ActionFinished {
                         label: "Start conversation".to_owned(),
                         error: Some(message),
-                    });
-                }
-                AppCommand::SendConversationMessage {
-                    review_request: Some(request),
-                    ..
-                } => {
-                    self.sink.emit(BackendEvent::TaskReviewSent {
-                        request,
-                        result: Err("Local server is not running".into()),
                     });
                 }
                 AppCommand::SendConversationMessage {

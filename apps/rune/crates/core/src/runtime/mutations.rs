@@ -1,17 +1,15 @@
 //! Operator mutation execution and targeted post-mutation refresh helpers.
 
-use std::time::Duration;
-
 use tracing::{debug, info, warn};
 
 use crate::api::client::ApiError;
 use crate::api::types::{
     AddMemberRequest, AttentionRef, ConfigurationReplacement, ConfigurationWrite,
-    EditAndRetryRequest, RunAgainResult, SetupIdentityOutcome, UpgradeRequest,
+    EditAndRetryRequest, RunAgainResult, UpgradeRequest,
 };
 use crate::commands::{
     AppCommand, AttentionTarget, BackendEvent, ConfigurationWriteError, InterveneKind,
-    RunActionKind,
+    ReviewOutcome, RunActionKind,
 };
 use crate::flow::{execute_flow_saves, new_save_id, summarize_save_results};
 use crate::runtime::fetch::{ActiveView, FetchCtx, InternalEvent};
@@ -21,6 +19,7 @@ use crate::walkthrough::WalkthroughReviewState;
 mod admin;
 mod attachments;
 mod board;
+mod setup;
 pub(super) use attachments::read_uploads;
 
 impl RefreshPlan {
@@ -229,6 +228,7 @@ impl FetchCtx {
                 attempt_id,
                 target,
                 action: action @ InterveneKind::ReturnAnswer,
+                ..
             } => {
                 let res = self
                     .client
@@ -247,23 +247,30 @@ impl FetchCtx {
                 attempt_id,
                 target,
                 action,
+                review_request,
             } => {
                 let clear_draft = matches!(action, InterveneKind::OperatorMessage(_));
                 let res = self
                     .client
                     .intervene(&run_id, &attempt_id, target, &action)
                     .await;
-                let error = res.as_ref().err().map(ToString::to_string);
-                self.emit(BackendEvent::InterveneFinished {
-                    run_id: run_id.clone(),
-                    attempt_id,
-                    clear_draft,
-                    error,
-                });
+                if review_request.is_none() {
+                    let error = res.as_ref().err().map(ToString::to_string);
+                    self.emit(BackendEvent::InterveneFinished {
+                        run_id: run_id.clone(),
+                        attempt_id,
+                        clear_draft,
+                        error,
+                    });
+                }
                 if res.is_ok() {
                     plan.run_tail = view.run_id.as_deref() == Some(&run_id);
                 }
-                self.finish_action("Send intervention", res.map(|_| ()));
+                let res = res.map(|_| ());
+                match review_request {
+                    Some(request) => self.finish_review(request, res),
+                    None => self.finish_action("Send intervention", res),
+                }
             }
             AppCommand::ToggleLoopPause { loop_name, pause } => {
                 let label = if pause { "Pause loop" } else { "Resume loop" };
@@ -612,92 +619,23 @@ impl FetchCtx {
         }
     }
 
-    async fn execute_save_setup_identity(&self, identity: &str) -> RefreshPlan {
-        match self.client.save_setup_identity_outcome(identity).await {
-            Ok(outcome) => {
-                self.emit(BackendEvent::SetupIdentityOutcomeLoaded(outcome.clone()));
-                match outcome {
-                    SetupIdentityOutcome::Saved => {
-                        self.finish_action("Save GitHub identity", Ok(()));
-                        if identity == "personal" && self.client.is_local_admin_mode() {
-                            match self.client.upgrade_to_member_session().await {
-                                Ok(Some(login)) => {
-                                    self.send_internal(InternalEvent::MemberUpgraded {
-                                        generation: self.my_gen,
-                                        login,
-                                    });
-                                }
-                                Ok(None) => {
-                                    debug!(
-                                        "Personal identity saved without immediate member upgrade"
-                                    );
-                                }
-                                Err(err) => {
-                                    self.observe_api_error(&err);
-                                    warn!(
-                                        error = %err,
-                                        "Failed to upgrade local admin token after personal identity save"
-                                    );
-                                }
-                            }
-                        }
-                    }
-                    SetupIdentityOutcome::AccessRefused { repositories } => {
-                        let details = repositories
-                            .iter()
-                            .map(|r| format!("{}: {}", r.repository, r.message))
-                            .collect::<Vec<_>>()
-                            .join("; ");
-                        self.emit(BackendEvent::ActionFinished {
-                            label: "Save GitHub identity".to_owned(),
-                            error: Some(if details.is_empty() {
-                                "Repository access refused".to_owned()
-                            } else {
-                                details
-                            }),
-                        });
-                    }
+    /// Answers comments on diff lines. The rows of the comments show the outcome, so it has no
+    /// `ActionFinished`, which would show a toast.
+    fn finish_review(&self, request: u64, result: Result<(), ApiError>) {
+        let outcome = match result {
+            Ok(()) => ReviewOutcome::Accepted,
+            Err(err) => {
+                self.observe_api_error(&err);
+                let unconfirmed = err.leaves_request_in_doubt();
+                warn!(request, unconfirmed, error = %err, "Failed to send comments on diff lines");
+                if unconfirmed {
+                    ReviewOutcome::Unconfirmed(err.to_string())
+                } else {
+                    ReviewOutcome::Refused(err.to_string())
                 }
             }
-            Err(err) => self.finish_action("Save GitHub identity", Err(err)),
-        }
-        RefreshPlan {
-            session: true,
-            setup: true,
-            ..RefreshPlan::navigation()
-        }
-    }
-
-    async fn execute_activate_setup(&self) {
-        if let Err(err) = self.client.activate_setup().await {
-            self.finish_action("Activate setup", Err(err));
-            return;
-        }
-        self.finish_action("Activate setup", Ok(()));
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-        let mut ready = false;
-        while tokio::time::Instant::now() < deadline && self.is_current() {
-            match self.client.setup_runtime_ready().await {
-                Ok(true) => {
-                    ready = true;
-                    break;
-                }
-                Ok(false) | Err(_) => {
-                    tokio::time::sleep(Duration::from_millis(300)).await;
-                }
-            }
-        }
-        if ready {
-            info!("Setup activation completed and runtime reported ready");
-            self.send_internal(InternalEvent::SetupActivated {
-                generation: self.my_gen,
-            });
-        } else {
-            warn!("Timed out waiting for runtime activation");
-            self.emit(BackendEvent::ErrorBanner(Some(
-                "Timed out waiting for runtime activation".to_owned(),
-            )));
-        }
+        };
+        self.emit(BackendEvent::TaskReviewSent { request, outcome });
     }
 
     pub(super) fn finish_action(&self, label: &str, result: Result<(), ApiError>) {

@@ -2,7 +2,7 @@ import { onInstance } from "../support/ran-on.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { InstanceScope, ProjectScope, GitHubUserId } from "@usine/core/access";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
   HarnessSession,
@@ -89,7 +89,7 @@ const session = RoleSession.make({
   brain: BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("claude-sonnet-5-5"),
-    effort: "low",
+    effort: Effort.make("low"),
   }),
 });
 export const spent = (tokens: number) =>

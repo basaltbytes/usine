@@ -116,6 +116,7 @@ async fn a_read_from_before_a_successful_action_is_replaced_and_never_shown() {
         attempt_id: "att".into(),
         target: None,
         action: InterveneKind::ReturnAnswer,
+        review_request: None,
     };
     for command in [approve(), reset, answer] {
         for (slot, old, next) in [

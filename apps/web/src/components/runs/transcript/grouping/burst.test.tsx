@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AgentName } from "@usine/core/agent";
 import {
   AgentSessionId,
@@ -63,7 +63,7 @@ const renderMarkup = (element: ReactNode): string => {
 const brain = BrainSpec.make({
   harness: Harness.make("codex"),
   model: ModelId.make("gpt-5"),
-  effort: "high",
+  effort: Effort.make("high"),
 });
 const parent = ParentSession.make({
   id: AgentSessionId.make("parent"),

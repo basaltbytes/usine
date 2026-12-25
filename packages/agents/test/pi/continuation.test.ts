@@ -1,7 +1,7 @@
 import { INTERRUPTED_TOOL_ACTION } from "@usine/core/tool";
 import { assert, describe, it } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
   ChildSession,
@@ -38,7 +38,7 @@ const session = ChildSession.make({
   brain: BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("model"),
-    effort: "off",
+    effort: Effort.make("off"),
   }),
 });
 const reference = HarnessSession.make({

@@ -55,7 +55,7 @@ export class AgentFailureView extends Schema.TaggedClass<
 }) {}
 
 /**
- * A model or reasoning effort that the Agent's harness doesn't offer. The engine doesn't retry it,
+ * A model that the Agent's harness doesn't offer. The engine doesn't retry it,
  * and the Loop opens no new Run for the Item until the Agent definition changes.
  */
 export class ConfigurationFailureView extends Schema.TaggedClass<

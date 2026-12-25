@@ -221,6 +221,7 @@ impl AppState {
                 refetch_key = Some(active.key.clone());
             }
         }
+        self.place_comments();
         if let Some(key) = refetch_key
             && self
                 .active_task

@@ -4,7 +4,7 @@ import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { StreamCatalog } from "@usine/config/stream";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { Source } from "@usine/core/expression";
@@ -211,7 +211,7 @@ const agent = Agent.make({
   brain: BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make("gpt-5.6-sol"),
-    effort: "high",
+    effort: Effort.make("high"),
   }),
   persona: AgentPersona.make("Answer the ticket."),
 });
