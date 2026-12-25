@@ -16,6 +16,7 @@ use crate::commands::{before_fields, ids};
 use crate::slots::{Entry, InspectorSection, Slot};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::code_lines::syntax_theme;
 use crate::ui::components::{
     choice_pills, keycaps_on_accent, keycaps_width, loading_skeleton_row, tone_pill,
 };
@@ -365,6 +366,7 @@ fn source_editor(state: &AppState, config: &EntityEditorConfig, theme: &UsineThe
         .language(source_language(&config.kind))
         .label("Configuration source")
         .style(theme.mono_table())
+        .syntax_theme(syntax_theme(theme))
         .gutter_digits(1)
         .highlight_active_line(false)
         .wrap(true)
@@ -374,7 +376,7 @@ fn source_editor(state: &AppState, config: &EntityEditorConfig, theme: &UsineThe
         .read_only(ed.is_writing())
         .on_edit(move |s: &mut AppState| &mut s.editor_mut(slot).source_input)
         .on_change(move |s: &mut AppState, _| s.editor_mut(slot).changed())
-        .build(&theme.kit)
+        .build(&theme.detail_kit())
         .key(format!("entity-source-textarea-{}", config.safe_id()))
 }
 

@@ -159,7 +159,7 @@ pub(crate) fn menu_entry(state: &AppState, theme: &UsineTheme) -> UpdatesMenuEnt
                 version: Some(
                     text(sidebar_version_tag(&state.updater.current_version))
                         .font(k.ty.small)
-                        .color(k.c.text_faint)
+                        .color(theme.row_detail_ink(true))
                         .truncate()
                         .shrink()
                         .min_w(0.0)
@@ -258,7 +258,7 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
             text(format!("Last checked {formatted}"))
                 .key("updates-last-checked")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         );
     }
 

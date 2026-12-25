@@ -3,7 +3,9 @@ use crate::commands::{CommandId, ids, run_page_target};
 use crate::state::{AppState, RunEditFormState, RunEditIntent, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
-use crate::ui::components::{MENU_MAX_WIDTH, surface_card, with_menu_shortcut};
+use crate::ui::components::{
+    MENU_MAX_WIDTH, reveal_current_option, surface_card, with_menu_shortcut,
+};
 use crate::ui::run::parts::short_prefix;
 use crate::ui::stall::retry_description;
 use rune::{Chord, Color, Cursor, El, TextEdit, Tx, col, el, row, text};
@@ -270,7 +272,7 @@ pub(super) fn step_menu_trigger_and_popover(
                 supplied.then(|| command(ids::RUN_CANCEL)),
                 &format!("step-menu-cancel-{}", run.id),
                 "Cancel run",
-                theme.colors.run_failed,
+                theme.ink(theme.colors.run_failed),
                 None,
                 theme,
                 move |s: &mut AppState, _: &mut Tx| {
@@ -390,7 +392,7 @@ pub(super) fn step_edit_form(
         .collect();
 
     let select_key = format!("task-step-edit-agent-{}", run.id);
-    let agent_select = Select::options(select_key, options)
+    let agent_select = Select::options(select_key.clone(), options)
         .appearance(SelectAppearance::Field)
         .fill()
         .match_trigger_width()
@@ -417,6 +419,7 @@ pub(super) fn step_edit_form(
             }
         })
         .build(&theme.kit, overlays);
+    reveal_current_option(overlays, &select_key, &form.agent);
 
     let task_area = TextArea::new(&form.task_edit)
         .placeholder("Updated task prompt…")
@@ -454,7 +457,7 @@ pub(super) fn step_edit_form(
         box_el = box_el.child(
             text(err.clone())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
+                .color(theme.ink(theme.colors.run_failed))
                 .wrap_anywhere()
                 .w_full(),
         );

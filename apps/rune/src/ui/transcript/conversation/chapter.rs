@@ -206,7 +206,7 @@ pub(super) fn chapter_header_el(
         times = times.child(
             text(day_time_label(started))
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .help(format!("Started {}", full_time_label(started))),
         );
     }
@@ -220,11 +220,11 @@ pub(super) fn chapter_header_el(
             state.deterministic_now_ms,
         );
         times = times.child(
-            text(LiveClockKind::ToolElapsed.placeholder())
+            handle
+                .el()
                 .align(Align::End)
                 .font(theme.mono_sm())
-                .color(theme.colors.run_active)
-                .live_text(&handle),
+                .color(theme.ink(theme.colors.run_active)),
         );
     } else if let Some(ms) = chapter.span_ms {
         times = times.child(
@@ -236,7 +236,7 @@ pub(super) fn chapter_header_el(
         times = times.child(
             text(day_time_label(ended))
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .help(format!("Ended {}", full_time_label(ended))),
         );
     }
@@ -256,7 +256,10 @@ pub(super) fn chapter_header_el(
         meta = meta.child(
             text(brain_summary)
                 .font(theme.mono_sm())
-                .color(theme.colors.text_muted),
+                .color(theme.colors.text_muted)
+                .wrap()
+                .shrink()
+                .min_w(0.0),
         );
 
         if let Some(start) = &attempt.start {
@@ -278,7 +281,7 @@ pub(super) fn chapter_header_el(
             meta = meta.child(
                 text("Operator intervened")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.accent),
+                    .color(theme.ink(theme.colors.accent)),
             );
         }
     }
@@ -295,7 +298,10 @@ pub(super) fn chapter_header_el(
         meta = meta.child(
             text(parent_text)
                 .font(theme.mono_sm())
-                .color(theme.colors.text_muted),
+                .color(theme.colors.text_muted)
+                .wrap()
+                .shrink()
+                .min_w(0.0),
         );
     }
 
@@ -373,7 +379,7 @@ pub(super) fn collapsible_meta_text(
         .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
-        .hover(theme.colors.surface.alpha(0.60))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             if let Some(rs) = s.active_run.as_mut() {

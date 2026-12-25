@@ -7,20 +7,24 @@ use rune::{Color, Cursor, El, Shape, canvas_with, canvas_with_live, col, el, mem
 use usine_rune_core::api::types::{NeedsAttentionPeriodView, ThroughputPeriodView};
 
 use super::{
-    ChartHoverState, bar_slot_index, clamp_tooltip_pos, floating_chart_tooltip, period_heading,
-    push_bar_outline, sampled_x_indices,
+    AXIS_GAP, ChartHoverState, Plot, bar_slot_index, clamp_tooltip_pos, count_ticks, day_axis,
+    floating_chart_tooltip, period_heading, push_bar_outline, sampled_days,
 };
 use crate::state::AppState;
 use crate::theme::UsineTheme;
-use crate::ui::statistics::{
-    count_label, format_int, percent_label, theme_fingerprint, utc_day_label,
-};
+use crate::ui::statistics::{count_label, format_int, percent_label, theme_fingerprint};
 
-const THROUGHPUT_PLOT_H: f32 = 144.0;
-const ATTENTION_PLOT_H: f32 = 112.0;
 const BAR_PAD_X: f32 = 6.0;
-const BAR_PAD_TOP: f32 = 8.0;
-const BAR_PAD_BOTTOM: f32 = 4.0;
+const AXIS_W: f32 = 30.0;
+const THROUGHPUT_PLOT: Plot = Plot {
+    height: 144.0,
+    top: 8.0,
+    bottom: 4.0,
+};
+const ATTENTION_PLOT: Plot = Plot {
+    height: 112.0,
+    ..THROUGHPUT_PLOT
+};
 const THROUGHPUT_TIP_W: f32 = 224.0;
 const ATTENTION_TIP_W: f32 = 196.0;
 const BAR_TIP_H: f32 = 70.0;
@@ -89,17 +93,17 @@ pub(crate) fn throughput_chart(
             let mut shape =
                 Shape::with_capacity(3 + base_slots.len() * 3).view_box(w.max(1.0), h.max(1.0));
             let plot_w = (w - 2.0 * BAR_PAD_X).max(1.0);
-            let plot_h = (h - BAR_PAD_TOP - BAR_PAD_BOTTOM).max(1.0);
+            let plot_h = (h - THROUGHPUT_PLOT.top - THROUGHPUT_PLOT.bottom).max(1.0);
 
-            for step in 0..=2 {
-                let y = BAR_PAD_TOP + (step as f32 / 2.0) * plot_h;
+            for (tick, _) in count_ticks(max_total) {
+                let y = THROUGHPUT_PLOT.top + (1.0 - tick) * plot_h;
                 shape = shape.rect([0.0, y - 0.5, w, 1.0], grid_color);
             }
 
             let n = base_slots.len().max(1);
             let slot_w = plot_w / n as f32;
             let bar_w = (slot_w * 0.62).clamp(3.0, 22.0);
-            let baseline = BAR_PAD_TOP + plot_h;
+            let baseline = THROUGHPUT_PLOT.top + plot_h;
 
             for (i, slot) in base_slots.iter().enumerate() {
                 let total = slot.succeeded + slot.failed + slot.canceled;
@@ -122,7 +126,7 @@ pub(crate) fn throughput_chart(
                     }
                     drawn += 1;
                     let sh = ((count as f32 / max_total as f32) * plot_h).max(2.0);
-                    let top = (cursor_y - sh).max(BAR_PAD_TOP);
+                    let top = (cursor_y - sh).max(THROUGHPUT_PLOT.top);
                     let actual_h = (cursor_y - top).max(1.0);
                     let radii = if drawn == active_count {
                         [2.5, 2.5, 0.0, 0.0]
@@ -130,7 +134,7 @@ pub(crate) fn throughput_chart(
                         [0.0; 4]
                     };
                     shape = shape.rounded_rect_corners([x, top, bar_w, actual_h], radii, color);
-                    cursor_y = (top - 1.5).max(BAR_PAD_TOP);
+                    cursor_y = (top - 1.5).max(THROUGHPUT_PLOT.top);
                 }
             }
             shape
@@ -153,20 +157,29 @@ pub(crate) fn throughput_chart(
             };
             let n = overlay_slots.len().max(1);
             let plot_w = (w - 2.0 * BAR_PAD_X).max(1.0);
-            let plot_h = (h - BAR_PAD_TOP - BAR_PAD_BOTTOM).max(1.0);
+            let plot_h = (h - THROUGHPUT_PLOT.top - THROUGHPUT_PLOT.bottom).max(1.0);
             let slot_w = plot_w / n as f32;
             let slot_x = BAR_PAD_X + idx as f32 * slot_w;
-            shape = shape.rounded_rect([slot_x, BAR_PAD_TOP, slot_w, plot_h], 3.0, band_color);
+            shape = shape.rounded_rect(
+                [slot_x, THROUGHPUT_PLOT.top, slot_w, plot_h],
+                3.0,
+                band_color,
+            );
 
             let total = slot.succeeded + slot.failed + slot.canceled;
             if total > 0 {
                 let bar_w = (slot_w * 0.62).clamp(3.0, 22.0);
                 let bx = slot_x + (slot_w - bar_w) * 0.5;
                 let bh = ((total as f32 / max_total as f32) * plot_h).max(3.0);
-                let top = (BAR_PAD_TOP + plot_h - bh).max(BAR_PAD_TOP);
+                let top = (THROUGHPUT_PLOT.top + plot_h - bh).max(THROUGHPUT_PLOT.top);
                 shape = push_bar_outline(
                     shape,
-                    [bx, top, bar_w, (BAR_PAD_TOP + plot_h - top).max(1.0)],
+                    [
+                        bx,
+                        top,
+                        bar_w,
+                        (THROUGHPUT_PLOT.top + plot_h - top).max(1.0),
+                    ],
                     1.2,
                     cap_highlight,
                 );
@@ -190,7 +203,7 @@ pub(crate) fn throughput_chart(
             .key("stats-throughput-plot-wrap")
             .grow(1.0)
             .min_w(0.0)
-            .h(THROUGHPUT_PLOT_H)
+            .h(THROUGHPUT_PLOT.height)
             .cursor(Cursor::Pointer)
             .on_pointer_move_local(move |_: &mut AppState, p, tx| {
                 let hit = bar_slot_index(p.x, p.w, BAR_PAD_X, move_slots.len());
@@ -243,46 +256,11 @@ pub(crate) fn throughput_chart(
             .child(overlay)
             .child(tooltip);
 
-        let y_axis = col()
-            .w(30.0)
-            .h(THROUGHPUT_PLOT_H)
-            .shrink_by(0.0)
-            .justify_between()
-            .py(2.0)
-            .child(
-                row().w_full().justify_end().child(
-                    text(max_total.to_string())
-                        .font(theme.tabular_xs())
-                        .color(theme.colors.text_faint),
-                ),
-            )
-            .child(
-                row().w_full().justify_end().child(
-                    text((max_total / 2).to_string())
-                        .font(theme.tabular_xs())
-                        .color(theme.colors.text_faint),
-                ),
-            )
-            .child(
-                row().w_full().justify_end().child(
-                    text("0")
-                        .font(theme.tabular_xs())
-                        .color(theme.colors.text_faint),
-                ),
-            );
+        let y_axis = THROUGHPUT_PLOT.axis(AXIS_W, count_ticks(max_total), theme.detail_ink, theme);
 
-        let x_indices = sampled_x_indices(periods.len(), 5);
-        let mut x_axis = row().w_full().pl(24.0).justify_between().center_y();
-        for idx in x_indices {
-            if let Some(p) = periods.get(idx) {
-                x_axis = x_axis.child(
-                    text(utc_day_label(&p.start))
-                        .font(theme.tabular_xs())
-                        .color(theme.colors.text_faint)
-                        .nowrap(),
-                );
-            }
-        }
+        let days: Vec<_> = periods.iter().map(|p| p.start.as_str()).collect();
+        let beside = [AXIS_W + AXIS_GAP + BAR_PAD_X, BAR_PAD_X];
+        let x_axis = day_axis(&sampled_days(&days, 5), days.len(), beside, theme);
 
         let legend = row()
             .w_full()
@@ -299,7 +277,7 @@ pub(crate) fn throughput_chart(
         col()
             .w_full()
             .gap(8.0)
-            .child(row().w_full().gap(8.0).child(y_axis).child(plot_wrap))
+            .child(row().w_full().gap(AXIS_GAP).child(y_axis).child(plot_wrap))
             .child(x_axis)
             .child(legend)
     })
@@ -365,17 +343,17 @@ pub(crate) fn needs_attention_chart(
             let mut shape =
                 Shape::with_capacity(3 + base_slots.len()).view_box(w.max(1.0), h.max(1.0));
             let plot_w = (w - 2.0 * BAR_PAD_X).max(1.0);
-            let plot_h = (h - BAR_PAD_TOP - BAR_PAD_BOTTOM).max(1.0);
+            let plot_h = (h - ATTENTION_PLOT.top - ATTENTION_PLOT.bottom).max(1.0);
 
-            for step in 0..=2 {
-                let y = BAR_PAD_TOP + (step as f32 / 2.0) * plot_h;
+            for (tick, _) in count_ticks(max_val) {
+                let y = ATTENTION_PLOT.top + (1.0 - tick) * plot_h;
                 shape = shape.rect([0.0, y - 0.5, w, 1.0], grid_color);
             }
 
             let n = base_slots.len().max(1);
             let slot_w = plot_w / n as f32;
             let bar_w = (slot_w * 0.62).clamp(3.0, 22.0);
-            let baseline = BAR_PAD_TOP + plot_h;
+            let baseline = ATTENTION_PLOT.top + plot_h;
 
             for (i, slot) in base_slots.iter().enumerate() {
                 let count = slot.approvals + slot.failures;
@@ -384,7 +362,7 @@ pub(crate) fn needs_attention_chart(
                 }
                 let x = BAR_PAD_X + (i as f32 + 0.5) * slot_w - bar_w * 0.5;
                 let bh = ((count as f32 / max_val as f32) * plot_h).max(2.5);
-                let top = (baseline - bh).max(BAR_PAD_TOP);
+                let top = (baseline - bh).max(ATTENTION_PLOT.top);
                 shape = shape.rounded_rect_corners(
                     [x, top, bar_w, (baseline - top).max(1.0)],
                     [3.0, 3.0, 0.0, 0.0],
@@ -411,18 +389,22 @@ pub(crate) fn needs_attention_chart(
             };
             let n = overlay_slots.len().max(1);
             let plot_w = (w - 2.0 * BAR_PAD_X).max(1.0);
-            let plot_h = (h - BAR_PAD_TOP - BAR_PAD_BOTTOM).max(1.0);
+            let plot_h = (h - ATTENTION_PLOT.top - ATTENTION_PLOT.bottom).max(1.0);
             let slot_w = plot_w / n as f32;
             let slot_x = BAR_PAD_X + idx as f32 * slot_w;
-            shape = shape.rounded_rect([slot_x, BAR_PAD_TOP, slot_w, plot_h], 3.0, band_color);
+            shape = shape.rounded_rect(
+                [slot_x, ATTENTION_PLOT.top, slot_w, plot_h],
+                3.0,
+                band_color,
+            );
 
             let count = slot.approvals + slot.failures;
             if count > 0 {
                 let bar_w = (slot_w * 0.62).clamp(3.0, 22.0);
                 let bx = slot_x + (slot_w - bar_w) * 0.5;
-                let baseline = BAR_PAD_TOP + plot_h;
+                let baseline = ATTENTION_PLOT.top + plot_h;
                 let bh = ((count as f32 / max_val as f32) * plot_h).max(2.5);
-                let top = (baseline - bh).max(BAR_PAD_TOP);
+                let top = (baseline - bh).max(ATTENTION_PLOT.top);
                 shape = push_bar_outline(
                     shape,
                     [bx, top, bar_w, (baseline - top).max(1.0)],
@@ -449,7 +431,7 @@ pub(crate) fn needs_attention_chart(
             .key("stats-attention-plot-wrap")
             .grow(1.0)
             .min_w(0.0)
-            .h(ATTENTION_PLOT_H)
+            .h(ATTENTION_PLOT.height)
             .cursor(Cursor::Pointer)
             .on_pointer_move_local(move |_: &mut AppState, p, tx| {
                 let hit = bar_slot_index(p.x, p.w, BAR_PAD_X, move_slots.len());
@@ -497,44 +479,18 @@ pub(crate) fn needs_attention_chart(
             .child(overlay)
             .child(tooltip);
 
-        let y_axis = col()
-            .w(30.0)
-            .h(ATTENTION_PLOT_H)
-            .shrink_by(0.0)
-            .justify_between()
-            .py(2.0)
-            .child(
-                row().w_full().justify_end().child(
-                    text(max_val.to_string())
-                        .font(theme.tabular_xs())
-                        .color(theme.colors.text_faint),
-                ),
-            )
-            .child(
-                row().w_full().justify_end().child(
-                    text("0")
-                        .font(theme.tabular_xs())
-                        .color(theme.colors.text_faint),
-                ),
-            );
+        let mut ticks = count_ticks(max_val);
+        ticks.retain(|(tick, _)| [0.0, 1.0].contains(tick));
+        let y_axis = ATTENTION_PLOT.axis(AXIS_W, ticks, theme.detail_ink, theme);
 
-        let x_indices = sampled_x_indices(periods.len(), 5);
-        let mut x_axis = row().w_full().pl(24.0).justify_between().center_y();
-        for idx in x_indices {
-            if let Some(p) = periods.get(idx) {
-                x_axis = x_axis.child(
-                    text(utc_day_label(&p.start))
-                        .font(theme.tabular_xs())
-                        .color(theme.colors.text_faint)
-                        .nowrap(),
-                );
-            }
-        }
+        let days: Vec<_> = periods.iter().map(|p| p.start.as_str()).collect();
+        let beside = [AXIS_W + AXIS_GAP + BAR_PAD_X, BAR_PAD_X];
+        let x_axis = day_axis(&sampled_days(&days, 5), days.len(), beside, theme);
 
         col()
             .w_full()
             .gap(6.0)
-            .child(row().w_full().gap(8.0).child(y_axis).child(plot_wrap))
+            .child(row().w_full().gap(AXIS_GAP).child(y_axis).child(plot_wrap))
             .child(x_axis)
     })
 }

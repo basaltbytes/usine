@@ -27,7 +27,7 @@ pub(super) fn timeline_el(
 ) -> El {
     let mut rail = col()
         .key(format!("outline-timeline-{}", chapter.attempt_id))
-        .w_full()
+        .self_stretch()
         .mt(4.0)
         .ml(6.0)
         .pl(6.0)
@@ -55,6 +55,7 @@ pub(super) fn timeline_el(
                 let open = run_state.opened_turns.contains(key);
                 let contains_active =
                     active_anchor.is_some_and(|a| turns.iter().any(|t| t.key == a));
+                let holds_location = !open && contains_active;
                 let count = if turns.len() == 1 {
                     "1 msg".to_owned()
                 } else {
@@ -70,13 +71,13 @@ pub(super) fn timeline_el(
                     .center_y()
                     .justify_between()
                     .radius(theme.kit.radius.xs)
-                    .children((!open && contains_active).then(current_location))
-                    .fill(if !open && contains_active {
-                        theme.colors.surface.alpha(0.65)
+                    .children(holds_location.then(current_location))
+                    .fill(if holds_location {
+                        theme.colors.hover_subtle
                     } else {
                         Color::TRANSPARENT
                     })
-                    .hover(theme.colors.surface.alpha(0.55))
+                    .hover(theme.colors.hover_subtle)
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
                         if let Some(rs) = s.active_run.as_mut()
@@ -114,7 +115,7 @@ pub(super) fn timeline_el(
                     .child(
                         text(count)
                             .font(theme.tabular_xs())
-                            .color(theme.colors.text_faint)
+                            .color(theme.row_detail_ink(holds_location))
                             .motion_intent(MotionIntent::CUT),
                     );
 
@@ -151,8 +152,8 @@ fn checkpoint_button_el(
 ) -> El {
     let is_active = active_anchor == Some(cp.key.as_str());
     let ink = match cp.tone {
-        NoticeTone::Failed => theme.colors.run_failed,
-        NoticeTone::Warning => theme.colors.warning,
+        NoticeTone::Failed => theme.ink(theme.colors.run_failed),
+        NoticeTone::Warning => theme.ink(theme.colors.warning),
         NoticeTone::Plain => {
             if is_active {
                 theme.colors.text
@@ -180,7 +181,7 @@ fn checkpoint_button_el(
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.surface.alpha(0.55))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .help(cp.text.clone())
         .on_press_tx(move |s: &mut AppState, tx| {
@@ -324,7 +325,7 @@ fn error_stepper_row(
             "outline-errors-next",
             "Previous error",
             "Next error",
-            theme.colors.run_failed,
+            theme.ink(theme.colors.run_failed),
         )
     };
 

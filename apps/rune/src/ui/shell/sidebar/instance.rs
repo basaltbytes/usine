@@ -1,9 +1,9 @@
 //! The Instance rows, always listed: agents and workers as foldable groups, then the instance's pages.
 
-use rune::{El, Icon};
+use rune::{El, Icon, text};
 use usine_rune_core::api::types::OperatorView;
 
-use super::row::{TreeRow, detail, labelled_section, set_open};
+use super::row::{TreeRow, labelled_section, set_open};
 use crate::commands::{CommandCall, CommandId, ids};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
@@ -92,7 +92,7 @@ fn agents(state: &AppState, theme: &UsineTheme) -> Vec<El> {
         // The mark names the harness, and leaves the width to the agent's name.
         let row = match mark.and_then(|harness| harness.mark.as_ref()) {
             Some(mark) => row.mark(brand_mark_el(mark, theme).help(harness)),
-            None => row.trailing(detail(harness, theme)),
+            None => row.icon(&icons::ROBOT).detail(text(harness)),
         };
         entities.push(entity_row(
             row,
@@ -104,7 +104,9 @@ fn agents(state: &AppState, theme: &UsineTheme) -> Vec<El> {
     }
     for agent in configuration.iter().flat_map(|c| &c.invalid_agents) {
         entities.push(entity_row(
-            TreeRow::new(agent.name.clone()).not_loaded(theme),
+            TreeRow::new(agent.name.clone())
+                .icon(&icons::ROBOT)
+                .not_loaded(theme),
             format!("nav-agent-{}", sanitize_key_segment(&agent.name)),
             current == Some(agent.name.as_str()),
             ids::AGENT_OPEN.on(agent.name.as_str()),
@@ -136,7 +138,7 @@ fn workers(state: &AppState, theme: &UsineTheme) -> Vec<El> {
         if let Some(slots) = slots {
             let noun = if slots == 1 { "slot" } else { "slots" };
             row = row
-                .trailing(detail(format!("{slots} {noun}"), theme))
+                .detail(text(format!("{slots} {noun}")))
                 .description(format!("{status}, {slots} {noun}"));
         } else {
             row = row.description(status);
@@ -202,7 +204,7 @@ fn group(
         .icon(glyph)
         .fold_with_chevron(fold_key, open)
         .selected(on_list || (entity_open && !open))
-        .trailing(detail(count.clone(), theme))
+        .detail(text(count.clone()))
         .description(count)
         .build_with(format!("nav-{fold_key}"), theme, move |s, tx| {
             if s.route == list {

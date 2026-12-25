@@ -552,6 +552,21 @@ fn edge_steps(pixels: &Pixels, radius: f32) -> [f32; 4] {
     })
 }
 
+/// Catches a field whose edge fades out on one side, such as under a drop shadow.
+#[test]
+fn a_field_on_the_page_has_an_even_edge() {
+    let (mut rt, _rx) = mount_scene("tasks", SIZES[0], |_| {});
+    let elements = rt.elements();
+    let field = keyed(&elements, "tasks-filter-input");
+    let pixels = rt.capture_subtree_pixels(&field.path).expect("field");
+    let steps = edge_steps(&pixels, field.radius);
+    assert!(steps[0] > 1.0, "{steps:?}");
+    assert!(
+        steps.iter().all(|step| (step - steps[0]).abs() < 1.0),
+        "{steps:?}"
+    );
+}
+
 fn check_colors(rt: &mut Runtime<AppState>, elements: &[ElementInfo], context: &str) {
     let c = crate::theme::UsineColors::mocha();
     let borders = [
@@ -820,8 +835,9 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
             let elements = rt.elements();
             surfaces::check_surfaces(&rt, &elements, name, size, &theme);
             for el in &elements {
-                // Rune Kit gives its menus a scroll bar that the theme can't style.
-                let kit_scroll_bar = el.path.contains("-menu/") && el.path.contains("/scroll-bar/");
+                // Rune Kit gives its menus and selects a scroll bar that the theme can't style.
+                let in_list = |key| el.path.contains(key) && el.path.contains("/scroll-bar/");
+                let kit_scroll_bar = ["-menu/", "app-theme-content/"].into_iter().any(in_list);
                 if (el.fill.a > 0.0 || el.border_color.is_some())
                     && !kit_scroll_bar
                     && ![0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 999.0].contains(&el.radius)

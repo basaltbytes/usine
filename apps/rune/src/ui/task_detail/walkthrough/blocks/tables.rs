@@ -1,6 +1,7 @@
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{inset_header_corners, panel_card};
-use crate::ui::task_detail::walkthrough::{WalkthroughCtx, file_status_tone, inline};
+use crate::ui::task_detail::file_mark::file_mark;
+use crate::ui::task_detail::walkthrough::{WalkthroughCtx, inline};
 use rune::{El, col, icon, row, text};
 use usine_rune_core::walkthrough::{I18nRow, Inline, MatrixRow};
 
@@ -184,20 +185,11 @@ pub(super) fn render_i18n(
         .child(header);
 
     for (idx, item) in rows.iter().enumerate() {
-        let tone = file_status_tone(item.status, theme);
         let mut file_cell = col().grow(2.0).shrink().min_w(160.0).gap(2.0).child(
             row()
                 .gap(6.0)
                 .center_y()
-                .child(
-                    row()
-                        .size(18.0, 18.0)
-                        .center()
-                        .radius(theme.kit.radius.xs)
-                        .fill(tone.alpha(0.14))
-                        .border(1.0, tone_border(tone))
-                        .child(text(item.status.as_str()).font(theme.mono_sm()).color(tone)),
-                )
+                .child(file_mark(item.status, theme))
                 .child(
                     text(item.path.clone())
                         .font(theme.mono_sm())
@@ -230,12 +222,12 @@ pub(super) fn render_i18n(
             .child(
                 text(format!("+{}", item.additions))
                     .font(theme.mono_sm())
-                    .color(theme.colors.run_succeeded),
+                    .color(theme.ink(theme.colors.run_succeeded)),
             )
             .child(
                 text(format!("−{}", item.deletions))
                     .font(theme.mono_sm())
-                    .color(theme.colors.run_failed),
+                    .color(theme.ink(theme.colors.run_failed)),
             );
 
         let mut entries_cell = row().grow(1.0).shrink().min_w(120.0).gap(8.0).flex_wrap();
@@ -245,7 +237,7 @@ pub(super) fn render_i18n(
             entries_cell = entries_cell.child(
                 text(format!("{n} {lbl_new}"))
                     .font(theme.tabular_xs())
-                    .color(theme.colors.run_succeeded),
+                    .color(theme.ink(theme.colors.run_succeeded)),
             );
         }
         if let Some(u) = item.entries.updated
@@ -254,7 +246,7 @@ pub(super) fn render_i18n(
             entries_cell = entries_cell.child(
                 text(format!("{u} {lbl_upd}"))
                     .font(theme.tabular_xs())
-                    .color(theme.colors.warning),
+                    .color(theme.ink(theme.colors.warning)),
             );
         }
         if let Some(r) = item.entries.removed
@@ -263,7 +255,7 @@ pub(super) fn render_i18n(
             entries_cell = entries_cell.child(
                 text(format!("{r} {lbl_rem}"))
                     .font(theme.tabular_xs())
-                    .color(theme.colors.run_failed),
+                    .color(theme.ink(theme.colors.run_failed)),
             );
         }
 

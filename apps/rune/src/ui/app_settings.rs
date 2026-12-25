@@ -2,33 +2,36 @@
 //! which every member shares, are in `ui::settings`.
 
 use rune::{El, col};
-use rune_kit::Dialog;
+use rune_kit::{Dialog, Select, SelectAppearance, SelectOption};
 
 use crate::commands::ids;
-use crate::slots::Entry;
+use crate::slots::{Entry, SettingRow};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme};
-use crate::ui::components::SwitchRow;
+use crate::ui::components::{SwitchRow, field_row, reveal_current_option};
 use crate::ui::shell;
 
-pub(crate) fn entries() -> Vec<Entry<El>> {
+pub(crate) fn entries() -> Vec<Entry<SettingRow>> {
     vec![
+        Entry::new("theme", theme_row).at(10),
         Entry::new("app-badge", |s| {
-            // The dialog's close button comes first, and the dialog opens on its first switch.
-            SwitchRow::new(
+            let row = SwitchRow::new(
                 "Show a badge on usine's icon",
                 s.app_badge_on(),
                 ids::APP_BADGE_TOGGLE,
             )
+            // The dialog's close button comes first, and the dialog opens on its first control.
             .autofocus()
-            .build(&s.theme)
+            .build(&s.theme);
+            SettingRow::new(row)
         })
-        .at(10)
+        .at(20)
         .visible(AppState::supports_app_badge),
     ]
 }
 
-/// Whether the dialog has something to show. Without it, nothing offers to open the dialog.
+/// Whether the dialog has something to show, which the operator's layout decides. Without it,
+/// nothing offers to open the dialog.
 pub(crate) fn has_rows(state: &AppState) -> bool {
     state.slots.app_settings.shows_any(state)
 }
@@ -45,6 +48,7 @@ pub(crate) fn close_without_rows(state: &mut AppState) {
 
 pub(crate) fn open(state: &mut AppState) {
     shell::make_room_for_dialog(state);
+    state.theme_select.close();
     state.app_settings_open = true;
 }
 
@@ -52,8 +56,14 @@ pub(crate) fn mount(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>
     if !is_open(state) {
         return;
     }
+    let mut floating = Vec::new();
     let rows = state.slots.app_settings.contents(state);
-    let rows = rows.map(|(id, row)| row.key(format!("app-settings-{id}")));
+    let rows: Vec<El> = rows
+        .map(|(id, setting)| {
+            floating.extend(setting.floating);
+            setting.row.key(format!("app-settings-{id}"))
+        })
+        .collect();
     Dialog::new("app-settings", "Settings")
         .open(true)
         .fit()
@@ -62,11 +72,35 @@ pub(crate) fn mount(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>
         .on_close(|s: &mut AppState| s.app_settings_open = false)
         .child(col().w_full().children(rows))
         .mount(theme, overlays);
+    overlays.extend(floating);
+}
+
+fn theme_row(state: &AppState) -> SettingRow {
+    let themes = state.themes.iter();
+    let options = themes.map(|theme| SelectOption::new(theme.id(), theme.name()));
+    let key = "app-theme";
+    let current = state.themes.active().id();
+    let mut list = Vec::new();
+    let select = Select::options(key, options)
+        .appearance(SelectAppearance::Field)
+        .width(200.0)
+        .match_trigger_width()
+        .label("Theme")
+        .current(Some(current))
+        .open_state(&state.theme_select, |s: &mut AppState| &mut s.theme_select)
+        .on_choose(|s: &mut AppState, id, tx| {
+            s.run_command(ids::THEME_SELECT.on(id), tx);
+        })
+        .build(&state.theme.kit, &mut list)
+        .autofocus();
+    reveal_current_option(&mut list, key, current);
+    SettingRow::new(field_row("Theme", None, select, &state.theme)).floating(list)
 }
 
 #[cfg(test)]
 mod tests {
     use rune::{Key, KeyEvent, Runtime};
+    use rune_kit::headless::select_option_key;
     use serde_json::{Value, json};
     use usine_rune_core::commands::{AppCommand, BackendEvent};
     use usine_rune_core::config::{OperatorConfig, Presence};
@@ -122,6 +156,8 @@ mod tests {
             let before = focused(&rt);
             press(&mut rt, shortcut(','));
             assert!(shows_dialog(&rt), "{scene}");
+            assert_eq!(focused(&rt).as_deref(), Some("Theme"), "{scene}");
+            press(&mut rt, Key::Tab.into());
             let label = "Show a badge on usine's icon";
             assert_eq!(focused(&rt).as_deref(), Some(label), "{scene}");
 
@@ -134,6 +170,44 @@ mod tests {
             assert!(!shows_dialog(&rt), "{scene}");
             assert_eq!(focused(&rt), before, "{scene}");
         }
+    }
+
+    /// Catches a choice that leaves the window as it was or is lost at the next start, and a list
+    /// that the keyboard can't use, that takes the dialog with it when it closes, or that opens
+    /// with the current theme cut off.
+    #[test]
+    fn a_chosen_theme_shows_at_once_and_is_saved() {
+        let (mut rt, mut rx) = mount_scene("app-settings", (1360.0, 860.0), |_| {});
+        let canvas = |rt: &Runtime<AppState>| {
+            let mut elements = rt.elements().into_iter();
+            let dialog = elements.find(|e| e.role == "dialog").expect("dialog");
+            dialog.fill
+        };
+        let before = canvas(&rt);
+        let open = || KeyEvent::from(Key::Text(" ".to_owned()));
+        press(&mut rt, open());
+        assert!(rt.state.theme_select.is_open());
+        press(&mut rt, Key::Escape.into());
+        assert!(!rt.state.theme_select.is_open() && shows_dialog(&rt));
+
+        while rx.try_recv().is_ok() {}
+        press(&mut rt, open());
+        press(&mut rt, Key::End.into());
+        press(&mut rt, Key::Enter.into());
+        assert!(!rt.state.theme_select.is_open() && shows_dialog(&rt));
+        assert_ne!(canvas(&rt), before);
+        assert_eq!(canvas(&rt), rt.state.theme.colors.canvas);
+        let chosen = rt.state.themes.active().id().to_owned();
+        let mut sent = std::iter::from_fn(|| rx.try_recv().ok());
+        assert!(sent.any(|command| matches!(command, AppCommand::SetTheme(id) if id == chosen)));
+
+        press(&mut rt, open());
+        let mut elements = rt.elements().into_iter();
+        let option = select_option_key("app-theme", &chosen);
+        let last = elements
+            .find(|e| e.key.as_deref() == Some(&option))
+            .expect("option");
+        assert_eq!(last.visible, last.rect);
     }
 
     /// Catches a palette that opens behind a screen without the shell, or that stays open after the
@@ -194,6 +268,7 @@ mod tests {
                 .contains(&json!("checked"))
         };
         while rx.try_recv().is_ok() {}
+        press(&mut rt, Key::Tab.into());
         press(&mut rt, Key::Text(" ".to_owned()).into());
         assert!(!checked(&rt));
         let mut sent = std::iter::from_fn(|| rx.try_recv().ok());
@@ -244,10 +319,10 @@ mod tests {
 
         press(&mut rt, shortcut(','));
         assert!(shows_dialog(&rt));
+        arrange(&mut rt, json!({ "app_settings": ["app-badge"] }));
         let acme = Owner::Script("acme".to_owned());
         let hidden = |acme: &Owner, rt: &mut Runtime<AppState>| {
-            let mut own = super::entries();
-            let entry = own.remove(0);
+            let entry = super::entries().pop().expect("badge row");
             rt.state
                 .slots
                 .app_settings
@@ -278,10 +353,11 @@ mod tests {
         assert!(!rt.state.notification_tray_open);
     }
 
-    /// Catches a switch, a menu item, or a command for a badge that Linux can't show.
+    /// Catches a switch or a command for a badge that Linux can't show, and a dialog that goes away
+    /// with them.
     #[cfg(target_os = "linux")]
     #[test]
-    fn linux_offers_no_settings() {
+    fn linux_offers_the_settings_without_the_badge() {
         let palette = |rt: &mut Runtime<AppState>, query: &str| {
             press(rt, shortcut('k'));
             rt.state.palette_query = rune::TextEdit::new(query);
@@ -301,19 +377,13 @@ mod tests {
                     state.assume_app_badge();
                 }
             });
-            arrange(&mut rt, json!({ "app_settings": ["app-badge"] }));
-            for title in ["Settings…", "Hide app badge"] {
+            for (title, offered) in [("Settings…", true), ("Hide app badge", supported)] {
                 let titles = palette(&mut rt, title);
                 let found = titles.iter().any(|found| found == title);
-                assert_eq!(found, supported, "{title}: {titles:?}");
+                assert_eq!(found, offered, "{title}: {titles:?}");
             }
-            rt.click("sidebar-account");
-            frame(&mut rt);
-            assert!(rt.find("sidebar-account-menu-item-updates").is_some());
-            let item = rt.find("sidebar-account-menu-item-settings");
-            assert_eq!(item.is_some(), supported);
-            press(&mut rt, Key::Escape.into());
             press(&mut rt, shortcut(','));
+            assert!(rt.find("app-settings-theme").is_some());
             assert_eq!(shows_dialog(&rt), supported);
         }
     }

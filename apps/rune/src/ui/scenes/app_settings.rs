@@ -13,6 +13,12 @@ pub(super) fn dialog(state: &mut AppState) {
     app_settings::open(state);
 }
 
+/// The list of themes is open.
+pub(super) fn themes(state: &mut AppState) {
+    dialog(state);
+    state.theme_select.open();
+}
+
 /// The badge is off, and its switch has the focus.
 pub(super) fn focused(state: &mut AppState) {
     dialog(state);

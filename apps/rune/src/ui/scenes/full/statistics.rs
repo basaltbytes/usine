@@ -227,7 +227,7 @@ pub(super) fn demo_statistics_view() -> StatisticsView {
             AgentModelsView {
                 agent: "coding-agent".to_owned(),
                 tasks: 14,
-                opened: 15,
+                opened: 14,
                 models: vec![
                     ModelOutcomeView {
                         harness: "primary-harness".to_owned(),
@@ -266,20 +266,20 @@ pub(super) fn demo_statistics_view() -> StatisticsView {
             AgentModelsView {
                 agent: "reviewer-agent".to_owned(),
                 tasks: 14,
-                opened: 14,
+                opened: 0,
                 models: vec![ModelOutcomeView {
                     harness: "primary-harness".to_owned(),
                     model: "primary-model-v2".to_owned(),
                     tasks: 14,
                     mixed: 0,
-                    first_time_right: 13,
+                    first_time_right: 12,
                     median_rounds: 1.0,
-                    median_millis: 94_000,
+                    median_millis: 425_000,
                     metered: 14,
-                    median_tokens: 21_400.into(),
+                    median_tokens: 68_400.into(),
                     cost: Some(TaskCostView {
                         tasks: 14,
-                        median_usd: 0.19,
+                        median_usd: 0.58,
                         estimate: false,
                     }),
                 }],

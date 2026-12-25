@@ -179,7 +179,7 @@ fn preview_loaded_body(
                         .child(
                             text(prompt.item_key.clone())
                                 .font(theme.mono_sm())
-                                .color(theme.colors.accent),
+                                .color(theme.ink(theme.colors.accent)),
                         ),
                 )
                 .child(
@@ -216,7 +216,7 @@ fn preview_loaded_body(
                     .child(
                         text(f.message.clone())
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.run_failed)
+                            .color(theme.ink(theme.colors.run_failed))
                             .wrap_anywhere()
                             .shrink(),
                     ),
@@ -277,7 +277,7 @@ fn preview_item_row(
     .child(
         text(format!("P{}", item.priority))
             .font(theme.mono_sm())
-            .color(theme.colors.text_faint),
+            .color(theme.detail_ink),
     )
     .child(
         Button::new("Render prompt")

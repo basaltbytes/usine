@@ -24,6 +24,7 @@ ids! {
     CONFIG_RELOAD = "config.reload";
     SETTINGS_OPEN = "settings.open";
     APP_BADGE_TOGGLE = "app-badge.toggle";
+    THEME_SELECT = "theme.select";
     CONVERSATION_NEW = "conversation.new";
     CONVERSATION_NEW_INSTANCE = "conversation.new-instance";
     CONVERSATION_OPEN = "conversation.open";

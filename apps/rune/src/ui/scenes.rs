@@ -185,6 +185,7 @@ static SCENES: &[SceneEntry] = &[
     ),
     ("app-settings", app_settings::dialog),
     ("app-settings-focus", app_settings::focused),
+    ("app-settings-themes", app_settings::themes),
     ("status-bar-usage", status_bar::priced),
     ("status-bar-usage-partial", status_bar::partial),
     ("status-bar-usage-tokens", status_bar::tokens_only),
