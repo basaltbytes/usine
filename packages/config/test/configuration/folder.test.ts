@@ -1,7 +1,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { InstanceDirectory } from "@usine/core/instance";
-import { Effect, Equal, FileSystem, Layer, Option } from "effect";
+import { Effect, Equal, FileSystem, Layer, Logger, Option } from "effect";
 import { LoadedInstance } from "../../src/instance/instance.ts";
 import { INSTANCE_LABELS_MESSAGE } from "../../src/parser.ts";
 import { testParserLayer } from "../support/streams.ts";
@@ -92,16 +92,32 @@ it.effect("imports the efforts that earlier versions sent, and any other effort 
     yield* fs.writeFileString(`${root}/agents/codex.md`, agent("codex", "off", "persistent"));
     yield* fs.writeFileString(`${root}/agents/pi.md`, agent("pi", "off", "minimal"));
     const source = yield* fs.readFileString(`${root}/usine.yaml`);
-    yield* fs.writeFileString(
-      `${root}/usine.yaml`,
-      source.replace(
-        /^settings:$/mu,
-        "settings:\n  supervisor: { harness: claude, model: claude-sonnet-5-5, effort: minimal }",
-      ),
-    );
-    const { agents, config } = yield* folder.load(root);
+    const writeSupervisor = (effort: string) =>
+      fs.writeFileString(
+        `${root}/usine.yaml`,
+        source.replace(
+          /^settings:$/mu,
+          `settings:\n  supervisor: { harness: claude, model: claude-sonnet-5-5, effort: ${effort} }`,
+        ),
+      );
+    const warnings: Array<unknown> = [];
+    const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+      if (logLevel === "Warn") warnings.push(message);
+    });
+    yield* writeSupervisor("minimal");
+    const { agents, config } = yield* folder.load(root).pipe(Effect.withLogger(logger));
     expect(Option.map(config.settings.supervisor, ({ effort }) => effort)).toEqual(
       Option.some("low"),
+    );
+    // The folder loads its files concurrently, so the order of the warnings can change.
+    const replaced =
+      "Imported the effort that earlier versions sent to the harness; write it in the file";
+    expect(new Set(warnings)).toEqual(
+      new Set([
+        [replaced, { file: "usine.yaml", effort: "minimal", sent: "low" }],
+        [replaced, { file: "agents/claude.md", effort: "minimal", sent: "low" }],
+        [replaced, { file: "agents/codex.md", effort: "off", sent: "none" }],
+      ]),
     );
     expect(
       agents.map(({ name, effort, decision }) => [
@@ -115,6 +131,12 @@ it.effect("imports the efforts that earlier versions sent, and any other effort 
       ["developer", "persistent"],
       ["pi", "off", "minimal"],
     ]);
+
+    yield* writeSupervisor("persistent");
+    const written = yield* folder.load(root);
+    expect(Option.map(written.config.settings.supervisor, ({ effort }) => effort)).toEqual(
+      Option.some("persistent"),
+    );
   }).pipe(
     Effect.scoped,
     Effect.provide(

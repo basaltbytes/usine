@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
 import { Agent, DecisionBrain } from "../src/agent/agent.ts";
-import { ModelId } from "../src/agent/brain.ts";
+import { Effort, ModelId } from "../src/agent/brain.ts";
 
 describe("Agent", () => {
   it.effect("decodes a stored Agent that has the removed parent and coordinator keys", () =>
@@ -19,6 +19,22 @@ describe("Agent", () => {
       expect(stored.decision).toEqual(
         Option.some(DecisionBrain.make({ model: ModelId.make("gpt-5.6-terra"), effort: "low" })),
       );
+    }),
+  );
+});
+
+describe("Effort", () => {
+  it.effect("names the limit that a refused effort breaks", () =>
+    Effect.gen(function* () {
+      const refusal = (effort: string) =>
+        Schema.decodeEffect(Effort)(effort).pipe(
+          Effect.flip,
+          Effect.map(({ message }) => message),
+        );
+      const empty = yield* refusal(" ");
+      const long = yield* refusal("x".repeat(65));
+      expect(empty).toContain("Expected a non-empty effort");
+      expect(long).toContain("Expected an effort of at most 64 characters");
     }),
   );
 });

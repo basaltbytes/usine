@@ -2,7 +2,7 @@ import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { NodeServices } from "@effect/platform-node";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { assert, expect, it } from "@effect/vitest";
-import { Context, Effect, FileSystem, Layer, Option } from "effect";
+import { Context, Effect, FileSystem, Layer, Logger, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { sqliteConfigurationLayer } from "../../src/configuration/sqlite/store.ts";
 import {
@@ -21,15 +21,23 @@ import { LoadedInstance } from "../../src/instance/instance.ts";
 import { testParserLayer } from "../support/streams.ts";
 import { metadata, parser, zero } from "./support.ts";
 
-it("leaves the stored efforts of a Pi agent, whose values Pi reads itself", () => {
-  const entity = ConfigurationEntity.make({
+it("leaves the stored efforts of a Pi agent and the settings of a plugin", () => {
+  const agent = ConfigurationEntity.make({
     key: ConfigurationEntityKey.make({
       kind: "agent",
       identifier: ConfigurationEntityId.make("pi"),
     }),
     value: { harness: "pi", effort: "off", decision: { model: "gpt-test", effort: "minimal" } },
   });
-  expect(effortUpgrade([entity])).toEqual([]);
+  // A plugin defines its own settings, which can use the same names.
+  const plugin = ConfigurationEntity.make({
+    key: ConfigurationEntityKey.make({
+      kind: "plugin",
+      identifier: ConfigurationEntityId.make("review"),
+    }),
+    value: { settings: { supervisor: { harness: "claude", effort: "minimal" } } },
+  });
+  expect(effortUpgrade([agent, plugin])).toEqual([]);
 });
 
 it.live("replaces stored efforts once with the values that earlier versions sent", () =>
@@ -97,7 +105,11 @@ settings:
     const services = yield* Layer.build(sqlite);
     const sql = Context.get(services, SqlClient.SqlClient);
     yield* sql`DROP TABLE usine_configuration_upgrades`;
-    const upgraded = yield* open;
+    const logs: Array<unknown> = [];
+    const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+      if (logLevel === "Info") logs.push(message);
+    });
+    const upgraded = yield* open.pipe(Effect.withLogger(logger));
     const replaced = yield* efforts(upgraded);
     expect(replaced).toEqual({
       supervisor: Option.some("low"),
@@ -110,12 +122,26 @@ settings:
     });
     const revision = yield* upgraded.revision(ConfigurationRevisionNumber.make(2));
     assert(Option.isSome(revision));
-    expect(revision.value.changes.map(({ key }) => key.key).sort()).toEqual([
+    const entities = revision.value.changes.map(({ key }) => key.key);
+    expect([...entities].sort()).toEqual([
       "agent:claude",
       "agent:codex",
       "agent:opencode",
       "settings:instance",
     ]);
+    expect(Option.getOrThrow(revision.value.message)).toContain(
+      "minimal with low for Claude Code, and off with none for Codex and OpenCode",
+    );
+    expect(logs).toContainEqual([
+      "Replaced stored efforts with the values that usine sent",
+      { revision: 2, entities },
+    ]);
+
+    // An upgrade that finds no effort to replace adds no revision.
+    yield* sql`DROP TABLE usine_configuration_upgrades`;
+    const unchanged = yield* open;
+    const next = yield* unchanged.revision(ConfigurationRevisionNumber.make(3));
+    expect(next).toEqual(Option.none());
 
     // A later save of the same text keeps it across restarts.
     const [, codex] = revision.value.changes.filter(({ key }) => key.kind === "agent");
@@ -127,5 +153,12 @@ settings:
     });
     const restarted = yield* open;
     expect((yield* efforts(restarted)).agents.codex).toEqual(["off", "off"]);
+
+    // A failed upgrade stops the start with an error that names the step.
+    yield* sql`DROP TABLE usine_configuration_upgrades`;
+    yield* sql`UPDATE usine_configuration_entities SET value = '{' WHERE key = 'agent:codex'`;
+    const failed = yield* open.pipe(Effect.flip);
+    assert(failed._tag === "ConfigurationStoreError");
+    expect(failed.operation).toBe("upgrade stored efforts");
   }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
 );

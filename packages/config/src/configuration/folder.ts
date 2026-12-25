@@ -184,6 +184,7 @@ export class ConfigurationFolder extends Context.Service<
                 }
                 return values;
               });
+            // Stryker disable next-line StringLiteral: Any value but "empty" reports a missing directory.
             const agents = yield* load("agents", "error", (file, source) =>
               parser.parseAgentFile(file, source).pipe(Effect.flatMap(withSentEfforts)),
             );

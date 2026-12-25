@@ -116,6 +116,7 @@ export const sqliteConfigurationLayer = Layer.effect(
       const last = yield* sql<{
         readonly position: number | null;
       }>`SELECT MAX(position) AS position FROM ${sql(entityTable)}`;
+      // Stryker disable next-line OptionalChaining: MAX always returns one row. The check only narrows the type.
       let position = last[0]?.position ?? 0;
       for (const change of revision.changes) {
         if (Option.isNone(change.after)) continue;
@@ -132,8 +133,10 @@ export const sqliteConfigurationLayer = Layer.effect(
     });
 
     // Runs once per database, unlike the upgrade below: a later save keeps an effort as written.
-    const upgradeEfforts = Effect.gen(function* () {
+    // Stryker disable next-line StringLiteral: The span name only labels traces of the upgrade.
+    const upgradeEfforts = Effect.fn("ConfigurationStore.upgradeEfforts")(function* () {
       const latest = yield* latestRevision;
+      // Stryker disable next-line ConditionalExpression: A store without a revision has no entities, so nothing changes.
       if (Option.isNone(latest)) return;
       const entities = yield* storedEntities;
       const changes = effortUpgrade(entities);
@@ -150,10 +153,10 @@ export const sqliteConfigurationLayer = Layer.effect(
         revision: revision.number,
         entities: changes.map(({ key }) => key.key),
       });
-    }).pipe(Effect.withSpan("ConfigurationStore.upgradeEfforts"));
+    });
     yield* Migrator.make({})({
       table: "usine_configuration_upgrades",
-      loader: Migrator.fromRecord({ "1_efforts": upgradeEfforts }),
+      loader: Migrator.fromRecord({ "1_efforts": upgradeEfforts() }),
     }).pipe(Effect.mapError(failure("upgrade stored efforts")));
 
     // Rewrites stored values that the current rules reject or ignore, in one recorded revision.
