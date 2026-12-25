@@ -51,6 +51,7 @@ import { SecureRandom } from "effect/crypto";
 import { ChildProcessSpawner } from "effect/process";
 import {
   type AgentCapacityError,
+  AgentResultError,
   HostLoginLock,
   ChildBackend,
   type InterruptedTool,
@@ -78,7 +79,6 @@ import {
   ClaudeResultMessage,
   claudeReceipts,
   decodeCompletionUpdate,
-  decodeLifecycle,
   isModelAnswer,
   isTurnlessNotification,
   isTurnAnswer,
@@ -96,9 +96,7 @@ import {
   type ClaudeUserMessage,
   userMessage,
 } from "./sdk.ts";
-import type { ClaudeLaunch, ClaudeState } from "./state.ts";
-import { confirmedInputs, pendingInputs, readInputs, restoredInputs } from "./inputs.ts";
-import { turnSettlement } from "./settlement.ts";
+import type { ClaudeLaunch, ClaudeState, CompletedTurn } from "./state.ts";
 import type { UserTurnText } from "../user-turn.ts";
 
 export {
@@ -481,17 +479,11 @@ const makeClaudeSessions = Effect.gen(function* () {
     });
     // A retained process that never acknowledged its task waits for input without a turn.
     const unprompted = launched.retained && !policy.restored.prompted;
-    /** The restored messages that an earlier usine process sent to the retained Claude process. */
-    const submitted =
-      launched.retained && !unprompted ? policy.restored.unread.map(({ id }) => id) : [];
-    const betweenTurns = launched.retained ? unprompted || startsIdle : prompts.length === 0;
     const state = yield* Ref.make<ClaudeState>({
       current: launched,
       taskSaved: start._tag === "StartResume" && !unprompted,
-      betweenTurns,
+      betweenTurns: launched.retained ? unprompted || startsIdle : prompts.length === 0,
       reportsSessionState: false,
-      atRest: betweenTurns,
-      inputs: restoredInputs(submitted),
       completedTurn: Option.none(),
       unfinishedTurn: Option.none(),
       retries: 0,
@@ -525,6 +517,9 @@ const makeClaudeSessions = Effect.gen(function* () {
       yield* Ref.update(current.sent, (sent) => [...sent, uuid]);
       return betweenTurns ? ("next-turn" as const) : ("queued" as const);
     });
+    /** The restored messages that an earlier usine process sent to the retained Claude process. */
+    const submitted =
+      launched.retained && !unprompted ? policy.restored.unread.map(({ id }) => id) : [];
     const conversation = yield* sessionConversation({
       session,
       channel,
@@ -625,28 +620,34 @@ const makeClaudeSessions = Effect.gen(function* () {
       yield* channel.fail(refusal);
     });
 
-    const turns = yield* turnSettlement({ session, state, conversation, submitted });
+    /** Counts the messages that the session sent to the process after those in `sent`. */
+    const sentSince = (sent: ReadonlyArray<string>) =>
+      Ref.get(state).pipe(
+        Effect.flatMap(({ current }) => Ref.get(current.sent)),
+        Effect.map((latest) => latest.length - sent.length),
+      );
+
+    /**
+     * Returns the turn's answer, unless a message sent since its result arrived starts another
+     * turn. Checks this under the conversation's lock, which a message being sent holds.
+     */
+    const finishTurn = ({ answer, sent }: CompletedTurn) =>
+      conversation.finishUnlessUnread(answer, sentSince(sent));
+
+    const unanswered = AgentResultError.make({
+      sessionId: Option.some(session.id),
+      message: "The agent session ended without an answer",
+    });
 
     /** Applies one message from Claude to the session. */
     const handle = ({ message, sent }: ClaudeOutput) =>
       Effect.gen(function* () {
         const { betweenTurns, current: launch } = yield* Ref.get(state);
-        const known = launch.retained ? [...submitted, ...sent] : sent;
-        const { inputs } = yield* Ref.updateAndGet(state, (current) => ({
-          ...current,
-          inputs: readInputs(current.inputs, message, known),
-        }));
         yield* conversation.observe({
           message,
-          sent: confirmedInputs(inputs, known),
+          sent: launch.retained ? [...submitted, ...sent] : sent,
           betweenTurns,
         });
-        const lifecycle = decodeLifecycle(message);
-        if (Option.isSome(lifecycle)) {
-          if (lifecycle.value.state === "cancelled")
-            yield* turns.cancelled(lifecycle.value.command_uuid);
-          return;
-        }
         const reported = yield* provider.read(message);
         if (Option.isSome(reported.rateLimits)) yield* channel.emit(reported.rateLimits.value);
         if (Option.isSome(reported.usageCredits))
@@ -661,7 +662,6 @@ const makeClaudeSessions = Effect.gen(function* () {
           yield* Ref.update(state, (current) => ({
             ...current,
             betweenTurns: false,
-            atRest: false,
             completedTurn: Option.none(),
             unfinishedTurn: Option.some(sent),
           }));
@@ -682,17 +682,21 @@ const makeClaudeSessions = Effect.gen(function* () {
             yield* conversation.reportBackground(Option.some(backgroundWork(update)));
           } else {
             const idle = update.state === "idle";
-            yield* Ref.update(state, (current) => ({
+            const { completedTurn, unfinishedTurn } = yield* Ref.getAndUpdate(state, (current) => ({
               ...current,
               reportsSessionState: true,
-              atRest: idle,
+              completedTurn: idle ? Option.none() : current.completedTurn,
             }));
             // The SDK reports idle after the result flush and the background-notification loop.
             // Only the first idle report after a result finishes with its answer; an empty task
             // snapshot returns a waiting answer only once the conversation's grace period passes.
             // An idle report without a result fails a turn that the model answered in, and ends a
             // reported turn that ran no model turn.
-            yield* idle ? turns.settle : conversation.turnReported;
+            if (!idle) yield* conversation.turnReported;
+            else if (Option.isSome(completedTurn)) yield* finishTurn(completedTurn.value);
+            else if (Option.isSome(unfinishedTurn))
+              yield* conversation.failUnlessUnread(unanswered, sentSince(unfinishedTurn.value));
+            else yield* conversation.turnSkipped;
           }
           return;
         }
@@ -711,7 +715,7 @@ const makeClaudeSessions = Effect.gen(function* () {
             "Claude reported ended background work without a turn; the session goes on",
             { sessionId: session.id },
           );
-          yield* turns.skipped;
+          yield* conversation.turnSkipped;
           return;
         }
         yield* conversation.turnStarted;
@@ -748,31 +752,31 @@ const makeClaudeSessions = Effect.gen(function* () {
             { sessionId: session.id, apiErrorStatus: message.api_error_status },
           );
         provider.clear();
-        const answer = message.result.trim();
         // The queued turns run after this result; the last unread messages start them.
-        const queued = message.queued_turn_count ?? 0;
-        if (queued > 0)
+        if (message.queued_turn_count !== undefined && message.queued_turn_count > 0) {
           yield* Effect.logInfo("Claude child has queued user turns", {
             sessionId: session.id,
-            queuedTurns: queued,
+            queuedTurns: message.queued_turn_count,
           });
-        else if (answer === "") {
+          return;
+        }
+        const answer = message.result.trim();
+        if (answer === "") {
           yield* Effect.logWarning("Claude turn ended with an empty result; failing the session", {
             sessionId: session.id,
             turns: message.num_turns,
             origin: message.origin?.kind,
           });
-          yield* channel.fail(turns.unanswered);
+          yield* channel.fail(unanswered);
           return;
         }
-        const unidentified = Math.max(0, queued - pendingInputs(inputs, known).length);
+        const { reportsSessionState } = yield* Ref.get(state);
         // Older Claude Code versions on Workers do not send session-state messages.
-        const { atRest } = yield* Ref.updateAndGet(state, (current) => ({
+        if (!reportsSessionState) return yield* finishTurn({ answer, sent });
+        yield* Ref.update(state, (current) => ({
           ...current,
-          atRest: !current.reportsSessionState,
-          completedTurn: Option.some({ answer, unidentified }),
+          completedTurn: Option.some({ answer, sent }),
         }));
-        if (atRest) yield* turns.settle;
       });
 
     /**
@@ -813,7 +817,6 @@ const makeClaudeSessions = Effect.gen(function* () {
       yield* Ref.update(state, (current) => ({
         ...current,
         taskSaved: current.taskSaved || prompted,
-        inputs: restoredInputs([]),
         completedTurn: Option.none(),
         unfinishedTurn: Option.none(),
         reportsSessionState: false,
@@ -878,7 +881,7 @@ const makeClaudeSessions = Effect.gen(function* () {
     const steer = Effect.fn("ClaudeRuntime.steer")((message: UserTurnText) =>
       Effect.logDebug("Steering Claude child session", {
         sessionId: session.id,
-      }).pipe(Effect.andThen(conversation.steer(message, (text) => send(text))), Effect.asVoid),
+      }).pipe(Effect.andThen(conversation.steer(message, send)), Effect.asVoid),
     );
     const interrupt = Effect.logInfo("Interrupting Claude child session", {
       sessionId: session.id,

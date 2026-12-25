@@ -13,7 +13,6 @@ import { RestartState, SessionOperationError } from "../../../src/runtime.ts";
 import { sessionChannel } from "../../../src/harness/session.ts";
 import { BACKGROUND_TURN_GRACE } from "../../../src/harness/conversation/background.ts";
 import { sessionConversation } from "../../../src/harness/conversation/conversation.ts";
-import { taskTurn } from "../../../src/harness/user-turn.ts";
 import {
   child,
   policyOf,
@@ -28,8 +27,6 @@ import {
 
 describe("background work", () => {
   const nothingRuns = Option.some<ReadonlyArray<BackgroundWork>>([]);
-  /** Counts no input that still starts a turn. */
-  const noInput = Effect.succeed(0);
   const lint = BackgroundWork.make({ id: "lint", kind: "command", description: "Run lint" });
   const graceStarted = "it returns its answer unless a turn starts within the grace period";
   /** Just short of the grace period after the background work ends. */
@@ -464,7 +461,7 @@ describe("background work", () => {
         yield* session.turnReported;
         yield* TestClock.adjust("7 minutes");
         assert.isUndefined(session.result.pollUnsafe(), "the reported turn keeps the session open");
-        yield* session.turnSkipped(noInput);
+        yield* session.turnSkipped;
         yield* TestClock.adjust(Duration.subtract(after, Duration.seconds(1)));
         assert.isUndefined(session.result.pollUnsafe(), "the answer waits again");
         yield* TestClock.adjust("1 second");
@@ -487,12 +484,12 @@ describe("background work", () => {
         yield* session.finish("Watching CI");
         yield* TestClock.adjust("10 minutes");
         yield* session.turnReported;
-        yield* session.turnSkipped(noInput);
+        yield* session.turnSkipped;
         assert.isUndefined(session.result.pollUnsafe(), "the Hold keeps the restored answer");
         yield* session.turnReported;
         yield* session.intervene(Release.make(), noDelivery);
         assert.isUndefined(session.result.pollUnsafe(), "the reported turn keeps the session open");
-        yield* session.turnSkipped(noInput);
+        yield* session.turnSkipped;
         assert.strictEqual((yield* Fiber.join(session.result)).message, "Watching CI");
         const events = yield* session.events;
         assert.deepStrictEqual(limitsPassed(events), [true]);
@@ -507,7 +504,7 @@ describe("background work", () => {
       yield* session.intervene(Interrupt.make(), noDelivery);
       yield* session.intervene(ReturnAnswer.make(), noDelivery);
       yield* session.turnReported;
-      yield* session.turnSkipped(noInput);
+      yield* session.turnSkipped;
       const emitted = yield* session.emitted;
       assert.deepStrictEqual(emitted, [
         "BackgroundWorkUpdated",
@@ -515,73 +512,6 @@ describe("background work", () => {
         "AnswerWaitEnded",
       ]);
       assert.isUndefined(session.result.pollUnsafe(), "the pause keeps the session open");
-    }),
-  );
-
-  it.effect("keeps a paused session idle when the harness cancels the steer that resumed it", () =>
-    Effect.gen(function* () {
-      const session = yield* conversation(child("paused-steer-cancelled"));
-      yield* session.intervene(Interrupt.make(), noDelivery);
-      yield* session.finish("Session paused before restart");
-      yield* session.intervene(Steer.make({ message: "Check the logs." }), noDelivery);
-      yield* session.turnSkipped(noInput);
-      assert.isUndefined(session.result.pollUnsafe(), "the pause's report isn't an answer");
-      const { idle, paused } = yield* Effect.all({
-        idle: session.isIdle,
-        paused: session.isPaused,
-      });
-      assert.isTrue(idle);
-      assert.isTrue(paused);
-      const emitted = yield* session.emitted;
-      assert.deepStrictEqual(
-        emitted.filter((tag) => tag.startsWith("Session")),
-        ["SessionIdle", "SessionResumed", "SessionIdle"],
-      );
-    }),
-  );
-
-  it.effect("cancels the grace period that a cancelled steer left running when a turn starts", () =>
-    Effect.gen(function* () {
-      const session = yield* conversation(child("cancelled-steer-grace"));
-      yield* session.reportBackground(Option.some([ciWatch]));
-      yield* session.finish("First answer");
-      yield* session.reportBackground(nothingRuns);
-      yield* session.intervene(Steer.make({ message: "Check the logs." }), noDelivery);
-      yield* session.turnSkipped(noInput);
-      yield* session.turnStarted;
-      yield* session.reportBackground(Option.some([ciWatch]));
-      yield* session.finish("Latest answer");
-      yield* TestClock.adjust("10 minutes");
-      assert.isUndefined(session.result.pollUnsafe(), "no orphaned grace period ends the new wait");
-    }),
-  );
-
-  it.effect("keeps the latest idle report when no turn follows it", () =>
-    Effect.gen(function* () {
-      const session = yield* conversation(child("later-idle-report"), { held: true });
-      yield* session.finish("First answer");
-      yield* session.intervene(Steer.make({ message: "Check the logs." }), noDelivery);
-      yield* session.finish("Latest answer");
-      yield* session.turnSkipped(noInput);
-      yield* session.intervene(Release.make(), noDelivery);
-      assert.strictEqual((yield* Fiber.join(session.result)).message, "Latest answer");
-    }),
-  );
-
-  it.effect("keeps the pause when a bare steer replaces the idle report", () =>
-    Effect.gen(function* () {
-      const session = yield* conversation(child("paused-bare-steer"));
-      yield* session.intervene(Interrupt.make(), noDelivery);
-      yield* session.finish("Paused");
-      yield* session.steer(taskTurn("Check the logs."), () => Effect.succeed("queued" as const));
-      yield* session.intervene(Release.make(), noDelivery);
-      const { idle, paused } = yield* Effect.all({
-        idle: session.isIdle,
-        paused: session.isPaused,
-      });
-      assert.isFalse(idle);
-      assert.isTrue(paused);
-      assert.isUndefined(session.result.pollUnsafe(), "the steer's turn answers");
     }),
   );
 
@@ -611,7 +541,7 @@ describe("background work", () => {
           [
             "Info",
             [
-              "Session can no longer restore the answer that it dropped",
+              "Session can no longer restore the answer that a reported turn dropped",
               { ...fields, reason: "turn started", answer: "Waiting" },
             ],
           ],
@@ -634,7 +564,7 @@ describe("background work", () => {
         if (successor === "a model turn") yield* session.turnStarted;
         else if (successor === "a steer") yield* steer;
         else if (successor === "a process restart") yield* session.processLost;
-        yield* session.turnSkipped(successor.endsWith("steer") ? Effect.succeed(1) : noInput);
+        yield* session.turnSkipped;
         yield* TestClock.adjust("1 day");
         assert.isUndefined(session.result.pollUnsafe(), "the old answer doesn't return");
         yield* session.turnStarted;
@@ -828,7 +758,7 @@ describe("background work", () => {
         yield* session.reportBackground(nothingRuns);
         if (restored) {
           yield* session.turnReported;
-          yield* session.turnSkipped(noInput);
+          yield* session.turnSkipped;
         }
         yield* TestClock.adjust(almostGrace);
         yield* session.intervene(Steer.make({ message: "Check the logs." }), noDelivery);
@@ -899,11 +829,9 @@ describe("background work", () => {
       yield* controls.turnReported;
       yield* controls.intervene(Release.make(), noDelivery);
       const steer = yield* lock;
-      let accepted = 0;
-      const skipped = yield* controls
-        .turnSkipped(Effect.sync(() => accepted))
-        .pipe(Effect.forkChild({ startImmediately: true }));
-      accepted = 1;
+      const skipped = yield* controls.turnSkipped.pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
       yield* unlock;
       yield* Fiber.join(steer);
       yield* Fiber.join(skipped);

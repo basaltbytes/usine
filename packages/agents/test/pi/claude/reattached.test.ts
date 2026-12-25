@@ -6,7 +6,6 @@ import {
   type Cause,
   Deferred,
   Effect,
-  Fiber,
   Layer,
   Option,
   Predicate,
@@ -15,30 +14,14 @@ import {
   Stream,
 } from "effect";
 import { ChildProcessSpawner } from "effect/process";
-import { TestClock } from "effect/testing";
 import { createInterface } from "node:readline";
 import { ChildProcessLost } from "../../../src/child-host/process.ts";
 import { type ClaudeQueryOptions, ClaudeSdk } from "../../../src/harness/claude/claude.ts";
-import { BACKGROUND_TURN_GRACE } from "../../../src/harness/conversation/background.ts";
 import type { ClaudeUserMessage } from "../../../src/harness/claude/sdk.ts";
 import { ChildBackend, ChildRequest } from "../../../src/runtime.ts";
 import { jsonLine, scriptedOwner, scriptedTarget } from "../../child-host/scripted-owner.ts";
 import { noDelivery } from "../conversation/fixture.ts";
-import {
-  answered,
-  assistant,
-  claudeChildWith,
-  infoLines,
-  request,
-  scripted,
-  state,
-  tasks,
-  turnDriver,
-  workerCommands,
-} from "./fixture.ts";
-
-/** The ID of a message that Claude read before usine restarted. */
-const EARLIER_ID = "0b7c1d52-6a3e-4c55-9f0e-2f6f3f0a9d11";
+import { claudeChildWith, request, scripted, turnDriver, workerCommands } from "./fixture.ts";
 
 /**
  * A Claude SDK whose remote process owner reports a retained process, with output that the test
@@ -172,201 +155,11 @@ it.live("counts a steer that a reattached process got before usine restarted", (
         subtype: "success",
         result: "Done",
         queued_turn_count: 0,
-        user_message_uuids: [steer.id],
       });
       return (yield* Stream.runCollect(running.events)).map(({ _tag }) => _tag);
     }).pipe(Effect.scoped, Effect.provide(layer));
     assert.include(tags, "OperatorMessageRead");
   }).pipe(Effect.scoped),
-);
-
-// The journal keeps an unread steer, but not whether Claude read it before a result that the owner
-// replays. Only Claude's own reports place it.
-it.live.each([
-  { evidence: "a result without names", old: answered("Old answer"), queued: false },
-  {
-    evidence: "a result that names an earlier message",
-    old: { ...answered("Old answer"), user_message_uuids: [EARLIER_ID] },
-    queued: false,
-  },
-  { evidence: "a lifecycle report after the result", old: answered("Old answer"), queued: true },
-])("answers a restored steer that Claude reads after $evidence", ({ old, queued }) =>
-  Effect.gen(function* () {
-    const { output, layer } = yield* retainedSdk;
-    const steer = Steer.make({ message: "Also check lint" });
-    const { message, events } = yield* Effect.gen(function* () {
-      const running = yield* (yield* ChildBackend).launch(
-        reattach({ unread: [{ id: steer.id, message: steer.message }] }),
-      );
-      yield* Queue.offerAll(output, [
-        state("running"),
-        old,
-        ...(queued ? [{ type: "command_lifecycle", command_uuid: steer.id, state: "queued" }] : []),
-        state("idle"),
-        state("running"),
-        assistant("Lint passed"),
-        { ...answered("Lint passed"), user_message_uuids: [steer.id] },
-        state("idle"),
-      ]);
-      const events = yield* Stream.runCollect(running.events);
-      return { message: (yield* running.result).message, events };
-    }).pipe(Effect.scoped, Effect.provide(layer));
-    assert.strictEqual(message, "Lint passed");
-    assert.deepStrictEqual(
-      events
-        .map(({ _tag }) => _tag)
-        .filter((tag) => tag === "TextOutput" || tag === "OperatorMessageRead"),
-      ["TextOutput", "OperatorMessageRead"],
-      "the earlier result doesn't read the steer",
-    );
-  }).pipe(Effect.scoped),
-);
-
-// Claude reads its input in order, so its report of the later steer places the restored one.
-it.live.each([
-  { result: "names the later steer only", named: true, read: 1 },
-  { result: "names no message", named: false, read: 2 },
-])("answers without waiting for a restored steer when a result $result", ({ named, read }) =>
-  Effect.gen(function* () {
-    const { inputs, output, layer } = yield* retainedSdk;
-    const restored = Steer.make({ message: "Also check lint" });
-    const later = Steer.make({ message: "Check the logs" });
-    const events = yield* Effect.gen(function* () {
-      const running = yield* (yield* ChildBackend).launch(
-        reattach({ unread: [{ id: restored.id, message: restored.message }] }),
-      );
-      yield* running.intervene(later, noDelivery);
-      yield* Queue.take(inputs);
-      yield* Queue.offerAll(output, [
-        state("running"),
-        named ? { ...answered("Done"), user_message_uuids: [later.id] } : answered("Done"),
-        state("idle"),
-      ]);
-      const events = yield* Stream.runCollect(running.events);
-      assert.strictEqual((yield* running.result).message, "Done");
-      return events;
-    }).pipe(Effect.scoped, Effect.provide(layer));
-    assert.lengthOf(
-      events.filter(({ _tag }) => _tag === "OperatorMessageRead"),
-      read,
-    );
-  }).pipe(Effect.scoped),
-);
-
-/** Yields until `logs` has a line with `text`. */
-const untilLogged = (logs: ReturnType<typeof infoLines>, text: string) =>
-  Effect.gen(function* () {
-    while (!logs.lines.some((line) => line.includes(text))) yield* Effect.yieldNow;
-  });
-
-it.effect("waits for a restored steer that a result counts as queued", () =>
-  Effect.gen(function* () {
-    const { output, layer } = yield* retainedSdk;
-    const steer = Steer.make({ message: "Also check lint" });
-    const logs = infoLines();
-    yield* Effect.gen(function* () {
-      const running = yield* (yield* ChildBackend).launch(
-        reattach({ unread: [{ id: steer.id, message: steer.message }] }),
-      );
-      const result = yield* Effect.forkScoped(running.result);
-      const old = { ...answered("Old answer"), queued_turn_count: 1 };
-      yield* Queue.offerAll(output, [state("running"), old, state("idle"), tasks()]);
-      yield* untilLogged(logs, "Session reported its background work");
-      yield* TestClock.adjust("1 day");
-      assert.isUndefined(result.pollUnsafe(), "the queued steer starts a turn");
-      yield* Queue.offerAll(output, [
-        assistant("Checking"),
-        answered("Lint passed"),
-        state("idle"),
-      ]);
-      assert.strictEqual((yield* Fiber.join(result)).message, "Lint passed");
-    }).pipe(Effect.scoped, Effect.provide(layer.pipe(Layer.provideMerge(logs.layer))));
-  }).pipe(Effect.scoped),
-);
-
-it.effect("keeps a paused turn without a result open while it holds unsent guidance", () =>
-  Effect.gen(function* () {
-    const { inputs, output, layer } = yield* retainedSdk;
-    const steer = Steer.make({ message: "Also check lint" });
-    const logs = infoLines();
-    yield* Effect.gen(function* () {
-      const unread = [{ id: steer.id, message: steer.message }];
-      const running = yield* (yield* ChildBackend).launch(
-        reattach({ prompted: false, paused: true, unread }),
-      );
-      const result = yield* Effect.forkScoped(running.result);
-      yield* Queue.take(inputs);
-      yield* Queue.offerAll(output, [
-        state("running"),
-        assistant("Checking"),
-        state("idle"),
-        tasks(),
-      ]);
-      yield* untilLogged(logs, "Session reported its background work");
-      assert.isUndefined(result.pollUnsafe(), "the operator's next message sends the guidance");
-      yield* running.intervene(Steer.make({ message: "Go on" }), noDelivery);
-      assert.strictEqual((yield* Queue.take(inputs)).uuid, steer.id);
-    }).pipe(Effect.scoped, Effect.provide(layer.pipe(Layer.provideMerge(logs.layer))));
-  }).pipe(Effect.scoped),
-);
-
-it.live("forgets the lost process's report of a steer that the new process gets", () =>
-  Effect.gen(function* () {
-    const { inputs, outputs, output, lost, layer } = yield* retainedSdk;
-    const steer = Steer.make({ message: "Also check lint" });
-    const report = { type: "command_lifecycle", command_uuid: steer.id, state: "started" };
-    yield* Effect.gen(function* () {
-      const running = yield* (yield* ChildBackend).launch(reattach());
-      yield* running.intervene(steer, noDelivery);
-      yield* Queue.take(inputs);
-      yield* Queue.offerAll(output, [report, lost]);
-      while ((yield* Queue.take(inputs)).uuid !== steer.id);
-      const current = outputs[1];
-      assert.isDefined(current);
-      yield* Queue.offerAll(current, [
-        state("running"),
-        assistant("Continued"),
-        state("idle"),
-        state("running"),
-        assistant("Lint passed"),
-        { ...answered("Lint passed"), user_message_uuids: [steer.id] },
-        state("idle"),
-      ]);
-      assert.strictEqual((yield* running.result).message, "Lint passed");
-    }).pipe(Effect.scoped, Effect.provide(layer));
-  }).pipe(Effect.scoped),
-);
-
-it.effect.each([
-  { ends: "with an answer", frames: [answered("Old answer")], outcome: "Old answer" },
-  {
-    ends: "without a result",
-    frames: [assistant("Checking")],
-    outcome: "The agent session ended without an answer",
-  },
-])(
-  "settles a turn that ended $ends once a restored steer never reached Claude",
-  ({ frames, outcome }) =>
-    Effect.gen(function* () {
-      const { output, layer } = yield* retainedSdk;
-      const steer = Steer.make({ message: "Also check lint" });
-      const logs = infoLines();
-      yield* Effect.gen(function* () {
-        const running = yield* (yield* ChildBackend).launch(
-          reattach({ unread: [{ id: steer.id, message: steer.message }] }),
-        );
-        const result = yield* running.result.pipe(Effect.result, Effect.forkScoped);
-        yield* Queue.offerAll(output, [state("running"), ...frames, state("idle")]);
-        yield* untilLogged(logs, "waits for Claude's report of restored");
-        assert.isUndefined(result.pollUnsafe(), "Claude can still report the steer");
-        yield* TestClock.adjust(BACKGROUND_TURN_GRACE);
-        const settled = yield* Fiber.join(result);
-        assert.strictEqual(
-          settled._tag === "Success" ? settled.success.message : settled.failure.message,
-          outcome,
-        );
-      }).pipe(Effect.scoped, Effect.provide(layer.pipe(Layer.provideMerge(logs.layer))));
-    }).pipe(Effect.scoped),
 );
 
 it.live("sends its task to a paused reattached process that never got it", () =>

@@ -1,7 +1,6 @@
 import type { Cause, Effect, Option, Queue, Ref, Schema, Scope } from "effect";
 import type { SessionOperationError } from "../../runtime.ts";
 import type { LoginCheck } from "./codec.ts";
-import type { InputReports } from "./inputs.ts";
 import type { AsyncInput, ClaudeOutput, ClaudeQuery } from "./sdk.ts";
 
 /** One Claude Code launch for a child. */
@@ -29,12 +28,10 @@ export interface ClaudeLaunch {
   readonly scope: Scope.Closeable;
 }
 
-/** A turn whose result arrived. */
-interface CompletedTurn {
-  /** The turn's answer, which is empty only if queued user turns followed the result. */
+/** The answer of a turn, and the launch's `sent` messages when its result arrived. */
+export interface CompletedTurn {
   readonly answer: string;
-  /** How many of the queued user turns are of messages that this process doesn't know. */
-  readonly unidentified: number;
+  readonly sent: ReadonlyArray<string>;
 }
 
 /** What a Claude child session tracks about its Claude Code process and turns. */
@@ -50,14 +47,7 @@ export interface ClaudeState {
   readonly betweenTurns: boolean;
   /** Whether Claude reports its session state, so that its idle state ends a turn. */
   readonly reportsSessionState: boolean;
-  /** Whether Claude runs no turn: from its idle state until it reports a turn or the model answers. */
-  readonly atRest: boolean;
-  /** What Claude reported about the messages that usine sent to its process. */
-  readonly inputs: InputReports;
-  /**
-   * The last turn, from its result until the session answers with it or another turn starts. The
-   * session keeps the turn while a message that Claude hasn't read can start another one.
-   */
+  /** The last turn, from its result until Claude reports that the session is idle. */
   readonly completedTurn: Option.Option<CompletedTurn>;
   /**
    * The launch's `sent` messages at the last model answer of a turn whose result hasn't arrived, or

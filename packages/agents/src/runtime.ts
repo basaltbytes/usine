@@ -628,8 +628,8 @@ export interface RunningSession {
   /**
    * Applies a nonterminal operator action; after a child message, the session does not complete
    * until release. If the harness reads the message only at its next boundary, returns `queued` and
-   * calls `onDelivery` once: with the session state when it is read, or `None` if the harness
-   * cancels it or the session stops first.
+   * calls `onDelivery` once: with the session state when it is read, or `None` if the session stops
+   * first.
    */
   readonly intervene: (
     action: AttemptChannel.OperatorAction,
@@ -637,7 +637,7 @@ export interface RunningSession {
   ) => Effect.Effect<AttemptChannel.InterventionState, AgentSessionError>;
 }
 
-/** A callback, called once for a queued operator message with the session state when it was read, or `None` if the harness cancelled it or the session stopped first. */
+/** A callback, called once for a queued operator message with the session state when it was read, or `None` if the session stopped first. */
 export type OnDelivery = (
   delivered: Option.Option<AttemptChannel.InterventionState>,
 ) => Effect.Effect<void>;
