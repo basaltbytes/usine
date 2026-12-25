@@ -358,7 +358,7 @@ export const computer = Effect.gen(function* () {
             },
             extendEnv: false,
             stdin: Stream.make(new TextEncoder().encode(`${Redacted.value(token)}\n`)).pipe(
-              Stream.concat(Stream.drain(Stream.fromEffect(Deferred.await(input)))),
+              Stream.concat(Deferred.await(input).pipe(Stream.fromEffect, Stream.drain)),
             ),
           },
         ),

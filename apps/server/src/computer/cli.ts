@@ -63,7 +63,7 @@ const readToken = Effect.gen(function* () {
 /** Ends when standard input closes, as it does when the app that started the command is gone. */
 const inputClosed = Effect.gen(function* () {
   const stdio = yield* Stdio.Stdio;
-  yield* Effect.ignore(Stream.runDrain(stdio.stdin));
+  yield* stdio.stdin.pipe(Stream.runDrain, Effect.ignore);
   yield* Effect.logInfo("Standard input closed. Stopping usine computer");
 });
 
