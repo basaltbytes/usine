@@ -1,10 +1,9 @@
 //! Pure attempt-fenced state machine driving desktop update checks, downloads, and channel switches.
 
-use serde::{Deserialize, Serialize};
-
 use crate::updater::policy::{InstallSource, PolicyDecision};
 use crate::updater::protocol::{Target, UpdateDecision};
-use crate::version_gate::{ChannelMismatchHint, UpdateChannel};
+use crate::updater::snapshot::{UpdaterSnapshot, UpdaterStatus};
+use crate::version_gate::UpdateChannel;
 
 /// Monotonic generation counter fencing async updater operations against stale completions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -14,176 +13,6 @@ impl Attempt {
     /// Returns the next monotonic attempt identifier.
     pub const fn next(self) -> Self {
         Self(self.0.wrapping_add(1))
-    }
-}
-
-/// UI-facing status of the desktop updater.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum UpdaterStatus {
-    Disabled {
-        reason: String,
-    },
-    Idle,
-    Checking,
-    UpToDate,
-    UpdateAvailable {
-        version: String,
-        notes_url: Option<String>,
-        required: bool,
-        is_channel_switch: bool,
-    },
-    Downloading {
-        version: String,
-        downloaded_bytes: u64,
-        total_bytes: u64,
-    },
-    Verifying {
-        version: String,
-    },
-    ReadyToRestart {
-        version: String,
-        notes_url: Option<String>,
-        is_channel_switch: bool,
-    },
-    DownloadRequired {
-        version: String,
-        download_url: String,
-        notes_url: Option<String>,
-        reason: String,
-    },
-    PackageManaged {
-        available_version: Option<String>,
-        manager: String,
-        command: Option<String>,
-        notes_url: Option<String>,
-    },
-    SourceCheckout,
-    Applying {
-        version: String,
-    },
-    Error {
-        message: String,
-    },
-}
-
-/// Complete immutable snapshot emitted to the UI whenever updater state changes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UpdaterSnapshot {
-    pub current_version: String,
-    pub build_channel: String,
-    pub active_channel: UpdateChannel,
-    pub install_source: InstallSource,
-    pub status: UpdaterStatus,
-    pub last_checked_at: Option<String>,
-    pub pending_channel_switch: Option<UpdateChannel>,
-}
-
-impl UpdaterSnapshot {
-    /// Returns whether this installation supports switching between Stable and Next in-app.
-    pub fn supports_channel_switch(&self) -> bool {
-        !matches!(
-            self.install_source,
-            InstallSource::PackageManager { .. } | InstallSource::SourceCheckout
-        ) && !matches!(
-            self.status,
-            UpdaterStatus::Disabled { .. }
-                | UpdaterStatus::SourceCheckout
-                | UpdaterStatus::Applying { .. }
-        )
-    }
-
-    /// Returns whether this installation can check for updates from the Updates modal.
-    pub fn supports_update_check(&self) -> bool {
-        !matches!(self.install_source, InstallSource::SourceCheckout)
-            && !matches!(
-                self.status,
-                UpdaterStatus::Disabled { .. }
-                    | UpdaterStatus::SourceCheckout
-                    | UpdaterStatus::Applying { .. }
-            )
-    }
-
-    /// Returns the update channel implied by the currently running desktop binary.
-    pub fn running_build_channel(&self) -> UpdateChannel {
-        if self.build_channel == "next"
-            || crate::version_gate::is_next_version(&self.current_version)
-        {
-            UpdateChannel::Next
-        } else {
-            UpdateChannel::Stable
-        }
-    }
-
-    /// Returns `true` when an in-app update or channel switch is active, staged, or awaiting retry.
-    pub fn has_active_update_flow(&self) -> bool {
-        if matches!(self.install_source, InstallSource::SourceCheckout)
-            || matches!(
-                self.status,
-                UpdaterStatus::Disabled { .. } | UpdaterStatus::SourceCheckout
-            )
-        {
-            return false;
-        }
-        (self.supports_channel_switch()
-            && (self.pending_channel_switch.is_some()
-                || self.active_channel != self.running_build_channel()))
-            || matches!(
-                self.status,
-                UpdaterStatus::Checking
-                    | UpdaterStatus::UpdateAvailable { .. }
-                    | UpdaterStatus::Downloading { .. }
-                    | UpdaterStatus::Verifying { .. }
-                    | UpdaterStatus::ReadyToRestart { .. }
-                    | UpdaterStatus::DownloadRequired { .. }
-                    | UpdaterStatus::Applying { .. }
-                    | UpdaterStatus::Error { .. }
-            )
-    }
-
-    /// Returns user-facing recovery copy for a Stable/Next version mismatch tailored to this
-    /// installation source and updater policy.
-    pub fn channel_mismatch_description(&self, hint: ChannelMismatchHint) -> String {
-        if self.supports_channel_switch() {
-            return hint.message();
-        }
-        let target = hint.suggested_channel.label();
-        if let InstallSource::PackageManager {
-            display_name,
-            update_command,
-            ..
-        } = &self.install_source
-        {
-            return match update_command
-                .as_deref()
-                .filter(|cmd| !cmd.trim().is_empty())
-            {
-                Some(cmd) => format!(
-                    "This app is managed by {display_name}, so in-app channel switching is \
-                     disabled. Install a compatible {target} package through {display_name} \
-                     (upgrade command: {cmd}), or upgrade this instance."
-                ),
-                None => format!(
-                    "This app is managed by {display_name}, so in-app channel switching is \
-                     disabled. Install a compatible {target} package through {display_name}, or \
-                     upgrade this instance."
-                ),
-            };
-        }
-        if matches!(self.install_source, InstallSource::SourceCheckout)
-            || matches!(self.status, UpdaterStatus::SourceCheckout)
-        {
-            return format!(
-                "This build runs from a local source checkout, so in-app channel switching is \
-                 disabled. Rebuild a compatible {target} version from git, or upgrade this \
-                 instance."
-            );
-        }
-        if let UpdaterStatus::Disabled { reason } = &self.status {
-            return format!(
-                "{reason} Install a compatible {target} release manually, or upgrade this instance."
-            );
-        }
-        hint.message()
     }
 }
 
@@ -335,6 +164,10 @@ pub enum UpdaterEvent {
     },
     CancelChannelSwitch,
     ConfirmChannelSwitch,
+    /// Switches without a confirmation, and drops a request that awaits one.
+    SwitchChannel {
+        target: UpdateChannel,
+    },
     ApplyRequested,
     ApplyFailed {
         attempt: Attempt,
@@ -364,6 +197,7 @@ pub enum UpdaterEffect {
     DownloadAndStage(Box<DownloadStagePlan>),
     ApplyAndRelaunch {
         attempt: Attempt,
+        channel: UpdateChannel,
         version: String,
     },
     EmitSnapshot,
@@ -571,28 +405,22 @@ pub fn step(mut state: MachineState, event: UpdaterEvent) -> (MachineState, Vec<
             {
                 return (state, Vec::new());
             }
-            let Some(target) = state.pending_channel_switch.take() else {
+            let Some(target) = state.pending_channel_switch else {
                 return (state, Vec::new());
             };
-            state.active_channel = target;
-            state.available_install = None;
-            state.staged_version = None;
-            state.staged_notes_url = None;
-            state.staged_is_channel_switch = false;
-            state.attempt = state.attempt.next();
-            let attempt = state.attempt;
-            state.status = UpdaterStatus::Checking;
-            (
-                state,
-                // The fetch can wait for the network, and the UI shows the new channel before it.
-                vec![
-                    UpdaterEffect::EmitSnapshot,
-                    UpdaterEffect::FetchManifest {
-                        attempt,
-                        channel: target,
-                    },
-                ],
-            )
+            follow_channel(state, target)
+        }
+
+        UpdaterEvent::SwitchChannel { target } => {
+            if target == state.active_channel {
+                return step(state, UpdaterEvent::CancelChannelSwitch);
+            }
+            if matches!(state.status, UpdaterStatus::Applying { .. })
+                || matches!(state.install_source, InstallSource::PackageManager { .. })
+            {
+                return (state, Vec::new());
+            }
+            follow_channel(state, target)
         }
 
         UpdaterEvent::ApplyRequested => {
@@ -606,13 +434,18 @@ pub fn step(mut state: MachineState, event: UpdaterEvent) -> (MachineState, Vec<
             };
             state.attempt = state.attempt.next();
             let attempt = state.attempt;
+            let channel = state.active_channel;
             state.status = UpdaterStatus::Applying {
                 version: version.clone(),
             };
             (
                 state,
                 vec![
-                    UpdaterEffect::ApplyAndRelaunch { attempt, version },
+                    UpdaterEffect::ApplyAndRelaunch {
+                        attempt,
+                        channel,
+                        version,
+                    },
                     UpdaterEffect::EmitSnapshot,
                 ],
             )
@@ -626,6 +459,33 @@ pub fn step(mut state: MachineState, event: UpdaterEvent) -> (MachineState, Vec<
             (state, vec![UpdaterEffect::EmitSnapshot])
         }
     }
+}
+
+/// Makes `target` the active channel, drops what the previous one offered, and checks its manifest.
+fn follow_channel(
+    mut state: MachineState,
+    target: UpdateChannel,
+) -> (MachineState, Vec<UpdaterEffect>) {
+    state.active_channel = target;
+    state.pending_channel_switch = None;
+    state.available_install = None;
+    state.staged_version = None;
+    state.staged_notes_url = None;
+    state.staged_is_channel_switch = false;
+    state.attempt = state.attempt.next();
+    let attempt = state.attempt;
+    state.status = UpdaterStatus::Checking;
+    (
+        state,
+        // The fetch can wait for the network, and the UI shows the new channel before it.
+        vec![
+            UpdaterEffect::EmitSnapshot,
+            UpdaterEffect::FetchManifest {
+                attempt,
+                channel: target,
+            },
+        ],
+    )
 }
 
 fn handle_decision(
@@ -933,6 +793,34 @@ mod tests {
         assert_eq!(state.status, UpdaterStatus::Checking);
     }
 
+    /// Catches a direct switch that first asks for a confirmation, which another task can publish
+    /// between the two steps, and one that leaves an earlier request to confirm.
+    #[test]
+    fn a_direct_switch_takes_one_step_and_drops_an_earlier_request() {
+        let request = |state, target| step(state, UpdaterEvent::RequestChannelSwitch { target }).0;
+        let switch = |state, target| step(state, UpdaterEvent::SwitchChannel { target });
+
+        let state = request(direct_state(true), UpdateChannel::Next);
+        let (state, effects) = switch(state, UpdateChannel::Stable);
+        assert_eq!(state.pending_channel_switch, None);
+        assert_eq!(state.active_channel, UpdateChannel::Stable);
+        assert_eq!(effects, [UpdaterEffect::EmitSnapshot]);
+
+        let state = request(state, UpdateChannel::Next);
+        let (state, effects) = switch(state, UpdateChannel::Next);
+        assert_eq!(state.pending_channel_switch, None);
+        assert_eq!(state.active_channel, UpdateChannel::Next);
+        let channel = UpdateChannel::Next;
+        let attempt = state.attempt;
+        assert_eq!(
+            effects,
+            [
+                UpdaterEffect::EmitSnapshot,
+                UpdaterEffect::FetchManifest { attempt, channel },
+            ]
+        );
+    }
+
     #[test]
     fn recovers_from_download_failure_and_supports_retry() {
         let state = direct_state(false);
@@ -1134,6 +1022,13 @@ mod tests {
             },
         );
         assert!(switch_effects.is_empty());
+        let (brew, direct_effects) = step(
+            brew,
+            UpdaterEvent::SwitchChannel {
+                target: UpdateChannel::Next,
+            },
+        );
+        assert!(direct_effects.is_empty());
 
         let (brew, _) = step(brew, UpdaterEvent::CheckRequested { manual: true });
         let check_attempt = brew.attempt;

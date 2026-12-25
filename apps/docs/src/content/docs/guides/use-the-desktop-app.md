@@ -584,7 +584,7 @@ The desktop app publishes two release channels, each paired 1:1 with the matchin
 
 To switch channels, open **Updates…** from the account menu at the bottom of the sidebar, and turn **Get pre-release versions** on or off. You can also run **Get pre-release versions** or **Stop getting pre-release versions** from the command palette. The app checks the new channel at once, downloads its release if your installation updates in place, and installs it when you select **Restart to update**. The app saves your choice as `update_channel` in `usine-rune/config.json`, as `next` or `stable`.
 
-The updater follows the active channel's current manifest rather than SemVer version ordering, so switching back from **Pre-release** to **Stable** installs the current stable release cleanly.
+The updater follows the active channel's current manifest rather than SemVer version ordering, so switching back from **Pre-release** to **Stable** installs the current stable release cleanly. A switch also discards an update that the previous channel downloaded, so the app never installs it, even after a restart.
 
 ### Install-source behavior
 

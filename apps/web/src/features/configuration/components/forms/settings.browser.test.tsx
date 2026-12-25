@@ -194,3 +194,22 @@ it("resumes a rule and removes its selector when the last repository is cleared"
     unmount();
   }
 });
+
+// Catches a name that writes the npm release tag of the other channel.
+it("writes the release tag of the upgrade channel chosen by name", async () => {
+  const { changes, unmount } = renderSettings();
+  try {
+    const channel = page.getByRole("combobox", { name: "Upgrade channel", exact: true });
+    for (const [name, tag] of [
+      ["Pre-release", "next"],
+      ["Stable", "latest"],
+    ] as const) {
+      await channel.selectOptions(name);
+      expect(changes.at(-1)).toStrictEqual({
+        settings: { ci_poll_interval: 60, upgrade_channel: tag },
+      });
+    }
+  } finally {
+    unmount();
+  }
+});

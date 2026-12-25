@@ -214,12 +214,6 @@ async fn run_updater_loop(
 
     let policy = config.policy;
     let install_source = config.install_source.clone();
-    let stable_interval = config.check_interval_stable;
-    let next_interval = config.check_interval_next;
-    let interval_of = |channel| match channel {
-        UpdateChannel::Stable => stable_interval,
-        UpdateChannel::Next => next_interval,
-    };
     let fallback_version = config.client_version.clone();
     let fallback_build_channel = config.build_channel.clone();
     let fallback_active_channel = config.initial_channel;
@@ -301,25 +295,20 @@ async fn run_updater_loop(
                         let _ = service.cancel_channel_switch();
                     }
                     UpdaterCmd::ConfirmChannelSwitch => {
-                        let target_interval = service.snapshot().pending_channel_switch.map(interval_of);
-                        let svc = Arc::clone(&service);
+                        let previous = service.active_channel();
+                        let check = Arc::clone(&service).confirm_channel_switch();
                         in_flight.spawn(async move {
-                            let _ = svc.confirm_channel_switch().await;
+                            let _ = check.await;
                         });
-                        if polling_enabled
-                            && let Some(interval) = target_interval
-                        {
-                            next_poll_at = Some(tokio::time::Instant::now() + interval);
-                        }
+                        next_poll_at = poll_after_switch(&service, previous, next_poll_at, polling_enabled);
                     }
                     UpdaterCmd::SwitchChannel(target) => {
-                        let svc = Arc::clone(&service);
+                        let previous = service.active_channel();
+                        let check = Arc::clone(&service).switch_channel(target);
                         in_flight.spawn(async move {
-                            let _ = svc.switch_channel(target).await;
+                            let _ = check.await;
                         });
-                        if polling_enabled {
-                            next_poll_at = Some(tokio::time::Instant::now() + interval_of(target));
-                        }
+                        next_poll_at = poll_after_switch(&service, previous, next_poll_at, polling_enabled);
                     }
                     UpdaterCmd::RestartToUpdate => {
                         let svc = Arc::clone(&service);
@@ -346,6 +335,36 @@ async fn run_updater_loop(
 
     in_flight.abort_all();
     debug!("Background desktop updater task stopped");
+}
+
+/// Returns when the next background check runs after a request to leave the channel `previous`.
+/// Only a switch that changed the channel moves the check from `scheduled`.
+fn poll_after_switch(
+    service: &UpdaterService,
+    previous: UpdateChannel,
+    scheduled: Option<tokio::time::Instant>,
+    polling_enabled: bool,
+) -> Option<tokio::time::Instant> {
+    let channel = service.active_channel();
+    let skipped = if !polling_enabled {
+        "background checks are off"
+    } else if channel == previous {
+        "the channel did not change"
+    } else {
+        let interval = service.check_interval();
+        info!(
+            channel = channel.as_str(),
+            interval_secs = interval.as_secs(),
+            "Rescheduled background update checks after a channel switch"
+        );
+        return Some(tokio::time::Instant::now() + interval);
+    };
+    info!(
+        channel = channel.as_str(),
+        reason = skipped,
+        "Kept the schedule of background update checks"
+    );
+    scheduled
 }
 
 async fn resolve_runtime_updater(
@@ -549,6 +568,32 @@ mod tests {
         )
     }
 
+    /// The app, version 0.10.0, on Stable, where each check fails at once.
+    fn updater_config(paths: &DesktopPaths) -> UpdaterConfig {
+        UpdaterConfig {
+            manifest_base_url: "http://127.0.0.1:1".to_owned(),
+            initial_channel: UpdateChannel::Stable,
+            updates_dir: paths.updates_dir.clone(),
+            build_channel: "stable".to_owned(),
+            client_version: "0.10.0".to_owned(),
+            installed_sha256: None,
+            install_source: InstallSource::DirectAutoUpdate,
+            policy: PolicyDecision::Allowed,
+            update_target: Some("macos-arm64".to_owned()),
+            download_target: Some("macos-arm64-dmg".to_owned()),
+            signature_target: None,
+            rollout_bucket: 0,
+            allow_http_loopback: true,
+            auto_download: true,
+            check_interval_stable: Duration::from_secs(3600),
+            check_interval_next: Duration::from_secs(900),
+            signing_team_id: None,
+            linux_signing_key_hex: None,
+            windows_publisher: None,
+            check_notarized: false,
+        }
+    }
+
     #[tokio::test]
     async fn runtime_actor_handles_channel_switch_and_restart_handoff() {
         let tmp = TempDir::new().expect("tempdir");
@@ -582,29 +627,6 @@ mod tests {
         save_staged_receipt(&paths.updates_dir, &receipt).expect("save receipt");
 
         let backend = Arc::new(StubBackend::new());
-        let updater_cfg = UpdaterConfig {
-            manifest_base_url: "http://127.0.0.1:1".to_owned(),
-            initial_channel: UpdateChannel::Stable,
-            updates_dir: paths.updates_dir.clone(),
-            build_channel: "stable".to_owned(),
-            client_version: "0.10.0".to_owned(),
-            installed_sha256: None,
-            install_source: InstallSource::DirectAutoUpdate,
-            policy: PolicyDecision::Allowed,
-            update_target: Some("macos-arm64".to_owned()),
-            download_target: Some("macos-arm64-dmg".to_owned()),
-            signature_target: None,
-            rollout_bucket: 0,
-            allow_http_loopback: true,
-            auto_download: true,
-            check_interval_stable: Duration::from_secs(3600),
-            check_interval_next: Duration::from_secs(900),
-            signing_team_id: None,
-            linux_signing_key_hex: None,
-            windows_publisher: None,
-            check_notarized: false,
-        };
-
         let sink = Arc::new(CollectingSink::new());
         let mut start_cfg = ActorStartConfig::new(
             crate::config::LaunchOptions::default(),
@@ -613,7 +635,7 @@ mod tests {
         );
         start_cfg.paths_override = Some(paths.clone());
         start_cfg.updater_override = Some(UpdaterTestOverride {
-            config: updater_cfg,
+            config: updater_config(&paths),
             backend: Arc::clone(&backend) as Arc<dyn UpdaterStageBackend>,
             startup_delay: None,
         });
@@ -700,29 +722,6 @@ mod tests {
             .save(&paths.config_file)
             .expect("save initial config");
 
-        let updater_cfg = UpdaterConfig {
-            manifest_base_url: "http://127.0.0.1:1".to_owned(),
-            initial_channel: UpdateChannel::Stable,
-            updates_dir: paths.updates_dir.clone(),
-            build_channel: "stable".to_owned(),
-            client_version: "0.10.0".to_owned(),
-            installed_sha256: None,
-            install_source: InstallSource::DirectAutoUpdate,
-            policy: PolicyDecision::Allowed,
-            update_target: Some("macos-arm64".to_owned()),
-            download_target: Some("macos-arm64-dmg".to_owned()),
-            signature_target: None,
-            rollout_bucket: 0,
-            allow_http_loopback: true,
-            auto_download: true,
-            check_interval_stable: Duration::from_secs(3600),
-            check_interval_next: Duration::from_secs(900),
-            signing_team_id: None,
-            linux_signing_key_hex: None,
-            windows_publisher: None,
-            check_notarized: false,
-        };
-
         let sink = Arc::new(CollectingSink::new());
         let mut start_cfg = ActorStartConfig::new(
             crate::config::LaunchOptions::default(),
@@ -731,7 +730,7 @@ mod tests {
         );
         start_cfg.paths_override = Some(paths.clone());
         start_cfg.updater_override = Some(UpdaterTestOverride {
-            config: updater_cfg,
+            config: updater_config(&paths),
             backend: Arc::new(StubBackend::new()),
             startup_delay: None,
         });
@@ -783,6 +782,148 @@ mod tests {
         assert_eq!(persisted.folded_lanes.get("core/done"), Some(&true));
 
         handle.shutdown_and_wait();
+    }
+
+    fn updater_snapshots(
+        events: &[BackendEvent],
+    ) -> impl DoubleEndedIterator<Item = &UpdaterSnapshot> {
+        events.iter().filter_map(|event| match event {
+            BackendEvent::UpdaterChanged(snapshot) => Some(snapshot),
+            _ => None,
+        })
+    }
+
+    /// Catches a switch that the saved file follows and the running app doesn't, and one that goes
+    /// through, or stays requested, when the file can't be saved.
+    #[tokio::test]
+    async fn a_direct_switch_moves_the_running_app_only_when_it_is_saved() {
+        const WAIT: Duration = Duration::from_secs(5);
+        let tmp = TempDir::new().expect("tempdir");
+        let paths = temp_paths(&tmp);
+        let sink = Arc::new(CollectingSink::new());
+        let mut start_cfg = ActorStartConfig::new(
+            crate::config::LaunchOptions::default(),
+            Arc::clone(&sink) as Arc<dyn EventSink>,
+            Arc::new(MemorySecretStore::persistent()),
+        );
+        start_cfg.paths_override = Some(paths.clone());
+        start_cfg.updater_override = Some(UpdaterTestOverride {
+            config: updater_config(&paths),
+            backend: Arc::new(StubBackend::new()),
+            startup_delay: None,
+        });
+        let handle = start_runtime_with_config(start_cfg);
+
+        assert!(handle.send(AppCommand::SwitchUpdateChannel(UpdateChannel::Next)));
+        // The failed check names the manifest that it asked for.
+        let checked_next = |snapshot: &UpdaterSnapshot| {
+            snapshot.active_channel == UpdateChannel::Next
+                && matches!(&snapshot.status, UpdaterStatus::Error { message } if message.contains("/next.json"))
+        };
+        assert!(
+            sink.wait_for(WAIT, |events| updater_snapshots(events).any(checked_next))
+                .await
+        );
+        let saved = std::fs::read_to_string(&paths.config_file).expect("read config");
+        assert!(saved.contains("\"next\""), "{saved}");
+
+        std::fs::write(&paths.config_file, "{ \"update_channel\": ").expect("break config");
+        let stable = UpdateChannel::Stable;
+        assert!(handle.send(AppCommand::RequestUpdateChannelSwitch(stable)));
+        let pending = |events: &[BackendEvent]| {
+            updater_snapshots(events)
+                .next_back()
+                .and_then(|snapshot| snapshot.pending_channel_switch)
+        };
+        assert!(
+            sink.wait_for(WAIT, |events| pending(events) == Some(stable))
+                .await
+        );
+        let from = sink.snapshot().len();
+        assert!(handle.send(AppCommand::SwitchUpdateChannel(stable)));
+        assert!(
+            sink.wait_for(WAIT, |events| pending(events).is_none())
+                .await
+        );
+        let failed = |event: &BackendEvent| {
+            matches!(event, BackendEvent::ActionFinished { error: Some(_), .. })
+        };
+        assert!(sink.snapshot()[from..].iter().any(failed));
+
+        // A request that outlives the failed switch would be saved by this confirmation.
+        std::fs::write(&paths.config_file, &saved).expect("repair config");
+        assert!(handle.send(AppCommand::ConfirmUpdateChannelSwitch));
+        handle.shutdown_and_wait();
+        let config = PersistedConfig::load(&paths.config_file).expect("load config");
+        assert_eq!(config.update_channel, Some(UpdateChannel::Next));
+        assert!(
+            updater_snapshots(&sink.snapshot()[from..])
+                .all(|snapshot| snapshot.active_channel == UpdateChannel::Next)
+        );
+    }
+
+    /// Catches a switch that keeps the polling interval of the previous channel, and one that
+    /// changes nothing but postpones the next check.
+    #[tokio::test(start_paused = true)]
+    async fn the_next_check_after_a_switch_follows_the_interval_of_the_new_channel() {
+        let tmp = TempDir::new().expect("tempdir");
+        let paths = temp_paths(&tmp);
+        let sink = Arc::new(CollectingSink::new());
+        let config = UpdaterConfig {
+            // A refused address fails each check without a socket, which the paused clock would
+            // not wait for.
+            manifest_base_url: "http://refused.example".to_owned(),
+            ..updater_config(&paths)
+        };
+        let intervals = [config.check_interval_next, config.check_interval_stable];
+        let spec = UpdaterStartSpec {
+            paths,
+            persisted_channel: UpdateChannel::Stable,
+            client_version: "0.10.0".to_owned(),
+            headless: false,
+            smoke_test: false,
+            sink: Arc::clone(&sink) as Arc<dyn EventSink>,
+            test_override: Some(UpdaterTestOverride {
+                config,
+                backend: Arc::new(StubBackend::new()),
+                startup_delay: None,
+            }),
+        };
+        let (commands, cmd_rx) = mpsc::unbounded_channel();
+        let (_shutdown, shutdown_rx) = watch::channel(false);
+        let updater = tokio::spawn(run_updater_loop(spec, cmd_rx, shutdown_rx));
+
+        // Each check publishes its failure, and nothing else runs between two checks.
+        let published = || sink.snapshot().len();
+        let second = Duration::from_secs(1);
+        for direct in [true, false] {
+            for (target, interval) in [UpdateChannel::Next, UpdateChannel::Stable]
+                .into_iter()
+                .zip(intervals)
+            {
+                let switch = if direct {
+                    vec![UpdaterCmd::SwitchChannel(target)]
+                } else {
+                    vec![
+                        UpdaterCmd::RequestChannelSwitch(target),
+                        UpdaterCmd::ConfirmChannelSwitch,
+                    ]
+                };
+                for cmd in switch {
+                    commands.send(cmd).expect("updater");
+                }
+                tokio::time::sleep(interval / 2).await;
+                let switched = published();
+                commands
+                    .send(UpdaterCmd::SwitchChannel(target))
+                    .expect("updater");
+                tokio::time::sleep(interval / 2 - second).await;
+                assert_eq!(published(), switched, "{target}, direct: {direct}: early");
+                tokio::time::sleep(second * 2).await;
+                assert!(published() > switched, "{target}, direct: {direct}: late");
+            }
+        }
+        updater.abort();
     }
 
     #[tokio::test]

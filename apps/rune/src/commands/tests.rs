@@ -6,10 +6,10 @@ use tokio::sync::mpsc;
 use usine_rune_core::api::types::{FactoryOverview, NeedView};
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 use usine_rune_core::config::OperatorConfig;
-use usine_rune_core::updater::InstallSource;
+use usine_rune_core::updater::{InstallSource, UpdaterSnapshot, UpdaterStatus};
 use usine_rune_core::version_gate::UpdateChannel;
 
-use super::{Command, CommandCall, CommandId, ids};
+use super::{Command, CommandCall, CommandId};
 use crate::registry::Owner;
 use crate::state::{AppState, Route, scenes};
 use crate::ui::tests::{build_scene_runtime, open_page, shortcut};
@@ -302,29 +302,46 @@ fn a_command_registered_later_gets_its_keys_and_palette_row_and_loses_them_again
     assert!(rt.find("palette-item-acme.sync").is_none());
 }
 
-/// Catches a chord that picks one of two controls it can't tell apart, and a palette row that runs
-/// the control of its neighbour.
-/// Catches a palette row that names the channel in use, and one that an install can't act on.
+/// Catches a palette row that names the channel in use instead of the one it switches to.
 #[test]
-fn the_palette_offers_the_other_update_channel_where_the_app_can_switch() {
-    let (mut rt, _sent) = open("desktop-updates", Value::Null);
-    let title = |rt: &Runtime<AppState>| {
-        let call = CommandCall::from(ids::UPDATE_CHANNEL_TOGGLE);
-        let mut entries = rt.state.commands.entries(&rt.state).into_iter();
-        entries
-            .find(|e| e.call.as_ref() == Some(&call))
-            .map(|e| e.title)
-    };
-    assert_eq!(title(&rt).as_deref(), Some("Get pre-release versions"));
-    rt.state.updater.active_channel = UpdateChannel::Next;
-    assert_eq!(
-        title(&rt).as_deref(),
-        Some("Stop getting pre-release versions")
-    );
-    rt.state.updater.install_source = InstallSource::SourceCheckout;
-    assert_eq!(title(&rt), None);
+fn the_palette_offers_the_other_update_channel() {
+    let (mut rt, mut sent) = open("overview", Value::Null);
+    for (active, title, other) in [
+        (
+            UpdateChannel::Stable,
+            "Get pre-release versions",
+            UpdateChannel::Next,
+        ),
+        (
+            UpdateChannel::Next,
+            "Stop getting pre-release versions",
+            UpdateChannel::Stable,
+        ),
+    ] {
+        rt.state.updater = UpdaterSnapshot {
+            active_channel: active,
+            install_source: InstallSource::DirectAutoUpdate,
+            status: UpdaterStatus::Idle,
+            ..rt.state.updater.clone()
+        };
+        press(&mut rt, shortcut('k'));
+        rt.state.palette_query = TextEdit::new(title);
+        rt.state.palette_query.focused = true;
+        rt.invalidate();
+        frame(&mut rt);
+        press(&mut rt, KeyEvent::from(Key::Enter));
+        let switches = sent_commands(&mut sent)
+            .into_iter()
+            .filter_map(|command| match command {
+                AppCommand::SwitchUpdateChannel(channel) => Some(channel),
+                _ => None,
+            });
+        assert_eq!(switches.collect::<Vec<_>>(), [other], "{title}");
+    }
 }
 
+/// Catches a chord that picks one of two controls it can't tell apart, and a palette row that runs
+/// the control of its neighbour.
 #[test]
 fn a_chord_for_two_identical_commands_runs_neither_and_each_palette_row_runs_its_own() {
     let (mut rt, mut sent) = open("overview", Value::Null);

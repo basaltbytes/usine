@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::fs;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -18,18 +19,18 @@ use crate::updater::http::{
     stream_and_verify_to_file,
 };
 use crate::updater::machine::{
-    Attempt, DownloadStagePlan, MachineState, UpdaterEffect, UpdaterEvent, UpdaterSnapshot,
-    UpdaterStatus, step,
+    Attempt, DownloadStagePlan, MachineState, UpdaterEffect, UpdaterEvent, step,
 };
 use crate::updater::platform::{
-    PlatformError, PlatformTarget, StageRequest, StagedUpdate, handoff_apply, load_staged_receipt,
-    stage_archive,
+    PlatformError, PlatformTarget, StageRequest, StagedUpdate, clear_staged_receipt, handoff_apply,
+    load_staged_receipt, stage_archive,
 };
 use crate::updater::policy::{InstallSource, PolicyDecision, StartInputs, evaluate_start_policy};
 use crate::updater::protocol::{
     InstallContext, MAX_MANIFEST_BYTES, allow_http_loopback_default, channel_manifest_url, decide,
     parse_manifest, resolve_manifest_base_url, rollout_bucket,
 };
+use crate::updater::snapshot::{UpdaterSnapshot, UpdaterStatus};
 use crate::version_gate::{
     BUILD_CHANNEL, CLIENT_VERSION, LINUX_SIGNING_KEY_HEX, SIGNING_TEAM_ID, UpdateChannel,
     WINDOWS_PUBLISHER, default_update_channel,
@@ -204,11 +205,12 @@ impl UpdaterService {
             config.auto_download,
         );
 
-        let restored_staged = load_staged_receipt(&config.updates_dir).filter(|receipt| {
-            let differs_from_running =
-                receipt.version != config.client_version || receipt.channel != config.build_channel;
-            differs_from_running && receipt.staged_path.exists()
-        });
+        let restored_staged = load_receipt_of_channel(&config.updates_dir, config.initial_channel)
+            .filter(|receipt| {
+                let differs_from_running = receipt.version != config.client_version
+                    || receipt.channel != config.build_channel;
+                differs_from_running && receipt.staged_path.exists()
+            });
         if let Some(receipt) = &restored_staged {
             let is_switch = receipt.channel != config.build_channel;
             machine = machine.with_preexisting_staged(
@@ -295,21 +297,33 @@ impl UpdaterService {
         self.snapshot()
     }
 
-    /// Confirms the pending channel switch, and immediately checks its manifest.
-    pub async fn confirm_channel_switch(&self) -> UpdaterSnapshot {
-        let effects = self.apply_event(UpdaterEvent::ConfirmChannelSwitch);
-        if !effects.is_empty() {
-            self.set_cached_staged(None);
-        }
-        self.drive_effects(effects).await;
-        self.snapshot()
+    /// Confirms the pending channel switch. As with [`Self::switch_channel`], the returned future
+    /// only checks the manifest.
+    pub fn confirm_channel_switch(
+        self: Arc<Self>,
+    ) -> impl Future<Output = UpdaterSnapshot> + Send + 'static {
+        self.commit_switch(UpdaterEvent::ConfirmChannelSwitch)
     }
 
-    /// Switches to `target` without a separate confirmation, and immediately checks its manifest.
-    pub async fn switch_channel(&self, target: UpdateChannel) -> UpdaterSnapshot {
-        // Only the switch emits a snapshot, so the UI never shows a request to confirm.
-        self.apply_event(UpdaterEvent::RequestChannelSwitch { target });
-        self.confirm_channel_switch().await
+    /// Switches to `target` without a separate confirmation. The channel changes during the call,
+    /// so switches take effect in the order of the calls. The returned future checks the manifest.
+    pub fn switch_channel(
+        self: Arc<Self>,
+        target: UpdateChannel,
+    ) -> impl Future<Output = UpdaterSnapshot> + Send + 'static {
+        self.commit_switch(UpdaterEvent::SwitchChannel { target })
+    }
+
+    fn commit_switch(
+        self: Arc<Self>,
+        event: UpdaterEvent,
+    ) -> impl Future<Output = UpdaterSnapshot> + Send + 'static {
+        let effects = self.apply_event(event);
+        self.discard_staged_of_other_channel();
+        async move {
+            self.drive_effects(effects).await;
+            self.snapshot()
+        }
     }
 
     /// Hands off the verified staged update to the platform apply-and-relaunch flow.
@@ -318,25 +332,31 @@ impl UpdaterService {
     /// managed server and exit cleanly, or `Ok(false)` if no update is in `ReadyToRestart`.
     pub async fn apply_and_restart(&self) -> Result<bool, UpdaterError> {
         let effects = self.apply_event(UpdaterEvent::ApplyRequested);
-        let mut apply_request: Option<(Attempt, String)> = None;
+        let mut apply_request: Option<(Attempt, UpdateChannel, String)> = None;
         for effect in effects {
             match effect {
                 UpdaterEffect::EmitSnapshot => self.emit_snapshot(),
-                UpdaterEffect::ApplyAndRelaunch { attempt, version } => {
-                    apply_request = Some((attempt, version));
+                UpdaterEffect::ApplyAndRelaunch {
+                    attempt,
+                    channel,
+                    version,
+                } => {
+                    apply_request = Some((attempt, channel, version));
                 }
                 _ => {}
             }
         }
 
-        let Some((attempt, expected_version)) = apply_request else {
+        let Some((attempt, channel, expected_version)) = apply_request else {
             return Ok(false);
         };
 
         let staged = self
             .cached_staged()
-            .or_else(|| load_staged_receipt(&self.config.updates_dir))
-            .filter(|receipt| receipt.version == expected_version);
+            .or_else(|| load_receipt_of_channel(&self.config.updates_dir, channel))
+            .filter(|receipt| {
+                receipt.version == expected_version && receipt.channel == channel.as_str()
+            });
 
         let Some(staged) = staged else {
             let err_effects = self.apply_event(UpdaterEvent::ApplyFailed {
@@ -600,6 +620,8 @@ impl UpdaterService {
         match stage_res {
             Ok(Ok(receipt)) => {
                 if self.current_attempt() != attempt {
+                    // The staging can outlast a channel switch, and it saves its receipt at its end.
+                    self.discard_staged_of_other_channel();
                     return Vec::new();
                 }
                 self.set_cached_staged(Some(receipt));
@@ -653,12 +675,40 @@ impl UpdaterService {
         }
     }
 
+    fn discard_staged_of_other_channel(&self) {
+        let channel = self.active_channel();
+        if self
+            .cached_staged()
+            .is_some_and(|receipt| receipt.channel != channel.as_str())
+        {
+            self.set_cached_staged(None);
+        }
+        load_receipt_of_channel(&self.config.updates_dir, channel);
+    }
+
     fn set_cached_staged(&self, next: Option<StagedUpdate>) {
         match self.staged.lock() {
             Ok(mut guard) => *guard = next,
             Err(poisoned) => *poisoned.into_inner() = next,
         }
     }
+}
+
+/// Loads the saved receipt of an update that `channel` staged. Removes the receipt of another
+/// channel, so that no later launch offers it.
+fn load_receipt_of_channel(updates_dir: &Path, channel: UpdateChannel) -> Option<StagedUpdate> {
+    let receipt = load_staged_receipt(updates_dir)?;
+    if receipt.channel == channel.as_str() {
+        return Some(receipt);
+    }
+    info!(
+        version = %receipt.version,
+        staged_channel = %receipt.channel,
+        channel = channel.as_str(),
+        "Discarded an update staged on another channel"
+    );
+    clear_staged_receipt(updates_dir);
+    None
 }
 
 fn archive_extension_from_url(url: &str) -> &'static str {
@@ -895,13 +945,153 @@ mod tests {
         .expect("service")
         .with_on_snapshot(move |snapshot| record.lock().expect("lock").push(snapshot));
 
-        service.switch_channel(UpdateChannel::Next).await;
+        Arc::new(service).switch_channel(UpdateChannel::Next).await;
 
         let seen = seen.lock().expect("lock");
         let first = seen.first().expect("snapshot");
         assert_eq!(first.active_channel, UpdateChannel::Next);
         assert_eq!(first.status, UpdaterStatus::Checking);
         assert!(seen.iter().all(|s| s.pending_channel_switch.is_none()));
+    }
+
+    /// Stable offers the running 0.10.0, and Next offers 0.11.0-next.1.
+    async fn spawn_release_server() -> (String, tokio::task::JoinHandle<()>) {
+        let archive = b"usine-archive".to_vec();
+        let sha = sha256_hex(&archive);
+        let mut routes = HashMap::from([(
+            "/usine.zip".to_owned(),
+            (200, "application/zip".to_owned(), archive.clone()),
+        )]);
+        for (channel, version) in [("stable", "0.10.0"), ("next", "0.11.0-next.1")] {
+            let manifest = manifest_json(channel, version, "usine.zip", archive.len() as u64, &sha);
+            routes.insert(
+                format!("/{channel}.json"),
+                (200, "application/json".to_owned(), manifest),
+            );
+        }
+        spawn_mock_release_server(Arc::new(Mutex::new(routes))).await
+    }
+
+    /// Starts the app, version 0.10.0, on Stable.
+    fn launch_on_stable(
+        base_url: &str,
+        updates_dir: &Path,
+        backend: Arc<dyn UpdaterStageBackend>,
+    ) -> Arc<UpdaterService> {
+        let config = test_config(
+            base_url.to_owned(),
+            updates_dir.to_owned(),
+            "0.10.0",
+            UpdateChannel::Stable,
+        );
+        Arc::new(UpdaterService::with_backend(config, backend).expect("service"))
+    }
+
+    /// Catches a pre-release that the app installs after the operator went back to Stable.
+    #[tokio::test]
+    async fn an_update_of_the_channel_left_behind_is_never_installed() {
+        let tmp = TempDir::new().expect("tempdir");
+        let (base_url, server) = spawn_release_server().await;
+        let backend = Arc::new(RecordingStageBackend::new());
+        let launch = || launch_on_stable(&base_url, tmp.path(), backend.clone());
+
+        let service = launch();
+        let on_next = Arc::clone(&service)
+            .switch_channel(UpdateChannel::Next)
+            .await;
+        assert!(matches!(
+            on_next.status,
+            UpdaterStatus::ReadyToRestart { ref version, .. } if version == "0.11.0-next.1"
+        ));
+        let pre_release = load_staged_receipt(tmp.path()).expect("receipt");
+
+        let on_stable = Arc::clone(&service)
+            .switch_channel(UpdateChannel::Stable)
+            .await;
+        assert_eq!(on_stable.status, UpdaterStatus::UpToDate);
+        assert_eq!(load_staged_receipt(tmp.path()), None);
+
+        // An app that quits while it stages can still leave the receipt behind.
+        crate::updater::platform::save_staged_receipt(tmp.path(), &pre_release).expect("save");
+        let relaunched = launch();
+        assert_eq!(relaunched.snapshot().status, UpdaterStatus::Idle);
+        assert!(!relaunched.apply_and_restart().await.expect("apply"));
+
+        // A pre-release that finishes staging during the switch can still be the one in memory.
+        let stable = StagedUpdate {
+            channel: "stable".to_owned(),
+            ..pre_release.clone()
+        };
+        crate::updater::platform::save_staged_receipt(tmp.path(), &stable).expect("save");
+        let ready = launch();
+        ready.set_cached_staged(Some(pre_release));
+        assert!(matches!(
+            ready.apply_and_restart().await,
+            Err(UpdaterError::StagedReceiptMissing)
+        ));
+        assert_eq!(backend.handoff_calls.load(Ordering::SeqCst), 0);
+        server.abort();
+    }
+
+    /// Stages like [`RecordingStageBackend`], once the test lets it.
+    struct HeldStageBackend {
+        started: tokio::sync::Notify,
+        release: Mutex<std::sync::mpsc::Receiver<()>>,
+        inner: RecordingStageBackend,
+    }
+
+    impl UpdaterStageBackend for HeldStageBackend {
+        fn stage(&self, req: &StageRequest) -> Result<StagedUpdate, PlatformError> {
+            self.started.notify_one();
+            self.release.lock().expect("lock").recv().expect("release");
+            self.inner.stage(req)
+        }
+
+        fn handoff(&self, staged: &StagedUpdate, relaunch: bool) -> Result<(), PlatformError> {
+            self.inner.handoff(staged, relaunch)
+        }
+    }
+
+    /// Catches a pre-release that finishes staging after the operator went back to Stable, and
+    /// whose receipt stays for the next launch.
+    #[tokio::test]
+    async fn a_staging_that_outlasts_a_channel_switch_leaves_no_receipt() {
+        let tmp = TempDir::new().expect("tempdir");
+        let (base_url, server) = spawn_release_server().await;
+        let (release, held) = std::sync::mpsc::channel();
+        let backend = Arc::new(HeldStageBackend {
+            started: tokio::sync::Notify::new(),
+            release: Mutex::new(held),
+            inner: RecordingStageBackend::new(),
+        });
+        let service = launch_on_stable(&base_url, tmp.path(), backend.clone());
+
+        let staging = tokio::spawn(Arc::clone(&service).switch_channel(UpdateChannel::Next));
+        backend.started.notified().await;
+        Arc::clone(&service)
+            .switch_channel(UpdateChannel::Stable)
+            .await;
+        release.send(()).expect("backend");
+        let last = staging.await.expect("staging");
+
+        assert_eq!(backend.inner.staged_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(last.status, UpdaterStatus::UpToDate);
+        assert_eq!(load_staged_receipt(tmp.path()), None);
+        server.abort();
+    }
+
+    /// Catches two quick switches that end on the first channel, because their checks run on
+    /// different threads and the second one starts first.
+    #[tokio::test]
+    async fn the_last_of_two_switches_wins_whichever_check_starts_first() {
+        let tmp = TempDir::new().expect("tempdir");
+        let backend = Arc::new(RecordingStageBackend::new());
+        let service = launch_on_stable("http://127.0.0.1:1", tmp.path(), backend);
+        let first = Arc::clone(&service).switch_channel(UpdateChannel::Next);
+        let second = Arc::clone(&service).switch_channel(UpdateChannel::Stable);
+        second.await;
+        first.await;
+        assert_eq!(service.active_channel(), UpdateChannel::Stable);
     }
 
     #[tokio::test]
@@ -979,6 +1169,7 @@ mod tests {
         .with_on_snapshot(move |snap| {
             snapshots_clone.lock().expect("lock").push(snap.status);
         });
+        let service = Arc::new(service);
 
         assert_eq!(service.check_interval(), DEFAULT_STABLE_CHECK_INTERVAL);
         let snap = service.check_now().await;
@@ -991,7 +1182,7 @@ mod tests {
         assert_eq!(pending.active_channel, UpdateChannel::Stable);
 
         // 3. Confirm switch -> downloads & verifies 0.11.0-next.1, reaches ReadyToRestart.
-        let ready = service.confirm_channel_switch().await;
+        let ready = Arc::clone(&service).confirm_channel_switch().await;
         assert_eq!(ready.active_channel, UpdateChannel::Next);
         assert_eq!(service.check_interval(), DEFAULT_NEXT_CHECK_INTERVAL);
         assert_eq!(
@@ -1062,7 +1253,7 @@ mod tests {
             pending_rb.pending_channel_switch,
             Some(UpdateChannel::Stable)
         );
-        let rolled_back = rollback_svc.confirm_channel_switch().await;
+        let rolled_back = Arc::new(rollback_svc).confirm_channel_switch().await;
         assert_eq!(
             rolled_back.status,
             UpdaterStatus::ReadyToRestart {

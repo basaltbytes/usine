@@ -691,11 +691,14 @@ fn format_checked_at(iso: &str, deterministic: bool) -> String {
 mod tests {
     use std::path::PathBuf;
 
-    use rune::{Env, Key, KeyEvent, Runtime, Tx};
+    use rune::{Cursor, Env, Key, KeyEvent, Runtime, TextEdit, Tx};
     use serde_json::Value;
     use tokio::sync::mpsc;
     use usine_rune_core::commands::{AppCommand, BackendEvent};
-    use usine_rune_core::updater::{InstallSource, UpdaterSnapshot, UpdaterStatus};
+    use usine_rune_core::updater::{
+        InstallSource, MachineState, PolicyDecision, UpdaterEvent, UpdaterSnapshot, UpdaterStatus,
+        step,
+    };
     use usine_rune_core::version_gate::{UpdateChannel, VersionGateState};
 
     use crate::state::{AppState, scenes};
@@ -945,21 +948,74 @@ mod tests {
         }
     }
 
-    /// Catches a switch that looks usable where the app can't change its own channel.
+    /// Starts version 0.10.0, on Stable, as the updater does.
+    fn launched(install_source: InstallSource, policy: PolicyDecision) -> MachineState {
+        MachineState::new(
+            "0.10.0".to_owned(),
+            "stable".to_owned(),
+            UpdateChannel::Stable,
+            install_source,
+            policy,
+            true,
+        )
+    }
+
+    /// Catches a switch, a row around it or a palette entry that looks usable where the app can't
+    /// change its own channel.
     #[test]
-    fn a_package_managed_app_disables_the_pre_release_switch() {
-        let (mut rt, mut rx) = overview_runtime();
-        let source = InstallSource::PackageManager {
+    fn the_pre_release_switch_is_usable_only_where_the_app_can_switch() {
+        let direct = || launched(InstallSource::DirectAutoUpdate, PolicyDecision::Allowed);
+        let apt = InstallSource::PackageManager {
             kind: "apt".to_owned(),
             display_name: "APT".to_owned(),
             update_command: None,
         };
-        show(&mut rt, sample_snapshot(source, UpdaterStatus::UpToDate));
-        while rx.try_recv().is_ok() {}
-        rt.click("updates-channel-switch");
-        assert!(rx.try_recv().is_err());
-        let row = accessibility_node(&rt, "updates-channel-switch").to_string();
-        assert!(row.contains("disabled"), "{row}");
+        let staged = direct().with_preexisting_staged("0.11.0".to_owned(), None, false);
+        let (applying, _) = step(staged, UpdaterEvent::ApplyRequested);
+        assert!(matches!(applying.status, UpdaterStatus::Applying { .. }));
+
+        let (mut rt, mut rx) = overview_runtime();
+        for (name, updater, usable) in [
+            ("direct", direct(), true),
+            ("apt", launched(apt, PolicyDecision::Allowed), false),
+            (
+                "source checkout",
+                launched(InstallSource::SourceCheckout, PolicyDecision::Allowed),
+                false,
+            ),
+            (
+                "disabled by policy",
+                launched(
+                    InstallSource::DirectAutoUpdate,
+                    PolicyDecision::DisabledByEnv,
+                ),
+                false,
+            ),
+            ("applying", applying, false),
+        ] {
+            show(&mut rt, updater.snapshot());
+            let row = accessibility_node(&rt, "updates-channel-switch").to_string();
+            assert_eq!(!row.contains("disabled"), usable, "{name}: {row}");
+
+            let (x, y) = rt.find("updates-channel-switch").expect("row");
+            rt.pointer_move(x, y);
+            rt.frame(1.0 / 60.0);
+            assert_eq!(rt.cursor() == Cursor::Pointer, usable, "{name}: row");
+            while rx.try_recv().is_ok() {}
+            rt.click("updates-channel-switch");
+            assert_eq!(rx.try_recv().is_ok(), usable, "{name}: press");
+
+            rt.state.updates_modal_open = false;
+            rt.state.palette_open = true;
+            rt.state.palette_query = TextEdit::new("pre-release versions");
+            rt.invalidate();
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            assert!(rt.find("command-palette-panel").is_some(), "{name}");
+            let entry = rt.find("palette-item-update-channel.toggle");
+            assert_eq!(entry.is_some(), usable, "{name}: palette");
+            rt.state.palette_open = false;
+        }
     }
 
     /// Catches a badge that follows the chosen channel instead of the installed build.
