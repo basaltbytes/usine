@@ -4,7 +4,7 @@ import { eq, ne } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { RunDatabase } from "../database/database.ts";
 import { repositoryLabelProjections } from "../database/schema.ts";
-import { EnginePersistenceError } from "../engine/error.ts";
+import { type EnginePersistenceError, persistence } from "../engine/error.ts";
 import { RepositoryLabel, RepositoryLabelProjection } from "./model.ts";
 
 /** Older rows store bare names, read as labels without a color. */
@@ -25,11 +25,6 @@ const storedLabels = (
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(RepositoryLabelProjectionRow));
 const encodeLabels = Schema.encodeEffect(RepositoryLabelProjection.fields.labels);
-
-const persistence =
-  (operation: string) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, EnginePersistenceError, R> =>
-    Effect.mapError(effect, (cause) => EnginePersistenceError.make({ operation, cause }));
 
 const makeReader = Effect.gen(function* () {
   const database = yield* RunDatabase;

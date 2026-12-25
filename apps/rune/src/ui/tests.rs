@@ -930,7 +930,10 @@ fn conversations_thread_renders_burst_result_panel_chips_and_two_step_queued_can
 #[test]
 fn owner_avatar_requests_dedupe_and_decode_through_image_cache() {
     let (mut rt, mut rx) = build_scene_runtime("overview");
-    rt.state.avatar_cache = Some(ImageCache::new(std::sync::Arc::new(|| {})));
+    let (wake, decoded) = std::sync::mpsc::channel();
+    rt.state.avatar_cache = Some(ImageCache::new(std::sync::Arc::new(move || {
+        wake.send(()).ok();
+    })));
     while rx.try_recv().is_ok() {}
 
     rt.state.request_owner_avatar("acme/core");
@@ -980,6 +983,14 @@ fn owner_avatar_requests_dedupe_and_decode_through_image_cache() {
         ),
         "OwnerAvatarLoaded should enqueue decoded Image into owner_avatars"
     );
+    decoded
+        .recv_timeout(std::time::Duration::from_secs(120))
+        .expect("the avatar should decode");
+    assert!(
+        rt.state.poll_decodes(),
+        "a decoded avatar should build the view again"
+    );
+    assert!(rt.state.owner_avatar_pixels("acme/core").is_some());
 }
 
 pub(crate) fn sample_conversation_view(id: &str, title: &str, msg_body: &str) -> ConversationView {

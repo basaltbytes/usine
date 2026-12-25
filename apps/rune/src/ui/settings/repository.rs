@@ -266,7 +266,7 @@ fn repository_read_card(
     let tags_el = if tags.is_empty() {
         text("None")
             .font(theme.kit.ty.small)
-            .color(theme.colors.text_faint)
+            .color(theme.detail_ink)
     } else {
         let mut r = row().gap(6.0).flex_wrap().center_y();
         for t in tags {
@@ -395,7 +395,7 @@ fn facts_and_labels_section(
                     .child(
                         text(proj.name.clone())
                             .font(theme.kit.ty.ui_medium)
-                            .color(theme.colors.accent),
+                            .color(theme.ink(theme.colors.accent)),
                     ),
             )
             .child(
@@ -427,7 +427,7 @@ fn facts_and_labels_section(
     let loops_val = if loops.is_empty() {
         text("Not selected by any loop")
             .font(theme.kit.ty.small)
-            .color(theme.colors.text_faint)
+            .color(theme.detail_ink)
     } else {
         let mut list = row().gap(6.0).flex_wrap().center_y();
         for (idx, lp) in loops.iter().enumerate() {

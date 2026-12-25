@@ -96,7 +96,6 @@ pub(super) fn section(state: &AppState) -> El {
             ),
             state.computers.this.settings.enabled,
             ids::COMPUTER_TOGGLE,
-            !state.supports_app_badge(),
             theme,
         ))
         .children(link_state(state, theme))

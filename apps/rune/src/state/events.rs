@@ -23,6 +23,7 @@ impl AppState {
     pub fn apply_backend_event(&mut self, event: BackendEvent, tx: &mut Tx) {
         self.last_clock = tx.clock();
         self.observe_refresh(&event, tx);
+        self.observe_catalog(&event);
         match event {
             BackendEvent::DetailsReset => self.clear_details(),
             BackendEvent::DeskLoadFailed(_)
@@ -481,6 +482,7 @@ impl AppState {
                 self.board_ui.fold_overrides = folded_lanes.into_iter().collect();
             }
             BackendEvent::PresenceLoaded(presence) => self.show_presence(presence),
+            BackendEvent::ThemeLoaded(id) => self.on_theme_loaded(id, tx),
             BackendEvent::OperatorConfigLoaded(config) => self.apply_operator_config(config, tx),
             BackendEvent::ConversationEventsLoaded {
                 conversation_id,

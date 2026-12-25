@@ -194,6 +194,7 @@ static SCENES: &[SceneEntry] = &[
     ("conversations-turn-waiting", computers::waiting),
     ("conversations-usage-limit", computers::usage_limit),
     ("conversations-quit", computers::quit),
+    ("app-settings-themes", app_settings::themes),
     ("status-bar-usage", status_bar::priced),
     ("status-bar-usage-partial", status_bar::partial),
     ("status-bar-usage-tokens", status_bar::tokens_only),

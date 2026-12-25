@@ -289,7 +289,7 @@ fn labeled_input(
         .child(input);
     if let Some(msg) = hint {
         let color = if is_error {
-            theme.colors.run_failed
+            theme.ink(theme.colors.run_failed)
         } else {
             theme.colors.text_muted
         };

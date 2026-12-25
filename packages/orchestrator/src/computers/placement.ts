@@ -6,13 +6,13 @@ import {
   LinkedComputer,
   type RunSupervisorTurn,
   type SeatRequest,
-  type SupervisorPlacementService,
   type SupervisorAnswer,
   SupervisorSeat,
   SupervisorSessionMissing,
   type SupervisorTurn,
   SupervisorTurnError,
   SupervisorUnavailable,
+  type TurnPlacementService,
 } from "@usine/agents/supervisor";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import { type AgentSessionEvent, HarnessSession } from "@usine/core/agent/session";
@@ -96,7 +96,7 @@ export const computerPlacement = (
   turn: Pick<Turn, "id" | "conversation">,
   brain: BrainSpec,
   label: string,
-): SupervisorPlacementService<"computer"> => {
+): TurnPlacementService<"computer"> => {
   const nameNow = Effect.map(Ref.get(link.computer), ({ name }) => name);
 
   /**

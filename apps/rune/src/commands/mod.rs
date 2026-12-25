@@ -427,6 +427,7 @@ pub struct Commands {
     registered: Registry<Command>,
     keymap: Keymap,
     page: RefCell<Vec<PageCommand>>,
+    scope: page::Scope,
     /// The chord whose latest press ran a command, and that command. Its repeats belong to that
     /// press.
     ran: Option<(Chord, CommandCall)>,
@@ -439,6 +440,7 @@ impl Default for Commands {
             registered: Registry::default(),
             keymap: Keymap::default(),
             page: RefCell::default(),
+            scope: page::Scope::default(),
             ran: None,
         };
         for command in first_party::commands() {

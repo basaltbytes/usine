@@ -197,19 +197,18 @@ export const conversationsLayer = Layer.effect(
       });
     }).pipe(Effect.withSpan("Conversations.status"));
 
-    // The status changes without a configuration revision when the startup check ends.
-    yield* Effect.gen(function* () {
-      const checked = yield* placement.checked;
+    /** Tells readers that the status changed, which it does without a configuration revision. */
+    const publishStatus = Effect.fn("Conversations.publishStatus")(function* () {
       const current = yield* status;
       yield* bus.publish([
         { audience: { _tag: "Readers" }, target: { kind: "configuration", id: "instance" } },
       ]);
-      yield* Effect.logInfo("The supervisor's startup check ended; published its status", {
-        check: Option.isNone(checked) ? "passed" : "failed",
+      yield* Effect.logInfo("The supervisor's readiness changed; published its status", {
         state: current._tag === "SupervisorReady" ? "ready" : "setup-required",
         reason: current._tag === "SupervisorReady" ? null : current.reason,
       });
-    }).pipe(Effect.withSpan("Conversations.publishCheckedStatus"), Effect.forkScoped);
+    });
+    yield* placement.changes.pipe(Stream.runForEach(publishStatus), Effect.forkScoped);
     const configured = Effect.flatMap(settings, ({ supervisor }) =>
       Option.match(supervisor, {
         onNone: () => SupervisorUnavailable.make({ message: notConfigured }),

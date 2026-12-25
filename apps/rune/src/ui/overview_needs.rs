@@ -135,12 +135,12 @@ pub(super) fn need_groups(
             .child(
                 text(need_kind_label(tag))
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.needs_you),
+                    .color(theme.ink(theme.colors.needs_you)),
             )
             .child(
                 text(entries.len().to_string())
                     .font(theme.tabular_sm())
-                    .color(theme.colors.needs_you),
+                    .color(theme.ink(theme.colors.needs_you)),
             );
         let mut group = col()
             .key(format!("{prefix}-group-{tag}"))
@@ -212,7 +212,7 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
             .px(12.0)
             .py(8.0)
             .gap(8.0)
-            .hover(theme.colors.surface.alpha(0.45))
+            .hover(theme.colors.hover_subtle)
             .child(body)
             .child(actions)
     } else {
@@ -528,14 +528,14 @@ fn need_meta_row(need: &NeedView, state: &AppState, theme: &UsineTheme) -> Optio
         meta = meta.child(
             text(src.to_owned())
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.info),
+                .color(theme.ink(theme.colors.info)),
         );
     }
     if let Some(lp) = loop_label {
         meta = meta.child(
             text(lp.to_owned())
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.accent),
+                .color(theme.ink(theme.colors.accent)),
         );
     }
     if let Some(r) = repo {
@@ -563,11 +563,11 @@ fn need_meta_row(need: &NeedView, state: &AppState, theme: &UsineTheme) -> Optio
             );
         }
         meta = meta.child(
-            text(LiveClockKind::OverviewAgo.placeholder())
+            clock
+                .el()
                 .font(theme.tabular_sm())
                 .color(theme.colors.text_muted)
-                .help(timestamp.to_owned())
-                .live_text(&clock),
+                .help(timestamp.to_owned()),
         );
     }
     Some(meta)

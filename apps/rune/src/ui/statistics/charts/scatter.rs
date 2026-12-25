@@ -10,18 +10,21 @@ use usine_rune_core::api::types::{
 };
 
 use super::{
-    DAY_MS, DurationAxis, MINUTE_MS, clamp_tooltip_pos, floating_chart_tooltip,
-    parse_rfc3339_millis, push_dashed_hline, push_dot, sampled_x_indices,
+    AXIS_GAP, DAY_MS, DurationAxis, MINUTE_MS, Plot, clamp_tooltip_pos, day_axis,
+    floating_chart_tooltip, parse_rfc3339_millis, push_dashed_hline, push_dot, sampled_x_indices,
 };
 use crate::commands::task_target;
 use crate::state::AppState;
 use crate::theme::UsineTheme;
 use crate::ui::statistics::{span_label, theme_fingerprint, utc_day_label};
 
-const SCATTER_PLOT_H: f32 = 184.0;
 const SCATTER_PAD_X: f32 = 10.0;
-const SCATTER_PAD_TOP: f32 = 10.0;
-const SCATTER_PAD_BOTTOM: f32 = 10.0;
+const LEFT_AXIS_W: f32 = 48.0;
+const SCATTER_PLOT: Plot = Plot {
+    height: 184.0,
+    top: 10.0,
+    bottom: 10.0,
+};
 const SCATTER_HIT_RADIUS: f32 = 16.0;
 const SCATTER_TIP_W: f32 = 248.0;
 const SCATTER_TIP_H: f32 = 72.0;
@@ -211,7 +214,9 @@ pub(crate) struct ScatterPlotData {
     pub(crate) tick_fracs: Arc<[f32]>,
     pub(crate) points: Arc<[ScatterPoint]>,
     pub(crate) median_frac: Option<f32>,
-    pub(crate) x_labels: Vec<String>,
+    /// The days with a name under the plot, of `days` in all.
+    pub(crate) x_labels: Vec<(usize, String)>,
+    pub(crate) days: usize,
     pub(crate) multi_repo: bool,
 }
 
@@ -384,19 +389,16 @@ impl ScatterPlotData {
 
         let days = ((end_ms - from_ms) / DAY_MS).ceil().max(1.0) as usize;
         let step_days = if days <= 8 { 1 } else { 7 };
-        let mut day_labels = Vec::new();
-        let mut cur = from_ms;
-        while cur < end_ms {
-            if let Some(dt) = chrono::DateTime::from_timestamp_millis(cur as i64) {
-                day_labels.push(dt.format("%-d %b").to_string());
-            }
-            cur += (step_days as f64) * DAY_MS;
-        }
-        let x_indices = sampled_x_indices(day_labels.len(), 6);
-        let x_labels = x_indices
+        let named: Vec<_> = (0..days).step_by(step_days).collect();
+        let named = sampled_x_indices(named.len(), 6)
             .into_iter()
-            .filter_map(|idx| day_labels.get(idx).cloned())
-            .collect();
+            .map(|i| named[i]);
+        let x_labels = named.filter_map(|day| {
+            let start = from_ms + day as f64 * DAY_MS;
+            let start = chrono::DateTime::from_timestamp_millis(start as i64)?;
+            Some((day, start.format("%-d %b").to_string()))
+        });
+        let x_labels = x_labels.collect();
 
         let tasks = &statistics.tasks;
         let multi_repo = tasks
@@ -409,6 +411,7 @@ impl ScatterPlotData {
             points: Arc::from(points),
             median_frac,
             x_labels,
+            days,
             multi_repo,
         }
     }
@@ -427,10 +430,10 @@ pub(crate) struct CachedScatterPlot {
 
 pub(crate) fn scatter_point_px(x_frac: f32, y_frac: f32, w: f32, h: f32) -> [f32; 2] {
     let plot_w = (w - 2.0 * SCATTER_PAD_X).max(1.0);
-    let plot_h = (h - SCATTER_PAD_TOP - SCATTER_PAD_BOTTOM).max(1.0);
+    let plot_h = (h - SCATTER_PLOT.top - SCATTER_PLOT.bottom).max(1.0);
     [
         SCATTER_PAD_X + x_frac * plot_w,
-        SCATTER_PAD_TOP + (1.0 - y_frac) * plot_h,
+        SCATTER_PLOT.top + (1.0 - y_frac) * plot_h,
     ]
 }
 
@@ -476,7 +479,7 @@ pub(super) fn task_scatter_chart(
         let multi_repo = scatter.multi_repo;
 
         let grid_color = theme.colors.border_subtle;
-        let median_color = theme.colors.accent.alpha(0.85);
+        let median_color = theme.median_color().alpha(0.85);
         let dot_color = theme.colors.info;
         let halo_color = theme.colors.panel;
         let crosshair_color = theme.colors.border_strong.alpha(0.55);
@@ -490,15 +493,15 @@ pub(super) fn task_scatter_chart(
             let mut shape =
                 Shape::with_capacity(tick_fracs.len() + dash_est + base_points.len() * 2)
                     .view_box(w.max(1.0), h.max(1.0));
-            let plot_h = (h - SCATTER_PAD_TOP - SCATTER_PAD_BOTTOM).max(1.0);
+            let plot_h = (h - SCATTER_PLOT.top - SCATTER_PLOT.bottom).max(1.0);
 
             for &tf in tick_fracs.iter() {
-                let y = SCATTER_PAD_TOP + (1.0 - tf) * plot_h;
+                let y = SCATTER_PLOT.top + (1.0 - tf) * plot_h;
                 shape = shape.rect([0.0, y - 0.5, w, 1.0], grid_color);
             }
 
             if let Some(mf) = median_frac {
-                let y = SCATTER_PAD_TOP + (1.0 - mf) * plot_h;
+                let y = SCATTER_PLOT.top + (1.0 - mf) * plot_h;
                 shape = push_dashed_hline(shape, [0.0, w], y, [6.0, 4.0], 1.6, median_color);
             }
 
@@ -551,7 +554,7 @@ pub(super) fn task_scatter_chart(
             .key("stats-scatter-plot-wrap")
             .grow(1.0)
             .min_w(0.0)
-            .h(SCATTER_PLOT_H)
+            .h(SCATTER_PLOT.height)
             .cursor(Cursor::Pointer)
             .on_pointer_move_local(move |_: &mut AppState, p, tx| {
                 let hit = hit_test_scatter(&move_points, p.x, p.y, p.w, p.h);
@@ -614,34 +617,12 @@ pub(super) fn task_scatter_chart(
             .child(overlay)
             .child(tooltip);
 
-        // Y-axis tick labels (top to bottom).
-        let mut y_labels = col()
-            .w(48.0)
-            .h(SCATTER_PLOT_H)
-            .shrink_by(0.0)
-            .justify_between()
-            .py(4.0);
-        for &label in scatter.tick_labels.iter().rev() {
-            y_labels = y_labels.child(
-                row().w_full().justify_end().child(
-                    text(label)
-                        .font(theme.tabular_xs())
-                        .color(theme.colors.text_faint)
-                        .nowrap(),
-                ),
-            );
-        }
+        let ticks = scatter.tick_fracs.iter().copied();
+        let ticks = ticks.zip(scatter.tick_labels.iter().copied());
+        let y_labels = SCATTER_PLOT.axis(LEFT_AXIS_W, ticks, theme.detail_ink, theme);
 
-        // X-axis day ticks across the window.
-        let mut x_axis = row().w_full().pl(24.0).justify_between().center_y();
-        for lbl in &scatter.x_labels {
-            x_axis = x_axis.child(
-                text(lbl.clone())
-                    .font(theme.tabular_xs())
-                    .color(theme.colors.text_faint)
-                    .nowrap(),
-            );
-        }
+        let beside = [LEFT_AXIS_W + AXIS_GAP + SCATTER_PAD_X, SCATTER_PAD_X];
+        let x_axis = day_axis(&scatter.x_labels, scatter.days, beside, theme);
 
         // Header legend row with subtle interaction hint.
         let legend = row()
@@ -653,7 +634,7 @@ pub(super) fn task_scatter_chart(
             .child(
                 text("Hover dots to inspect · click to open task")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.text_faint),
+                    .color(theme.detail_ink),
             )
             .child(
                 row()
@@ -682,7 +663,7 @@ pub(super) fn task_scatter_chart(
                             .child(
                                 el().size(12.0, 2.0)
                                     .radius(crate::theme::RADIUS_XXS)
-                                    .fill(theme.colors.accent)
+                                    .fill(theme.median_color())
                                     .a11y_hidden(),
                             )
                             .child(
@@ -697,7 +678,13 @@ pub(super) fn task_scatter_chart(
             .w_full()
             .gap(8.0)
             .child(legend)
-            .child(row().w_full().gap(8.0).child(y_labels).child(plot_wrap))
+            .child(
+                row()
+                    .w_full()
+                    .gap(AXIS_GAP)
+                    .child(y_labels)
+                    .child(plot_wrap),
+            )
             .child(x_axis)
     })
 }

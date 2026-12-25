@@ -15,6 +15,9 @@ BIN=apps/rune/target/debug/usine-rune
 # Render a settled 2x screenshot
 "$BIN" --snap /tmp/out.png --scene overview --size 1360x860 --scale 2 --settle
 
+# Render it in another theme. `--theme` is Rune's own flag, for a light or dark system.
+"$BIN" --snap /tmp/latte.png --scene overview --size 1360x860 --settle --color-theme catppuccin-latte
+
 # Dump element bounds, drawn rects, styles, and the AccessKit tree
 "$BIN" --tree /tmp/tree.json --scene overview --size 1360x860 --settle
 

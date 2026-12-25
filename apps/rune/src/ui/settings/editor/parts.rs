@@ -92,13 +92,13 @@ pub(super) fn revision_byline(
                 .min_w(0.0),
         )
         .child(
-            text(LiveClockKind::AgoSeconds.placeholder())
+            clock
+                .el()
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text_muted)
                 .truncate()
                 .shrink()
-                .min_w(0.0)
-                .live_text(&clock),
+                .min_w(0.0),
         )
 }
 
@@ -127,7 +127,11 @@ pub(super) fn problem_notices(
             } else {
                 format!("{path} · {}", problem.message)
             };
-            notices.push(text(message).wrap_anywhere().color(theme.colors.run_failed));
+            notices.push(
+                text(message)
+                    .wrap_anywhere()
+                    .color(theme.ink(theme.colors.run_failed)),
+            );
         }
         if let Some(err) = &ed.draft_error {
             notices.push(

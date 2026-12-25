@@ -81,6 +81,17 @@ fn actions() -> Vec<Command> {
                 title.into()
             })
             .available(AppState::supports_app_badge),
+        Command::on_target(ids::THEME_SELECT, |s, id, tx| s.choose_theme(id, tx))
+            .subtitle("Theme")
+            .targets(|s| {
+                let themes = s.themes.iter();
+                themes
+                    .map(|theme| Target {
+                        id: theme.id().to_owned(),
+                        title: theme.name().to_owned(),
+                    })
+                    .collect()
+            }),
         Command::new(ids::UPDATES_OPEN, "Updates…", |s, _| {
             updates::open_updates_modal(s);
         })

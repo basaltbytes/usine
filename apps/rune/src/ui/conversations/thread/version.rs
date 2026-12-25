@@ -84,13 +84,12 @@ pub(super) fn turn_memo_version(
     repo_scope.hash(&mut hasher);
     state.capabilities_revision.hash(&mut hasher);
     state.keys_revision().hash(&mut hasher);
+    state.live_clocks.width_revision().hash(&mut hasher);
     state.ui_url().hash(&mut hasher);
     state
         .shows_view(OperatorView::Configuration)
         .hash(&mut hasher);
-    state.projects.len().hash(&mut hasher);
-    state.projects_full.len().hash(&mut hasher);
-    state.configuration.is_some().hash(&mut hasher);
+    state.catalog_version().hash(&mut hasher);
 
     turn.turn_id.hash(&mut hasher);
     turn.message_sequence.hash(&mut hasher);
@@ -132,7 +131,8 @@ pub(super) fn turn_memo_version(
                     state
                         .conversation_ui
                         .previews
-                        .contains_key(&file.id)
+                        .get(&file.id)
+                        .map(|preview| preview.as_ref().map(rune::Image::is_ready))
                         .hash(&mut hasher);
                 }
                 author.hash(&mut hasher);
@@ -211,6 +211,9 @@ pub(super) fn turn_memo_version(
                 2u8.hash(&mut hasher);
                 req.id.hash(&mut hasher);
                 req.project.hash(&mut hasher);
+                scope_repository(state, req.project.as_deref())
+                    .is_some_and(|repo| state.owner_avatar_pixels(repo).is_some())
+                    .hash(&mut hasher);
                 req.summary.hash(&mut hasher);
                 req.target.hash(&mut hasher);
                 req.answerable.hash(&mut hasher);

@@ -118,7 +118,7 @@ pub(super) fn worker_facts_section(
                 if worker.port.is_some() {
                     theme.colors.text
                 } else {
-                    theme.colors.text_faint
+                    theme.detail_ink
                 },
             ),
             theme,
@@ -142,7 +142,7 @@ pub(super) fn worker_facts_section(
                 if worker.identity_file.is_some() {
                     theme.colors.text
                 } else {
-                    theme.colors.text_faint
+                    theme.detail_ink
                 },
             ),
             theme,
@@ -301,7 +301,7 @@ pub(super) fn worker_facts_section(
                 if container.image.is_some() {
                     theme.colors.text
                 } else {
-                    theme.colors.text_faint
+                    theme.detail_ink
                 },
             ),
             theme,
@@ -319,7 +319,7 @@ pub(super) fn worker_facts_section(
             limits_col = limits_col.child(
                 text(d)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.text_faint)
+                    .color(theme.detail_ink)
                     .wrap(),
             );
         }

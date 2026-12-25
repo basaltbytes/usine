@@ -11,7 +11,9 @@ use usine_rune_core::api::types::{FactoryOverview, repository_project_slug};
 use crate::commands::{CommandCall, Entry, Section, ids, task_route, task_target};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{compact_empty_state, key_legend, keycaps, overlay_surface};
+use crate::ui::components::{
+    compact_empty_state, key_legend, keycaps, keycaps_on, overlay_surface,
+};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
 
 const MAX_DYNAMIC_TASK_RESULTS: usize = 12;
@@ -173,7 +175,7 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                                 .color(if disabled {
                                     theme.colors.text_faint
                                 } else if is_sel {
-                                    theme.colors.accent
+                                    theme.ink(theme.colors.accent)
                                 } else {
                                     theme.colors.text
                                 })
@@ -182,29 +184,36 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                         .children((!item.subtitle.is_empty()).then(|| {
                             text(item.subtitle.clone())
                                 .font(theme.kit.ty.small)
-                                .color(theme.colors.text_muted)
+                                .color(if is_sel {
+                                    theme.ink(theme.colors.text_muted)
+                                } else {
+                                    theme.colors.text_muted
+                                })
                                 .wrap()
                                 .w_full()
                         })),
                 );
             let chord = item.call.clone().and_then(|call| state.chord(call));
             if let Some(chord) = chord {
-                row_el = row_el
-                    .shortcut_hint(chord.label())
-                    .child(keycaps(chord, theme));
+                row_el = row_el.shortcut_hint(chord.label()).child(if is_sel {
+                    keycaps_on(chord, theme.colors.surface, theme)
+                } else {
+                    keycaps(chord, theme)
+                });
             }
             if !disabled {
                 if let Some(call) = &item.call {
                     row_el = prefetch(row_el, call);
                 }
                 let items = entries.clone();
-                row_el = row_el.hover(theme.colors.surface).on_press_tx(
-                    move |s: &mut AppState, tx: &mut Tx| {
-                        if let Some(item) = items.get(idx) {
-                            run(s, item, tx);
-                        }
-                    },
-                );
+                if !is_sel {
+                    row_el = row_el.hover(theme.colors.hover_subtle);
+                }
+                row_el = row_el.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    if let Some(item) = items.get(idx) {
+                        run(s, item, tx);
+                    }
+                });
             }
             list = list.child(
                 col()

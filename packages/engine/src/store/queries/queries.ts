@@ -2,6 +2,7 @@ import type { ChangeBus } from "@usine/core/changes";
 import type { Effect } from "effect";
 import type { RecordChange } from "../changes.ts";
 import { changeRecorder, changeTransaction } from "../changes.ts";
+import { activityWrites } from "../../activity/queries.ts";
 import type { RunDatabaseClient } from "../../database/database.ts";
 import { cycleQueries } from "../../cycle-budget/queries.ts";
 import type { TranscriptCodec } from "../transcript/codec.ts";
@@ -19,6 +20,7 @@ export const queriesFor = (
   record?: RecordChange,
 ) => ({
   ...changeRecorder(database, record),
+  activity: activityWrites(database, record),
   cycles: cycleQueries(database, record),
   loopItems: loopItemQueries(database),
   ...transcriptQueries(database, codec),

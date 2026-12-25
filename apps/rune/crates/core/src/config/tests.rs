@@ -16,6 +16,8 @@ fn parse_cli_args_handles_flags_and_positional_path() {
             "18444",
             "--server-entry=apps/server/dist/main.js",
             "--smoke-test",
+            "--color-theme",
+            "catppuccin-latte",
             "my-instance",
         ],
         tmp.path(),
@@ -23,6 +25,7 @@ fn parse_cli_args_handles_flags_and_positional_path() {
     .expect("parse args");
 
     assert_eq!(opts.preferred_port, 18444);
+    assert_eq!(opts.theme.as_deref(), Some("catppuccin-latte"));
     assert!(opts.smoke_test);
     assert_eq!(
         opts.instance_dir,
@@ -368,17 +371,20 @@ fn reload_writes_an_emptied_file_again_with_the_operators_settings() {
 
 /// Catches a wrong value that turns the badge off, that a save erases, or that goes unreported.
 #[test]
-fn a_wrong_app_badge_is_named_stays_in_the_file_and_counts_as_on() {
+fn a_wrong_preference_is_named_stays_in_the_file_and_counts_as_absent() {
     let tmp = TempDir::new().expect("temp dir");
     let path = tmp.path().join("config.json");
-    fs::write(&path, r#"{ "app_badge": "no" }"#).expect("write config");
+    let config = serde_json::json!({ "app_badge": "no", "theme": { "id": "latte" } });
+    fs::write(&path, config.to_string()).expect("write config");
 
     let mut file = ConfigFile::open(path.clone());
     assert!(file.values().presence().app_badge);
     let skipped = file.values().operator.skipped.join(" ");
     assert!(skipped.contains("app_badge"), "{skipped}");
+    assert!(skipped.contains("theme (expected a string)"), "{skipped}");
     file.keep(|config| config.set_sidebar_folded("agents".to_owned(), true));
     assert_eq!(saved_config(&path)["app_badge"], "no");
+    assert_eq!(saved_config(&path)["theme"], config["theme"]);
 }
 
 fn saved_config(path: &Path) -> Value {

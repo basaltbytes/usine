@@ -2,10 +2,12 @@
 //! `rune::motion_gate` regression checks across critical UI transitions, and
 //! `Runtime::accessibility_json` semantic audits.
 
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use rune::motion_gate::{self, AllowRow, Job, Run};
-use rune::{Env, Key, KeyEvent, Mods, Runtime, Tx};
+use rune::{Env, Key, KeyEvent, Mods, Runtime, Tx, el, memo};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
@@ -14,7 +16,9 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 
-use crate::commands::ids;
+use crate::commands::{Command, ids};
+use crate::registry::Owner;
+use crate::slots::Entry;
 use crate::state::{AppState, scenes};
 use crate::ui::live_clock::poll_live_timers;
 use crate::ui::scenes::demo_brain;
@@ -85,6 +89,31 @@ fn all_debug_scenes_satisfy_strict_paint_keep_and_live_only_invariants() {
             rune::memo::region_warnings()
         );
     }
+}
+
+/// Catches a value that the shell provides anew in each render, also for the commands of a script:
+/// every memoized row of the page is then built again with it.
+#[test]
+fn a_render_that_changes_nothing_keeps_memoized_rows() {
+    let builds = Rc::new(Cell::new(0));
+    let built = builds.clone();
+    let (mut rt, _rx) = build_invariant_runtime("overview", true);
+    let row = Entry::new("acme.row", move |_| {
+        memo("row", (), || {
+            built.set(built.get() + 1);
+            el().h(1.0)
+        })
+    });
+    rt.state.slots.overview.register(row);
+    let dismiss = Command::new(ids::NEED_DISMISS, "Dismiss", |_, _| {});
+    let commands = &mut rt.state.commands;
+    commands.register_for(Owner::Script("acme".to_owned()), dismiss);
+    rt.frame(0.0);
+    let built = builds.get();
+    assert!(built > 0);
+    rt.update(|_, _| {});
+    rt.frame(1.0 / 60.0);
+    assert_eq!(builds.get(), built);
 }
 
 const INTERACTIVE_ROLES: &[&str] = &[

@@ -608,6 +608,9 @@ describe.skipIf(Option.isNone(runtime))(
           );
           yield* Effect.gen(function* () {
             const sandbox = yield* SupervisorPlacement;
+            // Checked before a turn opens, because a turn also removes its conversation's containers.
+            const unavailable = yield* sandbox.checked;
+            assert.deepStrictEqual(unavailable, Option.none());
             const old = yield* spawner.string(
               ChildProcess.make(selected, ["ps", "-aq", "--filter", `id=${orphan.stdout.trim()}`]),
             );

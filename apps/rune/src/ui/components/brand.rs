@@ -10,7 +10,7 @@ use rune::{
 use usine_rune_core::api::types::{BrandMark, MarkDrawing, MarkFill};
 use usine_rune_core::flow::parse_hex_rgb;
 
-use crate::theme::{UsineTheme, rgb};
+use crate::theme::{MARK_CONTRAST, UsineTheme, contrast, ink_over, rgb};
 
 /// Exact 7-tile coordinates and static opacities on a 64x64 grid.
 const USINE_MARK_TILES: [(f32, f32, f32); 7] = [
@@ -236,12 +236,31 @@ pub(crate) fn cached_brand_mark_shape(drawing: &MarkDrawing) -> Arc<Shape> {
     Arc::clone(guard.entry(key).or_insert_with(|| Arc::clone(&built)))
 }
 
+/// Whether a color of `drawing` stands out from the pages of `theme`.
+fn stands_out(drawing: &MarkDrawing, theme: &UsineTheme) -> bool {
+    let hexes = drawing.paths.iter().flat_map(|path| match &path.fill {
+        MarkFill::Color(hex) => vec![hex],
+        MarkFill::LinearGradient(gradient) => {
+            gradient.stops.iter().map(|stop| &stop.color).collect()
+        }
+    });
+    let mut colors = hexes.filter_map(|hex| parse_hex_rgb(hex));
+    let pages = [theme.colors.canvas, theme.colors.panel];
+    colors.any(|(r, g, b)| {
+        let color = rgb(r, g, b);
+        pages
+            .iter()
+            .all(|page| contrast(color, *page) >= MARK_CONTRAST)
+    })
+}
+
 /// Renders a server-supplied [`BrandMark`] vector drawing adapted to the active light/dark theme.
+/// A logo keeps its own colors, on a tile where the page would hide them.
 pub fn brand_mark_el(mark: &BrandMark, theme: &UsineTheme) -> El {
     let (drawing, on_tile) = if theme.kit.dark {
         mark.dark_drawing()
     } else {
-        (&mark.light, false)
+        (&mark.light, !stands_out(&mark.light, theme))
     };
     let vx = drawing.view_box[0];
     let vy = drawing.view_box[1];
@@ -269,23 +288,14 @@ pub fn brand_mark_el(mark: &BrandMark, theme: &UsineTheme) -> El {
             .size(box_size, box_size)
             .a11y_hidden()
     };
+    // As wide as an icon, so that the names of a list start at the same place.
+    let mut tile = row().size(16.0, 16.0).center().child(glyph);
     if on_tile {
-        row()
-            .size(16.0, 16.0)
-            .center()
+        tile = tile
             .radius(theme.kit.radius.xs)
-            .fill(theme.colors.brand_tile_bg)
-            .child(glyph)
-            .cache()
-            .a11y_hidden()
-    } else {
-        row()
-            .size(15.0, 16.0)
-            .center()
-            .child(glyph)
-            .cache()
-            .a11y_hidden()
+            .fill(theme.colors.brand_tile_bg);
     }
+    tile.cache().a11y_hidden()
 }
 
 /// Renders a GitHub repository mark (`owner/repo`): a rounded `4px` avatar image when `pixels` is
@@ -315,22 +325,56 @@ pub fn repository_mark_with_pixels(
         .find(|c| c.is_ascii_alphanumeric())
         .map(|c| c.to_ascii_uppercase().to_string())
         .unwrap_or_else(|| "R".to_owned());
+    let tile = theme.colors.surface_hover;
     row()
         .size(size, size)
         .shrink_by(0.0)
         .center()
         .radius(theme.kit.radius.xs)
-        .fill(theme.colors.surface_hover)
+        .fill(tile)
         .border(1.0, theme.colors.border_subtle)
         .a11y_hidden()
         .child(
             text(initial)
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.text),
+                .color(ink_over(theme.colors.text, tile)),
         )
 }
 
 /// Renders a crisp rounded monogram tile representing a GitHub repository (`owner/repo`).
 pub fn repository_mark_el(repository: &str, size: f32, theme: &UsineTheme) -> El {
     repository_mark_with_pixels(repository, size, None, theme)
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Cx, Env, Runtime};
+    use usine_rune_core::api::types::BrandMark;
+
+    use super::*;
+    use crate::theme::{first_party, painted};
+
+    /// Catches a logo that is pale on a light theme, such as an orange one.
+    #[test]
+    fn a_logo_stands_out_in_every_theme() {
+        let mark: BrandMark = serde_json::from_value(serde_json::json!({
+            "light": {
+                "viewBox": [0, 0, 16, 16],
+                "paths": [{ "d": "M0 0H16V16H0Z", "fill": "#D97757" }],
+            },
+            "dark": "light",
+        }))
+        .expect("mark");
+        for preset in first_party() {
+            let theme = UsineTheme::new(&preset);
+            let el = brand_mark_el(&mark, &theme);
+            let view = |el: &El, _: &mut Cx<El>| el.clone();
+            let mut rt = Runtime::new(el, view, (16.0, 16.0), Env::new(true, 1.0));
+            rt.frame(0.0);
+            let fills = rt.elements().into_iter().map(|el| el.fill);
+            let ground = fills.fold(theme.colors.panel, |ground, fill| painted(fill, ground));
+            let ratio = contrast(rgb(0xd9, 0x77, 0x57), ground);
+            assert!(ratio >= MARK_CONTRAST, "{}: {ratio:.2}", preset.id());
+        }
+    }
 }

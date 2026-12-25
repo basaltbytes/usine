@@ -131,6 +131,8 @@ pub enum AppCommand {
     },
     /// Saves how the app shows itself outside its window.
     SetPresence(crate::config::Presence),
+    /// Saves the ID of the theme that the operator chose.
+    SetTheme(String),
     /// Reads the operator's own settings from `config.json` again.
     ReloadConfig,
     OpenLoops,
