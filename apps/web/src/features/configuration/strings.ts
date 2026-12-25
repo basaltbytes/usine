@@ -476,7 +476,7 @@ export const settingsFormFields = [
     path: "settings.upgrade_mode",
     label: "Upgrade mode",
     options: UpgradeMode.literals,
-    description: "Disable upgrade checks, propose upgrades, or install automatically when idle.",
+    description: "Disable upgrade checks, propose upgrades, or install automatically.",
   },
   {
     path: "settings.web_pages",

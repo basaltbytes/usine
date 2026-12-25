@@ -472,7 +472,7 @@ These commands work while the page or run drawer offers the action. For a comman
 | `provider.connect:<target>/<provider>`, `provider.disconnect:<target>/<provider>` | Connect or disconnect a model provider | None |
 | `repository.new`, `member.new` | Register a repository or add a member | None |
 | `upgrade.check` | Check for a server upgrade | None |
-| `upgrade.start:idle`, `upgrade.start:now` | Upgrade the server when idle or now | None |
+| `upgrade.start:now`, `upgrade.start:idle` | Upgrade the server now, or after the running attempts finish | None |
 
 The shortcuts for sending a message, closing a dialog, moving in a list, and inserting a payload field don't change.
 

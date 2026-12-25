@@ -52,11 +52,12 @@ On the host, the same store answers to `usine config export <folder>`, `usine co
 
 ```sh
 scripts/usine-api.sh GET /api/upgrade
-scripts/usine-api.sh POST /api/upgrade '{"timing":"idle"}'                      # waits for running attempts and defers every new attempt until the restart (#783); only with an empty queue, a restart is the only cancel
-scripts/usine-api.sh POST /api/upgrade '{"timing":"now","version":"0.4.1-next.271"}'
+scripts/usine-api.sh POST /api/upgrade '{}'                       # now, the default: restarts after a handover of at most 5 minutes, and running attempts resume
+scripts/usine-api.sh POST /api/upgrade '{"version":"0.4.1-next.271"}'
+scripts/usine-api.sh POST /api/upgrade '{"timing":"idle"}'        # waits for running attempts and defers every new attempt until then; DELETE /api/upgrade cancels it
 ```
 
-`idle` stops admitting attempts and installs when the last one ends. The helper on a systemd host rolls back a version whose API does not answer within three minutes, but never a storage migration: take `usine backup <path>` first. `ssh $USINE_SSH journalctl -u usine-upgrade.service -n 50` shows the helper's log, `journalctl -u usine.service --since -10m` the server's.
+No attempt starts after either request. The helper on a systemd host rolls back a version whose API does not answer within three minutes, together with the database copy it took after the old server stopped. A problem that shows later is not rolled back, so before a release that migrates storage, take `usine backup <path>` first. `ssh $USINE_SSH journalctl -u usine-upgrade.service -n 50` shows the helper's log, `journalctl -u usine.service --since -10m` the server's.
 
 ## Transcript queries
 

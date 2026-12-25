@@ -53,7 +53,7 @@ The examples below use `/Users/usine` and `/opt/homebrew`. Replace both with you
      <key>RunAtLoad</key><true/>
      <key>KeepAlive</key><true/>
      <key>ThrottleInterval</key><integer>10</integer>
-     <key>ExitTimeOut</key><integer>300</integer>
+     <key>ExitTimeOut</key><integer>420</integer>
      <key>StandardOutPath</key><string>/Users/usine/factory/.usine/usine.log</string>
      <key>StandardErrorPath</key><string>/Users/usine/factory/.usine/usine.log</string>
      <key>Umask</key><integer>63</integer>
@@ -61,7 +61,7 @@ The examples below use `/Users/usine` and `/opt/homebrew`. Replace both with you
    </plist>
    ```
 
-   Keep `up` in the foreground so launchd tracks the process; `ExitTimeOut` allows up to 300 seconds for shutdown. Because LaunchAgents do not inherit shell startup files, put worker credentials in `~/factory/.env` and include any local harness binaries in `PATH`.
+   Keep `up` in the foreground so launchd tracks the process; `ExitTimeOut` allows 420 seconds for shutdown, which covers the [handover](/guides/upgrade-an-instance/#what-happens-to-running-attempts) of the running attempts. launchd kills usine when this time ends, so raise it before you use `usine stop --wait` or `usine restart --wait`. Because LaunchAgents do not inherit shell startup files, put worker credentials in `~/factory/.env` and include any local harness binaries in `PATH`.
 
 3. Save `~/Library/LaunchAgents/dev.usine-upgrade.plist`:
 
@@ -130,7 +130,7 @@ Set `USINE_ORIGIN` in `~/factory/.env` to the HTTPS URL Tailscale prints, update
 
 Run `usine stop`, `usine up --detach`, and `usine restart` as the owning user from `~/factory`. These commands manage the LaunchAgent via `launchctl` using the `USINE_LAUNCHD_SERVICE` value in `.env`, and launch arguments come from `dev.usine.plist`. To keep the service disabled across future logins, remove `dev.usine.plist` after stopping it.
 
-`usine upgrade --check` and **Instance > Settings** use the same release channels and idle-drain policy as Linux deployments. The helper backs up the runtime database, installs the target version, and restores the prior package and database if installation or readiness fails. See [Upgrade an instance](/guides/upgrade-an-instance/) for backup retention and recovery.
+`usine upgrade --check` and **Instance > Settings** use the same release channels and handover as Linux deployments. The helper backs up the runtime database of the stopped server, installs the target version, and restores the prior package and database if installation or readiness fails. See [Upgrade an instance](/guides/upgrade-an-instance/) for backup retention and recovery.
 
 To customize backup storage or retention, set `USINE_UPGRADE_BACKUP_DIR` and `USINE_UPGRADE_BACKUP_KEEP` in `dev.usine-upgrade.plist`, then reload the helper while no upgrade is active:
 

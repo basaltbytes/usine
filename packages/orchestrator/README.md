@@ -508,11 +508,15 @@ The CI monitor regression test keeps a persisted CI wait open across six simulat
 
 See [Development](../../README.md#development) for temporary storage selection and worker concurrency.
 
-## Idle upgrade waits
+## Upgrade waits and restarts
 
 Run views expose `upgradeWait` while attempt admission defers them, and the desk reports `WaitingForUpgrade` with the requested version. Worker rows show the same upgrade wait while free slots remain available after cancellation. Overview refreshes these fields independently of persisted run changes. After ten minutes with deferred runs, `UpgradeDrainNeed` appears in Needs attention and supports dismissal and undo.
 
-`checkUpgrade` targets the instance and requires `admin`. A supervisor turn needs permission for each check. The server refreshes the available release without asking the engine to drain attempts.
+While a server restarts, `RunView.reconnection` of a running run has the line to show and `active`, which stays true until the engine of the new process resumed the attempt that the earlier one left open. `AttemptView.reattachedLine` has the sentence for an attempt that resumed.
+
+`SupervisorHandover` (`/conversation`) ends the supervisor turns of a stopping server. `finish(limit)` starts no other turn and waits for the running turns and for the actions that members approved. A turn that the stop cut is queued again when the conversations next start, and reads what it already did, so an action that a member approved runs once. A turn that five stops cut fails instead.
+
+`checkUpgrade` targets the instance and requires `admin`. A supervisor turn needs permission for each check. The server refreshes the available release without asking the engine to defer attempts.
 
 `GET /api/upgrade` reports the requested target and explains the waiting phase. `DELETE /api/upgrade` cancels a pending request before installation begins.
 

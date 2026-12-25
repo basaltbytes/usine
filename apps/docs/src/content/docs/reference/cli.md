@@ -128,31 +128,33 @@ Before the first check ends, the line reads `access not checked yet`. When the a
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--timeout` | integer seconds > 0 | `120` | Wait duration before timing out. |
-| `--force` | flag | off | Stop without draining attempts and send `SIGKILL` after timeout. |
+| `--wait` | flag | off | Wait until every running attempt finishes before stopping. |
+| `--timeout` | integer seconds > 0 | `360`, or no limit with `--wait` | Longest wait for the instance to exit. |
 
 ```sh
-usine stop --timeout 300
+usine stop
 ```
 
-Stops new admissions and drains active attempts; a timeout leaves the drain running, while `--force` escalates immediately.
+Starts no other attempt, stops after a [short handover](/guides/upgrade-an-instance/#what-happens-to-running-attempts), and prints how many attempts stay unfinished. The next start resumes them.
+
+If the instance still runs after the timeout, the command sends a second signal, which skips the rest of the handover, and then `SIGKILL`. With `--wait`, the timeout only ends the command, and the instance keeps waiting. To stop such an instance without waiting longer, run `usine stop`.
 
 ### Shutdown
 
-Ctrl+C or `SIGTERM` initiates a drain (bounded by `settings.max_attempt_minutes` when set); a second signal stops immediately so retained attempts can reattach on the next start.
+Ctrl+C or `SIGTERM` starts the same handover. A second signal skips it. `usine stop --wait` waits at most `settings.max_attempt_minutes` for the running attempts when that setting is set.
 
 ## usine restart
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--timeout` | integer seconds > 0 | `120` | Maximum wait for stop and restart operations. |
-| `--force` | flag | off | Interrupt active attempts for reattachment after restart. |
+| `--wait` | flag | off | Wait until every running attempt finishes before the restart. |
+| `--timeout` | integer seconds > 0 | as for `usine stop`, then `120` for the start | Longest wait for the instance to exit, and for the new process to listen or log a line. |
 
 ```sh
 usine restart
 ```
 
-Restarts a running instance while keeping its launch flags, reloading `.env`, and verifying gateway credential variables before stopping. Refuses active attempts unless `--force` is set, and returns once the new process meets the [background start](#background-start) readiness check.
+Restarts a running instance while keeping its launch flags, reloading `.env`, and verifying gateway credential variables before stopping. Stops the instance as `usine stop` does, and returns once the new process meets the [background start](#background-start) readiness check.
 
 ## usine upgrade
 
@@ -161,8 +163,8 @@ Restarts a running instance while keeping its launch flags, reloading `.env`, an
 | `<version>` | registry version, range, or tag | configured channel, or `latest` for unmanaged global installs | Release to install (mutually exclusive with `--channel`). |
 | `--channel` | `latest` or `next` | configured channel, or `latest` for unmanaged global installs | npm channel for this command (mutually exclusive with `<version>`). |
 | `--check` | flag | off | Print current and available versions without changing anything. |
-| `--timeout` | integer seconds > 0 | `120` | Lifecycle wait for local pin upgrades. |
-| `--force` | flag | off | Restart immediately and reattach active attempts. |
+| `--wait` | flag | off | Upgrade only after every running attempt finishes. |
+| `--timeout` | integer seconds > 0 | as for `usine restart` | Longest wait for each stop and start of a local pin upgrade. |
 
 ```sh
 usine upgrade --check
@@ -175,7 +177,7 @@ With a local pin, `--check` shows the channel and its newest release. If the pin
 
 For an unmanaged global installation, `usine upgrade --check` defaults to `latest`. You can check a release, but `usine upgrade` can't install it.
 
-For systemd- or launchd-managed global installations, `usine upgrade` triggers the upgrade helper (draining active attempts by default), which downloads the package, backs up databases, installs, restarts, checks `/api/version` and `/api/ready`, and rolls back on failure; monitor progress in **Instance > Settings** and the helper logs. For instance-local package pins (`create-usine`), `usine upgrade` backs up stores in `.usine/backups/`, updates and commits the pin and lockfile, and restarts if running. Before it installs, it refuses a release whose `@usine/plugin` version a declared plugin doesn't accept, and writes the `overrides` entries of the plugins of the previous major that the release serves through an adapter. See [Upgrade an instance](/guides/upgrade-an-instance/#upgrade-an-instance-that-declares-plugins).
+For systemd- or launchd-managed global installations, `usine upgrade` triggers the upgrade helper, which downloads the package, stops the instance after its handover, backs up databases, installs, restarts, checks `/api/version` and `/api/ready`, and rolls back on failure; monitor progress in **Instance > Settings** and the helper logs. For instance-local package pins (`create-usine`), `usine upgrade` stops the instance, backs up stores in `.usine/backups/`, updates and commits the pin and lockfile, and restarts if running. Before it installs, it refuses a release whose `@usine/plugin` version a declared plugin doesn't accept, and writes the `overrides` entries of the plugins of the previous major that the release serves through an adapter. See [Upgrade an instance](/guides/upgrade-an-instance/#upgrade-an-instance-that-declares-plugins).
 
 ## usine backup
 
