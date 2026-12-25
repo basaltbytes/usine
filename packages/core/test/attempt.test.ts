@@ -16,6 +16,7 @@ import {
   type CapacityRefusals,
   capacityRefusals,
   pendingProviderRetry,
+  describeOutOfMemoryKills,
   shouldAutoRetry,
   totalOutOfMemoryKills,
   windowsOverlap,
@@ -152,6 +153,14 @@ describe("auto-retry law", () => {
     expect(shouldAutoRetry({ failure: agent, earlier: [], maxAutoAttempts: n(3) })).toBe(false);
   });
 
+  it("retries a session that left its branch unpushed once in a run", () => {
+    const unpushed = InfraFailure.make({ message: "unpushed", cause: "", branchUnpushed: true });
+    const retries = (earlier: ReadonlyArray<ReturnType<typeof failed>>) =>
+      shouldAutoRetry({ failure: unpushed, earlier, maxAutoAttempts: n(3) });
+    expect(retries([failed(infra)])).toBe(true);
+    expect(retries([failed(unpushed)])).toBe(false);
+  });
+
   it("always retries a capacity refusal, and doesn't count refusals toward the cap", () => {
     const refusals = Array.from({ length: 10 }, () => failed(capacity));
     expect(shouldAutoRetry({ failure: capacity, earlier: refusals, maxAutoAttempts: n(3) })).toBe(
@@ -173,6 +182,23 @@ describe("auto-retry law", () => {
       }),
     ).toBe(true);
   });
+});
+
+it("describes several memory kills, also when the kernel log named no process", () => {
+  const describeKills = (commands: ReadonlyArray<string>) =>
+    describeOutOfMemoryKills(
+      OutOfMemoryKills.make({
+        kills: 3,
+        memoryMib: ContainerMemoryMib.make(512),
+        processes: commands.map((command, pid) =>
+          MemoryKilledProcess.make({ command, pid: pid + 1 }),
+        ),
+      }),
+    );
+  expect(describeKills(["node", "chromium", "node"])).toBe(
+    "3 processes were killed for memory (node, chromium, limit 512 MiB).",
+  );
+  expect(describeKills([])).toBe("3 processes were killed for memory (limit 512 MiB).");
 });
 
 describe("provider retry deadline", () => {

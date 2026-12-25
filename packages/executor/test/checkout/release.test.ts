@@ -1,18 +1,20 @@
 // @module-tag git
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
-import { InfraFailure } from "@usine/core/attempt/failure";
+import { InfraFailure, isAutoRetryableFailure } from "@usine/core/attempt/failure";
 import { StubStorage } from "@usine/durable/testing";
 import { Cause, Effect, Exit, Option } from "effect";
 import { CheckoutRequest, ExecutorOperationError } from "../../src/executor.ts";
 import {
   ATTEMPT_ID,
   childFinished,
+  completesOnBranch,
   completesWithWork,
   expectPath,
   failingResultWrite,
   fails,
   failsWithWork,
+  git,
   inProcess,
   observe,
   originRef,
@@ -20,6 +22,7 @@ import {
   recordingSink,
   refusePushes,
   request,
+  requestFor,
   withStand,
 } from "./support.ts";
 
@@ -78,6 +81,47 @@ describe("checkout lifecycle", () => {
             }),
           ),
         ),
+    );
+
+    it.live("fails and salvages a success whose branch isn't on origin, and the retry has it", () =>
+      withStand((stand) =>
+        Effect.gen(function* () {
+          const checkout = CheckoutRequest.make({ ...request, requiresCi: true });
+          const parent = completesOnBranch("issue-42");
+          const salvage = yield* inProcess(stand, { parent }, ({ lifecycle, placeFor }) =>
+            Effect.gen(function* () {
+              const { salvaged, sink } = recordingSink();
+              const prepared = yield* lifecycle.prepare(
+                checkout,
+                Effect.succeed(placeFor(checkout)),
+              );
+              const failure = yield* Effect.flip(prepared.launch(sink));
+              assert.strictEqual(
+                failure.message,
+                "The agent session ended without pushing its branch.",
+              );
+              assert.isTrue(isAutoRetryableFailure(failure));
+              const [recorded] = salvaged;
+              assert(recorded?._tag === "Pushed");
+              return recorded;
+            }),
+          );
+          const pushed = yield* originRef(stand, salvage.ref);
+          assert.deepStrictEqual(pushed, Option.some<string>(salvage.commit));
+          const retry = CheckoutRequest.make({ ...requestFor(2), resume: Option.some(salvage) });
+          yield* inProcess(stand, {}, ({ lifecycle, placeFor }) =>
+            Effect.gen(function* () {
+              const { workspace } = yield* lifecycle.prepare(
+                retry,
+                Effect.succeed(placeFor(retry)),
+              );
+              const head = yield* git(["rev-parse", "HEAD"], workspace.worktree);
+              assert.strictEqual(head.trim(), salvage.commit);
+              yield* expectPath(`${workspace.worktree}/work.txt`, true);
+            }),
+          );
+        }),
+      ),
     );
 
     it.live(

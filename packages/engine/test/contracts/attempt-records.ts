@@ -265,6 +265,55 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
         ),
     );
     it.live(
+      "retries a session that left its branch unpushed once and names a recorded memory kill",
+      () =>
+        withPersistence(
+          adapter,
+          Effect.gen(function* () {
+            const store = yield* RunStore;
+            const runId = RunId.make("unpushed-branch");
+            yield* store.recordAndClaim(lifecycleSubmission, runId);
+            const message = "The agent session ended without pushing its branch.";
+            /** Runs an Attempt that records `kills`, if any, and leaves its branch unpushed. */
+            const attempt = Effect.fnUntraced(function* (kills?: ContainerOutOfMemoryKills) {
+              const started = yield* store.beginAttempt(
+                runId,
+                WorkerName.make("local"),
+                "local",
+                Option.none(),
+              );
+              assert(started._tag === "AttemptStarted");
+              const { attempt } = started.execution;
+              if (kills !== undefined) yield* store.recordOutOfMemory(attempt.id, kills);
+              const decision = yield* store.finishAttempt(
+                attempt,
+                Result.fail(InfraFailure.make({ message, cause: "", branchUnpushed: true })),
+                "UnlessUnmatched",
+                noGreenLabels,
+              );
+              const recorded = (yield* store.snapshot(runId)).attempts.at(-1)?.outcome;
+              assert(recorded !== undefined && Option.isSome(recorded));
+              assert(recorded.value._tag === "Failed");
+              assert(recorded.value.failure._tag === "InfraFailure");
+              return { decision: decision._tag, message: recorded.value.failure.message };
+            });
+            const killed = ContainerOutOfMemoryKills.make({
+              container: ContainerId.make("a".repeat(64)),
+              kills: 1,
+              processes: [MemoryKilledProcess.make({ command: "chromium", pid: 1234 })],
+              memoryMib: ContainerMemoryMib.make(6940),
+            });
+            const first = yield* attempt(killed);
+            assert.deepStrictEqual(first, {
+              decision: "RetryAttempt",
+              message: `${message} A process was killed for memory (chromium, limit 6,940 MiB).`,
+            });
+            const second = yield* attempt();
+            assert.deepStrictEqual(second, { decision: "RunFailed", message });
+          }),
+        ),
+    );
+    it.live(
       "adds up the processes the kernel killed in each of an Attempt's containers, on that Attempt",
       () =>
         withPersistence(

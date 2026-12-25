@@ -11,6 +11,7 @@ import {
   InfraFailure,
   RunawayFailure,
 } from "@usine/core/attempt/failure";
+import { describeUnverifiedHandoff, unpushedBranchFailure } from "@usine/core/ci";
 import type { AttemptRecovery, RecoverySink } from "@usine/core/attempt/salvage";
 import type { GatewayCredentialKind, MachineId } from "@usine/core/worker";
 import type { AttemptWindowsRead, Harvest, HarvestSpec } from "@usine/core/step/harvest";
@@ -415,6 +416,21 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
         return yield* harvested.failure;
       }
       const result = harvested.success;
+      const { unverifiedHandoff } = result.result;
+      const unpushed = Option.flatMap(unverifiedHandoff, (reason) =>
+        unpushedBranchFailure(reason, spec.payload),
+      );
+      if (Option.isSome(unpushed)) {
+        yield* Effect.logWarning(
+          "The Attempt's session ended as a success without its branch on origin; the Attempt fails and its checkout is salvaged",
+          {
+            attemptId,
+            worker: prepared.worker,
+            detail: Option.getOrUndefined(Option.map(unverifiedHandoff, describeUnverifiedHandoff)),
+          },
+        );
+        return yield* protectIssues(unpushed.value);
+      }
       yield* Effect.logInfo("The Attempt's parent task finished", {
         attemptId,
         facts: result.result.facts.length,

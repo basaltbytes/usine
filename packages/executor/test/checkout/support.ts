@@ -566,6 +566,20 @@ export const childFinished = (passed: boolean) =>
 export const completesWithWork: StubParent = (context) =>
   writeWork(context.request.cwd).pipe(Effect.andThen(completes(context)));
 
+/** A parent that commits its work on the new branch `branch`, then completes without a push. */
+export const completesOnBranch =
+  (branch: string): StubParent =>
+  (context) => {
+    const { cwd } = context.request;
+    return git(["switch", "-c", branch], cwd).pipe(
+      Effect.andThen(writeWork(cwd)),
+      Effect.andThen(git(["add", "--all"], cwd)),
+      Effect.andThen(commit(cwd, "work")),
+      Effect.andThen(completes(context)),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+    );
+  };
+
 /** A stub runtime that fails to record a harvested result, so the report stays unharvested. */
 export const failingResultWrite = (stub: Layer.Layer<AttemptRuntime>) =>
   Layer.effect(

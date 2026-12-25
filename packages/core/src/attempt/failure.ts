@@ -44,6 +44,11 @@ export class InfraFailure extends Schema.TaggedError<
    * would repeat finished work and only the operator can retry. Absent for any other failure.
    */
   agentFinished: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * Set if the agent's session ended as a success without its branch on origin. The engine retries
+   * such a failure once in a run. Absent for any other failure.
+   */
+  branchUnpushed: Schema.optionalKey(Schema.Literal(true)),
 }) {}
 
 /** A programmer defect caught at the durable execution boundary; not retried automatically. */
@@ -182,6 +187,12 @@ export const isAutoRetryableFailure = (failure: AttemptFailure): boolean =>
     Option.isNone(failure.reportedIssues) &&
     failure.agentFinished !== true);
 
+/** Returns whether the agent's session ended as a success without its branch on origin. */
+export const isBranchUnpushed = (
+  failure: AttemptFailure,
+): failure is InfraFailure & { readonly branchUnpushed: true } =>
+  failure._tag === "InfraFailure" && failure.branchUnpushed === true;
+
 /** A new attempt could open the reported issues a second time. */
 export const failureAfterIssues = Effect.fn("Attempt.failureAfterIssues")(function* (
   attemptId: AttemptId,
@@ -208,6 +219,7 @@ export const failureAfterIssues = Effect.fn("Attempt.failureAfterIssues")(functi
         cause: failure.cause,
         reportedIssues: Option.some(issues),
         ...(failure.agentFinished === true && { agentFinished: true }),
+        ...(failure.branchUnpushed === true && { branchUnpushed: true }),
       })
     : AgentFailure.make({ message });
 });
