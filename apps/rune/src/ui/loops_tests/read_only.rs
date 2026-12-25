@@ -406,6 +406,41 @@ fn open_yaml(rt: &mut Runtime<AppState>) {
     click_key(rt, "drawer-yaml-editor");
 }
 
+/// Returns the text that a member copies from the **YAML** tab.
+fn copied_yaml(rt: &mut Runtime<AppState>) -> Option<String> {
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    click_key(rt, "drawer-yaml-editor");
+    command_key(rt, 'a');
+    refresh(rt);
+    command_key(rt, 'c');
+    refresh(rt);
+    clipboard.text().map(|text| text.to_string())
+}
+
+/// Returns the reply to a save of the open loop's form and of the lanes, which failed.
+fn form_saved(revision: u64) -> BackendEvent {
+    let result = |id: String, key, status| EntitySaveResult { id, key, status };
+    BackendEvent::FlowSaveFinished {
+        project: "core".into(),
+        results: vec![
+            result(
+                format!("loop:{ID}"),
+                ConfigurationEntityKey::new("loop", ID),
+                EntitySaveStatus::Saved { revision },
+            ),
+            result(
+                "lanes".into(),
+                ConfigurationEntityKey::new("project", "core"),
+                EntitySaveStatus::Failed {
+                    message: "service unavailable".into(),
+                },
+            ),
+        ],
+        summary: "Saved 1 of 2 changes.".into(),
+    }
+}
+
 fn yaml_tab(rt: &Runtime<AppState>) -> &str {
     &rt.state.loops_ui.shown_yaml().text
 }
@@ -531,6 +566,50 @@ fn an_undone_edit_is_no_edit_of_a_viewer() {
     }
 }
 
+/// Catches an edit that is lost without a question, and one that was undone but has to be discarded,
+/// when it has more steps than the undo history of the editor keeps.
+#[test]
+fn a_long_edit_is_told_from_an_undone_one() {
+    for undone in [false, true] {
+        let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+        let old = implement(&rt);
+        let review = stored_entity("loop", REVIEW, &rt.state.loops_ui.stored_loops[REVIEW].0);
+        let edited = format!("{}Add tests.", old.text);
+        open_yaml(&mut rt);
+        command_key(&mut rt, 'a');
+        rt.paste(&edited);
+        for _ in 0..127 {
+            rt.paste("x");
+        }
+        command_key(&mut rt, 'a');
+        rt.paste(if undone { &old.text } else { &edited });
+        refresh(&mut rt);
+
+        let entity = if undone {
+            next_revision(&rt, "Allow a retry.")
+        } else {
+            old
+        };
+        let denial = BackendEvent::FlowProjectLoaded {
+            project: "core".into(),
+            error: None,
+            head_number: entity.number,
+            project_entity: Some(denied(&rt)),
+            loop_entities: vec![entity.clone(), review],
+        };
+        apply(&mut rt, denial);
+        let shown = if undone { entity.text } else { edited };
+        assert_eq!(copied_yaml(&mut rt), Some(shown), "{undone}");
+
+        rt.update(|s, tx| assert!(s.run_command("loop.open:core/review", tx)));
+        refresh(&mut rt);
+        let asks = rt.find("leave-guard-discard-btn").is_some();
+        assert_eq!(asks, !undone, "{undone}");
+        let open = if undone { REVIEW } else { ID };
+        assert_eq!(rt.state.loops_ui.drawer_loop.as_deref(), Some(open));
+    }
+}
+
 /// Catches a new revision that a viewer has to discard as an edit of their own, also when the read
 /// that delivers it changes what the member can do.
 #[test]
@@ -624,6 +703,116 @@ fn losing_access_on_a_reload_shows_the_current_yaml() {
     }
 }
 
+/// Catches **Reload lanes** that ends the access of a member and shows them an older loop than the
+/// app read before the answer to their form save.
+#[test]
+fn losing_access_after_a_form_save_shows_the_last_read_of_the_loop() {
+    for fails in [false, true] {
+        // The last read can be newer than the save.
+        for reads in [1, 2] {
+            let case = format!("{fails}, {reads}");
+            let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+            click_key(&mut rt, "drawer-trig-without-rm-blocked");
+            click_key(&mut rt, "loops-save-btn");
+            let allowed = project_entity(&rt.state);
+            let saved = implement(&rt).number + 1;
+            for prompt in &["Implement the issue.", "Add tests."][..reads] {
+                let entity = next_revision(&rt, prompt);
+                read(&mut rt, Some(allowed.clone()), entity);
+            }
+            let last = implement(&rt);
+            apply(&mut rt, form_saved(saved));
+
+            let ended = if fails {
+                reload_failure("core", "project", "core")
+            } else {
+                BackendEvent::FlowEntityReloaded {
+                    project: "core".into(),
+                    entity: denied(&rt),
+                }
+            };
+            apply(&mut rt, ended);
+            let (flow, ..) = rt.state.loops_ui.effective_loop_pair(ID).unwrap();
+            assert_eq!(Some(flow.body.as_str()), last.value["body"].as_str());
+            click_key(&mut rt, "drawer-mode-seg/segment1");
+            refresh(&mut rt);
+            assert_eq!(copied_yaml(&mut rt), Some(last.text), "{case}");
+            assert!(!rt.state.loops_ui.has_unsaved_changes(), "{case}");
+
+            let next = next_revision(&rt, "Run lint.");
+            let refused = denied(&rt);
+            read(&mut rt, Some(refused), next.clone());
+            assert_eq!(copied_yaml(&mut rt), Some(next.text), "{case}");
+        }
+    }
+}
+
+/// Catches the read that is kept for a viewer when it changes the form, the YAML, or the next save of
+/// a member who can still edit.
+#[test]
+fn a_form_save_leaves_an_editor_the_loop_that_they_saved() {
+    let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+    let old = implement(&rt);
+    let allowed = project_entity(&rt.state);
+    click_key(&mut rt, "drawer-trig-without-rm-blocked");
+    let (saved, ..) = rt.state.loops_ui.effective_loop_pair(ID).unwrap();
+    for prompt in ["Implement the issue.", "Add tests."] {
+        let entity = next_revision(&rt, prompt);
+        read(&mut rt, Some(allowed.clone()), entity);
+    }
+    apply(&mut rt, form_saved(old.number + 1));
+    let (shown, ..) = rt.state.loops_ui.effective_loop_pair(ID).unwrap();
+    assert_eq!(shown.body, saved.body);
+
+    open_yaml(&mut rt);
+    assert!(!rt.state.loops_ui.has_unsaved_changes());
+    rt.paste("# Mine");
+    refresh(&mut rt);
+    let edited = yaml_tab(&rt).to_owned();
+    let save = save_yaml(&mut rt, &mut rx);
+    assert_eq!(save, Some((old.number + 1, old.text, edited)));
+}
+
+/// Catches YAML from before the last read or the last save of the YAML, for a member who saved twice
+/// before a reload of the project ended their access.
+#[test]
+fn losing_access_after_a_second_save_shows_the_latest_yaml() {
+    for saves_yaml in [false, true] {
+        let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+        let allowed = project_entity(&rt.state);
+        click_key(&mut rt, "drawer-trig-without-rm-blocked");
+        let last = next_revision(&rt, "Implement the issue.");
+        read(&mut rt, Some(allowed), last.clone());
+        apply(&mut rt, form_saved(last.number));
+
+        let second = last.number + 1;
+        let latest = if saves_yaml {
+            let text = format!("{}Add tests.", last.text);
+            let saved = BackendEvent::LoopTextSaved {
+                project: "core".into(),
+                name: ID.into(),
+                revision: second,
+                text: text.clone(),
+            };
+            apply(&mut rt, saved);
+            text
+        } else {
+            click_key(&mut rt, "drawer-stream-pr");
+            assert!(rt.state.loops_ui.drafts.loops.contains_key(ID));
+            apply(&mut rt, form_saved(second));
+            last.text
+        };
+        let (saved, ..) = rt.state.loops_ui.effective_loop_pair(ID).unwrap();
+        apply(&mut rt, reload_failure("core", "project", "core"));
+        let (shown, ..) = rt.state.loops_ui.effective_loop_pair(ID).unwrap();
+        assert_eq!(shown.stream, saved.stream, "{saves_yaml}");
+        click_key(&mut rt, "drawer-mode-seg/segment1");
+        refresh(&mut rt);
+        assert_eq!(copied_yaml(&mut rt), Some(latest), "{saves_yaml}");
+        assert!(!rt.state.loops_ui.has_unsaved_changes(), "{saves_yaml}");
+    }
+}
+
 /// Catches the answer to a form save that brings back the YAML from before the save, at once or when
 /// the drawer opens again, for a member who lost access meanwhile.
 #[test]
@@ -631,21 +820,11 @@ fn a_form_save_that_ends_after_access_leaves_no_yaml_edit() {
     let (mut rt, _rx) = build_loops_runtime("loops-drawer");
     click_key(&mut rt, "drawer-trig-without-rm-blocked");
     click_key(&mut rt, "loops-save-btn");
+    let allowed = project_entity(&rt.state);
     let denied = denied(&rt);
     let saved = next_revision(&rt, "Implement the issue.");
     read(&mut rt, Some(denied.clone()), saved.clone());
-    let finished = BackendEvent::FlowSaveFinished {
-        project: "core".into(),
-        results: vec![EntitySaveResult {
-            id: format!("loop:{ID}"),
-            key: ConfigurationEntityKey::new("loop", ID),
-            status: EntitySaveStatus::Saved {
-                revision: saved.number,
-            },
-        }],
-        summary: "Saved 1 change.".into(),
-    };
-    apply(&mut rt, finished);
+    apply(&mut rt, form_saved(saved.number));
     click_key(&mut rt, "drawer-mode-seg/segment1");
     refresh(&mut rt);
     assert_eq!(yaml_tab(&rt), saved.text);
@@ -659,6 +838,16 @@ fn a_form_save_that_ends_after_access_leaves_no_yaml_edit() {
     click_key(&mut rt, "drawer-mode-seg/segment1");
     refresh(&mut rt);
     assert_eq!(yaml_tab(&rt), saved.text);
+
+    // The access can come back without a read of the loop.
+    let reload = |entity| BackendEvent::FlowEntityReloaded {
+        project: "core".into(),
+        entity,
+    };
+    apply(&mut rt, reload(allowed));
+    assert_eq!(yaml_tab(&rt), saved.text);
+    assert!(!rt.state.loops_ui.has_unsaved_changes());
+    apply(&mut rt, reload(denied.clone()));
 
     let next = next_revision(&rt, "Add tests.");
     read(&mut rt, Some(denied), next.clone());

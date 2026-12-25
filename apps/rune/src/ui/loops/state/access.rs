@@ -35,7 +35,7 @@ impl LoopsUiState {
     /// Returns whether the **YAML** tab shows the loop's current YAML instead of the editor's text.
     /// A member who can only read sees the editor's text only when it holds an edit of theirs.
     pub(in crate::ui::loops) fn shows_viewed_yaml(&self) -> bool {
-        !self.can_edit() && !holds_edit(&self.yaml_edit)
+        !self.can_edit() && self.yaml_edit.text == self.loaded_yaml
     }
 
     /// Returns the text that the **YAML** tab shows.
@@ -68,16 +68,6 @@ impl LoopsUiState {
             self.viewed_yaml = TextEdit::new(text.to_owned());
         }
         self.sync_untouched_yaml();
-    }
-
-    /// Returns whether a member who can only read has the loop at `revision` or later. The reply to a
-    /// form save has the YAML from before the save, so it doesn't replace that read.
-    pub(super) fn viewer_has_read(&self, loop_id: &str, revision: u64) -> bool {
-        !self.can_edit()
-            && self
-                .stored_loops
-                .get(loop_id)
-                .is_some_and(|(stored, _)| stored.number >= revision)
     }
 
     /// Moves YAML that the member never typed in to the loop's current revision.
@@ -123,13 +113,4 @@ impl LoopsUiState {
 /// [`LoopsUiState::sync_yaml_buffer`] marks text that it replaces with the same text.
 pub(in crate::ui::loops) fn is_touched(edit: &TextEdit) -> bool {
     edit.history_len() != (0, 0) || !edit.is_pristine()
-}
-
-/// Returns whether the text differs from the one that the undo history of `edit` started from.
-fn holds_edit(edit: &TextEdit) -> bool {
-    let mut first = edit.clone();
-    for _ in 0..first.history_len().0 {
-        first.undo();
-    }
-    first.text != edit.text
 }

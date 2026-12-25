@@ -42,8 +42,16 @@ impl LoopsUiState {
 
     /// Returns the current YAML of the drawer's loop.
     pub(super) fn drawer_yaml(&self) -> Option<&str> {
-        let (_, text) = self.yaml_base(self.drawer_loop.as_deref()?)?;
-        Some(text)
+        let id = self.drawer_loop.as_deref()?;
+        let (_, text) = self.yaml_base(id)?;
+        let read = self.replaced_yaml(id).filter(|_| !self.can_edit());
+        Some(read.unwrap_or(text))
+    }
+
+    /// Starts editing `text`, without an edit.
+    fn load_yaml(&mut self, text: String) {
+        self.yaml_edit = TextEdit::new(text.clone());
+        self.loaded_yaml = text;
     }
 
     /// Replaces the drawer's YAML with the loop's, and leaves the form as it is. The same text still
@@ -52,11 +60,12 @@ impl LoopsUiState {
         let Some((_, text)) = self.yaml_base(loop_id) else {
             return;
         };
-        let mut yaml = TextEdit::new(text.to_owned());
-        if yaml.text == self.yaml_edit.text && is_touched(&self.yaml_edit) {
-            yaml.mark_edited();
+        let text = text.to_owned();
+        let undone = self.yaml_edit.text == text && is_touched(&self.yaml_edit);
+        self.load_yaml(text);
+        if undone {
+            self.yaml_edit.mark_edited();
         }
-        self.yaml_edit = yaml;
     }
 
     pub fn handle_loop_text_saved(
@@ -98,7 +107,7 @@ impl LoopsUiState {
             && entity.number >= *revision
         {
             if self.drawer_loop.as_ref() == Some(id) && self.yaml_edit.text == *text {
-                self.yaml_edit = TextEdit::new(entity.text.clone());
+                self.load_yaml(entity.text.clone());
             }
             self.saved_yaml.remove(id);
             if !self.drafts.loops.contains_key(id) {
