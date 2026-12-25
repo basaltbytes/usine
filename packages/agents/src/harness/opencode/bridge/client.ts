@@ -128,13 +128,14 @@ export interface BridgeClient {
     directory: string,
   ) => Effect.Effect<BridgeAnswer, SessionOperationError>;
   /**
-   * Sends `message` to OpenCode over the socket of the client's MCP server `server`. The bridge
-   * drops it while the socket is closed. Fails when the bridge's input is closed or its output
+   * Sends `message` to OpenCode over socket `socket` of the client's MCP server `server`. The bridge
+   * drops it when that socket is closed. Fails when the bridge's input is closed or its output
    * failed, and with `BridgeLineTooLong`, without writing it, when its line is longer than
    * `MAX_PROTOCOL_LINE_BYTES`.
    */
   readonly sendMcp: (
     server: string,
+    socket: number,
     message: McpMessage,
   ) => Effect.Effect<void, SessionOperationError | BridgeLineTooLong>;
   /**
@@ -328,10 +329,11 @@ export const bridgeClient = Effect.fn("OpenCodeBridge.client")(function* (stream
     },
   );
 
-  const sendMcp: BridgeClient["sendMcp"] = (server, message) =>
+  const sendMcp: BridgeClient["sendMcp"] = (server, socket, message) =>
     Effect.gen(function* () {
       const bytes = yield* encodeLine("stream", `a message of the MCP server ${server}`, {
         mcp: server,
+        socket,
         message,
       });
       // The bridge drops a longer line without an answer, so OpenCode would wait for it forever.

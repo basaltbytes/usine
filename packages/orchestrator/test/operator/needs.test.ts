@@ -500,6 +500,16 @@ describe("needNotice", () => {
     );
   });
 
+  it("refuses to dismiss a supervisor permission request, and lets a failed run be dismissed", () => {
+    const needs = complete(everyKind());
+    const dismissal = (tag: KnownNeedView["_tag"]) =>
+      needs.find((need) => need._tag === tag)?.can.dismissNeed;
+    const request = dismissal("PermissionRequestNeed");
+    assert(request?.allowed === false);
+    assert.strictEqual(request.reason.message, "Answer the request to remove it.");
+    assert.deepStrictEqual(dismissal("RunFailureNeed"), allowed);
+  });
+
   it("opens the fix of an access problem and the repairs of a source failure that open an address, after the buttons of the core's operations", () => {
     const needs = complete(everyKind());
     const actions = (tag: KnownNeedView["_tag"]) =>

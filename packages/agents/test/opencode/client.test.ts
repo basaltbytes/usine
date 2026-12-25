@@ -52,30 +52,31 @@ describe("OpenCode bridge client", () => {
       const connectLine = yield* bridge.sent;
       assert.deepStrictEqual(connectLine, { id: 1, mcp: "usine", directory: "/work" });
       for (const line of [
-        { mcp: "usine", message: { jsonrpc: "2.0", id: 0, method: "initialize" } },
+        { mcp: "usine", socket: 1, message: { jsonrpc: "2.0", id: 0, method: "initialize" } },
         { event: { type: "between", data: {} } },
         { id: 1, status: 101, body: null },
-        { mcp: "usine", closed: "code 1011" },
+        { mcp: "usine", socket: 1, closed: "code 1011" },
       ])
         yield* bridge.emit(line);
       const connected = yield* Fiber.join(connect);
       assert.deepStrictEqual(connected, { id: 1, status: 101, body: null });
       const relayed = yield* bridge.client.mcp.pipe(Stream.take(2), Stream.runCollect);
       assert.deepStrictEqual(Array.from(relayed), [
-        { mcp: "usine", message: { jsonrpc: "2.0", id: 0, method: "initialize" } },
-        { mcp: "usine", closed: "code 1011" },
+        { mcp: "usine", socket: 1, message: { jsonrpc: "2.0", id: 0, method: "initialize" } },
+        { mcp: "usine", socket: 1, closed: "code 1011" },
       ]);
       const events = yield* bridge.client.events.pipe(Stream.take(1), Stream.runCollect);
       assert.deepStrictEqual(Array.from(events), [{ type: "between", data: {} }]);
-      yield* bridge.client.sendMcp("usine", { jsonrpc: "2.0", id: 0, result: {} });
+      yield* bridge.client.sendMcp("usine", 1, { jsonrpc: "2.0", id: 0, result: {} });
       const messageLine = yield* bridge.sent;
       assert.deepStrictEqual(messageLine, {
         mcp: "usine",
+        socket: 1,
         message: { jsonrpc: "2.0", id: 0, result: {} },
       });
       yield* bridge.client.close;
       const refused = yield* bridge.client
-        .sendMcp("usine", { jsonrpc: "2.0", method: "ping" })
+        .sendMcp("usine", 1, { jsonrpc: "2.0", method: "ping" })
         .pipe(Effect.flip);
       assert.strictEqual(refused.message, "The OpenCode bridge is closing");
     }).pipe(Effect.scoped),

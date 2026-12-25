@@ -403,6 +403,7 @@
       "port": "process:1/stdout",
       "payload": {
         "mcp": "usine",
+        "socket": 1,
         "message": {
           "method": "initialize",
           "params": {
@@ -420,6 +421,7 @@
       "port": "process:1/stdin",
       "payload": {
         "mcp": "usine",
+        "socket": 1,
         "message": {
           "jsonrpc": "2.0",
           "id": 0,
@@ -436,6 +438,7 @@
       "port": "process:1/stdout",
       "payload": {
         "mcp": "usine",
+        "socket": 1,
         "message": { "jsonrpc": "2.0", "method": "notifications/initialized" }
       }
     },
@@ -444,6 +447,7 @@
       "port": "process:1/stdout",
       "payload": {
         "mcp": "usine",
+        "socket": 1,
         "message": { "method": "tools/list", "jsonrpc": "2.0", "id": 1 }
       }
     },
@@ -452,6 +456,7 @@
       "port": "process:1/stdin",
       "payload": {
         "mcp": "usine",
+        "socket": 1,
         "message": {
           "jsonrpc": "2.0",
           "id": 1,
@@ -477,6 +482,7 @@
       "port": "process:1/stdin",
       "payload": {
         "mcp": "usine",
+        "socket": 1,
         "message": { "jsonrpc": "2.0", "id": "usine-ping-1", "method": "ping" }
       }
     },
@@ -485,6 +491,7 @@
       "port": "process:1/stdout",
       "payload": {
         "mcp": "usine",
+        "socket": 1,
         "message": { "result": {}, "jsonrpc": "2.0", "id": "usine-ping-1" }
       }
     },
@@ -768,6 +775,7 @@
       "port": "process:1/stdout",
       "payload": {
         "mcp": "usine",
+        "socket": 1,
         "message": {
           "method": "tools/call",
           "params": {
@@ -805,6 +813,7 @@
       "port": "process:1/stdin",
       "payload": {
         "mcp": "usine",
+        "socket": 1,
         "message": {
           "jsonrpc": "2.0",
           "id": 2,
@@ -1075,6 +1084,7 @@
       "port": "process:1/stdout",
       "payload": {
         "mcp": "usine",
+        "socket": 1,
         "message": {
           "method": "tools/call",
           "params": {
@@ -1095,6 +1105,7 @@
       "port": "process:1/stdin",
       "payload": {
         "mcp": "usine",
+        "socket": 1,
         "message": {
           "jsonrpc": "2.0",
           "id": 3,

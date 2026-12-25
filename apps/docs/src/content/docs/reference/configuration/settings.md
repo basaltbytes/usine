@@ -139,6 +139,8 @@ Instances running the supervisor sandbox require `docker` or `podman` on `PATH` 
 
 usine prepares the sandbox image only when you set `settings.supervisor`, either at startup or while usine is running. It uses the release's cached worker image (`ghcr.io/basaltbytes/usine-worker`) when available. Otherwise, it pulls the image in the background and retries every minute on failure. Set `settings.supervisor_image_pull_timeout_minutes` to limit each pull. Clearing `settings.supervisor` cancels an active pull and stops retries.
 
+Each running turn in the sandbox can use up to [`supervisor_limits.memory_mib`](#host-limits) of the host's memory (1 GiB by default), on top of the memory that the orchestrator uses. Turns of different conversations run at the same time without a limit, so size the host for the number of conversations that you expect to run at once.
+
 Before reporting `ready`, usine verifies container limits, relay connectivity, and home persistence.
 
 ### Host limits

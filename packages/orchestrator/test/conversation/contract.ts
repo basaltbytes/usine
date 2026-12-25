@@ -37,6 +37,7 @@ import {
   MemberPost,
   MessageBody,
   MessageSequence,
+  posted,
   Reply,
   startTurn,
   succeedTurn,
@@ -562,6 +563,18 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           );
           const none = yield* store.events(conversation.id, EventSequence.make(3), 10);
           assert.deepStrictEqual(none, []);
+        }),
+      ),
+    );
+
+    it.effect("refuses events of an unknown conversation with a store error", () =>
+      withStore((store) =>
+        Effect.gen(function* () {
+          const post = postTo(conversationOf("absent", 1), "t1", 1, "first");
+          const { turn } = posted(post, MessageSequence.make(1));
+          const refused = yield* store.append(turn, [text("lost")]).pipe(Effect.flip);
+          assert.strictEqual(refused._tag, "ConversationStoreError");
+          assert.strictEqual(refused.operation, "append turn events");
         }),
       ),
     );

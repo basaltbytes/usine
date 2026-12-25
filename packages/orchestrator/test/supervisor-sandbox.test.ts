@@ -27,7 +27,11 @@ import {
   supervisorSourcesLayer,
 } from "../src/supervisor-sandbox.ts";
 import { RepositoryName } from "@usine/core/repository";
-import { GitHubIdentity, RepositoryUnreachableError } from "@usine/github/identity";
+import {
+  GitHubIdentity,
+  RepositoryToken,
+  RepositoryUnreachableError,
+} from "@usine/github/identity";
 import {
   accessReport,
   fixedGitHubAccess,
@@ -38,7 +42,7 @@ import {
 import { TestClock } from "effect/testing";
 import { assert, describe, it } from "@effect/vitest";
 import { type SupervisorPlacementService, SupervisorUnavailable } from "@usine/agents/supervisor";
-import { Effect, Logger, Option, Schedule } from "effect";
+import { DateTime, Effect, Logger, Option, Redacted, Schedule } from "effect";
 import { reportSupervisorAvailability } from "../src/supervisor-sandbox.ts";
 import { accessProblemText } from "../src/github-access/explanation.ts";
 import { instanceModelRoute } from "../src/model-route.ts";
@@ -314,37 +318,66 @@ describe("the supervisor's source", () => {
   const repository = RepositoryName.make("Humans-Connexion/OSports_Odoo");
   const today = 'The GitHub App installation has no access to "Humans-Connexion/OSports_Odoo"';
 
-  /** Prepares the source of `repository` for a turn, with an App that can't read it. */
-  const prepare = (access: Layer.Layer<never>) =>
+  /** Builds the source trees over an App that answers with `repositoryToken`. */
+  const sourcesWith = (
+    repositoryToken: GitHubIdentity["Service"]["repositoryToken"],
+    access: Layer.Layer<never>,
+  ) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const folder = yield* fs.makeTempDirectoryScoped();
-      const directory = InstanceDirectory.make(folder);
       const sources = yield* Layer.build(
-        supervisorSourcesLayer(directory).pipe(
-          Layer.provide(
-            Layer.mock(GitHubIdentity)({
-              kind: "app",
-              repositoryToken: (requested) =>
-                Effect.fail(
-                  RepositoryUnreachableError.make({
-                    repository: requested,
-                    reason: "not-installed",
-                    message: today,
-                  }),
-                ),
-            }),
-          ),
+        supervisorSourcesLayer(InstanceDirectory.make(folder)).pipe(
+          Layer.provide(Layer.mock(GitHubIdentity)({ kind: "app", repositoryToken })),
           Layer.provide(access),
           Layer.provide(
-            spawning((command) => (command === "git" ? { stdout: "", exitCode: 0 } : undefined)),
+            spawning((_command, args) => ({
+              stdout: args.includes("rev-parse") ? "0123456789abcdef0123456789abcdef01234567" : "",
+              exitCode: 0,
+            })),
           ),
         ),
       );
-      return yield* Context.get(sources, SupervisorSourceTrees)
-        .prepare([repository])
-        .pipe(Effect.flip);
+      return Context.get(sources, SupervisorSourceTrees);
+    });
+
+  /** Prepares the source of `repository` for a turn, with an App that can't read it. */
+  const prepare = (access: Layer.Layer<never>) =>
+    Effect.gen(function* () {
+      const sources = yield* sourcesWith(
+        (requested) =>
+          Effect.fail(
+            RepositoryUnreachableError.make({
+              repository: requested,
+              reason: "not-installed",
+              message: today,
+            }),
+          ),
+        access,
+      );
+      return yield* sources.prepare([repository]).pipe(Effect.flip);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer));
+
+  it.effect("asks for one read token per repository", () =>
+    Effect.gen(function* () {
+      const asked: Array<readonly [repository: string, permissions: string]> = [];
+      const sources = yield* sourcesWith((requested, permissions) => {
+        asked.push([requested, permissions]);
+        return Effect.succeed(
+          RepositoryToken.make({
+            value: Redacted.make("ghs_read"),
+            expiresAt: DateTime.makeUnsafe("2026-12-25T01:00:00Z"),
+            username: "x-access-token",
+          }),
+        );
+      }, Layer.empty);
+      yield* sources.prepare([repository, RepositoryName.make("acme/app")]);
+      assert.sameDeepMembers(asked, [
+        [repository, "read"],
+        ["acme/app", "read"],
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
 
   it.effect("fails a turn on a repository that the App can't read with the problem's text", () =>
     Effect.gen(function* () {

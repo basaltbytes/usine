@@ -54,6 +54,33 @@ pub(super) fn need_details(state: &mut AppState) {
     state.need_details_id = Some("budget".into());
 }
 
+/// A failed run, and a supervisor permission request that the server refuses to dismiss.
+pub(super) fn permission_request(state: &mut AppState) {
+    scene_overview(state);
+    state.deterministic_now_ms = Some(1_796_766_360_000);
+    let answer = json!({"allowed":false, "reason":{"code":"supervisor.answer_required",
+        "message":"Answer the request to remove it."}});
+    let request = NeedView::from_raw(json!({
+        "_tag":"PermissionRequestNeed", "id":"permission", "conversation":"conv-1",
+        "request":"req-1", "summary":"Create an issue in acme/core", "target":"project core",
+        "since":"2026-12-08T21:41:00Z",
+        "notice": {
+            "title":"Create an issue in acme/core", "severity":"warning",
+            "message":"The supervisor needs permission to act on project core."
+        },
+        "can":{"dismissNeed":answer, "undoDismissNeed":answer}
+    }));
+    if let Some(overview) = &mut state.overview {
+        let failure = overview
+            .needs_you()
+            .iter()
+            .find(|need| need.tag() == "RunFailureNeed");
+        let needs = failure.cloned().into_iter().chain([request]).collect();
+        overview.set_attention(needs, vec![]);
+    }
+    state.sync_attention();
+}
+
 pub(super) fn overview_approvals(state: &mut AppState) {
     scene_overview(state);
     state.deterministic_now_ms = Some(1_796_766_360_000);
