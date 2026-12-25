@@ -95,7 +95,7 @@ write_files:
       Description=usine orchestrator
       Documentation=https://docs.usine.dev/guides/run-the-orchestrator-on-a-server/
       Wants=network-online.target
-      After=network-online.target tailscaled.service
+      After=network-online.target tailscaled.service docker.service
       ConditionPathIsDirectory=/home/usine/factory
 
       [Service]

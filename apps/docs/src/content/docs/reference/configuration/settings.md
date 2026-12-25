@@ -137,11 +137,11 @@ Instances running the supervisor sandbox require `docker` or `podman` on `PATH` 
 | macOS with Docker Desktop | Docker Desktop running, with the instance folder inside a shared path such as `/Users`. |
 | Windows (WSL2) | Docker Engine installed inside Ubuntu WSL2 with cgroup v2 (do not use Docker Desktop's WSL integration; see [Run usine on Windows](/guides/run-usine-on-windows/)). |
 
-usine prepares the sandbox image only when you set `settings.supervisor`, either at startup or while usine is running. It uses the release's cached worker image (`ghcr.io/basaltbytes/usine-worker`) when available. Otherwise, it pulls the image in the background and retries every minute on failure. Set `settings.supervisor_image_pull_timeout_minutes` to limit each pull. Clearing `settings.supervisor` cancels an active pull and stops retries.
+usine prepares the sandbox image only when you set `settings.supervisor`, either at startup or while usine is running. It uses the release's cached worker image (`ghcr.io/basaltbytes/usine-worker`) when available. Otherwise, it pulls the image in the background and retries every minute on failure. Set `settings.supervisor_image_pull_timeout_minutes` to limit each pull. Clearing `settings.supervisor` cancels an active pull or check and stops retries.
 
 Each running turn in the sandbox can use up to [`supervisor_limits.memory_mib`](#host-limits) of the host's memory (1 GiB by default), on top of the memory that the orchestrator uses. Turns of different conversations run at the same time without a limit, so size the host for the number of conversations that you expect to run at once.
 
-Before reporting `ready`, usine verifies container limits, relay connectivity, and home persistence.
+Before reporting `ready`, usine finds the container runtime, removes the containers that an earlier process left, and verifies container limits, relay connectivity, and home persistence. When one of these steps fails, such as while Docker starts after a reboot, `GET /api/conversations/status` reports the reason, and usine checks again every minute until the check passes. A message or a queued turn that arrives after a failure starts a new check at once and waits up to 30 seconds for it. You don't need to restart usine after you fix the cause.
 
 ### Host limits
 
