@@ -48,6 +48,14 @@ pub struct PrFilesCache {
     pub stale_head: bool,
 }
 
+impl PrFilesCache {
+    /// The files, unless **Files** shows a refresh, a read, or an error in their place.
+    pub fn ready(&self) -> Option<&FileChangesView> {
+        let ready = !self.stale_head && !self.loading && self.error.is_none();
+        self.data.as_ref().filter(|_| ready)
+    }
+}
+
 /// Cached lazy-fetched run text (`GET /api/runs/:id/text/:part`).
 #[derive(Clone, Debug, Default)]
 pub struct RunTextCache {

@@ -406,7 +406,7 @@ pub fn file_changes_view(
             }
         },
     )
-    .key(super::files::diff_key(pull_number))
+    .key(super::files::diff_key(task_state, pull_number))
     .look(diff_look(theme))
     .code_font(theme.mono_table())
     .fold_row(FoldRow::Summary)

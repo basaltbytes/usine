@@ -40,7 +40,8 @@ struct DiffRow {
 #[derive(Debug, Default)]
 struct Store {
     areas: RefCell<BTreeMap<String, Area>>,
-    /// By the key of the diff. A task has one for each pull request.
+    /// By the key of the diff. A task has one for each pull request and each range of an
+    /// attempt.
     rows: RefCell<BTreeMap<String, DiffRow>>,
     /// Whether a position changed since the tabs were saved.
     changed: Cell<bool>,
@@ -205,11 +206,6 @@ impl Offsets {
         }
     }
 
-    /// Drops the row of a diff that comes back with other changes.
-    pub(crate) fn forget_diff(&self, diff: &str) {
-        self.0.rows.borrow_mut().remove(diff);
-    }
-
     /// Keeps only the areas that `elements`, the page as it was last on screen, still shows.
     fn leave_areas(&self, elements: &[ElementInfo]) {
         let shown = |key: &str| {
@@ -274,10 +270,7 @@ impl AppState {
         let view = task.task.as_ref()?;
         let files = matches!(self.route, Route::TaskDetail { .. })
             && task_detail::resolve_active_tab(view, task.active_tab) == TaskTab::Files;
-        let pull = files.then(|| task_detail::files::shown_pull_request(view, task))??;
-        task.pr_diff_states
-            .contains_key(&pull.number)
-            .then(|| task_detail::files::diff_key(pull.number))
+        files.then(|| task_detail::files::shown_diff_key(view, task))?
     }
 
     fn page_to_draw(&self) -> DrawnPage {

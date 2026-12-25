@@ -375,12 +375,8 @@ fn a_diff_comes_back_at_its_row_after_the_diff_of_another_pull_request() {
     }
 }
 
-/// Catches the changes of an attempt that open at the row where the whole pull request was left.
-#[test]
-fn the_changes_of_an_attempt_open_at_their_top() {
-    let (mut rt, _rx) = open("task-files", 540.0, |_| {});
-    let start_of_diff = top(&rt, LINE);
-    let (_, mut files) = task_and_files(&rt.state, 188);
+/// The same files, as the changes of the first attempt.
+fn of_the_attempt(mut files: BackendEvent) -> BackendEvent {
     if let BackendEvent::PullRequestFilesLoaded {
         scope, base, head, ..
     } = &mut files
@@ -389,11 +385,95 @@ fn the_changes_of_an_attempt_open_at_their_top() {
         *base = "9c12ab00".to_owned();
         *head = "a91f4c82".to_owned();
     }
+    files
+}
+
+/// Catches the changes of an attempt that open at the row where the whole pull request was left.
+#[test]
+fn the_changes_of_an_attempt_open_at_their_top() {
+    let (mut rt, _rx) = open("task-files", 540.0, |_| {});
+    let start_of_diff = top(&rt, LINE);
+    let (_, files) = task_and_files(&rt.state, 188);
     // Without a wait for the files, the diff shows in the frame of the click.
-    deliver(&mut rt, files);
+    deliver(&mut rt, of_the_attempt(files));
     scroll_diff(&mut rt);
     click(&mut rt, "task-tab-result");
     wheel_over(&mut rt, "task-detail-scroll", 200.0);
     click(&mut rt, "task-step-push-att-run-142-1");
+    assert!((top(&rt, LINE) - start_of_diff).abs() < 1.0);
+}
+
+/// Catches a row that is asked for while the files of a new head still load, and a diff that then
+/// starts at its top and is saved there.
+#[test]
+fn a_diff_comes_back_at_its_row_on_a_new_head() {
+    for on_screen_meanwhile in [false, true] {
+        let (mut rt, mut rx) = open("task-files", 540.0, |state| {
+            state.open_behind(Route::Overview.into());
+        });
+        let (mut task, mut files) = task_and_files(&rt.state, 188);
+        let new_head = "ea5274fe";
+        if let BackendEvent::TaskLoaded { task, .. } = &mut task {
+            let mut pulls = task
+                .items
+                .iter_mut()
+                .filter_map(|i| i.pull_request.as_mut());
+            pulls.next().expect("a pull request").head = new_head.to_owned();
+        }
+        if let BackendEvent::PullRequestFilesLoaded { head, result, .. } = &mut files {
+            *head = new_head.to_owned();
+            result.as_mut().expect("loaded files").head = new_head.to_owned();
+        }
+        start(&mut rt, "one", WorkspaceMemory::default());
+        let left = scroll_diff(&mut rt);
+        saves(&mut rx);
+        quit(&mut rt);
+        let row = saved_row(&mut rx);
+
+        if on_screen_meanwhile {
+            apply(&mut rt, task);
+        } else {
+            press(&mut rt, shortcut('2'));
+            apply(&mut rt, task);
+            press(&mut rt, shortcut('1'));
+        }
+        assert!(rt.presented(DIFF).is_none(), "the files load");
+        saves(&mut rx);
+        deliver(&mut rt, files);
+        let back = top(&rt, LINE);
+        assert!(
+            (back - left).abs() < 1.0,
+            "on screen meanwhile: {on_screen_meanwhile}, {back} instead of {left}"
+        );
+        quit(&mut rt);
+        assert_eq!(saved_row(&mut rx), row);
+    }
+}
+
+/// The row of [`DIFF`] in the last save.
+fn saved_row(rx: &mut UnboundedReceiver<AppCommand>) -> Value {
+    let memory = saves(rx).pop().expect("a save");
+    let tab = &memory.get("one").expect("the tabs").panes[0].tabs[0];
+    let row = tab["visits"][0]["rows"][DIFF].clone();
+    assert!(row.is_object(), "{tab}");
+    row
+}
+
+/// Catches the row of the whole pull request in the changes of an attempt, and the other way
+/// around, when **Compare** switches between them.
+#[test]
+fn each_comparison_of_a_pull_request_has_its_own_row() {
+    let (mut rt, _rx) = open("task-files", 600.0, |_| {});
+    let start_of_diff = top(&rt, LINE);
+    let (_, files) = task_and_files(&rt.state, 188);
+    let left = scroll_diff(&mut rt);
+
+    click(&mut rt, "pr-compare-attempt-att-run-142-1");
+    deliver(&mut rt, of_the_attempt(files));
+    assert!((top(&rt, LINE) - start_of_diff).abs() < 1.0);
+    click(&mut rt, "pr-compare-whole-188");
+    assert!((top(&rt, LINE) - left).abs() < 1.0);
+    // The files of the attempt are there already.
+    click(&mut rt, "pr-compare-attempt-att-run-142-1");
     assert!((top(&rt, LINE) - start_of_diff).abs() < 1.0);
 }
