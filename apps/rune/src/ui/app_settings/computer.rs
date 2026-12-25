@@ -8,12 +8,11 @@ use usine_rune_core::commands::{CommandFailure, LinkState};
 use usine_rune_core::conversations::computers::{Sentence, agent_label, connection_line};
 use usine_rune_core::server::LinkEndReason;
 
-use super::switch_row;
 use crate::commands::{CommandCall, ids};
 use crate::state::{AGENTS, AgentHelp, AppState};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    Callout, field_row, nested_standard_card, section_heading, surface_card,
+    Callout, SwitchRow, field_row, nested_standard_card, section_heading, surface_card,
 };
 use crate::ui::conversations::runs_on;
 use crate::ui::markdown::sanitize_key_segment;
@@ -89,15 +88,16 @@ pub(super) fn section(state: &AppState) -> El {
     section
         .child(subheading("This computer", None, theme))
         .children(link_problem(state, theme))
-        .child(switch_row(
-            "Run my conversations on this computer",
-            Some(
-                "The supervisor runs here with your own Claude Code or Codex sign-in. Your sign-in stays on this computer.",
-            ),
-            state.computers.this.settings.enabled,
-            ids::COMPUTER_TOGGLE,
-            theme,
-        ))
+        .child(
+            SwitchRow::new(
+                "Run my conversations on this computer",
+                state.computers.this.settings.enabled,
+                ids::COMPUTER_TOGGLE,
+            )
+            .hint("The supervisor runs here with your own Claude Code or Codex sign-in. Your sign-in stays on this computer.")
+            .autofocus()
+            .build(theme),
+        )
         .children(link_state(state, theme))
         .child(name_row(state, theme))
         .child(agents_heading(state, theme))

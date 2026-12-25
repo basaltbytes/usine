@@ -9,6 +9,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 
+use crate::EVENT_WAIT;
 use crate::api::types::{AuthInfoView, SetupIdentityOutcome};
 use crate::auth_flow::challenge_for_verifier;
 use crate::commands::{
@@ -22,9 +23,6 @@ use crate::version_gate::VersionGateState;
 // ---------------------------------------------------------------------------
 // Test Event Sink & Mock HTTP/SSE Server Harness
 // ---------------------------------------------------------------------------
-
-/// How long a test waits for an event.
-const EVENT_WAIT: Duration = Duration::from_secs(30);
 
 /// How long the mock server keeps a stream open: past every wait, so that no reconnect can
 /// satisfy one.

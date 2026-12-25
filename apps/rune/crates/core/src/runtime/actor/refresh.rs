@@ -359,6 +359,10 @@ impl RuntimeActor {
             }
             _ => None,
         };
+        let merge_task = match &slot {
+            RefreshSlot::MergeCheck(_) => self.active_view.task.clone(),
+            _ => None,
+        };
         let run_tail_after = match &slot {
             RefreshSlot::Run(run_id)
                 if !options.full_reload && self.active_view.run_id.as_ref() == Some(run_id) =>
@@ -445,6 +449,7 @@ impl RuntimeActor {
                 }
                 RefreshSlot::MergeCheck(pull) => {
                     ctx.fetch_merge_check(
+                        merge_task.as_ref(),
                         pull,
                         options.merge_head.as_deref(),
                         options.merge_origin,

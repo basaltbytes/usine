@@ -1,9 +1,9 @@
 //! The Settings dialog: the preferences of the app on this computer. The settings of the instance,
 //! which every member shares, are in `ui::settings`.
 
-use rune::{Cursor, El, Tx, col, row, text};
+use rune::{El, col, row, text};
 use rune_kit::{
-    Button, ButtonVariant, ControlSize, Dialog, Select, SelectAppearance, SelectOption, Switch,
+    Button, ButtonVariant, ControlSize, Dialog, Select, SelectAppearance, SelectOption,
 };
 
 pub(crate) mod computer;
@@ -13,7 +13,7 @@ use crate::menu_bar::PLACE;
 use crate::slots::{Entry, SettingRow};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme};
-use crate::ui::components::{field_row, reveal_current_option};
+use crate::ui::components::{SwitchRow, field_row, reveal_current_option};
 use crate::ui::shell;
 
 /// The space above a section, which its subsections have too.
@@ -27,13 +27,12 @@ pub(crate) fn entries() -> Vec<Entry<SettingRow>> {
         Entry::new("menu-bar", menu_bar_row).at(7),
         Entry::new("theme", theme_row).at(10),
         Entry::new("app-badge", |s| {
-            SettingRow::new(switch_row(
+            switch_row(
                 "Show a badge on usine's icon",
-                None,
                 s.app_badge_on(),
                 ids::APP_BADGE_TOGGLE,
                 &s.theme,
-            ))
+            )
         })
         .at(20)
         .visible(AppState::supports_app_badge),
@@ -45,13 +44,12 @@ pub(crate) fn entries() -> Vec<Entry<SettingRow>> {
 
 fn login_item_row(state: &AppState) -> SettingRow {
     let theme = &state.theme;
-    let switch = SettingRow::new(switch_row(
+    let switch = switch_row(
         "Open at login",
-        None,
         state.opens_at_login(),
         ids::LOGIN_ITEM_TOGGLE,
         theme,
-    ));
+    );
     if !state.login_off_in_system() {
         return switch;
     }
@@ -77,8 +75,7 @@ fn login_item_row(state: &AppState) -> SettingRow {
 fn menu_bar_row(state: &AppState) -> SettingRow {
     let theme = &state.theme;
     let label = format!("Show in {PLACE}");
-    let on = state.menu_bar_on();
-    let switch = SettingRow::new(switch_row(&label, None, on, ids::MENU_BAR_TOGGLE, theme));
+    let switch = switch_row(&label, state.menu_bar_on(), ids::MENU_BAR_TOGGLE, theme);
     if state.lacks_system_tray() {
         with_note(switch, note("This desktop has no system tray", theme))
     } else {
@@ -172,31 +169,12 @@ fn theme_row(state: &AppState) -> SettingRow {
     SettingRow::new(field_row("Theme", None, select, &state.theme)).floating(list)
 }
 
-/// A row whose switch runs `command`. A press anywhere on the row moves the switch.
-fn switch_row(
-    label: &str,
-    hint: Option<&str>,
-    on: bool,
-    command: CommandId,
-    theme: &UsineTheme,
-) -> El {
-    let toggle = move |s: &mut AppState, tx: &mut Tx| {
-        s.run_command(command.clone(), tx);
-    };
-    let switch = Switch::new(on)
-        .label(label)
-        .hide_label()
-        .on_toggle_tx(toggle.clone())
-        .build(&theme.kit)
+fn switch_row(label: &str, on: bool, command: CommandId, theme: &UsineTheme) -> SettingRow {
+    let row = SwitchRow::new(label, on, command)
         // The dialog's close button comes first, and the dialog opens on its first control.
-        .autofocus();
-    field_row(label, hint, switch, theme)
-        .cursor(Cursor::Pointer)
-        .on_press_tx(toggle)
-        // The switch is the one control that the keyboard and assistive technology reach.
-        .role("group")
-        .focusable(false)
-        .a11y_actions(&[])
+        .autofocus()
+        .build(theme);
+    SettingRow::new(row)
 }
 
 #[cfg(test)]

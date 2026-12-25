@@ -4,6 +4,7 @@ import { type PermissionGrant } from "@usine/core/access";
 import { rawItemRef, PullRequestNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { allowed, type Can } from "@usine/core/can";
+import { MergeMethod } from "@usine/core/merge";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { ChangedFile, FileChanges } from "@usine/core/files";
@@ -65,10 +66,12 @@ interface FakeServer {
   /** Why the merge check refuses, or null when usine would merge; `"failure"` answers an error. */
   /** The `can.merge` that the merge check answers, or `failure` for a failed check. */
   mergeCan: Can | "failure";
+  /** The method that an allowed merge check names. */
+  mergeMethod: MergeMethod;
   /** Holds every merge check until it resolves. */
   mergeCheckDelay: Promise<void> | undefined;
   mergeChecks: Array<string>;
-  merges: Array<{ readonly path: string; readonly head: string }>;
+  merges: Array<{ readonly path: string; readonly head: string; readonly method: MergeMethod }>;
   /** The API error that the merge answers with 409, if it fails. */
   mergeRejection:
     | { readonly code: string; readonly data: object; readonly message: string }
@@ -92,6 +95,7 @@ const initialServer = (): FakeServer => ({
   changedPath: "src/reader.ts",
   results: new Map(),
   mergeCan: allowed,
+  mergeMethod: "squash",
   mergeCheckDelay: undefined,
   mergeChecks: [],
   merges: [],
@@ -261,7 +265,7 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
           PullRequestMergeCheckView.make({
             pullRequest: PullRequestNumber.make(Number(merged)),
             head: prHead,
-            method: merge.allowed ? "squash" : null,
+            method: merge.allowed ? fake.mergeMethod : null,
             can: { merge },
           }),
         ),
@@ -271,15 +275,17 @@ const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (merged !== undefined && method === "POST") {
     const body =
       input instanceof Request ? await input.text() : await new Response(init?.body).text();
-    const { head } = Schema.decodeUnknownSync(Schema.Struct({ head: CommitSha }))(JSON.parse(body));
-    fake.merges.push({ path: url.pathname, head });
+    const { head, method: confirmed } = Schema.decodeUnknownSync(
+      Schema.Struct({ head: CommitSha, method: MergeMethod }),
+    )(JSON.parse(body));
+    fake.merges.push({ path: url.pathname, head, method: confirmed });
     if (fake.mergeRejection !== undefined) return json(JSON.stringify(fake.mergeRejection), 409);
     return json(
       JSON.stringify(
         Schema.encodeSync(PullRequestMergedView)(
           PullRequestMergedView.make({
             pullRequest: PullRequestNumber.make(Number(merged)),
-            method: "squash",
+            method: confirmed,
             head,
             commit: CommitSha.make("f".repeat(40)),
             branchDeleted: true,

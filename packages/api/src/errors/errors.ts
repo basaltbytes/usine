@@ -64,6 +64,7 @@ export {
   MergeConflict,
   MergeDraftPullRequest,
   MergeHeadMoved,
+  MergeMethodChanged,
   MergeMethodNotAllowedRefusal,
   MergeNoMethod,
   MergePullRequestNotOpen,

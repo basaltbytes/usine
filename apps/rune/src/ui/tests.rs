@@ -555,8 +555,8 @@ fn deliver_merge_check_for_linked_pr(state: &mut AppState, _dt: f64, tx: &mut Tx
             pull_number: 188,
             merge: usine_rune_core::api::types::PullRequestMergeCheckView {
                 pull_request: 188,
-                head: Some("deadbeef1234".to_owned()),
-                method: Some("squash".to_owned()),
+                head: Some("a91f4c82d1b20e31".to_owned()),
+                method: Some("rebase".to_owned()),
                 can: MergeCan {
                     merge: Can::allowed(),
                 },
@@ -583,7 +583,7 @@ fn merge_check_preserves_issue_task_key_and_renders_merge_action() {
     );
     let texts = collect_visible_text(&rt);
     assert!(
-        texts.iter().any(|t| t.contains("Merge PR (squash)")),
+        texts.iter().any(|t| t.contains("Merge PR (rebase)")),
         "open PR with wire state `pr-open` must show Merge PR button"
     );
 }

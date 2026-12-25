@@ -204,6 +204,15 @@ pub(crate) fn scene_desktop_updates(state: &mut AppState) {
     state.updates_modal_open = true;
 }
 
+/// A pre-release build with nothing to install.
+pub(crate) fn scene_desktop_updates_pre_release(state: &mut AppState) {
+    scene_desktop_updates(state);
+    state.updater.current_version = "0.10.1-next.1045.g1a2b3c4.1.1".to_owned();
+    state.updater.build_channel = "next".to_owned();
+    state.updater.active_channel = UpdateChannel::Next;
+    state.updater.status = UpdaterStatus::UpToDate;
+}
+
 pub(crate) fn scene_version_mismatch_channel(state: &mut AppState) {
     state.mark_scene_fixture();
     state.deterministic_now_ms = Some(SCENE_NOW_MS);

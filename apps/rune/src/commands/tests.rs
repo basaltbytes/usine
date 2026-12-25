@@ -6,10 +6,12 @@ use tokio::sync::mpsc;
 use usine_rune_core::api::types::{FactoryOverview, NeedView};
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 use usine_rune_core::config::OperatorConfig;
+use usine_rune_core::updater::{InstallSource, UpdaterSnapshot, UpdaterStatus};
+use usine_rune_core::version_gate::UpdateChannel;
 
 use super::{Command, CommandCall, CommandId};
 use crate::registry::Owner;
-use crate::state::{AppState, Route, scenes};
+use crate::state::{AppState, MergeConfirmation, Route, scenes};
 use crate::ui::tests::{build_scene_runtime, open_page, shortcut};
 
 mod controls;
@@ -242,7 +244,12 @@ fn a_chord_runs_a_page_command_while_its_page_offers_it() {
         .count()
     };
     let task = rt.state.active_task.as_mut().expect("task");
-    task.confirm_merge_pr = Some((188, "head".to_owned()));
+    task.confirm_merge_pr = Some(MergeConfirmation {
+        pull_number: 188,
+        title: "Title".to_owned(),
+        head: "head".to_owned(),
+        method: "squash".to_owned(),
+    });
     rt.invalidate();
     frame(&mut rt);
     press(&mut rt, shortcut('m'));
@@ -309,6 +316,33 @@ fn a_command_registered_later_gets_its_keys_and_palette_row_and_loses_them_again
     assert!(!refreshed(&mut sent));
     press(&mut rt, shortcut('k'));
     assert!(rt.find("palette-item-acme.sync").is_none());
+}
+
+/// Catches a palette row that names the channel in use instead of the one it switches to.
+#[test]
+fn the_palette_offers_the_other_update_channel() {
+    let (mut rt, mut sent) = open("overview", Value::Null);
+    for (active, title) in [
+        (UpdateChannel::Stable, "Get pre-release versions"),
+        (UpdateChannel::Next, "Stop getting pre-release versions"),
+    ] {
+        rt.state.updater = UpdaterSnapshot {
+            active_channel: active,
+            install_source: InstallSource::DirectAutoUpdate,
+            status: UpdaterStatus::Idle,
+            ..rt.state.updater.clone()
+        };
+        press(&mut rt, shortcut('k'));
+        rt.state.palette_query = TextEdit::new(title);
+        rt.state.palette_query.focused = true;
+        rt.invalidate();
+        frame(&mut rt);
+        press(&mut rt, KeyEvent::from(Key::Enter));
+        let toggles = sent_commands(&mut sent)
+            .into_iter()
+            .filter(|command| matches!(command, AppCommand::ToggleUpdateChannel));
+        assert_eq!(toggles.count(), 1, "{title}");
+    }
 }
 
 /// Catches a chord that picks one of two controls it can't tell apart, and a palette row that runs
