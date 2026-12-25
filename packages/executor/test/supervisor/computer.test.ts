@@ -251,7 +251,8 @@ describe("the supervisor on a member's computer", () => {
       assert.deepStrictEqual(inherited, ["/usr/bin", "/bin"]);
       const ran = yield* run(environment, "a b", "c");
       assert.strictEqual(ran, `${chosen}: a b c\n`);
-      assert.isTrue(yield* fs.exists(String(directory)));
+      const kept = yield* fs.exists(String(directory));
+      assert.isTrue(kept);
       const shown = yield* seats.binaryOf(claude);
       assert.deepStrictEqual(shown, Option.some(chosen));
       yield* Scope.close(process, Exit.void);
