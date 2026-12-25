@@ -362,7 +362,7 @@ mod tests {
         DeskView, FactoryOverview, PollStatusView, PreflightCheckView, ProvisioningPauseView,
         WorkerDeskView, WorkerSlots,
     };
-    use usine_rune_core::commands::AppCommand;
+    use usine_rune_core::commands::{AppCommand, BackendEvent};
 
     use super::*;
     use crate::state::{Route, scenes};
@@ -1448,17 +1448,31 @@ mod tests {
         rt.pointer_up(ax, ay);
         rt.frame(1.0 / 60.0);
         let op_cmd = rx.try_recv().expect("notice CallOperation command");
-        assert!(matches!(
-            op_cmd,
-            AppCommand::CallOperation {
-                ref operation,
-                ref label,
-                ref repository,
-                ..
-            } if operation == "github.recheck"
-                && label == "Retry source check"
-                && repository.as_deref() == Some("acme/core")
-        ));
+        let AppCommand::CallOperation {
+            request_id,
+            operation,
+            label,
+            repository,
+            ..
+        } = op_cmd
+        else {
+            panic!("expected CallOperation");
+        };
+        assert_eq!(operation, "github.recheck");
+        assert_eq!(label, "Retry source check");
+        assert_eq!(repository.as_deref(), Some("acme/core"));
+
+        // The entry's other actions wait for the result. A failed operation keeps the entry.
+        rt.update(|state, tx| {
+            let event = BackendEvent::OperationResult {
+                request_id,
+                operation,
+                label,
+                result: Err("GitHub is unreachable".to_owned()),
+            };
+            state.apply_backend_event(event, tx);
+        });
+        rt.frame(1.0 / 60.0);
 
         // Clicking Dismiss sends server-computed attention.id and attention.revision.
         let (dx, dy) = rt
