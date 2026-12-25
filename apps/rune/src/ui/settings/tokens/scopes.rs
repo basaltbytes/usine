@@ -398,7 +398,7 @@ fn plugin_operation_checkbox(
         box_row = box_row
             .cursor(Cursor::Pointer)
             .focusable(true)
-            .hover_fill(theme.colors.surface)
+            .hover_fill(theme.colors.hover_subtle)
             .on_press(on_toggle);
     }
     box_row

@@ -10,7 +10,6 @@ use crate::ui::components::{
     Callout, Pill, external_pill, item_mark_el, open_external_url, panel_card, state_dot,
     with_shortcut_help,
 };
-use crate::ui::live_clock::duration_placeholder;
 use crate::ui::run::parts::{run_verdict_el, run_who_el, short_loop_name, short_prefix};
 use crate::ui::stall::resolve_harness_label;
 use crate::ui::task_detail::files::dispatch_pr_files;
@@ -267,7 +266,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                     .child(
                         text(format!("Could not load result: {err}"))
                             .font(theme.kit.ty.small)
-                            .color(theme.colors.run_failed),
+                            .color(theme.ink(theme.colors.run_failed)),
                     )
                     .child(
                         Button::new("Retry")
@@ -554,19 +553,19 @@ fn live_or_static_step_duration_el(
             state.deterministic_now_ms,
         );
         return Some(
-            text(duration_placeholder("", ""))
+            handle
+                .el()
                 .align(Align::End)
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint)
-                .help("Total attempt time")
-                .live_text(&handle),
+                .color(theme.detail_ink)
+                .help("Total attempt time"),
         );
     }
 
     Some(
         text(duration_label_web(ended_ms))
             .font(theme.mono_sm())
-            .color(theme.colors.text_faint)
+            .color(theme.detail_ink)
             .help("Total attempt time"),
     )
 }

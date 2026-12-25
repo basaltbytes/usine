@@ -102,7 +102,7 @@ pub(super) fn task_facts(state: &AppState, flow: &FlowLoop, theme: &UsineTheme) 
             flow.agent
         ))
         .font(theme.kit.ty.small)
-        .color(theme.colors.warning)
+        .color(theme.ink(theme.colors.warning))
         .wrap()
     });
     let prompt = surface_card(col(), theme)

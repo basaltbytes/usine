@@ -234,7 +234,7 @@ fn created_secret_banner(secret: &str, theme: &UsineTheme) -> El {
                         .child(
                             text("Copy this token now — you will not be able to read it again.")
                                 .font(theme.kit.ty.ui_medium)
-                                .color(theme.colors.run_succeeded)
+                                .color(theme.ink(theme.colors.run_succeeded))
                                 .wrap()
                                 .grow(1.0)
                                 .shrink()

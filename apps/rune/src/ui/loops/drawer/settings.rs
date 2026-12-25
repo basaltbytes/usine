@@ -15,6 +15,7 @@ use usine_rune_core::flow::{
 
 use crate::state::AppState;
 use crate::theme::UsineTheme;
+use crate::ui::components::reveal_current_option;
 use crate::ui::loops::drawer::triggers::{field_problems, problems_list_el, streams};
 use crate::ui::loops::fields::{
     field_button, payload_field_picker, picker_shortcut, priority_value,
@@ -220,7 +221,7 @@ pub fn settings_section(
                 edit_loop_full_and_check(s, &loop_id_ci, lp);
             }
         })
-        .build(&theme.kit)
+        .build(&theme.detail_kit())
         .key("drawer-ci-switch");
 
     let mut ci_block = col().w_full().gap(8.0).child(ci_switch);
@@ -249,6 +250,7 @@ pub fn settings_section(
                 }
             })
             .build(&theme.kit, overlays);
+        reveal_current_option(overlays, "drawer-ci-fix-select", &ci.fix_loop);
 
         let loop_id_to = flow.id.clone();
         let timeout_num = NumberField::new(&state.loops_ui.ci_timeout_num)
@@ -544,7 +546,7 @@ pub fn settings_section(
             .child(
                 text("Unchecked = all project repositories.")
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.text_faint)
+                    .color(theme.detail_ink)
                     .wrap(),
             );
         if state.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Selector) {

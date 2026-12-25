@@ -28,7 +28,7 @@ pub(super) fn attempt_machine_info_el(machine: &MachineView, theme: &UsineTheme)
         .gap(6.0)
         .center_y()
         .radius(theme.kit.radius.xs)
-        .fill(theme.colors.surface.alpha(0.35))
+        .fill(theme.colors.hover_subtle)
         .child(icon(&icons::TERMINAL, 11.0).color(theme.colors.info))
         .child(
             col()
@@ -44,7 +44,7 @@ pub(super) fn attempt_machine_info_el(machine: &MachineView, theme: &UsineTheme)
                 .child(
                     text(detail)
                         .font(theme.mono_sm())
-                        .color(theme.colors.text_faint)
+                        .color(theme.detail_ink)
                         .truncate(),
                 ),
         )
@@ -73,7 +73,7 @@ pub(super) fn worker_step_info_el(attempt: &AttemptView, theme: &UsineTheme) -> 
         .child(
             text(detail)
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .truncate()
                 .grow(1.0)
                 .shrink()
@@ -109,7 +109,7 @@ pub(super) fn queued_machine_step_el(
         .py(6.0)
         .gap(2.0)
         .radius(theme.kit.radius.sm)
-        .fill(theme.colors.surface.alpha(0.45))
+        .fill(theme.colors.hover_subtle)
         .child(
             row()
                 .gap(6.0)
@@ -137,15 +137,15 @@ pub(super) fn queued_machine_step_el(
                 .child(
                     text(day_time_label(&machine.since))
                         .font(theme.mono_sm())
-                        .color(theme.colors.text_faint)
+                        .color(theme.detail_ink)
                         .help(full_time_label(&machine.since)),
                 )
                 .child(
-                    text(LiveClockKind::ToolElapsed.placeholder())
+                    elapsed_handle
+                        .el()
                         .align(Align::End)
                         .font(theme.mono_sm())
-                        .color(theme.colors.run_active)
-                        .live_text(&elapsed_handle),
+                        .color(theme.ink(theme.colors.run_active)),
                 ),
         )
 }
@@ -182,20 +182,20 @@ pub(super) fn session_row_el(
 
     let live_status = if session.status == SessionStatus::Live {
         if session.paused {
-            Some(("Paused", theme.colors.needs_you))
+            Some(("Paused", theme.ink(theme.colors.needs_you)))
         } else if session.held {
             Some((
                 if session.idle { "Held, idle" } else { "Held" },
-                if session.idle {
+                theme.ink(if session.idle {
                     theme.colors.needs_you
                 } else {
                     theme.colors.run_active
-                },
+                }),
             ))
         } else if session.idle {
-            Some(("Idle", theme.colors.needs_you))
+            Some(("Idle", theme.ink(theme.colors.needs_you)))
         } else {
-            Some(("Live", theme.colors.run_active))
+            Some(("Live", theme.ink(theme.colors.run_active)))
         }
     } else {
         None
@@ -219,7 +219,11 @@ pub(super) fn session_row_el(
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.surface.alpha(0.65))
+        .hover(if is_selected {
+            Color::TRANSPARENT
+        } else {
+            theme.colors.hover_subtle
+        })
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             if let Some(rs) = s.active_run.as_mut() {
@@ -259,7 +263,7 @@ pub(super) fn session_row_el(
                 .children(harness_badge.map(|lbl| {
                     text(lbl.to_owned())
                         .font(theme.mono_sm())
-                        .color(theme.colors.text_faint)
+                        .color(theme.detail_ink)
                         .truncate()
                         .shrink()
                 })),
@@ -400,7 +404,7 @@ fn resume_popover_body(
                 attempt.worker
             ))
             .font(theme.kit.ty.small)
-            .color(theme.colors.warning)
+            .color(theme.ink(theme.colors.warning))
             .wrap()
             .w_full(),
         );
@@ -478,7 +482,7 @@ fn resume_popover_body(
     body.child(cmd_box).child(
         text(footnote)
             .font(theme.kit.ty.small)
-            .color(theme.colors.text_faint)
+            .color(theme.detail_ink)
             .wrap()
             .w_full(),
     )

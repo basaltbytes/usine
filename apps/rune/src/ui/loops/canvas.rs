@@ -13,9 +13,7 @@ use crate::commands::{CommandId, ids};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::with_shortcut_help;
-use crate::ui::loops::nodes::{
-    LoopNodeProps, label_node, lifted_accent_color, loop_node, new_label_node,
-};
+use crate::ui::loops::nodes::{LoopNodeProps, label_node, loop_node, new_label_node};
 use crate::ui::loops::state::{DRAWER_WIDTH, FlowSceneData, close_loop_drawer};
 
 /// Renders the interactive Flow canvas viewport with edges, nodes, and top-left outline controls.
@@ -244,6 +242,7 @@ fn build_world(state: &AppState, scene: &FlowSceneData, theme: &UsineTheme) -> E
     // double-blending, and pointer hover repaints edges without running `view()`.
     let hover_dim = ui.live_hover.clone();
     let hover_lit = ui.live_hover.clone();
+    let (dimmed_theme, lit_theme) = (state.theme.clone(), state.theme.clone());
 
     let mut world = el()
         .key("flow-world")
@@ -252,7 +251,7 @@ fn build_world(state: &AppState, scene: &FlowSceneData, theme: &UsineTheme) -> E
         .live_scale(&ui.live_zoom)
         .child(
             canvas_with_live(&ui.live_hover.edges_rev, move |_, _, mut shape| {
-                hover_dim.for_each_edge(false, |edge| draw_edge(&mut shape, edge));
+                hover_dim.for_each_edge(false, |edge| draw_edge(&mut shape, edge, &dimmed_theme));
                 shape
             })
             .key("flow-edges-dimmed")
@@ -263,7 +262,7 @@ fn build_world(state: &AppState, scene: &FlowSceneData, theme: &UsineTheme) -> E
         )
         .child(
             canvas_with_live(&ui.live_hover.edges_rev, move |_, _, mut shape| {
-                hover_lit.for_each_edge(true, |edge| draw_edge(&mut shape, edge));
+                hover_lit.for_each_edge(true, |edge| draw_edge(&mut shape, edge, &lit_theme));
                 shape
             })
             .key("flow-edges-lit")
@@ -385,11 +384,11 @@ fn build_loop_card(
     ))
 }
 
-fn draw_edge(shape: &mut Shape, edge: &LayoutEdge) {
+fn draw_edge(shape: &mut Shape, edge: &LayoutEdge, theme: &UsineTheme) {
     if edge.points.len() < 2 {
         return;
     }
-    let color = lifted_accent_color(&edge.accent_hex);
+    let color = theme.label_ink(&edge.accent_hex);
     let stroke_w = 1.5;
     let sampled = sample_rounded_polyline(&edge.points, FLOW_SIZES.radius, 6.0);
     let current = std::mem::take(shape);

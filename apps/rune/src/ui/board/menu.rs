@@ -225,7 +225,7 @@ pub fn mount_card_menu(
                 "card-menu-cancel",
                 "Cancel run",
                 None,
-                theme.colors.run_failed,
+                theme.ink(theme.colors.run_failed),
                 None,
                 theme,
                 move |s: &mut AppState, _tx: &mut Tx| {
@@ -439,7 +439,7 @@ fn run_history_section(
                 .child(
                     text("Could not load runs. Retry")
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.run_failed),
+                        .color(theme.ink(theme.colors.run_failed)),
                 ),
         );
     } else if let Some(runs) = cache.and_then(|c| c.runs.as_ref()) {

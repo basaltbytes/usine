@@ -3,6 +3,7 @@
 //! (`-next.*` versions, long repo/branch/loop names, long file paths, armed confirmations, and
 //! minimum sidebar widths) (`#1769`).
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use rune::render::KIND_GLYPH;
@@ -207,8 +208,54 @@ fn is_visible_element(el: &ElementInfo) -> bool {
     !el.exiting && !el.virtual_extent && el.opacity > 0.01 && el.rect[2] > 0.5 && el.rect[3] > 0.5
 }
 
+/// Cards side by side with different heights.
+fn uneven_cards(elements: &[ElementInfo]) -> Vec<String> {
+    let is_card = |el: &&ElementInfo| {
+        let framed = el.border_color.is_some() && el.fill.a > 0.0 && el.radius == 8.0;
+        framed && is_visible_element(el) && el.parent.is_some()
+    };
+    let mut cards = HashMap::<_, &ElementInfo>::new();
+    let mut uneven = Vec::new();
+    for card in elements.iter().filter(is_card) {
+        let [_, top, _, height] = card.rect;
+        let first = cards.entry((card.parent, top.round() as i32));
+        let first = first.or_insert(card);
+        if (first.rect[3] - height).abs() > 0.5 {
+            let (path, other) = (&card.path, first.rect[3]);
+            uneven.push(format!("uneven cards: {height} beside {other}, {path}"));
+        }
+    }
+    uneven
+}
+
+/// Rows of a list whose labels start at different places, because some have no mark.
+fn ragged_rows(elements: &[ElementInfo]) -> Vec<String> {
+    let mut lists = HashMap::<_, f32>::new();
+    let mut ragged = Vec::new();
+    for (index, row) in elements.iter().enumerate() {
+        if row.role != "listitem" || !is_visible_element(row) {
+            continue;
+        }
+        let inside = |el: &&ElementInfo| el.path.starts_with(&row.path);
+        let text = |el: &&ElementInfo| el.text.is_some() && el.text == row.label;
+        let after = elements[index + 1..].iter().take_while(inside);
+        let content = after.clone().find(|el| el.rect[2] > row.rect[2] / 2.0);
+        let (Some(content), Some(label)) = (content, after.clone().find(text)) else {
+            continue;
+        };
+        let left = label.rect[0];
+        let list = lists.entry((row.parent, content.rect[0].round() as i32));
+        let first = *list.or_insert(left);
+        if (first - left).abs() > 0.5 {
+            ragged.push(format!("ragged list: {left} after {first}, {}", row.path));
+        }
+    }
+    ragged
+}
+
 fn collect_layout_violations(elements: &[ElementInfo], vw: f32, vh: f32) -> Vec<String> {
-    let mut violations: Vec<String> = Vec::new();
+    let mut violations = uneven_cards(elements);
+    violations.extend(ragged_rows(elements));
     let eps = 2.0_f32;
 
     for (idx, el) in elements.iter().enumerate() {
@@ -233,7 +280,29 @@ fn collect_layout_violations(elements: &[ElementInfo], vw: f32, vh: f32) -> Vec<
         let top = el.rect[1];
         let bottom = el.rect[1] + el.rect[3];
 
+        // Rune cuts a live text at the edges of its box. Any other text runs on over its neighbors.
+        if let Some([text_w, _]) = el.text_size
+            && !el.truncate
+            && !el.wrap
+            && text_w * el.scale > el.rect[2] - el.inset[0] - el.inset[2] + 0.5
+        {
+            violations.push(format!(
+                "box-text overflow: key={:?} text={:?} text_w={text_w} rect={:?} path={}",
+                el.key, el.text, el.rect, el.path
+            ));
+        }
+
         if !in_h_scroll {
+            // A child that is wider than its parent on both sides has a negative margin on purpose.
+            if let Some(parent) = el.parent.map(|i| &elements[i]) {
+                let (p_left, p_right) = (parent.rect[0], parent.rect[0] + parent.rect[2]);
+                if left >= p_left - 0.5 && right > p_right + 0.5 {
+                    violations.push(format!(
+                        "parent-x overflow: key={:?} role={} rect={:?} > parent key={:?} rect={:?} path={}",
+                        el.key, el.role, el.rect, parent.key, parent.rect, el.path
+                    ));
+                }
+            }
             if el.visible[2] <= 0.0 {
                 violations.push(format!(
                     "clipped-x without horizontal scroll ancestor: key={:?} role={} rect={:?} visible={:?} text={:?}",
@@ -422,6 +491,24 @@ fn all_debug_scenes_fit_without_overflow_at_standard_and_narrow_viewports() {
             assert_layout_invariants(&rt, vw, vh, &format!("{scene_name}@{vw}x{vh}"));
         }
     }
+}
+
+/// Catches a running clock that loses characters when its text outgrows the width that the clock had
+/// at first.
+#[test]
+fn a_clock_that_grows_keeps_every_character() {
+    const STARTED_MS: i64 = 1_796_765_760_000;
+    let hours = |hours: i64| Some(STARTED_MS + hours * 3_600_000);
+    let (mut rt, _rx) = mount_scene("run", (1360.0, 860.0), |s| {
+        s.deterministic_now_ms = hours(2)
+    });
+    rt.state.deterministic_now_ms = hours(1_500);
+    rt.invalidate();
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    let mut texts = rt.elements().into_iter().filter_map(|e| e.text);
+    assert!(texts.any(|text| text.starts_with("1500 h")));
+    assert_layout_invariants(&rt, 1360.0, 860.0, "run");
 }
 
 #[test]

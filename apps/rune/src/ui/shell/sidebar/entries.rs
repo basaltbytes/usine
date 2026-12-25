@@ -1,8 +1,8 @@
 //! The sidebar's own entries.
 
-use rune::El;
+use rune::{El, text};
 
-use super::row::{TreeRow, detail};
+use super::row::TreeRow;
 use super::{conversations, instance, projects, running};
 use crate::commands::ids;
 use crate::slots::Entry;
@@ -46,14 +46,15 @@ fn new_conversation(state: &AppState) -> El {
 fn overview(state: &AppState) -> El {
     let theme = &state.theme;
     let needs = state.needs_you_total();
-    TreeRow::new("Overview")
-        .icon(&icons::OVERVIEW)
+    let row = TreeRow::new("Overview");
+    let row = if needs > 0 {
+        let count = count_pill(needs, theme.colors.needs_you, true, theme);
+        row.trailing(count.a11y_hidden())
+    } else {
+        row.detail(text("0"))
+    };
+    row.icon(&icons::OVERVIEW)
         .selected(state.route == Route::Overview)
-        .trailing(if needs > 0 {
-            count_pill(needs, theme.colors.needs_you, true, theme).a11y_hidden()
-        } else {
-            detail("0", theme)
-        })
         .description(format!("{needs} need attention"))
         .build("nav-overview", theme, ids::NAV_OVERVIEW)
 }

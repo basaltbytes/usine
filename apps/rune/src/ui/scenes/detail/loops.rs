@@ -2,6 +2,7 @@ use crate::state::{AppState, Route};
 use crate::ui::loops::{
     LoopsViewMode, nodes::label_anchor_key, open_label_popover, open_loop_drawer,
 };
+use crate::ui::scenes::full::demo_color_mark;
 use crate::ui::scenes::seed_ready_base;
 use serde_json::json;
 use usine_rune_core::api::types::{
@@ -53,27 +54,12 @@ fn seed_loops(
         harness_details: vec![usine_rune_core::api::types::HarnessPresentationView {
             id: "default".to_owned(),
             label: "Default".to_owned(),
-            mark: Some(usine_rune_core::api::types::BrandMark {
-                light: usine_rune_core::api::types::MarkDrawing {
-                    view_box: [0.0, 0.0, 16.0, 16.0],
-                    paths: vec![usine_rune_core::api::types::MarkPath {
-                        d: "M8 1 L9.6 5.6 L14.5 4.5 L11.2 8 L14.5 11.5 L9.6 10.4 L8 15 L6.4 10.4 L1.5 11.5 L4.8 8 L1.5 4.5 L6.4 5.6 Z".to_owned(),
-                        fill: usine_rune_core::api::types::MarkFill::Color("#d97757".to_owned()),
-                        opacity: 1.0,
-                        fill_rule: "nonzero".to_owned(),
-                    }],
-                },
-                dark: usine_rune_core::api::types::MarkDarkVariant::Mode("light".to_owned()),
-            }),
+            mark: Some(demo_color_mark()),
             handoff: None,
             own_tools: Some("read-only".to_owned()),
         }],
         supervisor_harnesses: vec!["default".to_owned()],
-        efforts: vec![
-            "low".to_owned(),
-            "medium".to_owned(),
-            "high".to_owned(),
-        ],
+        efforts: vec!["low".to_owned(), "medium".to_owned(), "high".to_owned()],
         pools: Vec::new(),
         streams: Vec::new(),
         form_kinds: Vec::new(),

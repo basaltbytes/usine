@@ -139,11 +139,11 @@ pub fn tool_row_el(
                     state.deterministic_now_ms,
                 );
                 running_row = running_row.child(
-                    text(LiveClockKind::ToolElapsed.placeholder())
+                    handle
+                        .el()
                         .align(Align::End)
                         .font(theme.mono_sm())
-                        .color(theme.colors.run_active)
-                        .live_text(&handle),
+                        .color(theme.ink(theme.colors.run_active)),
                 );
             }
             Some(running_row)
@@ -156,13 +156,13 @@ pub fn tool_row_el(
                 .child(
                     text("Error")
                         .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_failed),
+                        .color(theme.ink(theme.colors.run_failed)),
                 ),
         ),
         ToolState::Stopped => Some(
             text("Stopped")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         ),
         // Hide the redundant green dot when completed (matching `apps/web`).
         ToolState::Finished { .. } => None,
@@ -178,7 +178,7 @@ pub fn tool_row_el(
         .justify_between()
         .radius(theme.kit.radius.sm)
         .fill(Color::TRANSPARENT)
-        .hover(theme.colors.surface.alpha(0.45))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             scope.toggle_open(s, &toggle_key);
@@ -222,9 +222,7 @@ pub fn tool_row_el(
             row()
                 .gap(8.0)
                 .center_y()
-                .children(
-                    duration.map(|d| text(d).font(theme.mono_sm()).color(theme.colors.text_faint)),
-                )
+                .children(duration.map(|d| text(d).font(theme.mono_sm()).color(theme.detail_ink)))
                 .children(status_el),
         );
 
@@ -335,16 +333,12 @@ pub fn tool_details_el(
                     .gap(2.0)
                     .child(text(label).font(theme.kit.ty.small_medium).color(
                         if entry.state.is_error() {
-                            theme.colors.run_failed
+                            theme.ink(theme.colors.run_failed)
                         } else {
                             theme.colors.text_muted
                         },
                     ))
-                    .child(
-                        text(msg)
-                            .font(theme.kit.ty.small)
-                            .color(theme.colors.text_faint),
-                    ),
+                    .child(text(msg).font(theme.kit.ty.small).color(theme.detail_ink)),
             );
         }
         block
@@ -366,7 +360,7 @@ pub fn tool_details_el(
         .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
-        .hover(theme.colors.surface.alpha(0.65))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             scope.toggle_raw(s, &raw_key);
@@ -533,7 +527,7 @@ fn field_row(label: &str, value: &Value, theme: &UsineTheme) -> El {
                     theme.kit.ty.small
                 })
                 .color(if is_muted {
-                    theme.colors.text_faint
+                    theme.detail_ink
                 } else {
                     theme.colors.text
                 })

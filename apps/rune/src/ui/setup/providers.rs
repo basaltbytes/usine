@@ -64,7 +64,7 @@ fn target_card(state: &AppState, target: &ProviderTargetView, theme: &UsineTheme
                 .child(
                     text(target.target.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.text_faint),
+                        .color(theme.detail_ink),
                 ),
         );
     if let Some(err) = &target.error {
@@ -183,7 +183,7 @@ fn provider_entry_card(
         card = card.child(
             text(err.clone())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
+                .color(theme.ink(theme.colors.run_failed))
                 .wrap_anywhere()
                 .w_full(),
         );
@@ -246,7 +246,7 @@ fn active_login_card(state: &AppState, login: &ProviderLoginView, theme: &UsineT
         card = card.child(
             text(format!("Verification code: {code}"))
                 .font(theme.mono_sm())
-                .color(theme.colors.accent),
+                .color(theme.ink(theme.colors.accent)),
         );
     }
 
