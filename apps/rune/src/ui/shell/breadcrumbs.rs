@@ -19,7 +19,7 @@ fn breadcrumb_parent(page: CommandCall, state: &AppState) -> El {
     crumb
         .role("button")
         .radius(theme.kit.radius.xs)
-        .hover(theme.colors.surface)
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             s.run_command(page.clone(), tx);

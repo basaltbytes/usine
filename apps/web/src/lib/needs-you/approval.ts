@@ -1,5 +1,5 @@
 import { runCan } from "~/lib/testing/run-can";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AgentName } from "@usine/core/agent";
 import { rawItemRef, ItemKey, PullRequestNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
@@ -22,7 +22,7 @@ export const waiting = RunView.make({
   agentBrain: BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make("test-model"),
-    effort: "high",
+    effort: Effort.make("high"),
   }),
   id: runId,
   itemKey: ItemKey.make("github:approval/project:367"),

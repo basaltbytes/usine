@@ -30,7 +30,7 @@ pub fn bell_button(state: &AppState, theme: &UsineTheme) -> El {
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.surface.alpha(0.75))
+        .hover(theme.colors.hover_subtle)
         .cursor(Cursor::Pointer)
         .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
             s.run_command(ids::TRAY_TOGGLE, tx);
@@ -93,7 +93,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         .child(
             text(count.to_string())
                 .font(theme.tabular_sm())
-                .color(theme.colors.needs_you),
+                .color(theme.ink(theme.colors.needs_you)),
         );
 
     let mut body_content = if needs.is_empty() {
@@ -147,7 +147,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                 .px(4.0)
                 .py(2.0)
                 .radius(theme.kit.radius.xs)
-                .hover(theme.colors.surface.alpha(0.65))
+                .hover(theme.colors.hover_subtle)
                 .cursor(Cursor::Pointer)
                 .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
                     s.notification_tray_open = false;
@@ -157,7 +157,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                 .child(
                     text("View all on Overview")
                         .font(theme.kit.ty.ui_medium)
-                        .color(theme.colors.accent),
+                        .color(theme.ink(theme.colors.accent)),
                 ),
         );
 
@@ -341,24 +341,25 @@ mod tests {
             matches!(rx.try_recv(),Ok(AppCommand::UndoDismissNeed { id, revision }) if id=="a" && revision=="v")
         );
         assert!(collect_text(&rt).iter().any(|label| label == "Undoing…"));
-        let finished = |revision: &str, success| BackendEvent::AttentionActionFinished {
-            target: AttentionTarget::Entry(AttentionRef {
-                id: "a".into(),
-                revision: revision.into(),
-            }),
-            success,
-        };
-        rt.update(|s, tx| s.apply_backend_event(finished("older", true), tx));
+        let finished =
+            |revision: &str, error: Option<&str>| BackendEvent::AttentionActionFinished {
+                target: AttentionTarget::Entry(AttentionRef {
+                    id: "a".into(),
+                    revision: revision.into(),
+                }),
+                error: error.map(str::to_owned),
+            };
+        rt.update(|s, tx| s.apply_backend_event(finished("older", None), tx));
         rt.frame(1.0 / 60.0);
         assert!(collect_text(&rt).iter().any(|label| label == "Undoing…"));
-        rt.update(|s, tx| s.apply_backend_event(finished("v", false), tx));
+        rt.update(|s, tx| s.apply_backend_event(finished("v", Some("Refused")), tx));
         rt.frame(1.0 / 60.0);
         rt.click("tray-need-undo-approval");
         assert!(matches!(
             rx.try_recv(),
             Ok(AppCommand::UndoDismissNeed { .. })
         ));
-        rt.update(|s, tx| s.apply_backend_event(finished("v", true), tx));
+        rt.update(|s, tx| s.apply_backend_event(finished("v", None), tx));
         rt.frame(1.0 / 60.0);
         assert!(rt.find("tray-need-undo-approval").is_none());
     }

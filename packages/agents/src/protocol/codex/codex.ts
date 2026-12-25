@@ -279,18 +279,15 @@ export const AccountUpdated = AccountUpdatedNotification.mapFields(({ authMode }
   authMode,
 }));
 
-/** The model catalog fields used to validate the model and reasoning effort. */
+/** The model catalog fields used to validate and list the models. */
 export const ModelListResponse = GeneratedModelListResponse.mapFields(({ nextCursor, data }) => ({
   nextCursor,
   data: Schema.Array(
-    data.value.mapFields(({ id, model, displayName, hidden, supportedReasoningEfforts }) => ({
+    data.value.mapFields(({ id, model, displayName, hidden }) => ({
       id,
       model,
       displayName: Schema.optionalKey(displayName),
       hidden: Schema.optionalKey(hidden),
-      supportedReasoningEfforts: supportedReasoningEfforts.value
-        .mapFields(({ reasoningEffort }) => ({ reasoningEffort }))
-        .pipe(Schema.Array, Schema.optionalKey),
     })),
   ),
 }));

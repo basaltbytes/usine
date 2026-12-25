@@ -104,7 +104,7 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
         card = card.child(
             text(reference.clone())
                 .font(theme.mono_sm())
-                .color(theme.colors.text_faint)
+                .color(theme.detail_ink)
                 .truncate(),
         );
     }
@@ -210,7 +210,7 @@ pub(super) fn render_patterns(items: &[PatternItem], block_key: &str, theme: &Us
                 card = card.child(
                     text(reference.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.text_faint)
+                        .color(theme.detail_ink)
                         .truncate(),
                 );
             }

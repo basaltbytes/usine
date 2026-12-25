@@ -5,7 +5,7 @@ import { webRequest } from "../../../../tooling/test/http.mts";
 import { idleCiMonitor } from "../support/ci.ts";
 import { NodeCrypto, NodeFileSystem, NodePath, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -94,7 +94,7 @@ const makeInstance = (repository: RepositoryName, label: string) =>
       name: AgentName.make("integration-agent"),
       harness: Harness.make("codex"),
       model: ModelId.make("gpt-5.6-sol"),
-      effort: "high",
+      effort: Effort.make("high"),
       persona: AgentPersona.make("Exercise the polling integration path."),
     });
     const loop = LoopFile.make({

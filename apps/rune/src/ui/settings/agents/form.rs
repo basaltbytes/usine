@@ -1,6 +1,6 @@
 use super::{
-    STARTER_PERSONA, available_efforts, available_harnesses, default_effort, default_harness_id,
-    ensure_agent_object, form_str, suggested_models_for_harness,
+    STARTER_PERSONA, available_harnesses, default_effort, default_harness_id, ensure_agent_object,
+    form_str, suggested_models_for_harness,
 };
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
@@ -8,9 +8,8 @@ use crate::ui::components::{
     INSPECTOR_PILL_MAX_W, Pill, brand_mark_el, compact_empty_state, surface_card,
 };
 use crate::ui::markdown::{plain_markdown_el, sanitize_key_segment};
-use crate::ui::settings::editor::{
-    FormSection, choice_pills, field_block, field_problem, settings_card,
-};
+use crate::ui::settings::editor::{FormSection, field_block, field_problem, settings_card};
+use crate::ui::settings::effort::{EFFORT_HINT, EffortControl, effort_control};
 use rune::{Cursor, El, Icon, TextEdit, col, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, TextArea, TextInput,
@@ -201,21 +200,21 @@ pub(super) fn execution_section(
         model_control = model_control.child(sug_row);
     }
 
-    // Effort pills
-    let mut effort_opts = available_efforts(&state.capabilities);
-    if !current_effort.is_empty() && !effort_opts.iter().any(|(v, _)| v == &current_effort) {
-        effort_opts.push((current_effort.clone(), current_effort.clone()));
-    }
     let name_for_effort = agent_name.to_owned();
-    let effort_pills = choice_pills(
-        &format!("agent-effort-{safe_agent}"),
-        &effort_opts,
-        &current_effort,
-        busy,
-        move |s: &mut AppState, val: String| {
-            let obj = ensure_agent_object(s, &name_for_effort);
-            obj.insert("effort".to_owned(), Value::String(val));
-            s.entity_editor.changed();
+    let effort = effort_control(
+        state,
+        EffortControl {
+            pills_key: &format!("agent-effort-{safe_agent}"),
+            field_key: &format!("agent-effort-input-{safe_agent}"),
+            input_key: "agent.effort",
+            label: "Reasoning effort",
+            current: &current_effort,
+            invalid: field_problem(state, "effort").is_some(),
+            disabled: busy,
+        },
+        move |s: &mut AppState, value: String| {
+            ensure_agent_object(s, &name_for_effort)
+                .insert("effort".to_owned(), Value::String(value));
         },
         theme,
     );
@@ -239,9 +238,9 @@ pub(super) fn execution_section(
             ),
             field_block(
                 "Reasoning effort",
-                None,
+                Some(EFFORT_HINT),
                 field_problem(state, "effort"),
-                effort_pills,
+                effort,
                 theme,
             ),
         ],
@@ -284,7 +283,7 @@ fn persona_preview(state: &AppState, safe_agent: &str, theme: &UsineTheme) -> El
     let rendered = if draft.text.trim().is_empty() {
         text("Persona prompt is empty.")
             .font(theme.kit.ty.small)
-            .color(theme.colors.text_faint)
+            .color(theme.detail_ink)
     } else {
         plain_markdown_el(
             &draft.text,
@@ -305,7 +304,7 @@ fn persona_problem(state: &AppState, theme: &UsineTheme) -> Option<El> {
         text(err.to_owned())
             .role("alert")
             .font(theme.kit.ty.small_medium)
-            .color(theme.colors.run_failed)
+            .color(theme.ink(theme.colors.run_failed))
             .wrap_anywhere()
     })
 }

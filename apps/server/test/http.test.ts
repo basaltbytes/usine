@@ -59,7 +59,7 @@ import {
 } from "@usine/engine/attention";
 import { CurrentInstance } from "@usine/orchestrator/current-instance";
 import { LoopRuntimeState } from "@usine/engine/loop-control";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { TokenCount } from "@usine/core/agent/session";
 import { OperatorMessage, ParentTarget } from "@usine/core/attempt/channel";
 import { tmpdir } from "node:os";
@@ -270,7 +270,7 @@ const run = RunView.make({
   agentBrain: BrainSpec.make({
     harness: Harness.make("codex"),
     model: ModelId.make("test-model"),
-    effort: "high",
+    effort: Effort.make("high"),
   }),
   id: runId,
   itemKey: ItemKey.make("issue:31"),

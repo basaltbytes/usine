@@ -1,7 +1,7 @@
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { runCan, stateView } from "./support/can.ts";
 import { catalog } from "@usine/agents/harness";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { AgentName } from "@usine/core/agent";
@@ -121,7 +121,7 @@ const run = (item: ItemProjection, loop: string, state: RunStateTag) =>
     agentBrain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("test-model"),
-      effort: "high",
+      effort: Effort.make("high"),
     }),
     id: RunId.make(`${loop}-${item.ordinal}`),
     itemKey: item.itemKey,

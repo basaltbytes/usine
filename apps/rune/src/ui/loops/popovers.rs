@@ -13,7 +13,7 @@ use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{Pill, dot_mark, label_pill, surface_card};
 use crate::ui::loops::label_form::mount_label_form;
-use crate::ui::loops::nodes::{lifted_accent_color, moment_title_and_phrase};
+use crate::ui::loops::nodes::moment_title_and_phrase;
 use crate::ui::loops::state::{FlowSceneData, OutcomeFormState, edit_loop_labels_and_check};
 
 /// Mounts the active `ChangeEditor` or `LabelForm` popover into `overlays`, if one is open.
@@ -165,7 +165,7 @@ fn mount_change_editor(
                 .child(
                     text(msg)
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.run_failed)
+                        .color(theme.ink(theme.colors.run_failed))
                         .wrap_anywhere()
                         .shrink(),
                 ),
@@ -242,7 +242,7 @@ fn moment_label_section(
         chips = chips.child(
             text("None")
                 .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         );
     } else {
         for name in current {
@@ -294,7 +294,7 @@ fn moment_label_section(
             let accent = all_labels
                 .iter()
                 .find(|l| same_label(&l.name, &choice))
-                .map(|l| lifted_accent_color(&l.accent_hex))
+                .map(|l| theme.label_ink(&l.accent_hex))
                 .unwrap_or(theme.colors.text_secondary);
             picker = picker.child(
                 Pill::choice(choice.clone(), false, theme)
@@ -365,7 +365,7 @@ pub fn outcome_form_el(
         box_col = box_col.child(
             text(err.clone())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
+                .color(theme.ink(theme.colors.run_failed))
                 .wrap_anywhere(),
         );
     }

@@ -94,8 +94,7 @@ export class AgentFailure extends Schema.TaggedError<
 }) {}
 
 /**
- * A brain that the Agent's harness doesn't offer: an unknown model or an unsupported reasoning
- * effort. Every Attempt with the same Agent definition fails the same way, so the engine doesn't
+ * A model that the Agent's harness doesn't offer. Every Attempt with the same Agent definition fails the same way, so the engine doesn't
  * retry it, and the Loop opens no new Run for the Item until the Agent definition changes.
  */
 export class ConfigurationFailure extends Schema.TaggedError<

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessModels, HarnessUnavailableError } from "@usine/core/agent/capability";
 import { ModelProviderId } from "@usine/core/agent/provider";
 import {
@@ -21,7 +21,7 @@ import { recordPreflight, unchecked, type WorkerPreflight } from "../src/worker-
 
 const worker = WorkerName.make("local");
 const brain = (harness: Harness, model: string) =>
-  BrainSpec.make({ harness, model: ModelId.make(model), effort: "high" });
+  BrainSpec.make({ harness, model: ModelId.make(model), effort: Effort.make("high") });
 const codex = brain(Harness.make("codex"), "gpt-5.6-sol");
 const claude = brain(Harness.make("claude"), "claude-opus-4-1");
 const pi = brain(Harness.make("pi"), "gpt-5.6-sol");

@@ -11,19 +11,32 @@ use usine_rune_core::api::types::{
     WorkersResponse,
 };
 
-pub(super) fn demo_brand_mark(color: &str) -> BrandMark {
+fn demo_star(color: &str) -> MarkDrawing {
+    MarkDrawing {
+        view_box: [0.0, 0.0, 16.0, 16.0],
+        paths: vec![MarkPath {
+            d: "M8 1 L9.6 5.6 L14.5 4.5 L11.2 8 L14.5 11.5 L9.6 10.4 L8 15 L6.4 10.4 L1.5 11.5 L4.8 8 L1.5 4.5 L6.4 5.6 Z"
+                .to_owned(),
+            fill: MarkFill::Color(color.to_owned()),
+            opacity: 1.0,
+            fill_rule: "nonzero".to_owned(),
+        }],
+    }
+}
+
+/// A logo with one color for every theme, as the server has.
+pub(in crate::ui::scenes) fn demo_color_mark() -> BrandMark {
     BrandMark {
-        light: MarkDrawing {
-            view_box: [0.0, 0.0, 16.0, 16.0],
-            paths: vec![MarkPath {
-                d: "M8 1 L9.6 5.6 L14.5 4.5 L11.2 8 L14.5 11.5 L9.6 10.4 L8 15 L6.4 10.4 L1.5 11.5 L4.8 8 L1.5 4.5 L6.4 5.6 Z"
-                    .to_owned(),
-                fill: MarkFill::Color(color.to_owned()),
-                opacity: 1.0,
-                fill_rule: "nonzero".to_owned(),
-            }],
-        },
+        light: demo_star("#d97757"),
         dark: MarkDarkVariant::Mode("light".to_owned()),
+    }
+}
+
+/// A black logo with a white one for dark themes, as the server has.
+pub(super) fn demo_plain_mark() -> BrandMark {
+    BrandMark {
+        light: demo_star("#111111"),
+        dark: MarkDarkVariant::Drawing(demo_star("#f6f6f6")),
     }
 }
 
@@ -34,7 +47,7 @@ pub(super) fn demo_capabilities() -> ConfigurationCapabilitiesView {
             HarnessPresentationView {
                 id: "primary-harness".to_owned(),
                 label: "Primary Harness".to_owned(),
-                mark: Some(demo_brand_mark("#89b4fa")),
+                mark: Some(demo_color_mark()),
                 handoff: Some(ResumeCommandView {
                     command: "primary-agent --resume {session}".to_owned(),
                     home_variable: None,
@@ -45,7 +58,7 @@ pub(super) fn demo_capabilities() -> ConfigurationCapabilitiesView {
             HarnessPresentationView {
                 id: "fast-harness".to_owned(),
                 label: "Fast Harness".to_owned(),
-                mark: Some(demo_brand_mark("#a6e3a1")),
+                mark: Some(demo_plain_mark()),
                 handoff: Some(ResumeCommandView {
                     command: "fast-agent --attach {session}".to_owned(),
                     home_variable: None,
@@ -513,11 +526,11 @@ pub(super) fn demo_configuration() -> ConfigurationView {
                 file: "agents/legacy-agent.md".to_owned(),
                 stage: "parse".to_owned(),
                 expression: None,
-                message: "Unknown effort level 'ultra' in frontmatter; expected one of off, minimal, low, medium, high, max."
+                message: "Unknown harness 'retired-harness' in frontmatter; expected one of primary-harness, fast-harness."
                     .to_owned(),
                 details: vec![ConfigProblem {
-                    path: vec![json!("effort")],
-                    message: "Expected a supported effort value".to_owned(),
+                    path: vec![json!("harness")],
+                    message: "Expected a supported harness".to_owned(),
                     expression: None,
                     position: None,
                 }],

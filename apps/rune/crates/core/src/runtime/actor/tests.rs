@@ -480,6 +480,7 @@ impl EventSink for EventChannel {
 }
 
 mod conversations;
+mod late_reads;
 mod mutations;
 mod notices;
 mod reads;

@@ -1,7 +1,7 @@
 import { singleAttemptWindows } from "../windows.ts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { Agent, AgentName, AgentPersona, githubSignature } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
   ChildSession,
@@ -67,7 +67,7 @@ const TEST_AGENT = Agent.make({
   brain: BrainSpec.make({
     harness: Harness.make("claude"),
     model: ModelId.make("claude-sonnet-4-6"),
-    effort: "high",
+    effort: Effort.make("high"),
   }),
   persona: AgentPersona.make("Implement the task."),
 });

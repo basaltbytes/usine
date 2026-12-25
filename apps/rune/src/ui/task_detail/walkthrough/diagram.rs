@@ -680,7 +680,7 @@ fn render_node_card(
             .child(
                 text(comp.label.to_ascii_uppercase())
                     .font(theme.mono_sm())
-                    .color(theme.colors.text_faint),
+                    .color(theme.detail_ink),
             );
         for row_inlines in &comp.rows {
             comp_col = comp_col.child(inline::render_inlines_styled(

@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { EventId } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
 import { GitHubItemNumber } from "@usine/github/item";
@@ -37,7 +37,7 @@ const summary = (id: string, item: string, loop: string, state: RunState.RunStat
       brain: BrainSpec.make({
         harness: Harness.make("codex"),
         model: ModelId.make("gpt-5"),
-        effort: "high",
+        effort: Effort.make("high"),
       }),
       persona: AgentPersona.make("Work."),
     }),

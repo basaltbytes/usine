@@ -329,7 +329,7 @@ fn saved_connection_row(
             .role("button")
             .label(format!("Switch to connection {}", conn.name))
             .cursor(Cursor::Pointer)
-            .hover(theme.colors.surface)
+            .hover(theme.colors.hover_subtle)
             .on_press(move |s: &mut AppState| {
                 s.connections_modal_open = false;
                 s.add_remote_error = None;

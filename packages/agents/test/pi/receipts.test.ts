@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
   ChildSession,
@@ -489,7 +489,7 @@ describe("a harness adapter that supplies only a receipt decoder", () => {
     brain: BrainSpec.make({
       harness: Harness.make("pi"),
       model: ModelId.make("openai/model"),
-      effort: "medium",
+      effort: Effort.make("medium"),
     }),
   });
 

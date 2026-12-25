@@ -9,8 +9,9 @@ mod statistics;
 use crate::state::{AppState, EntityEditorState, Route};
 use crate::ui::scenes::seed_ready_base;
 pub(crate) use access::{scene_access, scene_members, scene_project_access, scene_tokens};
+pub(super) use configuration::demo_color_mark;
 use configuration::{
-    demo_brand_mark, demo_capabilities, demo_configuration, demo_members, demo_workers,
+    demo_capabilities, demo_configuration, demo_members, demo_plain_mark, demo_workers,
 };
 pub(crate) use plugins::scene_plugins;
 use rune::TextEdit;
@@ -44,7 +45,7 @@ fn demo_providers() -> ProviderStatusView {
                             api_key: true,
                             login: Some("device".to_owned()),
                         },
-                        mark: Some(demo_brand_mark("#89b4fa")),
+                        mark: Some(demo_color_mark()),
                         credential: Some("subscription".to_owned()),
                         expires_at: Some("2027-01-10T18:00:00Z".to_owned()),
                         last_refresh: Some("2026-12-10T17:15:00Z".to_owned()),
@@ -59,7 +60,7 @@ fn demo_providers() -> ProviderStatusView {
                             api_key: true,
                             login: Some("device".to_owned()),
                         },
-                        mark: Some(demo_brand_mark("#a6e3a1")),
+                        mark: Some(demo_plain_mark()),
                         credential: None,
                         expires_at: None,
                         last_refresh: None,
@@ -80,7 +81,7 @@ fn demo_providers() -> ProviderStatusView {
                         api_key: true,
                         login: None,
                     },
-                    mark: Some(demo_brand_mark("#89b4fa")),
+                    mark: Some(demo_color_mark()),
                     credential: Some("api-key".to_owned()),
                     expires_at: None,
                     last_refresh: None,
@@ -423,6 +424,16 @@ pub(crate) fn scene_agent_unsaved(state: &mut AppState) {
     scene_agent_detail(state);
     let ed = &mut state.entity_editor;
     ed.form_value["persona"] = json!("# Coding Agent\n\nShip small, reviewed changes.\n");
+    ed.dirty = true;
+}
+
+/// Agent detail with an effort that no suggestion has, typed and not saved yet.
+pub(crate) fn scene_agent_effort(state: &mut AppState) {
+    scene_agent_detail(state);
+    let ed = &mut state.entity_editor;
+    ed.form_value["effort"] = json!("persistent");
+    ed.form_inputs
+        .insert("agent.effort".to_owned(), TextEdit::new("persistent"));
     ed.dirty = true;
 }
 

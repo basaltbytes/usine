@@ -38,7 +38,7 @@ CI timeouts, partial CI runs, agent failures, agent configuration failures, runa
 
 ## Unsupported models
 
-If a harness does not offer an agent's configured model or reasoning effort, the run fails after one attempt with **Agent configuration**. While the agent definition stays unchanged, the loop suppresses new runs on that item and the board card links to the agent to fix.
+If a harness does not offer an agent's configured model, the run fails after one attempt with **Agent configuration**. While the agent definition stays unchanged, the loop suppresses new runs on that item and the board card links to the agent to fix. If a harness refuses the agent's reasoning effort, the attempt fails with the harness's own message, as for any other error of the harness.
 
 Resolve the failure by either:
 

@@ -13,6 +13,7 @@ mod usage;
 
 use rune::{Align, El, row, text};
 use usine_rune_core::api::types::{CostView, loop_short_name};
+use usine_rune_core::commands::RunActionKind;
 use usine_rune_core::references::ReferenceScope;
 
 use crate::state::{AppState, RunDrawerTab, RunEditFormState, format_cost};
@@ -95,19 +96,6 @@ impl RunTarget {
                 .active_run
                 .as_ref()
                 .is_some_and(|r| r.actions_more_open),
-        }
-    }
-
-    pub fn pending_action(self, state: &AppState) -> Option<&str> {
-        match self {
-            Self::Drawer => state
-                .run_drawer
-                .as_ref()
-                .and_then(|d| d.pending_action.as_deref()),
-            Self::Page => state
-                .active_run
-                .as_ref()
-                .and_then(|r| r.pending_action.as_deref()),
         }
     }
 
@@ -223,25 +211,21 @@ impl RunTarget {
         self.set_actions_more_open(state, next);
     }
 
-    pub fn begin_action(self, state: &mut AppState, progress_label: &'static str) {
-        match self {
-            Self::Drawer => {
-                if let Some(d) = state.run_drawer.as_mut() {
-                    d.pending_action = Some(progress_label.to_owned());
-                    d.action_error = None;
-                    d.cycle_blocked = false;
-                    d.actions_more_open = false;
-                }
-            }
-            Self::Page => {
-                if let Some(r) = state.active_run.as_mut() {
-                    r.pending_action = Some(progress_label.to_owned());
-                    r.action_error = None;
-                    r.cycle_blocked = false;
-                    r.actions_more_open = false;
-                }
-            }
+    /// Sends an action on the run of this part, and tells whether it did. It sends none while the
+    /// run is busy.
+    pub fn start_action(
+        self,
+        state: &mut AppState,
+        run_id: &str,
+        action: RunActionKind,
+        label: &'static str,
+    ) -> bool {
+        let sent = state.start_run_action(run_id, action, label);
+        if sent {
+            self.clear_cycle_blocked(state);
+            self.set_actions_more_open(state, false);
         }
+        sent
     }
 
     pub fn clear_cycle_blocked(self, state: &mut AppState) {

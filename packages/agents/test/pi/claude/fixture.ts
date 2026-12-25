@@ -1,7 +1,7 @@
 // @stub-spawner
 import { NodeCrypto } from "@effect/platform-node";
 import { AgentName } from "@usine/core/agent";
-import { BrainSpec, type Effort, Harness, ModelId } from "@usine/core/agent/brain";
+import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ChildSession } from "@usine/core/agent/session";
 import { jsonKey } from "@usine/core/json-key";
 import { WorkerName } from "@usine/core/worker";
@@ -114,7 +114,7 @@ export const request = (
       brain: BrainSpec.make({
         harness: Harness.make("claude"),
         model: ModelId.make(model),
-        effort: "high",
+        effort: Effort.make("high"),
         ...options,
       }),
     }),

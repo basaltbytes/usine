@@ -12,7 +12,7 @@ import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { Effort, Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -94,7 +94,7 @@ const submission = Submission.make({
     brain: BrainSpec.make({
       harness: Harness.make("codex"),
       model: ModelId.make("gpt-6-sol"),
-      effort: "high",
+      effort: Effort.make("high"),
     }),
     persona: AgentPersona.make("Implement the issue"),
   }),

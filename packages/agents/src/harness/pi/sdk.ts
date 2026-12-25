@@ -5,8 +5,9 @@ import {
   type Api,
   type ImageContent,
   type AssistantMessage,
-  getSupportedThinkingLevels,
   type Model,
+  type ModelThinkingLevel,
+  type ThinkingLevel,
 } from "@earendil-works/pi-ai";
 import {
   type BashSpawnHook,
@@ -91,7 +92,7 @@ export interface PiStartOptions {
   readonly model: ModelId;
   /** Cancels SDK startup and authentication requests. */
   readonly signal: AbortSignal;
-  /** The requested reasoning effort, checked against the active model's supported levels. */
+  /** The requested reasoning effort. Pi replaces one that the active model doesn't support. */
   readonly thinkingLevel: Effort;
 }
 
@@ -116,16 +117,6 @@ export type PiStartResult =
       readonly _tag: "UnknownModel";
     }
   | {
-      /** The active model does not support the requested reasoning effort. */
-      readonly _tag: "UnsupportedEffort";
-      /** The reasoning effort requested at startup. */
-      readonly effort: Effort;
-      /** The active model after Pi applies its settings, in `provider/model` form. */
-      readonly model: ModelId;
-      /** The reasoning levels accepted by the active model. */
-      readonly supported: ReadonlyArray<Effort>;
-    }
-  | {
       /** Startup succeeded; the caller must dispose the returned session. */
       readonly _tag: "Started";
       /** The active model after Pi applies its settings, in `provider/model` form. */
@@ -147,7 +138,7 @@ export type PiRejection = Exclude<PiStartResult, { readonly _tag: "Started" }>;
 export interface PiCompleteOptions {
   /** The requested model in `provider/model` form. */
   readonly model: ModelId;
-  /** The requested reasoning effort, checked against the model's supported levels. */
+  /** The requested reasoning effort. Pi replaces one that the model doesn't support. */
   readonly thinkingLevel: Effort;
   readonly prompt: UserTurnText;
   /** The JSON Schema of the value, which the model returns as the output tool's arguments. */
@@ -250,25 +241,22 @@ export interface PiSdkSources {
   readonly modelRuntime: (signal: AbortSignal) => Promise<ModelRuntime>;
   /** The worker user's Pi settings directory. */
   readonly agentDir: () => string;
+  /** Opens a Pi session, which replaces options that its model doesn't support. */
+  readonly createSession: typeof createAgentSession;
 }
 
 /**
- * Checks that `active` supports `thinkingLevel` and that its credential maps to a billing pool.
- * Throws for an API key that maps to no pool.
+ * Checks that the credential of `active` maps to a billing pool. Throws for an API key that maps to
+ * no pool.
  */
 const checkModel = async (
   modelRuntime: ModelRuntime,
   active: Model<Api>,
-  thinkingLevel: Effort,
   signal: AbortSignal,
 ): Promise<
   PiRejection | { readonly _tag: "Checked"; readonly model: ModelId; readonly pool: BillingPool }
 > => {
   const model = ModelId.make(`${active.provider}/${active.id}`);
-  const supported = getSupportedThinkingLevels(active);
-  if (!supported.includes(thinkingLevel)) {
-    return { _tag: "UnsupportedEffort", effort: thinkingLevel, model, supported };
-  }
   const authentication = piAuthentication(
     await modelRuntime.checkAuth(active.provider, { signal }),
     modelRuntime.getProvider(active.provider)?.auth.oauth?.isSubscription === true,
@@ -297,7 +285,7 @@ const piSdk = (sources: PiSdkSources): PiSdk["Service"] => ({
     if (parts === undefined) return { _tag: "UnknownModel" };
     const selected = modelRuntime.getModel(parts.provider, parts.modelId);
     if (selected === undefined) return { _tag: "UnknownModel" };
-    const checked = await checkModel(modelRuntime, selected, options.thinkingLevel, options.signal);
+    const checked = await checkModel(modelRuntime, selected, options.signal);
     if (checked._tag !== "Checked") return checked;
     // A provider sends the tool in strict mode when its API and the schema allow it.
     const response = modelRuntime.streamSimple(
@@ -314,9 +302,14 @@ const piSdk = (sources: PiSdkSources): PiSdk["Service"] => ({
           },
         ],
       },
+      // As in a session, Pi requests no reasoning at the level `off`.
       options.thinkingLevel === "off"
         ? { signal: options.signal }
-        : { reasoning: options.thinkingLevel, signal: options.signal },
+        : {
+            // SAFETY: Pi replaces a level that the model doesn't support, whatever the text.
+            reasoning: options.thinkingLevel as ThinkingLevel,
+            signal: options.signal,
+          },
     );
     return {
       _tag: "Completed",
@@ -365,7 +358,7 @@ const piSdk = (sources: PiSdkSources): PiSdk["Service"] => ({
         break;
       }
     }
-    const { session } = await createAgentSession({
+    const { session } = await sources.createSession({
       ...piSessionTools(
         options.cwd,
         options.environment,
@@ -379,13 +372,14 @@ const piSdk = (sources: PiSdkSources): PiSdk["Service"] => ({
       resourceLoader,
       sessionManager,
       settingsManager,
-      thinkingLevel: options.thinkingLevel,
+      // SAFETY: Pi replaces a level that the model doesn't support, whatever the text.
+      thinkingLevel: options.thinkingLevel as ModelThinkingLevel,
     });
     let ownershipTransferred = false;
     try {
       const active = session.model;
       if (active === undefined) throw new Error("Pi started without an active model");
-      const checked = await checkModel(modelRuntime, active, options.thinkingLevel, options.signal);
+      const checked = await checkModel(modelRuntime, active, options.signal);
       if (checked._tag !== "Checked") return checked;
       ownershipTransferred = true;
       return {
@@ -418,6 +412,7 @@ export const piSdkLayer = (sources: PiSdkSources) => Layer.succeed(PiSdk)(piSdk(
 export const piSdkLive = piSdkLayer({
   modelRuntime: (signal) => ModelRuntime.create({ signal }),
   agentDir: getAgentDir,
+  createSession: createAgentSession,
 });
 
 export interface AcquiredPiStart {

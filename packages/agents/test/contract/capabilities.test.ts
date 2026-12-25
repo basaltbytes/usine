@@ -1,7 +1,7 @@
 // @module-tag timing
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { RoleName } from "@usine/core/agent/session";
 import { Array as Arr, Effect, FileSystem, Option, Result, Schema } from "effect";
 import { fileURLToPath } from "node:url";
@@ -148,7 +148,11 @@ describe("harness capability declarations", () => {
           const refused = admitBrain(
             HarnessCatalog.make({ descriptors: [descriptor] }),
             probe.value.role,
-            BrainSpec.make({ harness: descriptor.id, model: ModelId.make("probe"), effort: "low" }),
+            BrainSpec.make({
+              harness: descriptor.id,
+              model: ModelId.make("probe"),
+              effort: Effort.make("low"),
+            }),
             AdmissionContext.make({
               placement: profile.placements[0],
               credential: profile.credentials[0],

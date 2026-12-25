@@ -697,6 +697,7 @@ impl AppState {
         if needs_setup && self.route == Route::Overview {
             self.entity_editor.reset();
             self.refresh.change_page(&Route::Setup);
+            self.overview_confirm_cancel = None;
             self.route = Route::Setup;
             self.send(AppCommand::OpenSetup);
         } else if was_needs_setup && !needs_setup && self.route == Route::Setup {

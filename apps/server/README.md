@@ -34,7 +34,7 @@ One `usine up` runs per instance folder. It holds `.usine/instance.lock` from st
 
 At startup, a failed worker preflight excludes that worker from scheduling while the other workers start and the API listens. **Needs attention** shows the worker and its preflight message. Checks retry after 1, 2, 5, and 10 minutes, then every 10 minutes; a passing check restores scheduling and clears the entry. A configuration revision that changes the worker's slot count checks it immediately. Configuration writes still refuse a revision whose preflight fails. Startup exits with an error if every worker fails preflight, or if a database, GitHub App, or listen-address error prevents startup.
 
-`GET /api/configuration/capabilities` returns registered harness IDs, reasoning efforts, `harnessDetails` with each harness’s label and terminal resume metadata, and the `pools` that the operator routes read from `BillingPools` when they're built. These values come from `@usine/agents/harness`: the server provides the harness catalog's pools.
+`GET /api/configuration/capabilities` returns registered harness IDs, the reasoning efforts that forms suggest, `harnessDetails` with each harness’s label and terminal resume metadata, and the `pools` that the operator routes read from `BillingPools` when they're built. The suggested efforts are a constant of the server (`SUGGESTED_EFFORTS` in `src/http.ts`), and an agent accepts any other text. The other values come from `@usine/agents/harness`: the server provides the harness catalog's pools.
 
 ## Run repositories
 
@@ -200,7 +200,7 @@ The result is in `.usine/upgrade/result.json`; inspect `journalctl -u usine-upgr
 
 If a failed installation leaves the previous version in the installed `package.json`, the helper restarts it without reinstalling. If a rollback installation fails but leaves the previous version installed, the helper also restarts it. Both paths verify the previous version's API and record `status=failed` with the original upgrade failure reason, so retry the upgrade manually. Recovery errors advise reinstalling only when the installed version matches neither the target nor the previous version, including an unreadable package manifest.
 
-Configuration forms for agents, workers, settings, and repositories save revisions through the operator API. The server supplies supported harnesses and efforts, installation repositories, and live repository labels. GitHub choices return an availability error in setup mode or when GitHub cannot answer; configuration editing remains available.
+Configuration forms for agents, workers, settings, and repositories save revisions through the operator API. The server supplies supported harnesses, suggested efforts, installation repositories, and live repository labels. GitHub choices return an availability error in setup mode or when GitHub cannot answer; configuration editing remains available.
 
 The loop form checks CEL and prompt expressions as you type and previews matches from stored GitHub items. New loops start paused. **Resume** shows a fresh preview count before allowing the loop to open runs. The check and preview endpoints are available in setup mode, using configuration and items already stored by the instance.
 

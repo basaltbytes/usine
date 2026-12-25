@@ -3,7 +3,9 @@ use crate::commands::{CommandId, ids, run_page_target};
 use crate::state::{AppState, RunEditFormState, RunEditIntent, TaskState};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
-use crate::ui::components::{MENU_MAX_WIDTH, surface_card, with_menu_shortcut};
+use crate::ui::components::{
+    MENU_MAX_WIDTH, reveal_current_option, surface_card, with_menu_shortcut, with_shortcut_help,
+};
 use crate::ui::run::parts::short_prefix;
 use crate::ui::stall::retry_description;
 use rune::{Chord, Color, Cursor, El, TextEdit, Tx, col, el, row, text};
@@ -189,12 +191,6 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme,
                 move |s: &mut AppState, _: &mut Tx| {
                     close_step_menu(s);
-                    if s.run_busy(&rid) {
-                        return;
-                    }
-                    s.board_ui
-                        .pending_run_actions
-                        .insert(rid.clone(), "Opening a run…".to_owned());
                     s.run_again_unchanged(&rid, Some(&project), None);
                 },
             ));
@@ -270,7 +266,7 @@ pub(super) fn step_menu_trigger_and_popover(
                 supplied.then(|| command(ids::RUN_CANCEL)),
                 &format!("step-menu-cancel-{}", run.id),
                 "Cancel run",
-                theme.colors.run_failed,
+                theme.ink(theme.colors.run_failed),
                 None,
                 theme,
                 move |s: &mut AppState, _: &mut Tx| {
@@ -348,6 +344,7 @@ fn step_menu_item(
                 .nowrap()
                 .shrink_by(0.0),
         );
+    let chord = command.as_ref().and_then(|(_, chord)| *chord);
     item = match command {
         Some((command, chord)) => {
             let item = item.page_press(command, label, on_press);
@@ -356,7 +353,7 @@ fn step_menu_item(
         None => item.on_press_tx(on_press),
     };
     if let Some(help) = tip {
-        item = item.help(help);
+        item = with_shortcut_help(item.help(help), chord);
     }
     item
 }
@@ -369,9 +366,9 @@ pub(super) fn step_edit_form(
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) -> El {
-    let (title, submit_label) = match form.intent {
-        RunEditIntent::Retry => ("Edit and retry", "Save and retry"),
-        RunEditIntent::RunAgain => ("Edit and run again", "Save and run again"),
+    let (title, submit_label, busy_label) = match form.intent {
+        RunEditIntent::Retry => ("Edit and retry", "Save and retry", "Retrying…"),
+        RunEditIntent::RunAgain => ("Edit and run again", "Save and run again", "Opening a run…"),
     };
 
     let roster: Vec<String> = if !state.agents.is_empty() {
@@ -390,7 +387,7 @@ pub(super) fn step_edit_form(
         .collect();
 
     let select_key = format!("task-step-edit-agent-{}", run.id);
-    let agent_select = Select::options(select_key, options)
+    let agent_select = Select::options(select_key.clone(), options)
         .appearance(SelectAppearance::Field)
         .fill()
         .match_trigger_width()
@@ -417,6 +414,7 @@ pub(super) fn step_edit_form(
             }
         })
         .build(&theme.kit, overlays);
+    reveal_current_option(overlays, &select_key, &form.agent);
 
     let task_area = TextArea::new(&form.task_edit)
         .placeholder("Updated task prompt…")
@@ -454,7 +452,7 @@ pub(super) fn step_edit_form(
         box_el = box_el.child(
             text(err.clone())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
+                .color(theme.ink(theme.colors.run_failed))
                 .wrap_anywhere()
                 .w_full(),
         );
@@ -485,17 +483,13 @@ pub(super) fn step_edit_form(
                 })
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Small)
-                .disabled(form.submitting || !valid)
+                .disabled(form.submitting || !valid || state.run_busy(&run.id))
                 .on_press(move |s: &mut AppState| {
                     let payload = s
                         .active_task
-                        .as_mut()
-                        .and_then(|a| a.step_editing.as_mut())
-                        .map(|(_, f)| {
-                            f.submitting = true;
-                            f.error = None;
-                            (f.task_edit.text.trim().to_owned(), f.agent.clone())
-                        });
+                        .as_ref()
+                        .and_then(|a| a.step_editing.as_ref())
+                        .map(|(_, f)| (f.task_edit.text.trim().to_owned(), f.agent.clone()));
                     if let Some((task_text, agent_name)) = payload {
                         let action = match intent {
                             RunEditIntent::Retry => RunActionKind::EditAndRetry {
@@ -508,10 +502,13 @@ pub(super) fn step_edit_form(
                                 project: Some(project.clone()),
                             },
                         };
-                        s.send(AppCommand::RunAction {
-                            run_id: rid.clone(),
-                            action,
-                        });
+                        if s.start_run_action(&rid, action, busy_label)
+                            && let Some((_, form)) =
+                                s.active_task.as_mut().and_then(|a| a.step_editing.as_mut())
+                        {
+                            form.submitting = true;
+                            form.error = None;
+                        }
                     }
                 })
                 .build(&theme.kit)

@@ -66,7 +66,11 @@ fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El 
                             active.recompute_open_file_diffs(&s.theme);
                         }
                     })
-                    .child(text(label).font(theme.mono_sm()).color(theme.colors.info))
+                    .child(
+                        text(label)
+                            .font(theme.mono_sm())
+                            .color(theme.ink(theme.colors.info)),
+                    )
             };
 
         let mut btns = row().gap(6.0).center_y();
@@ -116,7 +120,7 @@ pub(super) fn render_unified_row(
             .child(
                 text(hdr.clone())
                     .font(theme.kit.ty.mono)
-                    .color(theme.colors.info),
+                    .color(theme.ink(theme.colors.info)),
             ),
         UnifiedDiffRow::Context {
             old_line,
@@ -166,7 +170,7 @@ pub(super) fn render_unified_row(
         UnifiedDiffRow::Meta(meta) => row().w_full().px(12.0).py(2.0).child(
             text(meta.clone())
                 .font(theme.kit.ty.mono)
-                .color(theme.colors.text_faint),
+                .color(theme.detail_ink),
         ),
     }
 }
@@ -185,6 +189,7 @@ fn unified_code_line(
 ) -> El {
     let old_str = old_num.map(|n| n.to_string()).unwrap_or_default();
     let new_str = new_num.map(|n| n.to_string()).unwrap_or_default();
+    let number_ink = theme.row_detail_ink(bg != Color::TRANSPARENT);
     row()
         .w_full()
         .py(2.0)
@@ -192,24 +197,23 @@ fn unified_code_line(
         .gap(6.0)
         .fill(bg)
         .child(
-            row().w(42.0).justify_end().child(
-                text(old_str)
-                    .font(theme.mono_sm())
-                    .color(theme.colors.text_faint),
-            ),
-        )
-        .child(
-            row().w(42.0).justify_end().child(
-                text(new_str)
-                    .font(theme.mono_sm())
-                    .color(theme.colors.text_faint),
-            ),
+            row()
+                .w(42.0)
+                .justify_end()
+                .child(text(old_str).font(theme.mono_sm()).color(number_ink)),
         )
         .child(
             row()
-                .w(14.0)
-                .center()
-                .child(text(sign).font(theme.kit.ty.mono).color(sign_color)),
+                .w(42.0)
+                .justify_end()
+                .child(text(new_str).font(theme.mono_sm()).color(number_ink)),
+        )
+        .child(
+            row().w(14.0).center().child(
+                text(sign)
+                    .font(theme.kit.ty.mono)
+                    .color(theme.ink(sign_color)),
+            ),
         )
         .child(
             rich(code, spans.to_vec())
@@ -246,7 +250,7 @@ pub(super) fn render_split_diff(file_key: &str, cached: &CachedFileDiff, theme: 
                             row().w_full().px(12.0).py(4.0).child(
                                 text(hdr.clone())
                                     .font(theme.kit.ty.mono)
-                                    .color(theme.colors.info),
+                                    .color(theme.ink(theme.colors.info)),
                             ),
                         ),
                 );
@@ -258,7 +262,7 @@ pub(super) fn render_split_diff(file_key: &str, cached: &CachedFileDiff, theme: 
                         row().w_full().px(12.0).py(2.0).child(
                             text(meta.clone())
                                 .font(theme.kit.ty.mono)
-                                .color(theme.colors.text_faint),
+                                .color(theme.detail_ink),
                         ),
                     ),
                 );
@@ -339,15 +343,15 @@ fn render_split_line(cell: Option<&SplitCell>, spans: &[Vec<Span>], theme: &Usin
             row().w(38.0).shrink_by(0.0).justify_end().child(
                 text(cell.line.to_string())
                     .font(theme.mono_sm())
-                    .color(theme.colors.text_faint),
+                    .color(theme.row_detail_ink(cell.kind != SplitCellKind::Context)),
             ),
         )
         .child(
-            row()
-                .w(12.0)
-                .shrink_by(0.0)
-                .center()
-                .child(text(sign).font(theme.kit.ty.mono).color(sign_color)),
+            row().w(12.0).shrink_by(0.0).center().child(
+                text(sign)
+                    .font(theme.kit.ty.mono)
+                    .color(theme.ink(sign_color)),
+            ),
         )
         .child(
             rich(&cell.text, spans[cell.unified_index].clone())

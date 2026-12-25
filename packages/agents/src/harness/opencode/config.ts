@@ -67,10 +67,6 @@ export const sessionPermissions = (
   ];
 };
 
-/** Returns the OpenCode reasoning variant for `effort`. */
-export const effortVariant = (effort: BrainSpec["effort"]): string =>
-  effort === "off" ? "none" : effort;
-
 const encodeConfig = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
 
 /**

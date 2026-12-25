@@ -17,7 +17,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use chrono::DateTime;
-use rune::{Color, El, Live, LiveRev, LiveText, Shape, col, text};
+use rune::{Color, El, Live, LiveRev, LiveText, Shape, col, el, row, text};
 use usine_rune_core::api::types::StatisticsView;
 
 use crate::state::AppState;
@@ -252,6 +252,83 @@ impl DurationAxis {
         let span = (hi - lo).max(1e-6);
         ((clamped.ln() - lo) / span).clamp(0.0, 1.0) as f32
     }
+}
+
+/// The values that label an axis of counts up to `max`, each with its height from 0 to 1.
+fn count_ticks(max: u64) -> Vec<(f32, String)> {
+    let max = max.max(1);
+    let mut values = vec![max, max / 2, 0];
+    values.dedup();
+    let height = |value: u64| value as f32 / max as f32;
+    let ticks = values.into_iter().map(|n| (height(n), n.to_string()));
+    ticks.collect()
+}
+
+/// Between the labels of an axis and the plot.
+const AXIS_GAP: f32 = 8.0;
+
+/// The part of a chart that its axis measures: `height` points high with `top` and `bottom` around.
+#[derive(Clone, Copy)]
+struct Plot {
+    height: f32,
+    top: f32,
+    bottom: f32,
+}
+
+impl Plot {
+    /// Labels beside the plot, each centered on the line of its tick.
+    fn axis<L: Into<String>>(
+        self,
+        width: f32,
+        ticks: impl IntoIterator<Item = (f32, L)>,
+        ink: Color,
+        theme: &UsineTheme,
+    ) -> El {
+        let style = theme.tabular_xs();
+        let labels = ticks.into_iter().map(|(tick, label)| {
+            let line = self.top + (1.0 - tick) * (self.height - self.top - self.bottom);
+            text(label).font(style).color(ink).nowrap().pin(
+                None,
+                Some(line - style.line_height / 2.0),
+                Some(0.0),
+                None,
+            )
+        });
+        let axis = el().w(width).h(self.height).shrink_by(0.0);
+        axis.children(labels)
+    }
+}
+
+/// The names of at most `max` of the days that start at `starts`, each with its place among them.
+fn sampled_days(starts: &[&str], max: usize) -> Vec<(usize, String)> {
+    let sampled = sampled_x_indices(starts.len(), max).into_iter();
+    sampled
+        .map(|day| (day, utc_day_label(starts[day])))
+        .collect()
+}
+
+/// The names under a plot of `days` days or bars, each below the middle of its own. `left` and
+/// `right` are the widths of what lies beside them.
+fn day_axis(
+    names: &[(usize, String)],
+    days: usize,
+    [left, right]: [f32; 2],
+    theme: &UsineTheme,
+) -> El {
+    let space = |days: usize| el().grow(days as f32);
+    let mut axis = row().w_full().h(16.0).pl(left).pr(right);
+    let mut next = 0;
+    for (day, name) in names {
+        let name = text(name.clone())
+            .font(theme.tabular_xs())
+            .color(theme.detail_ink)
+            .nowrap()
+            .shrink_by(0.0);
+        let slot = row().grow(1.0).min_w(0.0).justify_center().child(name);
+        axis = axis.child(space(day - next)).child(slot);
+        next = day + 1;
+    }
+    axis.child(space(days - next))
 }
 
 /// Draws a round dot of diameter `diameter` centered at `at` using a circular `Op::Rect`.

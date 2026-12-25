@@ -16,7 +16,7 @@ import {
   RoutePattern,
   WireProtocol,
 } from "@usine/core/agent/provider";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { Effort, BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { BrandMark, MarkPath } from "@usine/core/agent/mark";
 import { preflight } from "@usine/agents/preflight";
 import { harnessesLive, ProbeTarget } from "@usine/agents/harness/node";
@@ -466,7 +466,7 @@ ${["missing-token", "unreachable", "outdated", "older-gateway"]
           BrainSpec.make({
             harness: Harness.make("claude"),
             model: ModelId.make("claude-sonnet-4-6"),
-            effort: "low",
+            effort: Effort.make("low"),
           }),
           ProbeTarget.make({
             host: LocalProcess.make(),

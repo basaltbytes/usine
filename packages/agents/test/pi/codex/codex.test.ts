@@ -1,4 +1,11 @@
-import { connectionLayer, request, successfulResponses, userMessage } from "./fixture.ts";
+import {
+  completionSpec,
+  connectionLayer,
+  finishedTurn,
+  request,
+  successfulResponses,
+  userMessage,
+} from "./fixture.ts";
 import { CONTINUATION_MESSAGE } from "../../../src/harness/continuation.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
@@ -9,16 +16,12 @@ import {
   EndpointName,
   HarnessSession,
   HarnessSessionId,
-  RoleName,
-  RoleSession,
   TokenBreakdown,
   TokenCount,
   type SessionTokensUpdated,
   sessionPool,
 } from "@usine/core/agent/session";
-import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
-import { WorkerName } from "@usine/core/worker";
+import { Effort } from "@usine/core/agent/brain";
 import {
   Cause,
   Deferred,
@@ -51,15 +54,10 @@ import {
   toAttemptFailure,
   SessionOperationError,
   UnknownModelError,
-  UnsupportedEffortError,
-  WorkingDirectory,
 } from "../../../src/runtime.ts";
-import { AdmissionContext, AdmittedBrain } from "../../../src/harness/admission.ts";
 import { initializeCodex } from "../../../src/harness/codex/account.ts";
 import { codexCompletion } from "../../../src/harness/codex/completion.ts";
 import { CompletionReply } from "../../../src/harness/completion.ts";
-import { SessionSpec } from "../../../src/harness/contract.ts";
-import { RolePlacements, RoleSpec } from "../../../src/harness/role.ts";
 import {
   CodexAppServer,
   type CodexClient,
@@ -437,7 +435,7 @@ describe("Codex child backend", () => {
     it.effect(`refuses a saved Codex continuation after its ${field} changes`, () => {
       const original = request(
         "gpt-5.6-terra",
-        "off",
+        Effort.make("off"),
         RemoteShell.make({
           ssh: { command: "ssh", args: [] },
           sshEnvironment: {},
@@ -527,7 +525,7 @@ describe("Codex child backend", () => {
   it.effect("stops a retained remote child without resuming its conversation", () => {
     const original = request(
       "gpt-5.6-terra",
-      "off",
+      Effort.make("off"),
       RemoteShell.make({
         ssh: { command: "ssh", args: [] },
         sshEnvironment: {},
@@ -589,7 +587,7 @@ describe("Codex child backend", () => {
           ChildRequest.make({
             ...request(
               "gpt-5.6-terra",
-              "off",
+              Effort.make("off"),
               RemoteShell.make({
                 ssh: { command: "ssh", args: [] },
                 sshEnvironment: {},
@@ -3449,7 +3447,7 @@ describe("Codex child backend", () => {
         );
         const turn = calls.find(({ method }) => method === "turn/start")?.params;
         assert(Schema.is(Schema.Struct({ effort: Schema.String }))(turn));
-        assert.strictEqual(turn.effort, "none");
+        assert.strictEqual(turn.effort, "persistent", "Codex gets the effort as written");
         assert(calls.some(({ method }) => method === "turn/steer"));
         assert(calls.some(({ method }) => method === "turn/interrupt"));
       }).pipe(Effect.provide(codexChild.pipe(Layer.provideMerge(server)))),
@@ -3683,21 +3681,6 @@ describe("Codex child backend", () => {
     method: "thread/tokenUsage/updated",
     params: { threadId: "thread-1", turnId: "turn-1", tokenUsage: { total, last } },
   });
-  const finishedTurn: ReadonlyArray<CodexNotification> = [
-    {
-      method: "item/completed",
-      params: {
-        threadId: "thread-1",
-        turnId: "turn-1",
-        item: { type: "agentMessage", id: "m-1", text: "Done." },
-      },
-    },
-    {
-      method: "turn/completed",
-      params: { turn: { id: "turn-1", status: "completed", error: null } },
-    },
-  ];
-
   it.effect("reports the thread's tokens per billing rate and the requests above 272K", () => {
     const first = counts(130_000, 100_000, 20_000, 400);
     const notifications: ReadonlyArray<CodexNotification> = [
@@ -4059,7 +4042,7 @@ describe("Codex child backend", () => {
         return Effect.scoped(
           Effect.gen(function* () {
             const backend = yield* ChildBackend;
-            const running = yield* backend.launch(request("gpt-6.3-astra", "max"));
+            const running = yield* backend.launch(request("gpt-6.3-astra", Effort.make("max")));
             const result = yield* running.result;
             assert.strictEqual(result.message, "Done.");
             const thread = calls.find(({ method }) => method === "thread/start")?.params;
@@ -4072,8 +4055,8 @@ describe("Codex child backend", () => {
               logs.records.map(({ message }) => message),
               [
                 [
-                  "Codex listed no models; launching without the model and effort checks",
-                  { model: "gpt-6.3-astra", effort: "max", cliVersion: cliVersion ?? null },
+                  "Codex listed no models; launching without the model check",
+                  { model: "gpt-6.3-astra", cliVersion: cliVersion ?? null },
                 ],
               ],
             );
@@ -4135,44 +4118,6 @@ describe("Codex child backend", () => {
       );
     }
   }
-
-  /** A structured completion session on `model`. */
-  const completionSpec = (model: string) => {
-    const brain = BrainSpec.make({
-      harness: Harness.make("codex"),
-      model: ModelId.make(model),
-      effort: "low",
-    });
-    const role = RoleSpec.make({
-      name: RoleName.make("decision"),
-      placement: RolePlacements.make({ placements: ["local"], reason: "The test runs locally" }),
-      credential: Option.none(),
-      nativeTools: "all",
-      hostTools: false,
-      persistence: "ephemeral",
-      interventions: false,
-      output: "structured",
-    });
-    return SessionSpec.make({
-      session: RoleSession.make({
-        id: AgentSessionId.make("codex-completion-1"),
-        role: role.name,
-        agent: AgentName.make("developer"),
-        brain,
-      }),
-      admitted: AdmittedBrain.make({
-        role,
-        brain,
-        context: AdmissionContext.make({ placement: "local", credential: "host-login" }),
-        pool: Option.none(),
-      }),
-      host: LocalProcess.make(),
-      worker: WorkerName.make("local"),
-      machine: Option.none(),
-      cwd: WorkingDirectory.make("/workspace/repo"),
-      environment: { HOME: "/home/worker" },
-    });
-  };
 
   it.effect("reports a structured completion's requests above 272K", () => {
     const first = counts(130_000, 100_000, 20_000, 400);
@@ -4263,33 +4208,7 @@ describe("Codex child backend", () => {
     }),
   );
 
-  it.effect("rejects an effort the selected model does not support", () => {
-    const server = connectionLayer(
-      successfulResponses([
-        {
-          id: "gpt-5.6-terra",
-          model: "gpt-5.6-terra",
-          supportedReasoningEfforts: [
-            { reasoningEffort: "low" },
-            { reasoningEffort: "medium" },
-            { reasoningEffort: "high" },
-          ],
-        },
-      ]),
-    );
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const backend = yield* ChildBackend;
-        const error = yield* Effect.flip(backend.launch(request("gpt-5.6-terra", "max")));
-        const matchesError = Schema.is(UnsupportedEffortError)(error);
-        assert(matchesError);
-        assert.strictEqual(error.effort, "max");
-        assert.strictEqual(error.model, "gpt-5.6-terra");
-      }).pipe(Effect.provide(codexChild.pipe(Layer.provideMerge(server)))),
-    );
-  });
-
-  it.effect("maps a failed turn to agent work instead of infrastructure", () => {
+  it.effect("maps a turn that fails on its effort to agent work, with Codex's message", () => {
     const server = connectionLayer(
       successfulResponses([{ id: "gpt-5.6-terra", model: "gpt-5.6-terra" }]),
       [
@@ -4299,7 +4218,10 @@ describe("Codex child backend", () => {
             turn: {
               id: "turn-1",
               status: "failed",
-              error: { message: "the agent could not finish", additionalDetails: null },
+              error: {
+                message: "Unsupported value: 'persistent' is not supported with this model.",
+                additionalDetails: null,
+              },
             },
           },
         },
@@ -4312,7 +4234,10 @@ describe("Codex child backend", () => {
         const error = yield* Effect.flip(running.result);
         const matchesError = Schema.is(AgentResultError)(error);
         assert(matchesError);
-        assert.strictEqual(error.message, "the agent could not finish");
+        assert.strictEqual(
+          error.message,
+          "Unsupported value: 'persistent' is not supported with this model.",
+        );
       }).pipe(Effect.provide(codexChild.pipe(Layer.provideMerge(server)))),
     );
   });

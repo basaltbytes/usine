@@ -822,12 +822,16 @@ fn the_key_of_merge_shows_on_the_pull_request_that_it_merges() {
     assert_eq!([188, 189].map(|pull| shows(&rt, pull)), [false, true]);
     assert_eq!(merges(&mut rt), Some(189));
 
-    let page = rt.state.active_task.as_mut().expect("page");
-    page.merging_pr = Some(188);
-    rt.invalidate();
-    frame(&mut rt);
-    assert!(!shows(&rt, 189));
-    assert_eq!(merges(&mut rt), None);
+    // The key acts on neither while one merges, and only the other one has a button.
+    for (merging, other) in [(188, 189), (189, 188)] {
+        let page = rt.state.active_task.as_mut().expect("page");
+        page.merges.get_mut(&188).expect("check").can.merge.allowed = true;
+        page.merging_pr = Some(merging);
+        rt.invalidate();
+        frame(&mut rt);
+        assert!(!shows(&rt, other), "#{merging} merges");
+        assert_eq!(merges(&mut rt), None, "#{merging} merges");
+    }
 }
 
 /// Catches a point of the chart that opens its task by itself.

@@ -1,11 +1,15 @@
 //! Toast stack lifecycle, interaction pause tracking, and `rune-notify` attention notifications.
 
 use std::collections::HashSet;
+use std::ops::ControlFlow;
+use std::sync::mpsc;
 
 use rune::Tx;
 use rune_kit::{ToastEvent, ToastTimer};
+use tracing::warn;
 use usine_rune_core::api::types::NeedView;
 
+use super::attention::need_number;
 use super::{AppState, Route};
 
 const MAX_STORED_TOASTS: usize = 8;
@@ -24,6 +28,38 @@ pub struct ToastPayload {
     pub is_error: bool,
     pub duration_secs: f64,
     pub(crate) clock_anchored: bool,
+}
+
+/// Hands a notification to the system without waiting for it.
+pub(crate) type Post = Box<dyn Fn(&rune_notify::Notification)>;
+
+/// Calls `post` for each notification, in order, on a thread of its own: on Linux, the first one
+/// waits for the desktop's notification service. `post` tells whether the system took it.
+pub(crate) fn post_in_background(
+    post: impl Fn(&rune_notify::Notification) -> bool + Send + 'static,
+) -> Post {
+    let (queue, queued) = mpsc::channel();
+    let each = move |notification: rune_notify::Notification| {
+        if !post(&notification) {
+            warn!("The system didn't take a notification");
+        }
+        ControlFlow::Continue(())
+    };
+    if let Err(err) = rune::task::serve("usine-notifications", queued, each) {
+        warn!(error = %err, "Could not start the thread that posts notifications");
+    }
+    Box::new(move |notification| {
+        if queue.send(notification.clone()).is_err() {
+            warn!("Dropped a notification: the thread that posts them is gone");
+        }
+    })
+}
+
+/// Where system notifications go, and whether the operator would miss a toast.
+#[derive(Default)]
+pub(super) struct Notifier {
+    post: Option<Post>,
+    pub(super) window_focused: bool,
 }
 
 impl AppState {
@@ -227,18 +263,21 @@ impl AppState {
     pub(super) fn process_attention_notifications(&mut self) {
         self.sync_attention();
         let notifications = self.collect_new_attention_notifications();
-        if notifications.is_empty() {
-            return;
+        self.post_notifications(&notifications);
+    }
+
+    /// Posts system notifications while the operator is in another app.
+    pub(super) fn post_notifications(&self, notifications: &[rune_notify::Notification]) {
+        // `rune_notify::app_focused` never tells on Linux. A window can keep its focus when it hides.
+        let in_front = self.notifier.window_focused && !self.window_hidden();
+        if let Some(post) = self.notifier.post.as_ref().filter(|_| !in_front) {
+            notifications.iter().for_each(post);
         }
-        if !self.is_scene_fixture
-            && !cfg!(test)
-            && !rune::is_headless()
-            && !rune_notify::app_focused()
-        {
-            for notification in &notifications {
-                let _ = rune_notify::post(notification);
-            }
-        }
+    }
+
+    /// Without this, as in a scene or a headless run, the app posts no notification.
+    pub(crate) fn post_through(&mut self, post: Post) {
+        self.notifier.post = Some(post);
     }
 
     fn record_notified_attention_id(&mut self, id: &str, active_needs: &[NeedView]) {
@@ -284,115 +323,112 @@ impl AppState {
     }
 
     fn notification_for_need(&self, need: &NeedView) -> rune_notify::Notification {
-        let title = need.title();
-        let body = need.summary();
-        let mut notif = rune_notify::Notification::new(need.attention_id(), title).body(body);
-
-        let repo = need.repository();
-        let project = repo.as_deref().and_then(|r| self.project_for_repository(r));
-        let item_number = need_item_number(need);
-
-        if let Some(run_id) = need.run_id() {
-            notif = notif.info("kind", "run").info("run_id", run_id);
-            if let Some(proj) = project {
-                notif = notif.info("project", proj);
-            }
-            if let Some(r) = repo {
-                notif = notif.info("repository", r);
-            }
-            if let Some(num) = item_number {
-                notif = notif.info("number", num.to_string());
-            }
-        } else if let (Some(proj), Some(r), Some(num)) =
-            (project.clone(), repo.clone(), item_number)
-        {
-            notif = notif
-                .info("kind", "task")
-                .info("project", proj)
-                .info("repository", r)
-                .info("number", num.to_string());
-        } else {
-            notif = notif.info("kind", "overview");
-            if let Some(proj) = project {
-                notif = notif.info("project", proj);
-            }
-        }
-        notif
+        let notification = rune_notify::Notification::new(need.attention_id(), need.title());
+        self.with_need_page(notification.body(need.summary()), need)
     }
 
-    /// Routes a native desktop notification click to the matching Task, Run, or Overview screen.
+    /// Tells that the run of an entry wasn't approved, and why.
+    pub(super) fn refusal_notification(
+        &self,
+        need: &NeedView,
+        reason: &str,
+    ) -> rune_notify::Notification {
+        let title = match (need_number(need), need.loop_name()) {
+            (Some(number), _) => format!("Couldn't approve #{number}"),
+            (None, Some(name)) => format!("Couldn't approve the run of {name}"),
+            (None, None) => "Couldn't approve the run".to_owned(),
+        };
+        let id = format!("usine-refused-{}", need.attention_id());
+        self.with_need_page(rune_notify::Notification::new(id, title).body(reason), need)
+    }
+
+    /// Stores what [`Self::need_page`] needs, so that a press on the notification opens the entry.
+    fn with_need_page(
+        &self,
+        notification: rune_notify::Notification,
+        need: &NeedView,
+    ) -> rune_notify::Notification {
+        let details = self.need_details(need).into_iter();
+        details.fold(notification, |n, (key, value)| n.info(key, value))
+    }
+
+    fn need_details(&self, need: &NeedView) -> Vec<(&'static str, String)> {
+        let repository = need.repository();
+        let project = repository
+            .as_deref()
+            .and_then(|r| self.project_for_repository(r));
+        let number = need_number(need).map(|number| number.to_string());
+        let run = need.run_id().map(str::to_owned);
+        let kind = if run.is_some() {
+            "run"
+        } else if project.is_some() && number.is_some() {
+            "task"
+        } else {
+            "overview"
+        };
+        let details = [
+            ("kind", Some(kind.to_owned())),
+            ("run_id", run),
+            ("project", project),
+            ("repository", repository),
+            ("number", number),
+        ];
+        let present = details.into_iter().filter_map(|(k, v)| Some((k, v?)));
+        present.collect()
+    }
+
+    /// The page of an entry, from the details of its notification.
+    fn need_page<'a>(&self, detail: impl Fn(&str) -> Option<&'a str>) -> Route {
+        let project = detail("project").map(ToOwned::to_owned);
+        if let Some(run) = detail("run_id") {
+            return Route::RunDetail {
+                project,
+                run_id: run.to_owned(),
+            };
+        }
+        let number = detail("number").and_then(|number| number.parse().ok());
+        let (Some(project), Some(number)) = (project, number) else {
+            return Route::Overview;
+        };
+        let repository = detail("repository").map(ToOwned::to_owned);
+        repository
+            .or_else(|| Some(self.project_by_id(&project)?.repository.clone()))
+            .map_or(Route::Overview, |repository| Route::TaskDetail {
+                project,
+                repository,
+                number,
+            })
+    }
+
+    /// Opens the page that the notification of an entry opens. Returns false when the entry is gone.
+    pub(crate) fn open_need(&mut self, entry: &str, tx: &mut Tx) -> bool {
+        let Some(need) = self.active_need(entry) else {
+            tracing::info!(entry, "Opened no entry: it is gone");
+            return false;
+        };
+        let details = self.need_details(need);
+        let detail = |key: &str| {
+            let found = details.iter().find(|(name, _)| *name == key);
+            found.map(|(_, value)| value.as_str())
+        };
+        let page = self.need_page(detail);
+        self.open_from_outside(page, tx);
+        true
+    }
+
+    /// Shows the window on the Task, Run, or Overview screen that a clicked notification is about.
     pub fn handle_notification_click(&mut self, click: rune_notify::Click, tx: &mut Tx) {
+        self.show_window(None);
+        let page = self.need_page(|key| click.get(key));
+        self.open_from_outside(page, tx);
+    }
+
+    /// Opens a page that the operator picked outside the window, over what the window shows.
+    fn open_from_outside(&mut self, page: Route, tx: &mut Tx) {
         self.notification_tray_open = false;
         self.tray_confirm_cancel = None;
         self.palette_open = false;
-
-        let kind = click.get("kind");
-        let project = click.get("project").map(ToOwned::to_owned);
-        let repository = click.get("repository").map(ToOwned::to_owned);
-        let number = click.get("number").and_then(|n| n.parse::<u64>().ok());
-        let run_id = click.get("run_id").map(ToOwned::to_owned);
-
-        let target = match kind {
-            Some("task") => match (project.clone(), number) {
-                (Some(proj), Some(num)) => {
-                    let repo = repository
-                        .or_else(|| self.project_by_id(&proj).map(|p| p.repository.clone()));
-                    match repo {
-                        Some(r) => Route::TaskDetail {
-                            project: proj,
-                            repository: r,
-                            number: num,
-                        },
-                        None => Route::Overview,
-                    }
-                }
-                _ => Route::Overview,
-            },
-            Some("run") => match run_id {
-                Some(rid) => Route::RunDetail {
-                    project,
-                    run_id: rid,
-                },
-                None => Route::Overview,
-            },
-            _ => {
-                if let Some(rid) = run_id {
-                    Route::RunDetail {
-                        project,
-                        run_id: rid,
-                    }
-                } else if let (Some(proj), Some(num)) = (project.clone(), number) {
-                    let repo = repository
-                        .or_else(|| self.project_by_id(&proj).map(|p| p.repository.clone()));
-                    match repo {
-                        Some(r) => Route::TaskDetail {
-                            project: proj,
-                            repository: r,
-                            number: num,
-                        },
-                        None => Route::Overview,
-                    }
-                } else {
-                    Route::Overview
-                }
-            }
-        };
-
         tx.instant();
-        self.request_navigate(target);
+        self.request_navigate(page);
     }
-}
-
-fn need_item_number(need: &NeedView) -> Option<u64> {
-    if let Some(num) = need
-        .raw
-        .get("item")
-        .and_then(|item| item.get("number"))
-        .and_then(serde_json::Value::as_u64)
-    {
-        return Some(num);
-    }
-    need.item_label()
-        .and_then(|label| label.rsplit_once('#'))
-        .and_then(|(_, num)| num.parse::<u64>().ok())
 }

@@ -5,7 +5,7 @@
 mod actions;
 mod details;
 
-pub(crate) use actions::asks_to_confirm;
+pub(crate) use actions::{asks_to_cancel_run_of, asks_to_confirm};
 pub(super) use details::mount_details;
 use details::{need_heading, reading_actions};
 
@@ -17,7 +17,7 @@ use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::commands::ids;
 use crate::commands::page::{self, PageButton};
-use crate::state::{AppState, NeedAction, NeedStatus};
+use crate::state::{AppState, NeedAction, NeedStatus, need_key};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, panel_card, section_heading};
 use crate::ui::live_clock::LiveClockKind;
@@ -135,12 +135,12 @@ pub(super) fn need_groups(
             .child(
                 text(need_kind_label(tag))
                     .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.needs_you),
+                    .color(theme.ink(theme.colors.needs_you)),
             )
             .child(
                 text(entries.len().to_string())
                     .font(theme.tabular_sm())
-                    .color(theme.colors.needs_you),
+                    .color(theme.ink(theme.colors.needs_you)),
             );
         let mut group = col()
             .key(format!("{prefix}-group-{tag}"))
@@ -164,14 +164,6 @@ pub(super) fn need_groups(
 }
 
 /// What the keys and commands of an entry name it by.
-fn need_key(need: &NeedView) -> String {
-    if need.id().is_empty() {
-        need.attention_id()
-    } else {
-        need.id().to_owned()
-    }
-}
-
 /// Renders one active attention item, either as a full Overview card (`compact == false`) or a
 /// dense `NotificationTray` list row (`compact == true`).
 pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: &UsineTheme) -> El {
@@ -212,7 +204,7 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
             .px(12.0)
             .py(8.0)
             .gap(8.0)
-            .hover(theme.colors.surface.alpha(0.45))
+            .hover(theme.colors.hover_subtle)
             .child(body)
             .child(actions)
     } else {
@@ -528,14 +520,14 @@ fn need_meta_row(need: &NeedView, state: &AppState, theme: &UsineTheme) -> Optio
         meta = meta.child(
             text(src.to_owned())
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.info),
+                .color(theme.ink(theme.colors.info)),
         );
     }
     if let Some(lp) = loop_label {
         meta = meta.child(
             text(lp.to_owned())
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.accent),
+                .color(theme.ink(theme.colors.accent)),
         );
     }
     if let Some(r) = repo {
@@ -563,11 +555,11 @@ fn need_meta_row(need: &NeedView, state: &AppState, theme: &UsineTheme) -> Optio
             );
         }
         meta = meta.child(
-            text(LiveClockKind::OverviewAgo.placeholder())
+            clock
+                .el()
                 .font(theme.tabular_sm())
                 .color(theme.colors.text_muted)
-                .help(timestamp.to_owned())
-                .live_text(&clock),
+                .help(timestamp.to_owned()),
         );
     }
     Some(meta)
