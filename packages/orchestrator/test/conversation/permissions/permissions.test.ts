@@ -50,6 +50,7 @@ import {
   Permissions,
   permissionsLayer,
 } from "../../../src/conversation/permissions/permissions.ts";
+import { SupervisorHandover } from "../../../src/conversation/handover.ts";
 import { PermissionStore } from "../../../src/conversation/permissions/store.ts";
 import { ConversationStore } from "../../../src/conversation/store.ts";
 
@@ -155,7 +156,9 @@ const fixture = (hold: Effect.Effect<void> = Effect.void) =>
     });
     const open = permissionsLayer.pipe(
       Layer.provideMerge(Layer.succeedContext(stores)),
-      Layer.provide(Layer.mergeAll(acting, NodeServices.layer, NodeCrypto.layer)),
+      Layer.provide(
+        Layer.mergeAll(acting, SupervisorHandover.layer(), NodeServices.layer, NodeCrypto.layer),
+      ),
     );
     return { access, ran, open };
   });

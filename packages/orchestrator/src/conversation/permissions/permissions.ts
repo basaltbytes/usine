@@ -30,6 +30,7 @@ import {
   GrantRevocation,
   grantRequirement,
   interrupt,
+  isSameCall,
   isWaiting,
   needsReport,
   outcomeLine,
@@ -42,10 +43,22 @@ import {
   StandingGrant,
   StandingGrantId,
 } from "@usine/core/permission-request";
-import { type Brand, Clock, Context, DateTime, Effect, Fiber, Layer, Option, Schema } from "effect";
+import {
+  Array as Arr,
+  type Brand,
+  Clock,
+  Context,
+  DateTime,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Schema,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
 import { covers, isGrantable } from "../../operator/operations/permissions.ts";
 import { ConversationNotFound, ConversationStore, type ConversationStoreError } from "../store.ts";
+import { SupervisorHandover } from "../handover.ts";
 import { ActingCalls, type ActorAccess, type Actor } from "./acting.ts";
 import { type ActionAudience, PermissionStore, type PermissionStoreError } from "./store.ts";
 
@@ -116,7 +129,8 @@ export class Permissions extends Context.Service<
     /**
      * Runs a running turn's `call` under a standing grant that covers it, if the turn's poster
      * could make the call, or stores a waiting request, and returns the request. A conversation on a project can request only calls in
-     * that project: an operation outside a project, or on another project, fails.
+     * that project: an operation outside a project, or on another project, fails. In a turn that
+     * runs again after a restart, a call that the turn made before it returns that request.
      */
     readonly gate: (
       conversation: Conversation,
@@ -161,6 +175,10 @@ export class Permissions extends Context.Service<
     >;
     /** The requests of `turn` that a member answered, oldest first. */
     readonly answeredOf: (
+      turn: TurnId,
+    ) => Effect.Effect<ReadonlyArray<PermissionRequest>, PermissionStoreError>;
+    /** Every request of `turn`, oldest first. */
+    readonly requestsOf: (
       turn: TurnId,
     ) => Effect.Effect<ReadonlyArray<PermissionRequest>, PermissionStoreError>;
     /**
@@ -218,6 +236,7 @@ export const permissionsLayer = Layer.effect(
     const bus = yield* ChangeBus;
     const random = yield* SecureRandom.SecureRandom;
     const scope = yield* Effect.scope;
+    const handover = yield* SupervisorHandover;
     const newId = random.uuidV4();
     const now = Effect.map(Clock.currentTimeMillis, (millis) => DateTime.makeUnsafe(millis));
 
@@ -294,6 +313,29 @@ export const permissionsLayer = Layer.effect(
         });
       }
       return Option.none<StandingGrant>();
+    });
+
+    /** The request that `turn` made with the same call before a restart cut it. */
+    const earlierRequest = Effect.fn("Permissions.earlierRequest")(function* (
+      turn: RunningTurn,
+      call: OperationCall,
+    ) {
+      if (turn.state.cuts === undefined) return Option.none<PermissionRequest>();
+      const { startedAt } = turn.state;
+      const requests = yield* store.ofTurn(turn.id);
+      const earlier = Arr.findLast(
+        requests,
+        (request) =>
+          DateTime.isLessThan(request.requestedAt, startedAt) && isSameCall(request.call, call),
+      );
+      if (Option.isSome(earlier))
+        yield* Effect.logInfo("The turn made this call before the restart; nothing runs again", {
+          turn: turn.id,
+          request: earlier.value.id,
+          operation: call.operation,
+          state: earlier.value.state._tag,
+        });
+      return earlier;
     });
 
     const followUp = Effect.fn("Permissions.followUp")(function* (turn: Turn) {
@@ -399,10 +441,10 @@ export const permissionsLayer = Layer.effect(
 
     /**
      * Runs `effect` in the layer's scope and waits for it, so an interrupted caller, such as a
-     * canceled turn or a closed HTTP request, leaves it to finish.
+     * canceled turn or a closed HTTP request, leaves it to finish. A restart waits for it too.
      */
     const detached = <A, E>(effect: Effect.Effect<A, E>) =>
-      effect.pipe(Effect.forkIn(scope), Effect.flatMap(Fiber.join));
+      handover.call(effect).pipe(Effect.forkIn(scope), Effect.flatMap(Fiber.join));
 
     const grantEntry = (
       grant: StandingGrant,
@@ -487,6 +529,8 @@ export const permissionsLayer = Layer.effect(
             return yield* CallOutsideScope.make({ message: outside });
           }
         }
+        const earlier = yield* earlierRequest(turn, call);
+        if (Option.isSome(earlier)) return earlier.value;
         const id = yield* newId;
         const fields = {
           id: PermissionRequestId.make(id),
@@ -668,6 +712,7 @@ export const permissionsLayer = Layer.effect(
       }),
       answeredOf: (turn) =>
         Effect.map(store.ofTurn(turn), (requests) => requests.filter(answeredByMember)),
+      requestsOf: store.ofTurn,
       followUp,
       grants: Effect.fn("Permissions.grants")(function* (reader) {
         const permissions = yield* RequestPermissions;

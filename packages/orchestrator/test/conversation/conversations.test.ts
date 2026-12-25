@@ -61,11 +61,9 @@ import {
 } from "./events/fixture.ts";
 import { memoryPermissionStoreLayer } from "../../src/conversation/permissions/memory.ts";
 import { Permissions } from "../../src/conversation/permissions/permissions.ts";
-import { turnView } from "../../src/conversation/projection.ts";
-import { ConversationStore } from "../../src/conversation/store.ts";
 import { supervisorPlacementLayer } from "../../src/supervisor-placement.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
-import { available, brain, earlierOf, queueLog, seat, script } from "./harness.ts";
+import { available, brain, queueLog, seat, script } from "./harness.ts";
 import {
   ada,
   as,
@@ -376,7 +374,7 @@ describe("conversations with the supervisor", () => {
       }).pipe(Effect.scoped),
     );
 
-  it.live("fails a turn that was running at a restart and runs the queued one", () =>
+  it.live("runs a turn that a restart cut again in its conversation, before the queued one", () =>
     Effect.gen(function* () {
       const store = yield* memoryStore;
       const never = yield* Deferred.make<void>();
@@ -393,46 +391,83 @@ describe("conversations with the supervisor", () => {
         return started.conversation.id;
       }).pipe(asOperator, Effect.provideContext(running));
       yield* Scope.close(first, Exit.void);
-      const stored = yield* Effect.service(ConversationStore).pipe(
-        Effect.flatMap((current) => current.get(id)),
-        Effect.provide(store),
-      );
-      assert.deepStrictEqual(
-        Option.map(stored, ({ turns }) => states(turns)),
-        Option.some(["Running", "Queued"]),
-      );
-      const after = yield* conversations(store, { scripts: [script("answered after restart")] });
+      const release = yield* Deferred.make<void>();
+      const after = yield* conversations(store, {
+        scripts: [script("answered after restart"), script("answered next")],
+        released: Deferred.await(release),
+      });
       yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        yield* service.post(id, message("Posted while held"), as(ada));
+        const held = yield* service.read(id);
+        assert.deepStrictEqual(states(held.turns), ["Running", "Queued", "Queued"]);
+        assert.isEmpty(after.starts, "no session opens before the release");
+        yield* Deferred.succeed(release, undefined);
         const done = yield* until(id, (turns) => turns[1]?.state._tag === "Succeeded");
-        const interrupted = done.turns[0]?.state;
-        assert.strictEqual(interrupted?._tag, "Failed");
-        if (interrupted?._tag === "Failed") {
-          assert.strictEqual(interrupted.failure._tag, "Interrupted");
-          assert.deepStrictEqual(
-            Option.map(interrupted.usage, ({ totalTokens }) => totalTokens),
-            Option.some(40),
-          );
-        }
         assert.deepStrictEqual<ReadonlyArray<ReadonlyArray<unknown>>>(
           done.messages.map(({ role, body }) => [role, body]),
           [
             ["member", "Long question"],
             ["member", "Queued question"],
+            ["member", "Posted while held"],
             ["supervisor", "answered after restart"],
+            ["supervisor", "answered next"],
           ],
         );
+      }).pipe(asOperator, Effect.provide(after.layer));
+      const [again, next] = after.observed;
+      assert.include(again?.message, "usine restarted while you worked on the message below");
+      assert.include(again?.message, "Long question");
+      assert.notInclude(next?.message, "usine restarted");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("runs an approved call once, though the turn makes it again after a restart", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const call = OperationCall.make({
+        operation: OperationName.make("retry"),
+        summary: "Retry a failed run",
+        arguments: { runId: "run-1" },
+        target: CallTarget.make("run run-1"),
+        scope: project,
+        permission: "operate",
+      });
+      const never = yield* Deferred.make<void>();
+      const before = yield* conversations(store, { scripts: [script("lost", Option.some(never))] });
+      yield* Ref.set(before.calls, [call]);
+      const first = yield* Scope.make();
+      const running = yield* Layer.buildWithScope(before.layer, first);
+      const id = yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const permissions = yield* Permissions;
+        const started = yield* service.start(request("Retry run 1"), as(ada));
+        const conversation = started.conversation.id;
+        yield* eventsStored(conversation, 3);
+        const [waiting] = yield* permissions.ofConversation(conversation, Option.none());
+        if (waiting === undefined) return assert.fail("The turn stored no request");
+        yield* service.answer(conversation, waiting.request.id, "once", as(grace));
+        return conversation;
+      }).pipe(asOperator, Effect.provideContext(running));
+      yield* Scope.close(first, Exit.void);
+      assert.deepStrictEqual(before.ran, [call]);
+
+      const after = yield* conversations(store, {
+        scripts: [script("the run is retrying"), script("reported")],
+      });
+      yield* Ref.set(after.calls, [call]);
+      yield* Effect.gen(function* () {
+        const permissions = yield* Permissions;
+        yield* until(id, (turns) => turns[1]?.state._tag === "Succeeded");
+        const requests = yield* permissions.ofConversation(id, Option.none());
         assert.deepStrictEqual(
-          done.turns.map((turn) => turnView(turn).notice?.code),
-          [undefined, "conversation.session_restarted"],
+          requests.map(({ request }) => request.state._tag),
+          ["Ran"],
+          "the call made again returns the first request",
         );
       }).pipe(asOperator, Effect.provide(after.layer));
-      assert.deepStrictEqual(
-        after.starts.map(({ _tag }) => _tag),
-        ["StartPrompt"],
-      );
-      // The home was restored, but no turn saved a session in it.
-      const earlier = yield* earlierOf(after.observed[0]?.message ?? "");
-      assert.deepStrictEqual(earlier, [{ role: "member", author: "ada", text: "Long question" }]);
+      assert.isEmpty(after.ran);
+      assert.include(after.observed[0]?.message, '"outcome":"ran"');
     }).pipe(Effect.scoped),
   );
 

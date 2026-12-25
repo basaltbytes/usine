@@ -301,11 +301,22 @@ export class OutcomesMessage extends Schema.Class<
 export const Message = Schema.Union([MemberMessage, SupervisorMessage, OutcomesMessage]);
 export type Message = typeof Message.Type;
 
-/** A turn that waits for the conversation's earlier turns to end. */
+/** How often a turn that a stop of the orchestrator cut can run again before it fails. */
+export const MAX_TURN_CUTS = 5;
+
+/**
+ * How many times a stop of the orchestrator cut the turn while it ran, absent when none did. The
+ * turn then runs again from its message.
+ */
+const cuts = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_TURN_CUTS })).pipe(
+  Schema.optionalKey,
+);
+
+/** A turn that waits for the conversation's earlier turns to end, or to run again after a stop. */
 export class Queued extends Schema.TaggedClass<
   Queued,
   Brand.Brand<"@usine/core/conversation/Queued">
->("TurnState/Queued")("Queued", {}) {}
+>("TurnState/Queued")("Queued", { cuts }) {}
 
 /**
  * A turn for a computer that isn't connected. It holds the conversation's queue until the computer
@@ -322,6 +333,7 @@ export class Waiting extends Schema.TaggedClass<
   /** The computer's name, for members. */
   name: ComputerName,
   since: Schema.DateTimeUtc,
+  cuts,
 }) {}
 
 /** A turn whose supervisor session is running. */
@@ -330,6 +342,7 @@ export class Running extends Schema.TaggedClass<
   Brand.Brand<"@usine/core/conversation/Running">
 >("TurnState/Running")("Running", {
   startedAt: Schema.DateTimeUtc,
+  cuts,
 }) {}
 
 /**
@@ -350,7 +363,7 @@ export class Succeeded extends Schema.TaggedClass<
   usage,
 }) {}
 
-/** The orchestrator stopped while the turn ran. */
+/** The orchestrator stopped while the turn ran, more often than the turn can run again. */
 export class Interrupted extends Schema.TaggedClass<
   Interrupted,
   Brand.Brand<"@usine/core/conversation/Interrupted">
@@ -410,6 +423,7 @@ export class Canceled extends Schema.TaggedClass<
  *   queued ──► running ──► succeeded | failed | canceled
  *   queued ──► waiting ──► running
  *   waiting ──► queued, on the instance
+ *   running ──► queued, after a stop of the orchestrator cut it
  *   queued | waiting ──► canceled
  *
  * Each transition accepts only a turn in its legal source state.
@@ -490,19 +504,36 @@ type TurnFields = Omit<Parameters<typeof Turn.make>[0], "state">;
 const withState = <S extends TurnState>(turn: TurnFields, state: S) =>
   Turn.make({ ...turn, state }) as Turn & { readonly state: S };
 
+const cutsOf = ({ state }: PendingTurn | RunningTurn) =>
+  state.cuts === undefined ? {} : { cuts: state.cuts };
+
 export const startTurn = (turn: PendingTurn, at: DateTime.Utc, ranOn: RanOn): RunningTurn =>
-  withState({ ...turn, ranOn: Option.some(ranOn) }, Running.make({ startedAt: at }));
+  withState(
+    { ...turn, ranOn: Option.some(ranOn) },
+    Running.make({ startedAt: at, ...cutsOf(turn) }),
+  );
+
+/**
+ * Returns `turn`, which a stop of the orchestrator cut, queued to run again from its message, or
+ * `None` when it was cut too often. Its stored events stay.
+ */
+export const requeueTurn = (turn: RunningTurn): Option.Option<QueuedTurn> => {
+  const cut = (turn.state.cuts ?? 0) + 1;
+  if (cut > MAX_TURN_CUTS) return Option.none();
+  const { restarted: _, ...fields } = turn;
+  return Option.some(withState({ ...fields, ranOn: Option.none() }, Queued.make({ cuts: cut })));
+};
 
 /** Returns `turn` waiting for its `computer` to connect. */
 export const awaitComputer = (
   turn: QueuedTurn,
   { computer, name }: Pick<Waiting, "computer" | "name">,
   at: DateTime.Utc,
-): WaitingTurn => withState(turn, Waiting.make({ computer, name, since: at }));
+): WaitingTurn => withState(turn, Waiting.make({ computer, name, since: at, ...cutsOf(turn) }));
 
 /** Returns `turn` queued to run on the instance, as a member asked. */
 export const moveToInstance = (turn: WaitingTurn): QueuedTurn =>
-  withState({ ...turn, place: instancePlace }, Queued.make({}));
+  withState({ ...turn, place: instancePlace }, Queued.make(cutsOf(turn)));
 
 /** Records what `turn` did with the earlier messages in a new harness session. */
 export const restartTurn = (turn: RunningTurn, restarted: SessionRestart): RunningTurn =>

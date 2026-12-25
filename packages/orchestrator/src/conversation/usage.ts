@@ -1,6 +1,6 @@
 import { type AgentSessionEvent, SessionTokensUpdated } from "@usine/core/agent/session";
 import type { RanOn } from "@usine/core/computer";
-import type { EventSequence, Turn, TurnEvent } from "@usine/core/conversation";
+import type { EventSequence, RunningTurn, Turn, TurnEvent } from "@usine/core/conversation";
 import { Array as Arr, Effect, Option } from "effect";
 import type { ConversationStore } from "./store.ts";
 
@@ -34,3 +34,16 @@ export const storedUsage = Effect.fn("Conversations.storedUsage")(function* (
     after = last.sequence;
   }
 });
+
+/**
+ * The usage that `turn` continues from: `earlier`, that of the turns before it, or what the turn
+ * itself reported before a restart cut it, whose tokens count although its session is lost.
+ */
+export const spentBefore = (
+  store: ConversationStore["Service"],
+  turn: RunningTurn,
+  earlier: Option.Option<SessionTokensUpdated>,
+) =>
+  turn.state.cuts === undefined
+    ? Effect.succeed(earlier)
+    : Effect.map(storedUsage(store, turn), (reported) => Option.orElse(reported, () => earlier));
