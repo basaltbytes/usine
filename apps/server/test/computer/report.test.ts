@@ -33,6 +33,36 @@ const reportsOf = Effect.fn(function* <E>(lines: Stream.Stream<string, E>) {
   return { next: Queue.take(reports).pipe(Effect.timeout("30 seconds")) };
 });
 
+// Catches a check whose agents contradict themselves, which the app would show and choose from.
+it.effect("refuses to report the agents that no computer can have", () =>
+  Effect.gen(function* () {
+    const agent = {
+      harness: "codex",
+      found: true,
+      version: "0.177.1",
+      minimumVersion: "0.160.0",
+      meetsMinimum: true,
+      signedIn: true,
+      signIn: "ChatGPT Plus",
+      problem: null,
+      models: [{ id: "gpt-5.5", label: "GPT-5.5" }],
+      available: true,
+      line: "Codex · ChatGPT Plus",
+      path: "/usr/bin/codex",
+    };
+    const decode = Schema.decodeUnknownEffect(Schema.toCodecJson(CheckedAgents));
+    const most = yield* decode(Array.from({ length: 8 }, () => agent));
+    assert.lengthOf(most, 8);
+    yield* Effect.flip(decode(Array.from({ length: 9 }, () => agent)));
+    for (const contradiction of [
+      { found: false },
+      { signIn: null },
+      { problem: "Sign in with a plan" },
+    ])
+      yield* Effect.flip(decode([{ ...agent, ...contradiction }]));
+  }),
+);
+
 describe("usine computer for the app that starts it", () => {
   it.live(
     "reports its connection, its open turns, and why it ended",
@@ -178,6 +208,8 @@ esac`;
             ["codex", true, "Codex · ChatGPT Plus", "codex"],
           ],
         );
+        const others = yield* laptop.others;
+        assert.isEmpty(others, "the check ran only the programs of --claude and --codex");
       }).pipe(Effect.scoped, platform),
     TIMEOUT,
   );
@@ -219,6 +251,8 @@ esac`;
         const failed = yield* laptop.run(["sign-in", "codex"], { codex: "exit 3" });
         assert.strictEqual(failed.code, 1);
         assert.include(failed.stderr, "Can't sign in to codex: codex exited with code 3");
+        const others = yield* laptop.others;
+        assert.isEmpty(others, "each sign-in ran the program that the member set");
       }).pipe(Effect.scoped, platform),
     TIMEOUT,
   );

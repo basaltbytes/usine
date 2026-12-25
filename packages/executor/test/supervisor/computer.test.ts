@@ -263,6 +263,35 @@ describe("the supervisor on a member's computer", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  // Catches a launcher that the search of PATH passes over, so that it runs another binary.
+  it.live("refuses a data folder whose launchers can't run", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "computer-" });
+      const chosen = `${root}/claude-next`;
+      yield* fs.writeFileString(chosen, "#!/bin/sh\n");
+      yield* fs.chmod(chosen, 0o755);
+      const env = { HOME: "/home/ada", SHELL: `${root}/missing-shell`, PATH: "/usr/bin:/bin" };
+      const refusal = (data: string) =>
+        seatsWith(data, env, [], new Map([[claude, chosen]])).pipe(
+          Effect.flip,
+          Effect.map(({ message }) => message),
+        );
+      const split = yield* refusal(`${root}/data:2026`);
+      assert.include(split, `${root}/data:2026 contains ":"`);
+
+      // As on a volume that is mounted without programs.
+      const withoutPrograms = FileSystem.FileSystem.of({
+        ...fs,
+        writeFileString: (path, data) => fs.writeFileString(path, data, { mode: 0o600 }),
+      });
+      const mounted = yield* refusal(`${root}/data`).pipe(
+        Effect.provideService(FileSystem.FileSystem, withoutPrograms),
+      );
+      assert.include(mounted, `Programs can't run from ${root}/data`);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   // Catches a search of PATH that goes on after the member's own binary can't start.
   it.live("never runs the binary on PATH when the one that the member set can't start", () =>
     Effect.gen(function* () {

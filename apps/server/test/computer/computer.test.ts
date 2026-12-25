@@ -119,6 +119,8 @@ describe("a supervisor turn on a member's computer", () => {
         );
         assert.isEmpty(opened, "the instance's own supervisor ran nothing");
         assert.isEmpty(requested, "the instance sent no request to a model provider");
+        const others = yield* laptop.others;
+        assert.notInclude(others, "codex", "both turns ran the program of --codex");
         const environments = log.flatMap(({ environment }) => environment ?? []);
         assert.include(environments, "HOME");
         assert.notInclude(environments, "ANTHROPIC_API_KEY");
@@ -219,6 +221,34 @@ describe("a supervisor turn on a member's computer", () => {
           Effect.map((log) => log.flatMap(({ prompt }) => (prompt === undefined ? [] : [prompt]))),
         );
         assert.match(prompts.at(-1) ?? "", /WAIT[\s\S]*<\/usine-earlier-messages>/u);
+      }).pipe(Effect.scoped, platform),
+    TIMEOUT,
+  );
+
+  // Catches a list that loses the mark of a running answer once the member asks again.
+  it.live(
+    "lists a conversation as running while a later message waits for the answer",
+    () =>
+      Effect.gen(function* () {
+        const { ask, client, start } = yield* setup;
+        yield* start;
+        yield* connected(client);
+        const conversation = yield* ask("WAIT");
+        yield* untilState(client, conversation, "Running");
+        yield* client.conversation.postMessage({
+          params: { conversation },
+          payload: text("And then?"),
+        });
+        const { turns } = yield* client.conversation.conversation({ params: { conversation } });
+        assert.deepStrictEqual(
+          turns.map(({ state }) => state._tag),
+          ["Running", "Queued"],
+        );
+        const { conversations } = yield* client.conversation.conversations({ query: {} });
+        assert.deepStrictEqual(
+          conversations.map(({ lastTurn, running }) => [lastTurn?.state._tag, running]),
+          [["Queued", true]],
+        );
       }).pipe(Effect.scoped, platform),
     TIMEOUT,
   );

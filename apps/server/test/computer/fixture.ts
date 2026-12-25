@@ -311,7 +311,10 @@ const LogEntry = Schema.fromJsonString(
 const CLI = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
 const CODEX = fileURLToPath(new URL("../fixtures/codex.mjs", import.meta.url));
 
-/** A member's computer: a home folder with a scripted Codex, on which `usine computer` can run. */
+/**
+ * A member's computer: a home folder with a scripted Codex, on which `usine computer` can run. Its
+ * `PATH` has another Codex and Claude Code, which only note that they ran.
+ */
 export const computer = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -319,6 +322,14 @@ export const computer = Effect.gen(function* () {
   const codex = `${home}/codex`;
   yield* fs.writeFileString(codex, `#!/bin/sh\nexec "${process.execPath}" "${CODEX}" "$@"\n`);
   yield* fs.chmod(codex, 0o755);
+  const programs = `${home}/programs`;
+  yield* fs.makeDirectory(programs);
+  for (const harness of ["claude", "codex"]) {
+    const other = `${programs}/${harness}`;
+    yield* fs.writeFileString(other, `#!/bin/sh\necho ${harness} >> "${home}/others"\nexit 1\n`);
+    yield* fs.chmod(other, 0o755);
+  }
+  const searched = Config.String("PATH").pipe(Effect.map((path) => `${programs}:${path}`));
 
   /** Starts `usine computer`, with model API keys in its environment. */
   const start = Effect.fn(function* (
@@ -328,7 +339,7 @@ export const computer = Effect.gen(function* () {
   ) {
     const parent = yield* Effect.scope;
     const scope = yield* Scope.fork(parent);
-    const path = yield* Config.String("PATH");
+    const path = yield* searched;
     const input = yield* Deferred.make<void>();
     const handle = yield* spawner
       .spawn(
@@ -394,7 +405,7 @@ export const computer = Effect.gen(function* () {
     args: ReadonlyArray<string>,
     scripts: Partial<Record<"claude" | "codex", string>> = {},
   ) {
-    const path = yield* Config.String("PATH");
+    const path = yield* searched;
     const flags = ["--codex", codex];
     for (const [harness, script] of Object.entries(scripts)) {
       const binary = `${home}/other-${harness}`;
@@ -431,9 +442,14 @@ export const computer = Effect.gen(function* () {
       Schema.decodeEffect(LogEntry)(line),
     );
   });
+  /** The agents that ran from `PATH`, once for each run. */
+  const others = fs.readFileString(`${home}/others`).pipe(
+    Effect.map((lines) => lines.trim().split("\n")),
+    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed<Array<string>>([])),
+  );
   /** Has the scripted Codex remove its saved threads. */
   const forget = fs.writeFileString(`${home}/forgotten`, "");
-  return { start, run, log, forget };
+  return { start, run, log, others, forget };
 });
 
 /** Waits until the member's computer is connected. */

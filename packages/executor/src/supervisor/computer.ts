@@ -119,7 +119,8 @@ const launcherOf = (binary: string) =>
  * Writes a launcher for each binary that the member set, under its harness's name, in a new
  * directory under `root` that the scope removes, and returns that directory. A search of `PATH`
  * goes on after a program that can't start, such as a script without its interpreter, and would run
- * another binary of the harness. It ends at a launcher, which always starts.
+ * another binary of the harness. It ends at a launcher, which always starts. It fails when `PATH`
+ * can't name a folder under `root`, or when no program can run from there.
  */
 const launchBinaries = Effect.fn("SupervisorComputer.launchBinaries")(function* (
   root: string,
@@ -127,6 +128,16 @@ const launchBinaries = Effect.fn("SupervisorComputer.launchBinaries")(function* 
 ) {
   const fs = yield* FileSystem.FileSystem;
   const { sep } = yield* Path.Path;
+  const delimiter = yield* pathDelimiter;
+  if (root.includes(delimiter)) {
+    yield* Effect.logWarning("PATH can't name the data folder, so its launchers wouldn't run", {
+      root,
+      delimiter,
+    });
+    return yield* SupervisorUnavailable.make({
+      message: `The path of the data folder ${root} contains "${delimiter}", so your own binaries can't run from it. Choose another data folder`,
+    });
+  }
   yield* fs.makeDirectory(root, { recursive: true });
   // The member can choose a `root` that has other files, so only this new directory is usine's.
   const directory = yield* fs.makeTempDirectoryScoped({ directory: root, prefix: "binaries-" });

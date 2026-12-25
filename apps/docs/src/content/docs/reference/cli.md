@@ -296,7 +296,7 @@ Loads `/api/openapi.json` and the token's session at startup, exposing only the 
 | `--name` | text, up to 100 characters | host name | Name of the computer on the instance. After you rename the computer there, that name stays. |
 | `--claude` | path | `claude` on your login shell's `PATH` | Claude Code binary to run. The command fails if the path has no program. |
 | `--codex` | path | `codex` on your login shell's `PATH` | Codex binary to run. The command fails if the path has no program. |
-| `--data` | folder | `~/.usine/computer/<hash>`, with a hash of the instance's scheme, host, and port | Folder for the computer's ID, conversation folders, sources, and the home folder of usine's Codex. usine removes only files that it made there. |
+| `--data` | folder | `~/.usine/computer/<hash>`, with a hash of the instance's scheme, host, and port | Folder for the computer's ID, conversation folders, sources, and the home folder of usine's Codex. usine removes only files that it made there. With `--claude` or `--codex`, the command fails if programs can't run from this folder, or if its path contains `:`, or `;` on Windows. |
 | `--id` | letters, digits, `-`, and `_`, up to 100 characters | created once in the data folder | ID of the computer on the instance. After you remove the computer, the instance refuses this ID. |
 | `--report` | flag | off | Writes each change of the connection to standard output, as one JSON object per line: `Connected`, `Disconnected`, `Turns` with the number of open turns, and `Ended` with a `reason` and a `message`. The command also ends when its standard input closes. The desktop app uses it. |
 
