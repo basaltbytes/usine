@@ -1,7 +1,7 @@
 //! The Settings dialog: the preferences of the app on this computer. The settings of the instance,
 //! which every member shares, are in `ui::settings`.
 
-use rune::{Cursor, El, Tx, col, row, text};
+use rune::{El, col, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, Dialog, Select, SelectAppearance, SelectOption,
 };
@@ -11,7 +11,7 @@ use crate::menu_bar::PLACE;
 use crate::slots::{Entry, SettingRow};
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme};
-use crate::ui::components::{Switch, field_row, reveal_current_option};
+use crate::ui::components::{SwitchRow, field_row, reveal_current_option};
 use crate::ui::shell;
 
 pub(crate) fn entries() -> Vec<Entry<SettingRow>> {
@@ -158,23 +158,11 @@ fn theme_row(state: &AppState) -> SettingRow {
     SettingRow::new(field_row("Theme", None, select, &state.theme)).floating(list)
 }
 
-/// A row whose switch runs `command`. A press anywhere on the row moves the switch.
 fn switch_row(label: &str, on: bool, command: CommandId, theme: &UsineTheme) -> SettingRow {
-    let toggle = move |s: &mut AppState, tx: &mut Tx| {
-        s.run_command(command.clone(), tx);
-    };
-    let switch = Switch::new(label, on)
-        .on_toggle_tx(toggle.clone())
-        .build(theme)
+    let row = SwitchRow::new(label, on, command)
         // The dialog's close button comes first, and the dialog opens on its first control.
-        .autofocus();
-    let row = field_row(label, None, switch, theme)
-        .cursor(Cursor::Pointer)
-        .on_press_tx(toggle)
-        // The switch is the one control that the keyboard and assistive technology reach.
-        .role("group")
-        .focusable(false)
-        .a11y_actions(&[]);
+        .autofocus()
+        .build(theme);
     SettingRow::new(row)
 }
 

@@ -11,10 +11,19 @@ use crate::commands::ids;
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
-    Callout, Pill, open_external_url, panel_card, standard_card, surface_card, tone_pill,
-    usine_mark_el,
+    Callout, Pill, SwitchRow, open_external_url, panel_card, standard_card, surface_card,
+    tone_pill, usine_mark_el,
 };
 use crate::ui::shell;
+
+/// The label of the switch that follows the pre-release channel, and of its command while off.
+pub(crate) const PRE_RELEASE_LABEL: &str = "Get pre-release versions";
+
+/// Follows the other release channel, without a confirmation: an update installs only when the
+/// operator restarts the app.
+pub(crate) fn toggle_channel(state: &AppState) {
+    state.send(AppCommand::ToggleUpdateChannel);
+}
 
 /// Opens the Desktop updates dialog and closes mutually-exclusive overlays.
 pub fn open_updates_modal(state: &mut AppState) {
@@ -22,7 +31,7 @@ pub fn open_updates_modal(state: &mut AppState) {
     state.updates_modal_open = true;
 }
 
-/// Renders the version-gate callout describing how to resolve a Stable/Next channel mismatch
+/// Renders the version-gate callout describing how to resolve a release channel mismatch
 /// for the current installation source.
 pub(crate) fn version_gate_channel_callout(
     state: &AppState,
@@ -192,12 +201,6 @@ pub fn mount_updates_modal(state: &AppState, theme: &UsineTheme, overlays: &mut 
 }
 
 fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
-    let channel = state.updater.active_channel;
-    let channel_tone = match channel {
-        UpdateChannel::Stable => theme.colors.accent,
-        UpdateChannel::Next => theme.colors.warning,
-    };
-
     let version_label = text(format!("usine {}", state.updater.current_version))
         .key("updates-current-version")
         .font(theme.mono_sm())
@@ -206,25 +209,20 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
         .shrink()
         .min_w(0.0)
         .truncate();
-    let channel_badge =
-        tone_pill(channel.label(), channel_tone, theme).key("updates-active-channel");
-
-    let top_row = row()
-        .w_full()
-        .center_y()
-        .justify_between()
-        .gap(12.0)
-        .child(
-            row()
-                .gap(8.0)
-                .center_y()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .child(usine_mark_el(20.0, theme))
-                .child(version_label),
-        )
-        .child(channel_badge);
+    let mut top_row = row().w_full().center_y().justify_between().gap(12.0).child(
+        row()
+            .gap(8.0)
+            .center_y()
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0)
+            .child(usine_mark_el(20.0, theme))
+            .child(version_label),
+    );
+    if state.updater.running_build_channel() == UpdateChannel::Next {
+        let badge = tone_pill(UpdateChannel::Next.label(), theme.colors.warning, theme);
+        top_row = top_row.child(badge.key("updates-build-channel"));
+    }
 
     let source_label = match (&state.updater.install_source, &state.updater.status) {
         (InstallSource::SourceCheckout, UpdaterStatus::SourceCheckout) => {
@@ -569,57 +567,17 @@ fn status_action_card(
 fn channel_section(state: &AppState, theme: &UsineTheme) -> El {
     let k = &theme.kit;
     let active = state.updater.active_channel;
-    let switch_disabled = !state.updater.supports_channel_switch();
-
-    let stable_btn = channel_button(
-        "updates-channel-stable",
-        UpdateChannel::Stable,
-        active == UpdateChannel::Stable,
-        switch_disabled,
-        theme,
-    );
-    let next_btn = channel_button(
-        "updates-channel-next",
-        UpdateChannel::Next,
+    let channel_switch = SwitchRow::new(
+        PRE_RELEASE_LABEL,
         active == UpdateChannel::Next,
-        switch_disabled,
-        theme,
-    );
-
-    let mut section = standard_card(theme).key("updates-channel-section").child(
-        row()
-            .w_full()
-            .center_y()
-            .justify_between()
-            .gap(12.0)
-            .child(
-                col()
-                    .gap(2.0)
-                    .grow(1.0)
-                    .shrink()
-                    .min_w(0.0)
-                    .child(
-                        text("Update channel")
-                            .font(k.ty.small_medium)
-                            .color(theme.colors.text),
-                    )
-                    .child(
-                        text("Stable for releases, Next for pre-releases.")
-                            .font(k.ty.small)
-                            .color(theme.colors.text_muted)
-                            .wrap()
-                            .w_full(),
-                    ),
-            )
-            .child(
-                row()
-                    .gap(6.0)
-                    .center_y()
-                    .shrink_by(0.0)
-                    .child(stable_btn)
-                    .child(next_btn),
-            ),
-    );
+        ids::UPDATE_CHANNEL_TOGGLE,
+    )
+    .disabled(!state.updater.supports_channel_switch())
+    .build(theme)
+    .key("updates-channel-switch");
+    let mut section = standard_card(theme)
+        .key("updates-channel-section")
+        .child(channel_switch);
 
     if let Some(target) = state
         .updater
@@ -627,7 +585,7 @@ fn channel_section(state: &AppState, theme: &UsineTheme) -> El {
         .filter(|target| *target != active)
     {
         let confirm_btn = Button::new("Confirm switch")
-            .variant(ButtonVariant::Contrast)
+            .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Small)
             .on_press(|s: &mut AppState| s.send(AppCommand::ConfirmUpdateChannelSwitch))
             .build(k)
@@ -657,38 +615,6 @@ fn channel_section(state: &AppState, theme: &UsineTheme) -> El {
     }
 
     section
-}
-
-fn channel_button(
-    key: &'static str,
-    channel: UpdateChannel,
-    is_active: bool,
-    disabled: bool,
-    theme: &UsineTheme,
-) -> El {
-    let variant = if is_active {
-        ButtonVariant::Contrast
-    } else {
-        ButtonVariant::Neutral
-    };
-    let mut btn = Button::new(channel.label())
-        .variant(variant)
-        .control_size(ControlSize::Small)
-        .disabled(!is_active && disabled);
-    if is_active {
-        btn = btn.on_press(|s: &mut AppState| {
-            if s.updater.pending_channel_switch.is_some() {
-                s.updater.pending_channel_switch = None;
-                s.send(AppCommand::CancelUpdateChannelSwitch);
-            }
-        });
-    } else if !disabled {
-        btn = btn.on_press(move |s: &mut AppState| {
-            s.updater.pending_channel_switch = Some(channel);
-            s.send(AppCommand::RequestUpdateChannelSwitch(channel));
-        });
-    }
-    btn.build(&theme.kit).key(key)
 }
 
 fn release_notes_button(url: &str, theme: &UsineTheme) -> El {
@@ -764,14 +690,18 @@ fn format_checked_at(iso: &str, deterministic: bool) -> String {
 mod tests {
     use std::path::PathBuf;
 
-    use rune::{Env, Key, KeyEvent, Runtime, Tx};
+    use rune::{Cursor, Env, Key, KeyEvent, Runtime, TextEdit, Tx};
     use serde_json::Value;
     use tokio::sync::mpsc;
     use usine_rune_core::commands::{AppCommand, BackendEvent};
-    use usine_rune_core::updater::{InstallSource, UpdaterSnapshot, UpdaterStatus};
+    use usine_rune_core::updater::{
+        InstallSource, MachineState, PolicyDecision, UpdaterEvent, UpdaterSnapshot, UpdaterStatus,
+        step,
+    };
     use usine_rune_core::version_gate::{UpdateChannel, VersionGateState};
 
     use crate::state::{AppState, scenes};
+    use crate::ui::tests_layout::accessibility_node;
     use crate::ui::{on_key, view};
 
     const INTERACTIVE_ROLES: &[&str] = &[
@@ -977,32 +907,144 @@ mod tests {
         assert_eq!(rt.paint_keep_mismatches(), 0);
     }
 
-    #[test]
-    fn channel_switch_confirmation_dispatches_request_cancel_and_confirm_commands() {
-        let (mut rt, mut rx) = overview_runtime();
-        while rx.try_recv().is_ok() {}
-
-        rt.state.updater =
-            sample_snapshot(InstallSource::DirectAutoUpdate, UpdaterStatus::UpToDate);
+    fn show(rt: &mut Runtime<AppState>, updater: UpdaterSnapshot) {
+        rt.state.updater = updater;
         rt.state.updates_modal_open = true;
         rt.invalidate();
         rt.settle_all();
         rt.frame(1.0 / 60.0);
+    }
 
-        assert!(rt.find("updates-channel-confirm").is_none());
+    fn snapshot_on(active_channel: UpdateChannel) -> UpdaterSnapshot {
+        UpdaterSnapshot {
+            active_channel,
+            ..sample_snapshot(InstallSource::DirectAutoUpdate, UpdaterStatus::UpToDate)
+        }
+    }
 
-        // Clicking inactive Next button arms confirmation and sends RequestUpdateChannelSwitch(Next).
-        rt.click("updates-channel-next");
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
-        assert!(matches!(
-            rx.try_recv(),
-            Ok(AppCommand::RequestUpdateChannelSwitch(UpdateChannel::Next))
-        ));
-        assert!(rt.find("updates-channel-confirm").is_some());
+    /// Catches a switch that shows the other channel than the one in use, and a press that toggles
+    /// twice.
+    #[test]
+    fn the_pre_release_switch_shows_the_channel_and_each_press_toggles_it_once() {
+        let (mut rt, mut rx) = overview_runtime();
+        for (channel, state) in [
+            (UpdateChannel::Stable, "unchecked"),
+            (UpdateChannel::Next, "checked"),
+        ] {
+            show(&mut rt, snapshot_on(channel));
+            let row = accessibility_node(&rt, "updates-channel-switch").to_string();
+            assert!(row.contains("Get pre-release versions"), "{row}");
+            assert!(row.contains(&format!("\"{state}\"")), "{row}");
+            assert!(!collect_text(&rt).iter().any(|text| text == "Next"));
+
+            while rx.try_recv().is_ok() {}
+            rt.click("updates-channel-switch");
+            assert!(
+                matches!(rx.try_recv(), Ok(AppCommand::ToggleUpdateChannel)),
+                "{channel}"
+            );
+            assert!(rx.try_recv().is_err(), "{channel}: one press, one switch");
+        }
+    }
+
+    /// Starts version 0.10.0, on Stable, as the updater does.
+    fn launched(install_source: InstallSource, policy: PolicyDecision) -> MachineState {
+        MachineState::new(
+            "0.10.0".to_owned(),
+            "stable".to_owned(),
+            UpdateChannel::Stable,
+            install_source,
+            policy,
+            true,
+        )
+    }
+
+    /// Catches a switch, a row around it or a palette entry that looks usable where the app can't
+    /// change its own channel.
+    #[test]
+    fn the_pre_release_switch_is_usable_only_where_the_app_can_switch() {
+        let direct = || launched(InstallSource::DirectAutoUpdate, PolicyDecision::Allowed);
+        let apt = InstallSource::PackageManager {
+            kind: "apt".to_owned(),
+            display_name: "APT".to_owned(),
+            update_command: None,
+        };
+        let staged = direct().with_preexisting_staged("0.11.0".to_owned(), None, false);
+        let (applying, _) = step(staged, UpdaterEvent::ApplyRequested);
+        assert!(matches!(applying.status, UpdaterStatus::Applying { .. }));
+
+        let (mut rt, mut rx) = overview_runtime();
+        for (name, updater, usable) in [
+            ("direct", direct(), true),
+            ("apt", launched(apt, PolicyDecision::Allowed), false),
+            (
+                "source checkout",
+                launched(InstallSource::SourceCheckout, PolicyDecision::Allowed),
+                false,
+            ),
+            (
+                "disabled by policy",
+                launched(
+                    InstallSource::DirectAutoUpdate,
+                    PolicyDecision::DisabledByEnv,
+                ),
+                false,
+            ),
+            ("applying", applying, false),
+        ] {
+            show(&mut rt, updater.snapshot());
+            let row = accessibility_node(&rt, "updates-channel-switch").to_string();
+            assert_eq!(!row.contains("disabled"), usable, "{name}: {row}");
+
+            let (x, y) = rt.find("updates-channel-switch").expect("row");
+            rt.pointer_move(x, y);
+            rt.frame(1.0 / 60.0);
+            assert_eq!(rt.cursor() == Cursor::Pointer, usable, "{name}: row");
+            while rx.try_recv().is_ok() {}
+            rt.click("updates-channel-switch");
+            assert_eq!(rx.try_recv().is_ok(), usable, "{name}: press");
+
+            rt.state.updates_modal_open = false;
+            rt.state.palette_open = true;
+            rt.state.palette_query = TextEdit::new("pre-release versions");
+            rt.invalidate();
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            assert!(rt.find("command-palette-panel").is_some(), "{name}");
+            let entry = rt.find("palette-item-update-channel.toggle");
+            assert_eq!(entry.is_some(), usable, "{name}: palette");
+            rt.state.palette_open = false;
+        }
+    }
+
+    /// Catches a badge that follows the chosen channel instead of the installed build.
+    #[test]
+    fn only_a_pre_release_build_has_the_badge() {
+        let (mut rt, _rx) = overview_runtime();
+        show(&mut rt, snapshot_on(UpdateChannel::Next));
+        assert!(rt.find("updates-build-channel").is_none());
+
+        let installed = UpdaterSnapshot {
+            current_version: "0.10.1-next.1045.g1a2b3c4.1.1".to_owned(),
+            build_channel: "next".to_owned(),
+            ..snapshot_on(UpdateChannel::Stable)
+        };
+        show(&mut rt, installed);
+        let badge = accessibility_node(&rt, "updates-build-channel").to_string();
+        assert!(badge.contains("Pre-release"), "{badge}");
+    }
+
+    #[test]
+    fn a_requested_channel_switch_is_confirmed_or_canceled() {
+        let (mut rt, mut rx) = overview_runtime();
+        let requested = || UpdaterSnapshot {
+            pending_channel_switch: Some(UpdateChannel::Next),
+            ..snapshot_on(UpdateChannel::Stable)
+        };
+        show(&mut rt, requested());
+        while rx.try_recv().is_ok() {}
         assert_a11y_clean(&rt, "channel-switch-confirm");
 
-        // Cancel hides confirmation and sends CancelUpdateChannelSwitch.
         rt.click("updates-channel-cancel-btn");
         rt.settle_all();
         rt.frame(1.0 / 60.0);
@@ -1012,14 +1054,7 @@ mod tests {
         ));
         assert!(rt.find("updates-channel-confirm").is_none());
 
-        // Re-request and Confirm sends ConfirmUpdateChannelSwitch.
-        rt.click("updates-channel-next");
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
-        assert!(matches!(
-            rx.try_recv(),
-            Ok(AppCommand::RequestUpdateChannelSwitch(UpdateChannel::Next))
-        ));
+        show(&mut rt, requested());
         rt.click("updates-channel-confirm-btn");
         assert!(matches!(
             rx.try_recv(),
@@ -1048,8 +1083,8 @@ mod tests {
         assert!(
             texts
                 .iter()
-                .any(|t| t.contains("Switch to the Next update channel")),
-            "expected Stable->Next channel mismatch guidance, got: {texts:?}"
+                .any(|t| t.contains("Switch to the Pre-release update channel")),
+            "expected Stable->Pre-release channel mismatch guidance, got: {texts:?}"
         );
         assert_a11y_clean(&rt, "version-gate-channel-hint");
 
@@ -1141,6 +1176,7 @@ mod tests {
         let (mut rt, _rx) = overview_runtime();
         let mut snap = sample_snapshot(InstallSource::DirectAutoUpdate, UpdaterStatus::UpToDate);
         snap.current_version = "0.10.1-next.901.gcfdb0ee.1.1".to_owned();
+        snap.build_channel = "next".to_owned();
         snap.active_channel = UpdateChannel::Next;
         rt.state.updater = snap;
         rt.state.updates_modal_open = true;
@@ -1153,7 +1189,7 @@ mod tests {
             .expect("summary card")
             .0;
         let card_right = card_rect[0] + card_rect[2];
-        for key in ["updates-current-version", "updates-active-channel"] {
+        for key in ["updates-current-version", "updates-build-channel"] {
             let rect = rt.presented(key).expect(key).0;
             assert!(
                 rect[0] + rect[2] <= card_right + 0.5,

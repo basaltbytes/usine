@@ -3,6 +3,8 @@
 //! `Files` tab compare picker + native GPU unified diff viewer, `TaskHistory` lane grouping +
 //! lazy `Details` + `Load more runs`, and `Outputs` / `Walkthrough`.
 
+mod merge;
+
 use std::path::PathBuf;
 
 use rune::{Env, Runtime, Tx};
@@ -19,6 +21,7 @@ use crate::state::{AppState, PrCompareChoice, TaskTab, scenes};
 use crate::ui::scenes::sample_run_summary;
 use crate::ui::task_detail::{available_tabs, history, resolve_active_tab};
 use crate::ui::tests::open_page;
+use crate::ui::tests_design::keyed;
 use crate::ui::{on_key, view as app_view};
 
 fn build_task_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
@@ -270,7 +273,7 @@ fn auto_checked_merge_modal_and_refusal_state() {
     assert!(rt.find("task-merge-confirm-body").is_none());
     assert!(drain_commands(&mut rx).is_empty());
 
-    // Confirm merge dispatches MergePull with pinned head SHA.
+    // Confirm merge dispatches MergePull with the pinned head SHA and method.
     click_key(&mut rt, "task-merge-btn-188");
     click_key(&mut rt, "task-merge-confirm-btn");
     assert!(rt.find("task-merge-confirm-body").is_none());
@@ -282,7 +285,8 @@ fn auto_checked_merge_modal_and_refusal_state() {
                 repository,
                 pull_number: 188,
                 head,
-            } if repository == "acme/core" && head == "a91f4c82d1b20e31"
+                method,
+            } if repository == "acme/core" && head == "a91f4c82d1b20e31" && method == "squash"
         )),
         "Confirm merge must dispatch MergePull, got: {cmds:?}"
     );
@@ -325,7 +329,6 @@ fn auto_checked_merge_modal_and_refusal_state() {
 
 #[test]
 fn merge_check_closes_confirmation_and_reports_a_changed_or_missing_head() {
-    let (mut rt, _) = build_task_runtime();
     for (head, message) in [
         (
             Some("c0ffee1234567890"),
@@ -333,6 +336,7 @@ fn merge_check_closes_confirmation_and_reports_a_changed_or_missing_head() {
         ),
         (None, "Head not recorded yet"),
     ] {
+        let (mut rt, _) = build_task_runtime();
         click_key(&mut rt, "task-merge-btn-188");
         assert!(rt.find("task-merge-confirm-body").is_some());
         apply_event(
@@ -353,48 +357,13 @@ fn merge_check_closes_confirmation_and_reports_a_changed_or_missing_head() {
         assert!(rt.find("task-merge-confirm-body").is_none());
         assert!(rt.find("task-merge-error-banner").is_some());
         assert!(collect_text(&rt).iter().any(|text| text == message));
-    }
 
-    click_key(&mut rt, "task-merge-btn-188");
-    assert!(
-        rt.find("task-merge-confirm-body").is_none(),
-        "merge without a checked head SHA must stay disabled"
-    );
-}
-
-#[test]
-fn task_reload_keeps_the_confirmed_head_open_and_reports_a_new_head() {
-    let (mut rt, _) = build_task_runtime();
-    click_key(&mut rt, "task-merge-btn-188");
-    let active = rt.state.active_task.as_ref().unwrap();
-    let key = active.key.clone();
-    let mut task = active.task.clone().unwrap();
-    for head in ["a91f4c82d1b20e31", "c0ffee1234567890"] {
-        task.items
-            .iter_mut()
-            .find_map(|i| i.pull_request.as_mut())
-            .unwrap()
-            .head = head.into();
-        apply_event(
-            &mut rt,
-            BackendEvent::TaskLoaded {
-                etag: None,
-                key: key.clone(),
-                task: task.clone(),
-                item: None,
-                merge: None,
-            },
-        );
-        assert_eq!(
-            rt.find("task-merge-confirm-body").is_some(),
-            head == "a91f4c82d1b20e31"
+        click_key(&mut rt, "task-merge-btn-188");
+        assert!(
+            rt.find("task-merge-confirm-body").is_none(),
+            "merge must stay disabled without a check of the recorded head"
         );
     }
-    assert!(
-        collect_text(&rt)
-            .iter()
-            .any(|t| t == "Head moved to c0ffee1 while you confirmed")
-    );
 }
 
 #[test]
@@ -428,7 +397,7 @@ fn files_tab_compare_picker_and_unified_diff_viewer() {
                 scope: FileChangesScope::PullRequestFiles,
                 base,
                 head,
-            } if project == "core" && repository == "acme/core" && base == "main" && head == "feat/sse-tail"
+            } if project == "core" && repository == "acme/core" && base == "main" && head == "a91f4c82d1b20e31"
         )),
         "opening Files tab must dispatch PullRequestFiles load, got: {cmds:?}"
     );
@@ -441,11 +410,11 @@ fn files_tab_compare_picker_and_unified_diff_viewer() {
             pull_number: 188,
             scope: FileChangesScope::PullRequestFiles,
             base: "main".to_owned(),
-            head: "feat/sse-tail".to_owned(),
+            head: "a91f4c82d1b20e31".to_owned(),
             stale_head: false,
             result: Ok(FileChangesView {
                 base: "main".to_owned(),
-                head: "feat/sse-tail".to_owned(),
+                head: "a91f4c82d1b20e31".to_owned(),
                 files_truncated: false,
                 total: Some(5),
                 next_offset: None,
@@ -1368,7 +1337,7 @@ fn task_detail_renders_opened_by_and_verified_opened_issues() {
 }
 
 #[test]
-fn task_header_keeps_title_wide_aligns_mark_to_first_line_and_hides_unpermitted_actions() {
+fn task_header_keeps_title_wide_and_aligns_mark_to_first_line() {
     let (mut rt, _rx) = build_task_runtime();
 
     if let Some(task) = rt.state.active_task.as_mut().and_then(|a| a.task.as_mut()) {
@@ -1432,44 +1401,4 @@ fn task_header_keeps_title_wide_aligns_mark_to_first_line_and_hides_unpermitted_
         Some(0),
         "the gap after the issue mark must precede the first title character"
     );
-
-    // `access.denied` merge refusal hides the Merge button altogether.
-    apply_event(
-        &mut rt,
-        BackendEvent::MergeCheckLoaded {
-            repository: "acme/core".to_owned(),
-            pull_number: 188,
-            merge: PullRequestMergeCheckView {
-                pull_request: 188,
-                head: Some("a91f4c82d1b20e31".to_owned()),
-                method: Some("squash".to_owned()),
-                can: MergeCan {
-                    merge: Can::refused(Message {
-                        code: "access.denied".to_owned(),
-                        data: json!({}),
-                        message: "You need the maintain permission on core to call operator.mergePullRequest.".to_owned(),
-                    }),
-                },
-            },
-        },
-    );
-    assert!(
-        rt.find("task-merge-btn-188").is_none(),
-        "access.denied merge refusal must hide Merge button"
-    );
-
-    // Read-only session hides both Merge and Move to actions.
-    rt.state.session_loaded = true;
-    rt.state.session_permissions = vec![usine_rune_core::api::types::PermissionGrant {
-        permission: "read".to_owned(),
-        scope: usine_rune_core::api::types::PermissionScope::Project {
-            project: "core".to_owned(),
-        },
-    }];
-    rt.invalidate();
-    rt.frame(1.0 / 60.0);
-    rt.settle_all();
-
-    assert!(rt.find("task-merge-btn-188").is_none());
-    assert!(rt.find("task-move-to-btn").is_none());
 }

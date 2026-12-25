@@ -7,6 +7,7 @@ import {
 } from "@usine/core/access";
 import { allowed, refused } from "@usine/core/can";
 import { mergeRefusalReason } from "@usine/api/messages";
+import type { MergeMethod } from "@usine/core/merge";
 import { localActor, requestActor } from "@usine/core/operator";
 import {
   canonicalRepositoryName,
@@ -54,13 +55,14 @@ const makeMerger = Effect.gen(function* () {
 
   /**
    * Reads the pull request `number` on GitHub with its Task, and returns what usine would do: the
-   * method, or the first refusal for a caller who read `expected`.
+   * method, or the first refusal for a caller who read `expected` and confirmed `confirmed`.
    */
   const inspect = Effect.fn("PullRequestMerger.inspect")(function* (
     instance: LoadedInstance,
     repository: RepositoryName,
     number: GitHubItemNumber,
     expected: Option.Option<CommitSha>,
+    confirmed: Option.Option<MergeMethod>,
   ) {
     yield* Effect.annotateCurrentSpan({ repository, pullRequest: number });
     yield* requirePermission("read", repositoryScope(instance, repository));
@@ -83,6 +85,7 @@ const makeMerger = Effect.gen(function* () {
     );
     const decision = mergeDecision(candidate, {
       expected,
+      confirmed,
       releaseBranches:
         instance.config.projects.find((project) => project.includes(repository))?.releaseBranches ??
         [],
@@ -156,7 +159,13 @@ const makeMerger = Effect.gen(function* () {
         can: { merge: refused(accessDenied(permission, scope, "operator.mergePullRequest")) },
       });
     }
-    const { candidate, method, decision } = yield* inspect(instance, repository, number, expected);
+    const { candidate, method, decision } = yield* inspect(
+      instance,
+      repository,
+      number,
+      expected,
+      Option.none(),
+    );
     const refusal = Result.getFailure(decision);
     yield* Effect.logDebug("Checked a pull request merge", {
       repository,
@@ -188,6 +197,7 @@ const makeMerger = Effect.gen(function* () {
       repository,
       pullRequest,
       Option.some(head),
+      Option.fromUndefinedOr(request.method),
     );
     if (Result.isFailure(decision)) {
       const refusal = decision.failure;
@@ -294,8 +304,9 @@ export class PullRequestMerger extends Context.Service<
     /**
      * Merges the pull request at the head that the member read, records the merge for its Task,
      * deletes the head branch when it belongs to the repository, and hints a refresh of the pull
-     * request. Fails with `MergeRefusedError` for any refusal of `check`, and with
-     * `GitHubMergeRefusedError` when GitHub refuses the merge.
+     * request. Fails with `MergeRefusedError` for any refusal of `check` and when the method isn't
+     * the one that the member confirmed, and with `GitHubMergeRefusedError` when GitHub refuses the
+     * merge.
      */
     readonly merge: (
       instance: LoadedInstance,

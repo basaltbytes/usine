@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BranchPattern, matchesBranchPattern } from "../src/merge.ts";
+import { Effect, Schema } from "effect";
+import { BranchPattern, matchesBranchPattern, MergeRefusal, MethodChanged } from "../src/merge.ts";
 
 describe("matchesBranchPattern", () => {
   it.each([
@@ -13,4 +14,16 @@ describe("matchesBranchPattern", () => {
   ])("matches $branch against $pattern: $matches", ({ pattern, branch, matches }) => {
     expect(matchesBranchPattern(BranchPattern.make(pattern), branch)).toBe(matches);
   });
+});
+
+describe("MergeRefusal", () => {
+  it.effect("keeps the confirmed method and the current one when the method changed", () =>
+    Effect.gen(function* () {
+      const refusal = MethodChanged.make({ expected: "squash", actual: "rebase" });
+      const encoded = yield* Schema.encodeEffect(MergeRefusal)(refusal);
+      expect(encoded).toEqual({ _tag: "MethodChanged", expected: "squash", actual: "rebase" });
+      const decoded = yield* Schema.decodeEffect(MergeRefusal)(encoded);
+      expect(decoded).toEqual(refusal);
+    }),
+  );
 });

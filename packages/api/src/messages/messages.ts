@@ -19,6 +19,7 @@ import {
   MergeConflict,
   MergeDraftPullRequest,
   MergeHeadMoved,
+  MergeMethodChanged,
   MergeMethodNotAllowedRefusal,
   MergeNoMethod,
   MergePullRequestNotOpen,
@@ -208,6 +209,7 @@ export const mergeRefusalError = (refusal: MergeRefusal) =>
     AttemptRunning: ({ runId, state }) => apiError(MergeAttemptRunning, { runId, state }),
     MergeMethodNotAllowed: ({ method }) => apiError(MergeMethodNotAllowedRefusal, { method }),
     NoMethod: () => apiError(MergeNoMethod, {}),
+    MethodChanged: ({ expected, actual }) => apiError(MergeMethodChanged, { expected, actual }),
   });
 
 /**

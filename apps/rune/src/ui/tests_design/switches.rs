@@ -84,11 +84,12 @@ fn every_switch_is_the_same_control() {
         }
     }
     assert!(violations.is_empty(), "{violations:#?}");
-    // One in a dialog, in a page, and in a drawer.
+    // One in a dialog, in a page, in a drawer, and in the updates window.
     for name in [
         "Show a badge on usine's icon",
         "Enable supervisor",
         "Wait for CI after the agent pushes",
+        "Get pre-release versions",
     ] {
         assert!(seen.contains(name), "{name} is in no scene: {seen:?}");
     }
