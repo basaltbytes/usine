@@ -75,10 +75,11 @@ it("writes the supervisor's brain under settings.supervisor and removes it when 
     await page
       .getByRole("textbox", { name: "Supervisor model", exact: true })
       .fill("claude-sonnet-5-5");
+    await page.getByRole("combobox", { name: "Supervisor effort", exact: true }).fill("persistent");
     expect(changes.at(-1)).toStrictEqual({
       settings: {
         ci_poll_interval: 60,
-        supervisor: { harness: "claude", model: "claude-sonnet-5-5", effort: "medium" },
+        supervisor: { harness: "claude", model: "claude-sonnet-5-5", effort: "persistent" },
       },
     });
 

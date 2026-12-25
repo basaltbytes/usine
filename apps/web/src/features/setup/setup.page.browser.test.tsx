@@ -937,10 +937,10 @@ describe("the Supervisor section", () => {
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => detail.elements()).toHaveLength(0);
     await model().fill("gpt-5.6-terra");
+    await effort().fill("persistent");
     await section().getByRole("button", { name: "Save", exact: true }).click();
-    await expect.element(section().getByText("gpt-5.6-terra", { exact: false })).toBeVisible();
+    await expect.element(section().getByText("gpt-5.6-terra · persistent")).toBeVisible();
     await expect.element(section().getByText(beforeActivation)).toBeVisible();
-    await expect.element(change()).toBeVisible();
     await expect.poll(focused).toBe("Change supervisor");
     expect(instance.writes).toHaveLength(1);
     expect(instance.writes[0]).toMatchObject({
@@ -951,7 +951,7 @@ describe("the Supervisor section", () => {
         settings: {
           ci_poll_interval: 60,
           web_pages: "essential",
-          supervisor: { harness: "codex", model: "gpt-5.6-terra", effort: "high" },
+          supervisor: { harness: "codex", model: "gpt-5.6-terra", effort: "persistent" },
         },
       },
     });
