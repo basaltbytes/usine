@@ -190,8 +190,7 @@ export const isAutoRetryableFailure = (failure: AttemptFailure): boolean =>
 /** Returns whether the agent's session ended as a success without its branch on origin. */
 export const isBranchUnpushed = (
   failure: AttemptFailure,
-): failure is InfraFailure & { readonly branchUnpushed: true } =>
-  failure._tag === "InfraFailure" && failure.branchUnpushed === true;
+): failure is InfraFailure & { readonly branchUnpushed: true } => "branchUnpushed" in failure;
 
 /** A new attempt could open the reported issues a second time. */
 export const failureAfterIssues = Effect.fn("Attempt.failureAfterIssues")(function* (
@@ -219,7 +218,7 @@ export const failureAfterIssues = Effect.fn("Attempt.failureAfterIssues")(functi
         cause: failure.cause,
         reportedIssues: Option.some(issues),
         ...(failure.agentFinished === true && { agentFinished: true }),
-        ...(failure.branchUnpushed === true && { branchUnpushed: true }),
+        ...(isBranchUnpushed(failure) && { branchUnpushed: true }),
       })
     : AgentFailure.make({ message });
 });

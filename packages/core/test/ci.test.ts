@@ -3,6 +3,7 @@ import { Effect, Option, Result, Schema } from "effect";
 import { isAutoRetryableFailure } from "../src/attempt/failure.ts";
 import {
   BranchNotAtHead,
+  PullRequestNotOpen,
   CiHandoff,
   describeUnverifiedHandoff,
   distinctEffects,
@@ -12,9 +13,11 @@ import {
   WorkflowRunFacts,
   WorkflowRerunRefusedError,
   rerunEligibility,
+  startingHead,
   unpushedBranchFailure,
   unverifiedHandoffFailure,
 } from "../src/ci.ts";
+import { PullRequestNumber } from "../src/item.ts";
 import { CommitSha } from "../src/repository.ts";
 it.effect("upgrades old CI changes to bound effects and removes duplicate actions", () =>
   Effect.gen(function* () {
@@ -94,6 +97,24 @@ it.each([
   });
   const failure = unpushedBranchFailure(reason, example.payload ?? { number: 12 });
   assert.strictEqual(Option.exists(failure, isAutoRetryableFailure), example.retries);
+  if (Option.isSome(failure)) {
+    assert.strictEqual(
+      failure.value.message,
+      "The agent session ended without pushing its branch.",
+    );
+  }
+});
+
+it("doesn't report an unpushed branch for a pull request that is closed", () => {
+  const reason = PullRequestNotOpen.make({
+    pullRequest: PullRequestNumber.make(71),
+    state: "closed",
+  });
+  assert.isTrue(Option.isNone(unpushedBranchFailure(reason, { number: 12 })));
+});
+
+it("returns no starting head for a run that an issue started", () => {
+  assert.isTrue(Option.isNone(startingHead({ number: 12 })));
 });
 
 it("preserves the public schema identifiers for workflow reruns and their run IDs", () => {
