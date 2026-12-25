@@ -2,7 +2,7 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use rune::{Chord, KeyEvent, Tx};
+use rune::Chord;
 
 use super::{CommandCall, CommandId, Commands, Run, page};
 use crate::state::AppState;
@@ -53,17 +53,6 @@ impl AppState {
 }
 
 impl Commands {
-    /// Remembers what a press types. See [`Self::typed_by`].
-    pub(crate) fn learn(&mut self, ev: &KeyEvent, tx: &Tx) {
-        self.keymap.learn(ev, tx);
-    }
-
-    /// The character that a chord without modifiers other than Shift types, on a US keyboard until
-    /// a press of the chord shows another one.
-    pub(crate) fn typed_by(&self, chord: &Chord) -> Option<char> {
-        self.keymap.typed_by(chord)
-    }
-
     fn hints(
         &self,
         call: &CommandCall,

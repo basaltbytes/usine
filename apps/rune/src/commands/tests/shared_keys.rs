@@ -219,9 +219,15 @@ const PAGE_MENUS: [PageMenu; 6] = [
         "sidebar-conversations-filtered",
         None,
         &[
-            ("clear", "conversation.clear-filters"),
-            ("unread", "conversation.toggle-filter:unread"),
-            ("archived", "conversation.toggle-filter:archived"),
+            ("conversation-filter-clear", "conversation.clear-filters"),
+            (
+                "conversation-filter-unread",
+                "conversation.toggle-filter:unread",
+            ),
+            (
+                "conversation-filter-archived",
+                "conversation.toggle-filter:archived",
+            ),
         ],
     ),
 ];

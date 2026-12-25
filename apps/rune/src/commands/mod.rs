@@ -17,7 +17,7 @@ mod tests;
 
 pub(crate) use dispatch::{Press, before_fields, dispatch};
 pub use keymap::SkippedBinding;
-pub(crate) use keymap::{is_plain, json_type};
+pub(crate) use keymap::{is_plain, json_type, may_type};
 pub(crate) use pages::{
     binding_target, history_target, page_call, repository_target, rule_target, run_page_target,
     run_target, task_route, task_target,

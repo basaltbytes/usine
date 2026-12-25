@@ -279,6 +279,8 @@ fn a_control_shows_the_key_of_the_operator_before_those_of_scripts_and_the_defau
 
 const FILTER_SCENES: [&str; 2] = ["sidebar-conversations-filtered", "inbox-filtered"];
 const CLEAR: &str = "conversation.clear-filters";
+const ARCHIVED: &str = "conversation.toggle-filter:archived";
+const CLEAR_ROW: &str = "conversation-filter-clear";
 
 /// Opens a filter menu whose two projects have `names`, with the filters of the scene or none.
 fn filter_menu(scene: &str, names: [&str; 2], on: bool, keymap: Value) -> Runtime<AppState> {
@@ -301,6 +303,21 @@ fn filter_menu(scene: &str, names: [&str; 2], on: bool, keymap: Value) -> Runtim
     };
     load(&mut rt, Ok(config));
     rt
+}
+
+/// Leaves the window alone for `seconds`. It draws no frame until something wakes it.
+fn idle(rt: &mut Runtime<AppState>, seconds: f64) {
+    let end = rt.clock() + seconds;
+    while let Some(wake) = rt.wake_deadline().filter(|wake| *wake < end) {
+        rt.frame(wake - rt.clock());
+    }
+}
+
+/// The key of the entry that is highlighted.
+fn focused(rt: &Runtime<AppState>) -> String {
+    let mut elements = rt.elements().into_iter();
+    let focused = elements.find(|element| element.focused);
+    focused.and_then(|element| element.key).expect("focus")
 }
 
 /// The filters that are on.
@@ -342,14 +359,14 @@ fn the_filter_menus_offer_only_the_keys_that_work_while_they_are_open() {
         ] {
             let (mut rt, _sent) = open(scene, json!({ keys: CLEAR }));
             let shown = works.then(|| chord(keys).label());
-            assert_eq!(shortcut_of(&rt, "clear"), json!(shown), "{scene}: {keys}");
+            assert_eq!(shortcut_of(&rt, CLEAR_ROW), json!(shown), "{scene}: {keys}");
             press(&mut rt, ev);
             assert_eq!(filters(&rt).is_on(), !works, "{scene}: {keys}");
             if works {
                 continue;
             }
             let (mut rt, _sent) = open(scene, json!({ keys: CLEAR, "mod+j": CLEAR }));
-            assert_eq!(marked(&rt, ["clear"]), [true], "{scene}: {keys}");
+            assert_eq!(marked(&rt, [CLEAR_ROW]), [true], "{scene}: {keys}");
             press(&mut rt, shortcut('j'));
             assert!(!filters(&rt).is_on(), "{scene}: {keys}, then mod+j");
         }
@@ -360,8 +377,14 @@ fn the_filter_menus_offer_only_the_keys_that_work_while_they_are_open() {
 /// judges the letter C without regard to whether it shows **Clear filters**.
 #[test]
 fn an_entry_with_a_check_offers_only_the_keys_that_work() {
-    let unread = ("unread", "conversation.toggle-filter:unread");
-    let billing = ("scope-billing", "conversation.filter-project:billing");
+    let unread = (
+        "conversation-filter-unread",
+        "conversation.toggle-filter:unread",
+    );
+    let billing = (
+        "conversation-filter-scope-billing",
+        "conversation.filter-project:billing",
+    );
     for scene in FILTER_SCENES {
         for (row, call) in [unread, billing] {
             for (key, on, works) in [
@@ -388,58 +411,123 @@ fn an_entry_with_a_check_offers_only_the_keys_that_work() {
     }
 }
 
-/// Catches a key judged by the character on its cap: with Shift it types another one, which the
-/// keyboard layout decides.
+/// Catches a menu that offers a key which types the start of a name on another keyboard layout, and
+/// one that hides a key which types no name on any layout. Each key is pressed for the first time.
 #[test]
-fn a_filter_menu_goes_by_the_character_that_a_key_types() {
-    // On a US keyboard, then on a German one.
-    let us = ("shift+3", "#", PhysicalKeyCode::Digit3, '3');
-    let bang = ("shift+1", "!", PhysicalKeyCode::Digit1, '1');
-    let german = ("shift+3", "§", PhysicalKeyCode::Digit3, '3');
-    let shift = Mods {
-        shift: true,
-        ..Mods::default()
-    };
-    let type_key = |rt: &mut Runtime<AppState>, (_, typed, key, base): (&str, &str, _, _)| {
-        let key_event = KeyEvent {
-            key: Key::Text(typed.to_owned()),
-            mods: shift,
-        };
-        rt.key_with(key_event, key, Some(base));
-        frame(rt);
-    };
+fn a_filter_menu_offers_a_key_only_when_it_works_on_every_keyboard_layout() {
+    let g = |typed, base| (typed, PhysicalKeyCode::KeyG, base);
+    let digit = |typed, key, base| (typed, key, base);
+    let german = digit("§", PhysicalKeyCode::Digit3, '3');
+    let us = digit("#", PhysicalKeyCode::Digit3, '3');
+    let french = digit("1", PhysicalKeyCode::Digit1, '&');
+    let bang = digit("!", PhysicalKeyCode::Digit1, '1');
     for scene in FILTER_SCENES {
-        for (name, key, works) in [
-            ("#Support", us, false),
-            ("Billing", us, true),
-            ("1Password", bang, true),
-            ("3D", german, true),
+        for (name, keys, (typed, key, base), works) in [
+            ("Проект", "g", g("п", 'п'), false),
+            ("Billing", "g", g("п", 'п'), true),
+            ("Billing", "g", g("g", 'g'), true),
+            ("§Support", "shift+3", german, false),
+            ("#Support", "shift+3", us, false),
+            ("Billing", "shift+3", german, true),
+            ("3D", "shift+1", bang, true),
+            ("1Password", "shift+1", french, false),
         ] {
-            let keymap = json!({ key.0: CLEAR, "mod+j": CLEAR });
+            let case = format!("{scene}: {keys} typing {typed} with {name}");
+            let keymap = json!({ keys: CLEAR, "mod+j": CLEAR });
             let mut rt = filter_menu(scene, ["Core", name], true, keymap);
-            let shown = chord(if works { key.0 } else { "mod+j" }).label();
-            assert_eq!(shortcut_of(&rt, "clear"), shown, "{scene}: {name}");
-            type_key(&mut rt, key);
-            assert_eq!(filters(&rt).is_on(), !works, "{scene}: {name}");
-        }
-
-        // Rune tells the layout only with a press, so the first one shows what the key types.
-        for (name, shown) in [("§ 3", "mod+j"), ("#Support", "shift+3")] {
-            let keymap = json!({ "shift+3": CLEAR, "mod+j": CLEAR });
-            let mut rt = filter_menu(scene, ["Core", name], true, keymap);
-            let opened = rt.state.conversation_ui.clone();
-            type_key(&mut rt, german);
-            rt.state.conversation_ui = opened;
-            rt.invalidate();
+            let shown = chord(if works { keys } else { "mod+j" }).label();
+            assert_eq!(shortcut_of(&rt, CLEAR_ROW), shown, "{case}");
+            let event = KeyEvent {
+                key: Key::Text(typed.to_owned()),
+                mods: Mods {
+                    shift: keys.starts_with("shift"),
+                    ..Mods::default()
+                },
+            };
+            rt.key_with(event, key, Some(base));
             frame(&mut rt);
-            let shown = chord(shown).label();
-            assert_eq!(shortcut_of(&rt, "clear"), shown, "{scene}: {name}, German");
+            assert_eq!(filters(&rt).is_on(), !works, "{case}");
+            if !works {
+                assert_eq!(focused(&rt), "conversation-filter-scope-billing", "{case}");
+                press(&mut rt, shortcut('j'));
+                assert!(!filters(&rt).is_on(), "{case}, then mod+j");
+            }
         }
     }
 }
 
+/// Catches a filter menu that goes on with a name typed in the menu of a conversation, so that the
+/// key which it shows moves the highlight.
+#[test]
+fn a_filter_menu_starts_without_the_name_typed_in_another_menu() {
+    for (scene, button) in [
+        ("sidebar-conversation-menu", "nav-filter-conversations"),
+        ("inbox-menu", "panel-conv-filter"),
+    ] {
+        // Unread starts with "un".
+        let keymap = json!({ "n": ARCHIVED, "mod+j": ARCHIVED });
+        let (mut rt, _sent) = open(scene, keymap);
+        for step in [letter("u"), KeyEvent::from(Key::Escape)] {
+            rt.key(step);
+            rt.frame(0.08);
+        }
+        rt.click(button);
+        rt.frame(0.08);
+        let shown = shortcut_of(&rt, "conversation-filter-archived");
+        assert_eq!(shown, chord("n").label(), "{scene}");
+        rt.key(letter("n"));
+        rt.frame(0.08);
+        assert!(filters(&rt).archived, "{scene}");
+    }
+}
+
+/// Catches a letter that stops at the first of the entries that start with it, and a menu that
+/// offers this letter while it goes through them.
+#[test]
+fn a_repeated_letter_goes_through_the_entries_that_start_with_it() {
+    let keymap = json!({ "c": ARCHIVED, "mod+j": ARCHIVED });
+    let mut rt = filter_menu(FILTER_SCENES[0], ["Core", "Cargo"], true, keymap);
+    let [core, cargo] = ["core", "billing"].map(|id| format!("conversation-filter-scope-{id}"));
+    for expected in [&*core, &*cargo, CLEAR_ROW, &*core] {
+        rt.key(letter("c"));
+        rt.frame(0.08);
+        assert_eq!(focused(&rt), expected);
+        assert_eq!(marked(&rt, ["conversation-filter-archived"]), [true]);
+    }
+    assert!(!filters(&rt).archived);
+}
+
+/// Catches a typed name that highlights an entry below the fold of a long menu, out of view.
+#[test]
+fn a_typed_name_brings_its_entry_into_view() {
+    const HEIGHT: f32 = 400.0;
+    let (mut rt, _sent) = mount_scene(FILTER_SCENES[0], (1360.0, HEIGHT), |state| {
+        state.overview = None;
+        let core = state.project_by_id("core").expect("core").clone();
+        let names = (0..30).map(|n| format!("P{n:02}"));
+        for name in names.chain(["Zed".to_owned()]) {
+            let mut project = core.clone();
+            project.id = Some(name.to_lowercase());
+            project.name = Some(name.clone());
+            state.projects.insert(name.to_lowercase(), project);
+        }
+    });
+    rt.set_system_reduced_motion(true);
+    frame(&mut rt);
+    let bottom = |rt: &Runtime<AppState>| {
+        let mut elements = rt.elements().into_iter();
+        let zed = elements.find(|e| e.key.as_deref() == Some("conversation-filter-scope-zed"));
+        zed.map(|e| e.rect[1] + e.rect[3]).expect("Zed")
+    };
+    assert!(bottom(&rt) > HEIGHT);
+    press(&mut rt, letter("z"));
+    frame(&mut rt);
+    assert_eq!(focused(&rt), "conversation-filter-scope-zed");
+    assert!(bottom(&rt) <= HEIGHT, "{}", bottom(&rt));
+}
+
 /// Catches a menu that offers a letter which goes on with the name being typed, one that keeps it
-/// hidden after the name ends, and one that offers a letter only until then.
+/// hidden after the name ends, and one that hides a letter which goes on with no name.
 #[test]
 fn a_filter_menu_offers_no_letter_that_goes_on_with_a_name() {
     for scene in FILTER_SCENES {
@@ -454,10 +542,10 @@ fn a_filter_menu_offers_no_letter_that_goes_on_with_a_name() {
             let other = chord("mod+j").label();
 
             let mut rt = opened();
-            assert_eq!(shortcut_of(&rt, "clear"), own, "{case}");
+            assert_eq!(shortcut_of(&rt, CLEAR_ROW), own, "{case}");
             rt.key(letter(first));
             rt.frame(0.08);
-            assert_eq!(shortcut_of(&rt, "clear"), other, "{case}");
+            assert_eq!(shortcut_of(&rt, CLEAR_ROW), other, "{case}");
             rt.key(letter(next));
             rt.frame(0.08);
             assert!(filters(&rt).is_on(), "{case}");
@@ -474,26 +562,33 @@ fn a_filter_menu_offers_no_letter_that_goes_on_with_a_name() {
                     rt.frame(0.08);
                 } else {
                     rt.frame(0.9);
-                    assert_eq!(shortcut_of(&rt, "clear"), other, "{case}, in the pause");
-                    // An idle window draws no frame until something wakes it.
-                    let end = rt.clock() + 0.2;
-                    while let Some(wake) = rt.wake_deadline().filter(|wake| *wake < end) {
-                        rt.frame(wake - rt.clock());
-                    }
+                    assert_eq!(shortcut_of(&rt, CLEAR_ROW), other, "{case}, in the pause");
+                    idle(&mut rt, 0.2);
                 }
-                assert_eq!(shortcut_of(&rt, "clear"), own, "{case}, arrow {arrow}");
+                assert_eq!(shortcut_of(&rt, CLEAR_ROW), own, "{case}, arrow {arrow}");
                 rt.key(letter(next));
                 rt.frame(0.08);
                 assert!(!filters(&rt).is_on(), "{case}, arrow {arrow}");
             }
         }
 
-        // No name starts with "cb", but Billing takes the letter once the pause is over.
-        let keymap = json!({ "b": CLEAR, "mod+j": CLEAR });
-        let mut rt = filter_menu(scene, ["Core", "Billing"], true, keymap);
-        rt.key(letter("c"));
-        rt.frame(0.08);
-        assert_eq!(marked(&rt, ["clear"]), [true], "{scene}: c, then b");
+        // No name starts with "cb", so B runs its command until the pause is over.
+        for waits in [false, true] {
+            let case = format!("{scene}: c, then b, waits {waits}");
+            let keymap = json!({ "b": CLEAR, "mod+j": CLEAR });
+            let mut rt = filter_menu(scene, ["Core", "Billing"], true, keymap);
+            assert_eq!(marked(&rt, [CLEAR_ROW]), [true], "{case}");
+            rt.key(letter("c"));
+            rt.frame(0.08);
+            assert_eq!(shortcut_of(&rt, CLEAR_ROW), chord("b").label(), "{case}");
+            if waits {
+                idle(&mut rt, 1.1);
+                assert_eq!(marked(&rt, [CLEAR_ROW]), [true], "{case}");
+            }
+            rt.key(letter("b"));
+            rt.frame(0.08);
+            assert_eq!(filters(&rt).is_on(), waits, "{case}");
+        }
     }
 }
 
