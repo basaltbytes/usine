@@ -98,7 +98,8 @@ async fn start_read(
 }
 
 /// Catches an entry that an old read brings back after its action succeeded, also when the read
-/// that follows fails, and an old answer that makes the server call the next one unchanged.
+/// that follows fails or the app has no Overview yet, and an old answer that makes the server call
+/// the next one unchanged.
 #[tokio::test]
 async fn a_read_from_before_a_successful_action_is_replaced_and_never_shown() {
     let reset = AppCommand::ResetCycleBudget {
@@ -130,7 +131,9 @@ async fn a_read_from_before_a_successful_action_is_replaced_and_never_shown() {
             }
             assert!(finished(&sink), "{case}: the write waits for the read");
 
-            late.reply(200, json!({ "_tag": "Ready" })).await;
+            let need = json!({ "_tag": "ApprovalNeed", "id": "need-12", "runId": "run-12" });
+            let old = json!({ "_tag": "Ready", "needsYou": [need], "dismissedNeeds": [need] });
+            late.reply(200, old).await;
             let fresh = tokio::select! {
                 fresh = reads.recv() => fresh.expect("read after the write"),
                 () = async {
@@ -148,12 +151,16 @@ async fn a_read_from_before_a_successful_action_is_replaced_and_never_shown() {
             finish_reads(&mut actor, &mut internal).await;
             assert_eq!(lists(&sink), 0, "{case}: {:?}", sink.snapshot());
             let events = sink.snapshot();
-            let mut shells = events
-                .iter()
-                .filter(|event| matches!(event, BackendEvent::OverviewShellLoaded(_)));
+            let shells = events.iter().filter_map(|event| match event {
+                BackendEvent::OverviewShellLoaded(shell) => {
+                    Some(shell.needs_you().len() + shell.dismissed_needs().len())
+                }
+                _ => None,
+            });
+            let expected = (slot == RefreshSlot::Overview).then_some(0);
             assert_eq!(
-                shells.next().is_some(),
-                slot == RefreshSlot::Overview,
+                shells.collect::<Vec<_>>(),
+                Vec::from_iter(expected),
                 "{case}"
             );
 

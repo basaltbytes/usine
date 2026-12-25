@@ -1,6 +1,8 @@
 //! The menu while reads from before and after an approval arrive.
 
-use usine_rune_core::api::types::FactoryOverview;
+use usine_rune_core::api::types::{
+    Can, DeskView, FactoryOverview, StallReasonView, StalledItemView,
+};
 
 use super::*;
 
@@ -49,4 +51,75 @@ fn an_approved_entry_stays_gone_until_a_read_from_after_the_approval() {
     };
     rt.update(|s, tx| s.apply_backend_event(fresh, tx));
     assert!(approve_item(&rt.state, 17).2);
+}
+
+/// Catches an entry approved from the stalled items before the first Overview that the menu offers
+/// again, one that a read from before the first Overview loses, and a menu that says nothing runs
+/// while the app has no list.
+#[test]
+fn an_approval_before_the_first_overview_is_sent_once_and_keeps_the_other_entries() {
+    let attention = |numbers: &[u64]| BackendEvent::AttentionLoaded {
+        needs_you: numbers
+            .iter()
+            .map(|number| NeedView::from_raw(approval(*number, true)))
+            .collect(),
+        dismissed_needs: Vec::new(),
+    };
+    let finished = || BackendEvent::RunActionFinished {
+        run_id: "run-12".to_owned(),
+        label: "Approve".to_owned(),
+        error: None,
+    };
+    let failed = || BackendEvent::AttentionLoadFailed("Unavailable".to_owned());
+    // The runtime takes the entries out of the old Overview.
+    let shell = || {
+        let ready = json!({ "_tag": "Ready" });
+        BackendEvent::OverviewShellLoaded(serde_json::from_value(ready).expect("overview"))
+    };
+    for events in [
+        vec![finished(), attention(&[9]), shell()],
+        vec![finished(), shell(), attention(&[9])],
+        vec![finished(), failed(), shell(), attention(&[9])],
+        vec![finished(), shell(), failed(), attention(&[9])],
+        vec![attention(&[9, 12]), finished(), shell(), failed()],
+    ] {
+        let (mut rt, mut sent) = mount_scene("overview", (1360.0, 860.0), |state| {
+            state.overview = None;
+            let mut run = state.desk.running[0].run.clone();
+            run.id = "run-12".to_owned();
+            run.can.approve = Can::allowed();
+            let desk = DeskView {
+                not_moving: vec![StalledItemView {
+                    repository: run.repository.clone(),
+                    loop_name: run.loop_name.clone(),
+                    item: state.desk.running[0].item.clone().expect("item"),
+                    reason: StallReasonView::AwaitingApproval { run },
+                    action: None,
+                }],
+                ..DeskView::default()
+            };
+            let desk = BackendEvent::DeskLoaded(desk);
+            state.apply_backend_event(desk, &mut rune::Tx::at(0.0));
+            state.assume_menu_bar(Some(true));
+        });
+        approvals(&mut sent);
+        rt.click("row-stall-approve-run-12");
+        assert_eq!(approvals(&mut sent), ["run-12"]);
+        assert_eq!(close(&mut rt), CloseResponse::Defer);
+
+        let mut order = Vec::new();
+        for event in events {
+            order.push(format!("{event:?}"));
+            rt.update(|s, tx| s.apply_backend_event(event, tx));
+            pick(&mut rt, "need.approve:need-12");
+            assert!(approvals(&mut sent).is_empty(), "{order:#?}");
+            if rt.state.needs_you_total() == 0 {
+                let note = "- Nothing running".to_owned();
+                assert!(!lines(&rt.state).contains(&note), "{order:#?}");
+            }
+        }
+        let count = rt.state.menu_bar.icon.as_ref().expect("icon").look().count;
+        assert_eq!(count, 1, "{order:#?}");
+        assert!(approve_item(&rt.state, 9).2, "{order:#?}");
+    }
 }

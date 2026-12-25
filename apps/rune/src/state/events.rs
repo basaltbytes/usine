@@ -79,6 +79,7 @@ impl AppState {
                         .or_insert_with(|| project.clone());
                 }
                 self.overview = Some(overview);
+                self.early_attention = None;
                 if was_empty {
                     tx.instant();
                 }
@@ -107,6 +108,9 @@ impl AppState {
                 if was_empty {
                     tx.instant();
                 }
+                if let Some((needs_you, dismissed_needs)) = self.early_attention.take() {
+                    self.show_attention(needs_you, dismissed_needs);
+                }
                 for project in &avatar_projects {
                     self.request_project_avatars(project);
                 }
@@ -115,12 +119,7 @@ impl AppState {
             BackendEvent::AttentionLoaded {
                 needs_you,
                 dismissed_needs,
-            } => {
-                if let Some(overview) = self.overview.as_mut() {
-                    overview.set_attention(needs_you, dismissed_needs);
-                    self.process_attention_notifications();
-                }
-            }
+            } => self.show_attention(needs_you, dismissed_needs),
             BackendEvent::DeskLoaded(desk) => {
                 let initial_desk = !self.desk_loaded || self.overview.is_none();
                 self.desk = desk;

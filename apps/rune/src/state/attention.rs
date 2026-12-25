@@ -1,8 +1,6 @@
 use chrono::{DateTime, Utc};
 use tracing::{info, warn};
-use usine_rune_core::api::types::{
-    Action, Can, FactoryOverview, NeedView, RunSummaryView, StallReasonView,
-};
+use usine_rune_core::api::types::{Action, Can, NeedView, RunSummaryView, StallReasonView};
 use usine_rune_core::commands::{AppCommand, AttentionTarget, RunActionKind};
 
 use super::AppState;
@@ -182,6 +180,21 @@ impl AppState {
             .collect();
         self.close_old_details();
         self.drop_old_refusals();
+    }
+
+    /// Shows the entries of a read, or keeps them until the first Overview arrives.
+    pub(super) fn show_attention(&mut self, active: Vec<NeedView>, dismissed: Vec<NeedView>) {
+        if let Some(overview) = self.overview.as_mut() {
+            overview.set_attention(active, dismissed);
+            self.process_attention_notifications();
+        } else {
+            info!(
+                active = active.len(),
+                dismissed = dismissed.len(),
+                "Keeping the entries that need attention until Overview arrives"
+            );
+            self.early_attention = Some((active, dismissed));
+        }
     }
 
     /// Closes the details once their entry is gone.
@@ -407,19 +420,12 @@ impl AppState {
             }
             return;
         }
-        if let Some(overview) = self.overview.as_mut() {
-            let (active, dismissed) = match overview {
-                FactoryOverview::Ready {
-                    needs_you,
-                    dismissed_needs,
-                    ..
-                }
-                | FactoryOverview::NeedsSetup {
-                    needs_you,
-                    dismissed_needs,
-                    ..
-                } => (needs_you, dismissed_needs),
-            };
+        let lists = match (&mut self.overview, &mut self.early_attention) {
+            (Some(overview), _) => Some(overview.attention_mut()),
+            (None, Some((active, dismissed))) => Some((active, dismissed)),
+            (None, None) => None,
+        };
+        if let Some((active, dismissed)) = lists {
             // A read can show the entry on its new side before **Dismiss** or **Undo** ends.
             if !matches!(action, NeedAction::Undo { .. }) {
                 active.retain(|need| !action.matches(need));

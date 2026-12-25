@@ -104,6 +104,7 @@ impl AppState {
             run_drawer: None,
             need_details_id: None,
             attention_first_seen: HashMap::new(),
+            early_attention: None,
             notification_tray_open: false,
             pending_needs: Vec::new(),
             approval_refusals: HashMap::new(),
@@ -281,6 +282,7 @@ impl AppState {
         self.error_banner = None;
         self.need_details_id = None;
         self.attention_first_seen.clear();
+        self.early_attention = None;
         self.notified_attention_ids.clear();
         self.attention_seeded = false;
         self.desk_loaded = false;
@@ -517,7 +519,8 @@ impl AppState {
 
     /// Whether the instance answered that no run is in progress and nothing needs the operator.
     pub(crate) fn knows_nothing_runs(&self) -> bool {
-        let read = self.desk_loaded && self.overview.is_some();
+        // A shell of Overview has no entries.
+        let read = self.desk_loaded && self.overview.is_some() && self.attention_seeded;
         read && self.running_total() == 0 && self.needs_you_total() == 0
     }
 

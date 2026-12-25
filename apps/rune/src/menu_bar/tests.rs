@@ -210,6 +210,12 @@ fn nothing_running_shows_only_when_the_instance_said_so() {
     let mut tx = rune::Tx::at(1.0);
     let desk = state.desk.clone();
     state.apply_backend_event(BackendEvent::DeskLoaded(desk), &mut tx);
+    assert_eq!(lines(&state), LAST[1..]);
+    let attention = BackendEvent::AttentionLoaded {
+        needs_you: Vec::new(),
+        dismissed_needs: Vec::new(),
+    };
+    state.apply_backend_event(attention, &mut tx);
     assert_eq!(lines(&state)[0], "- Nothing running");
     assert_eq!(lines(&state)[1..], LAST);
 

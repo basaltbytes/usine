@@ -38,8 +38,8 @@ use tokio::sync::mpsc::UnboundedSender;
 use usine_rune_core::api::types::{
     ApiVersions, AuthInfoView, ConfigurationCapabilitiesView, ConfigurationView,
     ConversationEventEntry, ConversationListEntry, ConversationStatusView, ConversationView,
-    DeskView, FactoryOverview, InstanceCan, PermissionGrant, PluginOperationView, PluginsView,
-    ProjectView, ProviderStatusView, SetupIdentityRefusedRepo, SetupStateView,
+    DeskView, FactoryOverview, InstanceCan, NeedView, PermissionGrant, PluginOperationView,
+    PluginsView, ProjectView, ProviderStatusView, SetupIdentityRefusedRepo, SetupStateView,
 };
 use usine_rune_core::commands::{
     AppCommand, BrowserAuthState, LogLine, ReadError, ServerSnapshot, SetupManifestState, TokenView,
@@ -183,6 +183,8 @@ pub struct AppState {
     pub run_drawer: Option<RunDrawerState>,
     pub need_details_id: Option<String>,
     attention_first_seen: HashMap<String, String>,
+    /// The active and the dismissed entries of a read that arrived before the first Overview.
+    early_attention: Option<(Vec<NeedView>, Vec<NeedView>)>,
     pub notification_tray_open: bool,
     pub pending_needs: Vec<NeedAction>,
     /// Why the last approval of an entry failed, by the key of the entry.
